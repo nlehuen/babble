@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.SourceSpan;

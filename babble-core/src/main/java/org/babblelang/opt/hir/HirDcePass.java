@@ -6,8 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
@@ -230,7 +230,7 @@ public final class HirDcePass implements HirPass {
                         && d.var() != null
                         && !d.var().cell()
                         && !d.var().isCaptured()
-                        && d.var().kind() == Resolution.Variable.Kind.DEFINITION
+                        && d.var().kind() == VariableKind.DEFINITION
                         && !liveness.isLiveOut(old, d.var().id())) {
                     HirExpr rhs =
                             d.value() != null
@@ -261,7 +261,7 @@ public final class HirDcePass implements HirPass {
                     && nw instanceof HirExpr.Def d
                     && d.var() != null
                     && !d.var().isCaptured()
-                    && d.var().kind() == Resolution.Variable.Kind.DEFINITION
+                    && d.var().kind() == VariableKind.DEFINITION
                     && !usedVars.contains(d.var().id())
                     && (d.value() == null || isRemovableExpr(d.value(), fx, module))) {
                 changed = true;
@@ -293,7 +293,7 @@ public final class HirDcePass implements HirPass {
         }
         if (stmt instanceof HirExpr.Def d) {
             return d.var() != null
-                    && d.var().kind() == Resolution.Variable.Kind.DEFINITION
+                    && d.var().kind() == VariableKind.DEFINITION
                     && (d.value() == null || isRemovableExpr(d.value(), fx, module));
         }
         return false;
@@ -539,7 +539,7 @@ public final class HirDcePass implements HirPass {
             HirVar v = declared.get(i);
             boolean keep =
                     v.isCaptured()
-                            || v.kind() != Resolution.Variable.Kind.DEFINITION
+                            || v.kind() != VariableKind.DEFINITION
                             || referenced.contains(v.id());
             if (!keep) {
                 if (kept == null) {

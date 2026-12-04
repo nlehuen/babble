@@ -1,7 +1,7 @@
 package org.babblelang.engine.impl;
 
-import org.babblelang.analysis.LoweringTargets;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.common.CallSite;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Arguments;

@@ -1,7 +1,7 @@
 package org.babblelang.ir.hir;
 
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /** Parameter declaration of a {@link HirFunction} or {@link HirClass} constructor (BIP014-I1). */
 public record HirParam(

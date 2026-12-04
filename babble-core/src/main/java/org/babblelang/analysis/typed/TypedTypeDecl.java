@@ -2,7 +2,7 @@ package org.babblelang.analysis.typed;
 
 import java.util.List;
 import java.util.Set;
-import org.babblelang.analysis.TypeNode;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 
 /** A resolved {@code class}, {@code record}, {@code object}, or {@code interface} declaration. */
@@ -11,7 +11,7 @@ public record TypedTypeDecl(
         String typeNodeId,
         ClassShape.Kind kind,
         String name,
-        TypeNode typeNode,
+        TypeDescriptor typeDescriptor,
         boolean inFile,
         boolean isStaticTopLevel,
         List<String> typeParameters,

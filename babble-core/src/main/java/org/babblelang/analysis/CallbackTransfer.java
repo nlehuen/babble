@@ -1,6 +1,8 @@
 package org.babblelang.analysis;
 
 import java.util.List;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free, reflection-free unified callback transfer engine executed during Step 5 of {@link

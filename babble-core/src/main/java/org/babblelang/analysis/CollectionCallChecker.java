@@ -6,6 +6,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -683,7 +685,7 @@ final class CollectionCallChecker {
             return Comparable.class.isAssignableFrom(ji.type());
         }
         if (type instanceof Type.Instance inst) {
-            return checker.algebra.implementsJava(inst.node(), Comparable.class);
+            return checker.algebra.implementsJava(inst.descriptor(), Comparable.class);
         }
         return false;
     }

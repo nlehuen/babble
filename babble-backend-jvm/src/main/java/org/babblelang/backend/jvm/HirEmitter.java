@@ -8,8 +8,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
@@ -1063,7 +1063,7 @@ final class HirEmitter {
         } else {
             inFrameScope(() -> {
                 for (HirVar variable : declareVariables(block.declaredVars())) {
-                    if (variable.kind() == Resolution.Variable.Kind.THIS && variable.used()) {
+                    if (variable.kind() == VariableKind.THIS && variable.used()) {
                         mv.visitVarInsn(ALOAD, type);
                         initVariable(variable, PrimitiveKind.NONE);
                     }

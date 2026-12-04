@@ -6,6 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -147,17 +153,17 @@ final class TypeChecker {
             new TypeVariance(
                     new TypeVariance.Lookup() {
                         @Override
-                        public List<Type.TypeVar> typeParameters(TypeNode node) {
+                        public List<Type.TypeVar> typeParameters(TypeDescriptor node) {
                             return annotator.typeVarsOf(node);
                         }
 
                         @Override
-                        public Type parentType(TypeNode node, int index) {
+                        public Type parentType(TypeDescriptor node, int index) {
                             return annotator.parentAnnotation(node, index);
                         }
 
                         @Override
-                        public Type memberType(TypeNode owner, TypeNode.Member member) {
+                        public Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
                             return varianceMemberType(owner, member);
                         }
 
@@ -171,12 +177,12 @@ final class TypeChecker {
             new TypeAlgebra(
                     new TypeAlgebra.Env() {
                         @Override
-                        public List<Type.TypeVar> typeParameters(TypeNode node) {
+                        public List<Type.TypeVar> typeParameters(TypeDescriptor node) {
                             return annotator.typeVarsOf(node);
                         }
 
                         @Override
-                        public Type parentType(TypeNode node, int index) {
+                        public Type parentType(TypeDescriptor node, int index) {
                             return annotator.parentAnnotation(node, index);
                         }
 
@@ -217,7 +223,7 @@ final class TypeChecker {
 
                         @Override
                         public boolean isBabbleParamCovariant(
-                                TypeNode node, int paramIndex, boolean readOnly) {
+                                TypeDescriptor node, int paramIndex, boolean readOnly) {
                             return variance.isBabbleParamCovariant(node, paramIndex, readOnly);
                         }
 
@@ -285,7 +291,7 @@ final class TypeChecker {
             return sigs;
         }
         if (from instanceof Type.ClassValue cv) {
-            TypeNode node = cv.node();
+            TypeDescriptor node = cv.descriptor();
             if (node.isInterface()) {
                 return List.of();
             }
@@ -325,7 +331,7 @@ final class TypeChecker {
      * A member's type as the variance analysis sees it: what is known so far, null for a member
      * still being typed (which it treats as invariant), never starting to type one in progress.
      */
-    private Type varianceMemberType(TypeNode owner, TypeNode.Member member) {
+    private Type varianceMemberType(TypeDescriptor owner, TypeDescriptor.Member member) {
         return memberType(owner, member, true);
     }
 
@@ -366,7 +372,8 @@ final class TypeChecker {
         return modalKinds.hasValueIdentity(type);
     }
 
-    boolean capturesEnclosing(TypeNode node) {
+    boolean capturesEnclosing(TypeDescriptor desc) {
+        TypeNode node = pass.typeNode(desc);
         Resolution res = pass.analysis.resolution();
         return res != null && node != null && node.ctx != null && !res.captured(node.ctx).isEmpty();
     }
@@ -514,17 +521,17 @@ final class TypeChecker {
             }
 
             @Override
-            public Type memberType(TypeNode owner, TypeNode.Member member) {
+            public Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
                 return TypeChecker.this.memberType(owner, member);
             }
 
             @Override
-            public List<Type.TypeVar> typeVarsOf(TypeNode node) {
+            public List<Type.TypeVar> typeVarsOf(TypeDescriptor node) {
                 return annotator.typeVarsOf(node);
             }
 
             @Override
-            public List<Type.Parameter> constructorParameters(TypeNode node, int ctorIdx) {
+            public List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIdx) {
                 return TypeChecker.this.constructorParameters(node, ctorIdx);
             }
 
@@ -539,12 +546,12 @@ final class TypeChecker {
             }
 
             @Override
-            public boolean isNonCyclicModule(ModuleInterface mod) {
+            public boolean isNonCyclicModule(ModuleDescriptor mod) {
                 return pass.analysis.isNonCyclicModule(mod);
             }
 
             @Override
-            public boolean isNonCyclicNonDynamicTarget(ModuleInterface mod) {
+            public boolean isNonCyclicNonDynamicTarget(ModuleDescriptor mod) {
                 return pass.analysis.isNonCyclicNonDynamicTarget(mod);
             }
 
@@ -907,9 +914,10 @@ final class TypeChecker {
         for (var e : mods.entrySet()) {
             topMembers.put(
                     e.getKey(),
-                    new Type.Module(ModuleInterface.synthetic("wasm." + e.getKey(), e.getValue())));
+                    new Type.Module(
+                            ModuleDescriptor.synthetic("wasm." + e.getKey(), e.getValue())));
         }
-        return new Type.Module(ModuleInterface.synthetic("wasm", topMembers));
+        return new Type.Module(ModuleDescriptor.synthetic("wasm", topMembers));
     }
 
     /**
@@ -1360,8 +1368,12 @@ final class TypeChecker {
     // ---------------------------------------------------------------- members
 
     /** A member's annotation, method signature, or inferred type. */
-    Type memberType(TypeNode owner, TypeNode.Member member) {
+    Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
         return memberType(owner, member, false);
+    }
+
+    Type memberType(TypeNode owner, TypeNode.Member member) {
+        return memberType(owner != null ? owner.descriptor : null, member.descriptor, false);
     }
 
     /**
@@ -1370,9 +1382,22 @@ final class TypeChecker {
      * inferred member's slot without registering a dependency on it; a method or overload set not
      * typed yet is still typed, as when it is used.
      */
-    private Type memberType(TypeNode owner, TypeNode.Member member, boolean probe) {
-        if (!isLocal(member.declaration)) {
-            Type imported = owner != null ? imported().memberType(owner, member.name) : null;
+    private Type memberType(TypeDescriptor owner, TypeDescriptor.Member memberDesc, boolean probe) {
+        TypeNode ownerNode = pass.typeNode(owner);
+        TypeNode.Member member = null;
+        if (ownerNode != null) {
+            TypeNode.Member m = ownerNode.members.get(memberDesc.name);
+            if (m != null && m.descriptor == memberDesc) {
+                member = m;
+            } else {
+                TypeNode.Member sm = ownerNode.statics.get(memberDesc.name);
+                if (sm != null && sm.descriptor == memberDesc) {
+                    member = sm;
+                }
+            }
+        }
+        if (member == null || !isLocal(member.declaration)) {
+            Type imported = owner != null ? imported().memberType(owner, memberDesc.name) : null;
             return imported != null ? imported : Type.ERROR;
         }
         if (!inFile(member.declaration) && pass.session != null) {
@@ -1398,7 +1423,7 @@ final class TypeChecker {
                             || walk.inProgress.contains(member.function);
             return probe && inProgressNow ? null : synth(member.function);
         }
-        if (member.isOverload
+        if (member.isOverload()
                 && member.declaration instanceof BabbleParser.DefExpressionContext def
                 && ScopeAnalysis.unwrap(def.value)
                         instanceof BabbleParser.OverloadExpressionContext ov) {
@@ -1444,7 +1469,7 @@ final class TypeChecker {
         return lit != null ? lit.fnParameters().fnParam() : null;
     }
 
-    int constructorCount(TypeNode node) {
+    int constructorCount(TypeDescriptor node) {
         if (node == null) {
             return 0;
         }
@@ -1458,7 +1483,7 @@ final class TypeChecker {
         return 1;
     }
 
-    boolean constructorIsPrivate(TypeNode node, int ctorIndex) {
+    boolean constructorIsPrivate(TypeDescriptor node, int ctorIndex) {
         if (node == null || ctorIndex < 0) {
             return false;
         }
@@ -1473,11 +1498,14 @@ final class TypeChecker {
     }
 
     /** Parameters of constructor {@code ctorIndex} of {@code node} ({@code BIP040}). */
-    List<Type.Parameter> constructorParameters(TypeNode node, int ctorIndex) {
+    List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIndex) {
         if (node == null) {
             return List.of();
         }
-        if (!(node.ctx instanceof BabbleParser.ClassExpressionContext cls) || !isLocal(cls)) {
+        TypeNode tn = pass.typeNode(node);
+        if (tn == null
+                || !(tn.ctx instanceof BabbleParser.ClassExpressionContext cls)
+                || !isLocal(cls)) {
             List<TypedModuleSummary.ConstructorSignature> sigs =
                     imported().constructorSignatures(node);
             if (sigs != null && ctorIndex >= 0 && ctorIndex < sigs.size()) {
@@ -1490,8 +1518,8 @@ final class TypeChecker {
             return List.of();
         }
         TypeNode.Constructor ctor =
-                ctorIndex >= 0 && ctorIndex < node.constructors.size()
-                        ? node.constructors.get(ctorIndex)
+                ctorIndex >= 0 && ctorIndex < tn.constructors.size()
+                        ? tn.constructors.get(ctorIndex)
                         : null;
         if (ctor == null || ctor.isPrimary) {
             if (cls.classParameters() == null) {
@@ -1600,7 +1628,7 @@ final class TypeChecker {
     }
 
     Type.Function constructorFunctionType(
-            TypeNode node,
+            TypeDescriptor node,
             int ctorIndex,
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs) {
@@ -1630,12 +1658,14 @@ final class TypeChecker {
                 effectChecker != null ? effectChecker.constructorSummary(node, ctorIndex) : null;
         EffectSet effs = cs != null ? cs.effects() : EffectSet.EMPTY;
         Set<Integer> forwarded = Set.of();
-        if (ctorIndex >= 0
-                && ctorIndex < node.constructors.size()
-                && node.constructors.get(ctorIndex).initBlock != null) {
+        TypeNode tn = pass.typeNode(node);
+        if (tn != null
+                && ctorIndex >= 0
+                && ctorIndex < tn.constructors.size()
+                && tn.constructors.get(ctorIndex).initBlock != null) {
             forwarded =
                     TypeAnnotations.resolveForwardedParams(
-                            node.constructors.get(ctorIndex).initBlock.effectPrefix(), params);
+                            tn.constructors.get(ctorIndex).initBlock.effectPrefix(), params);
         }
         return new Type.Function(freeVars, params, result, effs, forwarded, Set.of());
     }
@@ -1644,10 +1674,10 @@ final class TypeChecker {
         if (node == null || node.constructors.size() < 2) {
             return;
         }
-        List<Type.TypeVar> classVars = annotator.typeVarsOf(node);
+        List<Type.TypeVar> classVars = annotator.typeVarsOf(node.descriptor);
         List<Type.Function> alts = new ArrayList<>(node.constructors.size());
         for (int i = 0; i < node.constructors.size(); i++) {
-            alts.add(constructorFunctionType(node, i, classVars, List.of()));
+            alts.add(constructorFunctionType(node.descriptor, i, classVars, List.of()));
         }
         String err = OverloadSolver.checkWellFormed(algebra, node.name, alts);
         if (err != null) {

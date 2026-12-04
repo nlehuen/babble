@@ -11,6 +11,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.parser.BabbleParser;
 import org.junit.jupiter.api.Test;

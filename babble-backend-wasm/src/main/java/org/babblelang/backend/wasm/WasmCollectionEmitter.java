@@ -2,7 +2,7 @@ package org.babblelang.backend.wasm;
 
 import java.util.List;
 import java.util.Map;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;

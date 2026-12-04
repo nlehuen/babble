@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Type;
 
 /**
  * Persistent lexical occurrence-typing environment ({@code

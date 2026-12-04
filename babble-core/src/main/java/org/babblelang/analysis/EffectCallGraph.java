@@ -7,6 +7,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -224,7 +226,7 @@ final class EffectCallGraph {
                     }
                 }
             } else if (m instanceof Type.ClassValue cv) {
-                TypedTypeDecl decl = ctx.tree().typeDeclByNodeId(cv.node().id());
+                TypedTypeDecl decl = ctx.tree().typeDeclByNodeId(cv.descriptor().id());
                 if (decl != null) {
                     addCtorTarget(ctx.tree(), decl.id(), Math.max(0, ctorIdx), callableSet, out);
                 }
@@ -264,7 +266,7 @@ final class EffectCallGraph {
         TypedProgramTree tree = ctx.tree();
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
             if (m instanceof Type.Instance inst) {
-                TypedTypeDecl decl = tree.typeDeclByNodeId(inst.node().id());
+                TypedTypeDecl decl = tree.typeDeclByNodeId(inst.descriptor().id());
                 if (decl != null) {
                     for (TypedFieldDecl f : decl.fields()) {
                         if (f.name().equals(memberName)) {
@@ -310,12 +312,13 @@ final class EffectCallGraph {
         }
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(type))) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member mem = ctx.findMember(inst.node(), methodName);
+                TypeDescriptor.Member mem = ctx.findMember(inst.descriptor(), methodName);
                 if (mem == null) {
                     continue;
                 }
-                addMemberCallableByDecl(ctx.tree(), inst.node(), methodName, callableSet, out);
-                Type mt = ctx.memberType(inst.node(), mem);
+                addMemberCallableByDecl(
+                        ctx.tree(), inst.descriptor(), methodName, callableSet, out);
+                Type mt = ctx.memberType(inst.descriptor(), mem);
                 if (mt instanceof Type.Function tf) {
                     int cid = ctx.callableIdOf(tf);
                     if (cid > 0 && callableSet.contains(cid)) {
@@ -343,9 +346,9 @@ final class EffectCallGraph {
         List<Type> memberTypes = new ArrayList<>();
         for (Type m : Type.membersOf(recvType)) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member member = ctx.findMember(inst.node(), fw.fieldName());
+                TypeDescriptor.Member member = ctx.findMember(inst.descriptor(), fw.fieldName());
                 if (member != null) {
-                    memberTypes.add(ctx.memberType(inst.node(), member));
+                    memberTypes.add(ctx.memberType(inst.descriptor(), member));
                 }
             }
         }
@@ -385,22 +388,23 @@ final class EffectCallGraph {
         }
         for (Type m : Type.membersOf(type)) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member ts = ctx.findMember(inst.node(), "toString");
+                TypeDescriptor.Member ts = ctx.findMember(inst.descriptor(), "toString");
                 if (ts != null) {
-                    addMemberCallableByDecl(ctx.tree(), inst.node(), "toString", callableSet, out);
-                    Type mt = ctx.memberType(inst.node(), ts);
+                    addMemberCallableByDecl(
+                            ctx.tree(), inst.descriptor(), "toString", callableSet, out);
+                    Type mt = ctx.memberType(inst.descriptor(), ts);
                     if (mt instanceof Type.Function tf) {
                         int cid = ctx.callableIdOf(tf);
                         if (cid > 0 && callableSet.contains(cid)) {
                             out.add(cid);
                         }
                     }
-                } else if (inst.node().kind() == ClassShape.Kind.VALUE_CLASS) {
-                    for (TypeNode.Member field : inst.node().members.values()) {
+                } else if (inst.descriptor().kind() == ClassShape.Kind.VALUE_CLASS) {
+                    for (TypeDescriptor.Member field : inst.descriptor().members.values()) {
                         if (!field.isMethod()) {
                             addToStringTargets(
                                     ctx,
-                                    ctx.memberType(inst.node(), field),
+                                    ctx.memberType(inst.descriptor(), field),
                                     callableSet,
                                     out,
                                     visited);
@@ -419,7 +423,7 @@ final class EffectCallGraph {
 
     private static void addMemberCallableByDecl(
             TypedProgramTree tree,
-            TypeNode node,
+            TypeDescriptor node,
             String name,
             Set<Integer> callableSet,
             Set<Integer> out) {

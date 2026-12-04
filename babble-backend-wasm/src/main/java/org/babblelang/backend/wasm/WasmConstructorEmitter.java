@@ -6,9 +6,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirClass;
@@ -299,8 +299,7 @@ public final class WasmConstructorEmitter {
             }
             case HirExpr.VarRead v -> {
                 return v.var() != null
-                        && (v.var().kind() == Resolution.Variable.Kind.THIS
-                                || "this".equals(v.var().name()));
+                        && (v.var().kind() == VariableKind.THIS || "this".equals(v.var().name()));
             }
             case HirExpr.ThisFieldInit a -> {
                 return stmtEscapesThisOutsideFields(a.value(), classId);
@@ -1278,8 +1277,7 @@ public final class WasmConstructorEmitter {
             if (!cctx.vars.containsKey(v.id())) {
                 fe.allocateLocalVar(v);
             }
-            if (thisLocal >= 0
-                    && (v.kind() == Resolution.Variable.Kind.THIS || "this".equals(v.name()))) {
+            if (thisLocal >= 0 && (v.kind() == VariableKind.THIS || "this".equals(v.name()))) {
                 WasmFuncEmitter.VarSlot slot = cctx.vars.get(v.id());
                 if (slot != null) {
                     c.localGet(thisLocal);
@@ -1294,7 +1292,7 @@ public final class WasmConstructorEmitter {
             WasmFuncEmitter.EmitCtx cctx, List<HirVar> declaredVars, int thisLocal) {
         WasmCodeBuilder c = cctx.code;
         for (HirVar v : declaredVars) {
-            if (v.kind() == Resolution.Variable.Kind.THIS || "this".equals(v.name())) {
+            if (v.kind() == VariableKind.THIS || "this".equals(v.name())) {
                 WasmFuncEmitter.VarSlot slot = cctx.vars.get(v.id());
                 if (slot != null) {
                     c.localGet(thisLocal);

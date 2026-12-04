@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
 import org.babblelang.analysis.typed.SourceSpan;
@@ -546,10 +549,10 @@ final class EffectChecker {
      * Per-class private fields disqualified from shell-encapsulation (assigned a non-fresh value or
      * escaped from {@code this}); grows monotonically across fixed-point rounds.
      */
-    final Map<TypeNode, Set<String>> nonEncapsulatedPrivateFields = new IdentityHashMap<>();
+    final Map<TypeDescriptor, Set<String>> nonEncapsulatedPrivateFields = new IdentityHashMap<>();
 
     /** Per-class primary-constructor parameters not declared {@code unique}. */
-    final Map<TypeNode, Set<String>> nonUniquePrimaryParams = new IdentityHashMap<>();
+    final Map<TypeDescriptor, Set<String>> nonUniquePrimaryParams = new IdentityHashMap<>();
 
     boolean encapsulatedFieldsChanged = false;
 
@@ -603,11 +606,11 @@ final class EffectChecker {
         visibleSummaries.clear();
     }
 
-    boolean isEncapsulatedPrivateField(TypeNode node, String fieldName) {
+    boolean isEncapsulatedPrivateField(TypeDescriptor node, String fieldName) {
         if (node == null || fieldName == null) {
             return false;
         }
-        TypeNode.Member m = node.members.get(fieldName);
+        TypeDescriptor.Member m = node.members.get(fieldName);
         if (m == null || !m.isPrivate() || m.hasFunction) {
             return false;
         }
@@ -619,11 +622,11 @@ final class EffectChecker {
         return disq == null || !disq.contains(fieldName);
     }
 
-    void disqualifyPrivateField(TypeNode node, String fieldName) {
+    void disqualifyPrivateField(TypeDescriptor node, String fieldName) {
         if (node == null || fieldName == null) {
             return;
         }
-        TypeNode.Member m = node.members.get(fieldName);
+        TypeDescriptor.Member m = node.members.get(fieldName);
         if (m == null || !m.isPrivate() || m.hasFunction) {
             return;
         }
@@ -694,7 +697,7 @@ final class EffectChecker {
         this.currentTree = tree;
         resetInference();
         for (TypedTypeDecl td : tree.types()) {
-            if (td.typeNode() == null) {
+            if (td.typeDescriptor() == null) {
                 continue;
             }
             for (TypedCallable init : td.inits()) {
@@ -702,7 +705,7 @@ final class EffectChecker {
                     for (TypedParam p : init.params()) {
                         if (!p.isUnique()) {
                             nonUniquePrimaryParams
-                                    .computeIfAbsent(td.typeNode(), k -> new HashSet<>())
+                                    .computeIfAbsent(td.typeDescriptor(), k -> new HashSet<>())
                                     .add(p.name());
                         }
                     }
@@ -785,10 +788,10 @@ final class EffectChecker {
     }
 
     private static Type typeOfTypeDecl(TypedTypeDecl td) {
-        if (td == null || td.typeNode() == null) {
+        if (td == null || td.typeDescriptor() == null) {
             return null;
         }
-        return new Type.ClassValue(td.typeNode());
+        return new Type.ClassValue(td.typeDescriptor());
     }
 
     private static List<TypedCallable> collectAnalyzedCallables(TypedProgramTree tree) {
@@ -837,8 +840,8 @@ final class EffectChecker {
                                 effects.explicitVolatile(),
                                 effects.axiomatic());
             }
-        } else if (from instanceof Type.ClassValue cv && !cv.node().isInterface()) {
-            List<TypeNode.Constructor> ctors = cv.node().constructors;
+        } else if (from instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
+            List<TypeDescriptor.Constructor> ctors = cv.descriptor().constructors;
             int targetArity = target.parameters().size();
             boolean anyMatched = false;
             EffectSet joinedEffects = null;
@@ -846,14 +849,14 @@ final class EffectChecker {
             boolean[] joinedBorrow = new boolean[targetArity];
             Arrays.fill(joinedBorrow, true);
             for (int ci = 0; ci < ctors.size(); ci++) {
-                TypeNode.Constructor ctor = ctors.get(ci);
+                TypeDescriptor.Constructor ctor = ctors.get(ci);
                 int minA = ctor.requiredParameters;
                 int maxA = ctor.restIndex >= 0 ? Integer.MAX_VALUE : ctor.parameters.size();
                 if (targetArity < minA || targetArity > maxA) {
                     continue;
                 }
                 anyMatched = true;
-                CallableSummary cs = constructorSummary(cv.node(), ci);
+                CallableSummary cs = constructorSummary(cv.descriptor(), ci);
                 EffectSet cEff = cs != null ? cs.effects() : EffectSet.EMPTY;
                 joinedEffects =
                         joinedEffects == null
@@ -876,7 +879,7 @@ final class EffectChecker {
                 borrowParams = joinedBorrow;
                 borrowRest = false;
             } else {
-                CallableSummary summary = constructorSummary(cv.node());
+                CallableSummary summary = constructorSummary(cv.descriptor());
                 effects = summary != null ? summary.effects() : EffectSet.EMPTY;
                 mutParams = summary != null ? summary.mutParams() : new boolean[0];
                 borrowParams = summary != null ? summary.borrowParams() : new boolean[0];
@@ -900,11 +903,11 @@ final class EffectChecker {
         return true;
     }
 
-    CallableSummary constructorSummary(TypeNode node) {
+    CallableSummary constructorSummary(TypeDescriptor node) {
         return constructorSummary(node, 0);
     }
 
-    CallableSummary constructorSummary(TypeNode node, int ctorIndex) {
+    CallableSummary constructorSummary(TypeDescriptor node, int ctorIndex) {
         if (currentTree != null && node != null) {
             TypedTypeDecl td = currentTree.typeDeclByNodeId(node.id);
             if (td != null) {
@@ -1057,12 +1060,12 @@ final class EffectChecker {
             }
 
             @Override
-            public Type memberType(TypeNode owner, TypeNode.Member member) {
+            public Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
                 return host.memberType(owner, member);
             }
 
             @Override
-            public TypeNode.Member findMember(TypeNode owner, String name) {
+            public TypeDescriptor.Member findMember(TypeDescriptor owner, String name) {
                 return host.findMember(owner, name);
             }
 
@@ -1082,7 +1085,7 @@ final class EffectChecker {
             }
 
             @Override
-            public CallableSummary constructorSummary(TypeNode node, int ctorIndex) {
+            public CallableSummary constructorSummary(TypeDescriptor node, int ctorIndex) {
                 return EffectChecker.this.constructorSummary(node, ctorIndex);
             }
 
@@ -1607,7 +1610,7 @@ final class EffectChecker {
         CallableSummary verified =
                 finalizeSummary(tree, callable, recomputeSummary(tree, callable, converged, true));
         TypedTypeDecl ownerTd = tree.typeDecl(callable.ownerTypeDeclId());
-        TypeNode node = ownerTd != null ? ownerTd.typeNode() : null;
+        TypeDescriptor node = ownerTd != null ? ownerTd.typeDescriptor() : null;
         boolean isValue = ownerTd != null && ownerTd.isValueClass();
         if (callable.body() != null) {
             InitEffectAnalyzer.verifyInitContract(

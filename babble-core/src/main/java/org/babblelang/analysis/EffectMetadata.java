@@ -3,6 +3,8 @@ package org.babblelang.analysis;
 import java.util.HashMap;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.parser.BabbleParser;
 
 /** Effect summary sub-view of {@link ScopeAnalysis} (BIP027-D3). */

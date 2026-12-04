@@ -4,7 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.babblelang.analysis.LoweringTargets;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.IrDumpable;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;

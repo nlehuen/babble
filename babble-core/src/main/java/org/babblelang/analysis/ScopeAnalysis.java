@@ -10,6 +10,7 @@ import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.ParseTreeProperty;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 
@@ -619,14 +620,21 @@ public final class ScopeAnalysis {
         return false;
     }
 
+    boolean isNonCyclicModule(ModuleDescriptor imported) {
+        ModuleDescriptor selfDesc = moduleInterface != null ? moduleInterface.descriptor() : null;
+        return imported != null && imported.isTyped() && !imported.transitivelyDependsOn(selfDesc);
+    }
+
+    boolean isNonCyclicNonDynamicTarget(ModuleDescriptor imported) {
+        return isNonCyclicModule(imported) && !imported.transitivelyHasDynamicImport();
+    }
+
     boolean isNonCyclicModule(ModuleInterface imported) {
-        return imported != null
-                && imported.summary() != null
-                && !transitivelyDependsOn(imported, moduleInterface);
+        return imported != null && isNonCyclicModule(imported.descriptor());
     }
 
     boolean isNonCyclicNonDynamicTarget(ModuleInterface imported) {
-        return isNonCyclicModule(imported) && !imported.transitivelyHasDynamicImport();
+        return imported != null && isNonCyclicNonDynamicTarget(imported.descriptor());
     }
 
     /**

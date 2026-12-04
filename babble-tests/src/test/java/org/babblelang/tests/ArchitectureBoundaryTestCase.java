@@ -64,7 +64,16 @@ public class ArchitectureBoundaryTestCase {
 
     private static final Set<String> AST_FREE_ANALYSIS_CORES =
             Set.of(
-                    "org/babblelang/analysis/Type",
+                    "org/babblelang/analysis/model/Type",
+                    "org/babblelang/analysis/model/TypeDescriptor",
+                    "org/babblelang/analysis/model/ModuleDescriptor",
+                    "org/babblelang/analysis/model/VariableKind",
+                    "org/babblelang/analysis/model/EffectSet",
+                    "org/babblelang/analysis/model/CoreCollectionSpec",
+                    "org/babblelang/analysis/model/PrimitiveKind",
+                    "org/babblelang/analysis/model/IntBounds",
+                    "org/babblelang/analysis/model/IntBoundsArithmetic",
+                    "org/babblelang/analysis/model/LoweringTargets",
                     "org/babblelang/analysis/FieldInitAnalysis",
                     "org/babblelang/analysis/TailCalls",
                     "org/babblelang/analysis/TypeHierarchyIndex",
@@ -91,11 +100,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/AlgebraicTermExtractor",
                     "org/babblelang/analysis/ScpTerminationExtractor",
                     "org/babblelang/analysis/CompilationTarget",
-                    "org/babblelang/analysis/CoreCollectionSpec",
                     "org/babblelang/analysis/CoreRuntimeTypes",
-                    "org/babblelang/analysis/PrimitiveKind",
-                    "org/babblelang/analysis/IntBounds",
-                    "org/babblelang/analysis/LoweringTargets",
                     "org/babblelang/analysis/TypeAlgebra",
                     "org/babblelang/analysis/TypeVariance",
                     "org/babblelang/analysis/JavaTypeBridge",
@@ -280,6 +285,7 @@ public class ArchitectureBoundaryTestCase {
         classes.addAll(compiledClassesUnder("org/babblelang/runtime/wasm"));
         for (CompiledClass cc : compiledClassesUnder("org/babblelang/analysis")) {
             if (cc.internalName().startsWith("org/babblelang/analysis/typed/")
+                    || cc.internalName().startsWith("org/babblelang/analysis/model/")
                     || AST_FREE_ANALYSIS_CORES.contains(topLevelClass(cc.internalName()))) {
                 classes.add(cc);
             }
@@ -300,6 +306,55 @@ public class ArchitectureBoundaryTestCase {
             }
         }
         Assertions.assertEquals(List.of(), violations);
+    }
+
+    @Test
+    public void typedTreeAndModelAreTransitivelyAstIsolated() throws Exception {
+        Map<String, Path> allClasses = new HashMap<>();
+        for (CompiledClass cc : compiledClassesUnder("org/babblelang")) {
+            allClasses.put(cc.internalName(), cc.classFile());
+        }
+        List<CompiledClass> roots = new ArrayList<>();
+        roots.addAll(compiledClassesUnder("org/babblelang/analysis/typed"));
+        roots.addAll(compiledClassesUnder("org/babblelang/analysis/model"));
+        Assertions.assertFalse(roots.isEmpty());
+
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        Map<String, String> parentEdge = new HashMap<>();
+        for (CompiledClass root : roots) {
+            if (parentEdge.putIfAbsent(root.internalName(), "<root>") == null) {
+                queue.add(root.internalName());
+            }
+        }
+
+        List<String> violations = new ArrayList<>();
+        while (!queue.isEmpty()) {
+            String cur = queue.poll();
+            Path cf = allClasses.get(cur);
+            if (cf == null) {
+                continue;
+            }
+            try (InputStream in = Files.newInputStream(cf)) {
+                for (String ref : referencedClasses(in)) {
+                    boolean forbidden =
+                            isAstReference(ref)
+                                    || ref.startsWith("org/babblelang/engine/")
+                                    || (ref.startsWith("org/babblelang/analysis/")
+                                            && !ref.startsWith("org/babblelang/analysis/typed/")
+                                            && !ref.startsWith("org/babblelang/analysis/model/"));
+                    if (forbidden) {
+                        violations.add(cur + " -> " + ref);
+                    } else if (ref.startsWith("org/babblelang/")
+                            && parentEdge.putIfAbsent(ref, cur) == null) {
+                        queue.add(ref);
+                    }
+                }
+            }
+        }
+        Assertions.assertEquals(
+                List.of(),
+                violations.stream().sorted().toList(),
+                "analysis.typed and analysis.model must be transitively isolated from AST and front-end analysis");
     }
 
     @Test

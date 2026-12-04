@@ -7,10 +7,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirClass;
@@ -746,8 +746,7 @@ public final class HirEffectAnalysis {
         if (!v.cell()) {
             return nothrow ? IrEffect.PURE_NOTHROW : IrEffect.PURE_MAY_THROW;
         }
-        if (v.kind() == Resolution.Variable.Kind.THIS
-                || v.kind() == Resolution.Variable.Kind.RECURSE) {
+        if (v.kind() == VariableKind.THIS || v.kind() == VariableKind.RECURSE) {
             return nothrow ? IrEffect.PURE_NOTHROW : IrEffect.PURE_MAY_THROW;
         }
         return nothrow ? IrEffect.READ_SHARED : IrEffect.READ_SHARED_THROW;
@@ -948,7 +947,7 @@ public final class HirEffectAnalysis {
         return !meta.kind().isPrimitive() && !meta.deeplyImmutable() && !meta.frozen();
     }
 
-    public static org.babblelang.analysis.IntBounds boundsOf(HirExpr expr) {
+    public static org.babblelang.analysis.model.IntBounds boundsOf(HirExpr expr) {
         if (expr == null) {
             return null;
         }
@@ -967,23 +966,23 @@ public final class HirEffectAnalysis {
             }
         }
         if (cur instanceof HirExpr.Const c && c.value() instanceof Number n) {
-            return org.babblelang.analysis.IntBounds.exact(n.longValue());
+            return org.babblelang.analysis.model.IntBounds.exact(n.longValue());
         }
         return null;
     }
 
     public static boolean isProvenNonZeroInteger(HirExpr expr) {
-        org.babblelang.analysis.IntBounds b = boundsOf(expr);
+        org.babblelang.analysis.model.IntBounds b = boundsOf(expr);
         return b != null && b.isNonZero();
     }
 
     public static boolean isProvenNonNegativeInt(HirExpr expr) {
-        org.babblelang.analysis.IntBounds b = boundsOf(expr);
+        org.babblelang.analysis.model.IntBounds b = boundsOf(expr);
         return b != null && b.isNonNegative();
     }
 
     public static boolean isProvenPositiveInteger(HirExpr expr) {
-        org.babblelang.analysis.IntBounds b = boundsOf(expr);
+        org.babblelang.analysis.model.IntBounds b = boundsOf(expr);
         return b != null && b.isPositive();
     }
 }

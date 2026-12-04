@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.CompilationTarget;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Core WebAssembly 3.0 WasmGC type hierarchy and type-interning registry for Babble ({@code

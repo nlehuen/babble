@@ -8,6 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 
 /**
  * What the analysis remembers between the inputs of an interactive session
@@ -55,13 +58,13 @@ public final class AnalysisSession {
      * Detached type-node and HOF effect summaries from earlier inputs and their imports
      * (BIP010-D3).
      */
-    final Map<TypeNode, List<Type.TypeVar>> typeNodeVars = new HashMap<>();
+    final Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars = new HashMap<>();
 
-    final Map<TypeNode, List<Type>> parentTypes = new HashMap<>();
-    final Map<TypeNode, Map<String, Type>> typeMemberTypes = new HashMap<>();
-    final Map<TypeNode, List<Type.Parameter>> constructorParams = new HashMap<>();
-    final Map<TypeNode, EffectChecker.CallableSummary> constructorSummaries = new HashMap<>();
-    final Map<TypeNode, List<TypedModuleSummary.ConstructorSignature>> constructorSignatures =
+    final Map<TypeDescriptor, List<Type>> parentTypes = new HashMap<>();
+    final Map<TypeDescriptor, Map<String, Type>> typeMemberTypes = new HashMap<>();
+    final Map<TypeDescriptor, List<Type.Parameter>> constructorParams = new HashMap<>();
+    final Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries = new HashMap<>();
+    final Map<TypeDescriptor, List<TypedModuleSummary.ConstructorSignature>> constructorSignatures =
             new HashMap<>();
     final Map<Type.Function, TypedModuleSummary.CallableEffectTemplate> callableTemplates =
             new IdentityHashMap<>();

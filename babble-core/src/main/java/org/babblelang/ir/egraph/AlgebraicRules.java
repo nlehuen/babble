@@ -2,8 +2,8 @@ package org.babblelang.ir.egraph;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.babblelang.analysis.IntBounds;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Shared declarative algebraic rewrite rules for {@link EGraph} ({@code BIP027-D1}).

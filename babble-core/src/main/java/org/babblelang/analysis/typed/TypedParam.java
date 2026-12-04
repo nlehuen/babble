@@ -1,7 +1,7 @@
 package org.babblelang.analysis.typed;
 
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
 
 /** A resolved parameter of a {@link TypedCallable} (function, primary ctor, or {@code init}). */
 public record TypedParam(

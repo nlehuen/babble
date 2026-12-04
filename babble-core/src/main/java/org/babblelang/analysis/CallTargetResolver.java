@@ -5,6 +5,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -74,7 +78,7 @@ final class CallTargetResolver {
             }
         }
         EvalArgs ev = evalArgs(cj.args());
-        if (receiverExpr != null && cj.member() != null && cj.member().method() != null) {
+        if (receiverExpr != null && cj.member() != null) {
             Type rangeElem =
                     Type.rangeElement(
                             TypeAlgebra.unwrapFrozen(
@@ -88,7 +92,6 @@ final class CallTargetResolver {
                         recvOrig,
                         rangeElem,
                         cj.member().name(),
-                        cj.member().method(),
                         ev.exprs,
                         cj.type());
             }
@@ -251,12 +254,12 @@ final class CallTargetResolver {
             }
         }
         EvalArgs ev = evalArgs(nb.args());
-        if (nb.typeNode() != null && !nb.typeNode().isInterface()) {
+        if (nb.typeDescriptor() != null && !nb.typeDescriptor().isInterface()) {
             return evalClassConstructorCall(
-                    nb.typeNode(),
+                    nb.typeDescriptor(),
                     nb.ctorIndex(),
                     nb,
-                    w.tree.textOf(nb.calleeSpan(), nb.typeNode().name),
+                    w.tree.textOf(nb.calleeSpan(), nb.typeDescriptor().name),
                     nb.args(),
                     ev.exprs,
                     ev.labels,
@@ -404,9 +407,9 @@ final class CallTargetResolver {
         }
 
         // 4. Babble class constructor call via dynamic ClassValue
-        if (calleeType instanceof Type.ClassValue cv && !cv.node().isInterface()) {
+        if (calleeType instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
             return evalClassConstructorCall(
-                    cv.node(),
+                    cv.descriptor(),
                     0,
                     call,
                     calleeLabel,
@@ -578,7 +581,7 @@ final class CallTargetResolver {
     private Reachability.Origin evalImportCall(TypedExpr call, Type resType) {
         boolean staticTopLevelHermeticImport = false;
         if (w.ownerKind == CoreEffectAnalyzer.OwnerKind.TOP_LEVEL) {
-            ModuleInterface imported = w.tree.typingFacts().staticImportedModule(call.nodeId());
+            ModuleDescriptor imported = w.tree.typingFacts().staticImportedModule(call.nodeId());
             if (imported != null && imported.isInitHermetic()) {
                 staticTopLevelHermeticImport = true;
             }
@@ -1030,9 +1033,9 @@ final class CallTargetResolver {
         boolean foundField = false;
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member mem = ec.host.findMember(inst.node(), memberName);
+                TypeDescriptor.Member mem = ec.host.findMember(inst.descriptor(), memberName);
                 if (mem != null) {
-                    if (mem.isMethod() || (inst.node().isInterface() && !mem.isMutable())) {
+                    if (mem.isMethod() || (inst.descriptor().isInterface() && !mem.isMutable())) {
                         return false;
                     }
                     foundField = true;
@@ -1141,7 +1144,7 @@ final class CallTargetResolver {
         if (td == null && cc.ownerTypeDeclId() > 0) {
             td = w.tree.typeDecl(cc.ownerTypeDeclId());
         }
-        TypeNode node = td != null ? td.typeNode() : null;
+        TypeDescriptor node = td != null ? td.typeDescriptor() : null;
         if (node != null) {
             EffectChecker.CallableSummary cs = ec.constructorSummary(node, ctorIdx);
             if (cs != null) {
@@ -1202,7 +1205,7 @@ final class CallTargetResolver {
     }
 
     private Reachability.Origin evalClassConstructorCall(
-            TypeNode node,
+            TypeDescriptor node,
             int ctorIdx,
             TypedExpr call,
             String calleeLabel,

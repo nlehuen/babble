@@ -1,7 +1,7 @@
 package org.babblelang.backend.wasm;
 
 import java.util.List;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
 
 /** Emits Wasm operator-method dispatch hooks ({@code plus}, {@code bitOr}, {@code bitNot}, ...). */

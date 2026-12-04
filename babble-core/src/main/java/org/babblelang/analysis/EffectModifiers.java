@@ -11,6 +11,8 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleParser;
 
@@ -757,7 +759,8 @@ final class EffectModifiers {
                     }
                 }
                 if (ctorIdx >= 0) {
-                    List<Type.Parameter> params = checker.constructorParameters(node, ctorIdx);
+                    List<Type.Parameter> params =
+                            checker.constructorParameters(node.descriptor, ctorIdx);
                     if (params != null) {
                         validateCallingClause(init.effectPrefix(), declaredBorrows(init, params));
                     }

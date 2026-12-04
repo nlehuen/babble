@@ -8,6 +8,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
@@ -89,8 +92,8 @@ final class InitEffectAnalyzer {
             EffectChecker.CallableSummary current,
             boolean emitDiagnostics) {
         TypedTypeDecl ownerTd = tree.typeDecl(init.ownerTypeDeclId());
-        TypeNode node = ownerTd != null ? ownerTd.typeNode() : null;
-        TypeNode.Constructor ctor =
+        TypeDescriptor node = ownerTd != null ? ownerTd.typeDescriptor() : null;
+        TypeDescriptor.Constructor ctor =
                 node != null && init.ctorIndex() >= 0 && init.ctorIndex() < node.constructors.size()
                         ? node.constructors.get(init.ctorIndex())
                         : null;
@@ -169,7 +172,7 @@ final class InitEffectAnalyzer {
 
     static void verifyInit(EffectChecker ec, TypedProgramTree tree, TypedCallable init) {
         TypedTypeDecl ownerTd = tree.typeDecl(init.ownerTypeDeclId());
-        TypeNode node = ownerTd != null ? ownerTd.typeNode() : null;
+        TypeDescriptor node = ownerTd != null ? ownerTd.typeDescriptor() : null;
         boolean isValue = ownerTd != null && ownerTd.isValueClass();
         EffectChecker.CallableSummary converged = ec.summaries.get(init.id());
         EffectChecker.CallableSummary verified =
@@ -180,7 +183,7 @@ final class InitEffectAnalyzer {
     static void verifyInitContract(
             EffectChecker ec,
             SourceSpan reportAt,
-            TypeNode node,
+            TypeDescriptor node,
             boolean isValue,
             ParsedEffectPrefix prefix,
             EffectChecker.CallableSummary verified) {
@@ -775,7 +778,7 @@ final class InitEffectAnalyzer {
     }
 
     static boolean isDirectPrimaryFieldConstructor(
-            TypedProgramTree tree, TypeNode node, int ctorIdx) {
+            TypedProgramTree tree, TypeDescriptor node, int ctorIdx) {
         if (tree == null || node == null || ctorIdx != 0) {
             return false;
         }

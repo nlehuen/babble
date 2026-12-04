@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.StructuredFlow;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -96,7 +98,7 @@ final class FieldInitAnalysis {
     }
 
     private void checkClass(TypedTypeDecl decl) {
-        TypeNode node = decl.typeNode();
+        TypeDescriptor node = decl.typeDescriptor();
         FieldMap fm = FieldMap.of(decl);
         boolean isValue = decl.isValueClass();
         boolean hasPrimaryHeader = decl.hasPrimaryHeader();
@@ -108,7 +110,7 @@ final class FieldInitAnalysis {
             if (ctorIdx < 0 || ctorIdx >= node.constructors.size()) {
                 continue;
             }
-            TypeNode.Constructor ctor = node.constructors.get(ctorIdx);
+            TypeDescriptor.Constructor ctor = node.constructors.get(ctorIdx);
             if (ctor.isPrimary) {
                 if (init.body() != null) {
                     rejectDelegatingCallInPrimaryInit(init.body());
@@ -159,7 +161,7 @@ final class FieldInitAnalysis {
             if (ctorIdx < 0 || ctorIdx >= node.constructors.size()) {
                 continue;
             }
-            TypeNode.Constructor ctor = node.constructors.get(ctorIdx);
+            TypeDescriptor.Constructor ctor = node.constructors.get(ctorIdx);
             if (ctor.delegateIndex == -2) {
                 continue;
             }
@@ -242,7 +244,7 @@ final class FieldInitAnalysis {
             checkValueClassInlineThisEscape(decl, fm);
         }
         boolean allSafe = isInlineDefFinalSafe(decl, fm);
-        for (TypeNode.Constructor ctor : node.constructors) {
+        for (TypeDescriptor.Constructor ctor : node.constructors) {
             if (!ctor.allDefFieldsFinalSafe) {
                 allSafe = false;
                 break;
@@ -314,7 +316,7 @@ final class FieldInitAnalysis {
     private static BitSet initialParamFields(TypedTypeDecl decl, FieldMap fm) {
         BitSet initialized = new BitSet(fm.count);
         for (int i = 0; i < fm.count; i++) {
-            if (decl.typeNode().parameterMembers.contains(fm.memberIndex[i])) {
+            if (decl.typeDescriptor().parameterMembers.contains(fm.memberIndex[i])) {
                 initialized.set(i);
             }
         }
@@ -497,8 +499,8 @@ final class FieldInitAnalysis {
     private void checkDelegationCycle(
             TypedTypeDecl decl, int idx, int[] color, Map<Integer, SourceSpan> delegateSpans) {
         color[idx] = 1;
-        TypeNode node = decl.typeNode();
-        TypeNode.Constructor ctor = node.constructors.get(idx);
+        TypeDescriptor node = decl.typeDescriptor();
+        TypeDescriptor.Constructor ctor = node.constructors.get(idx);
         int next = ctor.delegateIndex;
         if (next >= 0 && next < node.constructors.size()) {
             if (color[next] == 1) {
@@ -608,7 +610,7 @@ final class FieldInitAnalysis {
     }
 
     private void checkDelegatingBody(
-            TypedTypeDecl decl, TypeNode.Constructor ctor, FieldMap fm, TypedExpr body) {
+            TypedTypeDecl decl, TypeDescriptor.Constructor ctor, FieldMap fm, TypedExpr body) {
         List<TypedExpr> stmts =
                 body instanceof TypedExpr.Block blk ? blk.statements() : List.of(body);
         int delIdx = ctor.delegateStmtIndex;

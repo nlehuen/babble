@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.CharRange;
@@ -36,7 +39,7 @@ public class ModalKindsAndPurityTestCase {
                     }
 
                     @Override
-                    public Type memberType(TypeNode node, TypeNode.Member member) {
+                    public Type memberType(TypeDescriptor node, TypeDescriptor.Member member) {
                         return Type.ERROR;
                     }
 
@@ -104,35 +107,44 @@ public class ModalKindsAndPurityTestCase {
         Type sb = new Type.JavaInstance(StringBuilder.class);
         Type.TypeVar tv = new Type.TypeVar(new Type.SymbolId("Box"), "T", 0);
 
-        TypeNode topRec =
-                new TypeNode(null, "TopRec", ClassShape.Kind.VALUE_CLASS, "TopRec", null, null);
-        topRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
-        topRec.members.put(
-                "m", new TypeNode.Member("m", ClassShape.METHOD, 1, null, null, false, null));
+        TypeDescriptor topRec =
+                new TypeDescriptor(
+                        "TopRec", ClassShape.Kind.VALUE_CLASS, "TopRec", List.of(), true);
+        topRec.members.put("x", new TypeDescriptor.Member("x", 0, 0, false, false));
+        topRec.members.put("m", new TypeDescriptor.Member("m", ClassShape.METHOD, 1, false, false));
 
-        TypeNode recSelf =
-                new TypeNode(null, "Node", ClassShape.Kind.VALUE_CLASS, "Node", null, null);
-        recSelf.members.put("v", new TypeNode.Member("v", 0, 0, null, null, false, null));
-        recSelf.members.put("next", new TypeNode.Member("next", 0, 1, null, null, false, null));
+        TypeDescriptor recSelf =
+                new TypeDescriptor("Node", ClassShape.Kind.VALUE_CLASS, "Node", List.of(), true);
+        recSelf.members.put("v", new TypeDescriptor.Member("v", 0, 0, false, false));
+        recSelf.members.put("next", new TypeDescriptor.Member("next", 0, 1, false, false));
 
-        TypeNode genRec = new TypeNode(null, "Box", ClassShape.Kind.VALUE_CLASS, "Box", null, null);
-        genRec.members.put("v", new TypeNode.Member("v", 0, 0, null, null, false, null));
+        TypeDescriptor genRec =
+                new TypeDescriptor("Box", ClassShape.Kind.VALUE_CLASS, "Box", List.of("T"), true);
+        genRec.members.put("v", new TypeDescriptor.Member("v", 0, 0, false, false));
 
-        ScopeNode fnScope = new ScopeNode(ScopeNode.Kind.FUNCTION, null, null, null);
-        TypeNode localRec =
-                new TypeNode(
-                        null, "LocalRec", ClassShape.Kind.VALUE_CLASS, "LocalRec", fnScope, null);
-        localRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
+        TypeDescriptor localRec =
+                new TypeDescriptor(
+                        "LocalRec",
+                        ClassShape.Kind.VALUE_CLASS,
+                        "LocalRec",
+                        List.of(),
+                        true,
+                        false);
+        localRec.members.put("x", new TypeDescriptor.Member("x", 0, 0, false, false));
 
-        TypeNode capRec =
-                new TypeNode(null, "CapRec", ClassShape.Kind.VALUE_CLASS, "CapRec", null, null);
-        capRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
+        TypeDescriptor capRec =
+                new TypeDescriptor(
+                        "CapRec", ClassShape.Kind.VALUE_CLASS, "CapRec", List.of(), true);
+        capRec.members.put("x", new TypeDescriptor.Member("x", 0, 0, false, false));
 
-        TypeNode mutCls = new TypeNode(null, "Mut", ClassShape.Kind.CLASS, "Mut", null, null);
-        TypeNode objNode = new TypeNode(null, "Obj", ClassShape.Kind.OBJECT, "Obj", null, null);
-        TypeNode errRec =
-                new TypeNode(null, "ErrRec", ClassShape.Kind.VALUE_CLASS, "ErrRec", null, null);
-        errRec.members.put("x", new TypeNode.Member("x", 0, 0, null, null, false, null));
+        TypeDescriptor mutCls =
+                new TypeDescriptor("Mut", ClassShape.Kind.CLASS, "Mut", List.of(), true);
+        TypeDescriptor objNode =
+                new TypeDescriptor("Obj", ClassShape.Kind.OBJECT, "Obj", List.of(), true);
+        TypeDescriptor errRec =
+                new TypeDescriptor(
+                        "ErrRec", ClassShape.Kind.VALUE_CLASS, "ErrRec", List.of(), true);
+        errRec.members.put("x", new TypeDescriptor.Member("x", 0, 0, false, false));
 
         Type.Instance recSelfInst = new Type.Instance(recSelf);
         Type.Instance genInt = new Type.Instance(genRec, List.of(Type.INT));
@@ -148,7 +160,8 @@ public class ModalKindsAndPurityTestCase {
                             }
 
                             @Override
-                            public Type memberType(TypeNode node, TypeNode.Member member) {
+                            public Type memberType(
+                                    TypeDescriptor node, TypeDescriptor.Member member) {
                                 if (node == topRec || node == localRec || node == capRec) {
                                     return Type.INT;
                                 }
@@ -171,7 +184,7 @@ public class ModalKindsAndPurityTestCase {
                             }
 
                             @Override
-                            public boolean capturesEnclosing(TypeNode node) {
+                            public boolean capturesEnclosing(TypeDescriptor node) {
                                 return node == capRec;
                             }
                         });

@@ -1,4 +1,4 @@
-package org.babblelang.analysis;
+package org.babblelang.analysis.model;
 
 import java.util.Collections;
 import java.util.EnumSet;
@@ -20,7 +20,7 @@ import org.babblelang.effects.Effect;
 public final class EffectSet {
 
     /** Canonical algebraic modifier display order. */
-    static final Effect[] ALGEBRAIC_ORDER = {
+    public static final Effect[] ALGEBRAIC_ORDER = {
         Effect.IDEMPOTENT, Effect.COMMUTATIVE, Effect.ASSOCIATIVE, Effect.MONOTONE, Effect.INJECTIVE
     };
 
@@ -399,7 +399,7 @@ public final class EffectSet {
         return formatSurface(effects, showIO, showVolatile, mutThis, showShared);
     }
 
-    static String formatSurface(
+    public static String formatSurface(
             Set<Effect> set,
             boolean showIO,
             boolean showVolatile,

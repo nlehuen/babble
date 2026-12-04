@@ -7,6 +7,8 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.CharRange;
 import org.babblelang.runtime.jvm.DoubleRange;
@@ -26,11 +28,11 @@ import org.babblelang.runtime.jvm.Range;
  * its members cross; a Java class the axioms say is {@code immutable} crosses what its type
  * arguments cross; an {@code object} with no fields crosses everything; a record ({@code value}
  * class) crosses what its fields' types cross, so its kind is a dependency on its own type
- * parameters — computed once per {@link TypeNode} and cached, rather than walking the fields of
- * every record at every question.
+ * parameters — computed once per {@link TypeDescriptor} and cached, rather than walking the fields
+ * of every record at every question.
  *
- * <p>The cache is per {@link TypeNode}, and a node's fields only settle once slot inference has
- * converged: {@link #setCaching} turns it on for the phases that run on settled types (effect
+ * <p>The cache is per {@link TypeDescriptor}, and a node's fields only settle once slot inference
+ * has converged: {@link #setCaching} turns it on for the phases that run on settled types (effect
  * inference and verification), and every change of phase drops what it holds.
  *
  * <p>AST-free.
@@ -98,7 +100,7 @@ final class ModalKindTable {
          * The declared or inferred type of a field of {@code node}, in terms of the node's type
          * parameters; {@link Type#ERROR} if unknown.
          */
-        Type memberType(TypeNode node, TypeNode.Member member);
+        Type memberType(TypeDescriptor node, TypeDescriptor.Member member);
 
         /** The bindings of an instance's node's type parameters to its type arguments. */
         Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance);
@@ -106,22 +108,23 @@ final class ModalKindTable {
         /**
          * Whether {@code node} captures any enclosing lexical variables (e.g. local object/record).
          */
-        default boolean capturesEnclosing(TypeNode node) {
+        default boolean capturesEnclosing(TypeDescriptor node) {
             return false;
         }
     }
 
     private final Types types;
-    private final Map<TypeNode, ModalKind> nodeKinds = new IdentityHashMap<>();
-    private final Map<TypeNode, ModalKind> valueNodeKinds = new IdentityHashMap<>();
+    private final Map<TypeDescriptor, ModalKind> nodeKinds = new IdentityHashMap<>();
+    private final Map<TypeDescriptor, ModalKind> valueNodeKinds = new IdentityHashMap<>();
 
     /**
      * The nodes whose kind is being computed: a record reaching itself assumes it crosses (greatest
      * fixpoint).
      */
-    private final Set<TypeNode> inProgress = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<TypeDescriptor> inProgress =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private final Set<TypeNode> valueInProgress =
+    private final Set<TypeDescriptor> valueInProgress =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
     private boolean caching;
@@ -144,7 +147,7 @@ final class ModalKindTable {
                     }
 
                     @Override
-                    public Type memberType(TypeNode node, TypeNode.Member member) {
+                    public Type memberType(TypeDescriptor node, TypeDescriptor.Member member) {
                         return checker.memberType(node, member);
                     }
 
@@ -154,7 +157,7 @@ final class ModalKindTable {
                     }
 
                     @Override
-                    public boolean capturesEnclosing(TypeNode node) {
+                    public boolean capturesEnclosing(TypeDescriptor node) {
                         return checker.capturesEnclosing(node);
                     }
                 });
@@ -223,13 +226,13 @@ final class ModalKindTable {
             return kind;
         }
         if (type instanceof Type.Instance inst) {
-            if (inst.node().kind == ClassShape.Kind.OBJECT) {
-                return (hasFields(inst.node()) || types.capturesEnclosing(inst.node()))
+            if (inst.descriptor().kind == ClassShape.Kind.OBJECT) {
+                return (hasFields(inst.descriptor()) || types.capturesEnclosing(inst.descriptor()))
                         ? ModalKind.NEVER
                         : ModalKind.ALWAYS;
             }
-            if (inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
-                return instantiate(nodeKind(inst.node()), types.instanceEnv(inst));
+            if (inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
+                return instantiate(nodeKind(inst.descriptor()), types.instanceEnv(inst));
             }
         }
         return ModalKind.NEVER;
@@ -255,7 +258,7 @@ final class ModalKindTable {
     }
 
     /** The kind of a record's instances, in terms of its own type parameters. */
-    private ModalKind nodeKind(TypeNode node) {
+    private ModalKind nodeKind(TypeDescriptor node) {
         ModalKind cached = nodeKinds.get(node);
         if (cached != null) {
             return cached;
@@ -275,7 +278,7 @@ final class ModalKindTable {
         inProgress.add(node);
         ModalKind kind = ModalKind.ALWAYS;
         try {
-            for (TypeNode.Member member : node.members.values()) {
+            for (TypeDescriptor.Member member : node.members.values()) {
                 if (member.isMethod() || member.hasFunction) {
                     continue;
                 }
@@ -297,8 +300,8 @@ final class ModalKindTable {
         return kind;
     }
 
-    private static boolean hasFields(TypeNode node) {
-        for (TypeNode.Member member : node.members.values()) {
+    private static boolean hasFields(TypeDescriptor node) {
+        for (TypeDescriptor.Member member : node.members.values()) {
             if (!member.isMethod() && !member.hasFunction) {
                 return true;
             }
@@ -352,8 +355,9 @@ final class ModalKindTable {
             }
             return kind;
         }
-        if (type instanceof Type.Instance inst && inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
-            return instantiateValue(valueNodeKind(inst.node()), types.instanceEnv(inst));
+        if (type instanceof Type.Instance inst
+                && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
+            return instantiateValue(valueNodeKind(inst.descriptor()), types.instanceEnv(inst));
         }
         return ModalKind.NEVER;
     }
@@ -375,7 +379,7 @@ final class ModalKindTable {
         return result;
     }
 
-    private ModalKind valueNodeKind(TypeNode node) {
+    private ModalKind valueNodeKind(TypeDescriptor node) {
         ModalKind cached = valueNodeKinds.get(node);
         if (cached != null) {
             return cached;
@@ -395,7 +399,7 @@ final class ModalKindTable {
         valueInProgress.add(node);
         ModalKind kind = ModalKind.ALWAYS;
         try {
-            for (TypeNode.Member member : node.members.values()) {
+            for (TypeDescriptor.Member member : node.members.values()) {
                 if (member.isMethod() || member.hasFunction) {
                     continue;
                 }
@@ -415,10 +419,10 @@ final class ModalKindTable {
         return kind;
     }
 
-    private boolean isSingleEvalTopLevelRecord(TypeNode node) {
+    private boolean isSingleEvalTopLevelRecord(TypeDescriptor node) {
         return node.kind == ClassShape.Kind.VALUE_CLASS
                 && node.staticTopLevel
                 && !types.capturesEnclosing(node)
-                && (node.scope == null || node.scope.kind == ScopeNode.Kind.FILE);
+                && node.fileScope;
     }
 }

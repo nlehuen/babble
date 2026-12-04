@@ -1,6 +1,6 @@
 package org.babblelang.tests;
 
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.egraph.AlgebraicRules;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;

@@ -6,8 +6,8 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
@@ -478,7 +478,7 @@ public final class WasmFuncEmitter {
             }
             for (HirVar v : hf.declaredVars()) {
                 if (thisLocal >= 0
-                        && (v.kind() == org.babblelang.analysis.Resolution.Variable.Kind.THIS
+                        && (v.kind() == org.babblelang.analysis.model.VariableKind.THIS
                                 || "this".equals(v.name()))) {
                     if (v.cell()) {
                         int cellLocal = ctx.newLocal("cell_this", WasmValType.ref(ts.refCellType));

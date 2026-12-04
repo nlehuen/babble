@@ -1,6 +1,9 @@
 package org.babblelang.analysis;
 
 import java.util.List;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.SourceSpan;
 
@@ -14,7 +17,7 @@ interface EffectHost {
 
     LoweringSink loweringSink();
 
-    ModuleInterface moduleInterface();
+    ModuleDescriptor moduleInterface();
 
     AxiomData.AxiomTable localAxioms();
 
@@ -24,13 +27,13 @@ interface EffectHost {
 
     boolean isDeeplyImmutable(Type type);
 
-    Type memberType(TypeNode owner, TypeNode.Member member);
+    Type memberType(TypeDescriptor owner, TypeDescriptor.Member member);
 
-    Type instanceMemberType(Type.Instance inst, TypeNode.Member member);
+    Type instanceMemberType(Type.Instance inst, TypeDescriptor.Member member);
 
-    TypeNode.Member findMember(TypeNode owner, String name);
+    TypeDescriptor.Member findMember(TypeDescriptor owner, String name);
 
-    List<Type.Parameter> constructorParameters(TypeNode node, int ctorIndex);
+    List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIndex);
 
     boolean assignable(Type from, Type to);
 
@@ -46,17 +49,17 @@ interface EffectHost {
 
     TypeChecker.ForIterableInfo resolveForIterableInfo(Type iterType);
 
-    boolean isModuleExportImmutable(ModuleInterface mod, String fieldName, Type resType);
+    boolean isModuleExportImmutable(ModuleDescriptor mod, String fieldName, Type resType);
 
     boolean hasTypeDiagnosticIn(SourceSpan span);
 
     EffectChecker.CallableSummary externalSummaryOf(Type.Function fn);
 
-    EffectChecker.CallableSummary remoteConstructorSummary(TypeNode node, int ctorIndex);
+    EffectChecker.CallableSummary remoteConstructorSummary(TypeDescriptor node, int ctorIndex);
 
     TypedModuleSummary.CallableEffectTemplate remoteCallableTemplate(Type.Function fn);
 
-    int memberCallableId(TypeNode.Member member);
+    int memberCallableId(TypeDescriptor.Member member);
 
     void effectDiagnostic(String message, SourceSpan at);
 

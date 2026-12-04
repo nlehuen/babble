@@ -12,6 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.JavaTypes;
 
@@ -222,9 +227,9 @@ final class CallSolver {
                             expected);
             return instantiateCapturedCallings(result, function.parameters(), arguments);
         }
-        if (callee instanceof Type.ClassValue value && !value.node().isInterface()) {
+        if (callee instanceof Type.ClassValue value && !value.descriptor().isInterface()) {
             return callClassConstructor(
-                    value.node(), value.typeArguments(), arguments, ctx, expected, false);
+                    value.descriptor(), value.typeArguments(), arguments, ctx, expected, false);
         }
         if (callee instanceof Type.JavaClassValue value) {
             Class<?> java = value.type();
@@ -348,7 +353,7 @@ final class CallSolver {
     }
 
     Type callClassConstructor(
-            TypeNode node,
+            TypeDescriptor node,
             List<Type> explicitTypeArgs,
             List<BabbleParser.CallParameterContext> arguments,
             BabbleParser.CallContext ctx,
@@ -359,19 +364,20 @@ final class CallSolver {
     }
 
     Type callDelegatingConstructor(
-            TypeNode node,
+            TypeDescriptor node,
             List<Type.TypeVar> classVars,
             BabbleParser.CallContext ctx,
             Type expected) {
         return constructors.callDelegatingConstructor(node, classVars, ctx, expected);
     }
 
-    void checkConstructorVisibility(TypeNode node, int ctorIndex, BabbleParser.CallContext ctx) {
+    void checkConstructorVisibility(
+            TypeDescriptor node, int ctorIndex, BabbleParser.CallContext ctx) {
         constructors.checkConstructorVisibility(node, ctorIndex, ctx);
     }
 
     Type bindSingleConstructor(
-            TypeNode node,
+            TypeDescriptor node,
             int ctorIndex,
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs,
@@ -1094,7 +1100,7 @@ final class CallSolver {
             Type resultPattern,
             boolean uniqueResult,
             Set<Integer> forwardedEffectParams,
-            TypeNode ctorNode,
+            TypeDescriptor ctorNode,
             List<BabbleParser.CallParameterContext> arguments,
             BabbleParser.CallContext ctx,
             String description,
@@ -1309,7 +1315,7 @@ final class CallSolver {
             List<Type.TypeVar> solvingList,
             List<Type.Parameter> parameters,
             Type resultPattern,
-            TypeNode ctorNode,
+            TypeDescriptor ctorNode,
             Map<Type.TypeVar, Type> inferred) {
         for (Type.Parameter p : parameters) {
             TypeAlgebra.BadArraySubstitution bad =
@@ -1682,12 +1688,12 @@ final class CallSolver {
             }
             return specialized;
         }
-        if (target instanceof Type.ClassValue cv && !cv.node().isInterface()) {
+        if (target instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
             if (!cv.typeArguments().isEmpty()) {
                 checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
-            TypeNode node = cv.node();
+            TypeDescriptor node = cv.descriptor();
             List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node);
             if (classVars.size() != explicitTypeArgs.size()) {
                 checker.warn(

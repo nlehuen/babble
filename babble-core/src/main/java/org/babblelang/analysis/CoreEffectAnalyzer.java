@@ -8,6 +8,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
@@ -338,13 +342,13 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
     @Override
     public boolean isEncapsulatedPrivateField(String fieldName) {
-        TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+        TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
         return ec.isEncapsulatedPrivateField(tn, fieldName);
     }
 
     @Override
     public void recordPrivateFieldEscape(Reachability.Origin orig) {
-        TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+        TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
         if (tn == null || orig == null || orig == Reachability.Origin.IMMUTABLE) {
             return;
         }
@@ -353,7 +357,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         checkPathsForPrivateFieldEscape(tn, orig.allFieldPaths());
     }
 
-    private void checkPathsForPrivateFieldEscape(TypeNode tn, Set<Reachability.PathKey> paths) {
+    private void checkPathsForPrivateFieldEscape(
+            TypeDescriptor tn, Set<Reachability.PathKey> paths) {
         for (Reachability.PathKey pk : paths) {
             if (pk.root() == Reachability.THIS_KEY
                     && pk.segments().size() == 1
@@ -369,7 +374,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 || (orig.owned() && !orig.external && orig.params.isEmpty() && !orig.aliasesThis);
     }
 
-    void recordPrivateFieldWrite(TypeNode targetNode, String fieldName, Reachability.Origin rhs) {
+    void recordPrivateFieldWrite(
+            TypeDescriptor targetNode, String fieldName, Reachability.Origin rhs) {
         if (targetNode == null || fieldName == null) {
             return;
         }
@@ -379,7 +385,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     void tagPrivateFieldOwnerAlias(String fieldName, Object localOwner) {
-        TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+        TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
         if (tn == null || fieldName == null || localOwner == null) {
             return;
         }
@@ -918,7 +924,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
             String fieldName = def.name();
             Object rhsOwner = init.owned() ? init.uniqueOwner : null;
-            TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+            TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
             recordPrivateFieldWrite(tn, fieldName, init);
             markStoredOrigin(init, "field " + fieldName, def);
             tagPrivateFieldOwnerAlias(fieldName, rhsOwner);
@@ -1077,7 +1083,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         if (flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(recv)) {
             MatchEffectAnalyzer.checkCaseConstructingFieldAssign(this, recv, assignedName, assign);
             Object rhsOwner = rhs.owned() ? rhs.uniqueOwner : null;
-            TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+            TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
             recordPrivateFieldWrite(tn, assignedName, rhs);
             Reachability.Origin res =
                     InitEffectAnalyzer.recordConstructingFieldStore(
@@ -1087,12 +1093,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         Object rhsOwner = rhs.owned() ? rhs.uniqueOwner : null;
         if (InitEffectAnalyzer.isDirectThisExpr(recv)) {
-            TypeNode tn = ownerTypeDecl != null ? ownerTypeDecl.typeNode() : null;
+            TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
             recordPrivateFieldWrite(tn, assignedName, rhs);
         } else {
             for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(recvType))) {
                 if (m instanceof Type.Instance inst) {
-                    ec.disqualifyPrivateField(inst.node(), assignedName);
+                    ec.disqualifyPrivateField(inst.descriptor(), assignedName);
                 }
             }
         }
@@ -1109,9 +1115,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         List<Type> memberTypes = new ArrayList<>();
         for (Type m : Type.membersOf(unwrapped)) {
             if (m instanceof Type.Instance inst) {
-                TypeNode.Member member = ec.host.findMember(inst.node(), fieldName);
+                TypeDescriptor.Member member = ec.host.findMember(inst.descriptor(), fieldName);
                 if (member != null) {
-                    memberTypes.add(ec.host.memberType(inst.node(), member));
+                    memberTypes.add(ec.host.memberType(inst.descriptor(), member));
                 }
             }
         }
@@ -1271,7 +1277,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             return Reachability.Origin.ofExternal(null, immRes);
         }
         if (recvType instanceof Type.ClassValue cv) {
-            TypeNode.Member sm = cv.node().statics.get(fieldName);
+            TypeDescriptor.Member sm = cv.descriptor().statics.get(fieldName);
             if (sm != null
                     && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
                 accum.deterministic = false;
@@ -1389,22 +1395,22 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
             if (m instanceof Type.Instance inst) {
-                TypedTypeDecl td = tree.typeDeclByNodeId(inst.node().id);
+                TypedTypeDecl td = tree.typeDeclByNodeId(inst.descriptor().id);
                 if (td != null
                         && td.inFile()
                         && (td.kind() == ClassShape.Kind.CLASS
                                 || td.kind() == ClassShape.Kind.VALUE_CLASS)
                         && FieldInitAnalysis.classMayThrowFieldTdz(tree, td)) {
-                    TypeNode.Member member = inst.node().members.get(fieldName);
+                    TypeDescriptor.Member member = inst.descriptor().members.get(fieldName);
                     if (member != null
                             && !member.isMethod()
                             && !member.hasFunction
-                            && !inst.node().parameterMembers.contains(member.index)) {
+                            && !inst.descriptor().parameterMembers.contains(member.index)) {
                         return true;
                     }
-                } else if (inst.node().kind == ClassShape.Kind.OBJECT
-                        || inst.node().isInterface()) {
-                    TypeNode.Member member = ec.host.findMember(inst.node(), fieldName);
+                } else if (inst.descriptor().kind == ClassShape.Kind.OBJECT
+                        || inst.descriptor().isInterface()) {
+                    TypeDescriptor.Member member = ec.host.findMember(inst.descriptor(), fieldName);
                     if (member != null && !member.isMethod() && !member.hasFunction) {
                         return true;
                     }
@@ -1440,7 +1446,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         if (recvType != null && fieldName != null) {
             for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
                 if (m instanceof Type.Instance inst) {
-                    TypeNode.Member member = ec.host.findMember(inst.node(), fieldName);
+                    TypeDescriptor.Member member = ec.host.findMember(inst.descriptor(), fieldName);
                     if (member != null) {
                         int mcid = ec.host.memberCallableId(member);
                         if (mcid > 0) {
@@ -1464,7 +1470,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
             if (m instanceof Type.Instance inst) {
-                ClassShape.Kind kind = inst.node().kind;
+                ClassShape.Kind kind = inst.descriptor().kind;
                 if (kind == ClassShape.Kind.VALUE_CLASS) {
                     continue;
                 }
@@ -1474,7 +1480,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     }
                     continue;
                 }
-                TypeNode.Member member = inst.node().members.get(fieldName);
+                TypeDescriptor.Member member = inst.descriptor().members.get(fieldName);
                 if (member == null || member.isMutable()) {
                     return true;
                 }

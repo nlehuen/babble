@@ -2,6 +2,8 @@ package org.babblelang.analysis;
 
 import java.util.EnumSet;
 import java.util.List;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
 import org.babblelang.ir.egraph.ENode;
 import org.junit.jupiter.api.Assertions;

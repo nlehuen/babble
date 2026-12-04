@@ -6,9 +6,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirClass;
@@ -823,7 +823,7 @@ public final class WasmObjectSystem {
         return switch (e) {
             case HirExpr.VarRead v ->
                     v.var() != null
-                            && (v.var().kind() == Resolution.Variable.Kind.THIS
+                            && (v.var().kind() == VariableKind.THIS
                                     || "this".equals(v.var().name()));
             case HirExpr.ThisRef ignored -> true;
             case HirExpr.ThisFieldGet g ->

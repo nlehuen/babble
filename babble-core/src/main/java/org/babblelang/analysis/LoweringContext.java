@@ -1,6 +1,10 @@
 package org.babblelang.analysis;
 
 import java.util.List;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.TypedProgramTree;
 
@@ -16,19 +20,19 @@ interface LoweringContext {
 
     TypeAlgebra algebra();
 
-    Type memberType(TypeNode owner, TypeNode.Member member);
+    Type memberType(TypeDescriptor owner, TypeDescriptor.Member member);
 
-    List<Type.TypeVar> typeVarsOf(TypeNode node);
+    List<Type.TypeVar> typeVarsOf(TypeDescriptor node);
 
-    List<Type.Parameter> constructorParameters(TypeNode node, int ctorIdx);
+    List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIdx);
 
     boolean isDeeplyImmutable(Type type);
 
     boolean hasValueIdentity(Type type);
 
-    boolean isNonCyclicModule(ModuleInterface mod);
+    boolean isNonCyclicModule(ModuleDescriptor mod);
 
-    boolean isNonCyclicNonDynamicTarget(ModuleInterface mod);
+    boolean isNonCyclicNonDynamicTarget(ModuleDescriptor mod);
 
     void onTypeHierarchy(String typeId, LoweringTargets.TypeHierarchyInfo info);
 

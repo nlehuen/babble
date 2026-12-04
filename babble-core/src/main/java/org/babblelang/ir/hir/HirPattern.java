@@ -1,8 +1,8 @@
 package org.babblelang.ir.hir;
 
 import java.util.List;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Sealed hierarchy of target-neutral HIR patterns for {@link HirExpr.Match} ({@code BIP038-D10}).

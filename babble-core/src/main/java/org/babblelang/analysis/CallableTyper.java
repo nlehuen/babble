@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.JavaTypes;
 
@@ -888,10 +890,12 @@ final class CallableTyper {
             }
             String memberName = ScopeAnalysis.selectorName(sel);
             TypeNode.Member member = null;
-            if (recv instanceof Type.Instance inst && !inst.node().isInterface()) {
-                member = inst.node().members.get(memberName);
+            if (recv instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+                TypeNode tn = checker.pass.typeNode(inst.descriptor());
+                member = tn != null ? tn.members.get(memberName) : null;
             } else if (recv instanceof Type.ClassValue cv) {
-                member = cv.node().statics.get(memberName);
+                TypeNode tn = checker.pass.typeNode(cv.descriptor());
+                member = tn != null ? tn.statics.get(memberName) : null;
             }
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def) {
@@ -936,10 +940,12 @@ final class CallableTyper {
             Type recv = checker.walk.types.get(sel.nonOrExpr());
             String memberName = ScopeAnalysis.selectorName(sel);
             TypeNode.Member member = null;
-            if (recv instanceof Type.Instance inst && !inst.node().isInterface()) {
-                member = inst.node().members.get(memberName);
+            if (recv instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+                TypeNode tn = checker.pass.typeNode(inst.descriptor());
+                member = tn != null ? tn.members.get(memberName) : null;
             } else if (recv instanceof Type.ClassValue cv) {
-                member = cv.node().statics.get(memberName);
+                TypeNode tn = checker.pass.typeNode(cv.descriptor());
+                member = tn != null ? tn.statics.get(memberName) : null;
             }
             if (member != null
                     && member.declaration instanceof BabbleParser.DefExpressionContext def
@@ -1006,12 +1012,12 @@ final class CallableTyper {
             return Type.ERROR;
         }
         if (thisScope.kind == ScopeNode.Kind.STATIC_BODY) {
-            return new Type.ClassValue(thisScope.type);
+            return new Type.ClassValue(thisScope.type.descriptor);
         }
         List<Type.TypeVar> vars = checker.annotator.typeVarsOf(thisScope.type);
         return vars.isEmpty()
-                ? new Type.Instance(thisScope.type)
-                : new Type.Instance(thisScope.type, List.copyOf(vars));
+                ? new Type.Instance(thisScope.type.descriptor)
+                : new Type.Instance(thisScope.type.descriptor, List.copyOf(vars));
     }
 
     void recordInferredDef(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
@@ -1091,11 +1097,13 @@ final class CallableTyper {
                     if (lit != null && checker.inFile(lit) && !callee) {
                         checker.walk.nextEscapingTargets.add(lit);
                     }
-                } else if (member instanceof Type.ClassValue cv
-                        && cv.node().ctx instanceof BabbleParser.ClassExpressionContext cls
-                        && checker.inFile(cls)
-                        && !classSafe) {
-                    checker.walk.nextEscapingTargets.add(cls);
+                } else if (member instanceof Type.ClassValue cv && !classSafe) {
+                    TypeNode tn = checker.pass.typeNode(cv.descriptor());
+                    if (tn != null
+                            && tn.ctx instanceof BabbleParser.ClassExpressionContext cls
+                            && checker.inFile(cls)) {
+                        checker.walk.nextEscapingTargets.add(cls);
+                    }
                 }
             }
             if (result == Type.ERROR && ctx.nonOrExpr() == null) {

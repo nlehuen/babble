@@ -1,9 +1,10 @@
 package org.babblelang.analysis.typed;
 
 import java.util.List;
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 
 /**
  * Pluggable callback interface receiving lowering/dispatch/tail-call facts alongside their opaque
@@ -145,7 +146,7 @@ public interface LoweringSink {
 
     default void onCallableEffects(Object astOrigin, EffectSet effects) {}
 
-    default void onCallableType(Object astOrigin, org.babblelang.analysis.Type type) {}
+    default void onCallableType(Object astOrigin, Type type) {}
 
     default void onExpressionUnique(Object astOrigin) {}
 

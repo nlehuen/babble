@@ -1,7 +1,7 @@
 package org.babblelang.backend.wasm;
 
 import java.util.Map;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;

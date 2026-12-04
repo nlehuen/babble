@@ -24,6 +24,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
@@ -385,7 +388,7 @@ final class JavaTypeBridge {
     private static boolean isInterfaceIntersectable(Type base) {
         return (base instanceof Type.JavaInstance ji && ji.type().isInterface())
                 || base instanceof Type.Intersection
-                || (base instanceof Type.Instance inst && inst.node().isInterface());
+                || (base instanceof Type.Instance inst && inst.descriptor().isInterface());
     }
 
     private static Type fromJavaType(
@@ -1132,11 +1135,12 @@ final class JavaTypeBridge {
                     abstractCount++;
                     return new JavaSamResolution.NotFunctional(inter);
                 }
-            } else if (member instanceof Type.Instance inst && inst.node().isInterface()) {
+            } else if (member instanceof Type.Instance inst && inst.descriptor().isInterface()) {
                 allJava = false;
                 abstractCount +=
                         countBabbleInterfaceAbstractMethods(
-                                inst.node(), Collections.newSetFromMap(new IdentityHashMap<>()));
+                                inst.descriptor(),
+                                Collections.newSetFromMap(new IdentityHashMap<>()));
                 if (abstractCount >= 2) {
                     return new JavaSamResolution.NotFunctional(inter);
                 }
@@ -1160,25 +1164,27 @@ final class JavaTypeBridge {
                 && a.getReturnType().equals(b.getReturnType());
     }
 
-    private static int countBabbleInterfaceAbstractMethods(TypeNode node, Set<TypeNode> visited) {
+    private static int countBabbleInterfaceAbstractMethods(
+            TypeDescriptor node, Set<TypeDescriptor> visited) {
         if (!visited.add(node)) {
             return 0;
         }
         int count = 0;
-        for (TypeNode.Member m : node.members.values()) {
+        for (TypeDescriptor.Member m : node.members.values()) {
             if (!m.hasFunction) {
-                TypeChecks.Provider def = node.defaults != null ? node.defaults.get(m.name) : null;
+                TypeDescriptor.DefaultProvider def =
+                        node.defaults != null ? node.defaults.get(m.name) : null;
                 if (def == null || !def.hasFunction()) {
                     count++;
                 }
             }
         }
         for (Object parent : node.parents) {
-            if (parent instanceof TypeNode pNode && pNode.isInterface()) {
+            if (parent instanceof TypeDescriptor pNode && pNode.isInterface()) {
                 count += countBabbleInterfaceAbstractMethods(pNode, visited);
             } else if (parent instanceof Class<?> javaParent) {
                 for (Method jm : JavaTypes.abstractMethods(javaParent)) {
-                    TypeChecks.Provider def =
+                    TypeDescriptor.DefaultProvider def =
                             node.defaults != null ? node.defaults.get(jm.getName()) : null;
                     if (def == null || !def.hasFunction()) {
                         count++;
@@ -1851,7 +1857,7 @@ final class JavaTypeBridge {
         }
         if (argument instanceof Type.Instance instance) {
             return parameter == Object.class
-                    || TypeAlgebra.implementsJava(instance.node(), parameter);
+                    || TypeAlgebra.implementsJava(instance.descriptor(), parameter);
         }
         if (TypeAlgebra.isCallable(argument)) {
             return parameter == Object.class || JavaTypes.isFunctionalInterface(parameter);

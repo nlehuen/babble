@@ -2,10 +2,10 @@ package org.babblelang.analysis.typed;
 
 import java.lang.reflect.Method;
 import java.util.List;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Type;
-import org.babblelang.analysis.TypeNode;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 
 /**
  * Sealed, AST-free pattern hierarchy for {@code match}/{@code case} ({@code BIP038}, {@code
@@ -95,7 +95,7 @@ public sealed interface TypedPattern {
      */
     record RecordDestructure(
             int patternId,
-            TypeNode typeNode,
+            TypeDescriptor typeDescriptor,
             boolean isJavaRecord,
             Class<?> javaRecordClass,
             List<Method> javaAccessors,

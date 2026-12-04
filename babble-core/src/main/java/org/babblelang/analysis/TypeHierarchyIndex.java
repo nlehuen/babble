@@ -13,6 +13,10 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -29,7 +33,7 @@ import org.babblelang.runtime.jvm.JavaTypes;
  * TypedProgramTree} ({@code BIP053-I1}).
  */
 final class TypeHierarchyIndex {
-    record OwnerMember(TypeNode owner, TypeNode.Member member) {}
+    record OwnerMember(TypeDescriptor owner, TypeDescriptor.Member member) {}
 
     record Closure(
             Set<String> ancestorBabbleIds,
@@ -41,17 +45,17 @@ final class TypeHierarchyIndex {
 
     private final TypedProgramTree tree;
     private final TypeAlgebra algebra;
-    private final BiFunction<TypeNode, TypeNode.Member, Type> memberTypeFn;
-    private final Function<TypeNode, List<Type.TypeVar>> typeVarsFn;
+    private final BiFunction<TypeDescriptor, TypeDescriptor.Member, Type> memberTypeFn;
+    private final Function<TypeDescriptor, List<Type.TypeVar>> typeVarsFn;
     private final BiConsumer<String, LoweringTargets.TypeHierarchyInfo> hierarchySink;
-    private final Map<TypeNode, Closure> closures = new IdentityHashMap<>();
-    private final Map<TypeNode, Set<String>> conformIdsCache = new IdentityHashMap<>();
+    private final Map<TypeDescriptor, Closure> closures = new IdentityHashMap<>();
+    private final Map<TypeDescriptor, Set<String>> conformIdsCache = new IdentityHashMap<>();
 
     TypeHierarchyIndex(
             TypedProgramTree tree,
             TypeAlgebra algebra,
-            BiFunction<TypeNode, TypeNode.Member, Type> memberTypeFn,
-            Function<TypeNode, List<Type.TypeVar>> typeVarsFn,
+            BiFunction<TypeDescriptor, TypeDescriptor.Member, Type> memberTypeFn,
+            Function<TypeDescriptor, List<Type.TypeVar>> typeVarsFn,
             BiConsumer<String, LoweringTargets.TypeHierarchyInfo> hierarchySink) {
         this.tree = tree;
         this.algebra = algebra;
@@ -60,7 +64,7 @@ final class TypeHierarchyIndex {
         this.hierarchySink = hierarchySink;
     }
 
-    Closure closureOf(TypeNode node) {
+    Closure closureOf(TypeDescriptor node) {
         Closure cached = closures.get(node);
         if (cached != null) {
             return cached;
@@ -68,7 +72,7 @@ final class TypeHierarchyIndex {
         return computeClosure(node, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
-    private Closure computeClosure(TypeNode node, Set<TypeNode> active) {
+    private Closure computeClosure(TypeDescriptor node, Set<TypeDescriptor> active) {
         Closure cached = closures.get(node);
         if (cached != null) {
             return cached;
@@ -81,7 +85,7 @@ final class TypeHierarchyIndex {
         Map<String, OwnerMember> inherited = new LinkedHashMap<>();
         boolean hitCycle = false;
         for (Object parent : node.parents) {
-            if (parent instanceof TypeNode parentNode) {
+            if (parent instanceof TypeDescriptor parentNode) {
                 if (active.contains(parentNode)) {
                     hitCycle = true;
                     continue;
@@ -102,7 +106,7 @@ final class TypeHierarchyIndex {
         Map<String, OwnerMember> ifaceMembers;
         if (node.isInterface()) {
             Map<String, OwnerMember> combined = new LinkedHashMap<>();
-            for (TypeNode.Member member : node.members.values()) {
+            for (TypeDescriptor.Member member : node.members.values()) {
                 combined.put(member.name, new OwnerMember(node, member));
             }
             for (Map.Entry<String, OwnerMember> e : inherited.entrySet()) {
@@ -126,7 +130,7 @@ final class TypeHierarchyIndex {
     }
 
     /** Returns {@code node.id} union all ancestor Babble interface IDs in DFS order. */
-    Set<String> conformIds(TypeNode node) {
+    Set<String> conformIds(TypeDescriptor node) {
         Set<String> cached = conformIdsCache.get(node);
         if (cached != null) {
             return cached;
@@ -143,7 +147,7 @@ final class TypeHierarchyIndex {
      * O(1) cached lookup of the first interface in {@code iface}'s hierarchy declaring {@code
      * name}.
      */
-    OwnerMember findDeclaringInterfaceMember(TypeNode iface, String name) {
+    OwnerMember findDeclaringInterfaceMember(TypeDescriptor iface, String name) {
         if (iface == null || !iface.isInterface()) {
             return null;
         }
@@ -151,7 +155,8 @@ final class TypeHierarchyIndex {
     }
 
     /** Projects {@code receiver} to {@code owner} and substitutes {@code member}'s type. */
-    Type substitutedMemberType(Type.Instance receiver, TypeNode owner, TypeNode.Member member) {
+    Type substitutedMemberType(
+            Type.Instance receiver, TypeDescriptor owner, TypeDescriptor.Member member) {
         Type projected = algebra.projectToBabble(receiver, owner);
         Map<Type.TypeVar, Type> env =
                 projected instanceof Type.Instance proj ? algebra.instanceEnv(proj) : Map.of();
@@ -159,15 +164,15 @@ final class TypeHierarchyIndex {
     }
 
     /**
-     * Populates {@link TypeNode} lowering facts preserved across {@code detachAst()} for direct
-     * dispatch ({@code BIP014-I4}).
+     * Populates {@link TypeDescriptor} lowering facts preserved across {@code detachAst()} for
+     * direct dispatch ({@code BIP014-I4}).
      */
     void publishClassLoweringFacts() {
         for (TypedTypeDecl decl : tree.types()) {
             if (decl.isInterface()) {
                 continue;
             }
-            TypeNode node = decl.typeNode();
+            TypeDescriptor node = decl.typeDescriptor();
             boolean allDefFinalSafe = tree.lowering().isAllDefFieldsFinalSafe(decl.id());
             for (TypedFieldDecl field : decl.fields()) {
                 if (!field.isMethod()) {
@@ -212,7 +217,7 @@ final class TypeHierarchyIndex {
     static final int MAX_FAST_RECORD_PARAMS = 10;
 
     private void detectFastRecord(TypedTypeDecl decl) {
-        TypeNode node = decl.typeNode();
+        TypeDescriptor node = decl.typeDescriptor();
         if (!decl.isValueClass()
                 || !decl.capturedBindings().isEmpty()
                 || !tree.lowering().isAllDefFieldsFinalSafe(decl.id())
@@ -239,7 +244,7 @@ final class TypeHierarchyIndex {
             }
             boolean isPlain =
                     pureMethodBodyOnly && init.isPrimaryConstructor() && init.body() == null;
-            TypeNode.FastCtor fc =
+            TypeDescriptor.FastCtor fc =
                     buildFastCtor(init, node, isPlain, isPlain && decl.inits().size() == 1);
             if (fc != null) {
                 node.fastCtors.put(fc.index(), fc);
@@ -262,7 +267,7 @@ final class TypeHierarchyIndex {
                     continue;
                 }
                 TypedCallable init = byIndex.get(idx);
-                TypeNode.FastCtor fc = buildFastCtor(init, node, false, false);
+                TypeDescriptor.FastCtor fc = buildFastCtor(init, node, false, false);
                 if (fc != null) {
                     node.fastCtors.put(fc.index(), fc);
                     changed = true;
@@ -274,16 +279,16 @@ final class TypeHierarchyIndex {
         if (pureMethodBodyOnly
                 && decl.inits().size() == 1
                 && !hasCapturedBinding(decl.declaredFrameBindings())) {
-            TypeNode.FastCtor primary = node.fastCtors.get(0);
+            TypeDescriptor.FastCtor primary = node.fastCtors.get(0);
             if (primary != null && primary.plain()) {
                 node.fastRecord = true;
             }
         }
     }
 
-    private TypeNode.FastCtor buildFastCtor(
+    private TypeDescriptor.FastCtor buildFastCtor(
             TypedCallable init,
-            TypeNode node,
+            TypeDescriptor node,
             boolean isPlain,
             boolean rejectAllCapturedFrameBindings) {
         if (init.restIndex() >= 0 || init.ctorIndex() < 0 || init.ctorIndex() >= 32) {
@@ -334,7 +339,7 @@ final class TypeHierarchyIndex {
         if (slots > 200) {
             return null;
         }
-        return new TypeNode.FastCtor(init.ctorIndex(), paramKinds, optBits, isPlain);
+        return new TypeDescriptor.FastCtor(init.ctorIndex(), paramKinds, optBits, isPlain);
     }
 
     private boolean hasMutableCapturedParam(List<TypedParam> params) {
@@ -359,12 +364,12 @@ final class TypeHierarchyIndex {
         return false;
     }
 
-    private static boolean isPureMethodBodyOnly(TypedTypeDecl decl, TypeNode node) {
+    private static boolean isPureMethodBodyOnly(TypedTypeDecl decl, TypeDescriptor node) {
         for (TypedExpr stmt : decl.bodyStatements()) {
             if (!(stmt instanceof TypedExpr.LocalDecl def)) {
                 return false;
             }
-            TypeNode.Member m = node.members.get(def.name());
+            TypeDescriptor.Member m = node.members.get(def.name());
             if (m == null || !m.isMethod() || !isPureMethodDefValue(def.init())) {
                 return false;
             }
@@ -442,24 +447,26 @@ final class TypeHierarchyIndex {
     void publishTypeHierarchies() {
         for (TypedTypeDecl decl : tree.types()) {
             if (decl.isInterface()) {
-                LoweringTargets.TypeHierarchyInfo info = buildTypeHierarchyInfo(decl.typeNode());
+                LoweringTargets.TypeHierarchyInfo info =
+                        buildTypeHierarchyInfo(decl.typeDescriptor());
                 tree.lowering().setTypeHierarchy(decl.typeNodeId(), info);
                 hierarchySink.accept(decl.typeNodeId(), info);
             }
         }
         for (TypedTypeDecl decl : tree.types()) {
             if (!decl.isInterface()) {
-                LoweringTargets.TypeHierarchyInfo info = buildTypeHierarchyInfo(decl.typeNode());
+                LoweringTargets.TypeHierarchyInfo info =
+                        buildTypeHierarchyInfo(decl.typeDescriptor());
                 tree.lowering().setTypeHierarchy(decl.typeNodeId(), info);
                 hierarchySink.accept(decl.typeNodeId(), info);
             }
         }
     }
 
-    private LoweringTargets.TypeHierarchyInfo buildTypeHierarchyInfo(TypeNode node) {
+    private LoweringTargets.TypeHierarchyInfo buildTypeHierarchyInfo(TypeDescriptor node) {
         Set<LoweringTargets.ParentRef> seenDirect = new LinkedHashSet<>();
         for (Object parent : node.parents) {
-            if (parent instanceof TypeNode tn) {
+            if (parent instanceof TypeDescriptor tn) {
                 seenDirect.add(new LoweringTargets.ParentRef(tn.id, null));
             } else if (parent instanceof Class<?> jc) {
                 seenDirect.add(new LoweringTargets.ParentRef(null, jc));
@@ -472,25 +479,26 @@ final class TypeHierarchyIndex {
         Map<String, Integer> javaBridgeOverloads = new LinkedHashMap<>();
         Map<String, Integer> babbleBridgeOverloads = new LinkedHashMap<>();
         if (node.isInterface()) {
-            for (TypeNode.Member member : node.members.values()) {
+            for (TypeDescriptor.Member member : node.members.values()) {
                 boolean hasDefault = member.hasFunction;
                 Type mt = memberTypeFn.apply(node, member);
                 interfaceMembers.put(
                         member.name, buildMemberSpec(member.name, hasDefault, !hasDefault, mt));
             }
         } else {
-            Map<String, TypeChecks.Provider> allInterfaceDefaults = collectInterfaceDefaults(node);
+            Map<String, TypeDescriptor.DefaultProvider> allInterfaceDefaults =
+                    collectInterfaceDefaults(node);
             List<Type.TypeVar> vars = typeVarsFn.apply(node);
             Type.Instance selfInst =
                     vars.isEmpty()
                             ? new Type.Instance(node)
                             : new Type.Instance(node, List.copyOf(vars));
             for (OwnerMember om : closure.inheritedInterfaceMembers().values()) {
-                TypeNode.Member member = om.member();
-                TypeChecks.Provider provider = allInterfaceDefaults.get(member.name);
+                TypeDescriptor.Member member = om.member();
+                TypeDescriptor.DefaultProvider provider = allInterfaceDefaults.get(member.name);
                 boolean hasDefault =
                         member.hasFunction
-                                || (provider != null && provider.owner() instanceof TypeNode);
+                                || (provider != null && provider.owner() instanceof TypeDescriptor);
                 Type mt = memberTypeFn.apply(om.owner(), member);
                 interfaceMembers.put(
                         member.name, buildMemberSpec(member.name, hasDefault, !hasDefault, mt));
@@ -516,11 +524,12 @@ final class TypeHierarchyIndex {
                 Collections.unmodifiableMap(babbleBridgeOverloads));
     }
 
-    private static Map<String, TypeChecks.Provider> collectInterfaceDefaults(TypeNode node) {
-        Map<String, TypeChecks.Provider> allInterfaceDefaults = new LinkedHashMap<>();
+    private static Map<String, TypeDescriptor.DefaultProvider> collectInterfaceDefaults(
+            TypeDescriptor node) {
+        Map<String, TypeDescriptor.DefaultProvider> allInterfaceDefaults = new LinkedHashMap<>();
         for (Object parent : node.parents) {
-            if (parent instanceof TypeNode iface && iface.defaults != null) {
-                for (TypeChecks.Provider provider : iface.defaults.values()) {
+            if (parent instanceof TypeDescriptor iface && iface.defaults != null) {
+                for (TypeDescriptor.DefaultProvider provider : iface.defaults.values()) {
                     allInterfaceDefaults.putIfAbsent(provider.name(), provider);
                 }
             }
@@ -529,12 +538,12 @@ final class TypeHierarchyIndex {
     }
 
     private void recordBabbleBridgeOverloads(
-            TypeNode node,
+            TypeDescriptor node,
             Type.Instance selfInst,
-            TypeNode owner,
-            TypeNode.Member member,
+            TypeDescriptor owner,
+            TypeDescriptor.Member member,
             Map<String, Integer> babbleBridgeOverloads) {
-        TypeNode.Member ownImpl = node.members.get(member.name);
+        TypeDescriptor.Member ownImpl = node.members.get(member.name);
         if (ownImpl == null
                 || ownImpl.isPrivate()
                 || !(memberTypeFn.apply(node, ownImpl) instanceof Type.Overloaded implOv)) {
@@ -560,10 +569,10 @@ final class TypeHierarchyIndex {
     }
 
     private void recordJavaBridgeOverloads(
-            TypeNode node,
+            TypeDescriptor node,
             Type.Instance selfInst,
             Set<Class<?>> allJavaInterfaces,
-            Map<String, TypeChecks.Provider> allInterfaceDefaults,
+            Map<String, TypeDescriptor.DefaultProvider> allInterfaceDefaults,
             Map<String, Integer> javaBridgeOverloads) {
         for (Class<?> jc : allJavaInterfaces) {
             Type projected = algebra.projectToJava(selfInst, jc);
@@ -614,17 +623,17 @@ final class TypeHierarchyIndex {
     }
 
     private Type resolveImplType(
-            TypeNode node,
+            TypeDescriptor node,
             Type.Instance selfInst,
             String memberName,
-            Map<String, TypeChecks.Provider> allInterfaceDefaults) {
-        TypeNode.Member ownImpl = node.members.get(memberName);
+            Map<String, TypeDescriptor.DefaultProvider> allInterfaceDefaults) {
+        TypeDescriptor.Member ownImpl = node.members.get(memberName);
         if (ownImpl != null && !ownImpl.isPrivate()) {
             return memberTypeFn.apply(node, ownImpl);
         }
-        TypeChecks.Provider provider = allInterfaceDefaults.get(memberName);
-        if (provider != null && provider.owner() instanceof TypeNode owner) {
-            TypeNode.Member defMember = owner.members.get(memberName);
+        TypeDescriptor.DefaultProvider provider = allInterfaceDefaults.get(memberName);
+        if (provider != null && provider.owner() instanceof TypeDescriptor owner) {
+            TypeDescriptor.Member defMember = owner.members.get(memberName);
             if (defMember != null) {
                 return substitutedMemberType(selfInst, owner, defMember);
             }

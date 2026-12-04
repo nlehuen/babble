@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
-import org.babblelang.analysis.IntBounds;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.TestOnly;
 
 /**

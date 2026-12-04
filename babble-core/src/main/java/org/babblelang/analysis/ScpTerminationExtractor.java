@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.StructuredFlow;
@@ -267,7 +268,7 @@ final class ScpTerminationExtractor {
                 if (rd.wholeBinding() != null && targetDesc != null) {
                     env.locals().put(rd.wholeBinding(), targetDesc);
                 }
-                if (rd.typeNode() != null && targetDesc != null && targetDesc.isRecord()) {
+                if (rd.typeDescriptor() != null && targetDesc != null && targetDesc.isRecord()) {
                     for (TypedPattern.FieldSubPattern f : rd.fields()) {
                         ParamDesc fieldDesc =
                                 new ParamDesc(

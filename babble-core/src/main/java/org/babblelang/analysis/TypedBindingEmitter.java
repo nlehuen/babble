@@ -5,6 +5,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -107,7 +112,7 @@ final class TypedBindingEmitter {
                             isStaticBody,
                             isClassOrIfaceBody,
                             v != null,
-                            v != null ? v.kind() : Resolution.Variable.Kind.DEFINITION,
+                            v != null ? v.kind() : VariableKind.DEFINITION,
                             v != null && v.isCell(),
                             v != null && v.isCapturedByValue(),
                             v != null && v.isUsed(),
@@ -150,14 +155,14 @@ final class TypedBindingEmitter {
             return registerBinding(
                     v.declaration(),
                     v.name(),
-                    v.kind() == Resolution.Variable.Kind.PARAMETER
+                    v.kind() == VariableKind.PARAMETER
                             ? BindingId.BindingKind.PARAM
                             : BindingId.BindingKind.LOCAL_DEF);
         }
         BindingId.BindingKind kind =
-                v.kind() == Resolution.Variable.Kind.THIS
+                v.kind() == VariableKind.THIS
                         ? BindingId.BindingKind.THIS
-                        : v.kind() == Resolution.Variable.Kind.RECURSE
+                        : v.kind() == VariableKind.RECURSE
                                 ? BindingId.BindingKind.RECURSE
                                 : BindingId.BindingKind.LOCAL_DEF;
         BindingId synthetic = new BindingId(b.nextBindingId++, v.name(), kind);
@@ -273,7 +278,7 @@ final class TypedBindingEmitter {
             return new TypedExpr.ResolvedOperator(jm.getName(), -1, List.of(), false, -1, null, jm);
         }
         java.util.LinkedHashSet<Integer> cids = new java.util.LinkedHashSet<>();
-        TypeNode singleOwner = null;
+        TypeDescriptor singleOwner = null;
         int ownerCount = 0;
         if (candidateLhsTypes != null) {
             for (Type lhs : candidateLhsTypes) {
@@ -282,29 +287,34 @@ final class TypedBindingEmitter {
                 }
                 for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(lhs))) {
                     if (m instanceof Type.Instance inst) {
-                        TypeNode.Member mem = MemberTypes.findMember(inst.node(), methodName);
+                        TypeDescriptor.Member mem =
+                                MemberTypes.findMember(inst.descriptor(), methodName);
                         if (mem == null) {
                             continue;
                         }
                         if (ownerCount == 0) {
-                            singleOwner = inst.node();
-                        } else if (singleOwner != inst.node()) {
+                            singleOwner = inst.descriptor();
+                        } else if (singleOwner != inst.descriptor()) {
                             singleOwner = null;
                         }
                         ownerCount++;
-                        if (mem.function != null) {
-                            int cid = b.callableIds.getOrDefault(mem.function, -1);
-                            if (cid > 0) {
-                                cids.add(cid);
+                        TypeNode.Member astMem = b.pass.memberNode(mem);
+                        if (astMem != null) {
+                            if (astMem.function != null) {
+                                int cid = b.callableIds.getOrDefault(astMem.function, -1);
+                                if (cid > 0) {
+                                    cids.add(cid);
+                                }
+                            }
+                            for (BabbleParser.FunctionLiteralContext alt :
+                                    astMem.overloadFunctions) {
+                                int cid = b.callableIds.getOrDefault(alt, -1);
+                                if (cid > 0) {
+                                    cids.add(cid);
+                                }
                             }
                         }
-                        for (BabbleParser.FunctionLiteralContext alt : mem.overloadFunctions) {
-                            int cid = b.callableIds.getOrDefault(alt, -1);
-                            if (cid > 0) {
-                                cids.add(cid);
-                            }
-                        }
-                        Type mt = b.checker.memberType(inst.node(), mem);
+                        Type mt = b.checker.memberType(inst.descriptor(), mem);
                         if (mt instanceof Type.Function tf) {
                             BabbleParser.FunctionLiteralContext lit =
                                     b.results.functionLiterals.get(tf);
@@ -339,7 +349,7 @@ final class TypedBindingEmitter {
     }
 
     boolean isInterfaceOwner(int typeDeclId) {
-        for (Map.Entry<TypeNode, Integer> e : b.typeNodeIds.entrySet()) {
+        for (Map.Entry<TypeDescriptor, Integer> e : b.typeNodeIds.entrySet()) {
             if (e.getValue() == typeDeclId) {
                 return e.getKey().isInterface();
             }

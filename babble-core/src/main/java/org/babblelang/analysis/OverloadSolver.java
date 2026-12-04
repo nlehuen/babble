@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.common.ClassShape;
 
 /**
@@ -656,25 +657,25 @@ final class OverloadSolver {
         }
         // Babble classes, records, and interfaces.
         if (a instanceof Type.Instance ia && b instanceof Type.Instance ib) {
-            if (ia.node() == ib.node()) {
+            if (ia.descriptor() == ib.descriptor()) {
                 return typeArgsOverlap(
                         algebra,
-                        ia.node().kind == ClassShape.Kind.VALUE_CLASS,
+                        ia.descriptor().kind == ClassShape.Kind.VALUE_CLASS,
                         ia.typeArguments(),
                         ib.typeArguments(),
                         active);
             }
-            if (ia.node().isInterface() && ib.node().isInterface()) {
+            if (ia.descriptor().isInterface() && ib.descriptor().isInterface()) {
                 return true;
             }
-            if (ia.node().isInterface()) {
-                Type proj = algebra.projectToBabble(ib, ia.node());
+            if (ia.descriptor().isInterface()) {
+                Type proj = algebra.projectToBabble(ib, ia.descriptor());
                 return proj instanceof Type.Instance pi
                         && typeArgsOverlap(
                                 algebra, false, ia.typeArguments(), pi.typeArguments(), active);
             }
-            if (ib.node().isInterface()) {
-                Type proj = algebra.projectToBabble(ia, ib.node());
+            if (ib.descriptor().isInterface()) {
+                Type proj = algebra.projectToBabble(ia, ib.descriptor());
                 return proj instanceof Type.Instance pi
                         && typeArgsOverlap(
                                 algebra, false, pi.typeArguments(), ib.typeArguments(), active);
@@ -736,7 +737,7 @@ final class OverloadSolver {
     private static boolean babbleJavaOverlap(
             TypeAlgebra algebra, Type.Instance bi, Type.JavaInstance ji, Set<String> active) {
         if (ji.type().isInterface()) {
-            if (bi.node().isInterface()) {
+            if (bi.descriptor().isInterface()) {
                 return true;
             }
             Type proj = algebra.projectToJava(bi, ji.type());
@@ -748,7 +749,7 @@ final class OverloadSolver {
                             ji.typeArguments(),
                             active);
         }
-        return (bi.node().isInterface() && !Modifier.isFinal(ji.type().getModifiers()))
+        return (bi.descriptor().isInterface() && !Modifier.isFinal(ji.type().getModifiers()))
                 || ji.type() == Object.class;
     }
 
@@ -900,7 +901,7 @@ final class OverloadSolver {
     static boolean isInterfaceLike(Type t) {
         Type u = TypeAlgebra.unwrapFrozen(t);
         if (u instanceof Type.Instance i) {
-            return i.node().isInterface();
+            return i.descriptor().isInterface();
         }
         if (u instanceof Type.JavaInstance j) {
             return j.type().isInterface();

@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 import org.objectweb.asm.ClassReader;

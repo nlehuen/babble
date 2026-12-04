@@ -1,6 +1,9 @@
 package org.babblelang.analysis;
 
 import java.util.List;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.parser.BabbleParser;
@@ -29,8 +32,9 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public ModuleInterface moduleInterface() {
-        return pass.analysis.moduleInterface();
+    public ModuleDescriptor moduleInterface() {
+        ModuleInterface mi = pass.analysis.moduleInterface();
+        return mi != null ? mi.descriptor() : null;
     }
 
     @Override
@@ -54,23 +58,23 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public Type memberType(TypeNode owner, TypeNode.Member member) {
+    public Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
         return checker.memberType(owner, member);
     }
 
     @Override
-    public Type instanceMemberType(Type.Instance inst, TypeNode.Member member) {
+    public Type instanceMemberType(Type.Instance inst, TypeDescriptor.Member member) {
         return checker.algebra.substitute(
-                checker.memberType(inst.node(), member), checker.algebra.instanceEnv(inst));
+                checker.memberType(inst.descriptor(), member), checker.algebra.instanceEnv(inst));
     }
 
     @Override
-    public TypeNode.Member findMember(TypeNode owner, String name) {
+    public TypeDescriptor.Member findMember(TypeDescriptor owner, String name) {
         return MemberTypes.findMember(owner, name);
     }
 
     @Override
-    public List<Type.Parameter> constructorParameters(TypeNode node, int ctorIndex) {
+    public List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIndex) {
         List<Type.Parameter> params = checker.constructorParameters(node, ctorIndex);
         return params != null ? params : List.of();
     }
@@ -114,7 +118,7 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public boolean isModuleExportImmutable(ModuleInterface mod, String fieldName, Type resType) {
+    public boolean isModuleExportImmutable(ModuleDescriptor mod, String fieldName, Type resType) {
         return checker.effectChecker != null
                 && checker.effectChecker.isImmutableConstantValue(resType);
     }
@@ -150,7 +154,8 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public EffectChecker.CallableSummary remoteConstructorSummary(TypeNode node, int ctorIndex) {
+    public EffectChecker.CallableSummary remoteConstructorSummary(
+            TypeDescriptor node, int ctorIndex) {
         List<TypedModuleSummary.ConstructorSignature> sigs =
                 checker.imported().constructorSignatures(node);
         if (sigs != null && ctorIndex >= 0 && ctorIndex < sigs.size()) {
@@ -165,11 +170,12 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public int memberCallableId(TypeNode.Member member) {
-        if (member == null || member.function == null) {
+    public int memberCallableId(TypeDescriptor.Member member) {
+        TypeNode.Member astMember = pass.memberNode(member);
+        if (astMember == null || astMember.function == null) {
             return 0;
         }
-        int cid = checker.emittedCallableIdOf(member.function);
+        int cid = checker.emittedCallableIdOf(astMember.function);
         return Math.max(0, cid);
     }
 

@@ -1,6 +1,6 @@
 package org.babblelang.ir.hir;
 
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Target-neutral element type descriptor for {@link HirExpr.ArrayCreate} and {@link

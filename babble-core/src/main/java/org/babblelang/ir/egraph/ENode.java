@@ -2,7 +2,7 @@ package org.babblelang.ir.egraph;
 
 import java.util.Arrays;
 import java.util.Objects;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Immutable pure-expression E-node in the shared equality saturation engine ({@code BIP027-D1},

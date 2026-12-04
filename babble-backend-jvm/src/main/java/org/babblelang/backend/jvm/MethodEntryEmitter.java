@@ -19,8 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
@@ -688,7 +688,7 @@ final class MethodEntryEmitter {
                 HirSlotAllocator.allocate(fn, ctx);
             }
             for (HirVar variable : fn.declaredVars()) {
-                if (variable.kind() == Resolution.Variable.Kind.THIS
+                if (variable.kind() == VariableKind.THIS
                         && !variable.cell()
                         && !variable.isCaptured()
                         && ctx.thizLocal >= 0) {
@@ -696,12 +696,12 @@ final class MethodEntryEmitter {
                 }
             }
             for (HirVar variable : emitter.declareVariables(fn.declaredVars())) {
-                if (variable.kind() == Resolution.Variable.Kind.THIS
+                if (variable.kind() == VariableKind.THIS
                         && variable.used()
                         && (variable.cell() || variable.isCaptured() || ctx.thizLocal < 0)) {
                     mv.visitVarInsn(ALOAD, ctx.thizLocal);
                     emitter.initVariable(variable, PrimitiveKind.NONE);
-                } else if (variable.kind() == Resolution.Variable.Kind.RECURSE && variable.used()) {
+                } else if (variable.kind() == VariableKind.RECURSE && variable.used()) {
                     loadRecurseTarget(selfType);
                     emitter.initVariable(variable, PrimitiveKind.NONE);
                 }
@@ -1071,14 +1071,14 @@ final class MethodEntryEmitter {
             HirSlotAllocator.allocateStatements(ctorParamVars, allDeclared, allBody, ctx);
         }
         for (HirVar variable : allDeclared) {
-            if (variable.kind() == Resolution.Variable.Kind.THIS
+            if (variable.kind() == VariableKind.THIS
                     && !variable.cell()
                     && !variable.isCaptured()) {
                 ctx.slots.put(variable.id(), 0);
             }
         }
         for (HirVar variable : emitter.declareVariables(allDeclared)) {
-            if (variable.kind() == Resolution.Variable.Kind.THIS
+            if (variable.kind() == VariableKind.THIS
                     && variable.used()
                     && (variable.cell() || variable.isCaptured())) {
                 mv.visitVarInsn(ALOAD, 0);
@@ -1147,7 +1147,8 @@ final class MethodEntryEmitter {
         List<HirExpr> out = new ArrayList<>(cls.body().size());
         for (HirExpr stmt : cls.body()) {
             if (stmt instanceof HirExpr.Def d
-                    && d.target().kind() == org.babblelang.analysis.LoweringTargets.DefKind.MEMBER
+                    && d.target().kind()
+                            == org.babblelang.analysis.model.LoweringTargets.DefKind.MEMBER
                     && gen.isStaticMethodMember(d.target().index())) {
                 continue;
             }
@@ -1235,7 +1236,7 @@ final class MethodEntryEmitter {
         }
         mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
         for (HirVar variable : ctor.declaredVars()) {
-            if (variable.kind() == Resolution.Variable.Kind.THIS && variable.used()) {
+            if (variable.kind() == VariableKind.THIS && variable.used()) {
                 mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
                 emitter.initVariable(variable, PrimitiveKind.NONE);
             }
@@ -1307,9 +1308,7 @@ final class MethodEntryEmitter {
             }
         }
         for (HirVar variable : emitter.declareVariables(allDeclared)) {
-            if (!deferredInit
-                    && variable.kind() == Resolution.Variable.Kind.THIS
-                    && variable.used()) {
+            if (!deferredInit && variable.kind() == VariableKind.THIS && variable.used()) {
                 mv.visitVarInsn(ALOAD, INSTANCE);
                 emitter.initVariable(variable, PrimitiveKind.NONE);
             }
@@ -1330,7 +1329,7 @@ final class MethodEntryEmitter {
             mv.visitMethodInsn(INVOKESPECIAL, gen.name, "<init>", gen.initDescriptor, false);
             mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
             for (HirVar variable : allDeclared) {
-                if (variable.kind() == Resolution.Variable.Kind.THIS && variable.used()) {
+                if (variable.kind() == VariableKind.THIS && variable.used()) {
                     mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
                     emitter.initVariable(variable, PrimitiveKind.NONE);
                 } else if (variable.isCaptured()) {

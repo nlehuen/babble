@@ -7,6 +7,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.SourceSpan;
@@ -469,7 +472,9 @@ final class AlgebraicTermExtractor {
             Map<BindingId, AlgebraicVerifier.Term> locals,
             StateField stateField,
             int[] budget) {
-        if (nb.typeNode() == null || nb.typeNode().isInterface() || hasNamedOrSpread(nb.args())) {
+        if (nb.typeDescriptor() == null
+                || nb.typeDescriptor().isInterface()
+                || hasNamedOrSpread(nb.args())) {
             return null;
         }
         List<AlgebraicVerifier.Term> args =
@@ -477,16 +482,20 @@ final class AlgebraicTermExtractor {
         if (args == null) {
             return null;
         }
-        EffectChecker.CallableSummary cs = ctx.constructorSummary(nb.typeNode(), nb.ctorIndex());
+        EffectChecker.CallableSummary cs =
+                ctx.constructorSummary(nb.typeDescriptor(), nb.ctorIndex());
         boolean inj =
                 nb.isRecord()
                         && nb.ctorIndex() == 0
                         && cs != null
                         && cs.effects().isPure()
                         && cs.effects().isDeterministic()
-                        && !nb.typeNode().parameters.isEmpty();
+                        && !nb.typeDescriptor().parameters.isEmpty();
         return new AlgebraicVerifier.Ctor(
-                "babble:ctor@" + nb.typeNode().id() + "#" + nb.ctorIndex(), args, inj, nb.type());
+                "babble:ctor@" + nb.typeDescriptor().id() + "#" + nb.ctorIndex(),
+                args,
+                inj,
+                nb.type());
     }
 
     private AlgebraicVerifier.Term extractInvokeValue(

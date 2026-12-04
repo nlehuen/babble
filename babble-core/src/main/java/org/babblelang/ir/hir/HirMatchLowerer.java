@@ -3,10 +3,10 @@ package org.babblelang.ir.hir;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedPattern;
 
@@ -98,7 +98,7 @@ final class HirMatchLowerer {
         return new HirVar(
                 builder.nextVarId++,
                 "$match",
-                Resolution.Variable.Kind.DEFINITION,
+                VariableKind.DEFINITION,
                 ownerId,
                 scrutinee.meta().kind(),
                 false,

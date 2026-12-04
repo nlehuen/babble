@@ -18,6 +18,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Associative;
 import org.babblelang.effects.Commutative;
@@ -44,14 +48,15 @@ final class JavaEffectResolver {
     private final HostEffects hostEffects;
     private final EffectHost host;
     private final Supplier<AxiomData.AxiomTable> localAxioms;
-    private final Function<TypeNode.Member, EffectChecker.CallableSummary> memberSummaryLookup;
+    private final Function<TypeDescriptor.Member, EffectChecker.CallableSummary>
+            memberSummaryLookup;
     private final Set<String> reportedRedundantAxioms = new HashSet<>();
 
     JavaEffectResolver(
             HostEffects hostEffects,
             EffectHost host,
             Supplier<AxiomData.AxiomTable> localAxioms,
-            Function<TypeNode.Member, EffectChecker.CallableSummary> memberSummaryLookup) {
+            Function<TypeDescriptor.Member, EffectChecker.CallableSummary> memberSummaryLookup) {
         this.hostEffects = hostEffects;
         this.host = host;
         this.localAxioms = localAxioms;
@@ -318,7 +323,7 @@ final class JavaEffectResolver {
         return toStringProfile(type, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
-    private EffectSet toStringProfile(Type type, Set<TypeNode> visiting) {
+    private EffectSet toStringProfile(Type type, Set<TypeDescriptor> visiting) {
         if (type instanceof Type.Frozen f) {
             return toStringProfile(f.of(), visiting);
         }
@@ -356,8 +361,8 @@ final class JavaEffectResolver {
             return acc;
         }
         if (type instanceof Type.Instance inst) {
-            TypeNode node = inst.node();
-            TypeNode.Member custom = host.findMember(node, "toString");
+            TypeDescriptor node = inst.descriptor();
+            TypeDescriptor.Member custom = host.findMember(node, "toString");
             if (custom != null && custom.hasFunction) {
                 EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
                 if (cs != null) {
@@ -384,7 +389,7 @@ final class JavaEffectResolver {
                     return acc;
                 }
                 try {
-                    for (TypeNode.Member m : node.members.values()) {
+                    for (TypeDescriptor.Member m : node.members.values()) {
                         if (!m.hasFunction) {
                             Type mt = host.instanceMemberType(inst, m);
                             if (mt == null) {
@@ -506,7 +511,7 @@ final class JavaEffectResolver {
                 .effects();
     }
 
-    private EffectSet hashCodeProfile(Type type, Set<TypeNode> visiting) {
+    private EffectSet hashCodeProfile(Type type, Set<TypeDescriptor> visiting) {
         if (type instanceof Type.Frozen f) {
             return hashCodeProfile(f.of(), visiting);
         }
@@ -521,8 +526,8 @@ final class JavaEffectResolver {
             return acc;
         }
         if (type instanceof Type.Instance inst) {
-            TypeNode node = inst.node();
-            TypeNode.Member custom = host.findMember(node, "hashCode");
+            TypeDescriptor node = inst.descriptor();
+            TypeDescriptor.Member custom = host.findMember(node, "hashCode");
             if (custom != null && custom.hasFunction) {
                 EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
                 if (cs != null) {
@@ -541,7 +546,7 @@ final class JavaEffectResolver {
             }
             try {
                 EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
-                for (TypeNode.Member m : node.members.values()) {
+                for (TypeDescriptor.Member m : node.members.values()) {
                     if (!m.hasFunction) {
                         Type mt = host.instanceMemberType(inst, m);
                         if (mt == null) {
@@ -575,7 +580,7 @@ final class JavaEffectResolver {
         return singleEqualityProfile(type, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
-    private EffectSet singleEqualityProfile(Type type, Set<TypeNode> visiting) {
+    private EffectSet singleEqualityProfile(Type type, Set<TypeDescriptor> visiting) {
         if (type instanceof Type.Frozen f) {
             return singleEqualityProfile(f.of(), visiting);
         }
@@ -611,7 +616,7 @@ final class JavaEffectResolver {
             return acc;
         }
         if (type instanceof Type.Instance inst) {
-            if (inst.node().kind == ClassShape.Kind.VALUE_CLASS) {
+            if (inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
                 EffectSet acc =
                         EffectSet.ofInferred(
                                 EnumSet.of(
@@ -623,11 +628,11 @@ final class JavaEffectResolver {
                                 true,
                                 false,
                                 true);
-                if (!visiting.add(inst.node())) {
+                if (!visiting.add(inst.descriptor())) {
                     return acc;
                 }
                 try {
-                    for (TypeNode.Member m : inst.node().members.values()) {
+                    for (TypeDescriptor.Member m : inst.descriptor().members.values()) {
                         if (!m.hasFunction) {
                             Type mt = host.instanceMemberType(inst, m);
                             if (mt != null) {
@@ -637,7 +642,7 @@ final class JavaEffectResolver {
                     }
                     return acc;
                 } finally {
-                    visiting.remove(inst.node());
+                    visiting.remove(inst.descriptor());
                 }
             }
             return EffectSet.ofInferred(
@@ -737,7 +742,7 @@ final class JavaEffectResolver {
         }
     }
 
-    static Set<Class<?>> collectJavaSupertypes(TypeNode node) {
+    static Set<Class<?>> collectJavaSupertypes(TypeDescriptor node) {
         Set<Class<?>> result = new LinkedHashSet<>();
         result.add(Object.class);
         collectJavaSupertypesInto(node, result, Collections.newSetFromMap(new IdentityHashMap<>()));
@@ -745,14 +750,14 @@ final class JavaEffectResolver {
     }
 
     private static void collectJavaSupertypesInto(
-            TypeNode node, Set<Class<?>> out, Set<TypeNode> visited) {
+            TypeDescriptor node, Set<Class<?>> out, Set<TypeDescriptor> visited) {
         if (node == null || !visited.add(node)) {
             return;
         }
         for (Object parent : node.parents) {
             if (parent instanceof Class<?> cls) {
                 out.add(cls);
-            } else if (parent instanceof TypeNode tn) {
+            } else if (parent instanceof TypeDescriptor tn) {
                 collectJavaSupertypesInto(tn, out, visited);
             }
         }

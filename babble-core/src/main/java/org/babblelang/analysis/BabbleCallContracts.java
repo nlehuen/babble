@@ -7,6 +7,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -306,11 +309,11 @@ final class BabbleCallContracts {
                                         : Reachability.Origin.IMMUTABLE,
                                 false,
                                 EffectChecker.EMPTY_SUMMARY_BITS));
-            } else if (m instanceof Type.ClassValue cv && !cv.node().isInterface()) {
-                int ctorCount = Math.max(1, cv.node().constructors.size());
+            } else if (m instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
+                int ctorCount = Math.max(1, cv.descriptor().constructors.size());
                 boolean added = false;
                 for (int ci = 0; ci < ctorCount; ci++) {
-                    EffectChecker.CallableSummary cs = ec.constructorSummary(cv.node(), ci);
+                    EffectChecker.CallableSummary cs = ec.constructorSummary(cv.descriptor(), ci);
                     if (cs == null) {
                         continue;
                     }
@@ -866,7 +869,7 @@ final class BabbleCallContracts {
     static boolean isInterfaceReceiverType(Type recvType) {
         Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType));
         if (unwrapped instanceof Type.Instance inst) {
-            return inst.node().isInterface();
+            return inst.descriptor().isInterface();
         }
         if (unwrapped instanceof Type.Union u) {
             for (Type m : u.members()) {
@@ -880,7 +883,7 @@ final class BabbleCallContracts {
             boolean anyIface = false;
             for (Type m : inter.members()) {
                 if (TypeAlgebra.unwrapFrozen(Type.withoutNull(m)) instanceof Type.Instance inst) {
-                    if (!inst.node().isInterface()) {
+                    if (!inst.descriptor().isInterface()) {
                         return false;
                     }
                     anyIface = true;

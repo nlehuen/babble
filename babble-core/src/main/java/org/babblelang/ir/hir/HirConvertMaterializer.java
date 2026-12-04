@@ -3,7 +3,7 @@ package org.babblelang.ir.hir;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Pass 5 of {@link HirBuilder} ({@code BIP039-D4}): materializes explicit {@link HirExpr.Widen} and

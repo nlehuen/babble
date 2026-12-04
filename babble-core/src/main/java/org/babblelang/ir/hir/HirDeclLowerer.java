@@ -9,9 +9,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.LoweringTargets;
-import org.babblelang.analysis.ModuleInterface;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -423,13 +423,13 @@ final class HirDeclLowerer {
                             && explicitInits.isEmpty()
                             && isFastRecordClass(shape, declared, captured, params, body);
             int fastConstructorMask = 0;
-            if (decl.typeNode() != null
+            if (decl.typeDescriptor() != null
                     && shape != null
                     && shape.isValue()
                     && captured.isEmpty()
                     && allDefFinalSafe) {
                 for (int k = 0; k < constructors.size() && k < 32; k++) {
-                    if (decl.typeNode().fastCtor(k) != null) {
+                    if (decl.typeDescriptor().fastCtor(k) != null) {
                         fastConstructorMask |= (1 << k);
                     }
                 }
@@ -806,26 +806,26 @@ final class HirDeclLowerer {
                 immutableTopDefs.add(topDeclared[i]);
             }
         }
-        Map<String, ModuleInterface> importedByKey = new LinkedHashMap<>();
-        ArrayDeque<ModuleInterface> queue = new ArrayDeque<>();
-        for (ModuleInterface mod : builder.tree.importedModules()) {
+        Map<String, ModuleDescriptor> importedByKey = new LinkedHashMap<>();
+        ArrayDeque<ModuleDescriptor> queue = new ArrayDeque<>();
+        for (ModuleDescriptor mod : builder.tree.importedModules()) {
             if (mod != null) {
                 queue.add(mod);
             }
         }
         while (!queue.isEmpty()) {
-            ModuleInterface mod = queue.poll();
+            ModuleDescriptor mod = queue.poll();
             String k = mod.moduleKey() != null ? mod.moduleKey() : mod.name();
             if (k != null && !importedByKey.containsKey(k)) {
                 importedByKey.put(k, mod);
-                for (ModuleInterface dep : mod.dependencies()) {
+                for (ModuleDescriptor dep : mod.dependencies()) {
                     if (dep != null) {
                         queue.add(dep);
                     }
                 }
             }
         }
-        ModuleInterface selfMod = builder.tree.moduleInterface();
+        ModuleDescriptor selfMod = builder.tree.moduleInterface();
         String selfKey =
                 selfMod != null && selfMod.moduleKey() != null
                         ? selfMod.moduleKey()
@@ -883,7 +883,7 @@ final class HirDeclLowerer {
                         meg.target().moduleKey() != null
                                 ? meg.target().moduleKey()
                                 : meg.target().moduleName();
-                ModuleInterface depMod = depKey != null ? importedByKey.get(depKey) : null;
+                ModuleDescriptor depMod = depKey != null ? importedByKey.get(depKey) : null;
                 if (depMod != null) {
                     String depExport = meg.target().name();
                     LoweringTargets.ExportedFunctionTarget reexp =
@@ -1039,7 +1039,7 @@ final class HirDeclLowerer {
                 HirFunction fn = hirFunctions.get(ref.functionId());
                 if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
                     out.put(
-                            ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), -1),
+                            ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), -1),
                             buildExportedFunctionTarget(
                                     selfKey,
                                     displayExportName,
@@ -1060,7 +1060,7 @@ final class HirDeclLowerer {
                             && fn.capturedVars().isEmpty()
                             && (fn.hasSpec() || fn.isSpread())) {
                         out.put(
-                                ModuleInterface.staticMethodExportKey(shape.id(), sd.name(), alt),
+                                ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), alt),
                                 buildExportedFunctionTarget(
                                         selfKey,
                                         displayExportName,

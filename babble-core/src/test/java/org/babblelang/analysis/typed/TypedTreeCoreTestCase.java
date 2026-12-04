@@ -9,8 +9,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.EffectSet;
-import org.babblelang.analysis.Type;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
 import org.junit.jupiter.api.Test;
 
@@ -185,11 +185,11 @@ class TypedTreeCoreTestCase {
         data.setForEffects(8, EffectSet.IO_DECLARED);
         assertEquals(EffectSet.IO_DECLARED, data.forEffects(8));
 
-        data.setExprKind(1, org.babblelang.analysis.PrimitiveKind.INT);
-        data.setExprKind(2, org.babblelang.analysis.PrimitiveKind.NONE);
+        data.setExprKind(1, org.babblelang.analysis.model.PrimitiveKind.INT);
+        data.setExprKind(2, org.babblelang.analysis.model.PrimitiveKind.NONE);
         data.setExprKind(3, null);
-        assertEquals(org.babblelang.analysis.PrimitiveKind.INT, data.exprKind(1));
-        assertEquals(org.babblelang.analysis.PrimitiveKind.NONE, data.exprKind(2));
+        assertEquals(org.babblelang.analysis.model.PrimitiveKind.INT, data.exprKind(1));
+        assertEquals(org.babblelang.analysis.model.PrimitiveKind.NONE, data.exprKind(2));
 
         data.setNumericWidening(1, 0);
         data.setNumericWidening(1, 6);
@@ -212,9 +212,9 @@ class TypedTreeCoreTestCase {
         data.markDefinitelyDefinedBinding(bid);
         assertFalse(data.isDefinitelyDefinedBinding(null));
         assertTrue(data.isDefinitelyDefinedBinding(bid));
-        data.setBindingKind(null, org.babblelang.analysis.PrimitiveKind.INT);
-        data.setBindingKind(bid, org.babblelang.analysis.PrimitiveKind.INT);
-        assertEquals(org.babblelang.analysis.PrimitiveKind.INT, data.bindingKind(bid));
+        data.setBindingKind(null, org.babblelang.analysis.model.PrimitiveKind.INT);
+        data.setBindingKind(bid, org.babblelang.analysis.model.PrimitiveKind.INT);
+        assertEquals(org.babblelang.analysis.model.PrimitiveKind.INT, data.bindingKind(bid));
         data.setBindingWidenRank(null, 3);
         data.setBindingWidenRank(bid, 3);
         assertEquals(3, data.bindingWidenRank(bid));

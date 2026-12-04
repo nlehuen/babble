@@ -12,9 +12,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.babblelang.analysis.CompilationTarget;
-import org.babblelang.analysis.LoweringTargets.WasmImportSpec;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.LoweringTargets.WasmImportSpec;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.junit.jupiter.api.Test;
@@ -124,7 +124,7 @@ public class WasmProgramLinkerTestCase {
                 new HirVar(
                         1,
                         "x",
-                        Resolution.Variable.Kind.DEFINITION,
+                        VariableKind.DEFINITION,
                         0,
                         PrimitiveKind.INT,
                         false,
@@ -137,7 +137,7 @@ public class WasmProgramLinkerTestCase {
                 new HirVar(
                         2,
                         "y",
-                        Resolution.Variable.Kind.DEFINITION,
+                        VariableKind.DEFINITION,
                         0,
                         PrimitiveKind.INT,
                         true,

@@ -2,6 +2,8 @@ package org.babblelang.analysis;
 
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
@@ -137,9 +139,10 @@ final class TypeCheckDiagnostics {
                             : null;
             slotKind = SlotInference.DEFS;
         } else {
-            TypeNode.Member member =
+            org.babblelang.analysis.model.TypeDescriptor.Member member =
                     checker.members.targetMember(checker.walk.types.get(receiver), name);
-            declaration = member != null ? member.declaration : null;
+            TypeNode.Member astMember = checker.pass.memberNode(member);
+            declaration = astMember != null ? astMember.declaration : null;
             slotKind = SlotInference.MEMBERS;
         }
         return declaration == null
@@ -453,7 +456,7 @@ final class TypeCheckDiagnostics {
             return null;
         }
         if (target instanceof Type.Instance inst && hasNonWildcardTypeArgs(inst.typeArguments())) {
-            return inst.node().name != null ? inst.node().name : inst.toString();
+            return inst.descriptor().name != null ? inst.descriptor().name : inst.toString();
         }
         if (target instanceof Type.JavaInstance ji && hasNonWildcardTypeArgs(ji.typeArguments())) {
             if (ji.type() == java.util.List.class) {

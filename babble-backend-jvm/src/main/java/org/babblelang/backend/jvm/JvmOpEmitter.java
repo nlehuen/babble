@@ -4,7 +4,7 @@ import static org.babblelang.backend.jvm.JvmPrimitives.*;
 import static org.objectweb.asm.Opcodes.*;
 
 import java.util.function.Consumer;
-import org.babblelang.analysis.PrimitiveKind;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;

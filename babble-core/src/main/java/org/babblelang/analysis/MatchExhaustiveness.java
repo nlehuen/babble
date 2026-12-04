@@ -6,6 +6,9 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 
 /**
@@ -76,7 +79,7 @@ final class MatchExhaustiveness {
         record RecordPat(
                 Type recordType,
                 boolean isJavaRecord,
-                TypeNode babbleNode,
+                TypeDescriptor babbleNode,
                 Class<?> javaRecordClass,
                 List<Pat> fields)
                 implements Pat {}
@@ -1135,7 +1138,7 @@ final class MatchExhaustiveness {
         // of int`,
         // `is list` covers `list of int`).
         if (subBase instanceof Type.Instance si && tgtBase instanceof Type.Instance ti) {
-            return algebra.projectToBabble(si, ti.node()) != null;
+            return algebra.projectToBabble(si, ti.descriptor()) != null;
         }
         if (subBase instanceof Type.JavaInstance sj && tgtBase instanceof Type.JavaInstance tj) {
             return tj.type().isAssignableFrom(sj.type());
@@ -1162,13 +1165,13 @@ final class MatchExhaustiveness {
 
     private static boolean isRecordType(Type base) {
         return (base instanceof Type.Instance inst
-                        && inst.node().kind == ClassShape.Kind.VALUE_CLASS)
+                        && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS)
                 || (base instanceof Type.JavaInstance ji && ji.type().isRecord());
     }
 
     private static String recordSimpleName(Type base) {
         if (base instanceof Type.Instance inst) {
-            return inst.node().name;
+            return inst.descriptor().name;
         }
         if (base instanceof Type.JavaInstance ji) {
             return ji.type().getSimpleName();
@@ -1182,9 +1185,10 @@ final class MatchExhaustiveness {
         }
         if (!rp.isJavaRecord()) {
             if (base instanceof Type.Instance inst) {
-                return inst.node() == rp.babbleNode()
+                return inst.descriptor() == rp.babbleNode()
                         || algebra.projectToBabble(
-                                        new Type.Instance(rp.babbleNode(), List.of()), inst.node())
+                                        new Type.Instance(rp.babbleNode(), List.of()),
+                                        inst.descriptor())
                                 != null;
             }
             return algebra.overlapsErased(base, rp.recordType());
@@ -1281,7 +1285,7 @@ final class MatchExhaustiveness {
             return "null";
         }
         if (base instanceof Type.Instance inst) {
-            return inst.node().name;
+            return inst.descriptor().name;
         }
         if (base instanceof Type.JavaInstance ji) {
             return ji.type().getSimpleName();

@@ -13,6 +13,9 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.JavaTypes;
 
@@ -48,13 +51,13 @@ final class TypeAlgebra {
     /** What the algebra needs from the analysis it serves. */
     interface Env {
         /** The type parameters a class or interface declares, as type variables. */
-        List<Type.TypeVar> typeParameters(TypeNode node);
+        List<Type.TypeVar> typeParameters(TypeDescriptor node);
 
         /**
          * The {@code index}th {@code implements}/{@code extends} type of a class or interface, or
          * {@link Type#ERROR}.
          */
-        Type parentType(TypeNode node, int index);
+        Type parentType(TypeDescriptor node, int index);
 
         /** The function type of a Java functional interface, with its host effects. */
         Type.Function samFunctionType(Type.JavaInstance java);
@@ -87,7 +90,8 @@ final class TypeAlgebra {
          * covariantly in the given access mode ({@code readOnly = true} for {@code borrow} / {@code
          * frozen}).
          */
-        default boolean isBabbleParamCovariant(TypeNode node, int paramIndex, boolean readOnly) {
+        default boolean isBabbleParamCovariant(
+                TypeDescriptor node, int paramIndex, boolean readOnly) {
             return readOnly || node.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS;
         }
 
@@ -573,7 +577,8 @@ final class TypeAlgebra {
         private boolean toInstance(
                 Type sub, Type.Instance target, RelateMode mode, boolean borrow) {
             if (!(sub instanceof Type.Instance instance)
-                    || !(projectToBabble(instance, target.node()) instanceof Type.Instance proj)) {
+                    || !(projectToBabble(instance, target.descriptor())
+                            instanceof Type.Instance proj)) {
                 return false;
             }
             return proj.typeArguments().size() != target.typeArguments().size()
@@ -582,7 +587,7 @@ final class TypeAlgebra {
                             target.typeArguments(),
                             mode,
                             borrow,
-                            i -> env.isBabbleParamCovariant(target.node(), i, borrow));
+                            i -> env.isBabbleParamCovariant(target.descriptor(), i, borrow));
         }
 
         private boolean toFunction(Type sub, Type.Function target, RelateMode mode) {
@@ -1001,7 +1006,7 @@ final class TypeAlgebra {
     /** Interface types and intersections of them: what {@code is} can intersect (BIP022-D5). */
     static boolean isInterfaceLike(Type type) {
         return type instanceof Type.Intersection
-                || type instanceof Type.Instance instance && instance.node().isInterface()
+                || type instanceof Type.Instance instance && instance.descriptor().isInterface()
                 || type instanceof Type.JavaInstance java && java.type().isInterface();
     }
 
@@ -1074,11 +1079,12 @@ final class TypeAlgebra {
                     && (tj.type() == Cloneable.class || tj.type() == java.io.Serializable.class);
         }
         if (tBase instanceof Type.Instance tInst) {
-            return sBase instanceof Type.Instance sInst && isSubtype(sInst.node(), tInst.node());
+            return sBase instanceof Type.Instance sInst
+                    && isSubtype(sInst.descriptor(), tInst.descriptor());
         }
         if (tBase instanceof Type.JavaInstance tJava) {
             if (sBase instanceof Type.Instance sInst) {
-                return implementsJava(sInst.node(), tJava.type());
+                return implementsJava(sInst.descriptor(), tJava.type());
             }
             Class<?> sc = jvmRefElemClass(sBase);
             return sc != null && tJava.type().isAssignableFrom(sc);
@@ -1097,10 +1103,10 @@ final class TypeAlgebra {
             return !(from instanceof Type.Frozen);
         }
         if (from instanceof Type.Instance f && to instanceof Type.Instance t) {
-            return isSubtype(f.node(), t.node());
+            return isSubtype(f.descriptor(), t.descriptor());
         }
         if (from instanceof Type.Instance f && to instanceof Type.JavaInstance t) {
-            return implementsJava(f.node(), t.type());
+            return implementsJava(f.descriptor(), t.type());
         }
         if (to instanceof Type.JavaInstance t) {
             Class<?> fc = JavaTypeBridge.javaClassOf(from);
@@ -1172,13 +1178,13 @@ final class TypeAlgebra {
             return true;
         }
         if (a instanceof Type.Instance f && b instanceof Type.Instance t) {
-            return f.node().isInterface() && t.node().isInterface();
+            return f.descriptor().isInterface() && t.descriptor().isInterface();
         }
         if (a instanceof Type.Instance f && b instanceof Type.JavaInstance t) {
-            return f.node().isInterface() && t.type().isInterface();
+            return f.descriptor().isInterface() && t.type().isInterface();
         }
         if (a instanceof Type.JavaInstance f && b instanceof Type.Instance t) {
-            return f.type().isInterface() && t.node().isInterface();
+            return f.type().isInterface() && t.descriptor().isInterface();
         }
         Class<?> ca = JavaTypeBridge.javaClassOf(a);
         Class<?> cb = JavaTypeBridge.javaClassOf(b);
@@ -1307,7 +1313,7 @@ final class TypeAlgebra {
         }
         if (base instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
             for (int i = 0; i < inst.typeArguments().size(); i++) {
-                if (!env.isBabbleParamCovariant(inst.node(), i, false)) {
+                if (!env.isBabbleParamCovariant(inst.descriptor(), i, false)) {
                     return true;
                 }
             }
@@ -1552,7 +1558,7 @@ final class TypeAlgebra {
 
     /** The type arguments of an instance by the type variables of its class. */
     Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance) {
-        List<Type.TypeVar> params = env.typeParameters(instance.node());
+        List<Type.TypeVar> params = env.typeParameters(instance.descriptor());
         List<Type> args = instance.typeArguments();
         if (params.isEmpty() || args.isEmpty()) {
             return Map.of();
@@ -1602,13 +1608,13 @@ final class TypeAlgebra {
     }
 
     /** {@code source} seen as an instance of {@code targetNode}, one of its ancestors, or null. */
-    Type projectToBabble(Type.Instance source, TypeNode targetNode) {
-        if (source.node() == targetNode) {
+    Type projectToBabble(Type.Instance source, TypeDescriptor targetNode) {
+        if (source.descriptor() == targetNode) {
             return source;
         }
         Map<Type.TypeVar, Type> bindings = instanceEnv(source);
-        for (int i = 0; i < source.node().parents.size(); i++) {
-            if (substitute(env.parentType(source.node(), i), bindings)
+        for (int i = 0; i < source.descriptor().parents.size(); i++) {
+            if (substitute(env.parentType(source.descriptor(), i), bindings)
                     instanceof Type.Instance parent) {
                 Type projected = projectToBabble(parent, targetNode);
                 if (projected != null) {
@@ -1663,10 +1669,11 @@ final class TypeAlgebra {
         }
         if (source instanceof Type.Instance inst) {
             Map<Type.TypeVar, Type> bindings = instanceEnv(inst);
-            for (int i = 0; i < inst.node().parents.size(); i++) {
+            for (int i = 0; i < inst.descriptor().parents.size(); i++) {
                 Type projected =
                         projectToJava(
-                                substitute(env.parentType(inst.node(), i), bindings), targetClass);
+                                substitute(env.parentType(inst.descriptor(), i), bindings),
+                                targetClass);
                 if (projected != null) {
                     return projected;
                 }
@@ -1699,7 +1706,7 @@ final class TypeAlgebra {
         return type instanceof Type.Function
                 || type instanceof Type.Overloaded
                 || type instanceof Type.JavaMethod
-                || type instanceof Type.ClassValue value && !value.node().isInterface();
+                || type instanceof Type.ClassValue value && !value.descriptor().isInterface();
     }
 
     /**
@@ -1731,12 +1738,12 @@ final class TypeAlgebra {
     }
 
     /** Whether a class or interface is {@code target} or has it among its ancestors. */
-    static boolean isSubtype(TypeNode node, TypeNode target) {
+    static boolean isSubtype(TypeDescriptor node, TypeDescriptor target) {
         if (node == target) {
             return true;
         }
         for (Object parent : node.parents) {
-            if (parent instanceof TypeNode parentNode && isSubtype(parentNode, target)) {
+            if (parent instanceof TypeDescriptor parentNode && isSubtype(parentNode, target)) {
                 return true;
             }
         }
@@ -1835,9 +1842,9 @@ final class TypeAlgebra {
      * Whether a class or interface implements the Java type {@code java}, directly or through its
      * ancestors.
      */
-    static boolean implementsJava(TypeNode node, Class<?> java) {
+    static boolean implementsJava(TypeDescriptor node, Class<?> java) {
         for (Object parent : node.parents) {
-            if (parent instanceof TypeNode parentNode
+            if (parent instanceof TypeDescriptor parentNode
                     ? implementsJava(parentNode, java)
                     : java.isAssignableFrom((Class<?>) parent)) {
                 return true;

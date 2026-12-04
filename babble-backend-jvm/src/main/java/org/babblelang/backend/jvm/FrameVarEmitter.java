@@ -6,8 +6,8 @@ import static org.objectweb.asm.Opcodes.*;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.babblelang.analysis.PrimitiveKind;
-import org.babblelang.analysis.Resolution;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
 import org.objectweb.asm.MethodVisitor;
@@ -65,8 +65,8 @@ final class FrameVarEmitter {
                 mv.visitInsn(ICONST_0);
                 mv.visitVarInsn(ISTORE, defSlot);
             }
-            if (variable.kind() == Resolution.Variable.Kind.DEFINITION
-                    || (variable.kind() == Resolution.Variable.Kind.PARAMETER && variable.cell())) {
+            if (variable.kind() == VariableKind.DEFINITION
+                    || (variable.kind() == VariableKind.PARAMETER && variable.cell())) {
                 if (variable.cell()) {
                     String cc = cellClass(vk);
                     mv.visitMethodInsn(INVOKESTATIC, cc, "undefined", "()L" + cc + ";", false);
@@ -311,7 +311,7 @@ final class FrameVarEmitter {
                 if (stmt instanceof HirExpr.Def d
                         && d.var() == null
                         && d.target().kind()
-                                == org.babblelang.analysis.LoweringTargets.DefKind.LEXICAL) {
+                                == org.babblelang.analysis.model.LoweringTargets.DefKind.LEXICAL) {
                     HirExpr value = d.value();
                     while (value instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
                         value = b.statements().get(0);

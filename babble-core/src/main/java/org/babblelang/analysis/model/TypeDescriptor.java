@@ -1,0 +1,333 @@
+package org.babblelang.analysis.model;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import org.babblelang.common.ClassShape;
+
+/**
+ * AST-free nominal descriptor of a Babble class, record, object, or interface ({@code BIP053}
+ * §6.4).
+ *
+ * <p>Owned by {@code org.babblelang.analysis.model} so {@link Type}, {@code
+ * org.babblelang.analysis.typed}, and all downstream passes consume type metadata with zero
+ * transitive dependency on ANTLR or front-end AST nodes. Front-end AST pointers live on the
+ * wrapping {@code org.babblelang.analysis.TypeNode}.
+ */
+public final class TypeDescriptor {
+    public static final class Member {
+        public final String name;
+        public int flags;
+        public final int index;
+        public boolean hasFunction;
+        public boolean isOverload;
+
+        public Member(String name, int flags, int index, boolean hasFunction, boolean isOverload) {
+            this.name = name;
+            this.flags = flags;
+            this.index = index;
+            this.hasFunction = hasFunction;
+            this.isOverload = isOverload;
+        }
+
+        public void demoteSamField() {
+            this.flags &= ~ClassShape.METHOD;
+            this.hasFunction = false;
+            this.isOverload = false;
+        }
+
+        public boolean isMethod() {
+            return (flags & ClassShape.METHOD) != 0;
+        }
+
+        public boolean isPrivate() {
+            return (flags & ClassShape.PRIVATE) != 0;
+        }
+
+        public boolean isMutable() {
+            return (flags & ClassShape.MUTABLE) != 0;
+        }
+    }
+
+    /**
+     * AST-free constructor metadata for a class or record ({@code BIP040}): either the primary
+     * header constructor or an explicit/secondary parameterized {@code init} constructor.
+     */
+    public static final class Constructor {
+        public final int index;
+        public final boolean isPrimary;
+        public final boolean isPrivate;
+        public final List<String> parameters;
+        public final List<Integer> parameterMembers;
+        public final int requiredParameters;
+        public final int keywordOnlyStart;
+        public final int restIndex;
+        public final String[] paramTypes;
+        public int delegateIndex = -1;
+        public int delegateStmtIndex = -1;
+        public boolean allDefFieldsFinalSafe = true;
+
+        public Constructor(
+                int index,
+                boolean isPrimary,
+                boolean isPrivate,
+                List<String> parameters,
+                List<Integer> parameterMembers,
+                int requiredParameters,
+                int keywordOnlyStart,
+                int restIndex) {
+            this.index = index;
+            this.isPrimary = isPrimary;
+            this.isPrivate = isPrivate;
+            this.parameters = List.copyOf(parameters);
+            this.parameterMembers = List.copyOf(parameterMembers);
+            this.requiredParameters = requiredParameters;
+            this.keywordOnlyStart = keywordOnlyStart;
+            this.restIndex = restIndex;
+            this.paramTypes = new String[this.parameters.size()];
+        }
+    }
+
+    /**
+     * Per-constructor direct fast-factory metadata preserved across {@code detachAst()} for
+     * cross-module {@code RecordNew} dispatch ({@code BIP014-I4}).
+     */
+    public record FastCtor(int index, PrimitiveKind[] paramKinds, int optionalBits, boolean plain) {
+        public FastCtor {
+            paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
+        }
+    }
+
+    /**
+     * AST-free default method provider metadata: {@code owner} is either a {@link TypeDescriptor}
+     * (Babble interface) or a {@link Class} (Java interface).
+     */
+    public record DefaultProvider(
+            Object owner,
+            String name,
+            boolean hasFunction,
+            int minParams,
+            int maxParams,
+            int line,
+            boolean isOverload) {
+        public String ownerName() {
+            if (owner instanceof TypeDescriptor td) {
+                return td.name;
+            }
+            if (owner instanceof Class<?> cls) {
+                return cls.getName();
+            }
+            return String.valueOf(owner);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof DefaultProvider other
+                    && other.owner == owner
+                    && other.name.equals(name);
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(owner) * 31 + name.hashCode();
+        }
+    }
+
+    private static final AtomicLong IDS = new AtomicLong();
+
+    /** An id unique within the JVM, for a type of a script that is not a module. */
+    public static String nextId() {
+        return "T" + IDS.incrementAndGet();
+    }
+
+    /**
+     * The nominal type id: in a module, {@code lib/vec3.ba#Vec3}; elsewhere, unique within the JVM.
+     */
+    public final String id;
+
+    public final ClassShape.Kind kind;
+    public final String name;
+    public final List<String> typeParameters;
+
+    public final Map<String, Member> members = new LinkedHashMap<>();
+    public final Map<String, Member> statics = new LinkedHashMap<>();
+    public final List<String> parameters = new ArrayList<>();
+    public final List<Integer> parameterMembers = new ArrayList<>();
+    public int requiredParameters = 0;
+    public int keywordOnlyStart = -1;
+
+    /** Constructors of this class or record ({@code BIP040}). */
+    public final List<Constructor> constructors = new ArrayList<>();
+
+    /** Field names declared without an inline {@code = expr} initializer ({@code BIP040-D6}). */
+    public final Set<String> uninitializedFields = new LinkedHashSet<>();
+
+    /** Resolved parents: {@link TypeDescriptor} interfaces or Java interface {@link Class}es. */
+    public final List<Object> parents = new ArrayList<>();
+
+    /** For interfaces: the defaults it provides, its own and inherited ones. */
+    public Map<String, DefaultProvider> defaults;
+
+    /** The declared types of members and statics, by name, as Types descriptors. */
+    public final Map<String, String> memberTypes = new LinkedHashMap<>();
+
+    public final Map<String, String> staticTypes = new LinkedHashMap<>();
+
+    /**
+     * Converged lowering facts preserved across {@code detachAst()} for cross-module direct
+     * dispatch ({@code BIP014-I4}).
+     */
+    public boolean fastRecord;
+
+    public final Map<Integer, FastCtor> fastCtors = new LinkedHashMap<>();
+    public final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();
+    public final Set<String> definiteFields = new LinkedHashSet<>();
+    public final Map<String, LoweringTargets.FunctionSignature> methodSignatures =
+            new LinkedHashMap<>();
+    public final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures =
+            new LinkedHashMap<>();
+    public final boolean staticTopLevel;
+    public final boolean fileScope;
+    public boolean detached;
+    public boolean resolving;
+
+    public TypeDescriptor(
+            String id,
+            ClassShape.Kind kind,
+            String name,
+            List<String> typeParameters,
+            boolean staticTopLevel) {
+        this(id, kind, name, typeParameters, staticTopLevel, true);
+    }
+
+    public TypeDescriptor(
+            String id,
+            ClassShape.Kind kind,
+            String name,
+            List<String> typeParameters,
+            boolean staticTopLevel,
+            boolean fileScope) {
+        this.id = id;
+        this.kind = kind;
+        this.name = name;
+        this.typeParameters = typeParameters != null ? List.copyOf(typeParameters) : List.of();
+        this.staticTopLevel = staticTopLevel;
+        this.fileScope = fileScope;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public ClassShape.Kind kind() {
+        return kind;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public List<String> typeParameters() {
+        return typeParameters;
+    }
+
+    public boolean isInterface() {
+        return kind == ClassShape.Kind.INTERFACE;
+    }
+
+    public boolean isRecord() {
+        return kind == ClassShape.Kind.VALUE_CLASS;
+    }
+
+    public boolean isStaticTopLevel() {
+        return detached || staticTopLevel;
+    }
+
+    public FastCtor fastCtor(int index) {
+        return fastCtors.get(index);
+    }
+
+    public boolean hasFastConstructors() {
+        return !fastCtors.isEmpty();
+    }
+
+    /** Whether {@code this} is nominally equal to or implements/extends {@code target}. */
+    public boolean isSubtypeOf(TypeDescriptor target) {
+        if (this == target) {
+            return true;
+        }
+        return isSubtypeDfs(target, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private boolean isSubtypeDfs(TypeDescriptor target, Set<TypeDescriptor> visited) {
+        if (!visited.add(this)) {
+            return false;
+        }
+        for (Object parent : parents) {
+            if (parent instanceof TypeDescriptor parentDesc) {
+                if (parentDesc == target || parentDesc.isSubtypeDfs(target, visited)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public ClassShape shape() {
+        String[] memberNames = new String[members.size()];
+        int[] flags = new int[members.size()];
+        String[] memberTypeDescriptors = new String[members.size()];
+        for (Member member : members.values()) {
+            memberNames[member.index] = member.name;
+            flags[member.index] = member.flags;
+            memberTypeDescriptors[member.index] = memberTypes.get(member.name);
+        }
+        String[] staticNames = new String[statics.size()];
+        int[] staticFlags = new int[statics.size()];
+        String[] staticTypeDescriptors = new String[statics.size()];
+        for (Member member : statics.values()) {
+            staticNames[member.index] = member.name;
+            staticFlags[member.index] = member.flags;
+            staticTypeDescriptors[member.index] = staticTypes.get(member.name);
+        }
+        int kwStart = keywordOnlyStart >= 0 ? keywordOnlyStart : parameters.size();
+        ClassShape.ConstructorShape[] ctorShapes = null;
+        if (!constructors.isEmpty()) {
+            ctorShapes = new ClassShape.ConstructorShape[constructors.size()];
+            for (int i = 0; i < constructors.size(); i++) {
+                Constructor c = constructors.get(i);
+                ctorShapes[i] =
+                        new ClassShape.ConstructorShape(
+                                c.isPrimary,
+                                c.isPrivate,
+                                c.parameters.toArray(new String[0]),
+                                c.parameterMembers.stream().mapToInt(Integer::intValue).toArray(),
+                                c.requiredParameters,
+                                c.keywordOnlyStart >= 0 ? c.keywordOnlyStart : c.parameters.size(),
+                                c.restIndex,
+                                c.paramTypes.clone());
+            }
+        }
+        return new ClassShape(
+                kind,
+                name,
+                memberNames,
+                flags,
+                parameters.toArray(new String[0]),
+                parameterMembers.stream().mapToInt(Integer::intValue).toArray(),
+                requiredParameters,
+                kwStart,
+                staticNames,
+                staticFlags,
+                id,
+                memberTypeDescriptors,
+                staticTypeDescriptors,
+                ctorShapes);
+    }
+}
