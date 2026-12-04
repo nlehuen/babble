@@ -119,6 +119,7 @@ jobs:
           babble-backend-wasm/target/
           babble-cli/target/
           babble-crib/target/
+          babble-maven-plugin/target/
           babble-tests/target/
           target/m2-babble/
         retention-days: 1
@@ -334,9 +335,39 @@ jobs:
           org.jacoco:jacoco-maven-plugin:merge@merge-compile-O2
         mvn -B -Pbatest --file pom.xml -DskipTests -Dspotless.check.skip=true verify
 
+  plugin-its:
+    name: Maven Plugin Integration Tests
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+        cache: maven
+    - name: Set up Node.js 22 (for WebAssembly 3.0 plugin ITs)
+      uses: actions/setup-node@v7
+      with:
+        node-version: '22'
+    - name: Download compiled targets
+      uses: actions/download-artifact@v8
+      with:
+        name: maven-target
+        path: .
+    - name: Restore reactor artifacts to local Maven repository
+      run: |
+        mkdir -p ~/.m2/repository/org
+        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
+    - name: Run babble-maven-plugin invoker integration tests
+      run: |
+        mvn -B -pl babble-maven-plugin -am --file pom.xml \
+          -DskipTests -Dinvoker.skip=false -Dspotless.check.skip=true verify
+
   ci:
     name: CI Gate
-    needs: [changes, docs-only-check, build, unit-tests, batest, unit-coverage, batest-report]
+    needs: [changes, docs-only-check, build, unit-tests, batest, unit-coverage, batest-report, plugin-its]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -350,6 +381,7 @@ jobs:
         BATEST_RESULT: ${{ needs.batest.result }}
         UNIT_COVERAGE_RESULT: ${{ needs.unit-coverage.result }}
         BATEST_REPORT_RESULT: ${{ needs.batest-report.result }}
+        PLUGIN_ITS_RESULT: ${{ needs.plugin-its.result }}
       run: |
         echo "changes:         $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
         echo "docs-only-check: $DOCS_ONLY_CHECK_RESULT"
@@ -358,6 +390,7 @@ jobs:
         echo "batest:          $BATEST_RESULT"
         echo "unit-coverage:   $UNIT_COVERAGE_RESULT"
         echo "batest-report:   $BATEST_REPORT_RESULT"
+        echo "plugin-its:      $PLUGIN_ITS_RESULT"
         if [ "$CHANGES_RESULT" != "success" ]; then
           echo "::error::Change detection failed."
           exit 1
@@ -370,7 +403,7 @@ jobs:
           echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
           exit 0
         fi
-        if [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ]; then
+        if [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ]; then
           echo "::error::One or more CI jobs failed."
           exit 1
         fi

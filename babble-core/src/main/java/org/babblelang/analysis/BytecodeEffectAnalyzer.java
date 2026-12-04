@@ -1675,8 +1675,18 @@ public final class BytecodeEffectAnalyzer {
         }
         ClassNode cn = new ClassNode();
         new ClassReader(bytes).accept(cn, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        byName.put(ownerInternal, cn);
-        return cn;
+        // Materialize ASM InsnList.cache and insn.index before publishing cn into the concurrent
+        // cache; InsnList.indexOf lazily populates a non-volatile cache field, which otherwise
+        // races across parallel test threads and yields insn.index == -1 in Analyzer.analyze.
+        if (cn.methods != null) {
+            for (MethodNode mn : cn.methods) {
+                if (mn.instructions != null && mn.instructions.getFirst() != null) {
+                    mn.instructions.indexOf(mn.instructions.getFirst());
+                }
+            }
+        }
+        ClassNode existing = byName.putIfAbsent(ownerInternal, cn);
+        return existing != null ? (existing == MISSING_CLASS_NODE ? null : existing) : cn;
     }
 
     private static byte[] loadClassBytes(String ownerInternal, ClassLoader loader) {

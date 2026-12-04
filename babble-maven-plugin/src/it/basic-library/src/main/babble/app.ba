@@ -1,0 +1,4 @@
+def m = import("lib/math.ba")
+export def compute = fn (x: int): int -> (
+    m.add(x, 40)
+)
