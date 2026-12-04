@@ -210,7 +210,7 @@ top-level:
   (def TopErrA (class-ref TopErrA))
   (def TopErrB (class-ref TopErrB))
   (def x 7:int)
-  (call name(assert) (==:bool (block (as name(x) any)) 7:int))
+  (call name(assert) (==:bool (as name(x) any) 7:int))
 ```
 
 ```hir

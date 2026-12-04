@@ -91,7 +91,7 @@ fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:int (+:int (+:int (call-fn bigBool (and var(f) (block (>:bool var(i) 0:int)))) (call-fn bigBool (not var(f)))) (call-fn bigInt (block
+      (set a += (+:int (+:int (+:int (call-fn bigBool (and var(f) (>:bool var(i) 0:int))) (call-fn bigBool (not var(f)))) (call-fn bigInt (block
                 (call name(discard) (+:int var(i) 1:int))
                 (+:int var(i) 2:int)))) (call-fn bigInt (array-op SIZE var(arr)))))
       (set k += 1:int)))
@@ -293,7 +293,7 @@ fn run (x:obj, arr:obj) -> int {pure unique}
   (def acc 0:int)
   (while (<:bool var(i) 4:int)
     (block
-      (set acc += (+:int (+:int (+:int (+:int (block (as var(x) int|int|)) (call (block (type-apply name(id))) (as var(x) int|int|))) (array-op SIZE var(arr))) (call-fn ov#1 2:int)) (call-fn ov#2 1:int 2:int)))
+      (set acc += (+:int (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) (array-op SIZE var(arr))) (call-fn ov#1 2:int)) (call-fn ov#2 1:int 2:int)))
       (set i += 1:int)))
   var(acc)
 ```

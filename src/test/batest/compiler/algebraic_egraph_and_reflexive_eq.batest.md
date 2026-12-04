@@ -28,7 +28,7 @@ assert(simplify(7) == 7 and reassoc(5) == 8)
 ```hir
 ;; hir -O0 fn=simplify
 fn simplify (x:int) -> int {nothrow idempotent unique}
-  (+:int (*:int (block (+:int var(x) 0:int)) 1:int) (block (-:int var(x) var(x))))
+  (+:int (*:int (+:int var(x) 0:int) 1:int) (-:int var(x) var(x)))
 ```
 
 ```hir
@@ -132,7 +132,7 @@ assert(dblNegI(7) == 7 and dblNegL(-9L) == -9L and negNarrow(byte(3), short(4)) 
 ```hir
 ;; hir -O0 fn=dblNegI
 fn dblNegI (x:int) -> int {nothrow idempotent injective unique}
-  (neg (block (neg var(x))))
+  (neg (neg var(x)))
 ```
 
 ```hir
@@ -144,7 +144,7 @@ fn dblNegI (x:int) -> int {nothrow idempotent injective unique}
 ```hir
 ;; hir -O0 fn=negNarrow
 fn negNarrow (b:byte, s:short) -> int {nothrow unique}
-  (+:int (block (+:int (block (neg (convert[int] var(b)))) 0:int)) (block (+:int (block (neg (convert[int] var(s)))) 0:int)))
+  (+:int (+:int (neg (convert[int] var(b))) 0:int) (+:int (neg (convert[int] var(s))) 0:int))
 ```
 
 ```hir
@@ -176,7 +176,7 @@ assert(eqSimp(true, true) and neqSimp(true, false) and trimCat("  x") == "xab")
 ```hir
 ;; hir -O0 fn=eqSimp
 fn eqSimp (a:bool, b:bool) -> bool {nothrow commutative unique}
-  (==:bool (block (not (block (not var(a))))) var(b))
+  (==:bool (not (not var(a))) var(b))
 ```
 
 ```hir
@@ -188,7 +188,7 @@ fn eqSimp (a:bool, b:bool) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O0 fn=neqSimp
 fn neqSimp (a:bool, b:bool) -> bool {nothrow commutative unique}
-  (<>:bool (block (not (block (not var(a))))) var(b))
+  (<>:bool (not (not var(a))) var(b))
 ```
 
 ```hir
@@ -200,7 +200,7 @@ fn neqSimp (a:bool, b:bool) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O0 fn=trimCat
 fn trimCat (s:obj) -> obj {nothrow unique}
-  (jcall String.trim (block (+:obj (block (+:obj var(s) "a")) "b")))
+  (jcall String.trim (+:obj (+:obj var(s) "a") "b"))
 ```
 
 ```hir
@@ -238,10 +238,10 @@ top-level:
   (def bumpBool (fn-ref bumpBool))
   (def bumpOpt (fn-ref bumpOpt))
   (def bumpL (fn-ref bumpL))
-  (def b1 (not (block (not (call-fn bumpBool)))))
-  (def b2 (not (block (not (call-fn bumpOpt)))))
-  (def b3 (not (block (==:bool (neg (call-fn bump)) 0:int))))
-  (def lv (+:long (+:long (+:long (+:long (+:long (block (+:long (call-fn bumpL) 0:long)) (block (+:long 0:long (call-fn bumpL)))) (block (-:long (call-fn bumpL) 0:long))) (block (-:long 0:long (call-fn bumpL)))) (block (*:long (call-fn bumpL) 1:long))) (block (*:long 1:long (call-fn bumpL)))))
+  (def b1 (not (not (call-fn bumpBool))))
+  (def b2 (not (not (call-fn bumpOpt))))
+  (def b3 (not (==:bool (neg (call-fn bump)) 0:int)))
+  (def lv (+:long (+:long (+:long (+:long (+:long (+:long (call-fn bumpL) 0:long) (+:long 0:long (call-fn bumpL))) (-:long (call-fn bumpL) 0:long)) (-:long 0:long (call-fn bumpL))) (*:long (call-fn bumpL) 1:long)) (*:long 1:long (call-fn bumpL))))
   (call name(assert) (and (and (and (and name(b1) name(b2)) name(b3)) (==:bool name(lv) 8:long)) (==:bool name(tick) 9:int)))
 ```
 
@@ -342,7 +342,7 @@ assert(f(2, 3) == 15.0)
 ```hir
 ;; hir -O0 fn=f
 fn f (x:int, y:int) -> double {nothrow unique}
-  (+:double (+:double (+:double (+:double (+:double (block (+:double (convert[double] (block (neg var(x)))) 1.0:double)) (block (+:double (convert[double] (block (+:int var(x) var(y)))) 1.0:double))) (block (+:double (convert[double] (call-fn bigClamp var(x))) 1.0:double))) (call-fn bigClampD (widen[double] var(x)))) (call-fn bigClampD (widen[double] (neg var(x))))) (call-fn bigClampD (widen[double] (+:int var(x) var(y)))))
+  (+:double (+:double (+:double (+:double (+:double (+:double (convert[double] (neg var(x))) 1.0:double) (+:double (convert[double] (+:int var(x) var(y))) 1.0:double)) (+:double (convert[double] (call-fn bigClamp var(x))) 1.0:double)) (call-fn bigClampD (widen[double] var(x)))) (call-fn bigClampD (widen[double] (neg var(x))))) (call-fn bigClampD (widen[double] (+:int var(x) var(y)))))
 ```
 
 ```hir
@@ -396,7 +396,7 @@ assert(reflEq(false, 7, java.lang.Double.NaN, java.lang.Float.NaN, "hi"))
 ```hir
 ;; hir -O0 fn=reflEq
 fn reflEq (b:bool, x:int, d:double, f:float, s:obj) -> bool {nothrow unique}
-  (and (and (and (and (and (and (and (and (and (block (==:bool var(b) var(b))) (not (block (<>:bool var(b) var(b))))) (block (==:bool (block (+:int var(x) 1:int)) (block (+:int 1:int var(x)))))) (not (block (<>:bool var(x) var(x))))) (block (==:bool var(d) var(d)))) (not (block (<>:bool var(d) var(d))))) (block (==:bool var(f) var(f)))) (not (block (<>:bool var(f) var(f))))) (block (==:bool var(s) var(s)))) (not (block (<>:bool (block (+:obj (block (+:obj var(s) "a")) "b")) (block (+:obj var(s) "ab"))))))
+  (and (and (and (and (and (and (and (and (and (==:bool var(b) var(b)) (not (<>:bool var(b) var(b)))) (==:bool (+:int var(x) 1:int) (+:int 1:int var(x)))) (not (<>:bool var(x) var(x)))) (==:bool var(d) var(d))) (not (<>:bool var(d) var(d)))) (==:bool var(f) var(f))) (not (<>:bool var(f) var(f)))) (==:bool var(s) var(s))) (not (<>:bool (+:obj (+:obj var(s) "a") "b") (+:obj var(s) "ab"))))
 ```
 
 ```hir
@@ -423,7 +423,7 @@ assert(checkNoRefl(java.lang.Object()) and tick == 4)
 ```hir
 ;; hir -O0 fn=checkNoRefl
 fn checkNoRefl (a:obj) -> bool {io}
-  (and (and (and (block (==:bool var(a) var(a))) (not (block (<>:bool var(a) var(a))))) (not (block (==:bool (call-fn bump) (call-fn bump))))) (block (<>:bool (call-fn bump) (call-fn bump))))
+  (and (and (and (==:bool var(a) var(a)) (not (<>:bool var(a) var(a)))) (not (==:bool (call-fn bump) (call-fn bump)))) (<>:bool (call-fn bump) (call-fn bump)))
 ```
 
 ```hir
@@ -453,7 +453,7 @@ assert(checkNegCmp(2, 5, "a", "b") and checkNegCmp(3, 3, "a", "a"))
 ```hir
 ;; hir -O0 fn=checkNegCmp
 fn checkNegCmp (x:int, y:int, s:obj, t:obj) -> bool {nothrow unique}
-  (and (and (and (and (and (and (and (==:bool (block (not (block (==:bool var(x) var(y))))) (block (<>:bool var(x) var(y)))) (==:bool (block (not (block (<>:bool var(x) var(y))))) (block (==:bool var(x) var(y))))) (==:bool (block (not (block (<:bool var(x) var(y))))) (block (>=:bool var(x) var(y))))) (==:bool (block (not (block (<=:bool var(x) var(y))))) (block (>:bool var(x) var(y))))) (==:bool (block (not (block (>:bool var(x) var(y))))) (block (<=:bool var(x) var(y))))) (==:bool (block (not (block (>=:bool var(x) var(y))))) (block (<:bool var(x) var(y))))) (==:bool (block (not (block (==:bool var(s) var(t))))) (block (<>:bool var(s) var(t))))) (==:bool (block (not (block (<>:bool var(s) var(t))))) (block (==:bool var(s) var(t)))))
+  (and (and (and (and (and (and (and (==:bool (not (==:bool var(x) var(y))) (<>:bool var(x) var(y))) (==:bool (not (<>:bool var(x) var(y))) (==:bool var(x) var(y)))) (==:bool (not (<:bool var(x) var(y))) (>=:bool var(x) var(y)))) (==:bool (not (<=:bool var(x) var(y))) (>:bool var(x) var(y)))) (==:bool (not (>:bool var(x) var(y))) (<=:bool var(x) var(y)))) (==:bool (not (>=:bool var(x) var(y))) (<:bool var(x) var(y)))) (==:bool (not (==:bool var(s) var(t))) (<>:bool var(s) var(t)))) (==:bool (not (<>:bool var(s) var(t))) (==:bool var(s) var(t))))
 ```
 
 ```hir

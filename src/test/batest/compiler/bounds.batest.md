@@ -31,7 +31,7 @@ fn sumQuot (n:int, x:int) -> int {pure}
       (def s 0:int)
       (for-range i ..< 0:int var(n)
         (block
-          (set s += (//:int 100:int (block (-:int var(x) 1:int))))))
+          (set s += (//:int 100:int (-:int var(x) 1:int)))))
       var(s)))
 ```
 
@@ -193,7 +193,7 @@ fn classify (x:int) -> int {pure}
   (match var(x)
     (case 0:int (block 10:int))
     (case 1:int (block 20:int))
-    (else (block (if (or (==:bool var(x) 0:int) (==:bool var(x) 1:int)) (block -1:int) (block (+:int (//:int 100:int var(x)) (//:int 100:int (block (-:int var(x) 1:int)))))))))
+    (else (block (if (or (==:bool var(x) 0:int) (==:bool var(x) 1:int)) (block -1:int) (block (+:int (//:int 100:int var(x)) (//:int 100:int (-:int var(x) 1:int))))))))
 ```
 
 ```hir
@@ -372,7 +372,7 @@ fn smallRangeArith (x:int) -> int {nothrow}
     (block
       (def a (mod:int var(x) 10:int))
       (def b (//:int var(x) 10:int))
-      (def c (//:int (block (*:int var(x) 3:int)) 3:int))
+      (def c (//:int (*:int var(x) 3:int) 3:int))
       (+:int (+:int var(a) var(b)) var(c)))
     (block 0:int))
 ```
@@ -633,7 +633,7 @@ assert(fastDivMod(-1, 5) == 0)
 ```hir
 ;; hir -O0 fn=fastDivMod
 fn fastDivMod (x:int, d:int) -> int {pure}
-  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (block (+:int (block (//:int var(x) var(d))) (block (mod:int var(x) var(d))))) (block 0:int))
+  (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (block (+:int (//:int var(x) var(d)) (mod:int var(x) var(d)))) (block 0:int))
 ```
 
 ```hir

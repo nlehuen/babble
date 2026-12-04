@@ -34,7 +34,7 @@ assert(not fNotT(true) and fNotF(false) and fNotN(false) and fNegF(2.5f) == 1.0f
 ;; hir -O0 fn=fNotN
 fn fNotN (b:bool) -> bool {nothrow idempotent unique}
   (def o null)
-  (or var(b) (block (not var(o))))
+  (or var(b) (not var(o)))
 ```
 
 ```hir
@@ -46,7 +46,7 @@ fn fNotN (b:bool) -> bool {nothrow idempotent unique}
 ```hir
 ;; hir -O0 fn=fNegF
 fn fNegF (x:float) -> float {nothrow monotone unique}
-  (+:float var(x) (block (neg (block 1.5:float))))
+  (+:float var(x) (neg 1.5:float))
 ```
 
 ```hir
@@ -75,7 +75,7 @@ assert(not fAnd(true) and fOr(false) and fLogN(true) and fStrN("x") == "xa1" and
 ```hir
 ;; hir -O0 fn=fLSub
 fn fLSub (x:long) -> long {nothrow injective unique}
-  (+:long var(x) (block (-:long 10:long 3:long)))
+  (+:long var(x) (-:long 10:long 3:long))
 ```
 
 ```hir
@@ -87,7 +87,7 @@ fn fLSub (x:long) -> long {nothrow injective unique}
 ```hir
 ;; hir -O0 fn=fAnd
 fn fAnd (b:bool) -> bool {nothrow idempotent unique}
-  (and var(b) (block (and true:bool false:bool)))
+  (and var(b) (and true:bool false:bool))
 ```
 
 ```hir
@@ -113,7 +113,7 @@ assert(fFlt(0.0f) == 16.0f and fDbl(0.0) == 12.0)
 ```hir
 ;; hir -O0 fn=fFlt
 fn fFlt (x:float) -> float {nothrow monotone unique}
-  (+:float (+:float (+:float (+:float var(x) (block (+:float 1.5:float 2.5:float))) (block (-:float 5.5:float 2.5:float))) (block (*:float 2.0:float 3.0:float))) (block (/:float 6.0:float 2.0:float)))
+  (+:float (+:float (+:float (+:float var(x) (+:float 1.5:float 2.5:float)) (-:float 5.5:float 2.5:float)) (*:float 2.0:float 3.0:float)) (/:float 6.0:float 2.0:float))
 ```
 
 ```hir
@@ -140,7 +140,7 @@ assert(fBool(true) and fChar(true) and fStr(true))
 ```hir
 ;; hir -O0 fn=fChar
 fn fChar (b:bool) -> bool {nothrow idempotent unique}
-  (and (and (and (and (and (and var(b) (block (<:bool 'a' 'b'))) (block (<=:bool 'a' 'a'))) (block (>:bool 'b' 'a'))) (block (>=:bool 'b' 'b'))) (block (==:bool 'a' 'a'))) (block (<>:bool 'a' 'b')))
+  (and (and (and (and (and (and var(b) (<:bool 'a' 'b')) (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (==:bool 'a' 'a')) (<>:bool 'a' 'b'))
 ```
 
 ```hir
@@ -168,7 +168,7 @@ assert(fByteShort(true) and fWide(true))
 fn fByteShort (b:bool) -> bool {nothrow idempotent unique}
   (def x 1:byte)
   (def y 2:short)
-  (and (and var(b) (block (<:bool (convert[short] var(x)) var(y)))) (block (>:bool var(y) (convert[short] var(x)))))
+  (and (and var(b) (<:bool (convert[short] var(x)) var(y))) (>:bool var(y) (convert[short] var(x))))
 ```
 
 ```hir
@@ -263,7 +263,7 @@ assert(dmAnd(true, false) and not dmAnd(true, true) and dmOr(false, false) and n
 ```hir
 ;; hir -O0 fn=dmAnd
 fn dmAnd (a:bool, b:bool) -> bool {nothrow commutative unique}
-  (not (block (and var(a) var(b))))
+  (not (and var(a) var(b)))
 ```
 
 ```hir
@@ -291,7 +291,7 @@ assert(nLt(3, 2) and nLte(3, 2) and nGt(1, 2) and nGte(1, 2))
 ```hir
 ;; hir -O0 fn=nLt
 fn nLt (a:int, b:int) -> bool {nothrow unique}
-  (not (block (<:bool var(a) var(b))))
+  (not (<:bool var(a) var(b)))
 ```
 
 ```hir
@@ -319,7 +319,7 @@ assert(nEq(1, 2) and nNeq(2, 2) and nByte(byte(2), byte(1)) and nShort(short(2),
 ```hir
 ;; hir -O0 fn=nEq
 fn nEq (a:int, b:int) -> bool {nothrow commutative unique}
-  (not (block (==:bool var(a) var(b))))
+  (not (==:bool var(a) var(b)))
 ```
 
 ```hir
@@ -346,7 +346,7 @@ assert(nChar('a', 'b') and nDbl(2.0, 1.0) and nMix(2, 3))
 ```hir
 ;; hir -O0 fn=nMix
 fn nMix (a:int, b:int) -> bool {nothrow commutative unique}
-  (and (not (block (<:bool (convert[double] var(a)) 1.5:double))) (not (block (<:bool (convert[double] var(b)) 1.5:double))))
+  (and (not (<:bool (convert[double] var(a)) 1.5:double)) (not (<:bool (convert[double] var(b)) 1.5:double)))
 ```
 
 ```hir
@@ -464,7 +464,7 @@ assert(fMul(2.0, 3.0) == 6.0 and fNeg(1.5f) == 1.5f and dNeg(2.5) == 2.5)
 ```hir
 ;; hir -O0 fn=fMul
 fn fMul (a:double, b:double) -> double {nothrow commutative unique}
-  (*:double (block (neg var(a))) (block (neg var(b))))
+  (*:double (neg var(a)) (neg var(b)))
 ```
 
 ```hir

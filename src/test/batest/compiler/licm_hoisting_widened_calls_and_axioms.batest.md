@@ -33,7 +33,7 @@ fn run (i:int) -> float {nothrow unique}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:float (call-fn tF var(mf) (widen[float] (call-fn bigInt var(i)))) (block (+:float var(mfl) (convert[float] (call-fn bigInt var(i)))))))
+      (set a += (+:float (call-fn tF var(mf) (widen[float] (call-fn bigInt var(i)))) (+:float var(mfl) (convert[float] (call-fn bigInt var(i))))))
       (set mf (not var(mf)))
       (set mfl += 1.0:float)
       (set k += 1:int)))
@@ -101,7 +101,7 @@ fn run (fl:float, i:int) -> double {nothrow unique}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:double (call-fn tD var(mf) (widen[double] (call-fn bigFloat var(fl)))) (block (+:double var(md) (convert[double] (call-fn bigInt var(i)))))))
+      (set a += (+:double (call-fn tD var(mf) (widen[double] (call-fn bigFloat var(fl)))) (+:double var(md) (convert[double] (call-fn bigInt var(i))))))
       (set mf (not var(mf)))
       (set md += 1.0:double)
       (set k += 1:int)))
@@ -171,7 +171,7 @@ fn run (ro:int) -> int {io}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:int (jcall Integer.bitCount var(ro)) (block (if (and (jcall Objects.nonNull "ab") (jcall Objects.nonNull var(pt))) (block 1:int) (block 0:int)))))
+      (set a += (+:int (jcall Integer.bitCount var(ro)) (if (and (jcall Objects.nonNull "ab") (jcall Objects.nonNull var(pt))) (block 1:int) (block 0:int))))
       (set k += 1:int)))
   var(a)
 ```

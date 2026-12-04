@@ -38,8 +38,8 @@ assert(heavy(a, Vec3(0.5, 1.5, 2.5)) == 35.0)
 ;; hir -O0 fn=heavy
 fn heavy (a:obj, b:obj) -> double {nothrow unique}
   (def d1 (+:double (+:double (*:double (get-field var(a).x) (get-field var(b).x)) (*:double (get-field var(a).y) (get-field var(b).y))) (*:double (get-field var(a).z) (get-field var(b).z))))
-  (def d2 (+:double (+:double (*:double (block (+:double (get-field var(a).x) 1.0:double)) (get-field var(b).x)) (*:double (block (+:double (get-field var(a).y) 2.0:double)) (get-field var(b).y))) (*:double (block (+:double (get-field var(a).z) 3.0:double)) (get-field var(b).z))))
-  (def d3 (+:double (*:double (block (-:double (get-field var(a).x) (get-field var(a).y))) (block (-:double (get-field var(b).x) (get-field var(b).y)))) (*:double (block (-:double (get-field var(a).y) (get-field var(a).z))) (block (-:double (get-field var(b).y) (get-field var(b).z))))))
+  (def d2 (+:double (+:double (*:double (+:double (get-field var(a).x) 1.0:double) (get-field var(b).x)) (*:double (+:double (get-field var(a).y) 2.0:double) (get-field var(b).y))) (*:double (+:double (get-field var(a).z) 3.0:double) (get-field var(b).z))))
+  (def d3 (+:double (*:double (-:double (get-field var(a).x) (get-field var(a).y)) (-:double (get-field var(b).x) (get-field var(b).y))) (*:double (-:double (get-field var(a).y) (get-field var(a).z)) (-:double (get-field var(b).y) (get-field var(b).z)))))
   (+:double (+:double var(d1) var(d2)) var(d3))
 ```
 
@@ -211,7 +211,7 @@ assert(run(10) == 17)
 ;; hir -O0 fn=run
 fn run (x:int) -> int {nothrow unique}
   (def a (record-new Num var(x)))
-  (def b (call-method (block (call-method var(a).plus (record-new Num 3:int))).plus 4:int))
+  (def b (call-method (call-method var(a).plus (record-new Num 3:int)).plus 4:int))
   (get-field var(b).v)
 ```
 
@@ -256,7 +256,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
   (def acc 0.0:double)
   (for k in (core-new list 1:int 2:int)
     (block
-      (def t (+:double (*:double (block (+:double (get-field var(a).x) (call name(double) var(k)))) (call name(double) var(s))) (*:double (get-field var(a).y) (get-field var(a).z))))
+      (def t (+:double (*:double (+:double (get-field var(a).x) (call name(double) var(k))) (call name(double) var(s))) (*:double (get-field var(a).y) (get-field var(a).z))))
       (set acc (+:double (-:double (+:double (+:double var(acc) var(t)) (get-field var(a).x)) (get-field var(a).y)) (get-field var(a).z)))))
   (try
     (block

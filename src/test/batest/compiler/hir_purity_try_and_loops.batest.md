@@ -41,33 +41,29 @@ Warning: try block cannot throw; catch clause is unreachable
 ```hir
 ;; hir -O0 fn=run
 fn run (x:int) -> int {io}
-  (def a (+:int (block
-        (try
-          (block
-            (+:int var(x) 1:int))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            (+:int var(x) 2:int)))) 0:int))
-  (def b (+:int (block
-        (try
-          (block
-            (+:int var(x) 1:int))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            (call-fn bump)))) 0:int))
-  (def c (+:int (block
-        (try
-          (block
-            (+:int var(x) 1:int))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            (+:int var(x) 2:int))
-          (finally
-            (def z (+:int var(x) 3:int))
-            (call name(discard) var(z))))) 0:int))
-  (def d (+:int (block
-        (try
-          (block
-            (+:int var(x) 1:int))
-          (finally
-            (call name(discard) (call-fn bump))))) 0:int))
+  (def a (+:int (try
+        (block
+          (+:int var(x) 1:int))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (+:int var(x) 2:int))) 0:int))
+  (def b (+:int (try
+        (block
+          (+:int var(x) 1:int))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (call-fn bump))) 0:int))
+  (def c (+:int (try
+        (block
+          (+:int var(x) 1:int))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          (+:int var(x) 2:int))
+        (finally
+          (def z (+:int var(x) 3:int))
+          (call name(discard) var(z)))) 0:int))
+  (def d (+:int (try
+        (block
+          (+:int var(x) 1:int))
+        (finally
+          (call name(discard) (call-fn bump)))) 0:int))
   (+:int (+:int (+:int var(a) var(b)) var(c)) var(d))
 ```
 

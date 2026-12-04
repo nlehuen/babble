@@ -26,7 +26,7 @@ assert(f())
 fn f () -> bool {nothrow unique}
   (def b1 true:bool)
   (def b2 false:bool)
-  (and (and (and (and (and (and (and (and (and (and (and (and (and (block (or (block (==:bool var(b1) var(b2))) (block (<>:bool var(b1) var(b2))))) (block (==:bool var(b1) var(b1)))) (not (block (<>:bool var(b1) var(b1))))) (block (<:bool 'a' 'b'))) (block (<=:bool 'a' 'a'))) (block (>:bool 'b' 'a'))) (block (>=:bool 'b' 'b'))) (block (==:bool 'a' 'a'))) (block (<>:bool 'a' 'b'))) (not (block (and false:bool var(b1))))) (block (and true:bool var(b1)))) (block (or true:bool var(b2)))) (block (or false:bool var(b1)))) (block (not false:bool)))
+  (and (and (and (and (and (and (and (and (and (and (and (and (and (or (==:bool var(b1) var(b2)) (<>:bool var(b1) var(b2))) (==:bool var(b1) var(b1))) (not (<>:bool var(b1) var(b1)))) (<:bool 'a' 'b')) (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (==:bool 'a' 'a')) (<>:bool 'a' 'b')) (not (and false:bool var(b1)))) (and true:bool var(b1))) (or true:bool var(b2))) (or false:bool var(b1))) (not false:bool))
 ```
 
 ```hir
@@ -55,7 +55,7 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {pure unique}
-  (and (and (and (and (and (and (and (and (and (and (and (and (and (and (and (block (<:bool -5:int 2:int)) (block (<=:bool 2:int 2:int))) (not (block (<=:bool 3:int 2:int)))) (block (>:bool 3:int 2:int))) (block (>=:bool 3:int 3:int))) (block (==:bool 4:int 4:int))) (block (<>:bool 4:int 5:int))) (not (block (<>:bool 4:int 4:int)))) (block (<:bool -5:long 2:long))) (block (<=:bool 2:long 2:long))) (block (>:bool 3:long 2:long))) (block (>=:bool 3:long 3:long))) (block (==:bool 4:long 4:long))) (block (<>:bool 4:long 5:long))) (block (<:bool (call name(byte) 1:int) (call name(byte) 2:int)))) (block (<:bool (call name(short) 1:int) (call name(short) 2:int))))
+  (and (and (and (and (and (and (and (and (and (and (and (and (and (and (and (<:bool -5:int 2:int) (<=:bool 2:int 2:int)) (not (<=:bool 3:int 2:int))) (>:bool 3:int 2:int)) (>=:bool 3:int 3:int)) (==:bool 4:int 4:int)) (<>:bool 4:int 5:int)) (not (<>:bool 4:int 4:int))) (<:bool -5:long 2:long)) (<=:bool 2:long 2:long)) (>:bool 3:long 2:long)) (>=:bool 3:long 3:long)) (==:bool 4:long 4:long)) (<>:bool 4:long 5:long)) (<:bool (call name(byte) 1:int) (call name(byte) 2:int))) (<:bool (call name(short) 1:int) (call name(short) 2:int)))
 ```
 
 ```hir
@@ -83,7 +83,7 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {nothrow unique}
-  (and (and (and (and (and (and (and (and (and (and (and (block (<:bool -1.5:float 2.0:float)) (block (<=:bool 2.0:float 2.0:float))) (block (>:bool 3.0:float 2.0:float))) (block (>=:bool 3.0:float 3.0:float))) (block (==:bool 4.0:float 4.0:float))) (block (<>:bool 4.0:float 5.0:float))) (block (<:bool -2.5:double 1.5:double))) (block (<=:bool 1.5:double 1.5:double))) (block (>:bool 3.5:double 1.5:double))) (block (>=:bool 3.5:double 3.5:double))) (block (==:bool 4.5:double 4.5:double))) (block (<>:bool 4.5:double 5.5:double)))
+  (and (and (and (and (and (and (and (and (and (and (and (<:bool -1.5:float 2.0:float) (<=:bool 2.0:float 2.0:float)) (>:bool 3.0:float 2.0:float)) (>=:bool 3.0:float 3.0:float)) (==:bool 4.0:float 4.0:float)) (<>:bool 4.0:float 5.0:float)) (<:bool -2.5:double 1.5:double)) (<=:bool 1.5:double 1.5:double)) (>:bool 3.5:double 1.5:double)) (>=:bool 3.5:double 3.5:double)) (==:bool 4.5:double 4.5:double)) (<>:bool 4.5:double 5.5:double))
 ```
 
 ```hir
@@ -114,7 +114,7 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {nothrow unique}
-  (and (and (and (and (and (and (and (block (==:bool (*:int (block (-:int (+:int 10:int 2:int) 4:int)) 3:int) 24:int)) (block (==:bool (*:long (block (-:long (+:long 10:long 2:long) 4:long)) 3:long) 24:long))) (block (==:bool (/:double (convert[double] 10:int) (convert[double] 2:int)) (convert[double] 5:int)))) (block (==:bool (/:double (convert[double] 10:long) (convert[double] 2:long)) (convert[double] 5:long)))) (block (==:bool (/:float (*:float (block (-:float (+:float 1.5:float 2.5:float) 1.0:float)) 2.0:float) 3.0:float) 2.0:float))) (block (==:bool (/:double (*:double (block (-:double (+:double 1.5:double 2.5:double) 1.0:double)) 2.0:double) 3.0:double) 2.0:double))) (block (==:bool (neg (block (+:float 1.5:float 2.5:float))) -4.0:float))) (block (==:bool (neg (block (+:long 1:long 2:long))) -3:long)))
+  (and (and (and (and (and (and (and (==:bool (*:int (-:int (+:int 10:int 2:int) 4:int) 3:int) 24:int) (==:bool (*:long (-:long (+:long 10:long 2:long) 4:long) 3:long) 24:long)) (==:bool (/:double (convert[double] 10:int) (convert[double] 2:int)) (convert[double] 5:int))) (==:bool (/:double (convert[double] 10:long) (convert[double] 2:long)) (convert[double] 5:long))) (==:bool (/:float (*:float (-:float (+:float 1.5:float 2.5:float) 1.0:float) 2.0:float) 3.0:float) 2.0:float)) (==:bool (/:double (*:double (-:double (+:double 1.5:double 2.5:double) 1.0:double) 2.0:double) 3.0:double) 2.0:double)) (==:bool (neg (+:float 1.5:float 2.5:float)) -4.0:float)) (==:bool (neg (+:long 1:long 2:long)) -3:long))
 ```
 
 ```hir

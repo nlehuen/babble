@@ -51,10 +51,10 @@ assert(cmpEnc(1, 2) and cmpEnc(3, 3) and cmpEnc(5, -2))
 ```hir
 ;; hir -O0 fn=cmpEnc
 fn cmpEnc (a:int, b:int) -> bool {nothrow commutative unique}
-  (def c1 (and (block (==:bool (call-fn encode var(a)) (call-fn encode var(b)))) (block (<>:bool (call-fn encode var(a)) (call-fn encode var(b))))))
-  (def c2 (or (block (<:bool (call-fn encode var(a)) (call-fn encode var(b)))) (block (<=:bool (call-fn encode var(a)) (call-fn encode var(b))))))
-  (def c3 (or (block (>:bool (call-fn encode var(a)) (call-fn encode var(b)))) (block (>=:bool (call-fn encode var(a)) (call-fn encode var(b))))))
-  (and (not var(c1)) (block (or var(c2) var(c3))))
+  (def c1 (and (==:bool (call-fn encode var(a)) (call-fn encode var(b))) (<>:bool (call-fn encode var(a)) (call-fn encode var(b)))))
+  (def c2 (or (<:bool (call-fn encode var(a)) (call-fn encode var(b))) (<=:bool (call-fn encode var(a)) (call-fn encode var(b)))))
+  (def c3 (or (>:bool (call-fn encode var(a)) (call-fn encode var(b))) (>=:bool (call-fn encode var(a)) (call-fn encode var(b)))))
+  (and (not var(c1)) (or var(c2) var(c3)))
 ```
 
 ```hir
@@ -87,7 +87,7 @@ assert(cmpStr("hi", "hi") and not cmpStr("a", "b"))
 ```hir
 ;; hir -O0 fn=cmpStr
 fn cmpStr (a:obj, b:obj) -> bool {nothrow commutative unique}
-  (and (==:bool (call-fn tagStr var(a)) (call-fn tagStr var(b))) (not (block (<>:bool (call-fn tagStr var(a)) (call-fn tagStr var(b))))))
+  (and (==:bool (call-fn tagStr var(a)) (call-fn tagStr var(b))) (not (<>:bool (call-fn tagStr var(a)) (call-fn tagStr var(b)))))
 ```
 
 ```hir

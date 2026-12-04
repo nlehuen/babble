@@ -16,9 +16,9 @@ assert(arith(12) == 2 and arith(-7) == 3)
 ```hir
 ;; hir -O0 fn=arith
 fn arith (x:int) -> int {nothrow unique}
-  (def c (+:int (block (//:int -7:int 3:int)) (block (mod:int -7:int 3:int))))
-  (def id (+:int (+:int (+:int (+:int (block (//:int var(x) 1:int)) (block (mod:int var(x) 1:int))) (block (mod:int (block (mod:int var(x) 5:int)) 5:int))) (block (mod:int 0:int 5:int))) (block (//:int 5:int 5:int))))
-  (+:int (+:int var(c) var(id)) (block (//:int var(x) -1:int)))
+  (def c (+:int (//:int -7:int 3:int) (mod:int -7:int 3:int)))
+  (def id (+:int (+:int (+:int (+:int (//:int var(x) 1:int) (mod:int var(x) 1:int)) (mod:int (mod:int var(x) 5:int) 5:int)) (mod:int 0:int 5:int)) (//:int 5:int 5:int)))
+  (+:int (+:int var(c) var(id)) (//:int var(x) -1:int))
 ```
 
 ```hir
@@ -170,9 +170,9 @@ assert(checkRange(3) and checkRange(18) and not checkRange(19) and not checkRang
 ```hir
 ;; hir -O0 fn=checkRange
 fn checkRange (x:int) -> bool {nothrow unique}
-  (def inc (jcall Range.inclusive (block (range .. 1:int 10:int))))
-  (def empty (jcall Range.isEmpty (block (range ..< 10:int 5:int))))
-  (and (and var(inc) var(empty)) (jcall IntRange.containsInt (jcall IntRange.step (block (range ..< 3:int 20:int)) 5:int) var(x)))
+  (def inc (jcall Range.inclusive (range .. 1:int 10:int)))
+  (def empty (jcall Range.isEmpty (range ..< 10:int 5:int)))
+  (and (and var(inc) var(empty)) (jcall IntRange.containsInt (jcall IntRange.step (range ..< 3:int 20:int) 5:int) var(x)))
 ```
 
 ```hir
@@ -240,10 +240,10 @@ assert(bounds())
 ```hir
 ;; hir -O0 fn=bounds
 fn bounds () -> bool {nothrow unique}
-  (def a (==:bool (+:int (jcall IntRange.startInt (block (range .. 1:int 10:int))) (jcall IntRange.endInt (block (range .. 1:int 10:int)))) 11:int))
-  (def b (==:bool (+:long (jcall LongRange.startLong (block (range .. 10:long 20:long))) (jcall LongRange.endLong (block (range .. 10:long 20:long)))) 30:long))
-  (def c (and (==:bool (jcall CharRange.startChar (block (range .. 'a' 'z'))) 'a') (==:bool (jcall CharRange.endChar (block (range .. 'a' 'z'))) 'z')))
-  (def d (==:bool (+:double (jcall DoubleRange.startDouble (block (range .. 1.5:double 4.5:double))) (jcall DoubleRange.endDouble (block (range .. 1.5:double 4.5:double)))) 6.0:double))
+  (def a (==:bool (+:int (jcall IntRange.startInt (range .. 1:int 10:int)) (jcall IntRange.endInt (range .. 1:int 10:int))) 11:int))
+  (def b (==:bool (+:long (jcall LongRange.startLong (range .. 10:long 20:long)) (jcall LongRange.endLong (range .. 10:long 20:long))) 30:long))
+  (def c (and (==:bool (jcall CharRange.startChar (range .. 'a' 'z')) 'a') (==:bool (jcall CharRange.endChar (range .. 'a' 'z')) 'z')))
+  (def d (==:bool (+:double (jcall DoubleRange.startDouble (range .. 1.5:double 4.5:double)) (jcall DoubleRange.endDouble (range .. 1.5:double 4.5:double))) 6.0:double))
   (and (and (and var(a) var(b)) var(c)) var(d))
 ```
 
@@ -273,9 +273,9 @@ assert(checkEmpty(15l) and not checkEmpty(14l))
 ```hir
 ;; hir -O0 fn=checkEmpty
 fn checkEmpty (x:long) -> bool {nothrow unique}
-  (def a (and (and (and (not (jcall Range.isEmpty (block (range .. 1:int 5:int)))) (jcall Range.isEmpty (block (range ..< 5:int 5:int)))) (not (jcall Range.isEmpty (block (range .. 1:long 5:long))))) (jcall Range.isEmpty (block (range ..< 5:long 5:long)))))
-  (def b (and (and (and (not (jcall Range.isEmpty (block (range .. 'a' 'z')))) (jcall Range.isEmpty (block (range .. 'z' 'a')))) (jcall Range.isEmpty (block (range ..< 'a' 'a')))) (jcall Range.isEmpty (block (range .. 2.0:double 1.0:double)))))
-  (and (and var(a) var(b)) (jcall LongRange.containsLong (jcall LongRange.step (block (range ..< 0:long 100:long)) 5:long) var(x)))
+  (def a (and (and (and (not (jcall Range.isEmpty (range .. 1:int 5:int))) (jcall Range.isEmpty (range ..< 5:int 5:int))) (not (jcall Range.isEmpty (range .. 1:long 5:long)))) (jcall Range.isEmpty (range ..< 5:long 5:long))))
+  (def b (and (and (and (not (jcall Range.isEmpty (range .. 'a' 'z'))) (jcall Range.isEmpty (range .. 'z' 'a'))) (jcall Range.isEmpty (range ..< 'a' 'a'))) (jcall Range.isEmpty (range .. 2.0:double 1.0:double))))
+  (and (and var(a) var(b)) (jcall LongRange.containsLong (jcall LongRange.step (range ..< 0:long 100:long) 5:long) var(x)))
 ```
 
 ```hir
@@ -305,7 +305,7 @@ assert(longOps(true, 10) == 17l and longOps(false, 10) == 17l)
 ```hir
 ;; hir -O0 fn=longOps
 fn longOps (flag:bool, x:int) -> long {nothrow unique}
-  (def c (+:long (+:long (+:long (block (//:long -7:long 3:long)) (block (mod:long -7:long 3:long))) (block (//:long 10:long 3:long))) (block (mod:long 10:long 3:long))))
+  (def c (+:long (+:long (+:long (//:long -7:long 3:long) (mod:long -7:long 3:long)) (//:long 10:long 3:long)) (mod:long 10:long 3:long)))
   (def same1 (if var(flag) (block var(x)) (block var(x))))
   (def same2 (if var(flag) (block 4:int) (block 4:int)))
   (+:long (+:long var(c) (convert[long] var(same1))) (convert[long] var(same2)))

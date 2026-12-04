@@ -211,8 +211,8 @@ top-level:
   (def v (call name(Vec) 10:int))
   (def c (call name(Vec) 5:int))
   (set-name c += 3:int)
-  (call name(assert) (and (and (and (==:bool (get-field (block (call-method name(v).neg)).n) -10:int) (==:bool (neg (block (+:int 1:int 1:int))) -2:int)) (==:bool (get-field (block (call-method name(v).plus 2:int)).n) 12:int)) (==:bool (get-field (block (call-method name(v).minus 3:int)).n) 7:int)))
-  (call name(assert) (and (and (==:bool (get-field (block (call-method name(v).times 4:int)).n) 40:int) (==:bool (get-field (block (call-method name(v).div 2:int)).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
+  (call name(assert) (and (and (and (==:bool (get-field (call-method name(v).neg).n) -10:int) (==:bool (neg (+:int 1:int 1:int)) -2:int)) (==:bool (get-field (call-method name(v).plus 2:int).n) 12:int)) (==:bool (get-field (call-method name(v).minus 3:int).n) 7:int)))
+  (call name(assert) (and (and (==:bool (get-field (call-method name(v).times 4:int).n) 40:int) (==:bool (get-field (call-method name(v).div 2:int).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
 ```
 
 ```hir
@@ -354,7 +354,7 @@ assert(C(5, fn (x: int): int -> ( x * 2 )).run() == 17)
 ```hir
 ;; hir -O0 fn=C.run
 fn C.run () -> int {pure unique}
-  (+:int (+:int (call (get-this-field cb) 3:int) (call (get-this-field greet))) (block (call-method this.plus 2:int)))
+  (+:int (+:int (call (get-this-field cb) 3:int) (call (get-this-field greet))) (call-method this.plus 2:int))
 ```
 
 ```hir
@@ -532,7 +532,7 @@ fn f (a:int) -> int {nothrow unique}
   (def r1 (record-new R var(a)))
   (def r2 (record-new R var(a) 5:int (box 3.5:double)))
   (def r3 (record-new R 4.5:double (+:int var(a) 1:int)))
-  (+:int (+:int (+:int (get-field var(r1).y) (get-field var(r2).y)) (get-field var(r3).y)) (block (if (==:bool (get-field var(r1).z) 2.0:double) (block 1:int) (block 0:int))))
+  (+:int (+:int (+:int (get-field var(r1).y) (get-field var(r2).y)) (get-field var(r3).y)) (if (==:bool (get-field var(r1).z) 2.0:double) (block 1:int) (block 0:int)))
 ```
 
 ```hir

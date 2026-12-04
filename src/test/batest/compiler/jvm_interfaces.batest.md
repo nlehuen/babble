@@ -472,8 +472,8 @@ top-level:
   (def sh (call name(import) "shapes.ba"))
   (def s1 (record-new shapes$ba$C0$Circle 2.0:double))
   (def t (call (export name(sh).Tagged) "ok"))
-  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (block (is name(s1) shapes$ba$C0$Circle))))
-  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (block (is name(t) shapes$ba$C1$Tagged))))
+  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) shapes$ba$C0$Circle)))
+  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) shapes$ba$C1$Tagged)))
 ```
 
 ```hir
@@ -564,7 +564,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def check (is 1:int Later))
   (def Later (class-ref Later))
-  (call name(assert) (and (not name(check)) (block (is (call name(Later)) Later))))
+  (call name(assert) (and (not name(check)) (is (call name(Later)) Later)))
 ```
 
 ```hir

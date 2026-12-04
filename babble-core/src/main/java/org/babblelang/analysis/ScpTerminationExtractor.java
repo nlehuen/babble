@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.StructuredFlow;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
@@ -160,12 +161,13 @@ final class ScpTerminationExtractor {
                     if (!walkIf(ifExpr, cur)) {
                         return false;
                     }
-                    if (ifExpr.elseBranch() == null && alwaysExitsBlock(ifExpr.thenBranch())) {
+                    if (ifExpr.elseBranch() == null
+                            && StructuredFlow.alwaysExits(ifExpr.thenBranch())) {
                         cur = assume(ifExpr.condition(), false, cur);
                     } else if (ifExpr.elseBranch() != null
                             && !(ifExpr.elseBranch() instanceof TypedExpr.If)
-                            && alwaysExitsBlock(ifExpr.elseBranch())
-                            && !alwaysExitsBlock(ifExpr.thenBranch())) {
+                            && StructuredFlow.alwaysExits(ifExpr.elseBranch())
+                            && !StructuredFlow.alwaysExits(ifExpr.thenBranch())) {
                         cur = assume(ifExpr.condition(), true, cur);
                     }
                     continue;
@@ -969,39 +971,6 @@ final class ScpTerminationExtractor {
         return false;
     }
 
-    private static boolean alwaysExitsBlock(TypedExpr expr) {
-        if (expr == null) {
-            return false;
-        }
-        List<TypedExpr> stmts =
-                expr instanceof TypedExpr.Block blk ? blk.statements() : List.of(expr);
-        for (TypedExpr stmt : stmts) {
-            TypedExpr u = unwrapSingleBlock(stmt);
-            if (u instanceof TypedExpr.Return) {
-                return true;
-            }
-            if (u instanceof TypedExpr.If ifExpr
-                    && ifExpr.elseBranch() != null
-                    && alwaysExitsBlock(ifExpr.thenBranch())
-                    && alwaysExitsBlock(ifExpr.elseBranch())) {
-                return true;
-            }
-            if (u instanceof TypedExpr.Match m && m.elseArm() != null) {
-                boolean allExit = alwaysExitsBlock(m.elseArm().body());
-                for (TypedExpr.TypedMatchArm arm : m.arms()) {
-                    if (!alwaysExitsBlock(arm.body())) {
-                        allExit = false;
-                        break;
-                    }
-                }
-                if (allExit) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     private static Long evalIntConst(TypedExpr raw) {
         if (raw == null) {
             return null;
@@ -1009,7 +978,7 @@ final class ScpTerminationExtractor {
         if (raw instanceof TypedExpr.Widen w) {
             return evalIntConst(w.expr());
         }
-        TypedExpr e = unwrapSingleBlock(raw);
+        TypedExpr e = StructuredFlow.unwrapTransparent(raw);
         if (e instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.NEGATE) {
             Long sub = evalIntConst(un.operand());
             return sub != null && sub != Long.MIN_VALUE ? -sub : null;
@@ -1030,10 +999,6 @@ final class ScpTerminationExtractor {
     }
 
     private static TypedExpr unwrapSingleBlock(TypedExpr expr) {
-        TypedExpr cur = expr;
-        while (cur instanceof TypedExpr.Block blk && blk.statements().size() == 1) {
-            cur = blk.statements().get(0);
-        }
-        return cur;
+        return StructuredFlow.unwrapTransparent(expr);
     }
 }

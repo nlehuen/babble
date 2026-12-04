@@ -35,8 +35,8 @@ fn run (n:int, v:obj, xs:obj, f:bool) -> double {nothrow unique}
   (def i 0:int)
   (while (<:bool var(i) var(n))
     (block
-      (def c (if (and var(f) (block (>:bool (array-op SIZE var(xs)) 0:int))) (block 1.5:double) (block 2.5:double)))
-      (set a += (+:double (+:double (+:double (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)) (block (neg (get-field var(v).y)))) var(c)) (block
+      (def c (if (and var(f) (>:bool (array-op SIZE var(xs)) 0:int)) (block 1.5:double) (block 2.5:double)))
+      (set a += (+:double (+:double (+:double (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)) (neg (get-field var(v).y))) var(c)) (block
             (def t (*:double (get-field var(v).x) 2.0:double))
             var(t))))
       (set i += 1:int)))
@@ -101,7 +101,7 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
   (def a 0.0:double)
   (for e in var(xs)
     (block
-      (set a += (+:double (+:double (jcall Math.sin (get-field var(v).y)) (call name(double) var(e))) (block (if (<:bool var(e) 0:int) (block (neg (get-field var(v).x))) (block 0.0:double)))))))
+      (set a += (+:double (+:double (jcall Math.sin (get-field var(v).y)) (call name(double) var(e))) (if (<:bool var(e) 0:int) (block (neg (get-field var(v).x))) (block 0.0:double))))))
   (+:double var(a) (call-method var(v).len))
 ```
 
@@ -281,7 +281,7 @@ fn Box.run (n:int) -> double {nothrow unique}
   (def fv (fn-ref fv))
   (while (<:bool var(i) var(n))
     (block
-      (set a += (+:double (+:double (/:double (jcall Math.sin (get-this-field x)) 2.0:double) (block (neg (jcall Math.toRadians (get-this-field x))))) (call-fn fv (get-this-field x))))
+      (set a += (+:double (+:double (/:double (jcall Math.sin (get-this-field x)) 2.0:double) (neg (jcall Math.toRadians (get-this-field x)))) (call-fn fv (get-this-field x))))
       (set i += 1:int)))
   var(a)
 ```
@@ -343,8 +343,8 @@ fn Box.run (n:int, f:bool, xs:obj) -> int {pure unique}
   (def raw (box 1:int))
   (while (<:bool var(i) var(n))
     (block
-      (def l6 (if (or var(f) (block (and (not var(f)) (block (>:bool (array-op SIZE var(xs)) 0:int))))) (block 1:int) (block 2:int)))
-      (set a += (+:int (+:int var(l6) (jcall String.length (jcall String.trim (get-this-field nm)))) (block (if (==:bool var(i) 0:int) (block (+:int (block (as var(raw) int|int|)) 0:int)) (block 0:int)))))
+      (def l6 (if (or var(f) (and (not var(f)) (>:bool (array-op SIZE var(xs)) 0:int))) (block 1:int) (block 2:int)))
+      (set a += (+:int (+:int var(l6) (jcall String.length (jcall String.trim (get-this-field nm)))) (if (==:bool var(i) 0:int) (block (+:int (as var(raw) int|int|) 0:int)) (block 0:int))))
       (set i += 1:int)))
   var(a)
 ```

@@ -42,7 +42,7 @@ fn run (n:int) -> int {io}
   (def u2 (jcall String.equals "ab" var(pt)))
   (while (<:bool var(i) var(n))
     (block
-      (set a += (block (if (and (jcall String.equals "ab" "ab") (not (jcall String.equals "ab" var(pt)))) (block 1:int) (block 0:int))))
+      (set a += (if (and (jcall String.equals "ab" "ab") (not (jcall String.equals "ab" var(pt)))) (block 1:int) (block 0:int)))
       (set i += 1:int)))
   var(a)
 ```
@@ -92,7 +92,7 @@ assert(run(java.lang.Integer.valueOf(2), 'a') == 1)
 ;; hir -O0 fn=run
 fn run (ji:int, chOpt:obj) -> int {nothrow unique}
   (def uE core-exception)
-  (def uC (block (==:bool 'a' var(chOpt))))
+  (def uC (==:bool 'a' var(chOpt)))
   (def uU (neg var(ji)))
   (def uB1 (+:int var(ji) 1:int))
   (def uB2 (+:int 1:int var(ji)))

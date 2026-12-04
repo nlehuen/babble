@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.typed.StructuredFlow;
 
 /**
  * AST-free, reflection-free lifetime-separated state of a single intra-procedural effect walk
@@ -81,7 +82,7 @@ final class EffectFlowState {
         final int level;
         final Object catchClauses;
         final Reachability.Origin[] caughtOrigins;
-        Map<Object, Reachability.Origin> unwindEnv;
+        final StructuredFlow.TryScope<Map<Object, Reachability.Origin>> scope;
         Reachability.Origin nonLocalStoredOrigins;
         boolean hadLocalThrow;
         boolean hadEscapingThrow;
@@ -91,25 +92,52 @@ final class EffectFlowState {
                 int level,
                 Object catchClauses,
                 int catchCount,
-                Map<Object, Reachability.Origin> preEnv) {
+                StructuredFlow.TryScope<Map<Object, Reachability.Origin>> scope) {
             this.level = level;
             this.catchClauses = catchClauses;
             this.caughtOrigins = new Reachability.Origin[catchCount];
-            this.unwindEnv = new HashMap<>(preEnv);
-        }
-
-        void recordUnwindEnv(Map<Object, Reachability.Origin> currentEnv) {
-            this.unwindEnv = FlowEnv.mergeEnvs(this.unwindEnv, currentEnv);
+            this.scope = scope;
         }
     }
 
     /** Flow-sensitive alias/ownership environment and active loop/try/branch stacks. */
     static final class FlowEnv {
+        static final StructuredFlow.Domain<Map<Object, Reachability.Origin>> ENV_DOMAIN =
+                new StructuredFlow.Domain<>() {
+                    @Override
+                    public Map<Object, Reachability.Origin> join(
+                            Map<Object, Reachability.Origin> a,
+                            Map<Object, Reachability.Origin> b) {
+                        return mergeEnvs(a, b);
+                    }
+
+                    @Override
+                    public Map<Object, Reachability.Origin> copy(
+                            Map<Object, Reachability.Origin> state) {
+                        return new HashMap<>(state);
+                    }
+
+                    @Override
+                    public Map<Object, Reachability.Origin> widen(
+                            Map<Object, Reachability.Origin> prev,
+                            Map<Object, Reachability.Origin> next,
+                            int iteration) {
+                        return iteration < 2 ? mergeEnvs(prev, next) : widenEnvs(prev, next);
+                    }
+
+                    @Override
+                    public boolean same(
+                            Map<Object, Reachability.Origin> a,
+                            Map<Object, Reachability.Origin> b) {
+                        return envsEqual(a, b);
+                    }
+                };
+
         Map<Object, Reachability.Origin> env = new HashMap<>();
+        final StructuredFlow<Map<Object, Reachability.Origin>> structured =
+                new StructuredFlow<>(ENV_DOMAIN);
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
         final Deque<Reachability.Origin[]> loopBreakOrigins = new ArrayDeque<>();
-        final Deque<List<Map<Object, Reachability.Origin>>> loopBreakEnvs = new ArrayDeque<>();
-        final Deque<List<Map<Object, Reachability.Origin>>> loopContinueEnvs = new ArrayDeque<>();
         final Set<Object> readOnlyNarrowedKeys = new HashSet<>();
         final Map<Reachability.Origin, Reachability.Origin> uniqueBranchJoins =
                 new IdentityHashMap<>();
@@ -127,11 +155,7 @@ final class EffectFlowState {
         }
 
         void recordActiveTryUnwinds() {
-            if (!activeTryStack.isEmpty()) {
-                for (TryFrame frame : activeTryStack) {
-                    frame.recordUnwindEnv(env);
-                }
-            }
+            structured.mayThrow(env);
         }
 
         void recordStoredInActiveTry(Reachability.Origin flat) {

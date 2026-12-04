@@ -260,7 +260,7 @@ fn run (x:int) -> double {pure unique}
   (while (<:bool var(i) 3:int)
     (block
       (def v (freeze (record-new Vec3 (call name(double) var(x)) 1.0:double 0.0:double)))
-      (set s (+:double (+:double (+:double var(s) (call name(double) name(TOP_K))) (block (as var(x) double|double|))) (get-field var(v).x)))
+      (set s (+:double (+:double (+:double var(s) (call name(double) name(TOP_K))) (as var(x) double|double|)) (get-field var(v).x)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```

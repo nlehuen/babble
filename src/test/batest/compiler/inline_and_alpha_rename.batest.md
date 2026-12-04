@@ -236,7 +236,7 @@ assert(run(5) == 11)
 fn run (p:int) -> int {pure unique}
   (def g (call (type-apply name(idG)) var(p)))
   (def boxed (box (call-fn inc var(p))))
-  (+:int var(g) (block (as var(boxed) int|int|)))
+  (+:int var(g) (as var(boxed) int|int|))
 ```
 
 ```hir
@@ -386,7 +386,7 @@ assert(run(4) == 9)
 fn run (n:int) -> int {pure unique}
   (def xs (call-fn mvUniq (core-new list var(n) (+:int var(n) 1:int))))
   (def nl (call-fn mvOpt null))
-  (+:int (+:int (jcall List.get var(xs) 0:int) (jcall List.get var(xs) 1:int)) (block (if (==:bool var(nl) null) (block 0:int) (block 1:int))))
+  (+:int (+:int (jcall List.get var(xs) 0:int) (jcall List.get var(xs) 1:int)) (if (==:bool var(nl) null) (block 0:int) (block 1:int)))
 ```
 
 ```hir
@@ -633,9 +633,9 @@ top-level:
   (def idG (fn-ref idG))
   (def topX 4:int)
   (def topF (freeze (array-new OF 2:int 3:int)))
-  (def topN (if (<>:bool name(topX) null) (block (block (block (+:int name(topX) 1:int)))) (block 0:int)))
+  (def topN (if (<>:bool name(topX) null) (block (+:int name(topX) 1:int)) (block 0:int)))
   (def topE (block))
-  (call name(assert) (and (==:bool (call (block (type-apply name(idG))) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
+  (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
 ```
 
 ```hir

@@ -520,7 +520,7 @@ top-level:
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
   (def a (call (export name(jFix).MyAAT)))
-  (call name(assert) (and (==:bool (jcall AnnotatedArrayType.getAnnotatedOwnerType name(a)) null) (==:bool (array-op SIZE (block (nonnull (jcall AnnotatedType.getAnnotations name(a))))) 0:int)))
+  (call name(assert) (and (==:bool (jcall AnnotatedArrayType.getAnnotatedOwnerType name(a)) null) (==:bool (array-op SIZE (nonnull (jcall AnnotatedType.getAnnotations name(a)))) 0:int)))
 ```
 
 ```hir

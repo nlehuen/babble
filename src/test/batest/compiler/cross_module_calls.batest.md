@@ -439,7 +439,7 @@ println(f(5))
 fn f (k:int) -> int {nothrow unique}
   (def d1 (record-new geo$ba$C1$D var(k)))
   (def d2 (record-new geo$ba$C1$D var(k) 2:int false:bool))
-  (+:int (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) (get-field var(d2).b)) (block (if (get-field var(d1).c) (block 1:int) (block 0:int)))) (block (if (get-field var(d2).c) (block 1:int) (block 0:int))))
+  (+:int (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) (get-field var(d2).b)) (if (get-field var(d1).c) (block 1:int) (block 0:int))) (if (get-field var(d2).c) (block 1:int) (block 0:int)))
 ```
 
 ```hir
@@ -519,7 +519,7 @@ println(f())
 ;; hir -O0 fn=f
 fn f () -> double {nothrow unique}
   (def d (widen[double] (export name(geo).K_INT)))
-  (+:double (+:double (+:double (+:double (+:double (+:double (+:double (convert[double] (+:int (+:int (block (if (export name(geo).K_BOOL) (block 1:int) (block 0:int))) (convert[int] (export name(geo).K_BYTE))) (convert[int] (export name(geo).K_SHORT)))) var(d)) (convert[double] (export name(geo).K_LONG))) (convert[double] (export name(geo).K_FLOAT))) (export name(geo).K_DOUBLE)) (convert[double] (export name(geo).K_ALIAS))) (convert[double] (export name(fac).K_INT))) (convert[double] (block (if (==:bool (export name(geo).K_CHAR) 'A') (block 1:int) (block 0:int)))))
+  (+:double (+:double (+:double (+:double (+:double (+:double (+:double (convert[double] (+:int (+:int (if (export name(geo).K_BOOL) (block 1:int) (block 0:int)) (convert[int] (export name(geo).K_BYTE))) (convert[int] (export name(geo).K_SHORT)))) var(d)) (convert[double] (export name(geo).K_LONG))) (convert[double] (export name(geo).K_FLOAT))) (export name(geo).K_DOUBLE)) (convert[double] (export name(geo).K_ALIAS))) (convert[double] (export name(fac).K_INT))) (convert[double] (if (==:bool (export name(geo).K_CHAR) 'A') (block 1:int) (block 0:int))))
 ```
 
 ```hir
@@ -555,7 +555,7 @@ side
 fn f () -> int {io}
   (+:int (+:int (export (block
           (call name(println) "side")
-          name(geo)).K_INT) (export name(dyn).K_DYN)) (block (if (<>:bool (export name(geo).K_NULLABLE) null) (block 1:int) (block 0:int))))
+          name(geo)).K_INT) (export name(dyn).K_DYN)) (if (<>:bool (export name(geo).K_NULLABLE) null) (block 1:int) (block 0:int)))
 ```
 
 ```hir

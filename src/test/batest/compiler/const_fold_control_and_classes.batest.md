@@ -28,8 +28,8 @@ assert(recCount(4) == 4)
 fn checkMisc (opt:obj) -> bool {pure unique}
   (def l1 (box (and true:bool var(opt))))
   (def l2 (box (or false:bool var(opt))))
-  (def nn (not (block (not var(opt)))))
-  (and (and (block (==:bool var(l1) true:bool)) (block (==:bool var(l2) true:bool))) var(nn))
+  (def nn (not (not var(opt))))
+  (and (and (==:bool var(l1) true:bool) (==:bool var(l2) true:bool)) var(nn))
 ```
 
 ```hir
@@ -69,8 +69,8 @@ fn f () -> bool {nothrow unique}
   (def x 0:int)
   (while false:bool
     (block (set x += 1:int)))
-  (def negOk (and (==:bool (neg (block (+:int 1:int 2:int))) -3:int) (==:bool (neg (block (+:double 1.5:double 2.5:double))) -4.0:double)))
-  (def cmpOk (and (and (and (and (block (<:bool (convert[long] 1:int) 2:long)) (block (<:bool (convert[double] 1:long) 2.5:double))) (not (block (<:bool 3:int 2:int)))) (not (block (==:bool 3:int 4:int)))) (not (block (>=:bool 2:int 3:int)))))
+  (def negOk (and (==:bool (neg (+:int 1:int 2:int)) -3:int) (==:bool (neg (+:double 1.5:double 2.5:double)) -4.0:double)))
+  (def cmpOk (and (and (and (and (<:bool (convert[long] 1:int) 2:long) (<:bool (convert[double] 1:long) 2.5:double)) (not (<:bool 3:int 2:int))) (not (==:bool 3:int 4:int))) (not (>=:bool 2:int 3:int))))
   (and (and (==:bool var(x) 0:int) var(negOk)) var(cmpOk))
 ```
 
@@ -101,7 +101,7 @@ assert(CFold(1).v == 10 and CFold(1).m() == 14 and IFold.K == 15 and CFold.S == 
 ```hir
 ;; hir -O0 class=CFold
 class CFold (x:int)
-  (def v (+:int (*:int (block (+:int 1:int 2:int)) 3:int) (get-this-field x)))
+  (def v (+:int (*:int (+:int 1:int 2:int) 3:int) (get-this-field x)))
   static:
     (def S (*:int 6:int 7:int))
 ```
@@ -211,7 +211,7 @@ assert(check(4.0, " a "))
 ```hir
 ;; hir -O0 fn=check
 fn check (x:double, s:obj) -> bool {nothrow unique}
-  (def d (+:double (convert[double] (block (if true:bool (block 5:int) (block 6:int)))) var(x)))
+  (def d (+:double (convert[double] (if true:bool (block 5:int) (block 6:int))) var(x)))
   (and (and (==:bool (jcall Math.sqrt var(x)) 2.0:double) (==:bool (jcall String.trim var(s)) "a")) (==:bool var(d) 9.0:double))
 ```
 
@@ -394,7 +394,7 @@ fn run (k:int, xs:obj, ys:obj) -> int {pure unique}
         (def z (+:int 4:int 5:int))
         (call name(discard) var(z)))))
   (def s 0:int)
-  (for e in (block (if true:bool (block var(xs)) (block var(ys))))
+  (for e in (if true:bool (block var(xs)) (block var(ys)))
     (block
       (set s += var(e))))
   (+:int (+:int var(a) var(b)) var(s))
@@ -459,7 +459,7 @@ assert(widenIf(2, 0.5) == 8.5)
 ```hir
 ;; hir -O0 fn=widenIf
 fn widenIf (p:int, x:double) -> double {nothrow unique}
-  (def a (+:double (convert[double] (block (if true:bool (block (+:int var(p) 1:int)) (block (+:int var(p) 2:int))))) var(x)))
+  (def a (+:double (convert[double] (if true:bool (block (+:int var(p) 1:int)) (block (+:int var(p) 2:int)))) var(x)))
   (def b (if true:bool (widen[double] (block var(p))) (block 1.5:double)))
   (def c (if true:bool (widen[double] (block (+:int var(p) 1:int))) (block 1.5:double)))
   (+:double (+:double var(a) var(b)) var(c))

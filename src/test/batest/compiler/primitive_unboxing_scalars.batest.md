@@ -84,8 +84,8 @@ check(byte(0), byte(5), short(0), short(7))
 ```hir
 ;; hir -O0 fn=check
 fn check (b0:byte, b1:byte, s0:short, s1:short) -> bool {pure unique}
-  (call name(assert) (and (==:bool (block (if var(b0) (block 1:int) (block 0:int))) 0:int) (==:bool (block (if var(b1) (block 1:int) (block 0:int))) 1:int)))
-  (call name(assert) (and (==:bool (block (if var(s0) (block 1:int) (block 0:int))) 0:int) (==:bool (block (if var(s1) (block 1:int) (block 0:int))) 1:int)))
+  (call name(assert) (and (==:bool (if var(b0) (block 1:int) (block 0:int)) 0:int) (==:bool (if var(b1) (block 1:int) (block 0:int)) 1:int)))
+  (call name(assert) (and (==:bool (if var(s0) (block 1:int) (block 0:int)) 0:int) (==:bool (if var(s1) (block 1:int) (block 0:int)) 1:int)))
 ```
 
 ```hir
@@ -115,8 +115,8 @@ check(0L, 10000000000L, 0.0f, 1.5f)
 ```hir
 ;; hir -O0 fn=check
 fn check (l0:long, l1:long, f0:float, f1:float) -> bool {pure unique}
-  (call name(assert) (and (==:bool (block (if var(l0) (block 1:int) (block 0:int))) 0:int) (==:bool (block (if var(l1) (block 1:int) (block 0:int))) 1:int)))
-  (call name(assert) (and (==:bool (block (if var(f0) (block 1:int) (block 0:int))) 0:int) (==:bool (block (if var(f1) (block 1:int) (block 0:int))) 1:int)))
+  (call name(assert) (and (==:bool (if var(l0) (block 1:int) (block 0:int)) 0:int) (==:bool (if var(l1) (block 1:int) (block 0:int)) 1:int)))
+  (call name(assert) (and (==:bool (if var(f0) (block 1:int) (block 0:int)) 0:int) (==:bool (if var(f1) (block 1:int) (block 0:int)) 1:int)))
 ```
 
 ```hir

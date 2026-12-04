@@ -45,7 +45,7 @@ fn run (n:int) -> double {nothrow unique}
   (def i 0:int)
   (while (<:bool var(i) var(n))
     (block
-      (set acc (call-method (block (call-method var(acc).plus var(step))).swap))
+      (set acc (call-method (call-method var(acc).plus var(step)).swap))
       (set i (+:int var(i) 1:int))))
   (call-method var(acc).dot var(step))
 ```

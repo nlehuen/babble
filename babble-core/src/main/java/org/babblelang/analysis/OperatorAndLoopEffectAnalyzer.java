@@ -2,9 +2,7 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -57,12 +55,9 @@ final class OperatorAndLoopEffectAnalyzer {
             Reachability.Origin element = iterOrig.deriveProjection(false);
             elemOrig = elemOrig.join(element.owned() ? element.withoutUnique() : element);
         }
+        final Reachability.Origin loopElemOrig = elemOrig;
         Reachability.Origin[] breakAcc = new Reachability.Origin[1];
-        List<Map<Object, Reachability.Origin>> breakEnvs = new ArrayList<>();
-        List<Map<Object, Reachability.Origin>> continueEnvs = new ArrayList<>();
         w.flow.loopBreakOrigins.push(breakAcc);
-        w.flow.loopBreakEnvs.push(breakEnvs);
-        w.flow.loopContinueEnvs.push(continueEnvs);
         EffectFlowState.ActiveForLoop activeLoop =
                 trackConcurrentMut ? new EffectFlowState.ActiveForLoop(iterOrig) : null;
         if (activeLoop != null) {
@@ -74,36 +69,23 @@ final class OperatorAndLoopEffectAnalyzer {
         w.accum.hermetic = true;
         w.accum.nothrow = true;
         w.accum.terminating = true;
-        Reachability.Origin bodyOrig = Reachability.Origin.IMMUTABLE;
+        Reachability.Origin[] bodyOrig = {Reachability.Origin.IMMUTABLE};
         try {
-            int iter = 0;
-            while (true) {
-                breakEnvs.clear();
-                continueEnvs.clear();
-                Map<Object, Reachability.Origin> before = new HashMap<>(w.flow.env);
-                w.flow.env.put(loopKey, elemOrig);
-                bodyOrig = w.eval(ctx.body());
-                w.flow.env.remove(loopKey);
-                Map<Object, Reachability.Origin> backEdge = w.flow.env;
-                for (Map<Object, Reachability.Origin> ce : continueEnvs) {
-                    ce.remove(loopKey);
-                    backEdge = w.mergeEnvs(backEdge, ce);
-                }
-                Map<Object, Reachability.Origin> merged =
-                        iter++ < 2 ? w.mergeEnvs(before, backEdge) : w.widenEnvs(before, backEdge);
-                if (CoreEffectAnalyzer.envsEqual(merged, before)) {
-                    for (Map<Object, Reachability.Origin> be : breakEnvs) {
-                        be.remove(loopKey);
-                        merged = w.mergeEnvs(merged, be);
-                    }
-                    w.flow.env = merged;
-                    break;
-                }
-                w.flow.env = merged;
-            }
+            w.flow.env =
+                    w.flow.structured.runLoopFixpoint(
+                            ctx.loopId(),
+                            w.flow.env,
+                            env -> {
+                                env.remove(loopKey);
+                                return env;
+                            },
+                            cur -> {
+                                w.flow.env = cur;
+                                w.flow.env.put(loopKey, loopElemOrig);
+                                bodyOrig[0] = w.eval(ctx.body());
+                                return w.flow.env;
+                            });
         } finally {
-            w.flow.loopBreakEnvs.pop();
-            w.flow.loopContinueEnvs.pop();
             boolean bodyHermetic = w.accum.hermetic;
             boolean bodyNothrow = w.accum.nothrow;
             boolean bodyTerminating = w.accum.terminating;
@@ -138,8 +120,8 @@ final class OperatorAndLoopEffectAnalyzer {
             w.flow.loopBreakOrigins.pop();
         }
         return breakAcc[0] != null
-                ? EffectEscapeRules.joinBranchValues(w.state, bodyOrig, breakAcc[0])
-                : bodyOrig;
+                ? EffectEscapeRules.joinBranchValues(w.state, bodyOrig[0], breakAcc[0])
+                : bodyOrig[0];
     }
 
     static Reachability.Origin evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {

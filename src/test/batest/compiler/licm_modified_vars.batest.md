@@ -132,7 +132,7 @@ fn run (s:obj, o:obj, d:obj) -> int {pure unique}
   (def i 0:int)
   (while (<:bool var(i) 2:int)
     (block
-      (set a += (+:int (call-method (block (as var(d) babble|S)).m 1:int) (block (if (and (block (is var(s) S)) (block (<>:bool (safe-call var(o)?.m 1:int) null))) (block 1:int) (block 0:int)))))
+      (set a += (+:int (call-method (as var(d) babble|S).m 1:int) (if (and (is var(s) S) (<>:bool (safe-call var(o)?.m 1:int) null)) (block 1:int) (block 0:int))))
       (set i += 1:int)))
   var(a)
 ```
@@ -192,7 +192,7 @@ fn MC.run (n:int) -> int {io mut}
       (set-name topM += 1:int)
       (set-this-field mf += 1:int)
       (def os "ab")
-      (set s += (+:int (+:int (get-this-field mf) (jcall String.length (nonnull var(os)))) (call (block (type-apply name(bigId))) 4:int)))
+      (set s += (+:int (+:int (get-this-field mf) (jcall String.length (nonnull var(os)))) (call (type-apply name(bigId)) 4:int)))
       (set i += 1:int)))
   (+:int var(s) name(topM))
 ```
@@ -251,7 +251,7 @@ fn run () -> int {io}
       (def ClsL (class-ref ClsL))
       (def IfcL (iface-ref IfcL))
       (def av var(sb))
-      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) (call-fn fnL 1:int)) (get-field (call var(ClsL) 3:int).v)) (block (if (is var(av) babble|IfcL) (block 1:int) (block 0:int)))))
+      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) (call-fn fnL 1:int)) (get-field (call var(ClsL) 3:int).v)) (if (is var(av) babble|IfcL) (block 1:int) (block 0:int))))
       (set i += 1:int)))
   var(s)
 ```
