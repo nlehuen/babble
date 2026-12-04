@@ -22,7 +22,8 @@ import org.junit.jupiter.api.Test;
  */
 public class BabbleBabblePortabilityTestCase {
     private static final Path CORE_DIR = Path.of("src/main/babble/babblebabble");
-    private static final Set<String> HOST_WRAPPERS = Set.of("jvm_cli.ba", "wasm_playground.ba");
+    private static final Set<String> HOST_WRAPPERS =
+            Set.of("jvm_bridge.ba", "jvm_cli.ba", "wasm_playground.ba");
 
     @Test
     public void coreModulesHaveZeroJavaOrWasmAxiomReferences() throws Exception {

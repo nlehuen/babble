@@ -14,7 +14,8 @@ public enum CribMode {
     O1("O1", BabbleScriptEngine.Mode.COMPILE, 1, false),
     O2("O2", BabbleScriptEngine.Mode.COMPILE, 2, false),
     WASM_O1("wasm-O1", null, 1, true),
-    WASM_O2("wasm-O2", null, 2, true);
+    WASM_O2("wasm-O2", null, 2, true),
+    BABBLEBABBLE("babblebabble", BabbleScriptEngine.Mode.BABBLEBABBLE, -1, false);
 
     public static final List<CribMode> DEFAULT_JVM_MODES = List.of(INTERPRET, O0, O1, O2);
     public static final List<CribMode> ALL_MODES = List.of(INTERPRET, O0, O1, O2, WASM_O1, WASM_O2);
@@ -64,11 +65,12 @@ public enum CribMode {
             case "o2", "-o2", "2", "compile-o2" -> O2;
             case "wasm", "wasm-o1", "wasm-js", "wasm1" -> WASM_O1;
             case "wasm-o2", "wasm2" -> WASM_O2;
+            case "babblebabble", "bb" -> BABBLEBABBLE;
             default ->
                     throw new IllegalArgumentException(
                             "Unknown execution mode: '"
                                     + raw
-                                    + "' (expected interpret, O0, O1, O2, wasm, wasm-O1, wasm-O2, or all)");
+                                    + "' (expected interpret, O0, O1, O2, wasm, wasm-O1, wasm-O2, babblebabble, or all)");
         };
     }
 

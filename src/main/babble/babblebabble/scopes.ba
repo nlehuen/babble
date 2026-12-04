@@ -8,16 +8,22 @@ def envMod = import("env.ba")
 
 def Env = envMod.Env
 
-export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport: bool, sourcePath: string?): null -> (
+export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport: bool, sourcePath: string?, allowPrivate: bool = false): null -> (
+    def n = exprs.size()
+    if n == 0 then (return null)
+    if n == 1 then (
+        def e0 = exprs.get(0)
+        if not (e0 is ast.DefExpr) and not (e0 is ast.InitExpr) then (return null)
+    )
     def seen: set of string = set()
     var i = 0
-    while i < exprs.size() then (
+    while i < n then (
         def e = exprs.get(i)
         if e is ast.DefExpr then (
             if e.visibility == ast.VIS_EXPORT and not allowExport then (
                 vals.runtimeErrorAt("Export is only allowed at top level", e.span, sourcePath)
             )
-            if e.visibility == ast.VIS_PRIVATE then (
+            if e.visibility == ast.VIS_PRIVATE and not allowPrivate then (
                 vals.runtimeErrorAt("Private is only allowed inside a class, record, or object body", e.span, sourcePath)
             )
             if seen.contains(e.name) then (
@@ -95,7 +101,7 @@ def patternArgsShadowName = fn volatile (pargs: ast.PatternArgsAst, name: string
     false
 )
 
-def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tailSpans: set of string): null -> (
+def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tailSpans: set of int): null -> (
     if e is ast.ReturnExpr then (
         markTailExpr(e.value, selfName, true, tailSpans)
         return null
@@ -160,7 +166,7 @@ def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tail
         return null
     )
     if e is ast.ForeverExpr then (
-        markTailExpr(e.body, selfName, false, tailSpans)
+        markTailExpr(e.body, selfName, inTail, tailSpans)
         return null
     )
     if e is ast.ForExpr then (
@@ -189,10 +195,14 @@ def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tail
         if inTail then (
             def callee = e.callee
             if callee is ast.RecurseExpr then (
-                tailSpans.add(spanKey(e.span))
+                tailSpans.add(e.span.start)
             ) else if selfName != null and callee is ast.IdentExpr then (
                 if callee.name == selfName then (
-                    tailSpans.add(spanKey(e.span))
+                    tailSpans.add(e.span.start)
+                )
+            ) else if selfName != null and callee is ast.MemberExpr then (
+                if not callee.safe and callee.target is ast.ThisExpr and callee.member == selfName then (
+                    tailSpans.add(e.span.start)
                 )
             )
         )
@@ -201,8 +211,8 @@ def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tail
     null
 )
 
-export def findSelfTailCalls = fn io (fnExpr: ast.FnExpr, selfName: string?): set of string -> (
-    def tailSpans: set of string = set()
+export def findSelfTailCalls = fn io (fnExpr: ast.FnExpr, selfName: string?): set of int -> (
+    def tailSpans: set of int = set()
     var effName = selfName
     if effName != null then (
         for p in fnExpr.params then (

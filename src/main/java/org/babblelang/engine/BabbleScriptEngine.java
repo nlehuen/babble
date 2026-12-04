@@ -57,7 +57,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     /** How a script is run: by the tree-walking interpreter, or as JVM bytecode. */
     public enum Mode {
         INTERPRET,
-        COMPILE;
+        COMPILE,
+        BABBLEBABBLE;
 
         static Mode parse(Object value) {
             if (value instanceof Mode mode) {
@@ -67,7 +68,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 return valueOf(String.valueOf(value).trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw new BabbleException(
-                        "Unknown " + MODE + ": " + value + " (expected interpret or compile)");
+                        "Unknown "
+                                + MODE
+                                + ": "
+                                + value
+                                + " (expected interpret, compile, or babblebabble)");
             }
         }
     }
@@ -1199,6 +1204,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     private CompiledScript compile(
             Reader script, String sourceName, ScriptContext context, boolean seedHostBindings)
             throws ScriptException {
+        if (getMode() == Mode.BABBLEBABBLE) {
+            return org.babblelang.babblebabble.BabbleBabbleHost.compile(
+                    this, script, sourceName, context);
+        }
         BabbleParser.FileContext file;
         try {
             file = parse(CharStreams.fromReader(script));
@@ -1320,7 +1329,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throws ScriptException {
         try {
             return switch (getMode()) {
-                case INTERPRET -> new BabbleCompiledScript(this, file, scopes, sourceName);
+                case INTERPRET, BABBLEBABBLE ->
+                        new BabbleCompiledScript(this, file, scopes, sourceName);
                 case COMPILE -> {
                     List<ClassLoader> dependencyLoaders = new ArrayList<>();
                     Map<String, String> knownInterfaceJvmNames = new LinkedHashMap<>();

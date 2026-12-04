@@ -42,12 +42,19 @@ public final class BabbleSession {
     /** The modules of the whole session: an input sees the modules earlier inputs imported. */
     private final Modules modules;
 
+    /** Optional self-hosted babblebabble session when running in {@code Mode.BABBLEBABBLE}. */
+    private final org.babblelang.babblebabble.BabbleBabbleSession babbleBabbleSession;
+
     BabbleSession(BabbleScriptEngine engine, ScriptContext context) {
         this.engine = engine;
         this.context = context;
         ScriptRuntime first = engine.createRuntime(context);
         this.namespace = first.root();
         this.modules = first.modules();
+        this.babbleBabbleSession =
+                engine.getMode() == BabbleScriptEngine.Mode.BABBLEBABBLE
+                        ? org.babblelang.babblebabble.BabbleBabbleHost.openSession(engine, context)
+                        : null;
     }
 
     /**
@@ -99,6 +106,9 @@ public final class BabbleSession {
      * @param sourceName what errors call the input: a file's name, when it is one
      */
     public Object eval(String source, String sourceName) throws ScriptException {
+        if (babbleBabbleSession != null) {
+            return babbleBabbleSession.eval(source, sourceName);
+        }
         BabbleParser.FileContext file = parse(source, sourceName);
         ScopeAnalysis scopes = engine.analyze(file, sourceName, context, analysis);
         BabbleScript script = engine.script(file, scopes, sourceName);

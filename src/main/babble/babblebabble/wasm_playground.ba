@@ -1,0 +1,31 @@
+;; WebAssembly 3.0 browser & Node.js playground wrapper for babblebabble (BIP035-P5 / M5).
+;; Compiles cleanly with `babblec -target wasm-js -O1/-O2`.
+;; Host JS supplies `wasm.playground.getSource()`, `wasm.playground.writeOut(s)`, `wasm.playground.writeResult(s)`, `wasm.playground.writeError(s)`.
+
+axiom wasm.playground.getSource: fn io (): string
+axiom wasm.playground.writeOut: fn io (text: string): null
+axiom wasm.playground.writeResult: fn io (text: string): null
+axiom wasm.playground.writeError: fn io (text: string): null
+
+def api = import("api.ba")
+
+def HostSink = class () implements api.OutputSink (
+    def writeText = fn io shared (text: string): null -> (
+        wasm.playground.writeOut(text)
+        null
+    )
+)
+
+export def runPlayground = fn io (): null -> (
+    def src = wasm.playground.getSource()
+    def res = api.runWith(src, null, HostSink(), list(), "<playground>")
+    if res.ok then (
+        wasm.playground.writeResult(res.formatted)
+    ) else (
+        def err = if res.error != null then (res.error!) else ("Runtime error")
+        wasm.playground.writeError(err)
+    )
+    null
+)
+
+runPlayground()

@@ -1,0 +1,46 @@
+;; Standalone JVM CLI wrapper for babblebabble (BIP035-P4).
+;; Usage: java -cp ... org.babblelang.Main -I src/main/babble/babblebabble src/main/babble/babblebabble/jvm_cli.ba <script.ba> [args...]
+
+def api = import("api.ba")
+
+def StdoutSink = class () implements api.OutputSink (
+    def writeText = fn io shared (text: string): null -> (
+        print(text)
+        null
+    )
+)
+
+def FileSystemLoader = class (private def rootDir: java.nio.file.Path) implements api.ModuleLoader (
+    def loadSource = fn io shared (spec: string, fromPath: string?): api.LoadedModule? -> (
+        def resolved = import("values.ba").resolveRelative(spec, fromPath)
+        def candidate = this.rootDir.resolve(resolved)
+        if java.nio.file.Files.isRegularFile(candidate) then (
+            def text = java.nio.file.Files.readString(candidate, java.nio.charset.StandardCharsets.UTF_8)!
+            return api.LoadedModule(resolved, text)
+        )
+        null
+    )
+)
+
+if args.size() >= 1 then (
+    def scriptPath = java.nio.file.Path.of(args.get(0)).toAbsolutePath().normalize()
+    def root = scriptPath.getParent()
+    def source = java.nio.file.Files.readString(scriptPath, java.nio.charset.StandardCharsets.UTF_8)!
+    def guestArgs: list of string = list()
+    var i = 1
+    while i < args.size() then (
+        guestArgs.add(args.get(i))
+        i += 1
+    )
+    def res = api.runWith(
+        source,
+        if root != null then (FileSystemLoader(root)) else (null),
+        StdoutSink(),
+        guestArgs,
+        scriptPath.getFileName().toString()
+    )
+    if not res.ok then (
+        def err = if res.error != null then (res.error!) else ("unknown error")
+        println("Error: ", err)
+    )
+)

@@ -6,6 +6,7 @@ def vals = import("values.ba")
 def envMod = import("env.ba")
 def scopes = import("scopes.ba")
 def ops = import("operators.ba")
+def rs = import("ranges_strings.ba")
 def cols = import("collections.ba")
 def objs = import("objects.ba")
 
@@ -86,8 +87,8 @@ def matchDestructure = fn io (
 
     ;; 3. Record / class instance destructuring (positional + named fields)
     if target is vals.InstanceVal then (
-        if restPat != null then (
-            vals.runtimeError("Rest pattern (...) is only supported on list and array")
+        if restPat != null and restPat.bindingName != null then (
+            vals.runtimeError("Rest binding (...name) is only supported on list and array")
         )
         def cls = target.cls
         var posIdx = 0
@@ -134,13 +135,26 @@ export def matchPattern = fn io (
         return null
     )
     if pat is ast.ValuePattern then (
+        def pe = pat.expr
+        if pe is ast.IdentExpr and pe.name == "_" then (
+            return map()
+        )
         def expected = hook.evalExprIn(pat.expr, env)
+        if expected is vals.RangeVal and not (scrutinee is vals.RangeVal) then (
+            return if rs.rangeContains(expected, scrutinee, hook, true) then (map()) else (null)
+        )
         return if ops.valEqual(scrutinee, expected, hook) then (map()) else (null)
     )
     if pat is ast.RelationalPattern then (
+        if scrutinee is vals.NullVal then (return null)
         def rhs = hook.evalExprIn(pat.rhs, env)
-        def res = ops.evalBinary(pat.op, scrutinee, rhs, hook)
-        return if ops.isTruthy(res) then (map()) else (null)
+        if rhs is vals.NullVal then (return null)
+        try (
+            def res = ops.evalBinary(pat.op, scrutinee, rhs, hook)
+            return if ops.isTruthy(res) then (map()) else (null)
+        ) catch gt: vals.GuestThrow then (
+            return null
+        )
     )
     if pat is ast.MembershipPattern then (
         def container = hook.evalExprIn(pat.container, env)
