@@ -1,0 +1,674 @@
+;; Guest runtime value model, arena-backed mutable cells, flow control, and host interfaces
+;; for babblebabble (BIP035-P2/P3). Pure portable Babble (WASM_BARE-clean, zero java.* references).
+
+def tok = import("token.ba")
+def ast = import("ast.ba")
+
+;; --- Value kind tags ---
+export def VK_NULL = 0
+export def VK_BOOL = 1
+export def VK_BYTE = 2
+export def VK_SHORT = 3
+export def VK_INT = 4
+export def VK_LONG = 5
+export def VK_FLOAT = 6
+export def VK_DOUBLE = 7
+export def VK_CHAR = 8
+export def VK_STRING = 9
+export def VK_FN = 10
+export def VK_BOUND = 11
+export def VK_OVERLOAD = 12
+export def VK_NATIVE = 13
+export def VK_CLASS = 14
+export def VK_INTERFACE = 15
+export def VK_INSTANCE = 16
+export def VK_ARRAY = 17
+export def VK_RANGE = 18
+export def VK_LIST = 19
+export def VK_SET = 20
+export def VK_MAP = 21
+export def VK_ENTRY = 22
+export def VK_MODULE = 23
+export def VK_NAMESPACE = 24
+export def VK_EXCEPTION = 25
+export def VK_SINK = 26
+export def VK_CORE_CTOR = 27
+export def VK_ARRAY_CTOR = 28
+export def VK_ITERATOR = 29
+export def VK_TYPE_VAL = 30
+
+;; --- Flow signal tags (zero-exception return/break/continue/tail-call) ---
+export def SIG_NONE = 0
+export def SIG_RETURN = 1
+export def SIG_BREAK = 2
+export def SIG_CONTINUE = 3
+export def SIG_TAIL = 4
+
+export def Val = interface (
+    def kind: fn (): int
+)
+
+export def NullVal = record () implements Val (
+    def kind = fn (): int -> (VK_NULL)
+)
+
+export def NULL_VAL = NullVal()
+
+export def BoolVal = record (v: bool) implements Val (
+    def kind = fn (): int -> (VK_BOOL)
+)
+
+export def TRUE_VAL = BoolVal(true)
+export def FALSE_VAL = BoolVal(false)
+
+export def boolVal = fn (b: bool): Val -> (
+    if b then (TRUE_VAL) else (FALSE_VAL)
+)
+
+export def ByteVal = record (v: byte) implements Val (
+    def kind = fn (): int -> (VK_BYTE)
+)
+
+export def ShortVal = record (v: short) implements Val (
+    def kind = fn (): int -> (VK_SHORT)
+)
+
+export def IntVal = record (v: int) implements Val (
+    def kind = fn (): int -> (VK_INT)
+)
+
+export def LongVal = record (v: long) implements Val (
+    def kind = fn (): int -> (VK_LONG)
+)
+
+export def FloatVal = record (v: float) implements Val (
+    def kind = fn (): int -> (VK_FLOAT)
+)
+
+export def DoubleVal = record (v: double) implements Val (
+    def kind = fn (): int -> (VK_DOUBLE)
+)
+
+export def CharVal = record (v: char) implements Val (
+    def kind = fn (): int -> (VK_CHAR)
+)
+
+export def StringVal = record (v: string) implements Val (
+    def kind = fn (): int -> (VK_STRING)
+)
+
+;; --- Environment handle interface (implemented by env.Env as deeply-immutable record(id)) ---
+
+export def EnvRef = interface (
+    def envId: fn (): int
+    def lookup: fn io (name: string): Val?
+    def hasName: fn io (name: string): bool
+    def getVal: fn io (name: string): Val
+    def setVal: fn io (name: string, shared v: Val): null
+    def defineVal: fn io (name: string, shared v: Val, isFinal: bool): null
+)
+
+;; --- Output sink & module loader interfaces ---
+
+export def OutputSink = interface (
+    def writeText: fn io (text: string): null
+)
+
+def bufferHeap: map of (int, list of string) = map()
+var nextBufferId: int = 1
+
+export def BufferSink = record (id: int) implements OutputSink (
+    def writeText = fn io (text: string): null -> (
+        if bufferHeap.containsKey(this.id) then (
+            bufferHeap.get(this.id)!.add(text)
+        )
+        null
+    )
+
+    def contents = fn io (): string -> (
+        if not bufferHeap.containsKey(this.id) then (return "")
+        var out = ""
+        for c in bufferHeap.get(this.id)! then (
+            out = out + c
+        )
+        out
+    )
+
+    def clear = fn io (): null -> (
+        if bufferHeap.containsKey(this.id) then (
+            bufferHeap.get(this.id)!.clear()
+        )
+        null
+    )
+
+    def close = fn io (): null -> (
+        bufferHeap.remove(this.id)
+        null
+    )
+)
+
+export def newBufferSink = fn io (): BufferSink -> (
+    def id = nextBufferId
+    nextBufferId += 1
+    bufferHeap.put(id, list())
+    BufferSink(id)
+)
+
+export def LoadedModule = record (
+    resolvedPath: string,
+    source: string
+) ()
+
+export def ModuleLoader = interface (
+    def loadSource: fn io (spec: string, fromPath: string?): LoadedModule?
+)
+
+def mapLoaderHeap: map of (int, map of (string, string)) = map()
+var nextLoaderId: int = 1
+
+export def MapModuleLoader = record (id: int) implements ModuleLoader (
+    def put = fn io (path: string, source: string): null -> (
+        mapLoaderHeap.get(this.id)!.put(path, source)
+        null
+    )
+
+    def loadSource = fn io (spec: string, fromPath: string?): LoadedModule? -> (
+        def files = mapLoaderHeap.get(this.id)!
+        def resolved = resolveRelative(spec, fromPath)
+        if files.containsKey(resolved) then (
+            return LoadedModule(resolved, files.get(resolved)!)
+        )
+        if files.containsKey(spec) then (
+            return LoadedModule(spec, files.get(spec)!)
+        )
+        if not spec.endsWith(".ba") then (
+            def withExt = resolved + ".ba"
+            if files.containsKey(withExt) then (
+                return LoadedModule(withExt, files.get(withExt)!)
+            )
+            def directExt = spec + ".ba"
+            if files.containsKey(directExt) then (
+                return LoadedModule(directExt, files.get(directExt)!)
+            )
+        )
+        null
+    )
+)
+
+export def newMapModuleLoader = fn io (): MapModuleLoader -> (
+    def id = nextLoaderId
+    nextLoaderId += 1
+    mapLoaderHeap.put(id, map())
+    MapModuleLoader(id)
+)
+
+export def resolveRelative = fn (spec: string, fromPath: string?): string -> (
+    if spec.startsWith("std/") or spec.startsWith("/") or fromPath == null then (
+        return normalizePath(spec)
+    )
+    def slash = fromPath.lastIndexOf("/")
+    if slash < 0 then (
+        normalizePath(spec)
+    ) else (
+        normalizePath(fromPath.substring(0, slash + 1) + spec)
+    )
+)
+
+export def splitLiteral = fn (s: string, sep: string): list of string -> (
+    def out: list of string = list()
+    if sep.isEmpty() then (
+        var i = 0
+        while i < s.length() then (
+            out.add(s.substring(i, i + 1))
+            i += 1
+        )
+    ) else (
+        var pos = 0
+        while true then (
+            def idx = s.indexOf(sep, pos)
+            if idx < 0 then (
+                out.add(s.substring(pos))
+                break
+            )
+            out.add(s.substring(pos, idx))
+            pos = idx + sep.length()
+        )
+    )
+    out
+)
+
+export def normalizePath = fn (path: string): string -> (
+    def parts = splitLiteral(path, "/")
+    def stack: list of string = list()
+    var i = 0
+    while i < parts.size() then (
+        def p = parts.get(i)
+        if p == "" or p == "." then (
+            null
+        ) else if p == ".." then (
+            if not stack.isEmpty() and stack.get(stack.size() - 1) != ".." then (
+                stack.remove(stack.size() - 1)
+            ) else (
+                stack.add(p)
+            )
+        ) else (
+            stack.add(p)
+        )
+        i += 1
+    )
+    var out = ""
+    var j = 0
+    while j < stack.size() then (
+        if j > 0 then (
+            out = out + "/"
+        )
+        out = out + stack.get(j)
+        j += 1
+    )
+    out
+)
+
+;; --- Guest Exception & Throw Carrier ---
+
+export def ExceptionVal = class (
+    def message: string,
+    def cause: Val?,
+    def suppressed: list of Val
+) implements Val (
+    def kind = fn (): int -> (VK_EXCEPTION)
+)
+
+export def newExceptionVal = fn (message: string, shared cause: Val?): ExceptionVal -> (
+    ExceptionVal(message, cause, list())
+)
+
+export def GuestThrow = record (
+    thrown: Val,
+    span: tok.Span?,
+    sourcePath: string?
+) ()
+
+export def runtimeError = fn (msg: string): Val -> (
+    throw GuestThrow(ExceptionVal(msg, null, list()), null, null)
+)
+
+export def runtimeErrorAt = fn (msg: string, span: tok.Span?, path: string?): Val -> (
+    throw GuestThrow(ExceptionVal(msg, null, list()), span, path)
+)
+
+;; --- Call hook interface (implemented by eval.Evaluator) ---
+
+export def CallHook = interface (
+    def invoke: fn io (shared callee: Val, shared args: list of Val, names: list of string?): Val
+    def invokeMethod: fn io (shared target: Val, methodName: string, shared args: list of Val, names: list of string?): Val?
+    def evalExprIn: fn io (shared expr: ast.Expr, env: EnvRef): Val
+    def evalBlockIn: fn io (shared block: ast.BlockExpr, env: EnvRef): Val
+)
+
+;; --- Native / Sink / Module / Namespace / Type values ---
+
+export def NativeFn = interface (
+    def call: fn io (shared args: list of Val, names: list of string?, shared hook: CallHook): Val
+)
+
+export def NativeVal = class (
+    def name: string,
+    def impl: NativeFn
+) implements Val (
+    def kind = fn (): int -> (VK_NATIVE)
+)
+
+export def SinkVal = class (
+    def name: string,
+    def sink: OutputSink
+) implements Val (
+    def kind = fn (): int -> (VK_SINK)
+)
+
+export def ModuleVal = class (
+    def path: string,
+    def exports: map of (string, Val),
+    def allBindings: map of (string, Val)
+) implements Val (
+    def kind = fn (): int -> (VK_MODULE)
+)
+
+export def NamespaceVal = class (
+    def name: string,
+    def members: map of (string, Val)
+) implements Val (
+    def kind = fn (): int -> (VK_NAMESPACE)
+)
+
+export def CoreCtorVal = class (
+    def name: string
+) implements Val (
+    def kind = fn (): int -> (VK_CORE_CTOR)
+)
+
+export def ArrayCtorVal = class (
+    def elemType: ast.TypeAst,
+    def elemTag: string,
+    def elemTypeVal: Val?,
+    def nestedDims: int
+) implements Val (
+    def kind = fn (): int -> (VK_ARRAY_CTOR)
+)
+
+export def TypeVal = class (
+    def name: string,
+    def typeAst: ast.TypeAst,
+    def env: EnvRef
+) implements Val (
+    def kind = fn (): int -> (VK_TYPE_VAL)
+)
+
+;; --- Function, BoundMethod, Overload values ---
+
+export def FnVal = class (
+    def name: string?,
+    def expr: ast.FnExpr,
+    def closure: EnvRef,
+    def isMethod: bool,
+    def ownerClass: Val?,
+    def ownerIface: Val?,
+    def sourcePath: string?
+) implements Val (
+    def kind = fn (): int -> (VK_FN)
+)
+
+export def BoundMethodVal = class (
+    def receiver: Val,
+    def method: Val,
+    def ownerType: Val?
+) implements Val (
+    def kind = fn (): int -> (VK_BOUND)
+)
+
+export def OverloadVal = class (
+    def name: string?,
+    def alts: list of Val
+) implements Val (
+    def kind = fn (): int -> (VK_OVERLOAD)
+)
+
+;; --- Class, Interface, Instance values (records GC'd directly, mutable classes use instHeap) ---
+
+export def FieldDecl = record (
+    name: string,
+    isVar: bool,
+    isPrivate: bool,
+    typeAnn: ast.TypeAst?,
+    initExpr: ast.Expr?,
+    fromHeader: bool
+) ()
+
+export def InitDecl = record (
+    isPrivate: bool,
+    expr: ast.InitExpr
+) ()
+
+def staticHeap: map of (int, map of (string, Val)) = map()
+var nextStaticId: int = 1
+
+export def allocStatics = fn io (shared m: map of (string, Val)): int -> (
+    def id = nextStaticId
+    nextStaticId += 1
+    staticHeap.put(id, m)
+    id
+)
+
+export def getStaticMap = fn io (staticId: int): map of (string, Val) -> (
+    staticHeap.get(staticId)!
+)
+
+export def InterfaceVal = class (
+    def id: int,
+    def name: string,
+    def expr: ast.InterfaceExpr,
+    def closure: EnvRef,
+    def parents: list of InterfaceVal,
+    def methods: map of (string, Val),
+    def abstractMethods: set of string,
+    def staticId: int,
+    def staticMut: set of string,
+    def sourcePath: string?
+) implements Val (
+    def kind = fn (): int -> (VK_INTERFACE)
+)
+
+export def ClassVal = class (
+    def id: int,
+    def name: string,
+    def isRecord: bool,
+    def isObject: bool,
+    def expr: ast.ClassExpr?,
+    def objExpr: ast.ObjectExpr?,
+    def closure: EnvRef,
+    def interfaces: list of InterfaceVal,
+    def headerParams: list of ast.ClassParamAst,
+    def headerKwOnlyStart: int,
+    def fieldDecls: list of FieldDecl,
+    def fieldIndex: map of (string, int),
+    def methods: map of (string, Val),
+    def privateMembers: set of string,
+    def inits: list of InitDecl,
+    def staticId: int,
+    def staticMut: set of string,
+    def sourcePath: string?
+) implements Val (
+    def kind = fn (): int -> (VK_CLASS)
+)
+
+def InstBox = class (
+    def fieldValues: list of Val,
+    def fieldSet: list of bool
+) ()
+
+def instHeap: map of (int, InstBox) = map()
+var nextInstId: int = 1
+
+export def InstanceVal = class (
+    def cls: ClassVal,
+    def mutId: int,
+    def immValues: list of Val
+) implements Val (
+    def kind = fn (): int -> (VK_INSTANCE)
+)
+
+export def newImmutableInstance = fn (shared cls: ClassVal, shared values: list of Val): InstanceVal -> (
+    InstanceVal(cls, -1, values)
+)
+
+export def newMutableInstance = fn io (shared cls: ClassVal, count: int): InstanceVal -> (
+    def fv: list of Val = list()
+    def fs: list of bool = list()
+    var i = 0
+    while i < count then (
+        fv.add(NULL_VAL)
+        fs.add(false)
+        i += 1
+    )
+    def id = nextInstId
+    nextInstId += 1
+    instHeap.put(id, InstBox(fv, fs))
+    InstanceVal(cls, id, list())
+)
+
+export def instIsFieldSet = fn io (inst: InstanceVal, idx: int): bool -> (
+    if inst.mutId < 0 then (return true)
+    instHeap.get(inst.mutId)!.fieldSet.get(idx)
+)
+
+export def instGetField = fn io (inst: InstanceVal, idx: int): Val -> (
+    if inst.mutId < 0 then (return inst.immValues.get(idx))
+    instHeap.get(inst.mutId)!.fieldValues.get(idx)
+)
+
+export def instSetField = fn io (inst: InstanceVal, idx: int, shared v: Val): null -> (
+    def box = instHeap.get(inst.mutId)!
+    box.fieldValues.set(idx, v)
+    box.fieldSet.set(idx, true)
+    null
+)
+
+export def instFieldCount = fn io (inst: InstanceVal): int -> (
+    if inst.mutId < 0 then (inst.immValues.size()) else (instHeap.get(inst.mutId)!.fieldValues.size())
+)
+
+;; --- Arena-backed Mutable Collection Values (zero mut-param cascading) ---
+
+def valListHeap: map of (int, list of Val) = map()
+var nextValListId: int = 1
+
+export def allocValList = fn io (shared items: list of Val): int -> (
+    def id = nextValListId
+    nextValListId += 1
+    valListHeap.put(id, items)
+    id
+)
+
+export def getValList = fn io (id: int): list of Val -> (
+    valListHeap.get(id)!
+)
+
+export def ArrayVal = class (
+    def heapId: int,
+    def elemTag: string,
+    def elemTypeVal: Val?,
+    def nestedDims: int
+) implements Val (
+    def kind = fn (): int -> (VK_ARRAY)
+)
+
+export def newArrayVal = fn io (elemTag: string, shared elemTypeVal: Val?, nestedDims: int, shared items: list of Val): ArrayVal -> (
+    ArrayVal(allocValList(items), elemTag, elemTypeVal, nestedDims)
+)
+
+export def arrayItems = fn io (arr: ArrayVal): list of Val -> (
+    getValList(arr.heapId)
+)
+
+export def ListVal = class (
+    def heapId: int
+) implements Val (
+    def kind = fn (): int -> (VK_LIST)
+)
+
+export def newListVal = fn io (shared items: list of Val): ListVal -> (
+    ListVal(allocValList(items))
+)
+
+export def listItems = fn io (l: ListVal): list of Val -> (
+    getValList(l.heapId)
+)
+
+export def SetVal = class (
+    def heapId: int,
+    def isSorted: bool
+) implements Val (
+    def kind = fn (): int -> (VK_SET)
+)
+
+export def newSetVal = fn io (isSorted: bool, shared items: list of Val): SetVal -> (
+    SetVal(allocValList(items), isSorted)
+)
+
+export def setItems = fn io (s: SetVal): list of Val -> (
+    getValList(s.heapId)
+)
+
+export def MapEntryPair = class (
+    def key: Val,
+    var value: Val
+) ()
+
+def mapHeap: map of (int, list of MapEntryPair) = map()
+var nextMapId: int = 1
+
+export def MapVal = class (
+    def heapId: int,
+    def isSorted: bool
+) implements Val (
+    def kind = fn (): int -> (VK_MAP)
+)
+
+export def newMapVal = fn io (isSorted: bool, shared entries: list of MapEntryPair): MapVal -> (
+    def id = nextMapId
+    nextMapId += 1
+    mapHeap.put(id, entries)
+    MapVal(id, isSorted)
+)
+
+export def mapEntries = fn io (m: MapVal): list of MapEntryPair -> (
+    mapHeap.get(m.heapId)!
+)
+
+def entryHeap: map of (int, MapEntryPair) = map()
+var nextEntryId: int = 1
+
+export def EntryVal = class (
+    def heapId: int
+) implements Val (
+    def kind = fn (): int -> (VK_ENTRY)
+)
+
+export def newEntryVal = fn io (shared pair: MapEntryPair): EntryVal -> (
+    def id = nextEntryId
+    nextEntryId += 1
+    entryHeap.put(id, pair)
+    EntryVal(id)
+)
+
+export def entryPair = fn io (e: EntryVal): MapEntryPair -> (
+    entryHeap.get(e.heapId)!
+)
+
+export def RangeVal = class (
+    def rangeKind: int,
+    def startVal: Val,
+    def endVal: Val,
+    def inclusive: bool,
+    def stepVal: Val,
+    def reversed: bool
+) implements Val (
+    def kind = fn (): int -> (VK_RANGE)
+)
+
+export def RK_INT = 0
+export def RK_LONG = 1
+export def RK_CHAR = 2
+export def RK_DOUBLE = 3
+export def RK_COMPARABLE = 4
+
+export def GuestIterator = interface (
+    def hasNext: fn io shared (): bool
+    def next: fn io shared (): Val
+)
+
+export def IteratorVal = class (
+    def iter: GuestIterator
+) implements Val (
+    def kind = fn (): int -> (VK_ITERATOR)
+)
+
+export def EvalState = class () (
+    var sig: int = SIG_NONE
+    var sigVal: Val = NullVal()
+    var tailArgs: list of Val = list()
+    var tailNames: list of string? = list()
+    var nextTypeId: int = 1
+    var steps: long = 0L
+
+    def resetSignal = fn mut (): null -> (
+        this.sig = SIG_NONE
+        this.sigVal = NULL_VAL
+        null
+    )
+
+    def allocTypeId = fn mut (): int -> (
+        def id = this.nextTypeId
+        this.nextTypeId += 1
+        id
+    )
+)

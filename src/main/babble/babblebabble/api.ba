@@ -1,0 +1,68 @@
+;; Public embeddable API for babblebabble (BIP035-P4).
+;; Single entry point used by JVM host adapter, CLI, Wasm 3.0 playground, and meta-circular self-hosting.
+;; Pure portable Babble (WASM_BARE-clean, zero java.* references).
+
+def parser = import("parser.ba")
+def vals = import("values.ba")
+def ops = import("operators.ba")
+def evalMod = import("eval.ba")
+def sessMod = import("session.ba")
+
+export def EvalResult = sessMod.EvalResult
+export def Session = sessMod.Session
+export def OutputSink = vals.OutputSink
+export def BufferSink = vals.BufferSink
+export def newBufferSink = vals.newBufferSink
+export def ModuleLoader = vals.ModuleLoader
+export def MapModuleLoader = vals.MapModuleLoader
+export def newMapModuleLoader = vals.newMapModuleLoader
+export def LoadedModule = vals.LoadedModule
+export def Val = vals.Val
+export def parseFile = parser.parseFile
+export def classify = sessMod.classify
+export def INPUT_EMPTY = sessMod.INPUT_EMPTY
+export def INPUT_COMPLETE = sessMod.INPUT_COMPLETE
+export def INPUT_INCOMPLETE = sessMod.INPUT_INCOMPLETE
+
+export def newSession = fn io (
+    shared stdoutSink: vals.OutputSink? = null,
+    shared stderrSink: vals.OutputSink? = null,
+    shared loader: vals.ModuleLoader? = null,
+    guestArgs: list of string = list()
+): Session -> (
+    sessMod.createSession(stdoutSink, stderrSink, loader, guestArgs)
+)
+
+export def run = fn io (source: string): EvalResult -> (
+    runWith(source, null, null, list(), null)
+)
+
+export def runWith = fn io (
+    source: string,
+    shared loader: vals.ModuleLoader? = null,
+    shared stdoutSink: vals.OutputSink? = null,
+    guestArgs: list of string = list(),
+    sourcePath: string? = null
+): EvalResult -> (
+    def sess = newSession(stdoutSink, stdoutSink, loader, guestArgs)
+    try (
+        sess.eval(source, sourcePath)
+    ) finally (
+        sess.close()
+    )
+)
+
+;; --- Value inspection helpers for host adapters (JVM / Wasm / JS) ---
+
+export def valKind = fn (v: Val): int -> (v.kind())
+export def isNull = fn (v: Val): bool -> (v is vals.NullVal)
+export def asBoolVal = fn (v: Val): bool -> ((v as vals.BoolVal).v)
+export def asByteVal = fn (v: Val): byte -> ((v as vals.ByteVal).v)
+export def asShortVal = fn (v: Val): short -> ((v as vals.ShortVal).v)
+export def asIntVal = fn (v: Val): int -> ((v as vals.IntVal).v)
+export def asLongVal = fn (v: Val): long -> ((v as vals.LongVal).v)
+export def asFloatVal = fn (v: Val): float -> ((v as vals.FloatVal).v)
+export def asDoubleVal = fn (v: Val): double -> ((v as vals.DoubleVal).v)
+export def asCharVal = fn (v: Val): char -> ((v as vals.CharVal).v)
+export def asStringVal = fn (v: Val): string -> ((v as vals.StringVal).v)
+export def formatVal = fn io (shared v: Val): string -> (ops.formatVal(v, null))

@@ -1,0 +1,284 @@
+;; Pre-evaluation hoisting, BIP024 tail-call marking, and structural checks for babblebabble (BIP035-P2).
+;; Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("token.ba")
+def ast = import("ast.ba")
+def vals = import("values.ba")
+def envMod = import("env.ba")
+
+def Env = envMod.Env
+
+export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport: bool, sourcePath: string?): null -> (
+    def seen: set of string = set()
+    var i = 0
+    while i < exprs.size() then (
+        def e = exprs.get(i)
+        if e is ast.DefExpr then (
+            if e.visibility == ast.VIS_EXPORT and not allowExport then (
+                vals.runtimeErrorAt("Export is only allowed at top level", e.span, sourcePath)
+            )
+            if e.visibility == ast.VIS_PRIVATE then (
+                vals.runtimeErrorAt("Private is only allowed inside a class, record, or object body", e.span, sourcePath)
+            )
+            if seen.contains(e.name) then (
+                vals.runtimeErrorAt("Duplicate definition: " + e.name, e.span, sourcePath)
+            )
+            seen.add(e.name)
+            target.hoist(e.name, not e.isVar, e.visibility == ast.VIS_EXPORT)
+        ) else if e is ast.InitExpr then (
+            vals.runtimeErrorAt("init is only allowed inside a class or record body", e.span, sourcePath)
+        )
+        i += 1
+    )
+    null
+)
+
+;; --- BIP024 self-tail-call detection ---
+
+export def spanKey = fn (sp: tok.Span): string -> (
+    string(sp.start) + ":" + string(sp.end)
+)
+
+def exprShadowsName = fn volatile (exprs: list of ast.Expr, name: string): bool -> (
+    var i = 0
+    while i < exprs.size() then (
+        def e = exprs.get(i)
+        if e is ast.DefExpr then (
+            if e.name == name then (
+                return true
+            )
+        )
+        i += 1
+    )
+    false
+)
+
+def patternShadowsName = fn volatile (pat: ast.PatternAst, name: string): bool -> (
+    if pat is ast.BindingPattern then (
+        if pat.name == name then (
+            return true
+        )
+        if pat.args != null then (
+            return patternArgsShadowName(pat.args!, name)
+        )
+        return false
+    )
+    if pat is ast.TypeOrDestructurePattern then (
+        if pat.args != null then (
+            return patternArgsShadowName(pat.args!, name)
+        )
+        return false
+    )
+    if pat is ast.OrPattern then (
+        for alt in pat.alternatives then (
+            if patternShadowsName(alt, name) then (
+                return true
+            )
+        )
+        return false
+    )
+    false
+)
+
+def patternArgsShadowName = fn volatile (pargs: ast.PatternArgsAst, name: string): bool -> (
+    for a in pargs.args then (
+        if patternShadowsName(a.pattern, name) then (
+            return true
+        )
+    )
+    if pargs.rest != null then (
+        def rn = pargs.rest!.bindingName
+        if rn != null and rn == name then (
+            return true
+        )
+    )
+    false
+)
+
+def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tailSpans: set of string): null -> (
+    if e is ast.ReturnExpr then (
+        markTailExpr(e.value, selfName, true, tailSpans)
+        return null
+    )
+    if e is ast.BlockExpr then (
+        def n = e.exprs.size()
+        if n == 0 then (
+            return null
+        )
+        def effectiveName: string? = if selfName != null and exprShadowsName(e.exprs, selfName) then (
+            null
+        ) else (
+            selfName
+        )
+        var i = 0
+        while i < n - 1 then (
+            markTailExpr(e.exprs.get(i), effectiveName, false, tailSpans)
+            i += 1
+        )
+        markTailExpr(e.exprs.get(n - 1), effectiveName, inTail, tailSpans)
+        return null
+    )
+    if e is ast.LiterallyExpr then (
+        markTailExpr(e.body, selfName, inTail, tailSpans)
+        return null
+    )
+    if e is ast.IfExpr then (
+        markTailExpr(e.test, selfName, false, tailSpans)
+        markTailExpr(e.thenBlock, selfName, inTail, tailSpans)
+        if e.elseBranch != null then (
+            markTailExpr(e.elseBranch!, selfName, inTail, tailSpans)
+        )
+        return null
+    )
+    if e is ast.MatchExpr then (
+        markTailExpr(e.scrutinee, selfName, false, tailSpans)
+        for c in e.cases then (
+            def eff: string? = if selfName != null and patternShadowsName(c.pattern, selfName) then (
+                null
+            ) else (
+                selfName
+            )
+            if c.guard != null then (
+                markTailExpr(c.guard!, eff, false, tailSpans)
+            )
+            markTailExpr(c.body, eff, inTail, tailSpans)
+        )
+        if e.elseClause != null then (
+            def ec = e.elseClause!
+            def eff: string? = if selfName != null and ec.bindingName != null and ec.bindingName! == selfName then (
+                null
+            ) else (
+                selfName
+            )
+            markTailExpr(ec.body, eff, inTail, tailSpans)
+        )
+        return null
+    )
+    if e is ast.WhileExpr then (
+        markTailExpr(e.test, selfName, false, tailSpans)
+        markTailExpr(e.body, selfName, false, tailSpans)
+        return null
+    )
+    if e is ast.ForeverExpr then (
+        markTailExpr(e.body, selfName, false, tailSpans)
+        return null
+    )
+    if e is ast.ForExpr then (
+        markTailExpr(e.iterable, selfName, false, tailSpans)
+        def eff: string? = if selfName != null and e.varName == selfName then (null) else (selfName)
+        markTailExpr(e.body, eff, false, tailSpans)
+        return null
+    )
+    if e is ast.TryExpr then (
+        def allowTryTail = inTail and e.finallyBlock == null
+        markTailExpr(e.tryBlock, selfName, allowTryTail, tailSpans)
+        for c in e.catches then (
+            def eff: string? = if selfName != null and c.name != null and c.name! == selfName then (
+                null
+            ) else (
+                selfName
+            )
+            markTailExpr(c.body, eff, allowTryTail, tailSpans)
+        )
+        if e.finallyBlock != null then (
+            markTailExpr(e.finallyBlock!, selfName, false, tailSpans)
+        )
+        return null
+    )
+    if e is ast.CallExpr then (
+        if inTail then (
+            def callee = e.callee
+            if callee is ast.RecurseExpr then (
+                tailSpans.add(spanKey(e.span))
+            ) else if selfName != null and callee is ast.IdentExpr then (
+                if callee.name == selfName then (
+                    tailSpans.add(spanKey(e.span))
+                )
+            )
+        )
+        return null
+    )
+    null
+)
+
+export def findSelfTailCalls = fn io (fnExpr: ast.FnExpr, selfName: string?): set of string -> (
+    def tailSpans: set of string = set()
+    var effName = selfName
+    if effName != null then (
+        for p in fnExpr.params then (
+            if p.name == effName! then (
+                effName = null
+            )
+        )
+    )
+    markTailExpr(fnExpr.body, effName, true, tailSpans)
+    tailSpans
+)
+
+;; --- BIP038 match pattern structural validation ---
+
+def collectPatternBindings = fn io (pat: ast.PatternAst, inOr: bool, mut seen: set of string, sourcePath: string?): null -> (
+    if pat is ast.BindingPattern then (
+        if inOr then (
+            vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + pat.name, pat.span, sourcePath)
+        )
+        if seen.contains(pat.name) then (
+            vals.runtimeErrorAt("Duplicate pattern binding: " + pat.name, pat.span, sourcePath)
+        )
+        seen.add(pat.name)
+        if pat.args != null then (
+            collectPatternArgBindings(pat.args!, inOr, seen, sourcePath)
+        )
+        return null
+    )
+    if pat is ast.TypeOrDestructurePattern then (
+        if pat.args != null then (
+            collectPatternArgBindings(pat.args!, inOr, seen, sourcePath)
+        )
+        return null
+    )
+    if pat is ast.OrPattern then (
+        for alt in pat.alternatives then (
+            collectPatternBindings(alt, true, seen, sourcePath)
+        )
+        return null
+    )
+    null
+)
+
+def collectPatternArgBindings = fn io (pargs: ast.PatternArgsAst, inOr: bool, mut seen: set of string, sourcePath: string?): null -> (
+    for a in pargs.args then (
+        collectPatternBindings(a.pattern, inOr, seen, sourcePath)
+    )
+    if pargs.rest != null then (
+        def rn = pargs.rest!.bindingName
+        if rn != null then (
+            if inOr then (
+                vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + rn, pargs.rest!.span, sourcePath)
+            )
+            if seen.contains(rn) then (
+                vals.runtimeErrorAt("Duplicate pattern binding: " + rn, pargs.rest!.span, sourcePath)
+            )
+            seen.add(rn)
+        )
+    )
+    null
+)
+
+export def validateMatchCases = fn io (m: ast.MatchExpr, sourcePath: string?): null -> (
+    for c in m.cases then (
+        def pat = c.pattern
+        if pat is ast.BindingPattern then (
+            if pat.bindingType == null and pat.args == null and c.guard == null then (
+                vals.runtimeErrorAt(
+                    "Unconditional binding in case: use else def " + pat.name + " then (...)",
+                    pat.span,
+                    sourcePath
+                )
+            )
+        )
+        def seen: set of string = set()
+        collectPatternBindings(pat, false, seen, sourcePath)
+    )
+    null
+)

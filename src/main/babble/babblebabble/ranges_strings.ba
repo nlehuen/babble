@@ -1,0 +1,584 @@
+;; Ranges (int/long/char/double/Comparable), portable string/scalar methods, and iterators
+;; for babblebabble (BIP035-P3). Pure portable Babble (WASM_BARE-clean).
+
+def math = import("std/math")
+def text = import("std/text")
+def vals = import("values.ba")
+def ops = import("operators.ba")
+
+def Val = vals.Val
+def CallHook = vals.CallHook
+
+def oneArg = fn (shared v: Val): list of Val -> (
+    def r: list of Val = list()
+    r.add(v)
+    r
+)
+
+def oneNullName = fn (): list of string? -> (
+    def r: list of string? = list()
+    r.add(null)
+    r
+)
+
+;; --- Ranges (BIP013 / Range.java) ---
+
+export def makeRange = fn io (shared lo: Val, shared hi: Val, inclusive: bool, shared hook: CallHook?): Val -> (
+    if lo is vals.CharVal and hi is vals.CharVal then (
+        return vals.RangeVal(vals.RK_CHAR, lo, hi, inclusive, vals.IntVal(1), false)
+    )
+    if ops.isNumber(lo) and ops.isNumber(hi) then (
+        def rlo = ops.numericRank(lo)
+        def rhi = ops.numericRank(hi)
+        def mr = if rlo > rhi then (rlo) else (rhi)
+        if mr <= 2 then (
+            return vals.RangeVal(vals.RK_INT, vals.IntVal(ops.asInt(lo)), vals.IntVal(ops.asInt(hi)), inclusive, vals.IntVal(1), false)
+        )
+        if mr == 3 then (
+            return vals.RangeVal(vals.RK_LONG, vals.LongVal(ops.asLong(lo)), vals.LongVal(ops.asLong(hi)), inclusive, vals.LongVal(1L), false)
+        )
+        return vals.RangeVal(vals.RK_DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false)
+    )
+    ;; Comparable range (strings, user Comparable instances)
+    if (lo is vals.StringVal and hi is vals.StringVal) or (lo is vals.InstanceVal) then (
+        return vals.RangeVal(vals.RK_COMPARABLE, lo, hi, inclusive, vals.NULL_VAL, false)
+    )
+    vals.runtimeError("Cannot create range between " + ops.describeVal(lo) + " and " + ops.describeVal(hi))
+)
+
+export def rangeIsEmpty = fn io (shared r: vals.RangeVal, shared hook: CallHook?): bool -> (
+    match r.rangeKind
+        case vals.RK_INT then (
+            def s = ops.asInt(r.startVal)
+            def e = ops.asInt(r.endVal)
+            if r.inclusive then (s > e) else (s >= e)
+        )
+        case vals.RK_LONG then (
+            def s = ops.asLong(r.startVal)
+            def e = ops.asLong(r.endVal)
+            if r.inclusive then (s > e) else (s >= e)
+        )
+        case vals.RK_CHAR then (
+            def s = int((r.startVal as vals.CharVal).v)
+            def e = int((r.endVal as vals.CharVal).v)
+            if r.inclusive then (s > e) else (s >= e)
+        )
+        case vals.RK_DOUBLE then (
+            def s = ops.asDouble(r.startVal)
+            def e = ops.asDouble(r.endVal)
+            if math.isNaN(s) or math.isNaN(e) then (return true)
+            if r.inclusive then (s > e) else (s >= e)
+        )
+        else (
+            def cmp = ops.valCompare(r.startVal, r.endVal, hook)
+            if r.inclusive then (cmp > 0) else (cmp >= 0)
+        )
+)
+
+export def rangeContains = fn io (shared r: vals.RangeVal, shared v: Val, shared hook: CallHook?): bool -> (
+    if rangeIsEmpty(r, hook) then (
+        return false
+    )
+    match r.rangeKind
+        case vals.RK_INT then (
+            if not ops.isNumber(v) then (return false)
+            def s = ops.asInt(r.startVal)
+            def e = ops.asInt(r.endVal)
+            def x = ops.asDouble(v)
+            if math.isNaN(x) then (return false)
+            if x < double(s) then (return false)
+            if r.inclusive then (if x > double(e) then (return false)) else (if x >= double(e) then (return false))
+            def st = ops.asInt(r.stepVal)
+            if st == 1 then (return true)
+            def ix = ops.asLong(v)
+            if double(ix) != x then (return false)
+            ((ix - long(s)) mod long(st)) == 0L
+        )
+        case vals.RK_LONG then (
+            if not ops.isNumber(v) then (return false)
+            def s = ops.asLong(r.startVal)
+            def e = ops.asLong(r.endVal)
+            def st = ops.asLong(r.stepVal)
+            if ops.isIntegral(v) then (
+                def x = ops.asLong(v)
+                if x < s then (return false)
+                if r.inclusive then (if x > e then (return false)) else (if x >= e then (return false))
+                if st == 1L then (return true)
+                return ((x - s) mod st) == 0L
+            )
+            def dx = ops.asDouble(v)
+            if math.isNaN(dx) then (return false)
+            if dx < double(s) then (return false)
+            if r.inclusive then (dx <= double(e)) else (dx < double(e))
+        )
+        case vals.RK_CHAR then (
+            if not (v is vals.CharVal) then (return false)
+            def s = int((r.startVal as vals.CharVal).v)
+            def e = int((r.endVal as vals.CharVal).v)
+            def x = int(v.v)
+            if x < s then (return false)
+            if r.inclusive then (if x > e then (return false)) else (if x >= e then (return false))
+            def st = ops.asInt(r.stepVal)
+            ((x - s) mod st) == 0
+        )
+        case vals.RK_DOUBLE then (
+            if not ops.isNumber(v) then (return false)
+            def s = ops.asDouble(r.startVal)
+            def e = ops.asDouble(r.endVal)
+            def x = ops.asDouble(v)
+            if math.isNaN(x) then (return false)
+            if x < s then (return false)
+            if r.inclusive then (x <= e) else (x < e)
+        )
+        else (
+            def c1 = ops.valCompare(v, r.startVal, hook)
+            if c1 < 0 then (return false)
+            def c2 = ops.valCompare(v, r.endVal, hook)
+            if r.inclusive then (c2 <= 0) else (c2 < 0)
+        )
+)
+
+def IterState = class (
+    def kind: int,
+    var curLong: long,
+    def endLong: long,
+    def stepLong: long,
+    def descending: bool,
+    var done: bool,
+    def items: list of Val,
+    var idx: int
+) ()
+
+def IK_INT = 0
+def IK_LONG = 1
+def IK_CHAR = 2
+def IK_LIST = 3
+
+def iterTable: map of (int, IterState) = map()
+var nextIterId: int = 1
+
+def allocIter = fn io (shared st: IterState): int -> (
+    def id = nextIterId
+    nextIterId += 1
+    iterTable.put(id, st)
+    id
+)
+
+def TableGuestIter = record (id: int) implements vals.GuestIterator (
+    def hasNext = fn io shared (): bool -> (
+        if not iterTable.containsKey(this.id) then (return false)
+        def st = iterTable.get(this.id)!
+        def more = match st.kind
+            case IK_INT | IK_CHAR then (
+                if st.descending then (st.curLong >= st.endLong) else (st.curLong <= st.endLong)
+            )
+            case IK_LONG then (not st.done)
+            else (st.idx < st.items.size())
+        if not more then (
+            iterTable.remove(this.id)
+        )
+        more
+    )
+
+    def next = fn io shared (): Val -> (
+        if not this.hasNext() then (
+            vals.runtimeError("No more elements")
+        )
+        def st = iterTable.get(this.id)!
+        match st.kind
+            case IK_INT then (
+                def v = int(st.curLong)
+                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+                vals.IntVal(v)
+            )
+            case IK_CHAR then (
+                def v = char(int(st.curLong))
+                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+                vals.CharVal(v)
+            )
+            case IK_LONG then (
+                def v = st.curLong
+                if st.descending then (
+                    if st.curLong - st.endLong < st.stepLong then (st.done = true) else (st.curLong -= st.stepLong)
+                ) else (
+                    if st.endLong - st.curLong < st.stepLong then (st.done = true) else (st.curLong += st.stepLong)
+                )
+                vals.LongVal(v)
+            )
+            else (
+                def v = st.items.get(st.idx)
+                st.idx += 1
+                v
+            )
+    )
+)
+
+export def makeRangeIterator = fn io (shared r: vals.RangeVal, shared hook: CallHook?): vals.GuestIterator -> (
+    def empty = rangeIsEmpty(r, hook)
+    match r.rangeKind
+        case vals.RK_INT then (
+            if empty then (
+                return TableGuestIter(allocIter(IterState(IK_INT, 1L, 0L, 1L, false, true, list(), 0)))
+            )
+            def s = long(ops.asInt(r.startVal))
+            def rawEnd = long(ops.asInt(r.endVal))
+            def lastInc = if r.inclusive then (rawEnd) else (rawEnd - 1L)
+            def st = long(ops.asInt(r.stepVal))
+            def alignedLast = s + ((lastInc - s) // st) * st
+            if r.reversed then (
+                TableGuestIter(allocIter(IterState(IK_INT, alignedLast, s, st, true, false, list(), 0)))
+            ) else (
+                TableGuestIter(allocIter(IterState(IK_INT, s, alignedLast, st, false, false, list(), 0)))
+            )
+        )
+        case vals.RK_LONG then (
+            if empty then (
+                return TableGuestIter(allocIter(IterState(IK_LONG, 0L, 0L, 1L, false, true, list(), 0)))
+            )
+            def s = ops.asLong(r.startVal)
+            def rawEnd = ops.asLong(r.endVal)
+            def lastInc = if r.inclusive then (rawEnd) else (rawEnd - 1L)
+            def st = ops.asLong(r.stepVal)
+            def alignedLast = s + ((lastInc - s) // st) * st
+            if r.reversed then (
+                TableGuestIter(allocIter(IterState(IK_LONG, alignedLast, s, st, true, false, list(), 0)))
+            ) else (
+                TableGuestIter(allocIter(IterState(IK_LONG, s, alignedLast, st, false, false, list(), 0)))
+            )
+        )
+        case vals.RK_CHAR then (
+            if empty then (
+                return TableGuestIter(allocIter(IterState(IK_CHAR, 1L, 0L, 1L, false, true, list(), 0)))
+            )
+            def s = long(int((r.startVal as vals.CharVal).v))
+            def rawEnd = long(int((r.endVal as vals.CharVal).v))
+            def lastInc = if r.inclusive then (rawEnd) else (rawEnd - 1L)
+            def st = long(ops.asInt(r.stepVal))
+            def alignedLast = s + ((lastInc - s) // st) * st
+            if r.reversed then (
+                TableGuestIter(allocIter(IterState(IK_CHAR, alignedLast, s, st, true, false, list(), 0)))
+            ) else (
+                TableGuestIter(allocIter(IterState(IK_CHAR, s, alignedLast, st, false, false, list(), 0)))
+            )
+        )
+        else (
+            vals.runtimeError("Range is not iterable")
+            TableGuestIter(allocIter(IterState(IK_INT, 1L, 0L, 1L, false, true, list(), 0)))
+        )
+)
+
+export def evalRangeMethod = fn io (shared r: vals.RangeVal, name: string, shared args: list of Val, shared hook: CallHook?): Val -> (
+    match name
+        case "isEmpty" then (vals.boolVal(rangeIsEmpty(r, hook)))
+        case "contains" then (
+            if args.size() != 1 then (vals.runtimeError("contains() takes 1 argument"))
+            vals.boolVal(rangeContains(r, args.get(0), hook))
+        )
+        case "step" then (
+            if args.size() != 1 then (vals.runtimeError("step() takes 1 argument"))
+            def arg = args.get(0)
+            if r.rangeKind == vals.RK_INT or r.rangeKind == vals.RK_CHAR then (
+                def st = ops.asInt(arg)
+                if st <= 0 then (vals.runtimeError("Range step must be positive: " + string(st)))
+                return vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.IntVal(st), r.reversed)
+            )
+            if r.rangeKind == vals.RK_LONG then (
+                def st = ops.asLong(arg)
+                if st <= 0L then (vals.runtimeError("Range step must be positive: " + string(st)))
+                return vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.LongVal(st), r.reversed)
+            )
+            vals.runtimeError("step() is not supported on this range")
+        )
+        case "reversed" then (
+            vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, r.stepVal, not r.reversed)
+        )
+        case "start" then (r.startVal)
+        case "end" then (r.endVal)
+        case "inclusive" then (vals.boolVal(r.inclusive))
+        case "size" then (
+            if rangeIsEmpty(r, hook) then (return vals.IntVal(0))
+            match r.rangeKind
+                case vals.RK_INT then (
+                    def s = long(ops.asInt(r.startVal))
+                    def e = long(ops.asInt(r.endVal))
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = long(ops.asInt(r.stepVal))
+                    vals.IntVal(int(((last - s) // st) + 1L))
+                )
+                case vals.RK_CHAR then (
+                    def s = int((r.startVal as vals.CharVal).v)
+                    def e = int((r.endVal as vals.CharVal).v)
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.IntVal(((last - s) // st) + 1)
+                )
+                case vals.RK_LONG then (
+                    def s = ops.asLong(r.startVal)
+                    def e = ops.asLong(r.endVal)
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = ops.asLong(r.stepVal)
+                    vals.LongVal(((last - s) // st) + 1L)
+                )
+                else (vals.runtimeError("size() is not supported on this range"))
+        )
+        case "first" then (
+            if rangeIsEmpty(r, hook) then (vals.runtimeError("Range is empty"))
+            if not r.reversed then (return r.startVal)
+            match r.rangeKind
+                case vals.RK_INT then (
+                    def s = long(ops.asInt(r.startVal))
+                    def e = long(ops.asInt(r.endVal))
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = long(ops.asInt(r.stepVal))
+                    vals.IntVal(int(s + ((last - s) // st) * st))
+                )
+                case vals.RK_LONG then (
+                    def s = ops.asLong(r.startVal)
+                    def e = ops.asLong(r.endVal)
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = ops.asLong(r.stepVal)
+                    vals.LongVal(s + ((last - s) // st) * st)
+                )
+                case vals.RK_CHAR then (
+                    def s = int((r.startVal as vals.CharVal).v)
+                    def e = int((r.endVal as vals.CharVal).v)
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.CharVal(char(s + ((last - s) // st) * st))
+                )
+                else (r.endVal)
+        )
+        case "last" then (
+            if rangeIsEmpty(r, hook) then (vals.runtimeError("Range is empty"))
+            if r.reversed then (return r.startVal)
+            match r.rangeKind
+                case vals.RK_INT then (
+                    def s = long(ops.asInt(r.startVal))
+                    def e = long(ops.asInt(r.endVal))
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = long(ops.asInt(r.stepVal))
+                    vals.IntVal(int(s + ((last - s) // st) * st))
+                )
+                case vals.RK_LONG then (
+                    def s = ops.asLong(r.startVal)
+                    def e = ops.asLong(r.endVal)
+                    def last = if r.inclusive then (e) else (e - 1L)
+                    def st = ops.asLong(r.stepVal)
+                    vals.LongVal(s + ((last - s) // st) * st)
+                )
+                case vals.RK_CHAR then (
+                    def s = int((r.startVal as vals.CharVal).v)
+                    def e = int((r.endVal as vals.CharVal).v)
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.CharVal(char(s + ((last - s) // st) * st))
+                )
+                else (r.endVal)
+        )
+        case "iterator" then (vals.IteratorVal(makeRangeIterator(r, hook)))
+        case "equals" then (
+            if args.size() != 1 then (vals.runtimeError("equals() takes 1 argument"))
+            vals.boolVal(ops.valEqual(r, args.get(0), hook))
+        )
+        case "hashCode" then (vals.IntVal(ops.valHash(r, hook)))
+        case "toString" then (vals.StringVal(ops.formatVal(r, hook)))
+        else (vals.runtimeError("No such member: " + name + " on range"))
+)
+
+;; --- Portable string methods (WASM_BARE-clean) ---
+
+export def evalStringMethod = fn io (s: string, name: string, shared args: list of Val, shared hook: CallHook?): Val -> (
+    match name
+        case "length" then (vals.IntVal(s.length()))
+        case "isEmpty" then (vals.boolVal(s.isEmpty()))
+        case "isBlank" then (vals.boolVal(s.isBlank()))
+        case "charAt" then (
+            def idx = ops.asInt(args.get(0))
+            if idx < 0 or idx >= s.length() then (vals.runtimeError("String index out of range: " + string(idx)))
+            vals.CharVal(s.charAt(idx))
+        )
+        case "substring" then (
+            def start = ops.asInt(args.get(0))
+            if args.size() == 1 then (
+                if start < 0 or start > s.length() then (vals.runtimeError("String index out of range: " + string(start)))
+                return vals.StringVal(s.substring(start))
+            )
+            def stop = ops.asInt(args.get(1))
+            if start < 0 or stop > s.length() or start > stop then (
+                vals.runtimeError("String index out of range: " + string(start) + ".." + string(stop))
+            )
+            vals.StringVal(s.substring(start, stop))
+        )
+        case "indexOf" then (
+            def needle = args.get(0)
+            if needle is vals.CharVal then (
+                def from = if args.size() >= 2 then (ops.asInt(args.get(1))) else (0)
+                def sub = string(needle.v)
+                return vals.IntVal(s.indexOf(sub, from))
+            )
+            def sub = (needle as vals.StringVal).v
+            if args.size() >= 2 then (
+                return vals.IntVal(s.indexOf(sub, ops.asInt(args.get(1))))
+            )
+            vals.IntVal(s.indexOf(sub))
+        )
+        case "lastIndexOf" then (
+            def needle = args.get(0)
+            def sub = if needle is vals.CharVal then (string(needle.v)) else ((needle as vals.StringVal).v)
+            if args.size() >= 2 then (
+                return vals.IntVal(s.lastIndexOf(sub, ops.asInt(args.get(1))))
+            )
+            vals.IntVal(s.lastIndexOf(sub))
+        )
+        case "contains" then (
+            def sub = ops.formatVal(args.get(0), hook)
+            vals.boolVal(s.contains(sub))
+        )
+        case "startsWith" then (
+            def prefix = (args.get(0) as vals.StringVal).v
+            if args.size() >= 2 then (
+                return vals.boolVal(s.startsWith(prefix, ops.asInt(args.get(1))))
+            )
+            vals.boolVal(s.startsWith(prefix))
+        )
+        case "endsWith" then (
+            def suffix = (args.get(0) as vals.StringVal).v
+            vals.boolVal(s.endsWith(suffix))
+        )
+        case "toLowerCase" then (vals.StringVal(s.toLowerCase()))
+        case "toUpperCase" then (vals.StringVal(s.toUpperCase()))
+        case "trim" then (vals.StringVal(s.trim()))
+        case "strip" then (vals.StringVal(s.strip()))
+        case "stripLeading" then (
+            var start = 0
+            while start < s.length() and s.charAt(start) <= ' ' then (
+                start += 1
+            )
+            vals.StringVal(s.substring(start))
+        )
+        case "stripTrailing" then (
+            var stop = s.length()
+            while stop > 0 and s.charAt(stop - 1) <= ' ' then (
+                stop -= 1
+            )
+            vals.StringVal(s.substring(0, stop))
+        )
+        case "repeat" then (
+            def count = ops.asInt(args.get(0))
+            if count < 0 then (vals.runtimeError("count is negative: " + string(count)))
+            vals.StringVal(s.repeat(count))
+        )
+        case "concat" then (
+            vals.StringVal(s + (args.get(0) as vals.StringVal).v)
+        )
+        case "replace" then (
+            def a0 = args.get(0)
+            def a1 = args.get(1)
+            def fromStr = if a0 is vals.CharVal then (string(a0.v)) else ((a0 as vals.StringVal).v)
+            def toStr = if a1 is vals.CharVal then (string(a1.v)) else ((a1 as vals.StringVal).v)
+            vals.StringVal(s.replace(fromStr, toStr))
+        )
+        case "split" then (
+            def delim = (args.get(0) as vals.StringVal).v
+            def parts = vals.splitLiteral(s, delim)
+            def items: list of Val = list()
+            for p in parts then (
+                items.add(vals.StringVal(p))
+            )
+            vals.newArrayVal("string", null, 0, items)
+        )
+        case "toCharArray" then (
+            def items: list of Val = list()
+            var i = 0
+            while i < s.length() then (
+                items.add(vals.CharVal(s.charAt(i)))
+                i += 1
+            )
+            vals.newArrayVal("char", null, 0, items)
+        )
+        case "compareTo" then (vals.IntVal(s.compareTo((args.get(0) as vals.StringVal).v)))
+        case "compareToIgnoreCase" then (
+            vals.IntVal(s.toLowerCase().compareTo((args.get(0) as vals.StringVal).v.toLowerCase()))
+        )
+        case "equalsIgnoreCase" then (vals.boolVal(s.equalsIgnoreCase((args.get(0) as vals.StringVal).v)))
+        case "equals" then (vals.boolVal(ops.valEqual(vals.StringVal(s), args.get(0), hook)))
+        case "hashCode" then (vals.IntVal(ops.valHash(vals.StringVal(s), hook)))
+        case "toString" then (vals.StringVal(s))
+        else (vals.runtimeError("No such member: " + name + " on string"))
+)
+
+;; --- Scalar methods (int/long/float/double/byte/short/bool/char) ---
+
+export def evalScalarMethod = fn io (shared v: Val, name: string, shared args: list of Val, shared hook: CallHook?): Val -> (
+    match name
+        case "equals" then (vals.boolVal(ops.valEqual(v, args.get(0), hook)))
+        case "hashCode" then (vals.IntVal(ops.valHash(v, hook)))
+        case "toString" then (vals.StringVal(ops.formatVal(v, hook)))
+        case "compareTo" then (vals.IntVal(ops.valCompare(v, args.get(0), hook)))
+        else (vals.runtimeError("No such member: " + name + " on " + ops.describeVal(v)))
+)
+
+;; --- List / User-object iterators ---
+
+export def UserGuestIter = class (
+    private def target: Val,
+    private def shared hook: CallHook
+) implements vals.GuestIterator (
+    def hasNext = fn io shared (): bool -> (
+        def res = this.hook.invokeMethod(this.target, "hasNext", list(), list())
+        if res == null then (
+            vals.runtimeError("No such member: hasNext on iterator")
+        )
+        ops.isTruthy(res!)
+    )
+
+    def next = fn io shared (): Val -> (
+        def res = this.hook.invokeMethod(this.target, "next", list(), list())
+        if res == null then (
+            vals.runtimeError("No such member: next on iterator")
+        )
+        res!
+    )
+)
+
+export def makeIterator = fn io (shared v: Val, shared hook: CallHook): vals.GuestIterator -> (
+    if v is vals.ArrayVal then (
+        def snap: list of Val = list()
+        for item in vals.arrayItems(v) then (snap.add(item))
+        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, snap, 0)))
+    )
+    if v is vals.ListVal then (
+        def snap: list of Val = list()
+        for item in vals.listItems(v) then (snap.add(item))
+        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, snap, 0)))
+    )
+    if v is vals.SetVal then (
+        def snap: list of Val = list()
+        for item in vals.setItems(v) then (snap.add(item))
+        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, snap, 0)))
+    )
+    if v is vals.RangeVal then (
+        return makeRangeIterator(v, hook)
+    )
+    if v is vals.IteratorVal then (
+        return v.iter
+    )
+    if v is vals.InstanceVal then (
+        def itObj = hook.invokeMethod(v, "iterator", list(), list())
+        if itObj != null then (
+            if itObj is vals.IteratorVal then (
+                return itObj.iter
+            )
+            return UserGuestIter(itObj, hook)
+        )
+    )
+    vals.runtimeError("Not iterable: " + ops.describeVal(v))
+    TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, true, list(), 0)))
+)
+
+export def evalIteratorMethod = fn io (shared it: vals.IteratorVal, name: string): Val -> (
+    match name
+        case "hasNext" then (vals.boolVal(it.iter.hasNext()))
+        case "next" then (it.iter.next())
+        else (vals.runtimeError("No such member: " + name + " on iterator"))
+)

@@ -1,0 +1,134 @@
+;; Persistent REPL/script session and multi-line input classification for babblebabble (BIP035-P4).
+;; Pure portable Babble (WASM_BARE-clean).
+
+def lexMod = import("lexer.ba")
+def parser = import("parser.ba")
+def vals = import("values.ba")
+def envMod = import("env.ba")
+def ops = import("operators.ba")
+def evalMod = import("eval.ba")
+
+export def INPUT_EMPTY = 0
+export def INPUT_COMPLETE = 1
+export def INPUT_INCOMPLETE = 2
+
+export def classify = fn volatile (source: string): int -> (
+    if not lexMod.hasNonTrivialTokens(source) then (
+        return INPUT_EMPTY
+    )
+    def pr = parser.parseFile(source)
+    if pr.error != null and pr.error!.atEnd then (
+        return INPUT_INCOMPLETE
+    )
+    INPUT_COMPLETE
+)
+
+export def EvalResult = record (
+    ok: bool,
+    value: vals.Val,
+    formatted: string,
+    output: string,
+    error: string?,
+    errorLine: int,
+    errorCol: int,
+    isParseError: bool
+) ()
+
+def formatGuestError = fn io (shared gt: vals.GuestThrow, shared hook: vals.CallHook): string -> (
+    def th = gt.thrown
+    def msg = if th is vals.ExceptionVal then (
+        th.message
+    ) else (
+        ops.formatVal(th, hook)
+    )
+    if gt.span != null then (
+        def sp = gt.span!
+        def loc = if gt.sourcePath != null then (
+            " in " + gt.sourcePath! + " at line number " + string(sp.line)
+        ) else if sp.line > 0 then (
+            " at line number " + string(sp.line)
+        ) else (
+            ""
+        )
+        return msg + loc
+    )
+    msg
+)
+
+def SessionState = class (
+    def ev: evalMod.Evaluator,
+    def env: envMod.Env,
+    def outSink: vals.OutputSink,
+    def bufSink: vals.BufferSink?,
+    var closed: bool
+) ()
+
+def sessionTable: map of (int, SessionState) = map()
+var nextSessionId: int = 1
+
+export def Session = record (id: int) (
+    def eval = fn io (source: string, sourcePath: string? = null): EvalResult -> (
+        def st = sessionTable.get(this.id)!
+        def pr = parser.parseFile(source)
+        if pr.error != null then (
+            def err = pr.error!
+            def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
+            return EvalResult(false, vals.NULL_VAL, "null", out, err.message, err.line, err.col, true)
+        )
+        try (
+            def v = evalMod.evalFileAst(st.ev, pr.file!, st.env, true, sourcePath)
+            def formatted = ops.formatVal(v, st.ev)
+            def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
+            EvalResult(true, v, formatted, out, null, 0, 0, false)
+        ) catch gt: vals.GuestThrow then (
+            def msg = formatGuestError(gt, st.ev)
+            def line = if gt.span != null then (gt.span!.line) else (0)
+            def col = if gt.span != null then (gt.span!.col) else (0)
+            def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
+            EvalResult(false, gt.thrown, "null", out, msg, line, col, false)
+        )
+    )
+
+    def output = fn io (): string -> (
+        def st = sessionTable.get(this.id)!
+        if st.bufSink != null then (st.bufSink!.contents()) else ("")
+    )
+
+    def clearOutput = fn io (): null -> (
+        def st = sessionTable.get(this.id)!
+        if st.bufSink != null then (st.bufSink!.clear())
+        null
+    )
+
+    def close = fn io (): null -> (
+        if sessionTable.containsKey(this.id) then (
+            def st = sessionTable.get(this.id)!
+            if not st.closed then (
+                st.closed = true
+                evalMod.destroyEvaluator(st.ev)
+                if st.bufSink != null then (st.bufSink!.close())
+            )
+            sessionTable.remove(this.id)
+        )
+        null
+    )
+)
+
+export def createSession = fn io (
+    shared stdoutSink: vals.OutputSink?,
+    shared stderrSink: vals.OutputSink?,
+    shared loader: vals.ModuleLoader?,
+    guestArgs: list of string
+): Session -> (
+    def buf: vals.BufferSink? = if stdoutSink == null then (vals.newBufferSink()) else (null)
+    def outSink: vals.OutputSink = if stdoutSink != null then (stdoutSink) else (buf!)
+    def errSink: vals.OutputSink = if stderrSink != null then (stderrSink) else (outSink)
+    def ev = evalMod.createEvaluator(outSink, errSink, loader, guestArgs)
+    def root = evalMod.getRootEnv(ev)
+    def sessEnv = root.child()
+    envMod.markCaptured(sessEnv)
+    def id = nextSessionId
+    nextSessionId += 1
+    sessionTable.put(id, SessionState(ev, sessEnv, outSink, buf, false))
+    Session(id)
+)
