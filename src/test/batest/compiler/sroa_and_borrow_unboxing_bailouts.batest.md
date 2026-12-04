@@ -333,7 +333,7 @@ fn run (fl:bool) -> double {nothrow}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 0.0:double 0.0:double))
   (def cap (fn-ref cap))
-  (def r (+:double (+:double (call-fn heavy var(a) var(b)) (call-fn cap)) (block (if false:bool (block (call-fn heavy var(c) var(b))) (block 0.0:double)))))
+  (def r (+:double (+:double (call-fn heavy var(a) var(b)) (call-fn cap)) (if false:bool (block (call-fn heavy var(c) var(b))) (block 0.0:double))))
   (def c (record-new Vec3 2.0:double 0.0:double 0.0:double))
   (if var(fl) (block (+:double var(r) (call-fn heavy var(c) var(b)))) (block var(r)))
 ```

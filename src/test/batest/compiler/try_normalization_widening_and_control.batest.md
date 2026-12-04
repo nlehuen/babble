@@ -38,12 +38,11 @@ fn run (b:byte, sh:short, s:obj) -> int {io}
     (block
       (def $try3 (convert[int] var(sh)))
       (def $try4
-        (block
-          (try
-            (block
-              (call-fn parse var(s)))
-            (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-              1:int))))
+        (try
+          (block
+            (call-fn parse var(s)))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            1:int)))
       (+:int var($try3) var($try4))))
   (+:int var(r1) var(r2))
 ```
@@ -117,12 +116,11 @@ fn run (n:int, s:obj) -> long {io}
   (block
     (def $try0 (convert[long] var(n)))
     (def $try1
-      (block
-        (try
-          (block
-            (call name(long) (call-fn parse var(s))))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            1:long))))
+      (try
+        (block
+          (call name(long) (call-fn parse var(s))))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          1:long)))
     (+:long var($try0) var($try1)))
 ```
 
@@ -172,23 +170,21 @@ fn run (n:int, s:obj) -> double {io}
     (block
       (def $try0 (convert[float] var(n)))
       (def $try1
-        (block
-          (try
-            (block
-              (call name(float) (call-fn parse var(s))))
-            (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-              1.0:float))))
+        (try
+          (block
+            (call name(float) (call-fn parse var(s))))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            1.0:float)))
       (+:float var($try0) var($try1))))
   (def r5
     (block
       (def $try2 (convert[double] var(n)))
       (def $try3
-        (block
-          (try
-            (block
-              (call name(double) (call-fn parse var(s))))
-            (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-              1.0:double))))
+        (try
+          (block
+            (call name(double) (call-fn parse var(s))))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            1.0:double)))
       (+:double var($try2) var($try3))))
   (+:double (call name(double) var(r4)) var(r5))
 ```
@@ -259,12 +255,11 @@ assert(run("2", false) == 4 and run("bad", true) == 5)
 ```hir
 ;; hir -O0 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def i1 (if (block
-        (try
-          (block
-            (>:bool (call-fn parse var(s)) 0:int))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            false:bool))) (block 1:int) (block 2:int)))
+  (def i1 (if (try
+        (block
+          (>:bool (call-fn parse var(s)) 0:int))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          false:bool)) (block 1:int) (block 2:int)))
   (def i2
     (if var(f)
       (block
@@ -343,12 +338,11 @@ assert(run("2") == 4 and run("bad") == 1)
 ;; hir -O0 fn=run
 fn run (s:obj) -> int {io}
   (def w 0:int)
-  (while (block
-      (try
-        (block
-          (>:bool (call-fn parse var(s)) var(w)))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-          false:bool)))
+  (while (try
+      (block
+        (>:bool (call-fn parse var(s)) var(w)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        false:bool))
     (block (set w += 1:int)))
   (def wb 0:int)
   (while (<:bool var(wb) 1:int)
@@ -419,10 +413,35 @@ assert(run("2", false) == 10 and run("bad", true) == 6)
 ```
 
 ```hir
-;; hir -O0 fn=run check
-contains (def $try0 var(e))
-contains (def $try2
-contains (record-new Pair 1:int 2:int)
+;; hir -O0 fn=run
+fn run (s:obj, f:bool) -> int {io}
+  (def fs 0:int)
+  (for e in (try
+      (block
+        (call name(fail) var(f) (core-new list 1:int 2:int)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        (core-new list 3:int)))
+    (block
+      (set fs +=
+        (block
+          (def $try0 var(e))
+          (def $try1
+            (try
+              (block
+                (call-fn parse var(s)))
+              (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+                0:int)))
+          (+:int var($try0) var($try1))))))
+  (def p
+    (block
+      (def $try2
+        (try
+          (block
+            (call name(fail) var(f) name(Pair)))
+          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+            name(Pair))))
+      (record-new Pair 1:int 2:int)))
+  (+:int (+:int var(fs) (get-field var(p).a)) (get-field var(p).b))
 ```
 
 ```hir

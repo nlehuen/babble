@@ -28,7 +28,7 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
   (def acc 0.0:double)
   (for e in var(xs)
     (block
-      (if (and var(flag) (block (>:bool var(a) 0:int))) (box (block (set acc += (+:double (+:double (block (/:double (convert[double] var(a)) (convert[double] var(b)))) (convert[double] (block (+:int var(a) var(b))))) (convert[double] var(e)))))))))
+      (if (and var(flag) (>:bool var(a) 0:int)) (box (block (set acc += (+:double (+:double (/:double (convert[double] var(a)) (convert[double] var(b))) (convert[double] (+:int var(a) var(b)))) (convert[double] var(e)))))))))
   var(acc)
 ```
 
@@ -78,7 +78,7 @@ fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
   (def acc 0:int)
   (while (<:bool var(i) var(n))
     (block
-      (set acc += (+:int (+:int (jcall String.length var(s)) (block (if var(flag) (block 1:int) (block 2:int)))) (call-fn useRef (fn-ref <anon#0>) core-col(list))))
+      (set acc += (+:int (+:int (jcall String.length var(s)) (if var(flag) (block 1:int) (block 2:int))) (call-fn useRef (fn-ref <anon#0>) core-col(list))))
       (set i += 1:int)))
   var(acc)
 ```
@@ -124,7 +124,7 @@ assert(run(byte(1)))
 fn run (p:byte) -> bool {pure unique}
   (def s (if true:bool (widen[short] (block (call name(byte) 3:int))) (widen[short] (block var(p)))))
   (def c1 (and (and (and (and (<:bool 'a' 'b') (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (<>:bool 'a' 'b')))
-  (def b1 (and (and (block (==:bool true:bool true:bool)) (block (<>:bool true:bool false:bool))) (not (block (==:bool false:bool true:bool)))))
+  (def b1 (and (and (==:bool true:bool true:bool) (<>:bool true:bool false:bool)) (not (==:bool false:bool true:bool))))
   (and (and (==:bool var(s) (call name(short) 3:int)) var(c1)) var(b1))
 ```
 
@@ -218,7 +218,7 @@ fn run (n:int, fc:obj) -> int {nothrow unique}
   (def i 0:int)
   (while (<:bool var(i) var(n))
     (block
-      (set a += (+:int (+:int (get-field var(fc).v) (block (neg (get-field var(fc).v)))) 1:int))
+      (set a += (+:int (+:int (get-field var(fc).v) (neg (get-field var(fc).v))) 1:int))
       (set i += 1:int)))
   var(a)
 ```

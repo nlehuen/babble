@@ -384,7 +384,8 @@ class CallTransferPropertyTestCase {
         state.flow.env.put(localKey, uniq);
 
         EffectFlowState.TryFrame frame =
-                new EffectFlowState.TryFrame(0, null, 0, state.flow.snapshot());
+                new EffectFlowState.TryFrame(
+                        0, null, 0, state.flow.structured.enterTry(state.flow.snapshot()));
         state.flow.activeTryStack.push(frame);
 
         CallContract consumeAndThrow =
@@ -418,7 +419,7 @@ class CallTransferPropertyTestCase {
         assertEquals(Reachability.Origin.MOVED, state.flow.env.get(localKey));
         assertEquals(
                 Reachability.Origin.MOVED,
-                frame.unwindEnv.get(localKey),
+                frame.scope.thrownState().get(localKey),
                 "Law L8: throwing call must propagate MOVED into active TryFrame unwindEnv");
     }
 

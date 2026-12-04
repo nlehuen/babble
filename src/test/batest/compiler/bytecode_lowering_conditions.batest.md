@@ -24,7 +24,7 @@ assert(10 - 3 == 7 and 4 * 5 == 20 and -(3) + 10 == 7 and -(2.5) == -2.5)
 fn fold (x:int) -> bool {pure unique}
   (call name(assert) (and (and (==:bool (+:int var(x) 0:int) 5:int) (==:bool (+:int 0:int var(x)) 5:int)) (==:bool (-:int var(x) 0:int) 5:int)))
   (call name(assert) (and (and (and (==:bool (*:int var(x) 0:int) 0:int) (==:bool (*:int 0:int var(x)) 0:int)) (==:bool (*:int var(x) 1:int) 5:int)) (==:bool (*:int 1:int var(x)) 5:int)))
-  (call name(assert) (and (==:bool (*:int (block (+:int 1:int 2:int)) (block (+:int 3:int 4:int))) 21:int) (==:bool (neg (block (-:int 10:int 3:int))) -7:int)))
+  (call name(assert) (and (==:bool (*:int (+:int 1:int 2:int) (+:int 3:int 4:int)) 21:int) (==:bool (neg (-:int 10:int 3:int)) -7:int)))
 ```
 
 ```hir
@@ -62,7 +62,7 @@ assert(dmin == -2147483648)
 top-level:
   (def dynNum (fn-ref dynNum))
   (def x 4:int)
-  (def z (+:int (+:int (+:int (+:int (block (-:int 0:int name(x))) (block (+:int (*:int 10:int 2:int) 1:int))) (neg (block -3:int))) (neg (block (-:int -2147483647:int 1:int)))) (neg (block (-:int 0:int name(x))))))
+  (def z (+:int (+:int (+:int (+:int (-:int 0:int name(x)) (+:int (*:int 10:int 2:int) 1:int)) (neg -3:int)) (neg (-:int -2147483647:int 1:int))) (neg (-:int 0:int name(x)))))
   (def dm (+:double (convert[double] 1:int) 2.0:double))
   (def dmin (widen[double] -2147483648:int))
   (call name(assert) (==:bool name(z) -2147483624:int))
@@ -116,10 +116,10 @@ top-level:
   (def b2 false:bool)
   (def x 8:int)
   (def y 9:int)
-  (call name(assert) (and (==:bool (block (==:bool name(b1) name(b2))) false:bool) (==:bool (block (<>:bool name(b1) name(b2))) true:bool)))
-  (call name(assert) (if (not (block (<:bool name(x) 5:int))) (block true:bool) (block false:bool)))
-  (call name(assert) (if (or (block (<:bool name(x) 5:int)) (block (<:bool name(y) 5:int))) (block false:bool) (block true:bool)))
-  (call name(assert) (and (and (and (and (block (==:bool (convert[double] 1:int) 1.0:double)) (block (<>:bool (convert[double] 2:int) 3.0:double))) (block (==:bool name(b1) true:bool))) (block (<>:bool name(b1) false:bool))) (block (block (<:bool 1:int 2:int)))))
+  (call name(assert) (and (==:bool (==:bool name(b1) name(b2)) false:bool) (==:bool (<>:bool name(b1) name(b2)) true:bool)))
+  (call name(assert) (if (not (<:bool name(x) 5:int)) (block true:bool) (block false:bool)))
+  (call name(assert) (if (or (<:bool name(x) 5:int) (<:bool name(y) 5:int)) (block false:bool) (block true:bool)))
+  (call name(assert) (and (and (and (and (==:bool (convert[double] 1:int) 1.0:double) (<>:bool (convert[double] 2:int) 3.0:double)) (==:bool name(b1) true:bool)) (<>:bool name(b1) false:bool)) (<:bool 1:int 2:int)))
 ```
 
 ```hir

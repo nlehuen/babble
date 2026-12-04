@@ -555,7 +555,7 @@ fn revPushAndLogic (n:int) -> double {pure unique}
   (for y in var(shifted)
     (block
       (def s (call-fn encode var(y)))
-      (if (and (>=:bool (call-fn encode 4:int) var(s)) (block (or (not (block (<:bool var(y) 0:int))) (==:bool var(y) -1:int)))) (box (block (set total += (neg var(s))))))))
+      (if (and (>=:bool (call-fn encode 4:int) var(s)) (or (not (<:bool var(y) 0:int)) (==:bool var(y) -1:int))) (box (block (set total += (neg var(s))))))))
   var(total)
 ```
 
@@ -855,7 +855,7 @@ fn negNotPipe (n:int) -> int {pure unique}
   (def negs (core-new list))
   (for-range x .. 0:int var(n)
     (block
-      (jcall List.add var(negs) (//:int (block (neg var(x))) 2:int))))
+      (jcall List.add var(negs) (//:int (neg var(x)) 2:int))))
   (def s 0:int)
   (for y in var(negs)
     (block

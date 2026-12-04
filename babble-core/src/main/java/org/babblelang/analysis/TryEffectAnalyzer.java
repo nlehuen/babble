@@ -8,6 +8,7 @@ import java.util.Objects;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.analysis.typed.StructuredFlow;
 import org.babblelang.analysis.typed.TypedExpr;
 
 /**
@@ -91,8 +92,10 @@ final class TryEffectAnalyzer {
         Map<Object, Reachability.Origin> preEnv = new HashMap<>(w.flow.env);
         List<TypedExpr.TypedCatch> catches = ctx.catches();
         int outerFloor = w.flow.activeTryStack.size();
+        StructuredFlow.TryScope<Map<Object, Reachability.Origin>> tryScope =
+                w.flow.structured.enterTry(preEnv);
         EffectFlowState.TryFrame frame =
-                new EffectFlowState.TryFrame(outerFloor, catches, catches.size(), preEnv);
+                new EffectFlowState.TryFrame(outerFloor, catches, catches.size(), tryScope);
 
         boolean outerNothrow = w.accum.nothrow;
         boolean outerThrowsJavaError = w.accum.throwsJavaError;
@@ -106,10 +109,13 @@ final class TryEffectAnalyzer {
         w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
         w.flow.activeTryStack.push(frame);
         Reachability.Origin tryOrig;
+        Map<Object, Reachability.Origin> catchEntryEnv;
         try {
             tryOrig = w.evalBlockExpr(ctx.tryBody(), false);
+            w.flow.structured.mayThrow(w.flow.env);
         } finally {
             w.flow.activeTryStack.pop();
+            catchEntryEnv = w.flow.structured.exitTry(tryScope);
         }
         int tryEscape = w.flow.deepestThrowEscapeLevel;
         boolean tryThrowsJavaError = w.accum.throwsJavaError;
@@ -118,7 +124,6 @@ final class TryEffectAnalyzer {
         w.accum.hermetic = outerHermetic && tryHermetic;
         w.accum.deterministic = outerDeterministic && tryDeterministic;
         Map<Object, Reachability.Origin> afterTry = w.flow.env;
-        frame.recordUnwindEnv(afterTry);
         boolean tryHadNonLocalThrow = !w.accum.nothrow || frame.hadEscapingThrow;
         boolean tryNothrow =
                 w.accum.nothrow
@@ -141,7 +146,6 @@ final class TryEffectAnalyzer {
             }
         }
 
-        Map<Object, Reachability.Origin> catchEntryEnv = frame.unwindEnv;
         Map<Object, Reachability.Origin> finallyEntryEnv = w.mergeEnvs(catchEntryEnv, afterTry);
         Type tryType = ctx.tryBody() != null ? ctx.tryBody().type() : Type.NULL;
         Map<Object, Reachability.Origin> normalExitEnv = tryType != Type.NOTHING ? afterTry : null;

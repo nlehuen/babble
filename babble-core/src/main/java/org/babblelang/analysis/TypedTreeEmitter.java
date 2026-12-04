@@ -576,14 +576,39 @@ final class TypedTreeEmitter {
         if (t == Type.ERROR && wrapperCtx != null) {
             t = typeOf(block);
         }
+        List<BindingId> frameBindings = bindings.resolveFrameBindings(block);
+        boolean opensScope = pass.analysis.opensScope(block);
         int innerWiden = results.widened.getOrDefault(block, 0);
+        if (wrapperCtx != null
+                && stmts.size() == 1
+                && !opensScope
+                && frameBindings.isEmpty()
+                && !results.widened.containsKey(wrapperCtx)
+                && !results.samTargets.containsKey(wrapperCtx)
+                && !results.overloadSelections.containsKey(wrapperCtx)
+                && !results.callChecks.containsKey(wrapperCtx)
+                && !results.samTargets.containsKey(block)
+                && !results.overloadSelections.containsKey(block)
+                && !results.callChecks.containsKey(block)) {
+            TypedExpr inner = stmts.get(0);
+            if (!(inner instanceof TypedExpr.LocalDecl
+                    || inner instanceof TypedExpr.Assign
+                    || inner instanceof TypedExpr.FieldWrite
+                    || inner instanceof TypedExpr.JavaFieldWrite
+                    || inner instanceof TypedExpr.For
+                    || inner instanceof TypedExpr.Return)) {
+                TypedExpr factTarget = inner instanceof TypedExpr.Widen w ? w.expr() : inner;
+                recordExprFacts(block, factTarget);
+                return maybeWrapWiden(inner, innerWiden, block);
+            }
+        }
         TypedExpr.Block blk =
                 new TypedExpr.Block(
                         nextNodeId++,
                         stmts,
                         wrapperCtx != null,
-                        pass.analysis.opensScope(block),
-                        bindings.resolveFrameBindings(block),
+                        opensScope,
+                        frameBindings,
                         Arrays.asList(pass.analysis.declared(block)),
                         pass.analysis.declaredFinals(block),
                         resolution != null && resolution.isNamespaceScope(block),

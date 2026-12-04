@@ -57,12 +57,11 @@ fn run (s:obj, f:bool) -> int {io}
         (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           4:int)))
     (array-op SET var($try2) var($try3) var($try4)))
-  (def v (array-op GET (block
-        (try
-          (block
-            (call name(fail) var(f) var(a)))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            var(a)))) 0:int))
+  (def v (array-op GET (try
+        (block
+          (call name(fail) var(f) var(a)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          var(a))) 0:int))
   (+:int (+:int var(v) (array-op GET var(a) 1:int)) (array-op GET var(a) 2:int))
 ```
 
@@ -197,12 +196,11 @@ fn run (s:obj, f:bool) -> int {io}
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             2:int)))
       (call-iface var($try0).calc var($try1) var($try2))))
-  (def b (call-iface (block
-        (try
-          (block
-            (call name(fail) var(f) var(c)))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            var(c)))).calc 3:int 4:int))
+  (def b (call-iface (try
+        (block
+          (call name(fail) var(f) var(c)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          var(c))).calc 3:int 4:int))
   (+:int var(a) var(b))
 ```
 
@@ -385,7 +383,7 @@ assert(run("5", false) == 37 and run("bad", true) == 32)
 ;; hir -O0 fn=run check
 contains (call-fn addIO var($try1) var($try2))
 contains (call-method var($try3).addIO var($try4) var($try5))
-contains (def r3 (call-method (block
+contains (def r3 (call-method (try
 ```
 
 ```hir

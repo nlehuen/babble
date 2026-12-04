@@ -557,7 +557,7 @@ assert(clampLong(20L) == 14L and clampLong(1L) == 5L and clampLong(-5L) == 0L)
 ;; hir -O0 fn=clampLong
 fn clampLong (n:long) -> long {nothrow unique}
   (def s 0:long)
-  (for-range x .. 0:long (block (+:long var(n) 2:long))
+  (for-range x .. 0:long (+:long var(n) 2:long)
     (block
       (if (and (and (<=:bool 2:long var(x)) (<=:bool var(x) 10:long)) (<=:bool var(x) 5:long)) (box (block (set s += var(x)))))))
   var(s)

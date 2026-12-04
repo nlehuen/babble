@@ -803,19 +803,13 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                     ? val
                                     : EffectEscapeRules.joinBranchValues(state, acc[0], val);
                 }
-                List<Map<Object, Reachability.Origin>> brkEnvs = flow.loopBreakEnvs.peek();
-                if (brkEnvs != null) {
-                    brkEnvs.add(flow.snapshot());
-                }
+                flow.structured.recordBreak(brk.targetLoop(), flow.env);
                 yield Reachability.Origin.IMMUTABLE;
             }
             case TypedExpr.Continue cont -> {
                 accum.stmtHasSideEffect = true;
                 MatchEffectAnalyzer.checkCaseControlFlow(this, cont, "continue");
-                List<Map<Object, Reachability.Origin>> contEnvs = flow.loopContinueEnvs.peek();
-                if (contEnvs != null) {
-                    contEnvs.add(flow.snapshot());
-                }
+                flow.structured.recordContinue(cont.targetLoop(), flow.env);
                 yield Reachability.Origin.IMMUTABLE;
             }
             case TypedExpr.Throw throwExpr -> TryEffectAnalyzer.evalThrow(this, throwExpr);
@@ -996,9 +990,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     checkCompoundAssignEffects(
                             compoundOp, lhsType, lhsOrig, rhs, assign, null, assign.rhs());
         }
-        if (!flow.activeTryStack.isEmpty()) {
-            flow.activeTryStack.peek().recordUnwindEnv(flow.env);
-        }
+        flow.recordActiveTryUnwinds();
         if (decl != null) {
             if (compoundOp != null) {
                 Reachability.Origin cur = flow.env.get(decl);
@@ -1608,47 +1600,30 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         accum.terminating = false;
         accum.stmtHasSideEffect = true;
         Reachability.Origin[] breakAcc = new Reachability.Origin[1];
-        List<Map<Object, Reachability.Origin>> breakEnvs = new ArrayList<>();
-        List<Map<Object, Reachability.Origin>> continueEnvs = new ArrayList<>();
         flow.loopBreakOrigins.push(breakAcc);
-        flow.loopBreakEnvs.push(breakEnvs);
-        flow.loopContinueEnvs.push(continueEnvs);
-        Reachability.Origin bodyOrig = Reachability.Origin.IMMUTABLE;
+        Reachability.Origin[] bodyOrig = {Reachability.Origin.IMMUTABLE};
         boolean outerNothrow = accum.nothrow;
         accum.nothrow = true;
         try {
-            int iter = 0;
-            while (true) {
-                breakEnvs.clear();
-                continueEnvs.clear();
-                Map<Object, Reachability.Origin> before = flow.snapshot();
-                eval(ctx.condition());
-                bodyOrig = eval(ctx.body());
-                Map<Object, Reachability.Origin> backEdge = flow.env;
-                for (Map<Object, Reachability.Origin> ce : continueEnvs) {
-                    backEdge = mergeEnvs(backEdge, ce);
-                }
-                Map<Object, Reachability.Origin> merged =
-                        iter++ < 2 ? mergeEnvs(before, backEdge) : widenEnvs(before, backEdge);
-                if (envsEqual(merged, before)) {
-                    for (Map<Object, Reachability.Origin> be : breakEnvs) {
-                        merged = mergeEnvs(merged, be);
-                    }
-                    flow.env = merged;
-                    break;
-                }
-                flow.env = merged;
-            }
+            flow.env =
+                    flow.structured.runLoopFixpoint(
+                            ctx.loopId(),
+                            flow.env,
+                            null,
+                            cur -> {
+                                flow.env = cur;
+                                eval(ctx.condition());
+                                bodyOrig[0] = eval(ctx.body());
+                                return flow.env;
+                            });
         } finally {
             flow.loopBreakOrigins.pop();
-            flow.loopBreakEnvs.pop();
-            flow.loopContinueEnvs.pop();
             ec.loopNothrow.put(ctx.nodeId(), accum.nothrow);
             accum.nothrow = outerNothrow && accum.nothrow;
         }
         return breakAcc[0] != null
-                ? EffectEscapeRules.joinBranchValues(state, bodyOrig, breakAcc[0])
-                : bodyOrig;
+                ? EffectEscapeRules.joinBranchValues(state, bodyOrig[0], breakAcc[0])
+                : bodyOrig[0];
     }
 
     Reachability.Origin evalBooleanOp(TypedExpr.BooleanOp ctx) {

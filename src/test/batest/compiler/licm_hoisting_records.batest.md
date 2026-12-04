@@ -36,7 +36,7 @@ fn run (n:int, b:byte, f:bool) -> double {io}
   (def bump (fn-ref bump))
   (while (<:bool var(i) var(n))
     (block
-      (set a += (+:double (block (as (call name(byte) 2:int) double|double|)) (block
+      (set a += (+:double (as (call name(byte) 2:int) double|double|) (block
             (def t (+:int (call name(int) var(b)) 1:int))
             (call name(double) var(t)))))
       (if (and var(f) false:bool) (box (block (set a += (call name(double) (call-fn bump))))))
@@ -228,7 +228,7 @@ fn RV.run (n:int) -> double {nothrow unique}
   (def fnD (fn-ref fnD))
   (while (<:bool var(k) var(n))
     (block
-      (set a += (+:double (call-fn fnD (get-this-field d)) (block (if (and (get-this-field f) (block (>:bool (array-op SIZE (get-this-field xs)) 0:int))) (block 1.0:double) (block 2.0:double)))))
+      (set a += (+:double (call-fn fnD (get-this-field d)) (if (and (get-this-field f) (>:bool (array-op SIZE (get-this-field xs)) 0:int)) (block 1.0:double) (block 2.0:double))))
       (set k += 1:int)))
   var(a)
 ```

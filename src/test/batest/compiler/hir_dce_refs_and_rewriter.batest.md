@@ -82,9 +82,9 @@ fn run (arr:obj) -> int {io}
           (call name(discard) 1:int)
           name(m)).val) (call-fn sumV (block
           (call name(discard) 1:int)
-          var(arr)))) (call (block (type-apply (block
-            (call name(discard) 1:int)
-            name(idG)))) 3:int))
+          var(arr)))) (call (type-apply (block
+          (call name(discard) 1:int)
+          name(idG))) 3:int))
 ```
 
 ```hir
@@ -133,7 +133,7 @@ fn run (xs:obj) -> int {pure unique}
 ```hir
 ;; hir -O0 fn=recN
 fn recN (n:int) -> int {nothrow}
-  (if (<=:bool var(n) 0:int) (block 0:int) (block (+:int 1:int (self-recurse recN (-:int var(n) (block (+:int 1:int 0:int)))))))
+  (if (<=:bool var(n) 0:int) (block 0:int) (block (+:int 1:int (self-recurse recN (-:int var(n) (+:int 1:int 0:int))))))
 ```
 
 ```hir
@@ -170,7 +170,7 @@ fn run (s:obj, n:int) -> int {pure unique}
   (def ov (overload (block
         (call name(discard) 1:int)
         (fn-ref <anon#0>)) (fn-ref ov)))
-  (+:int (+:int (block (if (<>:bool var(l1) null) (block (narrow.nonnull var(l1))) (block 0:int))) (block (if (<>:bool var(l2) null) (block (narrow.nonnull var(l2))) (block 0:int)))) (call-fn <anon#0> var(n)))
+  (+:int (+:int (if (<>:bool var(l1) null) (block (narrow.nonnull var(l1))) (block 0:int)) (if (<>:bool var(l2) null) (block (narrow.nonnull var(l2))) (block 0:int))) (call-fn <anon#0> var(n)))
 ```
 
 ```hir

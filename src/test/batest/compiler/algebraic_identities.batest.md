@@ -34,11 +34,11 @@ checkBool(false)
 ```hir
 ;; hir -O0 fn=checkBool
 fn checkBool (b:bool) -> bool {pure unique}
-  (call name(assert) (==:bool (block (not (block (not var(b))))) var(b)))
-  (call name(assert) (and (==:bool (block (==:bool var(b) true:bool)) var(b)) (==:bool (block (<>:bool var(b) true:bool)) (block (not var(b))))))
-  (call name(assert) (and (==:bool (block (==:bool var(b) false:bool)) (block (not var(b)))) (==:bool (block (<>:bool var(b) false:bool)) var(b))))
-  (call name(assert) (and (==:bool (block (==:bool true:bool var(b))) var(b)) (==:bool (block (==:bool false:bool var(b))) (block (not var(b))))))
-  (call name(assert) (and (==:bool (block (<>:bool true:bool var(b))) (block (not var(b)))) (==:bool (block (<>:bool false:bool var(b))) var(b))))
+  (call name(assert) (==:bool (not (not var(b))) var(b)))
+  (call name(assert) (and (==:bool (==:bool var(b) true:bool) var(b)) (==:bool (<>:bool var(b) true:bool) (not var(b)))))
+  (call name(assert) (and (==:bool (==:bool var(b) false:bool) (not var(b))) (==:bool (<>:bool var(b) false:bool) var(b))))
+  (call name(assert) (and (==:bool (==:bool true:bool var(b)) var(b)) (==:bool (==:bool false:bool var(b)) (not var(b)))))
+  (call name(assert) (and (==:bool (<>:bool true:bool var(b)) (not var(b))) (==:bool (<>:bool false:bool var(b)) var(b))))
 ```
 
 ```hir
@@ -77,10 +77,10 @@ checkInt(3, 6, 14, 33)
 ```hir
 ;; hir -O0 fn=checkInt
 fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
-  (call name(assert) (==:bool (+:int (block (+:int var(x) 0:int)) (block (+:int 0:int var(x)))) var(eAdd0)))
-  (call name(assert) (==:bool (+:int (block (+:int 5:int var(x))) (block (+:int (block (+:int var(x) 1:int)) 2:int))) var(eAddC)))
-  (call name(assert) (==:bool (+:int (+:int (block (-:int var(x) 0:int)) (block (-:int 0:int var(x)))) (block (-:int var(x) var(x)))) 0:int))
-  (call name(assert) (==:bool (+:int (+:int (+:int (+:int (+:int (block (*:int var(x) 1:int)) (block (*:int 1:int var(x)))) (block (*:int var(x) 0:int))) (block (*:int 0:int var(x)))) (block (*:int 3:int var(x)))) (block (*:int (block (*:int var(x) 2:int)) 3:int))) var(eMul)))
+  (call name(assert) (==:bool (+:int (+:int var(x) 0:int) (+:int 0:int var(x))) var(eAdd0)))
+  (call name(assert) (==:bool (+:int (+:int 5:int var(x)) (+:int (+:int var(x) 1:int) 2:int)) var(eAddC)))
+  (call name(assert) (==:bool (+:int (+:int (-:int var(x) 0:int) (-:int 0:int var(x))) (-:int var(x) var(x))) 0:int))
+  (call name(assert) (==:bool (+:int (+:int (+:int (+:int (+:int (*:int var(x) 1:int) (*:int 1:int var(x))) (*:int var(x) 0:int)) (*:int 0:int var(x))) (*:int 3:int var(x))) (*:int (*:int var(x) 2:int) 3:int)) var(eMul)))
 ```
 
 ```hir
@@ -121,10 +121,10 @@ checkLong(-2L, -4L, 4L, -22L)
 ```hir
 ;; hir -O0 fn=checkLong
 fn checkLong (lx:long, eAdd0:long, eAddC:long, eMul:long) -> bool {pure unique}
-  (call name(assert) (==:bool (+:long (block (+:long var(lx) 0:long)) (block (+:long 0:long var(lx)))) var(eAdd0)))
-  (call name(assert) (==:bool (+:long (block (+:long 5:long var(lx))) (block (+:long (block (+:long var(lx) 1:long)) 2:long))) var(eAddC)))
-  (call name(assert) (==:bool (+:long (+:long (block (-:long var(lx) 0:long)) (block (-:long 0:long var(lx)))) (block (-:long var(lx) var(lx)))) 0:long))
-  (call name(assert) (==:bool (+:long (+:long (+:long (+:long (+:long (block (*:long var(lx) 1:long)) (block (*:long 1:long var(lx)))) (block (*:long var(lx) 0:long))) (block (*:long 0:long var(lx)))) (block (*:long 3:long var(lx)))) (block (*:long (block (*:long var(lx) 2:long)) 3:long))) var(eMul)))
+  (call name(assert) (==:bool (+:long (+:long var(lx) 0:long) (+:long 0:long var(lx))) var(eAdd0)))
+  (call name(assert) (==:bool (+:long (+:long 5:long var(lx)) (+:long (+:long var(lx) 1:long) 2:long)) var(eAddC)))
+  (call name(assert) (==:bool (+:long (+:long (-:long var(lx) 0:long) (-:long 0:long var(lx))) (-:long var(lx) var(lx))) 0:long))
+  (call name(assert) (==:bool (+:long (+:long (+:long (+:long (+:long (*:long var(lx) 1:long) (*:long 1:long var(lx))) (*:long var(lx) 0:long)) (*:long 0:long var(lx))) (*:long 3:long var(lx))) (*:long (*:long var(lx) 2:long) 3:long)) var(eMul)))
 ```
 
 ```hir
@@ -165,9 +165,9 @@ checkStrIeee("hi", -0.0, "hiab", false)
 ```hir
 ;; hir -O0 fn=checkStrIeee
 fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure}
-  (call name(assert) (==:bool (+:obj (block (+:obj var(s) "a")) "b") var(expStr)))
-  (call name(assert) (==:bool (jcall Double.isNaN (+:double (block (*:double var(d) 0.0:double)) 0.0:double)) var(expNan)))
-  (if var(expNan) (block (call name(assert) (jcall Double.isNaN (+:double (block (+:double var(d) 1.0:double)) 2.0:double)))) (block (call name(assert) (==:bool (+:double (block (+:double var(d) 1.0:double)) 2.0:double) 3.0:double))))
+  (call name(assert) (==:bool (+:obj (+:obj var(s) "a") "b") var(expStr)))
+  (call name(assert) (==:bool (jcall Double.isNaN (+:double (*:double var(d) 0.0:double) 0.0:double)) var(expNan)))
+  (if var(expNan) (block (call name(assert) (jcall Double.isNaN (+:double (+:double var(d) 1.0:double) 2.0:double)))) (block (call name(assert) (==:bool (+:double (+:double var(d) 1.0:double) 2.0:double) 3.0:double))))
 ```
 
 ```hir
@@ -200,7 +200,7 @@ top-level:
   (def bigClamp (fn-ref bigClamp))
   (def tick 0:int)
   (def bump (fn-ref bump))
-  (def r (+:int (+:int (+:int (block (*:int (call-fn bump) 0:int)) (block (*:int 0:int (call-fn bump)))) (block (+:int 1:int (call-fn bump)))) (block (*:int 2:int (call-fn bump)))))
+  (def r (+:int (+:int (+:int (*:int (call-fn bump) 0:int) (*:int 0:int (call-fn bump))) (+:int 1:int (call-fn bump))) (*:int 2:int (call-fn bump))))
   (call name(assert) (and (==:bool name(r) 12:int) (==:bool name(tick) 4:int)))
 ```
 
@@ -239,7 +239,7 @@ checkNonReassoc(2, 3, "a", "b")
 ```hir
 ;; hir -O0 fn=checkNonReassoc
 fn checkNonReassoc (x:int, y:int, s:obj, t:obj) -> bool {pure unique}
-  (call name(assert) (and (and (==:bool (+:int (block (+:int var(x) var(y))) 2:int) 7:int) (==:bool (*:int (block (*:int var(x) var(y))) 3:int) 18:int)) (==:bool (+:obj (block (+:obj var(s) var(t))) "!") "ab!")))
+  (call name(assert) (and (and (==:bool (+:int (+:int var(x) var(y)) 2:int) 7:int) (==:bool (*:int (*:int var(x) var(y)) 3:int) 18:int)) (==:bool (+:obj (+:obj var(s) var(t)) "!") "ab!")))
   (call name(assert) (==:bool (call-fn clamp (call-fn bigClamp var(x))) 2:int))
 ```
 
@@ -281,7 +281,7 @@ top-level:
   (def bigClamp (fn-ref bigClamp))
   (def tick 0:int)
   (def bump (fn-ref bump))
-  (def r (+:int (+:int (+:int (+:int (block (+:int (call-fn bump) 0:int)) (block (+:int 0:int (call-fn bump)))) (block (-:int (call-fn bump) 0:int))) (block (*:int (call-fn bump) 1:int))) (block (*:int 1:int (call-fn bump)))))
+  (def r (+:int (+:int (+:int (+:int (+:int (call-fn bump) 0:int) (+:int 0:int (call-fn bump))) (-:int (call-fn bump) 0:int)) (*:int (call-fn bump) 1:int)) (*:int 1:int (call-fn bump))))
   (call name(assert) (and (==:bool name(r) 15:int) (==:bool name(tick) 5:int)))
 ```
 

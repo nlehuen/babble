@@ -55,7 +55,7 @@ fn foldMath (flag:bool) -> double {pure unique}
   (def a (if var(flag) (block -9:int) (block -9:int)))
   (def b (jcall Math.abs var(a)))
   (def s (+:obj "ab" "cd"))
-  (+:double (block (as var(b) double|double|)) (convert[double] (jcall String.length var(s))))
+  (+:double (as var(b) double|double|) (convert[double] (jcall String.length var(s))))
 ```
 
 ```hir
@@ -182,10 +182,10 @@ fn sccpNum (p:bool) -> double {nothrow unique}
   (def l (if var(p) (block 10:long) (block 10:long)))
   (def f (if var(p) (block 4.0:float) (block 4.0:float)))
   (def d (if var(p) (block 8.0:double) (block 8.0:double)))
-  (def a (+:int (block (neg var(i))) (block (-:int var(i) 2:int))))
-  (def b (+:long (block (neg var(l))) (*:long (block (-:long (+:long var(l) 2:long) 1:long)) 2:long)))
-  (def c (+:float (block (neg var(f))) (/:float (*:float (block (-:float (+:float var(f) 2.0:float) 1.0:float)) 2.0:float) 2.0:float)))
-  (def e (+:double (block (neg var(d))) (/:double (block (-:double var(d) 2.0:double)) 2.0:double)))
+  (def a (+:int (neg var(i)) (-:int var(i) 2:int)))
+  (def b (+:long (neg var(l)) (*:long (-:long (+:long var(l) 2:long) 1:long) 2:long)))
+  (def c (+:float (neg var(f)) (/:float (*:float (-:float (+:float var(f) 2.0:float) 1.0:float) 2.0:float) 2.0:float)))
+  (def e (+:double (neg var(d)) (/:double (-:double var(d) 2.0:double) 2.0:double)))
   (+:double (convert[double] (+:float (convert[float] (+:long (convert[long] var(a)) var(b))) var(c))) var(e))
 ```
 
@@ -232,8 +232,8 @@ fn sccpBoolChar (p:bool) -> int {nothrow unique}
   (def c (if var(p) (block 'b') (block 'b')))
   (def s (if var(p) (block null) (block null)))
   (def r 0:int)
-  (if (and (block (==:bool var(b) true:bool)) (block (<>:bool var(b) false:bool))) (box (block (set r += 1:int))))
-  (if (and (and (block (>=:bool var(c) 'a')) (block (<=:bool var(c) 'c'))) (block (<>:bool var(c) 'z'))) (box (block (set r += 2:int))))
+  (if (and (==:bool var(b) true:bool) (<>:bool var(b) false:bool)) (box (block (set r += 1:int))))
+  (if (and (and (>=:bool var(c) 'a') (<=:bool var(c) 'c')) (<>:bool var(c) 'z')) (box (block (set r += 2:int))))
   (if (==:bool var(s) null) (box (block (set r += 4:int))))
   var(r)
 ```
@@ -282,8 +282,8 @@ fn sccpRel (p:bool) -> int {nothrow unique}
   (def f (if var(p) (block 2.5:float) (block 2.5:float)))
   (def d (if var(p) (block 3.5:double) (block 3.5:double)))
   (def r 0:int)
-  (if (and (block (<=:bool var(l) 5:long)) (block (<>:bool var(l) 6:long))) (box (block (set r += 1:int))))
-  (if (and (block (>=:bool var(f) 2.5:float)) (block (>:bool var(d) 3.0:double))) (box (block (set r += 2:int))))
+  (if (and (<=:bool var(l) 5:long) (<>:bool var(l) 6:long)) (box (block (set r += 1:int))))
+  (if (and (>=:bool var(f) 2.5:float) (>:bool var(d) 3.0:double)) (box (block (set r += 2:int))))
   var(r)
 ```
 
@@ -328,7 +328,7 @@ fn sccpJdk (p:bool) -> double {nothrow unique}
   (def f (if var(p) (block -2.5:float) (block -2.5:float)))
   (def c (if var(p) (block 'a') (block 'a')))
   (def s (if var(p) (block "hi") (block "hi")))
-  (def k (+:int (+:int (block (if var(l) (block 1:int) (block 0:int))) (block (if var(s) (block 2:int) (block 0:int)))) (block (if var(c) (block 1:int) (block 0:int)))))
+  (def k (+:int (+:int (if var(l) (block 1:int) (block 0:int)) (if var(s) (block 2:int) (block 0:int))) (if var(c) (block 1:int) (block 0:int))))
   (widen[double] (+:float (+:float (convert[float] (jcall Math.abs var(l))) (jcall Math.abs var(f))) (convert[float] var(k))))
 ```
 

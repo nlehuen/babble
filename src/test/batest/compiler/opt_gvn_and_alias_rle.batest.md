@@ -20,7 +20,7 @@ assert(cseComm(3, 4, true) == 38 and cseComm(3, 4, false) == 14)
 fn cseComm (a:int, b:int, flag:bool) -> int {nothrow}
   (def x (+:int var(a) var(b)))
   (def y (+:int var(b) var(a)))
-  (if var(flag) (block (+:int (+:int (+:int var(x) var(y)) (block (*:int var(a) var(b)))) (block (*:int var(b) var(a))))) (block (+:int var(x) (block (+:int var(b) var(a))))))
+  (if var(flag) (block (+:int (+:int (+:int var(x) var(y)) (*:int var(a) var(b))) (*:int var(b) var(a)))) (block (+:int var(x) (+:int var(b) var(a)))))
 ```
 
 ```hir
@@ -297,7 +297,7 @@ fn roundTrip (x:int, d:double) -> double {pure unique}
   (def r1 (as var(a) int|int|))
   (def r2 (if (<>:bool var(b) null) (block (+:int (narrow.nonnull var(b)) 1:int)) (block 0:int)))
   (def r3 (if (is var(c) double) (block (narrow.is[double] var(c))) (block 0.0:double)))
-  (+:double var(r3) (convert[double] (block (+:int var(r1) var(r2)))))
+  (+:double var(r3) (convert[double] (+:int var(r1) var(r2))))
 ```
 
 ```hir
@@ -478,7 +478,7 @@ assert(run(freeze(L(3)), 4, B(0)) == 43)
 fn run (m:obj, x:int, b:obj) -> int {unique}
   (def a (call-iface var(m).f (+:int var(x) 1:int)))
   (set-field var(b).v 9:int)
-  (+:int (+:int (+:int var(a) (call-iface var(m).f (+:int var(x) 1:int))) (jcall String.length (block (+:obj (call-iface var(m).s) (call-iface var(m).s))))) (get-field var(b).v))
+  (+:int (+:int (+:int var(a) (call-iface var(m).f (+:int var(x) 1:int))) (jcall String.length (+:obj (call-iface var(m).s) (call-iface var(m).s)))) (get-field var(b).v))
 ```
 
 ```hir
@@ -604,7 +604,7 @@ assert(run(freeze(I(0)), I(0)) == 13)
 ```hir
 ;; hir -O0 fn=run
 fn run (m:obj, c:obj) -> int {unique}
-  (+:int (+:int (block (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) (block 10:int) (block 0:int))) (call-iface var(c).inc)) (call-iface var(c).inc))
+  (+:int (+:int (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) (block 10:int) (block 0:int)) (call-iface var(c).inc)) (call-iface var(c).inc))
 ```
 
 ```hir

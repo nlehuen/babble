@@ -216,7 +216,7 @@ assert(pow2DivMod(-7) == 0 and pow2DivMod(19) == 5)
 ```hir
 ;; hir -O0 fn=pow2DivMod
 fn pow2DivMod (x:int) -> int {nothrow unique}
-  (+:int (block (//:int var(x) 8:int)) (block (mod:int var(x) 8:int)))
+  (+:int (//:int var(x) 8:int) (mod:int var(x) 8:int))
 ```
 
 ```hir

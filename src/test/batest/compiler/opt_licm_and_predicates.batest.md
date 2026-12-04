@@ -193,7 +193,7 @@ assert(reorderPure(0.5, 1) == 1 and reorderPure(0.5, -1) == 0)
 ```hir
 ;; hir -O0 fn=reorderPure
 fn reorderPure (x:double, limit:int) -> int {nothrow}
-  (if (and (call-fn expensive var(x)) (block (>:bool var(limit) 0:int))) (block 1:int) (block 0:int))
+  (if (and (call-fn expensive var(x)) (>:bool var(limit) 0:int)) (block 1:int) (block 0:int))
 ```
 
 ```hir
@@ -220,7 +220,7 @@ assert(keepGuard("hello", 3) == 1 and keepGuard(null, 3) == 0)
 ```hir
 ;; hir -O0 fn=keepGuard
 fn keepGuard (s:obj, limit:int) -> int {nothrow}
-  (if (and (block (<>:bool var(s) null)) (block (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit)))) (block 1:int) (block 0:int))
+  (if (and (<>:bool var(s) null) (>:bool (jcall String.length (narrow.nonnull var(s))) var(limit))) (block 1:int) (block 0:int))
 ```
 
 ```hir
@@ -250,7 +250,7 @@ assert(reorderOr(0.5, 1) == 1 and reorderOr(0.5, -1) == 0)
 ```hir
 ;; hir -O0 fn=reorderOr
 fn reorderOr (x:double, limit:int) -> int {nothrow}
-  (if (or (call-fn slowOr var(x)) (block (>:bool var(limit) 0:int))) (block 1:int) (block 0:int))
+  (if (or (call-fn slowOr var(x)) (>:bool var(limit) 0:int)) (block 1:int) (block 0:int))
 ```
 
 ```hir
@@ -278,7 +278,7 @@ assert(rankCost(Pt(2), 3) == 1 and rankCost(Pt(2), -1) == 0)
 ```hir
 ;; hir -O0 fn=rankCost
 fn rankCost (p:obj, lim:int) -> int {nothrow}
-  (if (and (block (>:bool (get-field var(p).x) 0:int)) (block (>:bool var(lim) 0:int))) (block 1:int) (block 0:int))
+  (if (and (>:bool (get-field var(p).x) 0:int) (>:bool var(lim) 0:int)) (block 1:int) (block 0:int))
 ```
 
 ```hir

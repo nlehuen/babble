@@ -37,12 +37,11 @@ assert(lhsTry("4") == 5 and lhsTry("x") == 11 and rhsTry("3") == 13 and rhsTry("
 ```hir
 ;; hir -O0 fn=lhsTry
 fn lhsTry (s:obj) -> int {io}
-  (+:int (block
-      (try
-        (block
-          (call-fn parse var(s)))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-          10:int))) 1:int)
+  (+:int (try
+      (block
+        (call-fn parse var(s)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        10:int)) 1:int)
 ```
 
 ```hir
@@ -61,12 +60,11 @@ fn rhsTry (s:obj) -> int {io}
   (block
     (def $try0 10:int)
     (def $try1
-      (block
-        (try
-          (block
-            (call-fn parse var(s)))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            2:int))))
+      (try
+        (block
+          (call-fn parse var(s)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          2:int)))
     (+:int var($try0) var($try1)))
 ```
 
@@ -112,18 +110,16 @@ assert(logicTry(true, "1") and not logicTry(true, "x") and not logicTry(false, "
 ```hir
 ;; hir -O0 fn=logicTry
 fn logicTry (f:bool, s:obj) -> bool {io}
-  (def a (and (block
-        (try
-          (block
-            (>:bool (call-fn parse var(s)) 0:int))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            false:bool))) var(f)))
-  (def b (and var(f) (block
-        (try
-          (block
-            (>:bool (call-fn parse var(s)) 0:int))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            false:bool)))))
+  (def a (and (try
+        (block
+          (>:bool (call-fn parse var(s)) 0:int))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          false:bool)) var(f)))
+  (def b (and var(f) (try
+        (block
+          (>:bool (call-fn parse var(s)) 0:int))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          false:bool))))
   (and var(a) var(b))
 ```
 
@@ -225,12 +221,11 @@ fn run (s:obj, f:bool) -> int {io}
         (call-fn parse var(s)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         3:int)))
-  (set-jfield x (block
-      (try
-        (block
-          (call name(fail) var(f) var(pt)))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-          var(pt)))) 9:int)
+  (set-jfield x (try
+      (block
+        (call name(fail) var(f) var(pt)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        var(pt))) 9:int)
   (+:int (get-jfield Point.x var(pt)) (get-jfield Point.y var(pt)))
 ```
 
@@ -345,12 +340,11 @@ fn run (s:obj, f:bool) -> int {io}
         (call-fn parse var(s)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         2:int)))
-  (set-field (block
-      (try
-        (block
-          (call name(fail) var(f) var(b)))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-          var(b)))).v (+:int (get-field var(b).v) 1:int))
+  (set-field (try
+      (block
+        (call name(fail) var(f) var(b)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        var(b))).v (+:int (get-field var(b).v) 1:int))
   (get-field var(b).v)
 ```
 

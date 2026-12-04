@@ -158,7 +158,7 @@ assert(cellCap(list(10, 20)) == 32)
 ```hir
 ;; hir -O0 fn=cellCap
 fn cellCap (xs:obj) -> int {pure unique}
-  (def fs (call (block (type-apply core-col(list)))))
+  (def fs (call (type-apply core-col(list))))
   (for x in var(xs)
     (block
       (def c (+:int var(x) 1:int))

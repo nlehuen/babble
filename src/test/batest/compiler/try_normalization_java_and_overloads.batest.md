@@ -34,7 +34,7 @@ fn run (s:obj, f:bool) -> int {io}
       (jnew Point var($try0) var($try1))))
   (def p2
     (block
-      (def $try2 (block (if var(f) (block (select (select name(java).awt).Point)) (block (select (select name(java).awt).Point)))))
+      (def $try2 (if var(f) (block (select (select name(java).awt).Point)) (block (select (select name(java).awt).Point))))
       (def $try3 3:int)
       (def $try4
         (try
@@ -160,12 +160,11 @@ fn run (s:obj, f:bool) -> obj {io}
         (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           9:int)))
     (jcall StringBuilder.append var($try2) var($try3)))
-  (jcall StringBuilder.append (block
-      (try
-        (block
-          (call name(fail) var(f) var(sb)))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-          var(sb)))) (+:obj ":" var(m)))
+  (jcall StringBuilder.append (try
+      (block
+        (call name(fail) var(f) var(sb)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+        var(sb))) (+:obj ":" var(m)))
   (jcall StringBuilder.toString var(sb))
 ```
 
@@ -248,19 +247,17 @@ assert(run(false) == 8 and run(true) == 5)
 ;; hir -O0 fn=run
 fn run (f:bool) -> int {io}
   (def g (fn-ref g))
-  (def a (call (block
-        (try
-          (block
-            (call name(fail) var(f) var(g)))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            var(g)))) 4:int))
-  (def b (safe-call (block
-        (try
-          (block
-            (call-fn getOpt var(f)))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            null)))?.length))
-  (+:int var(a) (block (if (<>:bool var(b) null) (block (narrow.nonnull var(b))) (block 0:int))))
+  (def a (call (try
+        (block
+          (call name(fail) var(f) var(g)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          var(g))) 4:int))
+  (def b (safe-call (try
+        (block
+          (call-fn getOpt var(f)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          null))?.length))
+  (+:int var(a) (if (<>:bool var(b) null) (block (narrow.nonnull var(b))) (block 0:int)))
 ```
 
 ```hir
@@ -334,12 +331,11 @@ fn run (f:bool, u:obj) -> int {io}
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             "ab")))
       (overload-dispatch var($try2) var($try3))))
-  (def b (overload-dispatch (block
-        (try
-          (block
-            (call name(fail) var(f) var(ov)))
-          (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            var(ov)))) var(u)))
+  (def b (overload-dispatch (try
+        (block
+          (call name(fail) var(f) var(ov)))
+        (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
+          var(ov))) var(u)))
   (+:int var(a) var(b))
 ```
 

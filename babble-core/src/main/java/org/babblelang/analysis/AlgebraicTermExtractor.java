@@ -1032,7 +1032,10 @@ final class AlgebraicTermExtractor {
 
     private static TypedExpr unwrapSingleBlock(TypedExpr expr) {
         TypedExpr cur = expr;
-        while (cur instanceof TypedExpr.Block blk && blk.statements().size() == 1) {
+        while (cur instanceof TypedExpr.Block blk
+                && blk.statements().size() == 1
+                && !blk.opensScope()
+                && blk.declaredFrameBindings().isEmpty()) {
             cur = blk.statements().get(0);
         }
         return cur;

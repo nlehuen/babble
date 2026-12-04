@@ -47,7 +47,7 @@ fn run (fl:bool) -> int {pure unique}
   (set q (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (def tmp null)
   (set tmp (box 1:int))
-  (+:int (+:int (+:int (block (if (is var(p) Pair) (block (get-field (narrow.is[Pair] var(p)).a)) (block 0:int))) (call name(int) (get-field (nonnull var(q)).x))) (nonnull var(tmp))) (block (if (==:bool var(u) null) (block 0:int) (block 1:int))))
+  (+:int (+:int (+:int (if (is var(p) Pair) (block (get-field (narrow.is[Pair] var(p)).a)) (block 0:int)) (call name(int) (get-field (nonnull var(q)).x))) (nonnull var(tmp))) (if (==:bool var(u) null) (block 0:int) (block 1:int)))
 ```
 
 ```hir
@@ -183,13 +183,13 @@ assert(run(Vec3(3.0, 0.0, 0.0), Vec3(5.0, 0.0, 0.0), false) == 8.0)
 ;; hir -O0 fn=run
 fn run (x:obj, pv:obj, fl:bool) -> double {pure unique}
   (def p (record-new Vec3 1.0:double 2.0:double 3.0:double))
-  (set p (block (as var(x) babble|Vec3)))
+  (set p (as var(x) babble|Vec3))
   (def q (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (if var(fl) (block (set q var(pv))))
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Pair 4:int 5:int))
   (def m (if var(fl) (block var(a)) (block var(b))))
-  (+:double (+:double (get-field var(p).x) (get-field var(q).x)) (block (if (is var(m) Pair) (block (call name(double) (get-field (narrow.is[Pair] var(m)).a))) (block (get-field var(a).x)))))
+  (+:double (+:double (get-field var(p).x) (get-field var(q).x)) (if (is var(m) Pair) (block (call name(double) (get-field (narrow.is[Pair] var(m)).a))) (block (get-field var(a).x))))
 ```
 
 ```hir
@@ -234,7 +234,7 @@ fn run (f:bool) -> double {nothrow unique}
   (def u (if var(f) (block (record-new Vec3 1.0:double 2.0:double 3.0:double)) (block (record-new Pair 4:int 5:int))))
   (def e (if var(f) (block (record-new Vec3 1.0:double 2.0:double 3.0:double)) (block)))
   (def o (if var(f) (block (record-new Vec3 1.0:double 2.0:double 3.0:double)) (block (if (not var(f)) (block (record-new Vec3 2.0:double 0.0:double 0.0:double))))))
-  (+:double (+:double (block (if (is var(u) Pair) (block 4.0:double) (block 1.0:double))) (block (if (<>:bool var(e) null) (block (get-field (narrow.nonnull var(e)).x)) (block 0.0:double)))) (block (if (<>:bool var(o) null) (block (get-field (narrow.nonnull var(o)).x)) (block 0.0:double))))
+  (+:double (+:double (if (is var(u) Pair) (block 4.0:double) (block 1.0:double)) (if (<>:bool var(e) null) (block (get-field (narrow.nonnull var(e)).x)) (block 0.0:double))) (if (<>:bool var(o) null) (block (get-field (narrow.nonnull var(o)).x)) (block 0.0:double)))
 ```
 
 ```hir

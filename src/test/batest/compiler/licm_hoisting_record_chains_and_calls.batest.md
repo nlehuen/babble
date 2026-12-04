@@ -35,7 +35,7 @@ fn RV.run (n:int) -> double {pure unique}
   (def k 0:int)
   (while (<:bool var(k) var(n))
     (block
-      (set r += (+:double (+:double (call name(double) (jcall String.length (jcall String.trim (block (+:obj (+:obj "  " (get-this-field s)) "  "))))) (block (as (get-this-field a) double|double|))) (/:double (block (+:double (get-this-field d) 1.0:double)) 2.0:double)))
+      (set r += (+:double (+:double (call name(double) (jcall String.length (jcall String.trim (+:obj (+:obj "  " (get-this-field s)) "  ")))) (as (get-this-field a) double|double|)) (/:double (+:double (get-this-field d) 1.0:double) 2.0:double)))
       (set k += 1:int)))
   var(r)
 ```
@@ -94,7 +94,7 @@ fn RV.run (n:int) -> double {pure unique}
   (def k 0:int)
   (while (<:bool var(k) var(n))
     (block
-      (set r += (call-fn bigSink (+:double (block (as (get-this-field a) double|double|)) (block (if (or (and (get-this-field f) (block (>:bool (get-this-field i) 0:int))) (block (not (get-this-field f)))) (block 1.0:double) (block 2.0:double))))))
+      (set r += (call-fn bigSink (+:double (as (get-this-field a) double|double|) (if (or (and (get-this-field f) (>:bool (get-this-field i) 0:int)) (not (get-this-field f))) (block 1.0:double) (block 2.0:double)))))
       (set k += 1:int)))
   var(r)
 ```
@@ -157,7 +157,7 @@ fn run (d:double, f:bool) -> double {nothrow unique}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:double (+:double (+:double (call-fn bigImpl var(d)) (call-fn bigSink (+:double (block (neg var(d))) (block (if var(f) (block 1.0:double) (block 2.0:double)))))) (call-fn bigOpt (if var(f) (box (block var(d)))))) (call var(loc) var(d))))
+      (set a += (+:double (+:double (+:double (call-fn bigImpl var(d)) (call-fn bigSink (+:double (neg var(d)) (if var(f) (block 1.0:double) (block 2.0:double))))) (call-fn bigOpt (if var(f) (box (block var(d)))))) (call var(loc) var(d))))
       (set k += 1:int)))
   var(a)
 ```
@@ -294,7 +294,7 @@ fn run (i:int) -> long {nothrow unique}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:long (call-fn tL var(mf) (widen[long] (call-fn bigInt var(i)))) (block (+:long var(ml) (convert[long] (call-fn bigInt var(i)))))))
+      (set a += (+:long (call-fn tL var(mf) (widen[long] (call-fn bigInt var(i)))) (+:long var(ml) (convert[long] (call-fn bigInt var(i))))))
       (set mf (not var(mf)))
       (set ml += 1:long)
       (set k += 1:int)))

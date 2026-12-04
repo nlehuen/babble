@@ -56,7 +56,7 @@ fn total (xs:obj, k:int) -> int {pure unique}
   (def sum 0:int)
   (for x in var(xs)
     (block
-      (set sum += (*:int var(x) (block (+:int (*:int var(k) var(k)) 1:int))))))
+      (set sum += (*:int var(x) (+:int (*:int var(k) var(k)) 1:int)))))
   var(sum)
 ```
 
@@ -86,7 +86,7 @@ fn guard (b:bool, expensive:obj) -> bool {pure unique}
   (def a (and false:bool (call var(expensive))))
   (def c (or true:bool (call var(expensive))))
   (def d (and true:bool var(b)))
-  (or var(a) (block (and var(c) var(d))))
+  (or var(a) (and var(c) var(d)))
 ```
 
 ```hir
@@ -241,7 +241,7 @@ assert(safeDiv(7) == 2)
 fn safeDiv (x:int) -> int {io}
   (try
     (block
-      (//:int var(x) (block (+:int 2:int 1:int))))
+      (//:int var(x) (+:int 2:int 1:int)))
     (catch _:java|java.lang.ArithmeticException|java.lang.ArithmeticException
       (-:int 0:int 1:int))
     (finally
@@ -267,5 +267,5 @@ def Vec = record (x: int, y: int) (
 ```hir
 ;; hir -O0 fn=Vec.sum
 fn Vec.sum () -> int {nothrow unique}
-  (+:int (get-this-field x) (*:int (get-this-field y) (block (+:int 2:int 3:int))))
+  (+:int (get-this-field x) (*:int (get-this-field y) (+:int 2:int 3:int)))
 ```
