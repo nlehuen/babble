@@ -1,0 +1,209 @@
+;; BIP038 pattern matching and destructuring engine for babblebabble (BIP035-P2/P3).
+;; Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("ast.ba")
+def vals = import("values.ba")
+def envMod = import("env.ba")
+def scopes = import("scopes.ba")
+def ops = import("operators.ba")
+def cols = import("collections.ba")
+def objs = import("objects.ba")
+
+def Val = vals.Val
+def Env = envMod.Env
+def CallHook = vals.CallHook
+
+def mergeMaps = fn (shared a: map of (string, Val), shared b: map of (string, Val)): map of (string, Val) -> (
+    def out: map of (string, Val) = map()
+    for e in a.entrySet() then (out.put(e.getKey(), e.getValue()))
+    for e in b.entrySet() then (out.put(e.getKey(), e.getValue()))
+    out
+)
+
+def matchDestructure = fn io (
+    shared target: Val,
+    shared pargs: ast.PatternArgsAst,
+    env: Env,
+    shared hook: CallHook
+): (map of (string, Val))? -> (
+    def argPats = pargs.args
+    def restPat = pargs.rest
+    var acc: map of (string, Val) = map()
+
+    ;; 1. List destructuring: is list (a, b, ...rest)
+    if target is vals.ListVal then (
+        def n = vals.listItems(target).size()
+        def k = argPats.size()
+        if restPat == null then (
+            if n != k then (return null)
+        ) else (
+            if n < k then (return null)
+        )
+        var i = 0
+        while i < k then (
+            def pa = argPats.get(i)
+            if pa.label != null then (return null)
+            def sub = matchPattern(pa.pattern, vals.listItems(target).get(i), env, hook)
+            if sub == null then (return null)
+            acc = mergeMaps(acc, sub)
+            i += 1
+        )
+        if restPat != null and restPat.bindingName != null then (
+            def tail = cols.listSlice(target, k)
+            def extra: map of (string, Val) = map()
+            extra.put(restPat.bindingName!, tail)
+            acc = mergeMaps(acc, extra)
+        )
+        return acc
+    )
+
+    ;; 2. Array destructuring: is array (a, b, ...rest)
+    if target is vals.ArrayVal then (
+        def n = vals.arrayItems(target).size()
+        def k = argPats.size()
+        if restPat == null then (
+            if n != k then (return null)
+        ) else (
+            if n < k then (return null)
+        )
+        var i = 0
+        while i < k then (
+            def pa = argPats.get(i)
+            if pa.label != null then (return null)
+            def sub = matchPattern(pa.pattern, vals.arrayItems(target).get(i), env, hook)
+            if sub == null then (return null)
+            acc = mergeMaps(acc, sub)
+            i += 1
+        )
+        if restPat != null and restPat.bindingName != null then (
+            def tail = cols.arraySlice(target, k)
+            def extra: map of (string, Val) = map()
+            extra.put(restPat.bindingName!, tail)
+            acc = mergeMaps(acc, extra)
+        )
+        return acc
+    )
+
+    ;; 3. Record / class instance destructuring (positional + named fields)
+    if target is vals.InstanceVal then (
+        if restPat != null then (
+            vals.runtimeError("Rest pattern (...) is only supported on list and array")
+        )
+        def cls = target.cls
+        var posIdx = 0
+        var i = 0
+        while i < argPats.size() then (
+            def pa = argPats.get(i)
+            def fieldVal: Val = if pa.label != null then (
+                def fname = pa.label!
+                if not cls.fieldIndex.containsKey(fname) then (return null)
+                def fi = cls.fieldIndex.get(fname)!
+                if not vals.instIsFieldSet(target, fi) then (return null)
+                vals.instGetField(target, fi)
+            ) else (
+                if posIdx >= cls.fieldDecls.size() then (return null)
+                if not vals.instIsFieldSet(target, posIdx) then (return null)
+                def fv = vals.instGetField(target, posIdx)
+                posIdx += 1
+                fv
+            )
+            def sub = matchPattern(pa.pattern, fieldVal, env, hook)
+            if sub == null then (return null)
+            acc = mergeMaps(acc, sub)
+            i += 1
+        )
+        return acc
+    )
+
+    null
+)
+
+export def matchPattern = fn io (
+    shared pat: ast.PatternAst,
+    shared scrutinee: Val,
+    env: Env,
+    shared hook: CallHook
+): (map of (string, Val))? -> (
+    if pat is ast.OrPattern then (
+        for alt in pat.alternatives then (
+            def sub = matchPattern(alt, scrutinee, env, hook)
+            if sub != null then (
+                return map()
+            )
+        )
+        return null
+    )
+    if pat is ast.ValuePattern then (
+        def expected = hook.evalExprIn(pat.expr, env)
+        return if ops.valEqual(scrutinee, expected, hook) then (map()) else (null)
+    )
+    if pat is ast.RelationalPattern then (
+        def rhs = hook.evalExprIn(pat.rhs, env)
+        def res = ops.evalBinary(pat.op, scrutinee, rhs, hook)
+        return if ops.isTruthy(res) then (map()) else (null)
+    )
+    if pat is ast.MembershipPattern then (
+        def container = hook.evalExprIn(pat.container, env)
+        return if cols.evalIn(scrutinee, container, hook) then (map()) else (null)
+    )
+    if pat is ast.BindingPattern then (
+        if pat.bindingType != null then (
+            if not objs.checkType(scrutinee, pat.bindingType!, env) then (
+                return null
+            )
+        )
+        var acc: map of (string, Val) = map()
+        if pat.args != null then (
+            def sub = matchDestructure(scrutinee, pat.args!, env, hook)
+            if sub == null then (return null)
+            acc = sub
+        )
+        def selfBind: map of (string, Val) = map()
+        selfBind.put(pat.name, scrutinee)
+        return mergeMaps(acc, selfBind)
+    )
+    if pat is ast.TypeOrDestructurePattern then (
+        if not objs.checkType(scrutinee, pat.targetType, env) then (
+            return null
+        )
+        if pat.args != null then (
+            return matchDestructure(scrutinee, pat.args!, env, hook)
+        )
+        return map()
+    )
+    null
+)
+
+export def evalMatchExpr = fn io (
+    shared m: ast.MatchExpr,
+    env: Env,
+    shared hook: CallHook,
+    sourcePath: string?
+): Val -> (
+    scopes.validateMatchCases(m, sourcePath)
+    def scrutinee = hook.evalExprIn(m.scrutinee, env)
+    for c in m.cases then (
+        def matched = matchPattern(c.pattern, scrutinee, env, hook)
+        if matched != null then (
+            def caseEnv = envMod.childWithBindings(env, matched)
+            var guardOk = true
+            if c.guard != null then (
+                def gv = hook.evalExprIn(c.guard!, caseEnv)
+                guardOk = ops.isTruthy(gv)
+            )
+            if guardOk then (
+                return hook.evalBlockIn(c.body, caseEnv)
+            )
+        )
+    )
+    if m.elseClause != null then (
+        def ec = m.elseClause!
+        def elseMap: map of (string, Val) = map()
+        if ec.bindingName != null then (
+            elseMap.put(ec.bindingName!, scrutinee)
+        )
+        def elseEnv = envMod.childWithBindings(env, elseMap)
+        return hook.evalBlockIn(ec.body, elseEnv)
+    )
+    vals.NULL_VAL
+)

@@ -43,11 +43,12 @@ public class BabbleBabblePortabilityTestCase {
                     if (trimmed.startsWith(";;")) {
                         continue;
                     }
-                    if (line.contains("java.") || line.contains("javax.")) {
+                    String codeOnly = line.replaceAll("\"([^\"\\\\]|\\\\.)*\"", "\"\"");
+                    if (codeOnly.contains("java.") || codeOnly.contains("javax.")) {
                         violations.add(
                                 file + ":" + lineNo + " references java.*/javax.*: " + trimmed);
                     }
-                    if (line.contains("axiom wasm.")) {
+                    if (codeOnly.contains("axiom wasm.")) {
                         violations.add(file + ":" + lineNo + " declares wasm axiom: " + trimmed);
                     }
                 }

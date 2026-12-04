@@ -1,0 +1,610 @@
+;; Runtime type checks (is/as), BIP021 argument binding, dynamic overload dispatch,
+;; and class/record/interface/object member dispatch for babblebabble (BIP035-P3).
+;; Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("ast.ba")
+def vals = import("values.ba")
+def envMod = import("env.ba")
+def ops = import("operators.ba")
+def cols = import("collections.ba")
+
+def Val = vals.Val
+def Env = envMod.Env
+def CallHook = vals.CallHook
+
+;; --- Interface hierarchy helpers ---
+
+export def ifaceExtends = fn (iface: vals.InterfaceVal, targetId: int): bool -> (
+    if iface.id == targetId then (return true)
+    for p in iface.parents then (
+        if ifaceExtends(p, targetId) then (return true)
+    )
+    false
+)
+
+export def classImplements = fn (cls: vals.ClassVal, targetId: int): bool -> (
+    for iface in cls.interfaces then (
+        if ifaceExtends(iface, targetId) then (return true)
+    )
+    false
+)
+
+;; --- Runtime type resolution and checking (is / as / parameter matching) ---
+
+export def resolveNamedType = fn io (name: string, env: Env): Val? -> (
+    def dot = name.indexOf(".")
+    if dot < 0 then (
+        return env.lookup(name)
+    )
+    def parts = vals.splitLiteral(name, ".")
+    var cur: Val? = env.lookup(parts.get(0))
+    var i = 1
+    while i < parts.size() and cur != null then (
+        def seg = parts.get(i)
+        if cur is vals.ModuleVal then (
+            cur = if cur.exports.containsKey(seg) then (cur.exports.get(seg)) else (null)
+        ) else if cur is vals.NamespaceVal then (
+            cur = if cur.members.containsKey(seg) then (cur.members.get(seg)) else (null)
+        ) else if cur is vals.ClassVal then (
+            def sm = vals.getStaticMap(cur.staticId)
+            cur = if sm.containsKey(seg) then (sm.get(seg)) else (null)
+        ) else if cur is vals.InterfaceVal then (
+            def sm = vals.getStaticMap(cur.staticId)
+            cur = if sm.containsKey(seg) then (sm.get(seg)) else (null)
+        ) else (
+            return null
+        )
+        i += 1
+    )
+    cur
+)
+
+export def makeArrayCtor = fn io (elemType: ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
+    if elemType is ast.SimpleTypeAst then (
+        if elemType.name == "array" and not elemType.typeArgs.isEmpty() then (
+            def inner = makeArrayCtor(elemType.typeArgs.get(0), env)
+            return vals.ArrayCtorVal(elemType, "array of " + inner.elemTag, inner.elemTypeVal, inner.nestedDims + 1)
+        )
+        def resolved = resolveNamedType(elemType.name, env)
+        if resolved != null and resolved is vals.TypeVal then (
+            return makeArrayCtor(resolved.typeAst, envMod.asEnv(resolved.env))
+        )
+        return vals.ArrayCtorVal(elemType, elemType.name, resolved, 0)
+    )
+    vals.ArrayCtorVal(elemType, "any", null, 0)
+)
+
+def isCallableVal = fn (v: Val): bool -> (
+    v is vals.FnVal or v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.NativeVal or
+        (v is vals.ClassVal and not v.isObject) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal
+)
+
+export def checkType = fn io (v: Val, t: ast.TypeAst, env: Env): bool -> (
+    if t is ast.NullTypeAst then (
+        return v is vals.NullVal
+    )
+    if t is ast.ParenTypeAst then (
+        if t.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (return true)
+        return checkType(v, t.inner, env)
+    )
+    if t is ast.UnionTypeAst then (
+        for m in t.members then (
+            if checkType(v, m, env) then (return true)
+        )
+        return false
+    )
+    if t is ast.IntersectionTypeAst then (
+        for m in t.members then (
+            if not checkType(v, m, env) then (return false)
+        )
+        return true
+    )
+    if t is ast.FnTypeAst or t is ast.OverloadTypeAst then (
+        return isCallableVal(v)
+    )
+    if t is ast.SimpleTypeAst then (
+        if t.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (
+            return true
+        )
+        if v is vals.NullVal then (
+            return t.name == "null"
+        )
+        match t.name
+            case "any" then (return true)
+            case "null" then (return false)
+            case "nothing" then (return false)
+            case "byte" then (return v is vals.ByteVal)
+            case "short" then (return v is vals.ShortVal)
+            case "int" then (return v is vals.IntVal)
+            case "long" then (return v is vals.LongVal)
+            case "float" then (return v is vals.FloatVal)
+            case "double" then (return v is vals.DoubleVal)
+            case "bool" then (return v is vals.BoolVal)
+            case "char" then (return v is vals.CharVal)
+            case "string" then (return v is vals.StringVal)
+            case "list" then (return v is vals.ListVal)
+            case "set" then (return v is vals.SetVal)
+            case "sortedset" then (return v is vals.SetVal and v.isSorted)
+            case "map" then (return v is vals.MapVal)
+            case "sortedmap" then (return v is vals.MapVal and v.isSorted)
+            case "entry" then (return v is vals.EntryVal)
+            case "range" then (return v is vals.RangeVal)
+            case "exception" then (return v is vals.ExceptionVal)
+            case "array" then (
+                if not (v is vals.ArrayVal) then (return false)
+                if t.typeArgs.isEmpty() then (return true)
+                def expected = makeArrayCtor(t.typeArgs.get(0), env)
+                if expected.elemTag == "any" then (return true)
+                return v.elemTag == expected.elemTag and v.nestedDims == expected.nestedDims
+            )
+            else (
+                def resolved = resolveNamedType(t.name, env)
+                if resolved == null then (
+                    ;; Unbound type parameter (e.g., generic T): accept any non-null value dynamically
+                    return true
+                )
+                if resolved is vals.ClassVal then (
+                    return v is vals.InstanceVal and v.cls.id == resolved.id
+                )
+                if resolved is vals.InterfaceVal then (
+                    return v is vals.InstanceVal and classImplements(v.cls, resolved.id)
+                )
+                if resolved is vals.TypeVal then (
+                    return checkType(v, resolved.typeAst, envMod.asEnv(resolved.env))
+                )
+                return false
+            )
+    )
+    false
+)
+
+export def typeDisplayName = fn (t: ast.TypeAst): string -> (
+    if t is ast.NullTypeAst then (return "null")
+    if t is ast.SimpleTypeAst then (
+        var s = t.name
+        if t.nullMod == ast.NULL_NULLABLE then (s = s + "?")
+        return s
+    )
+    if t is ast.ParenTypeAst then (
+        return "(" + typeDisplayName(t.inner) + ")" + (if t.nullMod == ast.NULL_NULLABLE then ("?") else (""))
+    )
+    if t is ast.UnionTypeAst then (
+        var s = ""
+        var i = 0
+        while i < t.members.size() then (
+            if i > 0 then (s = s + " | ")
+            s = s + typeDisplayName(t.members.get(i))
+            i += 1
+        )
+        return s
+    )
+    if t is ast.FnTypeAst then (return "fn")
+    "type"
+)
+
+def targetNumericRank = fn (t: ast.TypeAst): int -> (
+    if t is ast.SimpleTypeAst then (
+        match t.name
+            case "byte" then (0)
+            case "short" then (1)
+            case "int" then (2)
+            case "long" then (3)
+            case "float" then (4)
+            case "double" then (5)
+            else (-1)
+    ) else (-1)
+)
+
+export def castValue = fn io (v: Val, t: ast.TypeAst, env: Env): Val -> (
+    if checkType(v, t, env) then (
+        return v
+    )
+    ;; Allow widening numeric cast (e.g., int as double) matching Values.widenNumeric / Types.check
+    def tr = targetNumericRank(t)
+    def vr = ops.numericRank(v)
+    if tr >= 0 and vr >= 0 and vr < tr then (
+        return ops.widenNumericToRank(v, tr)
+    )
+    vals.runtimeError("Type error: expected " + typeDisplayName(t) + ", got " + ops.describeVal(v))
+)
+
+;; --- BIP021 Argument Binding & Dynamic Overload Scoring ---
+
+def findParamIndex = fn (params: list of ast.ParamAst, name: string): int -> (
+    var i = 0
+    while i < params.size() then (
+        if params.get(i).name == name then (return i)
+        i += 1
+    )
+    -1
+)
+
+def findRestIndex = fn (params: list of ast.ParamAst): int -> (
+    var i = 0
+    while i < params.size() then (
+        if params.get(i).restKind != ast.REST_NONE then (return i)
+        i += 1
+    )
+    -1
+)
+
+def scoreArgType = fn io (v: Val, pt: ast.TypeAst?, env: Env): int -> (
+    if pt == null then (return 1)
+    if pt is ast.SimpleTypeAst and pt.name == "any" then (
+        if pt.nullMod == ast.NULL_NULLABLE or not (v is vals.NullVal) then (return 1)
+        return -1
+    )
+    if checkType(v, pt, env) then (
+        if pt is ast.SimpleTypeAst then (
+            def resolved = resolveNamedType(pt.name, env)
+            if resolved != null and resolved is vals.InterfaceVal then (return 2)
+        )
+        return 3
+    )
+    def tr = targetNumericRank(pt)
+    def vr = ops.numericRank(v)
+    if tr >= 0 and vr >= 0 and vr < tr then (
+        return 2
+    )
+    -1
+)
+
+export def scoreCallFit = fn io (
+    params: list of ast.ParamAst,
+    kwOnlyStart: int,
+    args: list of Val,
+    names: list of string?,
+    defEnv: Env
+): int -> (
+    def n = params.size()
+    def restIdx = findRestIndex(params)
+    def bound: list of int = list()
+    var i = 0
+    while i < n then (
+        bound.add(-1)
+        i += 1
+    )
+    var posIdx = 0
+    var sawOutOfPos = false
+    var totalScore = 0
+    var j = 0
+    while j < args.size() then (
+        def nm: string? = if j < names.size() then (names.get(j)) else (null)
+        def arg = args.get(j)
+        if nm == null then (
+            if sawOutOfPos then (return -1)
+            if restIdx >= 0 and posIdx >= restIdx then (
+                def sc = scoreArgType(arg, params.get(restIdx).paramType, defEnv)
+                if sc < 0 then (return -1)
+                totalScore += sc
+                j += 1
+                continue
+            )
+            if posIdx >= n then (return -1)
+            if kwOnlyStart >= 0 and posIdx >= kwOnlyStart then (return -1)
+            if bound.get(posIdx) >= 0 then (return -1)
+            def sc = scoreArgType(arg, params.get(posIdx).paramType, defEnv)
+            if sc < 0 then (return -1)
+            totalScore += sc
+            bound.set(posIdx, j)
+            posIdx += 1
+        ) else (
+            def pi = findParamIndex(params, nm)
+            if pi < 0 or pi == restIdx then (return -1)
+            if bound.get(pi) >= 0 then (return -1)
+            if pi != posIdx then (
+                sawOutOfPos = true
+            ) else (
+                posIdx += 1
+            )
+            def sc = scoreArgType(arg, params.get(pi).paramType, defEnv)
+            if sc < 0 then (return -1)
+            totalScore += sc
+            bound.set(pi, j)
+        )
+        j += 1
+    )
+    ;; Check all required non-rest params are bound
+    var k = 0
+    while k < n then (
+        if k != restIdx and bound.get(k) < 0 then (
+            if params.get(k).defaultValue == null then (return -1)
+        )
+        k += 1
+    )
+    ;; Slight preference for non-variadic over variadic
+    if restIdx < 0 then (totalScore * 10 + 5) else (totalScore * 10)
+)
+
+export def createCallEnv = fn io (
+    shared params: list of ast.ParamAst,
+    kwOnlyStart: int,
+    shared args: list of Val,
+    names: list of string?,
+    parentEnv: Env,
+    shared thisVal: Val?,
+    shared thisClass: vals.ClassVal?,
+    shared recurseVal: Val?,
+    shared hook: CallHook
+): Env -> (
+    def n = params.size()
+    def restIdx = findRestIndex(params)
+    def bound: list of int = list()
+    var i = 0
+    while i < n then (
+        bound.add(-1)
+        i += 1
+    )
+    def restItems: list of Val = list()
+    var posIdx = 0
+    var sawOutOfPos = false
+    var j = 0
+    while j < args.size() then (
+        def nm: string? = if j < names.size() then (names.get(j)) else (null)
+        if nm == null then (
+            if sawOutOfPos then (
+                vals.runtimeError("Positional argument after named argument")
+            )
+            if restIdx >= 0 and posIdx >= restIdx then (
+                restItems.add(args.get(j))
+                j += 1
+                continue
+            )
+            if kwOnlyStart >= 0 and posIdx >= kwOnlyStart then (
+                vals.runtimeError("Too many positional arguments")
+            )
+            if posIdx >= n then (
+                vals.runtimeError("Too many arguments: expected " + string(n) + ", got " + string(args.size()))
+            )
+            if bound.get(posIdx) >= 0 then (
+                vals.runtimeError("Parameter given twice: " + params.get(posIdx).name)
+            )
+            bound.set(posIdx, j)
+            posIdx += 1
+        ) else (
+            def pi = findParamIndex(params, nm)
+            if pi < 0 or pi == restIdx then (
+                vals.runtimeError("Unknown named argument: " + nm)
+            )
+            if bound.get(pi) >= 0 then (
+                vals.runtimeError("Parameter given twice: " + nm)
+            )
+            if pi != posIdx then (
+                sawOutOfPos = true
+            ) else (
+                posIdx += 1
+            )
+            bound.set(pi, j)
+        )
+        j += 1
+    )
+
+    def callEnv = if thisVal != null then (
+        parentEnv.childWithThis(thisVal, thisClass)
+    ) else (
+        parentEnv.child()
+    )
+    if recurseVal != null then (
+        callEnv.defineLocal("recurse", recurseVal, true, false)
+    )
+    var k = 0
+    while k < n then (
+        def p = params.get(k)
+        if k == restIdx then (
+            callEnv.defineLocal(p.name, vals.newListVal(restItems), not p.isVar, false)
+        ) else if bound.get(k) >= 0 then (
+            var v = args.get(bound.get(k))
+            if p.paramType != null then (
+                def tr = targetNumericRank(p.paramType!)
+                def vr = ops.numericRank(v)
+                if tr >= 0 and vr >= 0 and vr < tr then (
+                    v = ops.widenNumericToRank(v, tr)
+                )
+            )
+            callEnv.defineLocal(p.name, v, not p.isVar, false)
+        ) else if p.defaultValue != null then (
+            def dv = hook.evalExprIn(p.defaultValue!, callEnv)
+            callEnv.defineLocal(p.name, dv, not p.isVar, false)
+        ) else (
+            vals.runtimeError("Missing required argument: " + p.name)
+        )
+        k += 1
+    )
+    callEnv
+)
+
+export def resolveOverload = fn io (ov: vals.OverloadVal, args: list of Val, names: list of string?): Val -> (
+    var best: Val? = null
+    var bestScore = -1
+    var tied = false
+    for alt in ov.alts then (
+        if alt is vals.FnVal then (
+            def sc = scoreCallFit(alt.expr.params, alt.expr.kwOnlyStart, args, names, envMod.asEnv(alt.closure))
+            if sc >= 0 then (
+                if sc > bestScore then (
+                    bestScore = sc
+                    best = alt
+                    tied = false
+                ) else if sc == bestScore then (
+                    tied = true
+                )
+            )
+        )
+    )
+    if best == null then (
+        vals.runtimeError("No matching overload" + (if ov.name != null then (" for " + ov.name) else ("")))
+    )
+    if tied then (
+        vals.runtimeError("Ambiguous overload" + (if ov.name != null then (" for " + ov.name) else ("")))
+    )
+    best!
+)
+
+export def resolveInitOverload = fn io (cls: vals.ClassVal, args: list of Val, names: list of string?): vals.InitDecl -> (
+    var best: vals.InitDecl? = null
+    var bestScore = -1
+    var tied = false
+    def defEnv = envMod.asEnv(cls.closure)
+    for decl in cls.inits then (
+        def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params!) else (list())
+        def sc = scoreCallFit(pList, decl.expr.kwOnlyStart, args, names, defEnv)
+        if sc >= 0 then (
+            if sc > bestScore then (
+                bestScore = sc
+                best = decl
+                tied = false
+            ) else if sc == bestScore then (
+                tied = true
+            )
+        )
+    )
+    if best == null then (
+        vals.runtimeError("No matching init constructor for " + cls.name)
+    )
+    if tied then (
+        vals.runtimeError("Ambiguous init constructor for " + cls.name)
+    )
+    best!
+)
+
+;; --- Method & Member Lookup for Class/Interface/Instance ---
+
+export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): Val? -> (
+    if iface.methods.containsKey(name) then (
+        return iface.methods.get(name)
+    )
+    for p in iface.parents then (
+        def m = findInterfaceMethod(p, name)
+        if m != null then (return m)
+    )
+    null
+)
+
+export def findClassMethod = fn (cls: vals.ClassVal, name: string): Val? -> (
+    if cls.methods.containsKey(name) then (
+        return cls.methods.get(name)
+    )
+    for iface in cls.interfaces then (
+        def m = findInterfaceMethod(iface, name)
+        if m != null then (return m)
+    )
+    null
+)
+
+export def findSuperMethod = fn (cls: vals.ClassVal, qual: vals.InterfaceVal?, name: string): Val? -> (
+    if qual != null then (
+        return findInterfaceMethod(qual, name)
+    )
+    for iface in cls.interfaces then (
+        def m = findInterfaceMethod(iface, name)
+        if m != null then (return m)
+    )
+    null
+)
+
+export def getInstanceMember = fn io (
+    shared inst: vals.InstanceVal,
+    name: string,
+    callerClass: vals.ClassVal?
+): Val -> (
+    def isOwn = callerClass != null and callerClass.id == inst.cls.id
+    if not isOwn and inst.cls.privateMembers.contains(name) then (
+        vals.runtimeError("Cannot access private member: " + name)
+    )
+    if inst.cls.fieldIndex.containsKey(name) then (
+        def idx = inst.cls.fieldIndex.get(name)!
+        if not vals.instIsFieldSet(inst, idx) then (
+            vals.runtimeError("Member used before definition: " + name)
+        )
+        return vals.instGetField(inst, idx)
+    )
+    def m = findClassMethod(inst.cls, name)
+    if m != null then (
+        return vals.BoundMethodVal(inst, m, inst.cls)
+    )
+    vals.runtimeError("No such member: " + name + " on " + inst.cls.name)
+)
+
+export def setInstanceMember = fn io (
+    shared inst: vals.InstanceVal,
+    name: string,
+    shared v: Val,
+    callerClass: vals.ClassVal?,
+    inInit: bool
+): null -> (
+    def isOwn = callerClass != null and callerClass.id == inst.cls.id
+    if not isOwn and inst.cls.privateMembers.contains(name) then (
+        vals.runtimeError("Cannot access private member: " + name)
+    )
+    if not inst.cls.fieldIndex.containsKey(name) then (
+        vals.runtimeError("No such member: " + name + " on " + inst.cls.name)
+    )
+    def idx = inst.cls.fieldIndex.get(name)!
+    def fd = inst.cls.fieldDecls.get(idx)
+    if not fd.isVar then (
+        if inInit and not vals.instIsFieldSet(inst, idx) then (
+            vals.instSetField(inst, idx, v)
+            return null
+        )
+        vals.runtimeError("Cannot assign to immutable member: " + name)
+    )
+    vals.instSetField(inst, idx, v)
+    null
+)
+
+export def getStaticMember = fn io (target: Val, name: string): Val -> (
+    if target is vals.ClassVal then (
+        def sm = vals.getStaticMap(target.staticId)
+        if sm.containsKey(name) then (
+            return sm.get(name)!
+        )
+        for iface in target.interfaces then (
+            def ism = vals.getStaticMap(iface.staticId)
+            if ism.containsKey(name) then (
+                return ism.get(name)!
+            )
+        )
+        vals.runtimeError("No such static member: " + name + " on " + target.name)
+    )
+    if target is vals.InterfaceVal then (
+        def sm = vals.getStaticMap(target.staticId)
+        if sm.containsKey(name) then (
+            return sm.get(name)!
+        )
+        for p in target.parents then (
+            def psm = vals.getStaticMap(p.staticId)
+            if psm.containsKey(name) then (
+                return psm.get(name)!
+            )
+        )
+        vals.runtimeError("No such static member: " + name + " on " + target.name)
+    )
+    vals.runtimeError("No such member: " + name)
+)
+
+export def setStaticMember = fn io (target: Val, name: string, shared v: Val): null -> (
+    if target is vals.ClassVal then (
+        def sm = vals.getStaticMap(target.staticId)
+        if not sm.containsKey(name) then (
+            vals.runtimeError("No such static member: " + name + " on " + target.name)
+        )
+        if not target.staticMut.contains(name) then (
+            vals.runtimeError("Cannot assign to immutable static member: " + name)
+        )
+        sm.put(name, v)
+        return null
+    )
+    if target is vals.InterfaceVal then (
+        def sm = vals.getStaticMap(target.staticId)
+        if not sm.containsKey(name) then (
+            vals.runtimeError("No such static member: " + name + " on " + target.name)
+        )
+        if not target.staticMut.contains(name) then (
+            vals.runtimeError("Cannot assign to immutable static member: " + name)
+        )
+        sm.put(name, v)
+        return null
+    )
+    vals.runtimeError("Cannot assign to member: " + name)
+    null
+)

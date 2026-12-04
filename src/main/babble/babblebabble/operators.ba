@@ -1,0 +1,973 @@
+;; Operators, JLS numeric promotion, BIP051 bitwise ops, equality, same(), truthiness,
+;; formatting, and scalar conversions for babblebabble (BIP035-P2).
+;; Pure portable Babble (WASM_BARE-clean).
+
+def math = import("std/math")
+def text = import("std/text")
+def vals = import("values.ba")
+
+def Val = vals.Val
+def CallHook = vals.CallHook
+
+def oneArg = fn (shared v: Val): list of Val -> (
+    def r: list of Val = list()
+    r.add(v)
+    r
+)
+
+def oneNullName = fn (): list of string? -> (
+    def r: list of string? = list()
+    r.add(null)
+    r
+)
+
+;; --- Numeric rank: byte(0) < short(1) < int(2) < long(3) < float(4) < double(5) ---
+
+export def numericRank = fn (v: Val): int -> (
+    match v.kind()
+        case vals.VK_BYTE then (0)
+        case vals.VK_SHORT then (1)
+        case vals.VK_INT then (2)
+        case vals.VK_LONG then (3)
+        case vals.VK_FLOAT then (4)
+        case vals.VK_DOUBLE then (5)
+        else (-1)
+)
+
+export def isNumber = fn (v: Val): bool -> (
+    numericRank(v) >= 0
+)
+
+export def isIntegral = fn (v: Val): bool -> (
+    def r = numericRank(v)
+    r >= 0 and r <= 3
+)
+
+export def asInt = fn (v: Val): int -> (
+    if v is vals.ByteVal then (return int(v.v))
+    if v is vals.ShortVal then (return int(v.v))
+    if v is vals.IntVal then (return v.v)
+    if v is vals.LongVal then (return int(v.v))
+    if v is vals.FloatVal then (return int(v.v))
+    if v is vals.DoubleVal then (return int(v.v))
+    vals.runtimeError("Not a number: " + describeVal(v))
+    0
+)
+
+export def asLong = fn (v: Val): long -> (
+    if v is vals.ByteVal then (return long(v.v))
+    if v is vals.ShortVal then (return long(v.v))
+    if v is vals.IntVal then (return long(v.v))
+    if v is vals.LongVal then (return v.v)
+    if v is vals.FloatVal then (return long(v.v))
+    if v is vals.DoubleVal then (return long(v.v))
+    vals.runtimeError("Not a number: " + describeVal(v))
+    0L
+)
+
+export def asFloat = fn (v: Val): float -> (
+    if v is vals.ByteVal then (return float(v.v))
+    if v is vals.ShortVal then (return float(v.v))
+    if v is vals.IntVal then (return float(v.v))
+    if v is vals.LongVal then (return float(v.v))
+    if v is vals.FloatVal then (return v.v)
+    if v is vals.DoubleVal then (return float(v.v))
+    vals.runtimeError("Not a number: " + describeVal(v))
+    0.0f
+)
+
+export def asDouble = fn (v: Val): double -> (
+    if v is vals.ByteVal then (return double(v.v))
+    if v is vals.ShortVal then (return double(v.v))
+    if v is vals.IntVal then (return double(v.v))
+    if v is vals.LongVal then (return double(v.v))
+    if v is vals.FloatVal then (return double(v.v))
+    if v is vals.DoubleVal then (return v.v)
+    vals.runtimeError("Not a number: " + describeVal(v))
+    0.0
+)
+
+export def widenNumericToRank = fn (v: Val, targetRank: int): Val -> (
+    def r = numericRank(v)
+    if r < 0 or r >= targetRank then (
+        return v
+    )
+    match targetRank
+        case 1 then (vals.ShortVal(short(asInt(v))))
+        case 2 then (vals.IntVal(asInt(v)))
+        case 3 then (vals.LongVal(asLong(v)))
+        case 4 then (vals.FloatVal(asFloat(v)))
+        case 5 then (vals.DoubleVal(asDouble(v)))
+        else (v)
+)
+
+;; --- Truthiness (Truth.java) ---
+
+export def isTruthy = fn io (v: Val): bool -> (
+    if v is vals.NullVal then (return false)
+    if v is vals.BoolVal then (return v.v)
+    if v is vals.ByteVal then (return v.v != byte(0))
+    if v is vals.ShortVal then (return v.v != short(0))
+    if v is vals.IntVal then (return v.v != 0)
+    if v is vals.LongVal then (return v.v != 0L)
+    if v is vals.FloatVal then (return v.v != 0.0f and not math.isNaN(v.v))
+    if v is vals.DoubleVal then (return v.v != 0.0 and not math.isNaN(v.v))
+    if v is vals.CharVal then (return v.v != '\0')
+    if v is vals.StringVal then (return v.v.length() > 0)
+    if v is vals.ListVal then (return not vals.listItems(v).isEmpty())
+    if v is vals.SetVal then (return not vals.setItems(v).isEmpty())
+    if v is vals.MapVal then (return not vals.mapEntries(v).isEmpty())
+    if v is vals.ArrayVal then (return not vals.arrayItems(v).isEmpty())
+    true
+)
+
+;; --- Value description and formatting ---
+
+export def describeVal = fn (v: Val): string -> (
+    if v is vals.NullVal then (return "null")
+    if v is vals.BoolVal then (return "bool")
+    if v is vals.ByteVal then (return "byte")
+    if v is vals.ShortVal then (return "short")
+    if v is vals.IntVal then (return "int")
+    if v is vals.LongVal then (return "long")
+    if v is vals.FloatVal then (return "float")
+    if v is vals.DoubleVal then (return "double")
+    if v is vals.CharVal then (return "char")
+    if v is vals.StringVal then (return "string")
+    if v is vals.InstanceVal then (return v.cls.name)
+    if v is vals.ClassVal then (return v.name)
+    if v is vals.InterfaceVal then (return v.name)
+    if v is vals.ArrayVal then (return "array of " + v.elemTag)
+    if v is vals.RangeVal then (return "range")
+    if v is vals.ListVal then (return "list")
+    if v is vals.SetVal then (return if v.isSorted then ("sortedset") else ("set"))
+    if v is vals.MapVal then (return if v.isSorted then ("sortedmap") else ("map"))
+    if v is vals.EntryVal then (return "entry")
+    if v is vals.ExceptionVal then (return "exception")
+    if v is vals.FnVal or v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.NativeVal then (return "fn")
+    if v is vals.ModuleVal then (return "module")
+    if v is vals.SinkVal then (return "sink")
+    "any"
+)
+
+export def classofVal = fn (v: Val): Val -> (
+    if v is vals.InstanceVal then (return v.cls)
+    if v is vals.NullVal then (return vals.NULL_VAL)
+    vals.StringVal(describeVal(v))
+)
+
+export def formatVal = fn io (shared v: Val, shared hook: CallHook?): string -> (
+    if v is vals.NullVal then (return "null")
+    if v is vals.BoolVal then (return string(v.v))
+    if v is vals.ByteVal then (return string(v.v))
+    if v is vals.ShortVal then (return string(v.v))
+    if v is vals.IntVal then (return string(v.v))
+    if v is vals.LongVal then (return string(v.v))
+    if v is vals.FloatVal then (return string(v.v))
+    if v is vals.DoubleVal then (return string(v.v))
+    if v is vals.CharVal then (return string(v.v))
+    if v is vals.StringVal then (return v.v)
+    if v is vals.ExceptionVal then (return v.message)
+    if v is vals.InstanceVal then (
+        if hook != null then (
+            def custom = hook.invokeMethod(v, "toString", list(), list())
+            if custom != null then (
+                return formatVal(custom, null)
+            )
+        )
+        if v.cls.isRecord then (
+            def sb = text.StringBuilder()
+            sb.append(v.cls.name)
+            sb.append("(")
+            var i = 0
+            while i < v.cls.fieldDecls.size() then (
+                if i > 0 then (
+                    sb.append(", ")
+                )
+                def fd = v.cls.fieldDecls.get(i)
+                sb.append(fd.name)
+                sb.append("=")
+                sb.append(formatVal(vals.instGetField(v, i), hook))
+                i += 1
+            )
+            sb.append(")")
+            return sb.toString()
+        )
+        return v.cls.name + "@" + string(v.cls.id)
+    )
+    if v is vals.ArrayVal then (
+        def items = vals.arrayItems(v)
+        def sb = text.StringBuilder()
+        sb.append("[")
+        var i = 0
+        while i < items.size() then (
+            if i > 0 then (
+                sb.append(", ")
+            )
+            sb.append(formatVal(items.get(i), hook))
+            i += 1
+        )
+        sb.append("]")
+        return sb.toString()
+    )
+    if v is vals.ListVal then (
+        def items = vals.listItems(v)
+        def sb = text.StringBuilder()
+        sb.append("[")
+        var i = 0
+        while i < items.size() then (
+            if i > 0 then (
+                sb.append(", ")
+            )
+            sb.append(formatVal(items.get(i), hook))
+            i += 1
+        )
+        sb.append("]")
+        return sb.toString()
+    )
+    if v is vals.SetVal then (
+        def items = vals.setItems(v)
+        def sb = text.StringBuilder()
+        sb.append("[")
+        var i = 0
+        while i < items.size() then (
+            if i > 0 then (
+                sb.append(", ")
+            )
+            sb.append(formatVal(items.get(i), hook))
+            i += 1
+        )
+        sb.append("]")
+        return sb.toString()
+    )
+    if v is vals.MapVal then (
+        def entries = vals.mapEntries(v)
+        def sb = text.StringBuilder()
+        sb.append("{")
+        var i = 0
+        while i < entries.size() then (
+            if i > 0 then (
+                sb.append(", ")
+            )
+            def pair = entries.get(i)
+            sb.append(formatVal(pair.key, hook))
+            sb.append("=")
+            sb.append(formatVal(pair.value, hook))
+            i += 1
+        )
+        sb.append("}")
+        return sb.toString()
+    )
+    if v is vals.EntryVal then (
+        def pair = vals.entryPair(v)
+        return formatVal(pair.key, hook) + "=" + formatVal(pair.value, hook)
+    )
+    if v is vals.RangeVal then (
+        def sep = if v.inclusive then ("..") else ("..<")
+        var s = formatVal(v.startVal, hook) + sep + formatVal(v.endVal, hook)
+        if v.reversed then (
+            s = s + ".reversed()"
+        )
+        return s
+    )
+    if v is vals.ClassVal then (return v.name)
+    if v is vals.InterfaceVal then (return v.name)
+    if v is vals.FnVal then (return if v.name != null then ("fn " + v.name) else ("fn"))
+    if v is vals.ModuleVal then (return "module(" + v.path + ")")
+    describeVal(v)
+)
+
+;; --- Equality, hashing, ordering, and value-based same() ---
+
+export def valHash = fn io (shared v: Val, shared hook: CallHook?): int -> (
+    if v is vals.NullVal then (return 0)
+    if v is vals.BoolVal then (return if v.v then (1231) else (1237))
+    if v is vals.CharVal then (return int(v.v))
+    if isIntegral(v) then (
+        def lv = asLong(v)
+        return int(lv ^ (lv >>> 32))
+    )
+    if isNumber(v) then (
+        def dv = asDouble(v)
+        def lv = long(dv)
+        if double(lv) == dv and dv >= -9223372036854775808.0 and dv <= 9223372036854775807.0 then (
+            return int(lv ^ (lv >>> 32))
+        )
+        def bits = math.doubleToBits(dv)
+        return int(bits ^ (bits >>> 32))
+    )
+    if v is vals.StringVal then (
+        var h = 0
+        var i = 0
+        while i < v.v.length() then (
+            h = 31 * h + int(v.v.charAt(i))
+            i += 1
+        )
+        return h
+    )
+    if v is vals.ArrayVal then (
+        var h = 1
+        for item in vals.arrayItems(v) then (
+            h = 31 * h + valHash(item, hook)
+        )
+        return h
+    )
+    if v is vals.ListVal then (
+        var h = 1
+        for item in vals.listItems(v) then (
+            h = 31 * h + valHash(item, hook)
+        )
+        return h
+    )
+    if v is vals.SetVal then (
+        var h = 0
+        for item in vals.setItems(v) then (
+            h += valHash(item, hook)
+        )
+        return h
+    )
+    if v is vals.MapVal then (
+        var h = 0
+        for p in vals.mapEntries(v) then (
+            h += valHash(p.key, hook) ^ valHash(p.value, hook)
+        )
+        return h
+    )
+    if v is vals.EntryVal then (
+        def pair = vals.entryPair(v)
+        return valHash(pair.key, hook) ^ valHash(pair.value, hook)
+    )
+    if v is vals.InstanceVal then (
+        if hook != null then (
+            def custom = hook.invokeMethod(v, "hashCode", list(), list())
+            if custom != null and isIntegral(custom) then (
+                return asInt(custom)
+            )
+        )
+        if v.cls.isRecord then (
+            var h = 1
+            def cnt = vals.instFieldCount(v)
+            var i = 0
+            while i < cnt then (
+                h = 31 * h + valHash(vals.instGetField(v, i), hook)
+                i += 1
+            )
+            return h
+        )
+        return v.cls.id
+    )
+    0
+)
+
+export def valEqual = fn io (shared a: Val, shared b: Val, shared hook: CallHook?): bool -> (
+    if same(a, b) then (
+        if a is vals.DoubleVal then (return a.v == a.v)
+        if a is vals.FloatVal then (return a.v == a.v)
+        return true
+    )
+    if a is vals.NullVal or b is vals.NullVal then (
+        return a is vals.NullVal and b is vals.NullVal
+    )
+    if isNumber(a) and isNumber(b) then (
+        def ra = numericRank(a)
+        def rb = numericRank(b)
+        def mr = if ra > rb then (ra) else (rb)
+        if mr <= 3 then (
+            return asLong(a) == asLong(b)
+        )
+        if mr == 4 then (
+            return asFloat(a) == asFloat(b)
+        )
+        return asDouble(a) == asDouble(b)
+    )
+    if a is vals.BoolVal and b is vals.BoolVal then (return a.v == b.v)
+    if a is vals.CharVal and b is vals.CharVal then (return a.v == b.v)
+    if a is vals.StringVal and b is vals.StringVal then (return a.v == b.v)
+    if a is vals.ArrayVal and b is vals.ArrayVal then (
+        def ai = vals.arrayItems(a)
+        def bi = vals.arrayItems(b)
+        if ai.size() != bi.size() then (return false)
+        var i = 0
+        while i < ai.size() then (
+            if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
+            i += 1
+        )
+        return true
+    )
+    if a is vals.ListVal and b is vals.ListVal then (
+        def ai = vals.listItems(a)
+        def bi = vals.listItems(b)
+        if ai.size() != bi.size() then (return false)
+        var i = 0
+        while i < ai.size() then (
+            if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
+            i += 1
+        )
+        return true
+    )
+    if a is vals.SetVal and b is vals.SetVal then (
+        def ai = vals.setItems(a)
+        def bi = vals.setItems(b)
+        if ai.size() != bi.size() then (return false)
+        for x in ai then (
+            var found = false
+            for y in bi then (
+                if valEqual(x, y, hook) then (
+                    found = true
+                    break
+                )
+            )
+            if not found then (return false)
+        )
+        return true
+    )
+    if a is vals.MapVal and b is vals.MapVal then (
+        def ae = vals.mapEntries(a)
+        def be = vals.mapEntries(b)
+        if ae.size() != be.size() then (return false)
+        for ea in ae then (
+            var found = false
+            for eb in be then (
+                if valEqual(ea.key, eb.key, hook) then (
+                    if not valEqual(ea.value, eb.value, hook) then (return false)
+                    found = true
+                    break
+                )
+            )
+            if not found then (return false)
+        )
+        return true
+    )
+    if a is vals.EntryVal and b is vals.EntryVal then (
+        def pa = vals.entryPair(a)
+        def pb = vals.entryPair(b)
+        return valEqual(pa.key, pb.key, hook) and valEqual(pa.value, pb.value, hook)
+    )
+    if a is vals.RangeVal and b is vals.RangeVal then (
+        return a.rangeKind == b.rangeKind and a.inclusive == b.inclusive and
+            a.reversed == b.reversed and
+            valEqual(a.startVal, b.startVal, hook) and
+            valEqual(a.endVal, b.endVal, hook) and
+            valEqual(a.stepVal, b.stepVal, hook)
+    )
+    if a is vals.InstanceVal then (
+        if hook != null then (
+            def res = hook.invokeMethod(a, "equals", oneArg(b), oneNullName())
+            if res != null then (
+                return isTruthy(res)
+            )
+        )
+        if a.cls.isRecord and b is vals.InstanceVal and a.cls.id == b.cls.id then (
+            def cnt = vals.instFieldCount(a)
+            if cnt != vals.instFieldCount(b) then (return false)
+            var i = 0
+            while i < cnt then (
+                if not valEqual(vals.instGetField(a, i), vals.instGetField(b, i), hook) then (
+                    return false
+                )
+                i += 1
+            )
+            return true
+        )
+    )
+    false
+)
+
+export def valSame = fn io (shared a: Val, shared b: Val): bool -> (
+    if same(a, b) then (
+        return true
+    )
+    if a is vals.NullVal or b is vals.NullVal then (
+        return a is vals.NullVal and b is vals.NullVal
+    )
+    if isNumber(a) and isNumber(b) then (
+        return valEqual(a, b, null)
+    )
+    if a is vals.BoolVal and b is vals.BoolVal then (return a.v == b.v)
+    if a is vals.CharVal and b is vals.CharVal then (return a.v == b.v)
+    if a is vals.StringVal and b is vals.StringVal then (return a.v == b.v)
+    if a is vals.RangeVal and b is vals.RangeVal then (
+        return a.rangeKind == b.rangeKind and a.inclusive == b.inclusive and
+            a.reversed == b.reversed and
+            valSame(a.startVal, b.startVal) and
+            valSame(a.endVal, b.endVal) and
+            valSame(a.stepVal, b.stepVal)
+    )
+    if a is vals.InstanceVal and b is vals.InstanceVal then (
+        if a.cls.isRecord and a.cls.id == b.cls.id then (
+            def cnt = vals.instFieldCount(a)
+            if cnt != vals.instFieldCount(b) then (return false)
+            var i = 0
+            while i < cnt then (
+                if not valSame(vals.instGetField(a, i), vals.instGetField(b, i)) then (
+                    return false
+                )
+                i += 1
+            )
+            return true
+        )
+    )
+    false
+)
+
+export def valCompare = fn io (shared a: Val, shared b: Val, shared hook: CallHook?): int -> (
+    if isNumber(a) and isNumber(b) then (
+        def ra = numericRank(a)
+        def rb = numericRank(b)
+        def mr = if ra > rb then (ra) else (rb)
+        if mr <= 3 then (
+            def la = asLong(a)
+            def lb = asLong(b)
+            return if la < lb then (-1) else if la > lb then (1) else (0)
+        )
+        def da = asDouble(a)
+        def db = asDouble(b)
+        return if da < db then (-1) else if da > db then (1) else (0)
+    )
+    if a is vals.StringVal and b is vals.StringVal then (
+        return a.v.compareTo(b.v)
+    )
+    if a is vals.CharVal and b is vals.CharVal then (
+        return int(a.v) - int(b.v)
+    )
+    if a is vals.BoolVal and b is vals.BoolVal then (
+        return if a.v == b.v then (0) else if a.v then (1) else (-1)
+    )
+    if a is vals.InstanceVal and hook != null then (
+        def res = hook.invokeMethod(a, "compareTo", oneArg(b), oneNullName())
+        if res != null and isIntegral(res) then (
+            return asInt(res)
+        )
+    )
+    vals.runtimeError("Cannot compare " + describeVal(a) + " and " + describeVal(b))
+    0
+)
+
+;; --- Arithmetic, bitwise, and unary operators ---
+
+def operatorMethodName = fn (op: string): string? -> (
+    match op
+        case "+" then ("plus")
+        case "-" then ("minus")
+        case "*" then ("times")
+        case "/" then ("div")
+        case "//" then ("floorDiv")
+        case "mod" then ("mod")
+        case "&" then ("bitAnd")
+        case "|" then ("bitOr")
+        case "^" then ("bitXor")
+        case "<<" then ("shl")
+        case ">>" then ("shr")
+        case ">>>" then ("ushr")
+        else (null)
+)
+
+def floorDivInt = fn (a: int, b: int): int -> (
+    if b == 0 then (
+        vals.runtimeError("Division by zero")
+    )
+    a // b
+)
+
+def floorDivLong = fn (a: long, b: long): long -> (
+    if b == 0L then (
+        vals.runtimeError("Division by zero")
+    )
+    a // b
+)
+
+def floorModInt = fn (a: int, b: int): int -> (
+    if b == 0 then (
+        vals.runtimeError("Division by zero")
+    )
+    a mod b
+)
+
+def floorModLong = fn (a: long, b: long): long -> (
+    if b == 0L then (
+        vals.runtimeError("Division by zero")
+    )
+    a mod b
+)
+
+export def evalUnaryNeg = fn io (shared v: Val, shared hook: CallHook?): Val -> (
+    if v is vals.InstanceVal and hook != null then (
+        def custom = hook.invokeMethod(v, "neg", list(), list())
+        if custom != null then (
+            return custom
+        )
+    )
+    if v is vals.ByteVal then (return vals.IntVal(-int(v.v)))
+    if v is vals.ShortVal then (return vals.IntVal(-int(v.v)))
+    if v is vals.IntVal then (return vals.IntVal(-v.v))
+    if v is vals.LongVal then (return vals.LongVal(-v.v))
+    if v is vals.FloatVal then (return vals.FloatVal(-v.v))
+    if v is vals.DoubleVal then (return vals.DoubleVal(-v.v))
+    vals.runtimeError("Not a number: " + describeVal(v))
+)
+
+export def evalBitNot = fn io (shared v: Val, shared hook: CallHook?): Val -> (
+    if v is vals.InstanceVal and hook != null then (
+        def custom = hook.invokeMethod(v, "bitNot", list(), list())
+        if custom != null then (
+            return custom
+        )
+    )
+    if v is vals.ByteVal then (return vals.IntVal(~int(v.v)))
+    if v is vals.ShortVal then (return vals.IntVal(~int(v.v)))
+    if v is vals.IntVal then (return vals.IntVal(~v.v))
+    if v is vals.LongVal then (return vals.LongVal(~v.v))
+    vals.runtimeError("Bitwise operator ~ requires integral operand, got " + describeVal(v))
+)
+
+export def evalBinary = fn io (op: string, shared a: Val, shared b: Val, shared hook: CallHook?): Val -> (
+    ;; 1. Equality and ordering
+    if op == "==" then (return vals.boolVal(valEqual(a, b, hook)))
+    if op == "!=" or op == "<>" then (return vals.boolVal(not valEqual(a, b, hook)))
+    if op == "<" or op == "<=" or op == ">" or op == ">=" then (
+        if isNumber(a) and isNumber(b) then (
+            def da = asDouble(a)
+            def db = asDouble(b)
+            if math.isNaN(da) or math.isNaN(db) then (
+                return vals.FALSE_VAL
+            )
+            if numericRank(a) <= 3 and numericRank(b) <= 3 then (
+                def la = asLong(a)
+                def lb = asLong(b)
+                return match op
+                    case "<" then (vals.boolVal(la < lb))
+                    case "<=" then (vals.boolVal(la <= lb))
+                    case ">" then (vals.boolVal(la > lb))
+                    else (vals.boolVal(la >= lb))
+            )
+            return match op
+                case "<" then (vals.boolVal(da < db))
+                case "<=" then (vals.boolVal(da <= db))
+                case ">" then (vals.boolVal(da > db))
+                else (vals.boolVal(da >= db))
+        )
+        def cmp = valCompare(a, b, hook)
+        return match op
+            case "<" then (vals.boolVal(cmp < 0))
+            case "<=" then (vals.boolVal(cmp <= 0))
+            case ">" then (vals.boolVal(cmp > 0))
+            else (vals.boolVal(cmp >= 0))
+    )
+
+    ;; 2. Operator methods on Babble instances first
+    if a is vals.InstanceVal and hook != null then (
+        def mname = operatorMethodName(op)
+        if mname != null then (
+            def custom = hook.invokeMethod(a, mname, oneArg(b), oneNullName())
+            if custom != null then (
+                return custom
+            )
+        )
+    )
+
+    ;; 3. String concatenation for +
+    if op == "+" and (a is vals.StringVal or b is vals.StringVal) then (
+        return vals.StringVal(formatVal(a, hook) + formatVal(b, hook))
+    )
+
+    ;; 4. Boolean non-short-circuiting &, |, ^ (BIP051)
+    if a is vals.BoolVal and b is vals.BoolVal then (
+        if op == "&" then (return vals.boolVal(a.v & b.v))
+        if op == "|" then (return vals.boolVal(a.v | b.v))
+        if op == "^" then (return vals.boolVal(a.v ^ b.v))
+    )
+
+    ;; 5. Bitwise and shift operators (BIP051)
+    if op == "&" or op == "|" or op == "^" then (
+        if not isIntegral(a) or not isIntegral(b) then (
+            vals.runtimeError("Bitwise operator " + op + " requires integral or bool operands")
+        )
+        if a is vals.LongVal or b is vals.LongVal then (
+            def la = asLong(a)
+            def lb = asLong(b)
+            return match op
+                case "&" then (vals.LongVal(la & lb))
+                case "|" then (vals.LongVal(la | lb))
+                else (vals.LongVal(la ^ lb))
+        )
+        def ia = asInt(a)
+        def ib = asInt(b)
+        return match op
+            case "&" then (vals.IntVal(ia & ib))
+            case "|" then (vals.IntVal(ia | ib))
+            else (vals.IntVal(ia ^ ib))
+    )
+    if op == "<<" or op == ">>" or op == ">>>" then (
+        if not isIntegral(a) or not isIntegral(b) then (
+            vals.runtimeError("Shift operator " + op + " requires integral operands")
+        )
+        def shift = asInt(b)
+        if a is vals.LongVal then (
+            def la = a.v
+            return match op
+                case "<<" then (vals.LongVal(la << shift))
+                case ">>" then (vals.LongVal(la >> shift))
+                else (vals.LongVal(la >>> shift))
+        )
+        def ia = asInt(a)
+        return match op
+            case "<<" then (vals.IntVal(ia << shift))
+            case ">>" then (vals.IntVal(ia >> shift))
+            else (vals.IntVal(ia >>> shift))
+    )
+
+    ;; 6. Numeric arithmetic (+, -, *, /, //, mod)
+    def ra = numericRank(a)
+    def rb = numericRank(b)
+    if ra < 0 or rb < 0 then (
+        vals.runtimeError("Not a number: " + describeVal(if ra < 0 then (a) else (b)))
+    )
+    def mr = if ra > rb then (ra) else (rb)
+
+    ;; Division / always produces float (when both <= float and at least one is float) or double
+    if op == "/" then (
+        if mr == 4 then (
+            return vals.FloatVal(asFloat(a) / asFloat(b))
+        )
+        return vals.DoubleVal(asDouble(a) / asDouble(b))
+    )
+
+    if op == "//" then (
+        if mr <= 2 then (return vals.IntVal(floorDivInt(asInt(a), asInt(b))))
+        if mr == 3 then (return vals.LongVal(floorDivLong(asLong(a), asLong(b))))
+        vals.runtimeError("Not an integer: " + describeVal(if numericRank(a) > 3 then (a) else (b)))
+    )
+
+    if op == "mod" then (
+        if mr <= 2 then (return vals.IntVal(floorModInt(asInt(a), asInt(b))))
+        if mr == 3 then (return vals.LongVal(floorModLong(asLong(a), asLong(b))))
+        vals.runtimeError("Not an integer: " + describeVal(if numericRank(a) > 3 then (a) else (b)))
+    )
+
+    if mr <= 2 then (
+        def ia = asInt(a)
+        def ib = asInt(b)
+        return match op
+            case "+" then (vals.IntVal(ia + ib))
+            case "-" then (vals.IntVal(ia - ib))
+            case "*" then (vals.IntVal(ia * ib))
+            else (vals.runtimeError("Unknown operator: " + op))
+    )
+    if mr == 3 then (
+        def la = asLong(a)
+        def lb = asLong(b)
+        return match op
+            case "+" then (vals.LongVal(la + lb))
+            case "-" then (vals.LongVal(la - lb))
+            case "*" then (vals.LongVal(la * lb))
+            else (vals.runtimeError("Unknown operator: " + op))
+    )
+    if mr == 4 then (
+        def fa = asFloat(a)
+        def fb = asFloat(b)
+        return match op
+            case "+" then (vals.FloatVal(fa + fb))
+            case "-" then (vals.FloatVal(fa - fb))
+            case "*" then (vals.FloatVal(fa * fb))
+            else (vals.runtimeError("Unknown operator: " + op))
+    )
+    def da = asDouble(a)
+    def db = asDouble(b)
+    match op
+        case "+" then (vals.DoubleVal(da + db))
+        case "-" then (vals.DoubleVal(da - db))
+        case "*" then (vals.DoubleVal(da * db))
+        else (vals.runtimeError("Unknown operator: " + op))
+)
+
+;; --- Scalar conversion built-ins (byte, short, int, long, float, double, bool, char, string) ---
+
+def excMsg = fn (e: exception, fallback: string): string -> (
+    def m = e.getMessage()
+    if m != null then (m) else (fallback)
+)
+
+export def convertScalar = fn io (target: string, shared v: Val, shared hook: CallHook?): Val -> (
+    try (
+        match target
+            case "string" then (vals.StringVal(formatVal(v, hook)))
+            case "bool" then (
+                if v is vals.BoolVal then (return v)
+                if v is vals.StringVal then (return vals.boolVal(bool(v.v)))
+                if isNumber(v) then (return vals.boolVal(isTruthy(v)))
+                vals.boolVal(isTruthy(v))
+            )
+            case "char" then (
+                if v is vals.CharVal then (return v)
+                if v is vals.StringVal then (return vals.CharVal(char(v.v)))
+                if v is vals.ByteVal then (return vals.CharVal(char(v.v)))
+                if v is vals.ShortVal then (return vals.CharVal(char(v.v)))
+                if v is vals.IntVal then (return vals.CharVal(char(v.v)))
+                if v is vals.LongVal then (return vals.CharVal(char(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to char")
+            )
+            case "byte" then (
+                if v is vals.ByteVal then (return v)
+                if v is vals.ShortVal then (return vals.ByteVal(byte(v.v)))
+                if v is vals.IntVal then (return vals.ByteVal(byte(v.v)))
+                if v is vals.LongVal then (return vals.ByteVal(byte(v.v)))
+                if v is vals.FloatVal then (return vals.ByteVal(byte(v.v)))
+                if v is vals.DoubleVal then (return vals.ByteVal(byte(v.v)))
+                if v is vals.CharVal then (return vals.ByteVal(byte(v.v)))
+                if v is vals.StringVal then (return vals.ByteVal(byte(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to byte")
+            )
+            case "short" then (
+                if v is vals.ByteVal then (return vals.ShortVal(short(v.v)))
+                if v is vals.ShortVal then (return v)
+                if v is vals.IntVal then (return vals.ShortVal(short(v.v)))
+                if v is vals.LongVal then (return vals.ShortVal(short(v.v)))
+                if v is vals.FloatVal then (return vals.ShortVal(short(v.v)))
+                if v is vals.DoubleVal then (return vals.ShortVal(short(v.v)))
+                if v is vals.CharVal then (return vals.ShortVal(short(v.v)))
+                if v is vals.StringVal then (return vals.ShortVal(short(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to short")
+            )
+            case "int" then (
+                if v is vals.ByteVal then (return vals.IntVal(int(v.v)))
+                if v is vals.ShortVal then (return vals.IntVal(int(v.v)))
+                if v is vals.IntVal then (return v)
+                if v is vals.LongVal then (return vals.IntVal(int(v.v)))
+                if v is vals.FloatVal then (return vals.IntVal(int(v.v)))
+                if v is vals.DoubleVal then (return vals.IntVal(int(v.v)))
+                if v is vals.CharVal then (return vals.IntVal(int(v.v)))
+                if v is vals.StringVal then (return vals.IntVal(int(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to int")
+            )
+            case "long" then (
+                if v is vals.ByteVal then (return vals.LongVal(long(v.v)))
+                if v is vals.ShortVal then (return vals.LongVal(long(v.v)))
+                if v is vals.IntVal then (return vals.LongVal(long(v.v)))
+                if v is vals.LongVal then (return v)
+                if v is vals.FloatVal then (return vals.LongVal(long(v.v)))
+                if v is vals.DoubleVal then (return vals.LongVal(long(v.v)))
+                if v is vals.CharVal then (return vals.LongVal(long(v.v)))
+                if v is vals.StringVal then (return vals.LongVal(long(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to long")
+            )
+            case "float" then (
+                if v is vals.ByteVal then (return vals.FloatVal(float(v.v)))
+                if v is vals.ShortVal then (return vals.FloatVal(float(v.v)))
+                if v is vals.IntVal then (return vals.FloatVal(float(v.v)))
+                if v is vals.LongVal then (return vals.FloatVal(float(v.v)))
+                if v is vals.FloatVal then (return v)
+                if v is vals.DoubleVal then (return vals.FloatVal(float(v.v)))
+                if v is vals.StringVal then (return vals.FloatVal(float(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to float")
+            )
+            case "double" then (
+                if v is vals.ByteVal then (return vals.DoubleVal(double(v.v)))
+                if v is vals.ShortVal then (return vals.DoubleVal(double(v.v)))
+                if v is vals.IntVal then (return vals.DoubleVal(double(v.v)))
+                if v is vals.LongVal then (return vals.DoubleVal(double(v.v)))
+                if v is vals.FloatVal then (return vals.DoubleVal(double(v.v)))
+                if v is vals.DoubleVal then (return v)
+                if v is vals.StringVal then (return vals.DoubleVal(double(v.v)))
+                vals.runtimeError("Cannot convert " + describeVal(v) + " to double")
+            )
+            else (vals.runtimeError("Unknown conversion: " + target))
+    ) catch e: exception then (
+        vals.runtimeError(excMsg(e, "Conversion failed: " + target))
+    )
+)
+
+;; --- Literal number parsing (handles decimal, 0x hex, 0b binary, _ separators, L/f/d suffixes) ---
+
+def stripUnderscores = fn (raw: string): string -> (
+    if not raw.contains("_") then (
+        return raw
+    )
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < raw.length() then (
+        def c = raw.charAt(i)
+        if c != '_' then (
+            sb.appendChar(c)
+        )
+        i += 1
+    )
+    sb.toString()
+)
+
+def parseRadixLong = fn (digits: string, radix: int): long -> (
+    var acc = 0L
+    var i = 0
+    while i < digits.length() then (
+        def c = digits.charAt(i)
+        def d = if c >= '0' and c <= '9' then (
+            int(c) - int('0')
+        ) else if c >= 'a' and c <= 'f' then (
+            10 + int(c) - int('a')
+        ) else if c >= 'A' and c <= 'F' then (
+            10 + int(c) - int('A')
+        ) else (
+            vals.runtimeError("Invalid digit in literal: " + digits)
+            0
+        )
+        acc = acc * long(radix) + long(d)
+        i += 1
+    )
+    acc
+)
+
+export def parseIntLit = fn (raw: string): Val -> (
+    def clean = stripUnderscores(raw)
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return vals.IntVal(int(parseRadixLong(clean.substring(2), 16)))
+    )
+    if clean.startsWith("0b") or clean.startsWith("0B") then (
+        return vals.IntVal(int(parseRadixLong(clean.substring(2), 2)))
+    )
+    try (
+        vals.IntVal(int(clean))
+    ) catch e: exception then (
+        vals.runtimeError(excMsg(e, "Invalid int literal: " + raw))
+    )
+)
+
+export def parseLongLit = fn (raw: string): Val -> (
+    var clean = stripUnderscores(raw)
+    if clean.endsWith("L") or clean.endsWith("l") then (
+        clean = clean.substring(0, clean.length() - 1)
+    )
+    if clean.startsWith("0x") or clean.startsWith("0X") then (
+        return vals.LongVal(parseRadixLong(clean.substring(2), 16))
+    )
+    if clean.startsWith("0b") or clean.startsWith("0B") then (
+        return vals.LongVal(parseRadixLong(clean.substring(2), 2))
+    )
+    try (
+        vals.LongVal(long(clean))
+    ) catch e: exception then (
+        vals.runtimeError(excMsg(e, "Invalid long literal: " + raw))
+    )
+)
+
+export def parseFloatLit = fn (raw: string): Val -> (
+    var clean = stripUnderscores(raw)
+    if clean.endsWith("f") or clean.endsWith("F") then (
+        clean = clean.substring(0, clean.length() - 1)
+    )
+    try (
+        vals.FloatVal(float(clean))
+    ) catch e: exception then (
+        vals.runtimeError(excMsg(e, "Invalid float literal: " + raw))
+    )
+)
+
+export def parseDoubleLit = fn (raw: string): Val -> (
+    var clean = stripUnderscores(raw)
+    if clean.endsWith("d") or clean.endsWith("D") then (
+        clean = clean.substring(0, clean.length() - 1)
+    )
+    try (
+        vals.DoubleVal(double(clean))
+    ) catch e: exception then (
+        vals.runtimeError(excMsg(e, "Invalid double literal: " + raw))
+    )
+)
