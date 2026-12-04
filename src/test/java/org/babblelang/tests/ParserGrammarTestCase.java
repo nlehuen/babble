@@ -52,7 +52,10 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         int checked = 0;
 
         for (Path root :
-                List.of(Path.of("examples"), Path.of("src/main/resources/org/babblelang/std"))) {
+                List.of(
+                        Path.of("examples"),
+                        Path.of("src/main/resources/org/babblelang/std"),
+                        Path.of("src/main/babble"))) {
             if (!Files.exists(root)) {
                 continue;
             }

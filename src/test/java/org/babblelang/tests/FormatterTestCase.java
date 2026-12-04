@@ -496,12 +496,14 @@ public class FormatterTestCase {
     @Test
     public void testEveryScript() throws Exception {
         Path stdRoot = Path.of("src/main/resources/org/babblelang/std");
+        Path babbleRoot = Path.of("src/main/babble");
         List<Path> scripts = new ArrayList<>();
         for (Path root :
                 List.of(
                         Path.of("examples"),
                         Path.of("src/main/java/org/babblelang/axioms"),
-                        stdRoot)) {
+                        stdRoot,
+                        babbleRoot)) {
             if (!Files.exists(root)) {
                 continue;
             }

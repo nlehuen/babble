@@ -178,6 +178,12 @@
                     <include>org/babblelang/axioms/**/*.ba</include>
                 </includes>
             </resource>
+            <resource>
+                <directory>src/main/babble</directory>
+                <includes>
+                    <include>babblebabble/**/*.ba</include>
+                </includes>
+            </resource>
         </resources>
         <plugins>
             <plugin>

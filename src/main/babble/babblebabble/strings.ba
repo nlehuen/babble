@@ -1,0 +1,406 @@
+;; JEP 378 string/char literal decoder & validator (BIP026-I1, BIP035-D8).
+;; Dogfoods BIP051 std/text (StringBuilder & ASCII predicates); 100% WASM_BARE-clean.
+
+def text = import("std/text")
+
+export def LexError = record (message: string, line: int, col: int, atEnd: bool) (
+    def formattedMessage = fn (): string -> (
+        "Lexical error at line " + this.line + ":" + this.col + ": " + this.message
+    )
+)
+
+export def isHexDigit = fn (c: char): bool -> (
+    text.isAsciiHexDigit(c)
+)
+
+export def hexValue = fn (c: char): int -> (
+    if c >= '0' and c <= '9' then (
+        int(c) - int('0')
+    ) else if c >= 'a' and c <= 'f' then (
+        int(c) - int('a') + 10
+    ) else (
+        int(c) - int('A') + 10
+    )
+)
+
+export def parseHex4 = fn (s: string, start: int): char -> (
+    def d0 = hexValue(s.charAt(start))
+    def d1 = hexValue(s.charAt(start + 1))
+    def d2 = hexValue(s.charAt(start + 2))
+    def d3 = hexValue(s.charAt(start + 3))
+    char((d0 << 12) | (d1 << 8) | (d2 << 4) | d3)
+)
+
+export def isHorizontalWhitespaceOnly = fn (s: string, start: int, end: int): bool -> (
+    var i = start
+    while i < end then (
+        def c = s.charAt(i)
+        if c != ' ' and c != '\t' then (
+            return false
+        )
+        i += 1
+    )
+    true
+)
+
+export def stripTrailingHorizontal = fn (line: string): string -> (
+    var end = line.length()
+    while end > 0 then (
+        def c = line.charAt(end - 1)
+        if c == ' ' or c == '\t' then (
+            end -= 1
+        ) else (
+            break
+        )
+    )
+    if end == line.length() then (line) else (line.substring(0, end))
+)
+
+export def normalizeNewlines = fn (s: string): string -> (
+    if s.indexOf("\r") < 0 then (
+        return s
+    )
+    def len = s.length()
+    def out = text.StringBuilder(len)
+    var runStart = 0
+    var i = 0
+    while i < len then (
+        if s.charAt(i) == '\r' then (
+            if i > runStart then (
+                out.append(s.substring(runStart, i))
+            )
+            out.appendChar('\n')
+            if i + 1 < len and s.charAt(i + 1) == '\n' then (
+                i += 1
+            )
+            runStart = i + 1
+        )
+        i += 1
+    )
+    if runStart < len then (
+        out.append(s.substring(runStart, len))
+    )
+    out.toString()
+)
+
+def splitLines = fn (body: string): list of string -> (
+    def result: list of string = list()
+    def len = body.length()
+    var start = 0
+    var i = 0
+    while i < len then (
+        if body.charAt(i) == '\n' then (
+            result.add(body.substring(start, i))
+            start = i + 1
+        )
+        i += 1
+    )
+    result.add(body.substring(start, len))
+    result
+)
+
+def endsWithOddBackslashes = fn (s: string): bool -> (
+    var count = 0
+    var i = s.length() - 1
+    while i >= 0 and s.charAt(i) == '\\' then (
+        count += 1
+        i -= 1
+    )
+    (count & 1) == 1
+)
+
+def unicodeSnippet = fn (s: string, start: int): string -> (
+    def len = s.length()
+    def maxEnd = if start + 4 < len then (start + 4) else (len)
+    var end = start
+    while end < maxEnd then (
+        def c = s.charAt(end)
+        if c == '\n' or c == '\r' then (
+            break
+        )
+        end += 1
+    )
+    s.substring(start, end)
+)
+
+def computeMinIndent = fn (lines: list of string, mut blank: array of bool): int -> (
+    def maxInt = 2147483647
+    var minIndent = maxInt
+    var hasSpace = false
+    var hasTab = false
+    def n = lines.size()
+    var i = 0
+    while i < n then (
+        def line = lines.get(i)
+        if i < n - 1 and isHorizontalWhitespaceOnly(line, 0, line.length()) then (
+            blank.set(i, true)
+            i += 1
+            continue
+        )
+        var lead = 0
+        def lineLen = line.length()
+        while lead < lineLen then (
+            def c = line.charAt(lead)
+            if c == ' ' then (
+                hasSpace = true
+                lead += 1
+            ) else if c == '\t' then (
+                hasTab = true
+                lead += 1
+            ) else (
+                break
+            )
+        )
+        if hasSpace and hasTab then (
+            return -1
+        )
+        if lead < minIndent then (
+            minIndent = lead
+        )
+        i += 1
+    )
+    if minIndent == maxInt then (0) else (minIndent)
+)
+
+def dedent = fn (lines: list of string, blank: array of bool, minIndent: int): string -> (
+    def out = text.StringBuilder(32)
+    def n = lines.size()
+    var i = 0
+    while i < n then (
+        if i > 0 then (
+            out.appendChar('\n')
+        )
+        if not blank.get(i) then (
+            def line = lines.get(i)
+            out.append(stripTrailingHorizontal(line.substring(minIndent, line.length())))
+        )
+        i += 1
+    )
+    out.toString()
+)
+
+export def findEscapeError = fn (body: string, multiline: bool, allowUnfinishedAtEof: bool): string? -> (
+    def len = body.length()
+    var i = 0
+    while i < len then (
+        if body.charAt(i) != '\\' then (
+            i += 1
+            continue
+        )
+        if i + 1 >= len then (
+            if allowUnfinishedAtEof then (
+                return null
+            )
+            return "unknown escape sequence: \\"
+        )
+        i += 1
+        def next = body.charAt(i)
+        match next
+            case 'b' | 't' | 'n' | 'f' | 'r' | '"' | '\'' | '\\' | '0' then (null)
+            case 's' | '\n' then (
+                if not multiline then (
+                    def desc = if next == '\n' then ("newline") else (string(next))
+                    return "unknown escape sequence: \\" + desc
+                )
+            )
+            case 'u' then (
+                def available = len - 1 - i
+                def check = if available < 4 then (available) else (4)
+                var k = 1
+                while k <= check then (
+                    if not isHexDigit(body.charAt(i + k)) then (
+                        return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
+                    )
+                    k += 1
+                )
+                if available < 4 then (
+                    if allowUnfinishedAtEof then (
+                        return null
+                    )
+                    return "unknown escape sequence: \\u" + unicodeSnippet(body, i + 1)
+                )
+                i += 4
+            )
+            else (
+                return "unknown escape sequence: \\" + string(next)
+            )
+        i += 1
+    )
+    null
+)
+
+export def translateEscapes = fn (body: string, multiline: bool): string -> (
+    if body.indexOf("\\") < 0 then (
+        return body
+    )
+    def len = body.length()
+    def out = text.StringBuilder(len)
+    var runStart = 0
+    var i = 0
+    while i < len then (
+        if body.charAt(i) != '\\' then (
+            i += 1
+            continue
+        )
+        if i > runStart then (
+            out.append(body.substring(runStart, i))
+        )
+        i += 1
+        if i >= len then (
+            throw exception("Unknown escape sequence: \\")
+        )
+        def next = body.charAt(i)
+        match next
+            case 'b' then (out.appendChar('\b'))
+            case 't' then (out.appendChar('\t'))
+            case 'n' then (out.appendChar('\n'))
+            case 'f' then (out.appendChar('\f'))
+            case 'r' then (out.appendChar('\r'))
+            case '"' then (out.appendChar('"'))
+            case '\'' then (out.appendChar('\''))
+            case '\\' then (out.appendChar('\\'))
+            case '0' then (out.appendChar('\0'))
+            case 's' then (
+                if not multiline then (
+                    throw exception("Unknown escape sequence: \\s")
+                )
+                out.appendChar(' ')
+            )
+            case '\n' then (
+                if not multiline then (
+                    throw exception("Unknown escape sequence: \\newline")
+                )
+            )
+            case 'u' then (
+                if i + 4 >= len then (
+                    throw exception("Unknown escape sequence: \\u" + unicodeSnippet(body, i + 1))
+                )
+                out.appendChar(parseHex4(body, i + 1))
+                i += 4
+            )
+            else (
+                throw exception("Unknown escape sequence: \\" + string(next))
+            )
+        i += 1
+        runStart = i
+    )
+    if runStart < len then (
+        out.append(body.substring(runStart, len))
+    )
+    out.toString()
+)
+
+export def validateMultiline = fn (tokenText: string, line: int, col: int, raw: bool): LexError? -> (
+    def normalized = normalizeNewlines(tokenText)
+    def openLen = if raw then (4) else (3)
+    def firstNl = normalized.indexOf("\n", openLen)
+    if firstNl < 0 or not isHorizontalWhitespaceOnly(normalized, openLen, firstNl) then (
+        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
+    )
+    def body = normalized.substring(firstNl + 1, normalized.length() - 3)
+    def lines = splitLines(body)
+    def blank = (array of bool)(lines.size())
+    def minIndent = computeMinIndent(lines, blank)
+    if minIndent < 0 then (
+        return LexError("mixed tabs and spaces in multiline string indentation", line, col, false)
+    )
+    if not raw then (
+        def dedented = dedent(lines, blank, minIndent)
+        def escapeError = findEscapeError(dedented, true, false)
+        if escapeError != null then (
+            return LexError(escapeError, line, col, false)
+        )
+    )
+    null
+)
+
+export def validateUnterminated = fn (tokenText: string, line: int, col: int, raw: bool): LexError -> (
+    def normalized = normalizeNewlines(tokenText)
+    def openLen = if raw then (4) else (3)
+    def firstNl = normalized.indexOf("\n", openLen)
+    if firstNl < 0 then (
+        if isHorizontalWhitespaceOnly(normalized, openLen, normalized.length()) then (
+            return LexError("unterminated multiline string", line, col, true)
+        )
+        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
+    )
+    if not isHorizontalWhitespaceOnly(normalized, openLen, firstNl) then (
+        return LexError("multiline string opening \"\"\" must be followed by a newline", line, col, false)
+    )
+    def body = normalized.substring(firstNl + 1, normalized.length())
+    def lines = splitLines(body)
+    var hasSpace = false
+    var hasTab = false
+    for ln in lines then (
+        if isHorizontalWhitespaceOnly(ln, 0, ln.length()) then (
+            continue
+        )
+        var i = 0
+        def lnLen = ln.length()
+        while i < lnLen then (
+            def c = ln.charAt(i)
+            if c == ' ' then (
+                hasSpace = true
+            ) else if c == '\t' then (
+                hasTab = true
+            ) else (
+                break
+            )
+            i += 1
+        )
+        if hasSpace and hasTab then (
+            return LexError("mixed tabs and spaces in multiline string indentation", line, col, false)
+        )
+    )
+    if not raw then (
+        def normalizedCompleted = text.StringBuilder(body.length())
+        def n = lines.size()
+        var i = 0
+        while i < n then (
+            if i > 0 then (
+                normalizedCompleted.appendChar('\n')
+            )
+            def ln = lines.get(i)
+            if i < n - 1 then (
+                normalizedCompleted.append(stripTrailingHorizontal(ln))
+            ) else (
+                def strippedLast = stripTrailingHorizontal(ln)
+                if endsWithOddBackslashes(strippedLast) then (
+                    normalizedCompleted.append(strippedLast)
+                ) else (
+                    normalizedCompleted.append(ln)
+                )
+            )
+            i += 1
+        )
+        def escapeError = findEscapeError(normalizedCompleted.toString(), true, true)
+        if escapeError != null then (
+            return LexError(escapeError, line, col, false)
+        )
+    )
+    LexError("unterminated multiline string", line, col, true)
+)
+
+export def decodeString = fn (tokenText: string): string -> (
+    translateEscapes(tokenText.substring(1, tokenText.length() - 1), false)
+)
+
+export def decodeRaw = fn (tokenText: string): string -> (
+    tokenText.substring(2, tokenText.length() - 1)
+)
+
+export def decodeMultiline = fn (tokenText: string, raw: bool): string -> (
+    def normalized = normalizeNewlines(tokenText)
+    def openLen = if raw then (4) else (3)
+    def firstNl = normalized.indexOf("\n", openLen)
+    def body = normalized.substring(firstNl + 1, normalized.length() - 3)
+    def lines = splitLines(body)
+    def blank = (array of bool)(lines.size())
+    def minIndent = computeMinIndent(lines, blank)
+    def dedented = dedent(lines, blank, minIndent)
+    if raw then (dedented) else (translateEscapes(dedented, true))
+)
+
+export def decodeChar = fn (tokenText: string): char -> (
+    decodeString(tokenText).charAt(0)
+)
