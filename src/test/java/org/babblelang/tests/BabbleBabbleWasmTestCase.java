@@ -5,8 +5,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import javax.script.SimpleScriptContext;
 import org.babblelang.analysis.CompilationTarget;
@@ -58,9 +60,6 @@ public class BabbleBabbleWasmTestCase {
             Assertions.assertTrue(Files.exists(outWasm), "Missing .wasm output");
             Assertions.assertTrue(Files.exists(outMjs), "Missing .mjs loader");
 
-            byte[] wasmBytes = Files.readAllBytes(outWasm);
-            String mjsSource = Files.readString(outMjs);
-
             // 1. Positive guest program: recursion, records, bitwise, match, try/catch
             String guestSrc =
                     """
@@ -76,46 +75,75 @@ public class BabbleBabbleWasmTestCase {
                     println("wasm:", fib(10), m, (240 & 60) | 1)
                     fib(10) + m + Point(3, 4).sum()
                     """;
-            String hostJs =
-                    "(() => {\n"
-                            + "  const src = "
-                            + toJsString(guestSrc)
-                            + ";\n"
-                            + "  return {\n"
-                            + "    playground: {\n"
-                            + "      getSource: () => src,\n"
-                            + "      writeOut: (s) => stdoutChunks.push(String(s)),\n"
-                            + "      writeResult: (s) => stdoutChunks.push('RES:' + String(s) + '\\n'),\n"
-                            + "      writeError: (s) => stdoutChunks.push('ERR:' + String(s) + '\\n')\n"
-                            + "    }\n"
-                            + "  };\n"
-                            + "})()";
-            NodeWasmRunner.RunOutcome okRun =
-                    NodeWasmRunner.runJs(wasmBytes, mjsSource, List.of(), hostJs);
-            Assertions.assertTrue(
-                    okRun.ok(), "Wasm -O" + opt + " execution failed: " + okRun.error());
+            String okOut = runPlaygroundInNode(outWasm, outMjs, guestSrc, "Wasm -O" + opt);
             Assertions.assertEquals(
-                    "wasm:554049\nRES:102\n",
-                    okRun.stdout(),
-                    "Unexpected Wasm -O" + opt + " output");
+                    "wasm:554049\nRES:102\n", okOut, "Unexpected Wasm -O" + opt + " output");
 
             // 2. Guest error reporting inside Wasm playground
-            String errHostJs =
-                    "(() => ({\n"
-                            + "  playground: {\n"
-                            + "    getSource: () => 'throw exception(\"wasm-boom\")',\n"
-                            + "    writeOut: (s) => stdoutChunks.push(String(s)),\n"
-                            + "    writeResult: (s) => stdoutChunks.push('RES:' + String(s)),\n"
-                            + "    writeError: (s) => stdoutChunks.push('ERR:' + String(s))\n"
-                            + "  }\n"
-                            + "}))()";
-            NodeWasmRunner.RunOutcome errRun =
-                    NodeWasmRunner.runJs(wasmBytes, mjsSource, List.of(), errHostJs);
-            Assertions.assertTrue(errRun.ok(), "Guest error should be caught by playground");
+            String errOut =
+                    runPlaygroundInNode(
+                            outWasm,
+                            outMjs,
+                            "throw exception(\"wasm-boom\")",
+                            "Wasm -O" + opt + " error case");
             Assertions.assertTrue(
-                    errRun.stdout().contains("ERR:wasm-boom"),
-                    "Expected caught guest error, got: " + errRun.stdout());
+                    errOut.contains("ERR:wasm-boom"),
+                    "Expected caught guest error, got: " + errOut);
         }
+    }
+
+    private static String runPlaygroundInNode(
+            Path wasmPath, Path mjsPath, String guestSrc, String label) throws Exception {
+        String runnerJs =
+                """
+                const fs = require('fs');
+                (async () => {
+                  const mod = await import(%s);
+                  const bytes = fs.readFileSync(%s);
+                  const out = [];
+                  const src = %s;
+                  await mod.runWasmBytes(bytes, {
+                    args: [],
+                    stdout: (s) => out.push(String(s)),
+                    stderr: (s) => out.push(String(s)),
+                    host: {
+                      playground: {
+                        getSource: () => src,
+                        writeOut: (s) => out.push(String(s)),
+                        writeResult: (s) => out.push('RES:' + String(s) + '\\n'),
+                        writeError: (s) => out.push('ERR:' + String(s) + '\\n'),
+                      },
+                    },
+                  });
+                  process.stdout.write(out.join(''));
+                })().catch((e) => {
+                  console.error(e);
+                  process.exit(1);
+                });
+                """
+                        .formatted(
+                                toJsString(mjsPath.toUri().toString()),
+                                toJsString(wasmPath.toAbsolutePath().toString()),
+                                toJsString(guestSrc));
+        List<String> nodeArgs = new ArrayList<>();
+        // Node 22 (V8 12.4) has a TurboFan --wasm-opt SIGSEGV on large multi-module WasmGC
+        // modules (fixed in Node 24 / V8 13.6); disable only --wasm-opt on Node < 24.
+        int major = NodeWasmRunner.nodeMajorVersion();
+        if (major > 0 && major < 24) {
+            nodeArgs.add("--no-wasm-opt");
+        }
+        nodeArgs.add("-e");
+        nodeArgs.add(runnerJs);
+        Process p =
+                NodeWasmRunner.nodeProcess(nodeArgs.toArray(String[]::new))
+                        .redirectErrorStream(false)
+                        .start();
+        String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        int exit = p.waitFor();
+        Assertions.assertEquals(
+                0, exit, label + " failed (exit=" + exit + "): " + stderr + " stdout=" + stdout);
+        return stdout;
     }
 
     @Test
