@@ -1,15 +1,15 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
 #   0. changes         (1 runner):  checks whether all changed files live under docs/ or are README.md files (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check (Spotless) and skips build/tests/batest
 #   0b. docs-only-check (1 runner): runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
-#   1. build         (1 runner):  compiles src/main + src/test and packages jars once, uploads target/
-#   2. unit-tests    (4 runners): downloads target/ and runs src/test/java (excluding batest runners), one runner per mode:
-#                                  interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
-#   3. batest        (8 runners): downloads target/, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
+#   1. build         (1 runner):  compiles, packages, and installs all reactor modules once, uploads per-module target/ and staged reactor repo
+#   2. unit-tests    (4 runners): downloads compiled targets and runs Java unit tests (excluding batest runners), one runner per mode:
+#                                  interpreter (all modules), compiler-jvm-O0/O1/O2 (multi-mode modules)
+#   3. batest        (8 runners): downloads compiled targets, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
 #                                  with JaCoCo) and Wasm 3.0 parity (compiler-wasm-O1, compiler-wasm-O2) for -Dbatest.shard=<N>/8, and uploads per-shard JaCoCo .exec + outcomes
-#   4. unit-coverage (1 runner):  downloads target/ and runs src/test/java (excluding batest runners) once (compile -O1) with JaCoCo,
-#                                  the single Java unit-test coverage shard, and uploads jacoco-unit.exec
-#   5. batest-report (1 runner):  merges JaCoCo .exec and outcomes-*.jsonl across all 8 shards, merges the unit-test shard into each mode,
-#                                  and enforces 4-way parity, the >= 80% 6-scope .batest gate, and the >= 90% combined (.batest + unit tests) gate
+#   4. unit-coverage (1 runner):  downloads compiled targets and runs Java unit tests (excluding batest runners) once with JaCoCo across all modules,
+#                                  and uploads */target/jacoco-unit-part.exec
+#   5. batest-report (1 runner):  merges JaCoCo .exec and outcomes-*.jsonl across all 8 shards, merges per-module unit-test shards into each mode,
+#                                  runs jacoco:report-aggregate across the reactor, and enforces 4-way parity, the >= 80% 7-scope .batest gate, and the >= 90% combined gate
 #   6. ci            (1 runner):  single required status-check gate aggregating changes, build, unit-tests, batest, unit-coverage, and batest-report
 
 name: Java CI with Maven
@@ -64,7 +64,7 @@ jobs:
         while IFS= read -r path; do
           [ -z "$path" ] && continue
           case "$path" in
-            src/main/java/org/babblelang/axioms/README.md) DOCS_ONLY=false; break ;;
+            babble-core/src/main/java/org/babblelang/axioms/README.md) DOCS_ONLY=false; break ;;
             docs/*|README.md|*/README.md) ;;
             *) DOCS_ONLY=false; break ;;
           esac
@@ -103,13 +103,24 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
-    - name: Compile and package (skip tests)
-      run: mvn -B package -DskipTests --file pom.xml
-    - name: Upload compiled target
+    - name: Compile, package, and stage reactor artifacts (skip tests)
+      run: |
+        mvn -B install -DskipTests --file pom.xml
+        mkdir -p target/m2-babble
+        cp -a ~/.m2/repository/org/babblelang target/m2-babble/
+    - name: Upload compiled targets
       uses: actions/upload-artifact@v7
       with:
         name: maven-target
-        path: target/
+        path: |
+          babble-runtime/target/
+          babble-core/target/
+          babble-backend-jvm/target/
+          babble-backend-wasm/target/
+          babble-cli/target/
+          babble-crib/target/
+          babble-tests/target/
+          target/m2-babble/
         retention-days: 1
 
   unit-tests:
@@ -123,15 +134,19 @@ jobs:
           - mode: interpreter
             execution: default-test
             profile: ''
+            modules: ''
           - mode: compiler-jvm-O0
             execution: compiled-tests-O0
             profile: ''
+            modules: '-pl babble-cli,babble-tests'
           - mode: compiler-jvm-O1
             execution: compiled-tests
             profile: ''
+            modules: '-pl babble-cli,babble-tests'
           - mode: compiler-jvm-O2
             execution: compiled-tests-O2
             profile: '-PO2'
+            modules: '-pl babble-cli,babble-tests'
     steps:
     - uses: actions/checkout@v7
     - name: Set up JDK 21
@@ -144,14 +159,18 @@ jobs:
       uses: actions/setup-node@v7
       with:
         node-version: '22'
-    - name: Download compiled target
+    - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
         name: maven-target
-        path: target
+        path: .
+    - name: Restore reactor artifacts to local Maven repository
+      run: |
+        mkdir -p ~/.m2/repository/org
+        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
     - name: Run Java unit tests (${{ matrix.mode }})
       run: |
-        mvn -B ${{ matrix.profile }} --file pom.xml \
+        mvn -B ${{ matrix.profile }} ${{ matrix.modules }} --file pom.xml \
           org.apache.maven.plugins:maven-surefire-plugin:test@${{ matrix.execution }} \
           -Dtest='!BatestTestCase,!WasmBatestTestCase'
 
@@ -175,14 +194,18 @@ jobs:
       uses: actions/setup-node@v7
       with:
         node-version: '22'
-    - name: Download compiled target
+    - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
         name: maven-target
-        path: target
+        path: .
+    - name: Restore reactor artifacts to local Maven repository
+      run: |
+        mkdir -p ~/.m2/repository/org
+        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
     - name: Run batest shard ${{ matrix.shard }}/8 (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2) with JaCoCo
       run: |
-        mvn -B -Pbatest --file pom.xml \
+        mvn -B -Pbatest -pl babble-tests --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-interpret \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compile \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-compile-O0 \
@@ -194,13 +217,13 @@ jobs:
           -Dbatest.shard="${{ matrix.shard }}/8"
     - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O1) for WebAssembly 3.0 parity
       run: |
-        mvn -B --file pom.xml \
+        mvn -B -pl babble-tests --file pom.xml \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests \
           -Dtest=WasmBatestTestCase \
           -Dbatest.shard="${{ matrix.shard }}/8"
     - name: Run batest shard ${{ matrix.shard }}/8 (compiler-wasm-O2) for WebAssembly 3.0 parity
       run: |
-        mvn -B -PO2 --file pom.xml \
+        mvn -B -PO2 -pl babble-tests --file pom.xml \
           org.apache.maven.plugins:maven-surefire-plugin:test@compiled-tests-O2 \
           -Dtest=WasmBatestTestCase \
           -Dbatest.shard="${{ matrix.shard }}/8"
@@ -209,11 +232,11 @@ jobs:
       with:
         name: batest-cov-${{ matrix.shard }}
         path: |
-          target/jacoco-interpret.exec
-          target/jacoco-compile.exec
-          target/jacoco-compile-O0.exec
-          target/jacoco-compile-O2.exec
-          target/batest-report/outcomes-*.jsonl
+          babble-tests/target/jacoco-interpret.exec
+          babble-tests/target/jacoco-compile.exec
+          babble-tests/target/jacoco-compile-O0.exec
+          babble-tests/target/jacoco-compile-O2.exec
+          babble-tests/target/batest-report/outcomes-*.jsonl
         retention-days: 1
 
   unit-coverage:
@@ -232,21 +255,35 @@ jobs:
       uses: actions/setup-node@v7
       with:
         node-version: '22'
-    - name: Download compiled target
+    - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
         name: maven-target
-        path: target
-    - name: Run Java unit tests (compiler-jvm-O1) with JaCoCo
+        path: .
+    - name: Restore reactor artifacts to local Maven repository
       run: |
-        mvn -B -Pbatest --file pom.xml \
+        mkdir -p ~/.m2/repository/org
+        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
+    - name: Run Java unit tests with JaCoCo across all reactor modules
+      run: |
+        mvn -B -Pbatest -pl babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-crib --file pom.xml \
+          org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-unit \
+          org.apache.maven.plugins:maven-surefire-plugin:test@default-test
+        mvn -B -Pbatest -pl babble-cli,babble-tests --file pom.xml \
           org.jacoco:jacoco-maven-plugin:prepare-agent@prepare-agent-unit \
           org.apache.maven.plugins:maven-surefire-plugin:test@unit-coverage
     - name: Upload unit-test coverage
       uses: actions/upload-artifact@v7
       with:
         name: unit-cov
-        path: target/jacoco-unit.exec
+        path: |
+          babble-runtime/target/jacoco-unit-part.exec
+          babble-core/target/jacoco-unit-part.exec
+          babble-backend-jvm/target/jacoco-unit-part.exec
+          babble-backend-wasm/target/jacoco-unit-part.exec
+          babble-cli/target/jacoco-unit-part.exec
+          babble-crib/target/jacoco-unit-part.exec
+          babble-tests/target/jacoco-unit-part.exec
         if-no-files-found: error
         retention-days: 1
 
@@ -262,51 +299,40 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
-    - name: Download compiled target
+    - name: Download compiled targets
       uses: actions/download-artifact@v8
       with:
         name: maven-target
-        path: target
+        path: .
+    - name: Restore reactor artifacts to local Maven repository
+      run: |
+        mkdir -p ~/.m2/repository/org
+        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
     - name: Download shard coverage and outcomes
       uses: actions/download-artifact@v8
       with:
         pattern: batest-cov-*
-        path: target/batest-shards
+        path: babble-tests/target/batest-shards
         merge-multiple: false
     - name: Download unit-test coverage
       uses: actions/download-artifact@v8
       with:
         name: unit-cov
-        path: target
-    - name: Merge outcomes and JaCoCo coverage across shards and the unit-test shard
+        path: .
+    - name: Merge outcomes and JaCoCo coverage across shards and unit-test shards
       run: |
         set -euo pipefail
-        mkdir -p target/batest-report
+        mkdir -p babble-tests/target/batest-report
         for mode in interpret compile compile-O0 compile-O2; do
-          cat target/batest-shards/batest-cov-*/batest-report/outcomes-${mode}.jsonl \
-            > target/batest-report/outcomes-${mode}.jsonl
+          cat babble-tests/target/batest-shards/batest-cov-*/batest-report/outcomes-${mode}.jsonl \
+            > babble-tests/target/batest-report/outcomes-${mode}.jsonl
         done
-        mvn -B -Pbatest --file pom.xml \
+        mvn -B -Pbatest -pl babble-tests --file pom.xml \
           org.jacoco:jacoco-maven-plugin:merge@merge-interpret \
           org.jacoco:jacoco-maven-plugin:merge@merge-compile \
           org.jacoco:jacoco-maven-plugin:merge@merge-compile-O0 \
-          org.jacoco:jacoco-maven-plugin:merge@merge-compile-O2 \
-          org.jacoco:jacoco-maven-plugin:merge@merge-combined-interpret \
-          org.jacoco:jacoco-maven-plugin:merge@merge-combined-compile \
-          org.jacoco:jacoco-maven-plugin:merge@merge-combined-compile-O0 \
-          org.jacoco:jacoco-maven-plugin:merge@merge-combined-compile-O2 \
-          org.jacoco:jacoco-maven-plugin:report@report-interpret \
-          org.jacoco:jacoco-maven-plugin:report@report-compile \
-          org.jacoco:jacoco-maven-plugin:report@report-opt \
-          org.jacoco:jacoco-maven-plugin:report@report-compile-O0 \
-          org.jacoco:jacoco-maven-plugin:report@report-opt-O2 \
-          org.jacoco:jacoco-maven-plugin:report@report-unit \
-          org.jacoco:jacoco-maven-plugin:report@report-combined-interpret \
-          org.jacoco:jacoco-maven-plugin:report@report-combined-compile \
-          org.jacoco:jacoco-maven-plugin:report@report-combined-opt \
-          org.jacoco:jacoco-maven-plugin:report@report-combined-compile-O0 \
-          org.jacoco:jacoco-maven-plugin:report@report-combined-opt-O2 \
-          org.codehaus.mojo:exec-maven-plugin:java@batest-report
+          org.jacoco:jacoco-maven-plugin:merge@merge-compile-O2
+        mvn -B -Pbatest --file pom.xml -DskipTests -Dspotless.check.skip=true verify
 
   ci:
     name: CI Gate

@@ -25,10 +25,10 @@ HARD_LIMIT = 2_000
 MAX_GRANDFATHERED_SLACK = 50
 SOURCE_EXTENSIONS = {".java", ".g4", ".ba"}
 BOUNDARY_TEST_REL = Path(
-    "src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java"
+    "babble-tests/src/test/java/org/babblelang/tests/ArchitectureBoundaryTestCase.java"
 )
 
-CEILING_ENTRY_RE = re.compile(r'"(src/main/[^"]+)"\s*,\s*([0-9_]+)')
+CEILING_ENTRY_RE = re.compile(r'"([^"]*/src/main/[^"]+)"\s*,\s*([0-9_]+)')
 
 
 @dataclass
@@ -49,9 +49,20 @@ class FileMetric:
 def find_repo_root(start: Path) -> Path:
     cur = start.resolve()
     for candidate in (cur, *cur.parents):
-        if (candidate / "pom.xml").is_file() and (candidate / "src/main").is_dir():
+        if (candidate / "pom.xml").is_file() and (
+            (candidate / "src/test/batest").is_dir() or (candidate / "src/main").is_dir()
+        ):
             return candidate
-    raise SystemExit("Error: could not locate Babble repository root (missing pom.xml / src/main)")
+    raise SystemExit("Error: could not locate Babble repository root (missing pom.xml / src/test/batest)")
+
+
+def module_src_main_dirs(repo_root: Path) -> list[Path]:
+    dirs = sorted(
+        p for p in repo_root.glob("babble-*/src/main") if p.is_dir()
+    )
+    if (repo_root / "src/main").is_dir():
+        dirs.append(repo_root / "src/main")
+    return dirs
 
 
 def count_physical_lines(path: Path) -> int:
@@ -81,6 +92,9 @@ def load_grandfathered_ceilings(repo_root: Path) -> dict[str, int]:
 
 
 def collect_git_churn(repo_root: Path, since: str) -> dict[str, tuple[int, int, int]]:
+    src_paths = [p.relative_to(repo_root).as_posix() for p in module_src_main_dirs(repo_root)]
+    if not src_paths:
+        return {}
     # Check if `since` is a valid git revision; otherwise treat as --since=<date>
     rev_check = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", f"{since}^{{commit}}"],
@@ -89,9 +103,9 @@ def collect_git_churn(repo_root: Path, since: str) -> dict[str, tuple[int, int, 
         stderr=subprocess.DEVNULL,
     )
     if rev_check.returncode == 0:
-        cmd = ["git", "log", f"{since}..HEAD", "--numstat", "--format=tformat:__COMMIT__", "--", "src/main"]
+        cmd = ["git", "log", f"{since}..HEAD", "--numstat", "--format=tformat:__COMMIT__", "--", *src_paths]
     else:
-        cmd = ["git", "log", f"--since={since}", "--numstat", "--format=tformat:__COMMIT__", "--", "src/main"]
+        cmd = ["git", "log", f"--since={since}", "--numstat", "--format=tformat:__COMMIT__", "--", *src_paths]
 
     proc = subprocess.run(
         cmd,
@@ -146,25 +160,25 @@ def classify(lines: int) -> str:
 def scan_sources(repo_root: Path, since: str | None) -> list[FileMetric]:
     ceilings = load_grandfathered_ceilings(repo_root)
     churn = collect_git_churn(repo_root, since) if since else {}
-    src_main = repo_root / "src/main"
     metrics: list[FileMetric] = []
-    for path in sorted(src_main.rglob("*")):
-        if not path.is_file() or path.suffix not in SOURCE_EXTENSIONS:
-            continue
-        rel = path.relative_to(repo_root).as_posix()
-        lines = count_physical_lines(path)
-        c, a, d = churn.get(rel, (0, 0, 0))
-        metrics.append(
-            FileMetric(
-                path=rel,
-                lines=lines,
-                tier=classify(lines),
-                grandfathered_ceiling=ceilings.get(rel),
-                recent_commits=c,
-                recent_added=a,
-                recent_deleted=d,
+    for src_main in module_src_main_dirs(repo_root):
+        for path in sorted(src_main.rglob("*")):
+            if not path.is_file() or path.suffix not in SOURCE_EXTENSIONS:
+                continue
+            rel = path.relative_to(repo_root).as_posix()
+            lines = count_physical_lines(path)
+            c, a, d = churn.get(rel, (0, 0, 0))
+            metrics.append(
+                FileMetric(
+                    path=rel,
+                    lines=lines,
+                    tier=classify(lines),
+                    grandfathered_ceiling=ceilings.get(rel),
+                    recent_commits=c,
+                    recent_added=a,
+                    recent_deleted=d,
+                )
             )
-        )
     metrics.sort(key=lambda m: (-m.lines, m.path))
     return metrics
 
