@@ -9,7 +9,6 @@ import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.jvm.Operators;
 
 /**
  * Binding registration, capture resolution, and operator-dispatch emitter for {@link TypingPass} /
@@ -254,8 +253,9 @@ final class TypedBindingEmitter {
         return out;
     }
 
-    TypedExpr.ResolvedOperator resolveOperatorDispatch(ParserRuleContext ctx, String op) {
-        if (op == null) {
+    TypedExpr.ResolvedOperator resolveOperatorDispatch(
+            ParserRuleContext ctx, String methodName, Type... candidateLhsTypes) {
+        if (methodName == null) {
             return null;
         }
         TypeChecker.ResolvedOverloadCall ov = b.results.resolvedOverloadCalls.get(ctx);
@@ -264,14 +264,78 @@ final class TypedBindingEmitter {
                     ov.directTarget() != null
                             ? b.callableIds.getOrDefault(ov.directTarget(), -1)
                             : -1;
+            List<Integer> ids = cid > 0 ? List.of(cid) : List.of();
             return new TypedExpr.ResolvedOperator(
-                    Operators.method(op), cid, true, ov.altIndex(), null, null);
+                    methodName, cid, ids, true, ov.altIndex(), null, null);
         }
         Method jm = b.checker.callSolver.resolvedMethod(ctx);
         if (jm != null) {
-            return new TypedExpr.ResolvedOperator(jm.getName(), -1, false, -1, null, jm);
+            return new TypedExpr.ResolvedOperator(jm.getName(), -1, List.of(), false, -1, null, jm);
         }
-        return null;
+        java.util.LinkedHashSet<Integer> cids = new java.util.LinkedHashSet<>();
+        TypeNode singleOwner = null;
+        int ownerCount = 0;
+        if (candidateLhsTypes != null) {
+            for (Type lhs : candidateLhsTypes) {
+                if (lhs == null) {
+                    continue;
+                }
+                for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(lhs))) {
+                    if (m instanceof Type.Instance inst) {
+                        TypeNode.Member mem = MemberTypes.findMember(inst.node(), methodName);
+                        if (mem == null) {
+                            continue;
+                        }
+                        if (ownerCount == 0) {
+                            singleOwner = inst.node();
+                        } else if (singleOwner != inst.node()) {
+                            singleOwner = null;
+                        }
+                        ownerCount++;
+                        if (mem.function != null) {
+                            int cid = b.callableIds.getOrDefault(mem.function, -1);
+                            if (cid > 0) {
+                                cids.add(cid);
+                            }
+                        }
+                        for (BabbleParser.FunctionLiteralContext alt : mem.overloadFunctions) {
+                            int cid = b.callableIds.getOrDefault(alt, -1);
+                            if (cid > 0) {
+                                cids.add(cid);
+                            }
+                        }
+                        Type mt = b.checker.memberType(inst.node(), mem);
+                        if (mt instanceof Type.Function tf) {
+                            BabbleParser.FunctionLiteralContext lit =
+                                    b.results.functionLiterals.get(tf);
+                            if (lit != null) {
+                                int cid = b.callableIds.getOrDefault(lit, -1);
+                                if (cid > 0) {
+                                    cids.add(cid);
+                                }
+                            }
+                        } else if (mt instanceof Type.Overloaded ovt) {
+                            for (Type.Function tf : ovt.alternatives()) {
+                                BabbleParser.FunctionLiteralContext lit =
+                                        b.results.functionLiterals.get(tf);
+                                if (lit != null) {
+                                    int cid = b.callableIds.getOrDefault(lit, -1);
+                                    if (cid > 0) {
+                                        cids.add(cid);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (cids.isEmpty() && ownerCount == 0) {
+            return null;
+        }
+        int singleCid = cids.size() == 1 ? cids.iterator().next() : -1;
+        return new TypedExpr.ResolvedOperator(
+                methodName, singleCid, List.copyOf(cids), false, -1, singleOwner, null);
     }
 
     boolean isInterfaceOwner(int typeDeclId) {

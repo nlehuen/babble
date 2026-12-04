@@ -743,6 +743,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.CallBabble cb -> calls.evalCall(cb);
             case TypedExpr.CallMethod cm -> calls.evalCall(cm);
             case TypedExpr.CallJava cj -> calls.evalCall(cj);
+            case TypedExpr.CallCollection cc -> calls.evalCall(cc);
             case TypedExpr.CallSuper cs -> calls.evalCall(cs);
             case TypedExpr.InvokeValue iv -> calls.evalCall(iv);
             case TypedExpr.NewBabble nb -> calls.evalCall(nb);

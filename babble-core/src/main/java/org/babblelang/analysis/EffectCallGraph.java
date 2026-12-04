@@ -16,7 +16,6 @@ import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.ClassShape;
-import org.babblelang.runtime.jvm.Operators;
 
 /**
  * AST-free intra-file call graph builder over {@link TypedCallable}s (functions, constructors,
@@ -129,6 +128,8 @@ final class EffectCallGraph {
                 addArgFunctionTargets(ctx, iv.args(), callableSet, out);
             }
             case TypedExpr.CallJava cj -> addArgFunctionTargets(ctx, cj.args(), callableSet, out);
+            case TypedExpr.CallCollection cc ->
+                    addArgFunctionTargets(ctx, cc.args(), callableSet, out);
             case TypedExpr.CallSuper cs -> addArgFunctionTargets(ctx, cs.args(), callableSet, out);
             case TypedExpr.FieldRead fr -> {
                 if (fr.receiver() != null) {
@@ -146,53 +147,34 @@ final class EffectCallGraph {
                 }
             }
             case TypedExpr.BinaryOp bin -> {
-                String op = bin.op();
-                if ("+".equals(op)) {
+                if ("+".equals(bin.op())) {
                     addToStringTargets(ctx, bin.left().type(), callableSet, out);
                     addToStringTargets(ctx, bin.right().type(), callableSet, out);
                 }
-                String opMethod = Operators.method(op);
-                if (opMethod != null) {
-                    addOperatorTargets(ctx, bin.left().type(), opMethod, callableSet, out);
-                }
+                addResolvedOperatorTargets(bin.methodDispatch(), callableSet, out);
             }
-            case TypedExpr.UnaryOp un -> {
-                if (un.op() == TypedExpr.UnaryKind.NEGATE) {
-                    addOperatorTargets(
-                            ctx, un.operand().type(), Operators.NEGATE, callableSet, out);
-                } else if (un.op() == TypedExpr.UnaryKind.BIT_NOT) {
-                    addOperatorTargets(
-                            ctx, un.operand().type(), Operators.BIT_NOT, callableSet, out);
-                }
-            }
+            case TypedExpr.UnaryOp un ->
+                    addResolvedOperatorTargets(un.methodDispatch(), callableSet, out);
             case TypedExpr.Assign assign -> {
                 String baseOp = assign.compoundOp();
                 if (baseOp != null) {
-                    Type lhsType = compoundAssignLhsType(ctx, assign);
                     if ("+".equals(baseOp)) {
+                        Type lhsType = compoundAssignLhsType(ctx, assign);
                         addToStringTargets(ctx, lhsType, callableSet, out);
                         addToStringTargets(ctx, assign.rhs().type(), callableSet, out);
                     }
-                    String opMethod = Operators.method(baseOp);
-                    if (opMethod != null) {
-                        addOperatorTargets(ctx, lhsType, opMethod, callableSet, out);
-                        addOperatorTargets(ctx, assign.type(), opMethod, callableSet, out);
-                    }
+                    addResolvedOperatorTargets(assign.compoundMethod(), callableSet, out);
                 }
             }
             case TypedExpr.FieldWrite fw -> {
                 String baseOp = fw.compoundOp();
                 if (baseOp != null) {
-                    Type lhsType = compoundFieldWriteLhsType(ctx, fw);
                     if ("+".equals(baseOp)) {
+                        Type lhsType = compoundFieldWriteLhsType(ctx, fw);
                         addToStringTargets(ctx, lhsType, callableSet, out);
                         addToStringTargets(ctx, fw.rhs().type(), callableSet, out);
                     }
-                    String opMethod = Operators.method(baseOp);
-                    if (opMethod != null) {
-                        addOperatorTargets(ctx, lhsType, opMethod, callableSet, out);
-                        addOperatorTargets(ctx, fw.type(), opMethod, callableSet, out);
-                    }
+                    addResolvedOperatorTargets(fw.compoundMethod(), callableSet, out);
                 }
             }
             default -> {}
@@ -298,6 +280,21 @@ final class EffectCallGraph {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private static void addResolvedOperatorTargets(
+            TypedExpr.ResolvedOperator op, Set<Integer> callableSet, Set<Integer> out) {
+        if (op == null) {
+            return;
+        }
+        if (op.targetCallableId() > 0 && callableSet.contains(op.targetCallableId())) {
+            out.add(op.targetCallableId());
+        }
+        for (int cid : op.targetCallableIds()) {
+            if (cid > 0 && callableSet.contains(cid)) {
+                out.add(cid);
             }
         }
     }

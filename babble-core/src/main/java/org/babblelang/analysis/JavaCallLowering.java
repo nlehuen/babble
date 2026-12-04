@@ -26,6 +26,45 @@ final class JavaCallLowering {
         return cj != null && cj.member() != null && cj.member().method() != null;
     }
 
+    static Reachability.Origin evalResolvedCollectionMethod(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            CallTargetResolver resolver,
+            TypedExpr.CallCollection call,
+            String calleeLabel,
+            Method m,
+            boolean varArgs,
+            boolean opaqueSlotStore,
+            TypedExpr receiverExpr,
+            Reachability.Origin recvOrig,
+            TypedExpr[] argExprs,
+            String[] argLabels,
+            Reachability.Origin[] argOrigins,
+            Type resType) {
+        EffectChecker.JavaCallProfile profile =
+                ec.javaResolver.resolveJavaMethodProfile(m.getDeclaringClass(), m.getName(), m);
+        return applyJavaCall(
+                ec,
+                w,
+                resolver,
+                call,
+                calleeLabel,
+                profile,
+                m.getDeclaringClass(),
+                m.getName(),
+                m.getParameterTypes(),
+                m.getGenericParameterTypes(),
+                varArgs,
+                opaqueSlotStore && profile.shallow(),
+                receiverExpr,
+                recvOrig,
+                Reachability.Origin.IMMUTABLE,
+                argExprs,
+                argLabels,
+                argOrigins,
+                resType);
+    }
+
     static Reachability.Origin tryEvalJavaCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
@@ -135,6 +174,7 @@ final class JavaCallLowering {
                 rm.getParameterTypes(),
                 rm.getGenericParameterTypes(),
                 varArgs,
+                false,
                 instanceRecv,
                 recvOrig,
                 calleeOrig,
@@ -175,6 +215,7 @@ final class JavaCallLowering {
                 samTypes,
                 samTypes,
                 false,
+                false,
                 isClassRecv ? null : receiverExpr,
                 recvOrig,
                 calleeOrig,
@@ -210,6 +251,7 @@ final class JavaCallLowering {
                 rc.getParameterTypes(),
                 rc.getGenericParameterTypes(),
                 varArgs,
+                false,
                 null,
                 Reachability.Origin.IMMUTABLE,
                 Reachability.Origin.IMMUTABLE,
@@ -315,6 +357,7 @@ final class JavaCallLowering {
                 null,
                 null,
                 false,
+                false,
                 null,
                 Reachability.Origin.IMMUTABLE,
                 Reachability.Origin.IMMUTABLE,
@@ -336,6 +379,7 @@ final class JavaCallLowering {
             Class<?>[] javaParamTypes,
             java.lang.reflect.Type[] genericParamTypes,
             boolean varArgs,
+            boolean opaqueSlotStore,
             TypedExpr receiverExpr,
             Reachability.Origin recvOrig,
             Reachability.Origin calleeOrig,
@@ -482,11 +526,6 @@ final class JavaCallLowering {
         boolean keepFreshRecvOnEscape =
                 profile.purity().mutatesNothing()
                         && (owner == null || !Throwable.class.isAssignableFrom(owner));
-        boolean opaqueSlotStore =
-                owner != null
-                        && java.util.List.class.isAssignableFrom(owner)
-                        && ("set".equals(methodName) || "add".equals(methodName))
-                        && profile.shallow();
         CallContract contract =
                 new CallContract(
                         effects,

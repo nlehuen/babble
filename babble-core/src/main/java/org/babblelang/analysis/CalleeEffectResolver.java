@@ -27,6 +27,7 @@ final class CalleeEffectResolver {
     static EffectSet resolve(EffectChecker ec, TypedProgramTree tree, TypedExpr call) {
         return switch (call) {
             case TypedExpr.CallJava cj -> resolveJavaCall(ec, cj);
+            case TypedExpr.CallCollection cc -> resolveJavaMember(ec, cc.backingMethod());
             case TypedExpr.CallSuper cs ->
                     resolveCalleeType(
                             ec,
@@ -86,20 +87,27 @@ final class CalleeEffectResolver {
     }
 
     private static EffectSet resolveJavaCall(EffectChecker ec, TypedExpr.CallJava cj) {
-        Method rm = cj.member().method();
+        return resolveJavaMember(ec, cj.member());
+    }
+
+    private static EffectSet resolveJavaMember(EffectChecker ec, TypedExpr.JavaMemberRef member) {
+        if (member == null) {
+            return null;
+        }
+        Method rm = member.method();
         if (rm != null) {
             return ec.javaResolver
                     .resolveJavaMethodProfile(rm.getDeclaringClass(), rm.getName(), rm)
                     .effects();
         }
-        Constructor<?> rc = cj.member().constructor();
+        Constructor<?> rc = member.constructor();
         if (rc != null) {
             return ec.javaResolver
                     .resolveJavaConstructorProfile(rc.getDeclaringClass(), rc)
                     .effects();
         }
         return ec.javaResolver
-                .resolveJavaMethodProfile(cj.member().owner(), cj.member().name(), null)
+                .resolveJavaMethodProfile(member.owner(), member.name(), null)
                 .effects();
     }
 

@@ -367,6 +367,9 @@ final class AlgebraicTermExtractor {
             case TypedExpr.CallJava cj ->
                     extractPureCall(
                             cj, cj.receiver(), cj.args(), paramIndex, locals, stateField, budget);
+            case TypedExpr.CallCollection cc ->
+                    extractPureCall(
+                            cc, cc.receiver(), cc.args(), paramIndex, locals, stateField, budget);
             case TypedExpr.CallBabble cb ->
                     extractPureCall(cb, null, cb.args(), paramIndex, locals, stateField, budget);
             case TypedExpr.CallMethod cm ->
@@ -761,6 +764,7 @@ final class AlgebraicTermExtractor {
             last = unwrapSingleBlock(ret.value());
         }
         if (last instanceof TypedExpr.CallJava
+                || last instanceof TypedExpr.CallCollection
                 || last instanceof TypedExpr.CallBabble
                 || last instanceof TypedExpr.CallMethod
                 || last instanceof TypedExpr.InvokeValue) {
@@ -935,6 +939,18 @@ final class AlgebraicTermExtractor {
                     + ":"
                     + argCount;
         }
+        if (call instanceof TypedExpr.CallCollection cc) {
+            Method rm = cc.backingMethod() != null ? cc.backingMethod().method() : null;
+            if (rm != null) {
+                return "java:"
+                        + rm.getDeclaringClass().getName()
+                        + "."
+                        + rm.getName()
+                        + ":"
+                        + rm.getParameterCount();
+            }
+            return "col:" + cc.receiverKind().name() + "." + cc.methodName() + ":" + argCount;
+        }
         if (call instanceof TypedExpr.CallBabble cb && cb.targetCallableId() > 0) {
             TypedCallable target = ctx.tree().callable(cb.targetCallableId());
             if (target != null && (!target.capturedBindings().isEmpty() || target.hasThis())) {
@@ -1005,6 +1021,7 @@ final class AlgebraicTermExtractor {
     private static List<TypedExpr.CallArg> callArgsOf(TypedExpr call) {
         return switch (call) {
             case TypedExpr.CallJava cj -> cj.args();
+            case TypedExpr.CallCollection cc -> cc.args();
             case TypedExpr.CallBabble cb -> cb.args();
             case TypedExpr.CallMethod cm -> cm.args();
             case TypedExpr.InvokeValue iv -> iv.args();
@@ -1015,6 +1032,7 @@ final class AlgebraicTermExtractor {
     private static TypedExpr callReceiverOf(TypedExpr call) {
         return switch (call) {
             case TypedExpr.CallJava cj -> cj.receiver();
+            case TypedExpr.CallCollection cc -> cc.receiver();
             case TypedExpr.CallMethod cm -> cm.isStatic() ? null : cm.receiver();
             default -> null;
         };

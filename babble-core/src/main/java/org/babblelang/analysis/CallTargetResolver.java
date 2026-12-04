@@ -40,6 +40,7 @@ final class CallTargetResolver {
                             : CollectionEffectAnalyzer.evalCoreCollectionCall(
                                     ec, w, "array", an, an.args());
             case TypedExpr.CallJava cj -> evalCallJava(cj);
+            case TypedExpr.CallCollection cc -> evalCallCollection(cc);
             case TypedExpr.CallSuper cs -> evalCallSuper(cs);
             case TypedExpr.CallMethod cm -> evalCallMethod(cm);
             case TypedExpr.NewBabble nb -> evalNewBabble(nb);
@@ -73,6 +74,25 @@ final class CallTargetResolver {
             }
         }
         EvalArgs ev = evalArgs(cj.args());
+        if (receiverExpr != null && cj.member() != null && cj.member().method() != null) {
+            Type rangeElem =
+                    Type.rangeElement(
+                            TypeAlgebra.unwrapFrozen(
+                                    Type.withoutNull(w.effectiveType(receiverExpr))));
+            if (rangeElem != null) {
+                return CollectionEffectAnalyzer.evalRangeMethodCall(
+                        ec,
+                        w,
+                        cj,
+                        receiverExpr,
+                        recvOrig,
+                        rangeElem,
+                        cj.member().name(),
+                        cj.member().method(),
+                        ev.exprs,
+                        cj.type());
+            }
+        }
         Reachability.Origin out =
                 JavaCallLowering.tryEvalJavaCall(
                         ec,
@@ -89,6 +109,14 @@ final class CallTargetResolver {
                         ev.origins,
                         cj.type());
         return out != null ? out : Reachability.Origin.IMMUTABLE;
+    }
+
+    private Reachability.Origin evalCallCollection(TypedExpr.CallCollection cc) {
+        Reachability.Origin recvOrig =
+                cc.receiver() != null ? w.eval(cc.receiver()) : Reachability.Origin.IMMUTABLE;
+        EvalArgs ev = evalArgs(cc.args());
+        return CollectionEffectAnalyzer.evalCollectionMethodCall(
+                ec, w, this, cc, recvOrig, ev.exprs, ev.labels, ev.origins);
     }
 
     private Reachability.Origin evalCallSuper(TypedExpr.CallSuper cs) {
@@ -289,8 +317,6 @@ final class CallTargetResolver {
         Type arrayRecvType = null;
         Type.Array arrayRecv = null;
         String arrayMethodName = null;
-        Type rangeElemType = null;
-        String rangeMethodName = null;
         if (receiverExpr != null) {
             Type recvType = w.effectiveType(receiverExpr);
             Type unwrappedRecv = TypeAlgebra.unwrapFrozen(recvType);
@@ -299,9 +325,6 @@ final class CallTargetResolver {
                 arrayRecvType = recvType;
                 arrayRecv = arr;
                 arrayMethodName = memberName;
-            } else if (Type.rangeElement(unwrappedRecv) != null) {
-                rangeElemType = Type.rangeElement(unwrappedRecv);
-                rangeMethodName = memberName;
             }
             if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
                 boolean preserveSizeDet =
@@ -332,18 +355,6 @@ final class CallTargetResolver {
                     args,
                     ev.exprs,
                     ev.origins,
-                    resType);
-        }
-        if (rangeMethodName != null) {
-            return CollectionEffectAnalyzer.evalRangeMethodCall(
-                    ec,
-                    w,
-                    call,
-                    receiverExpr,
-                    recvOrig,
-                    rangeElemType,
-                    rangeMethodName,
-                    ev.exprs,
                     resType);
         }
 

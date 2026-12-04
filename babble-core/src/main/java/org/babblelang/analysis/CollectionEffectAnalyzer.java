@@ -924,6 +924,40 @@ final class CollectionEffectAnalyzer {
                 w);
     }
 
+    static Reachability.Origin evalCollectionMethodCall(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            CallTargetResolver resolver,
+            TypedExpr.CallCollection cc,
+            Reachability.Origin recvOrig,
+            TypedExpr[] argExprs,
+            String[] argLabels,
+            Reachability.Origin[] argOrigins) {
+        java.lang.reflect.Method backing =
+                cc.backingMethod() != null ? cc.backingMethod().method() : null;
+        if (backing == null) {
+            return Reachability.Origin.IMMUTABLE;
+        }
+        boolean opaqueSlotStore =
+                cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST
+                        && ("set".equals(cc.methodName()) || "add".equals(cc.methodName()));
+        return JavaCallLowering.evalResolvedCollectionMethod(
+                ec,
+                w,
+                resolver,
+                cc,
+                w.tree.textOf(cc.calleeSpan(), cc.methodName()),
+                backing,
+                cc.isVarArgs(),
+                opaqueSlotStore,
+                cc.receiver(),
+                recvOrig,
+                argExprs,
+                argLabels,
+                argOrigins,
+                cc.type());
+    }
+
     static Reachability.Origin evalRangeMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
@@ -932,30 +966,18 @@ final class CollectionEffectAnalyzer {
             Reachability.Origin recvOrig,
             Type elemType,
             String methodName,
+            java.lang.reflect.Method resolvedMethod,
             TypedExpr[] argExprs,
             Type resType) {
         if (resType == Type.ERROR) {
             return Reachability.Origin.IMMUTABLE;
         }
-        Class<?> ownerClass = rangeRuntimeClass(elemType);
-        Class<?>[] paramTypes =
-                switch (methodName) {
-                    case "contains" -> new Class<?>[] {Object.class};
-                    case "step" -> new Class<?>[] {elemType == Type.LONG ? long.class : int.class};
-                    case "equals" -> new Class<?>[] {Object.class};
-                    default -> new Class<?>[0];
-                };
-        java.lang.reflect.Method m = null;
-        try {
-            m = ownerClass.getMethod(methodName, paramTypes);
-        } catch (NoSuchMethodException ignored) {
-            // Fall through to name-based lookup below.
-        }
-        if (m == null) {
-            m = JavaEffectResolver.lookupPublicMethod(ownerClass, methodName);
-        }
+        Class<?> ownerClass =
+                resolvedMethod != null
+                        ? resolvedMethod.getDeclaringClass()
+                        : rangeRuntimeClass(elemType);
         EffectChecker.JavaCallProfile prof =
-                ec.javaResolver.resolveJavaMethodProfile(ownerClass, methodName, m);
+                ec.javaResolver.resolveJavaMethodProfile(ownerClass, methodName, resolvedMethod);
         EffectSet eff = prof.effects();
         if ("step".equals(methodName)
                 && argExprs.length == 1

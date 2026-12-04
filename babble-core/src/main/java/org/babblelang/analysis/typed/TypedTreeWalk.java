@@ -119,6 +119,12 @@ public final class TypedTreeWalk {
                     acceptIfNonNull(arg.expr(), visitor);
                 }
             }
+            case TypedExpr.CallCollection cc -> {
+                acceptIfNonNull(cc.receiver(), visitor);
+                for (TypedExpr.CallArg arg : cc.args()) {
+                    acceptIfNonNull(arg.expr(), visitor);
+                }
+            }
             case TypedExpr.CallSuper cs -> {
                 acceptIfNonNull(cs.superRef(), visitor);
                 for (TypedExpr.CallArg arg : cs.args()) {

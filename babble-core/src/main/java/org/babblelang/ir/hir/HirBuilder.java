@@ -494,6 +494,8 @@ public final class HirBuilder {
                     callLowerer.lowerCall(cm, cm.args(), tree.textOf(cm.calleeSpan()), -1);
             case TypedExpr.CallJava cj ->
                     callLowerer.lowerCall(cj, cj.args(), tree.textOf(cj.calleeSpan()), -1);
+            case TypedExpr.CallCollection cc ->
+                    callLowerer.lowerCall(cc, cc.args(), tree.textOf(cc.calleeSpan()), -1);
             case TypedExpr.CallSuper cs ->
                     callLowerer.lowerCall(cs, cs.args(), tree.textOf(cs.calleeSpan()), -1);
             case TypedExpr.InvokeValue iv ->
