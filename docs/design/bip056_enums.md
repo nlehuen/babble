@@ -285,7 +285,7 @@ When `of T` is specified:
 | `E.valueOf(name: string)` | `E?`               | All enums        | `pure nothrow @TERMINATING`                     | Returns the canonical constant matching `name` (canonical **or alias** name), or `null` if none exists (`BIP051-D8` Tier 1 nullable absence). |
 | `E.fromValue(v: T)`       | `E?`               | `enum of T` only | `pure` (`nothrow` when `T`'s `==` is `nothrow`) | Returns the **unique** canonical constant with `c.value == v`, or `null` if none matches (`E.fromValue(e.value) == e` always holds).          |
 
-**Note on `E.values()` and `BIP053-P3`:** Under today's implemented type system (`BIP007`/`BIP044`), `E.values()` returns `frozen list of E` (matching `std/sys.args: frozen list of string` in `BIP051`). When `BIP053-P3` retires `frozen` in favor of the 2×3 `{const, mut} × {unique, @BORROWED, shared}` grid, `E.values()` migrates uniformly with `sys.args` to `const shared list of E`.
+**Note on `E.values()` and `BIP053-P3`:** Under today's implemented type system (`BIP007`/`BIP044`), `E.values()` returns `frozen list of E` (matching `std/sys.args: frozen list of string` in `BIP051`). When `BIP053-P3` retires `frozen` in favor of the 2×3 `{const, mut} × {unique, @BORROWED, shared}` grid, `E.values()` migrates uniformly with `sys.args` to the `const shared` capability cell (written `shared list of E` in surface syntax per `BIP053-D4`, since `const` is unmarked).
 
 ---
 
