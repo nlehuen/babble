@@ -8,6 +8,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -57,7 +58,6 @@ final class TypedTreeEmitter {
     final Map<BindingId, Integer> boundCallableIds = new LinkedHashMap<>();
     final Map<ParserRuleContext, TypedExpr> exprByCtx = new IdentityHashMap<>();
 
-    final Map<Integer, Integer> exprWidenRanks = new java.util.HashMap<>();
     final Map<Integer, Object> resolvedLiterals = new java.util.HashMap<>();
     final Map<Integer, String> exprCallChecks = new java.util.HashMap<>();
     final Map<Integer, LoweringTargets.JavaSamTarget> exprSamTargets = new java.util.HashMap<>();
@@ -163,7 +163,6 @@ final class TypedTreeEmitter {
 
         org.babblelang.analysis.typed.TypedTypingFacts typingFacts =
                 new org.babblelang.analysis.typed.TypedTypingFacts(
-                        exprWidenRanks,
                         resolvedLiterals,
                         exprCallChecks,
                         exprSamTargets,
@@ -247,33 +246,28 @@ final class TypedTreeEmitter {
             }
         }
         TypedExpr built = dispatchExpr(ctx);
-        recordExprFacts(ctx, built);
+        TypedExpr factTarget = built instanceof TypedExpr.Widen w ? w.expr() : built;
+        recordExprFacts(ctx, factTarget);
         if (ctx != rawCtx) {
-            recordExprFacts(rawCtx, built);
+            recordExprFacts(rawCtx, factTarget);
         }
-        if (!(ctx instanceof BabbleParser.ForExpressionContext)) {
+        boolean selfHandledWiden =
+                ctx instanceof BabbleParser.ForExpressionContext
+                        || ctx instanceof BabbleParser.DefExpressionContext
+                        || (ctx instanceof BabbleParser.AssignExpressionContext ac
+                                && Operators.compound(ac.op.getText()) == null);
+        if (!selfHandledWiden) {
+            ParserRuleContext widenOrigin = ctx;
             Integer rank = results.widened.get(ctx);
             if ((rank == null || rank <= 0) && ctx != rawCtx) {
                 rank = results.widened.get(rawCtx);
+                widenOrigin = rawCtx;
             }
             if (rank != null && rank > 0) {
-                exprWidenRanks.put(built.nodeId(), rank);
-                if (!(ctx instanceof BabbleParser.DefExpressionContext)
-                        && !(ctx instanceof BabbleParser.AssignExpressionContext)) {
-                    Type widenedType = wideningRankToType(rank);
-                    if (widenedType != null) {
-                        TypedExpr wrapped =
-                                new TypedExpr.Widen(
-                                        nextNodeId++,
-                                        built,
-                                        rank,
-                                        widenedType,
-                                        built.span(),
-                                        origin(ctx));
-                        exprByNodeId.put(wrapped.nodeId(), wrapped);
-                        exprWidenRanks.put(wrapped.nodeId(), rank);
-                        built = wrapped;
-                    }
+                if (!(built instanceof TypedExpr.Widen existing
+                        && existing.targetRank() == rank
+                        && Objects.equals(existing.astOrigin(), origin(widenOrigin)))) {
+                    built = maybeWrapWiden(built, rank, widenOrigin);
                 }
             }
         }
@@ -282,6 +276,21 @@ final class TypedTreeEmitter {
             exprByCtx.put(rawCtx, built);
         }
         return built;
+    }
+
+    TypedExpr maybeWrapWiden(TypedExpr inner, int rank, ParserRuleContext originCtx) {
+        if (inner == null || rank <= 0) {
+            return inner;
+        }
+        Type widenedType = wideningRankToType(rank);
+        if (widenedType == null) {
+            return inner;
+        }
+        TypedExpr wrapped =
+                new TypedExpr.Widen(
+                        nextNodeId++, inner, rank, widenedType, inner.span(), origin(originCtx));
+        exprByNodeId.put(wrapped.nodeId(), wrapped);
+        return wrapped;
     }
 
     private void recordExprFacts(ParserRuleContext ctx, TypedExpr node) {
@@ -446,24 +455,23 @@ final class TypedTreeEmitter {
             case BabbleParser.RecurseContext c -> buildRecurse(c);
             case BabbleParser.LongLiteralContext c ->
                     literal(c, TypedExpr.LiteralKind.LONG, decls.parseLongLit(c));
-            case BabbleParser.IntegerContext c ->
-                    new TypedExpr.Literal(
-                            nextNodeId++,
-                            integerKind(typeOf(c)),
-                            decls.parseIntLit(c),
-                            c.getText(),
-                            typeOf(c),
-                            spanOf(c),
-                            origin(c));
+            case BabbleParser.IntegerContext c -> {
+                Object val = decls.parseIntLit(c);
+                yield new TypedExpr.Literal(
+                        nextNodeId++,
+                        literalKindForNumber(val, typeOf(c)),
+                        val,
+                        c.getText(),
+                        typeOf(c),
+                        spanOf(c),
+                        origin(c));
+            }
             case BabbleParser.FloatLiteralContext c ->
                     literal(c, TypedExpr.LiteralKind.FLOAT, decls.parseFloatLit(c));
-            case BabbleParser.DoubleContext c ->
-                    literal(
-                            c,
-                            typeOf(c) == Type.FLOAT
-                                    ? TypedExpr.LiteralKind.FLOAT
-                                    : TypedExpr.LiteralKind.DOUBLE,
-                            decls.parseDoubleLit(c));
+            case BabbleParser.DoubleContext c -> {
+                Object val = decls.parseDoubleLit(c);
+                yield literal(c, literalKindForNumber(val, typeOf(c)), val);
+            }
             case BabbleParser.CharLiteralContext c ->
                     literal(c, TypedExpr.LiteralKind.CHAR, decls.parseCharLit(c));
             case BabbleParser.StringContext c ->
@@ -574,7 +582,6 @@ final class TypedTreeEmitter {
                         nextNodeId++,
                         stmts,
                         wrapperCtx != null,
-                        innerWiden,
                         pass.analysis.opensScope(block),
                         bindings.resolveFrameBindings(block),
                         Arrays.asList(pass.analysis.declared(block)),
@@ -585,11 +592,8 @@ final class TypedTreeEmitter {
                         origin(originCtx));
         if (wrapperCtx == null) {
             recordExprFacts(block, blk);
-            if (innerWiden > 0) {
-                exprWidenRanks.put(blk.nodeId(), innerWiden);
-            }
         }
-        return blk;
+        return maybeWrapWiden(blk, innerWiden, block);
     }
 
     private TypedExpr buildIf(BabbleParser.IfExprContext ctx, ParserRuleContext outer) {
@@ -608,10 +612,7 @@ final class TypedTreeEmitter {
             recordExprFacts(ctx, node);
         }
         int innerWiden = results.widened.getOrDefault(ctx, 0);
-        if (innerWiden > 0) {
-            exprWidenRanks.merge(node.nodeId(), innerWiden, Math::max);
-        }
-        return node;
+        return maybeWrapWiden(node, innerWiden, ctx);
     }
 
     private TypedExpr buildWhile(BabbleParser.WhileExpressionContext ctx) {
@@ -723,7 +724,6 @@ final class TypedTreeEmitter {
                             bindings.resolveFrameBindings(cc),
                             cc.guard != null ? buildExpr(cc.guard) : null,
                             buildBlock(cc.armBlock, null),
-                            results.widened.getOrDefault(cc.armBlock, 0),
                             spanOf(cc),
                             origin(cc)));
         }
@@ -737,11 +737,7 @@ final class TypedTreeEmitter {
                             : null;
             elseArm =
                     new TypedExpr.TypedMatchElse(
-                            eb,
-                            buildBlock(ec.elseBlock, null),
-                            results.widened.getOrDefault(ec.elseBlock, 0),
-                            spanOf(ec),
-                            origin(ec));
+                            eb, buildBlock(ec.elseBlock, null), spanOf(ec), origin(ec));
         }
         boolean exhaustive = Boolean.TRUE.equals(checker.matchTyper.matchExhaustive().get(ctx));
         return new TypedExpr.Match(
@@ -787,6 +783,10 @@ final class TypedTreeEmitter {
                 && unwrappedInit instanceof TypedExpr.Lambda lam) {
             boundCallableIds.put(binding, lam.callableId());
         }
+        int defWiden = results.widened.getOrDefault(ctx, 0);
+        if (defWiden > 0 && init != null) {
+            init = maybeWrapWiden(init, defWiden, ctx);
+        }
         return new TypedExpr.LocalDecl(
                 nextNodeId++,
                 binding,
@@ -820,6 +820,12 @@ final class TypedTreeEmitter {
         SourceSpan valueSpan = spanOf(ctx.value);
         SourceSpan recvSpan = recvCtx != null ? spanOf(recvCtx) : null;
         TypedExpr rhs = buildExpr(ctx.value);
+        if (compoundOp == null) {
+            int assignWiden = results.widened.getOrDefault(ctx, 0);
+            if (assignWiden > 0) {
+                rhs = maybeWrapWiden(rhs, assignWiden, ctx);
+            }
+        }
         TypedExpr.ResolvedOperator resolvedOp = bindings.resolveOperatorDispatch(ctx, compoundOp);
 
         if (recvCtx == null) {
@@ -1220,7 +1226,22 @@ final class TypedTreeEmitter {
         return results.resolvedLiterals.get(ctx);
     }
 
-    private TypedExpr.LiteralKind integerKind(Type t) {
+    private static TypedExpr.LiteralKind literalKindForNumber(Object val, Type t) {
+        if (val instanceof Byte) {
+            return TypedExpr.LiteralKind.BYTE;
+        }
+        if (val instanceof Short) {
+            return TypedExpr.LiteralKind.SHORT;
+        }
+        if (val instanceof Long) {
+            return TypedExpr.LiteralKind.LONG;
+        }
+        if (val instanceof Float) {
+            return TypedExpr.LiteralKind.FLOAT;
+        }
+        if (val instanceof Double) {
+            return TypedExpr.LiteralKind.DOUBLE;
+        }
         if (t == Type.BYTE) {
             return TypedExpr.LiteralKind.BYTE;
         }
@@ -1229,6 +1250,12 @@ final class TypedTreeEmitter {
         }
         if (t == Type.LONG) {
             return TypedExpr.LiteralKind.LONG;
+        }
+        if (t == Type.FLOAT) {
+            return TypedExpr.LiteralKind.FLOAT;
+        }
+        if (t == Type.DOUBLE) {
+            return TypedExpr.LiteralKind.DOUBLE;
         }
         return TypedExpr.LiteralKind.INT;
     }

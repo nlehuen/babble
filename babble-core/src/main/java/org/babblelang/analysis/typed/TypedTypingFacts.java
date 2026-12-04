@@ -19,9 +19,8 @@ public final class TypedTypingFacts {
     public static final TypedTypingFacts EMPTY =
             new TypedTypingFacts(
                     Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                    Map.of(), Set.of(), Set.of(), Map.of(), Map.of(), Map.of());
+                    Set.of(), Set.of(), Map.of(), Map.of(), Map.of());
 
-    private final Map<Integer, Integer> exprWidenRanks;
     private final Map<Integer, Object> resolvedLiterals;
     private final Map<Integer, String> exprCallChecks;
     private final Map<Integer, LoweringTargets.JavaSamTarget> exprSamTargets;
@@ -37,7 +36,6 @@ public final class TypedTypingFacts {
     private final Map<Integer, TypedExpr> exprByNodeId;
 
     public TypedTypingFacts(
-            Map<Integer, Integer> exprWidenRanks,
             Map<Integer, Object> resolvedLiterals,
             Map<Integer, String> exprCallChecks,
             Map<Integer, LoweringTargets.JavaSamTarget> exprSamTargets,
@@ -51,7 +49,6 @@ public final class TypedTypingFacts {
             Map<Integer, ModuleInterface> staticImportedModules,
             Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets,
             Map<Integer, TypedExpr> exprByNodeId) {
-        this.exprWidenRanks = copyMap(exprWidenRanks);
         this.resolvedLiterals = copyMap(resolvedLiterals);
         this.exprCallChecks = copyMap(exprCallChecks);
         this.exprSamTargets = copyMap(exprSamTargets);
@@ -83,10 +80,6 @@ public final class TypedTypingFacts {
         return src == null || src.isEmpty()
                 ? Map.of()
                 : Collections.unmodifiableMap(new HashMap<>(src));
-    }
-
-    public Map<Integer, Integer> exprWidenRanks() {
-        return exprWidenRanks;
     }
 
     public Map<Integer, Object> resolvedLiterals() {

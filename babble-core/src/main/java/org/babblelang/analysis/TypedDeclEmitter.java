@@ -316,7 +316,14 @@ final class TypedDeclEmitter {
         }
 
         TypedExpr body = b.buildBlock(fn.functionBlock, null);
-        int bodyWiden = b.results.widened.getOrDefault(fn.functionBlock, 0);
+        if (!(body instanceof TypedExpr.Widen)
+                && declaredReturn != null
+                && declaredReturn != Type.ERROR) {
+            int retWiden = b.checker.algebra.wideningRank(body.type(), declaredReturn);
+            if (retWiden > 0) {
+                body = b.maybeWrapWiden(body, retWiden, fn.functionBlock);
+            }
+        }
         b.insideFunctionDepth--;
         b.callableStack.pop();
 
@@ -401,7 +408,6 @@ final class TypedDeclEmitter {
                         Arrays.asList(declNames),
                         declFinals,
                         body,
-                        bodyWiden,
                         TypedTreeEmitter.spanOf(fn),
                         b.origin(fn));
         b.callablesById.put(cid, callable);
@@ -535,7 +541,6 @@ final class TypedDeclEmitter {
                         Arrays.asList(declNames),
                         declFinals,
                         body,
-                        0,
                         TypedTreeEmitter.spanOf(key),
                         b.origin(key));
         b.callablesById.put(cid, callable);
@@ -592,7 +597,6 @@ final class TypedDeclEmitter {
                         List.of(),
                         new boolean[0],
                         body,
-                        0,
                         TypedTreeEmitter.spanOf(initCtx),
                         b.origin(initCtx));
         b.callablesById.put(cid, callable);

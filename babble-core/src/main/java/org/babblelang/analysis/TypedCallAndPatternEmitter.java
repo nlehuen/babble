@@ -299,10 +299,6 @@ final class TypedCallAndPatternEmitter {
             BabbleParser.CallParameterContext cp = rawArgs.get(i);
             ParserRuleContext rawExpr = cp.expression();
             ParserRuleContext unwrapped = ScopeAnalysis.unwrap(rawExpr);
-            int widenRank = b.results.widened.getOrDefault(rawExpr, 0);
-            if (widenRank <= 0 && unwrapped != rawExpr) {
-                widenRank = b.results.widened.getOrDefault(unwrapped, 0);
-            }
             LoweringTargets.JavaSamTarget sam = b.results.samTargets.get(rawExpr);
             if (sam == null && unwrapped != rawExpr) {
                 sam = b.results.samTargets.get(unwrapped);
@@ -318,7 +314,6 @@ final class TypedCallAndPatternEmitter {
                             b.buildExpr(rawExpr),
                             TypedTreeEmitter.spanOf(rawExpr),
                             adapts != null && i < adapts.length ? adapts[i] : null,
-                            widenRank,
                             sam,
                             check,
                             b.origin(cp)));
