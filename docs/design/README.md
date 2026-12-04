@@ -119,6 +119,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP053** | [Sound Babble core: 2×3 reference capabilities, `AliasHeap`, and canonical `TypedTree`](bip053_unified-capabilities-alias-heap-and-typed-tree.md) | 2026-12-01 | Draft (`BIP053-D6`, `D7`, `D9` settled, `BIP053-Q1` → `D9`; `D1`–`D5` revised and `D10`–`D11` proposed 2026-12-02, awaiting review; `BIP053-Q2` → (c); `BIP053-I1` implemented, `BIP053-P2`–`P3` planned)                                            | Babble's own type and effect system made sound in isolation, with Java reaching it only through `CallContract`s from an external provider: a canonical AST-free structured `TypedTree` unifying all five front-end analyzers and `HirBuilder` (`BIP053-I1`); a finite-height `AliasHeap` points-to/region graph with sound strong field updates (`BIP053-P2`); and a 2×3 `{const, mut} × {unique, @BORROWED, shared}` capability grid with transfer and view relations, viewpoint adaptation, and an `AliasHeap`-gated `freeze`, retiring `frozen`, `Bridge 3`, and `readOnlyNarrowedKeys` (`BIP053-P3`) (`RM033`).                                                                                                                                                                |
 | **BIP054** | [Java interop on a sound core: unverified by default, pockets of verification](bip054_java-interop-on-a-sound-core.md)                            | 2026-12-02 | Draft (`BIP054-D1`–`D2` settled, moved from `BIP053`; `D3`–`D4` proposed; `BIP054-Q1`–`Q8` open; `BIP054-P1` planned, `P2`–`P4` tentative)                                                                                                           | Java callees get the top contract unless a pocket narrows it, each fact labelled verified (Babble-compiled classes, bytecode analysis, runtime boundary checks) or trusted (curated axioms); first phase: declarative `unordered`/`aliasesElements` JDK axioms, bytecode-inferred `throwsJavaError`, and the `AxiomParser`/`AxiomData` split (`BIP054-P1`, `BIP036-P9`) (`RM034`).                                                                                                                                                                                                                                                                                                                                                                                                 |
 | **BIP055** | [Multi-module Maven split and `babble-maven-plugin`](bip055_multi-module-maven-and-babble-plugin.md)                                              | 2026-12-03 | Decided (`BIP055-D1`–`D9` settled; `BIP055-P1`–`P5` planned)                                                                                                                                                                                         | Splits Babble into an 8-module Maven reactor (`babble-runtime` with `java.base`-only `module-info.java` and `org.babblelang.effects`, `babble-core` with `std/` and `ServiceLoader` backend SPIs, `babble-backend-jvm`, `babble-backend-wasm`, `babble-cli`, standalone `babble-crib`, `babble-maven-plugin`, and `babble-tests` with `-Pbatest` `jacoco:report-aggregate`), delivers a `javac`-style `babble-maven-plugin` (`compile`, `test-compile`, `package-jar`, `compile-wasm`, `format`, `format-check`, isolated project `ClassLoader`, phased incrementalism), and dogfoods it via standalone `examples/raytracer/pom.xml` and `examples/babblebabble/pom.xml` (amending `BIP035-D2`) (`RM035`).                                                                         |
+| **BIP056** | [Enumerations (`enum`)](bip056_enums.md)                                                                                                          | 2026-12-04 | Decided (`BIP056-D1`–`D14` settled; `BIP056-P1`–`P5` planned)                                                                                                                                                                                        | First-class closed nominal `enum` declarations — both symbolic (`enum (...)`) and value-backed (`enum of T (...)`, including heterogeneous unions like `enum of int \| string` and deeply immutable `record`s, with distinct backing values and explicit constant aliases `def ALIAS = CANONICAL` excluded from `values()` and accepted by `valueOf()`), with methods, `implements`, optional `static (...)`, declaration-order total ordering with smart `ValueOrder` compiler delegation, exhaustive `BIP038` `match` checking (including relational patterns), real JVM `java.lang.Enum` + `TABLESWITCH`, WebAssembly 3.0 WasmGC struct singletons + `br_table`, `-O1`/`-O2` constant/bounds/E-graph optimizations, and `std` `*ErrorKind` migration (`RM036`).                 |
 
 ### Reference / Informational
 
@@ -191,6 +192,7 @@ flowchart BT
     BIP053["BIP053\nSound core: capabilities & TypedTree"]
     BIP054["BIP054\nJava interop on a sound core"]
     BIP055["BIP055\nMulti-module Maven & babblec plugin"]
+    BIP056["BIP056\nEnumerations (enum)"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -236,6 +238,9 @@ flowchart BT
     BIP055 -.->|amends| BIP018
     BIP055 -.->|amends| BIP035
     BIP055 -.->|amends| BIP041
+    BIP056 -.->|amends| BIP002
+    BIP056 -.->|amends| BIP038
+    BIP056 -.->|amends| BIP051
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -313,6 +318,8 @@ flowchart BT
     BIP052 --> BIP032
     BIP052 --> BIP044
     BIP055 --> BIP051
+    BIP056 --> BIP047
+    BIP056 --> BIP052
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -323,7 +330,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP001,BIP002,BIP004,BIP005,BIP006,BIP007,BIP008,BIP009,BIP010,BIP011,BIP012,BIP013,BIP014,BIP016,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP027,BIP028,BIP029,BIP030,BIP031,BIP034,BIP037,BIP038,BIP039,BIP040,BIP042,BIP048,BIP051,BIP052 implemented
     class BIP026,BIP032,BIP035,BIP036,BIP041,BIP047 partial
-    class BIP018,BIP033,BIP055 decided
+    class BIP018,BIP033,BIP055,BIP056 decided
     class BIP015,BIP043,BIP046,BIP049,BIP050,BIP053,BIP054 draft
     class BIP003 obsolete
     class BIP044,BIP045 reference
@@ -384,6 +391,7 @@ flowchart BT
     click BIP053 "bip053_unified-capabilities-alias-heap-and-typed-tree.md"
     click BIP054 "bip054_java-interop-on-a-sound-core.md"
     click BIP055 "bip055_multi-module-maven-and-babble-plugin.md"
+    click BIP056 "bip056_enums.md"
 ```
 
 ## Milestones done
@@ -724,6 +732,20 @@ Deliver [BIP055](bip055_multi-module-maven-and-babble-plugin.md) (`BIP055-D1`–
   - `BIP055-P5`: per-module reverse-dependency incremental recompilation in `babble-maven-plugin`.
 - **Exit criteria:** `mvn -B verify -PO2` and `./src/tools/ci_gate.sh` green across all modules; all 7 `-Pbatest` scopes meet their gates with zero lowered floors; zero split packages and `jlink`-ready `babble-runtime`; all `babble-maven-plugin` `src/it/` scenarios, `examples/raytracer/pom.xml` (byte-identical `assets/scene.ppm`), and `examples/babblebabble/pom.xml` (portability, parse/runtime parity, M2/M3/M5) passing.
 
+### RM036 — Enumerations (`enum`) (`BIP056`)
+
+Deliver [BIP056](bip056_enums.md) (`BIP056-D1`–`D14` settled; `BIP056-P1`–`P5` planned), adding first-class closed nominal `enum` declarations — both symbolic (`enum (...)`) and value-backed (`enum of T (...)`, including heterogeneous unions like `enum of int | string` and deeply immutable `record`s, with distinct backing values and explicit constant aliases `def ALIAS = CANONICAL` excluded from `values()` and accepted by `valueOf()`) — with methods, `implements`, declaration-order total ordering with smart `ValueOrder` compiler delegation, exhaustive `BIP038` `match` checking (including relational patterns), real JVM `java.lang.Enum` + `TABLESWITCH`, WebAssembly 3.0 WasmGC struct singletons + `br_table`, `-O1`/`-O2` constant/bounds/E-graph optimizations, and `std` `*ErrorKind` migration.
+
+- **Spans:** `BIP056`, `BIP002`, `BIP008`, `BIP012`, `BIP016`, `BIP025`, `BIP034`, `BIP035`, `BIP038`, `BIP039`, `BIP042`, `BIP044`, `BIP047`, `BIP051`, `BIP052`, `BIP053`
+- **Depends on:** nothing remaining (`BIP035-I1`–`I5` `babblebabble`, `BIP051` stdlib, `BIP052` `CallContract`, and `BIP053-I1` `TypedTree` are already landed).
+- **Deliverables:**
+  - `BIP056-P1`: pure-`SLL` `enum` grammar (`Babble.g4`), `Babblefmt`, `ClassShape.Kind.ENUM`, `TypeNode`/`TypedModuleSummary`, nominal typing, deeply-immutable `of T` & pure initializer validation, declaration-order comparison & `ValueOrder` monotonicity analysis, zero-capture & `ModalKindTable` deep immutability, and AST-free `TypedTree` emission.
+  - `BIP056-P2`: `BIP038` `match` integration (`MatchTyper` qualified enum constants, `MatchExhaustiveness` `Pat.BabbleEnumConst` across top-level/`E?`/unions/nested records/sequences/relational arms, witnesses, reachability, narrowing, `MatchEffectAnalyzer`).
+  - `BIP056-P3`: `Interpreter` (`BabbleEnumType`/`InterpretedEnumConstant`), `babblebabble` (`BIP035`) parity, target-neutral `HIR` (`HirEnumInfo`, `HirPattern.BabbleEnumConst`, `HirVerifier`, `HirCanonicalPrinter`), and JVM backend (`ClassGen` real `java.lang.Enum<E>`, `MatchEmitter` O(1) `ordinal() + TABLESWITCH`, `babblec` AOT).
+  - `BIP056-P4`: `-O1`/`-O2` optimizer (`HirConstFolder`, `HirSccpPass` constant propagation + `IntBounds [0, N-1]` on `.ordinal` and disjoint-interval bounds on integer `.value`, `HirEGraphSimplifyPass` `ValueOrder` laws) and WebAssembly 3.0 backend (`WasmObjectSystem` immutable struct globals, `WasmMatchEmitter` `br_table` on `wasm-js` and `wasm-bare`).
+  - `BIP056-P5`: `std` `*ErrorKind` migration (`IoErrorKind`, `NetErrorKind`, `SysErrorKind`, `FfiErrorKind`), dogfooding across `babblebabble` (`TokenKind`, `ValKind`, `FlowSignal`, `CoreCollectionKind`, etc.) & `examples/raytracer/` (`Axis`, `SceneId`), full `.batest.md` positive & adversarial (`BIP032`) suites, and `README.md`/`docs/ARCHITECTURE.md`/`BIP044`/`BIP045` updates.
+- **Exit criteria:** `ParserGrammarTestCase` (pure `SLL`), `FormatterTestCase`, `ArchitectureBoundaryTestCase`, `StdContractTestCase`, and `-Pbabblebabble` (`BabbleBabbleParityTestCase`, `BabbleBabbleSelfHostTestCase`, `BabbleBabbleWasmTestCase`) green; `-crib` `>= 90%` coverage and preemptive `BIP032` trials (`0` escapes) per phase; full `./src/tools/ci_gate.sh` (4 JVM modes + WebAssembly 3.0 `-O1`/`-O2` + 7-scope coverage gate) and byte-identical `examples/raytracer/assets/scene.ppm`.
+
 ### Backlog awaiting a BIP
 
 Planned work no BIP specifies yet, gathered from decisions of implemented BIPs, the [README](../../README.md)'s planned features and ray-tracer lessons, and [AGENTS.md](../../AGENTS.md)'s known issues. An item a milestone needs gets its BIP when that milestone starts; the others can be proposed at any time.
@@ -731,7 +753,7 @@ Planned work no BIP specifies yet, gathered from decisions of implemented BIPs, 
 |                                                        Item                                                         |                                         Source                                         | Needed by |
 |---------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------|-----------|
 | Destructuring definitions, including `for (k, v) in m`                                                              | `BIP005-D3`, `BIP013` §8 (can reuse `BIP038` patterns)                                 | —         |
-| Babble `sealed interface` and `enum` declarations                                                                   | `BIP038-D3` (the `permittedSubtypes` hook of its exhaustiveness checker)               | —         |
+| Babble `sealed interface` declarations *(native `enum`s specified in `BIP056`)*                                     | `BIP038-D3` (the `permittedSubtypes` hook of its exhaustiveness checker)               | —         |
 | `yield` generator functions                                                                                         | `BIP013`, [README](../../README.md)                                                    | —         |
 | Labelled `break` / `continue` for nested loops                                                                      | `BIP013-D10`                                                                           | —         |
 | Bare names for a class's own members in its body                                                                    | [README](../../README.md) ray-tracer lessons, `BIP040` §1.3                            | —         |
