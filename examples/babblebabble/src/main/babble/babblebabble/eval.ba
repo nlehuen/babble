@@ -40,13 +40,13 @@ def SuperVal = record (
 )
 
 def EvalRuntime = class (
-    def state: vals.EvalState,
+    def state: mut vals.EvalState,
     def stdoutSink: vals.OutputSink,
     def stderrSink: vals.OutputSink,
     def loader: vals.ModuleLoader?,
-    def moduleCache: map of (string, vals.ModuleVal),
-    def loadingStack: list of string,
-    def tailCallCache: map of (string, set of int),
+    def moduleCache: mut map of (string, vals.ModuleVal),
+    def loadingStack: mut list of string,
+    def tailCallCache: mut map of (string, set of int),
     var currentPath: string?,
     var currentTailSpans: (set of int)?,
     var currentTailFn: vals.FnVal?,
@@ -54,43 +54,43 @@ def EvalRuntime = class (
     var rootEnv: Env
 ) ()
 
-def runtimes: map of (int, EvalRuntime) = map()
+def runtimes: mut map of (int, mut EvalRuntime) = map()
 var nextRuntimeId: int = 1
 
 export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook (
-    def invoke = fn io (shared callee: Val, shared args: list of Val, names: list of string?): Val -> (
+    def invoke = fn io (callee: shared Val, args: shared list of Val, names: list of string?): shared Val -> (
         invokeVal(this.id, callee, args, names)
     )
 
-    def invokeMethod = fn io (shared target: Val, methodName: string, shared args: list of Val, names: list of string?): Val? -> (
+    def invokeMethod = fn io (target: shared Val, methodName: string, args: shared list of Val, names: list of string?): shared Val? -> (
         invokeInstanceMethod(this.id, target, methodName, args, names)
     )
 
-    def evalExprIn = fn io (shared expr: ast.Expr, env: vals.EnvRef): Val -> (
+    def evalExprIn = fn io (expr: shared ast.Expr, env: shared vals.EnvRef): shared Val -> (
         evalExpr(this.id, expr, envMod.asEnv(env), null)
     )
 
-    def evalExprNamed = fn io (shared expr: ast.Expr, env: vals.EnvRef, nameHint: string?): Val -> (
+    def evalExprNamed = fn io (expr: shared ast.Expr, env: shared vals.EnvRef, nameHint: string?): shared Val -> (
         evalExpr(this.id, expr, envMod.asEnv(env), nameHint)
     )
 
-    def evalBlockIn = fn io (shared block: ast.BlockExpr, env: vals.EnvRef): Val -> (
+    def evalBlockIn = fn io (block: shared ast.BlockExpr, env: shared vals.EnvRef): shared Val -> (
         evalBlock(this.id, block, envMod.asEnv(env))
     )
 
-    def loadModule = fn io (spec: string): Val -> (
+    def loadModule = fn io (spec: string): shared Val -> (
         loadModuleImpl(this.id, spec)
     )
 )
 
-def getRt = fn io (id: int): EvalRuntime -> (
+def getRt = fn io (id: int): mut shared EvalRuntime -> (
     runtimes.get(id)!
 )
 
 export def createEvaluator = fn io (
-    shared stdoutSink: vals.OutputSink,
-    shared stderrSink: vals.OutputSink,
-    shared loader: vals.ModuleLoader?,
+    stdoutSink: shared vals.OutputSink,
+    stderrSink: shared vals.OutputSink,
+    loader: shared vals.ModuleLoader?,
     guestArgs: list of string
 ): Evaluator -> (
     def id = nextRuntimeId
@@ -122,7 +122,7 @@ export def createEvaluator = fn io (
         if atomsSrc != null then (
             def atomsMod = loadModuleImpl(id, "std/atoms")
             if atomsMod is vals.ModuleVal then (
-                for me in atomsMod.exports.entrySet() then (
+                for me in vals.moduleExports(atomsMod).entrySet() then (
                     root.defineLocal(me.getKey(), me.getValue(), true, false)
                 )
             )
@@ -142,17 +142,17 @@ export def getRootEnv = fn io (ev: Evaluator): Env -> (
 
 export def evalFileAst = fn io (
     ev: Evaluator,
-    shared fileAst: ast.FileAst,
+    fileAst: shared ast.FileAst,
     env: Env,
     allowExport: bool,
     sourcePath: string?
-): Val -> (
+): shared Val -> (
     def rt = getRt(ev.id)
     def prevPath = rt.currentPath
     rt.currentPath = sourcePath
     try (
         scopes.hoistExprs(fileAst.exprs, env, allowExport, sourcePath)
-        var last: Val = vals.NULL_VAL
+        var last: shared Val = vals.NULL_VAL
         for e in fileAst.exprs then (
             last = evalExpr(ev.id, e, env, null)
             if rt.state.sig != vals.SIG_NONE then (
@@ -179,7 +179,7 @@ export def evalSource = fn io (
     env: Env,
     allowExport: bool,
     sourcePath: string?
-): Val -> (
+): shared Val -> (
     def pr = parser.parseFile(source)
     if pr.error != null then (
         def err = pr.error!
@@ -190,7 +190,7 @@ export def evalSource = fn io (
 
 ;; --- Module loading (relative & std/..., cycle-safe) ---
 
-def loadModuleImpl = fn io (rtId: int, spec: string): Val -> (
+def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     def rt = getRt(rtId)
     if rt.loader == null then (
         vals.runtimeError("Cannot import '" + spec + "': no module loader configured")
@@ -208,9 +208,9 @@ def loadModuleImpl = fn io (rtId: int, spec: string): Val -> (
     if pr.error != null then (
         vals.runtimeErrorAt(pr.error!.message, null, resolved)
     )
-    def modExports: map of (string, Val) = map()
-    def modAll: map of (string, Val) = map()
-    def modVal = vals.ModuleVal(resolved, modExports, modAll)
+    def modVal = vals.newModuleVal(resolved)
+    def modExports = vals.moduleExports(modVal)
+    def modAll = vals.moduleAllBindings(modVal)
     rt.moduleCache.put(resolved, modVal)
     rt.loadingStack.add(resolved)
     def modEnv = rt.rootEnv.childWithSource(resolved)
@@ -225,7 +225,7 @@ def loadModuleImpl = fn io (rtId: int, spec: string): Val -> (
             if e is ast.DefExpr and e.visibility == ast.VIS_EXPORT then (
                 def slot = modEnv.findSlot(e.name)
                 if slot != null and slot.isSet then (
-                    modVal.exports.put(e.name, slot.value)
+                    modExports.put(e.name, slot.value)
                 )
             )
             if rt.state.sig != vals.SIG_NONE then (
@@ -233,19 +233,19 @@ def loadModuleImpl = fn io (rtId: int, spec: string): Val -> (
             )
         )
         for me in modEnv.collectExports().entrySet() then (
-            modVal.exports.put(me.getKey(), me.getValue())
+            modExports.put(me.getKey(), me.getValue())
         )
         for me in modEnv.collectAllSet().entrySet() then (
-            modVal.allBindings.put(me.getKey(), me.getValue())
+            modAll.put(me.getKey(), me.getValue())
         )
         if resolved == "std/sys" then (
-            modVal.exports.put("args", rt.rootEnv.getVal("args"))
+            modExports.put("args", rt.rootEnv.getVal("args"))
         ) else if resolved == "std/io" then (
-            if not modVal.exports.containsKey("stdout") then (
-                modVal.exports.put("stdout", vals.SinkVal("stdout", rt.stdoutSink))
+            if not modExports.containsKey("stdout") then (
+                modExports.put("stdout", vals.SinkVal("stdout", rt.stdoutSink))
             )
-            if not modVal.exports.containsKey("stderr") then (
-                modVal.exports.put("stderr", vals.SinkVal("stderr", rt.stderrSink))
+            if not modExports.containsKey("stderr") then (
+                modExports.put("stderr", vals.SinkVal("stderr", rt.stderrSink))
             )
         )
     ) finally (
@@ -259,7 +259,7 @@ def loadModuleImpl = fn io (rtId: int, spec: string): Val -> (
 
 ;; --- Expression evaluator ---
 
-def evalBlock = fn io (rtId: int, shared block: ast.BlockExpr, env: Env): Val -> (
+def evalBlock = fn io (rtId: int, block: shared ast.BlockExpr, env: Env): shared Val -> (
     def n = block.exprs.size()
     if n == 0 then (return vals.NULL_VAL)
     if n == 1 then (
@@ -272,7 +272,7 @@ def evalBlock = fn io (rtId: int, shared block: ast.BlockExpr, env: Env): Val ->
     def blockEnv = env.child()
     try (
         scopes.hoistExprs(block.exprs, blockEnv, false, rt.currentPath)
-        var last: Val = vals.NULL_VAL
+        var last: shared Val = vals.NULL_VAL
         for e in block.exprs then (
             last = evalExpr(rtId, e, blockEnv, null)
             if rt.state.sig != vals.SIG_NONE then (
@@ -285,10 +285,10 @@ def evalBlock = fn io (rtId: int, shared block: ast.BlockExpr, env: Env): Val ->
     )
 )
 
-def evalDefExpr = fn io (rtId: int, shared d: ast.DefExpr, env: Env): Val -> (
+def evalDefExpr = fn io (rtId: int, d: shared ast.DefExpr, env: Env): shared Val -> (
     def rt = getRt(rtId)
     def hook = Evaluator(rtId)
-    var v: Val = vals.NULL_VAL
+    var v: shared Val = vals.NULL_VAL
     if d.value != null then (
         def valExpr = d.value!
         ;; Handle typed bare `array(size)` / `array(from: ...)` where typeAnn resolves to `array of T`
@@ -299,15 +299,15 @@ def evalDefExpr = fn io (rtId: int, shared d: ast.DefExpr, env: Env): Val -> (
             if (ceCallee is ast.CoreCollectionRef and ceCallee.kind == "array") or (ceCallee is ast.IdentExpr and ceCallee.name == "array") then (
                 def ctor = objs.resolveArrayCtorForType(d.typeAnn!, env)
                 if ctor != null then (
-                    def aVals: list of Val = list()
-                    def aNames: list of string? = list()
+                    def aVals = list of Val ()
+                    def aNames = list of string? ()
                     for ca in ce.args then (
                         def av = evalExpr(rtId, ca.value, env, null)
                         if rt.state.sig != vals.SIG_NONE then (return av)
                         aVals.add(av)
                         aNames.add(ca.label)
                     )
-                    v = cols.createArray(ctor, aVals, aNames, hook)
+                    v = cols.createArray(ctor, freeze(move(aVals)), aNames, hook)
                     handledTypedArray = true
                 )
             )
@@ -325,7 +325,7 @@ def evalDefExpr = fn io (rtId: int, shared d: ast.DefExpr, env: Env): Val -> (
     v
 )
 
-def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?): Val -> (
+def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?): shared Val -> (
     def rt = getRt(rtId)
     def hook = Evaluator(rtId)
     rt.state.steps += 1L
@@ -404,7 +404,7 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.WhileExpr then (
-        var result: Val = vals.NULL_VAL
+        var result: shared Val = vals.NULL_VAL
         while true then (
             def cond = evalExpr(rtId, e.test, env, null)
             if rt.state.sig != vals.SIG_NONE then (return cond)
@@ -433,12 +433,12 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
         def iterTarget = evalExpr(rtId, e.iterable, env, null)
         if rt.state.sig != vals.SIG_NONE then (return iterTarget)
         def it = rs.makeIterator(iterTarget, hook)
-        var result: Val = vals.NULL_VAL
+        var result: shared Val = vals.NULL_VAL
         while it.hasNext() then (
             def item = it.next()
             def iterEnv = env.child()
             iterEnv.defineLocal(e.varName, item, true, false)
-            var bodyVal: Val = vals.NULL_VAL
+            var bodyVal: shared Val = vals.NULL_VAL
             try (
                 bodyVal = evalBlock(rtId, e.body, iterEnv)
             ) finally (
@@ -472,7 +472,7 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.BreakExpr then (
-        var v: Val = vals.NULL_VAL
+        var v: shared Val = vals.NULL_VAL
         if e.value != null then (
             v = evalExpr(rtId, e.value!, env, null)
             if rt.state.sig != vals.SIG_NONE then (return v)
@@ -504,7 +504,7 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
     )
 
     if e is ast.OverloadExpr then (
-        def alts: list of Val = list()
+        def alts = list of Val ()
         for altExpr in e.alts then (
             def av = evalExpr(rtId, altExpr, env, nameHint)
             if rt.state.sig != vals.SIG_NONE then (return av)
@@ -514,7 +514,7 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
                 alts.add(av)
             )
         )
-        return vals.OverloadVal(nameHint, alts)
+        return vals.OverloadVal(nameHint, freeze(move(alts)))
     )
 
     if e is ast.ClassExpr then (
@@ -593,8 +593,8 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
         ;; Flatten left-nested chains of the same boolean operator iteratively to avoid deep stack frames
         def firstLeft = e.left
         if firstLeft is ast.BoolOpExpr and firstLeft.op == op then (
-            def chain: list of ast.Expr = list()
-            var cur: ast.Expr = e
+            def chain = list of ast.Expr ()
+            var cur: shared ast.Expr = e
             while cur is ast.BoolOpExpr and cur.op == op then (
                 chain.add(cur.right)
                 cur = cur.left
@@ -675,9 +675,9 @@ def evalExpr = fn io (rtId: int, shared e: ast.Expr, env: Env, nameHint: string?
 
 ;; --- Try / Catch / Finally with BIP028 suppressed exceptions ---
 
-def evalTryExpr = fn io (rtId: int, shared t: ast.TryExpr, env: Env): Val -> (
+def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val -> (
     def rt = getRt(rtId)
-    var result: Val = vals.NULL_VAL
+    var result: shared Val = vals.NULL_VAL
     var pendingThrow: vals.GuestThrow? = null
     try (
         result = evalBlock(rtId, t.tryBlock, env)
@@ -719,11 +719,11 @@ def evalTryExpr = fn io (rtId: int, shared t: ast.TryExpr, env: Env): Val -> (
             if pendingThrow != null then (
                 def th = pendingThrow.thrown
                 if th is vals.ExceptionVal then (
-                    def newSup: list of Val = list()
+                    def newSup = list of Val ()
                     for s in th.suppressed then (newSup.add(s))
                     newSup.add(fgt.thrown)
                     pendingThrow = vals.GuestThrow(
-                        vals.ExceptionVal(th.message, th.cause, newSup),
+                        vals.ExceptionVal(th.message, th.cause, freeze(move(newSup))),
                         pendingThrow.span,
                         pendingThrow.sourcePath
                     )
@@ -761,7 +761,7 @@ def compoundBaseOp = fn (op: string): string? -> (
         else (null)
 )
 
-def evalAssignExpr = fn io (rtId: int, shared a: ast.AssignExpr, env: Env): Val -> (
+def evalAssignExpr = fn io (rtId: int, a: shared ast.AssignExpr, env: Env): shared Val -> (
     def rt = getRt(rtId)
     def hook = Evaluator(rtId)
     def baseOp = compoundBaseOp(a.op)
@@ -816,7 +816,7 @@ def evalAssignExpr = fn io (rtId: int, shared a: ast.AssignExpr, env: Env): Val 
 
 ;; --- Member selection ---
 
-def selectMember = fn io (rtId: int, shared target: Val, name: string, callerClass: vals.ClassVal?): Val -> (
+def selectMember = fn io (rtId: int, target: shared Val, name: string, callerClass: vals.ClassVal?): shared Val -> (
     if target is SuperVal then (
         def m = objs.findSuperMethod(target.cls, target.fromIface, target.qual, name)
         if m == null then (
@@ -846,8 +846,9 @@ def selectMember = fn io (rtId: int, shared target: Val, name: string, callerCla
         vals.runtimeError("No such member: " + name + " on " + target.cls.name)
     )
     if target is vals.ModuleVal then (
-        if target.exports.containsKey(name) then (
-            return target.exports.get(name)!
+        def modEx = vals.moduleExports(target)
+        if modEx.containsKey(name) then (
+            return modEx.get(name)!
         )
         vals.runtimeError("No such export: " + name + " in " + target.path)
     )
@@ -865,11 +866,11 @@ def selectMember = fn io (rtId: int, shared target: Val, name: string, callerCla
 
 ;; --- Calls, spreads, BIP024 self-tail-call trampoline, and method invocation ---
 
-def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -> (
+def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): shared Val -> (
     def rt = getRt(rtId)
     def hook = Evaluator(rtId)
     def calleeExpr = call.callee
-    def callee: Val = if calleeExpr is ast.MemberExpr and calleeExpr.safe then (
+    def callee: shared Val = if calleeExpr is ast.MemberExpr and calleeExpr.safe then (
         def target = evalExpr(rtId, calleeExpr.target, env, null)
         if rt.state.sig != vals.SIG_NONE then (return target)
         if target is vals.NullVal then (
@@ -881,9 +882,9 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
     )
     if rt.state.sig != vals.SIG_NONE then (return callee)
 
-    def rawVals: list of Val = list()
-    def rawNames: list of string? = list()
-    def rawSpreads: list of bool = list()
+    def rawVals = list of Val ()
+    def rawNames = list of string? ()
+    def rawSpreads = list of bool ()
     var anySpread = false
     for ca in call.args then (
         def v = evalExpr(rtId, ca.value, env, null)
@@ -894,8 +895,10 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
         if ca.spread then (anySpread = true)
     )
 
-    var argVals: list of Val = rawVals
-    var argNames: list of string? = rawNames
+    def frozenRawVals = freeze(move(rawVals))
+    def frozenRawNames = freeze(move(rawNames))
+    var argVals: shared list of Val = frozenRawVals
+    var argNames: shared list of string? = frozenRawNames
     if anySpread then (
         def targetFn: vals.FnVal? = if callee is vals.FnVal then (
             callee
@@ -904,13 +907,13 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
         ) else (
             null
         )
-        var adapted: (list of Val)? = null
+        var adapted: shared (list of Val)? = null
         if targetFn != null then (
             adapted = objs.tryAdaptSpreads(
                 targetFn.expr.params,
                 targetFn.expr.kwOnlyStart,
-                rawVals,
-                rawNames,
+                frozenRawVals,
+                frozenRawNames,
                 rawSpreads,
                 envMod.asEnv(targetFn.closure),
                 hook
@@ -918,56 +921,56 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
         ) else if callee is vals.OverloadVal then (
             ;; Try each overload alternative for 1-to-1 spread adaptation
             var bestAlt: vals.FnVal? = null
-            var bestAdapted: (list of Val)? = null
+            var bestAdapted: shared (list of Val)? = null
             var bestScore = -1
             for alt in callee.alts then (
                 if alt is vals.FnVal then (
                     def cand = objs.tryAdaptSpreads(
                         alt.expr.params,
                         alt.expr.kwOnlyStart,
-                        rawVals,
-                        rawNames,
+                        frozenRawVals,
+                        frozenRawNames,
                         rawSpreads,
                         envMod.asEnv(alt.closure),
                         hook
                     )
                     if cand != null then (
-                        def sc = objs.scoreCallFit(alt.expr.params, alt.expr.kwOnlyStart, cand, rawNames, envMod.asEnv(alt.closure)) +
-                            objs.countExactSpreadMatches(alt.expr.params, rawVals, rawNames, rawSpreads, envMod.asEnv(alt.closure)) * 50
+                        def sc = objs.scoreCallFit(alt.expr.params, alt.expr.kwOnlyStart, cand, frozenRawNames, envMod.asEnv(alt.closure)) +
+                            objs.countExactSpreadMatches(alt.expr.params, frozenRawVals, frozenRawNames, rawSpreads, envMod.asEnv(alt.closure)) * 50
                         if sc > bestScore then (
                             bestScore = sc
                             bestAlt = alt
-                            bestAdapted = cand
+                            bestAdapted = freeze(move(cand))
                         )
                     )
                 )
             )
             if bestAlt != null and bestAdapted != null then (
-                return invokeVal(rtId, bestAlt, bestAdapted, rawNames)
+                return invokeVal(rtId, bestAlt, bestAdapted, frozenRawNames)
             )
         )
         if adapted != null then (
             argVals = adapted
-            argNames = rawNames
+            argNames = frozenRawNames
         ) else (
-            def expVals: list of Val = list()
-            def expNames: list of string? = list()
+            def expVals = list of Val ()
+            def expNames = list of string? ()
             var si = 0
-            while si < rawVals.size() then (
+            while si < frozenRawVals.size() then (
                 if rawSpreads.get(si) then (
-                    def it = rs.makeIterator(rawVals.get(si), hook)
+                    def it = rs.makeIterator(frozenRawVals.get(si), hook)
                     while it.hasNext() then (
                         expVals.add(it.next())
                         expNames.add(null)
                     )
                 ) else (
-                    expVals.add(rawVals.get(si))
-                    expNames.add(rawNames.get(si))
+                    expVals.add(frozenRawVals.get(si))
+                    expNames.add(frozenRawNames.get(si))
                 )
                 si += 1
             )
-            argVals = expVals
-            argNames = expNames
+            argVals = freeze(move(expVals))
+            argNames = freeze(move(expNames))
         )
     )
 
@@ -995,11 +998,11 @@ def evalCallExpr = fn io (rtId: int, shared call: ast.CallExpr, env: Env): Val -
 
 def invokeInstanceMethod = fn io (
     rtId: int,
-    shared target: Val,
+    target: shared Val,
     methodName: string,
-    shared args: list of Val,
+    args: shared list of Val,
     names: list of string?
-): Val? -> (
+): shared Val? -> (
     if target is vals.InstanceVal then (
         def m = objs.findClassMethod(target.cls, methodName)
         if m == null then (return null)
@@ -1008,7 +1011,7 @@ def invokeInstanceMethod = fn io (
     null
 )
 
-def invokeVal = fn io (rtId: int, shared callee: Val, shared args: list of Val, names: list of string?): Val -> (
+def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, names: list of string?): shared Val -> (
     def hook = Evaluator(rtId)
     if callee is vals.AdaptedFnVal then (
         return objs.invokeAdaptedFn(callee, args, names, hook)
@@ -1046,12 +1049,12 @@ def invokeVal = fn io (rtId: int, shared callee: Val, shared args: list of Val, 
 
 def invokeBound = fn io (
     rtId: int,
-    shared receiver: Val,
-    shared method: Val,
-    shared ownerType: Val?,
-    shared args: list of Val,
+    receiver: shared Val,
+    method: shared Val,
+    ownerType: shared Val?,
+    args: shared list of Val,
     names: list of string?
-): Val -> (
+): shared Val -> (
     if method is vals.FnVal then (
         def tc: vals.ClassVal? = if ownerType != null and ownerType is vals.ClassVal then (ownerType) else (null)
         return invokeFn(rtId, method, receiver, tc, args, names)
@@ -1063,7 +1066,7 @@ def invokeBound = fn io (
     invokeVal(rtId, method, args, names)
 )
 
-def invokeBuiltinMethod = fn io (rtId: int, shared recv: Val, name: string, shared args: list of Val, names: list of string?): Val -> (
+def invokeBuiltinMethod = fn io (rtId: int, recv: shared Val, name: string, args: shared list of Val, names: list of string?): shared Val -> (
     def hook = Evaluator(rtId)
     if recv is vals.ArrayVal then (return cols.evalArrayMethod(recv, name, args, names, hook))
     if recv is vals.ArrayCtorVal then (return cols.evalArrayCtorMethod(recv, name, args, hook))
@@ -1118,19 +1121,19 @@ def invokeBuiltinMethod = fn io (rtId: int, shared recv: Val, name: string, shar
 
 def invokeFn = fn io (
     rtId: int,
-    shared fnVal: vals.FnVal,
-    shared thisVal: Val?,
-    shared thisClass: vals.ClassVal?,
-    shared initialArgs: list of Val,
+    fnVal: shared vals.FnVal,
+    thisVal: shared Val?,
+    thisClass: shared vals.ClassVal?,
+    initialArgs: shared list of Val,
     initialNames: list of string?
-): Val -> (
+): shared Val -> (
     def rt = getRt(rtId)
     def hook = Evaluator(rtId)
     def cacheKey = (if fnVal.sourcePath != null then (fnVal.sourcePath!) else ("")) + "#" + scopes.spanKey(fnVal.expr.span)
-    def tailSpans: set of int = if rt.tailCallCache.containsKey(cacheKey) then (
+    def tailSpans: shared set of int = if rt.tailCallCache.containsKey(cacheKey) then (
         rt.tailCallCache.get(cacheKey)!
     ) else (
-        def computed = scopes.findSelfTailCalls(fnVal.expr, fnVal.name)
+        def computed = freeze(scopes.findSelfTailCalls(fnVal.expr, fnVal.name))
         rt.tailCallCache.put(cacheKey, computed)
         computed
     )
@@ -1148,7 +1151,7 @@ def invokeFn = fn io (
 
     var curArgs = initialArgs
     var curNames = initialNames
-    var result: Val = vals.NULL_VAL
+    var result: shared Val = vals.NULL_VAL
     def instEnvOpt: vals.EnvRef? = if thisVal != null and thisVal is vals.InstanceVal and fnVal.ownerClassId == thisVal.cls.id then (
         vals.instGetEnv(thisVal)
     ) else (
@@ -1161,7 +1164,7 @@ def invokeFn = fn io (
     )
     def ownerIface: vals.InterfaceVal? = vals.lookupInterface(fnVal.ownerIfaceId)
 
-    def recurseBinding: Val = if thisVal != null then (
+    def recurseBinding: shared Val = if thisVal != null then (
         vals.BoundMethodVal(thisVal, fnVal, thisClass)
     ) else (
         fnVal
@@ -1182,7 +1185,7 @@ def invokeFn = fn io (
                 ownerIface,
                 fnVal.name
             )
-            var bodyVal: Val = vals.NULL_VAL
+            var bodyVal: shared Val = vals.NULL_VAL
             try (
                 bodyVal = evalBlock(rtId, fnVal.expr.body, callEnv)
             ) finally (

@@ -31,18 +31,19 @@ export def classImplements = fn (cls: vals.ClassVal, targetId: int): bool -> (
 
 ;; --- Runtime type resolution and checking (is / as / parameter matching) ---
 
-export def resolveNamedType = fn io (name: string, env: Env): Val? -> (
+export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
     def dot = name.indexOf(".")
     if dot < 0 then (
         return env.lookupIfSet(name)
     )
     def parts = vals.splitLiteral(name, ".")
-    var cur: Val? = env.lookupIfSet(parts.get(0))
+    var cur: shared Val? = env.lookupIfSet(parts.get(0))
     var i = 1
     while i < parts.size() and cur != null then (
         def seg = parts.get(i)
         if cur is vals.ModuleVal then (
-            cur = if cur.exports.containsKey(seg) then (cur.exports.get(seg)) else (null)
+            def ex = vals.moduleExports(cur)
+            cur = if ex.containsKey(seg) then (ex.get(seg)) else (null)
         ) else if cur is vals.NamespaceVal then (
             cur = if cur.members.containsKey(seg) then (cur.members.get(seg)) else (null)
         ) else if cur is vals.ClassVal then (
@@ -59,7 +60,7 @@ export def resolveNamedType = fn io (name: string, env: Env): Val? -> (
     cur
 )
 
-export def makeArrayCtor = fn io (shared elemType: ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
+export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
     if elemType is ast.SimpleTypeAst then (
         def nullable = elemType.nullMod == ast.NULL_NULLABLE
         if elemType.name == "array" and not elemType.typeArgs.isEmpty() then (
@@ -87,7 +88,7 @@ def isCallableVal = fn (v: Val): bool -> (
         v is vals.AdaptedFnVal or (v is vals.ClassVal and not v.isObject) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal
 )
 
-export def checkType = fn io (v: Val, shared t: ast.TypeAst, env: Env): bool -> (
+export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> (
     if t is ast.NullTypeAst then (
         return v is vals.NullVal
     )
@@ -207,7 +208,7 @@ def targetNumericRank = fn (t: ast.TypeAst): int -> (
     ) else (-1)
 )
 
-export def castValue = fn io (v: Val, shared t: ast.TypeAst, env: Env): Val -> (
+export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
     if checkType(v, t, env) then (
         return v
     )
@@ -240,7 +241,7 @@ def findRestIndex = fn (params: list of ast.ParamAst): int -> (
     -1
 )
 
-export def maybeWidenAnnotated = fn io (shared v: Val, shared t: ast.TypeAst, env: Env): Val -> (
+export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
     if t is ast.ParenTypeAst then (
         return maybeWidenAnnotated(v, t.inner, env)
     )
@@ -275,7 +276,7 @@ export def maybeWidenAnnotated = fn io (shared v: Val, shared t: ast.TypeAst, en
     v
 )
 
-export def maybeWrapAdaptedFn = fn io (shared v: Val, shared t: ast.TypeAst, env: Env): Val -> (
+export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
     if t is ast.ParenTypeAst then (
         return maybeWrapAdaptedFn(v, t.inner, env)
     )
@@ -300,7 +301,7 @@ export def maybeWrapAdaptedFn = fn io (shared v: Val, shared t: ast.TypeAst, env
     v
 )
 
-export def resolveArrayCtorForType = fn io (shared t: ast.TypeAst, env: Env): vals.ArrayCtorVal? -> (
+export def resolveArrayCtorForType = fn io (t: shared ast.TypeAst, env: Env): vals.ArrayCtorVal? -> (
     if t is ast.ParenTypeAst then (
         return resolveArrayCtorForType(t.inner, env)
     )
@@ -334,7 +335,7 @@ def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
     1
 )
 
-def scoreArgType = fn io (v: Val, shared pt: ast.TypeAst?, env: Env): int -> (
+def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
     if pt == null then (return 10)
     if pt is ast.ParenTypeAst then (
         if pt.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (return 90)
@@ -427,7 +428,7 @@ def scoreArgType = fn io (v: Val, shared pt: ast.TypeAst?, env: Env): int -> (
 )
 
 export def scoreCallFit = fn io (
-    shared params: list of ast.ParamAst,
+    params: list of ast.ParamAst,
     kwOnlyStart: int,
     args: list of Val,
     names: list of string?,
@@ -435,7 +436,7 @@ export def scoreCallFit = fn io (
 ): int -> (
     def n = params.size()
     def restIdx = findRestIndex(params)
-    def bound: list of int = list()
+    def bound = list of int ()
     var i = 0
     while i < n then (
         bound.add(-1)
@@ -533,16 +534,16 @@ def findClassIfaceParamIndex = fn (cls: vals.ClassVal?, methodName: string?, par
 )
 
 export def createCallEnv = fn io (
-    shared params: list of ast.ParamAst,
+    params: list of ast.ParamAst,
     kwOnlyStart: int,
-    shared args: list of Val,
+    args: shared list of Val,
     names: list of string?,
     parentEnv: Env,
-    shared thisVal: Val?,
-    shared thisClass: vals.ClassVal?,
-    shared recurseVal: Val?,
-    shared hook: CallHook,
-    shared thisIface: vals.InterfaceVal? = null,
+    thisVal: shared Val?,
+    thisClass: shared vals.ClassVal?,
+    recurseVal: shared Val?,
+    hook: shared CallHook,
+    thisIface: shared vals.InterfaceVal? = null,
     methodName: string? = null
 ): Env -> (
     def n = params.size()
@@ -580,13 +581,13 @@ export def createCallEnv = fn io (
         )
     )
 
-    def bound: list of int = list()
+    def bound = list of int ()
     var i = 0
     while i < n then (
         bound.add(-1)
         i += 1
     )
-    def restItems: list of Val = list()
+    def restItems = list of Val ()
     var posIdx = 0
     var sawOutOfPos = false
     var j = 0
@@ -664,7 +665,7 @@ export def createCallEnv = fn io (
     callEnv
 )
 
-def unwrapType = fn io (shared t: ast.TypeAst, env: Env): ast.TypeAst -> (
+def unwrapType = fn io (t: shared ast.TypeAst, env: Env): shared ast.TypeAst -> (
     if t is ast.ParenTypeAst then (return unwrapType(t.inner, env))
     if t is ast.SimpleTypeAst and not isKnownBuiltinTypeName(t.name) then (
         def resolved = resolveNamedType(t.name, env)
@@ -675,7 +676,7 @@ def unwrapType = fn io (shared t: ast.TypeAst, env: Env): ast.TypeAst -> (
     t
 )
 
-def canAdaptSpreadToParam = fn io (shared pt: ast.TypeAst?, env: Env): bool -> (
+def canAdaptSpreadToParam = fn io (pt: shared ast.TypeAst?, env: Env): bool -> (
     if pt == null then (return false)
     def u = unwrapType(pt, env)
     if u is ast.SimpleTypeAst then (
@@ -686,7 +687,7 @@ def canAdaptSpreadToParam = fn io (shared pt: ast.TypeAst?, env: Env): bool -> (
     false
 )
 
-def adaptSpreadToType = fn io (shared v: Val, shared pt: ast.TypeAst, env: Env, shared hook: CallHook): Val -> (
+def adaptSpreadToType = fn io (v: shared Val, pt: shared ast.TypeAst, env: Env, hook: shared CallHook): shared Val -> (
     def u = unwrapType(pt, env)
     if u is ast.SimpleTypeAst then (
         if u.name == "list" then (
@@ -717,17 +718,17 @@ def adaptSpreadToType = fn io (shared v: Val, shared pt: ast.TypeAst, env: Env, 
 )
 
 export def tryAdaptSpreads = fn io (
-    shared params: list of ast.ParamAst,
+    params: list of ast.ParamAst,
     kwOnlyStart: int,
-    shared rawVals: list of Val,
+    rawVals: shared list of Val,
     rawNames: list of string?,
     rawSpreads: list of bool,
     defEnv: Env,
-    shared hook: CallHook
-): (list of Val)? -> (
+    hook: shared CallHook
+): mut unique (list of Val)? -> (
     if findRestIndex(params) >= 0 then (return null)
     if rawVals.size() > params.size() then (return null)
-    def out: list of Val = list()
+    def out = list of Val ()
     var posIdx = 0
     var j = 0
     while j < rawVals.size() then (
@@ -748,8 +749,8 @@ export def tryAdaptSpreads = fn io (
 )
 
 export def countExactSpreadMatches = fn io (
-    shared params: list of ast.ParamAst,
-    shared rawVals: list of Val,
+    params: list of ast.ParamAst,
+    rawVals: shared list of Val,
     rawNames: list of string?,
     rawSpreads: list of bool,
     defEnv: Env
@@ -773,11 +774,11 @@ export def countExactSpreadMatches = fn io (
 )
 
 export def invokeAdaptedFn = fn io (
-    shared adapted: vals.AdaptedFnVal,
-    shared args: list of Val,
+    adapted: shared vals.AdaptedFnVal,
+    args: shared list of Val,
     names: list of string?,
-    shared hook: CallHook
-): Val -> (
+    hook: shared CallHook
+): shared Val -> (
     var hasNamed = false
     for nm in names then (
         if nm != null then (hasNamed = true; break)
@@ -802,7 +803,7 @@ export def invokeAdaptedFn = fn io (
             if fparams.get(ri).restKind != ast.REST_NONE then (fRestIdx = ri; break)
             ri += 1
         )
-        def mappedNames: list of string? = list()
+        def mappedNames = list of string? ()
         var j = 0
         while j < args.size() then (
             def nm: string? = if j < names.size() then (names.get(j)) else (null)
@@ -831,8 +832,8 @@ export def invokeAdaptedFn = fn io (
         )
         return hook.invoke(adapted.inner, args, mappedNames)
     )
-    def slotVals: list of Val = list()
-    def slotSet: list of bool = list()
+    def slotVals = list of Val ()
+    def slotSet = list of bool ()
     var i = 0
     while i < n then (
         slotVals.add(vals.NULL_VAL)
@@ -870,19 +871,19 @@ export def invokeAdaptedFn = fn io (
     while lastSet >= 0 and not slotSet.get(lastSet) then (
         lastSet -= 1
     )
-    def outArgs: list of Val = list()
-    def outNames: list of string? = list()
+    def outArgs = list of Val ()
+    def outNames = list of string? ()
     var m = 0
     while m <= lastSet then (
         outArgs.add(slotVals.get(m))
         outNames.add(null)
         m += 1
     )
-    hook.invoke(adapted.inner, outArgs, outNames)
+    hook.invoke(adapted.inner, freeze(move(outArgs)), outNames)
 )
 
-export def resolveOverload = fn io (shared ov: vals.OverloadVal, args: list of Val, names: list of string?): Val -> (
-    var best: Val? = null
+export def resolveOverload = fn io (ov: shared vals.OverloadVal, args: list of Val, names: list of string?): shared Val -> (
+    var best: shared Val? = null
     var bestScore = -1
     var tied = false
     for alt in ov.alts then (
@@ -908,15 +909,15 @@ export def resolveOverload = fn io (shared ov: vals.OverloadVal, args: list of V
     best!
 )
 
-def classParamsAsFnParams = fn (shared cparams: list of ast.ClassParamAst): list of ast.ParamAst -> (
-    def out: list of ast.ParamAst = list()
+def classParamsAsFnParams = fn (cparams: list of ast.ClassParamAst): mut unique list of ast.ParamAst -> (
+    def out = list of ast.ParamAst ()
     for cp in cparams then (
         out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.REST_NONE, cp.defaultValue, cp.span))
     )
     out
 )
 
-export def resolveCtorChoice = fn io (shared cls: vals.ClassVal, args: list of Val, names: list of string?): vals.InitDecl? -> (
+export def resolveCtorChoice = fn io (cls: shared vals.ClassVal, args: list of Val, names: list of string?): vals.InitDecl? -> (
     var best: vals.InitDecl? = null
     var bestIsPrimary = false
     var bestScore = -1
@@ -956,7 +957,7 @@ export def resolveCtorChoice = fn io (shared cls: vals.ClassVal, args: list of V
 
 ;; --- Method & Member Lookup for Class/Interface/Instance ---
 
-export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): Val? -> (
+export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): shared Val? -> (
     if iface.methods.containsKey(name) then (
         return iface.methods.get(name)
     )
@@ -967,7 +968,7 @@ export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): Va
     null
 )
 
-export def findClassMethod = fn (cls: vals.ClassVal, name: string): Val? -> (
+export def findClassMethod = fn (cls: vals.ClassVal, name: string): shared Val? -> (
     if cls.methods.containsKey(name) then (
         return cls.methods.get(name)
     )
@@ -978,7 +979,7 @@ export def findClassMethod = fn (cls: vals.ClassVal, name: string): Val? -> (
     null
 )
 
-export def findSuperMethod = fn (cls: vals.ClassVal, fromIface: vals.InterfaceVal?, qual: vals.InterfaceVal?, name: string): Val? -> (
+export def findSuperMethod = fn (cls: vals.ClassVal, fromIface: vals.InterfaceVal?, qual: vals.InterfaceVal?, name: string): shared Val? -> (
     if qual != null then (
         return findInterfaceMethod(qual, name)
     )
@@ -997,10 +998,10 @@ export def findSuperMethod = fn (cls: vals.ClassVal, fromIface: vals.InterfaceVa
 )
 
 export def getInstanceMember = fn io (
-    shared inst: vals.InstanceVal,
+    inst: shared vals.InstanceVal,
     name: string,
     callerClass: vals.ClassVal?
-): Val -> (
+): shared Val -> (
     def isOwn = callerClass != null and callerClass.id == inst.cls.id
     if not isOwn and inst.cls.privateMembers.contains(name) then (
         vals.runtimeError(name + " is private")
@@ -1020,9 +1021,9 @@ export def getInstanceMember = fn io (
 )
 
 export def setInstanceMember = fn io (
-    shared inst: vals.InstanceVal,
+    inst: shared vals.InstanceVal,
     name: string,
-    shared v: Val,
+    v: shared Val,
     callerClass: vals.ClassVal?,
     inInit: bool
 ): null -> (
@@ -1046,7 +1047,7 @@ export def setInstanceMember = fn io (
     null
 )
 
-export def getStaticMember = fn io (target: Val, name: string): Val -> (
+export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
     if target is vals.ClassVal then (
         def sm = vals.getStaticMap(target.staticId)
         if sm.containsKey(name) then (
@@ -1076,7 +1077,7 @@ export def getStaticMember = fn io (target: Val, name: string): Val -> (
     vals.runtimeError("No such member: " + name)
 )
 
-export def setStaticMember = fn io (target: Val, name: string, shared v: Val): null -> (
+export def setStaticMember = fn io (target: Val, name: string, v: shared Val): null -> (
     if target is vals.ClassVal then (
         def sm = vals.getStaticMap(target.staticId)
         if not sm.containsKey(name) then (

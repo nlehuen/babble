@@ -125,7 +125,8 @@ export def TK_IO = 152
 export def TK_MUT = 153
 export def TK_SHARED = 154
 export def TK_UNIQUE = 155
-export def TK_FROZEN = 156
+export def TK_CONST = 156
+export def TK_BORROWED = 163
 export def TK_NOTHROW = 157
 export def TK_IDEMPOTENT = 158
 export def TK_COMMUTATIVE = 159
@@ -211,7 +212,8 @@ export def lookupKeyword = fn (word: string): int -> (
         case "mut" then (TK_MUT)
         case "shared" then (TK_SHARED)
         case "unique" then (TK_UNIQUE)
-        case "frozen" then (TK_FROZEN)
+        case "const" then (TK_CONST)
+        case "borrowed" then (TK_BORROWED)
         case "nothrow" then (TK_NOTHROW)
         case "idempotent" then (TK_IDEMPOTENT)
         case "commutative" then (TK_COMMUTATIVE)
@@ -280,8 +282,8 @@ export def isAxiomEffectWord = fn (k: int): bool -> (
     isEffectModifier(k) or k == TK_UNIQUE or k == TK_ELLIPSIS or k == TK_ID
 )
 
-export def isParamModifier = fn (k: int): bool -> (
-    k == TK_MUT or k == TK_SHARED or k == TK_UNIQUE
+export def isCapWord = fn (k: int): bool -> (
+    k == TK_CONST or k == TK_MUT or k == TK_UNIQUE or k == TK_BORROWED or k == TK_SHARED
 )
 
 export def isMemberName = fn (k: int): bool -> (
@@ -289,7 +291,7 @@ export def isMemberName = fn (k: int): bool -> (
         isCoreTypeKeyword(k) or
         isEffectModifier(k) or
         k == TK_AXIOM or k == TK_RECORD or k == TK_OF or
-        k == TK_UNIQUE or k == TK_FROZEN or k == TK_IN or
+        k == TK_UNIQUE or k == TK_CONST or k == TK_BORROWED or k == TK_IN or
         k == TK_BREAK or k == TK_CONTINUE or k == TK_CALLING or
         k == TK_TYPE or k == TK_OVERLOAD or k == TK_AND or
         k == TK_OR or k == TK_NOT or k == TK_FOREVER or

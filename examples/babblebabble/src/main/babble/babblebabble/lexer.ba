@@ -228,7 +228,7 @@ def Lexer = class (private def source: string) (
     )
 
     def scanAll = fn mut (): LexResult -> (
-        def tokens: list of Token = list()
+        def tokens = list of Token ()
         while this.pos < this.len then (
             def c = this.source.charAt(this.pos)
             if c == ' ' or c == '\t' then (
@@ -427,7 +427,7 @@ def Lexer = class (private def source: string) (
             return LexResult(list(), LexError("token recognition error at: '" + string(c) + "'", startLine, startCol, false))
         )
         tokens.add(Token(tok.TK_EOF, "", this.line, this.col, this.pos, this.pos))
-        LexResult(tokens, null)
+        LexResult(freeze(move(tokens)), null)
     )
 )
 

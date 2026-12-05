@@ -9,14 +9,14 @@ def vals = import("values.ba")
 def Val = vals.Val
 def CallHook = vals.CallHook
 
-def oneArg = fn (shared v: Val): list of Val -> (
-    def r: list of Val = list()
+def oneArg = fn (v: shared Val): mut unique list of Val -> (
+    def r = list of Val ()
     r.add(v)
     r
 )
 
-def oneNullName = fn (): list of string? -> (
-    def r: list of string? = list()
+def oneNullName = fn (): mut unique list of string? -> (
+    def r = list of string? ()
     r.add(null)
     r
 )
@@ -87,7 +87,7 @@ export def asDouble = fn (v: Val): double -> (
     0.0
 )
 
-export def widenNumericToRank = fn (v: Val, targetRank: int): Val -> (
+export def widenNumericToRank = fn (v: shared Val, targetRank: int): shared Val -> (
     def r = numericRank(v)
     if r < 0 or r >= targetRank then (
         return v
@@ -139,13 +139,13 @@ export def describeVal = fn (v: Val): string -> (
     "any"
 )
 
-export def classofVal = fn (v: Val): Val -> (
+export def classofVal = fn (v: Val): shared Val -> (
     if v is vals.InstanceVal then (return v.cls)
     if v is vals.NullVal then (return vals.NULL_VAL)
     vals.StringVal(describeVal(v))
 )
 
-def formatRange = fn io (shared v: vals.RangeVal, shared hook: CallHook?): string -> (
+def formatRange = fn io (v: shared vals.RangeVal, hook: shared CallHook?): string -> (
     def sep = if v.inclusive then ("..") else ("..<")
     def base = formatVal(v.startVal, hook) + sep + formatVal(v.endVal, hook)
     def hasStep = if v.rangeKind == vals.RK_INT or v.rangeKind == vals.RK_CHAR then (
@@ -168,9 +168,9 @@ def formatRange = fn io (shared v: vals.RangeVal, shared hook: CallHook?): strin
     s
 )
 
-def fmtSeen: set of string = set()
+def fmtSeen = set of string ()
 
-export def formatVal = fn io (shared v: Val, shared hook: CallHook?): string -> (
+export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> (
     if v is vals.NullVal then (return "null")
     if v is vals.BoolVal then (return string(v.v))
     if v is vals.ByteVal then (return string(v.v))
@@ -325,7 +325,7 @@ def truncInt = fn (x: long): int -> (
     int(if u >= 2147483648L then (u - 4294967296L) else (u))
 )
 
-export def valHash = fn io (shared v: Val, shared hook: CallHook?): int -> (
+export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     if v is vals.NullVal then (return 0)
     if v is vals.BoolVal then (return if v.v then (1231) else (1237))
     if v is vals.CharVal then (return int(v.v))
@@ -405,7 +405,7 @@ export def valHash = fn io (shared v: Val, shared hook: CallHook?): int -> (
     0
 )
 
-export def valEqual = fn io (shared a: Val, shared b: Val, shared hook: CallHook?): bool -> (
+export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): bool -> (
     if same(a, b) then (
         if a is vals.DoubleVal then (return a.v == a.v)
         if a is vals.FloatVal then (return a.v == a.v)
@@ -537,7 +537,7 @@ def isNegZero = fn (v: Val): bool -> (
     false
 )
 
-export def valSame = fn io (shared a: Val, shared b: Val): bool -> (
+export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
     if same(a, b) then (
         return true
     )
@@ -592,7 +592,7 @@ export def valSame = fn io (shared a: Val, shared b: Val): bool -> (
     false
 )
 
-export def valCompare = fn io (shared a: Val, shared b: Val, shared hook: CallHook?): int -> (
+export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): int -> (
     if isNumber(a) and isNumber(b) then (
         def ra = numericRank(a)
         def rb = numericRank(b)
@@ -672,7 +672,7 @@ def floorModLong = fn (a: long, b: long): long -> (
     a mod b
 )
 
-export def evalUnaryNeg = fn io (shared v: Val, shared hook: CallHook?): Val -> (
+export def evalUnaryNeg = fn io (v: shared Val, hook: shared CallHook?): shared Val -> (
     if v is vals.InstanceVal and hook != null then (
         def custom = hook.invokeMethod(v, "neg", list(), list())
         if custom != null then (
@@ -688,7 +688,7 @@ export def evalUnaryNeg = fn io (shared v: Val, shared hook: CallHook?): Val -> 
     vals.runtimeError("Not a number: " + describeVal(v))
 )
 
-export def evalBitNot = fn io (shared v: Val, shared hook: CallHook?): Val -> (
+export def evalBitNot = fn io (v: shared Val, hook: shared CallHook?): shared Val -> (
     if v is vals.InstanceVal and hook != null then (
         def custom = hook.invokeMethod(v, "bitNot", list(), list())
         if custom != null then (
@@ -702,7 +702,7 @@ export def evalBitNot = fn io (shared v: Val, shared hook: CallHook?): Val -> (
     vals.runtimeError("Bitwise operator ~ requires integral operand, got " + describeVal(v))
 )
 
-export def evalBinary = fn io (op: string, shared a: Val, shared b: Val, shared hook: CallHook?): Val -> (
+export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: shared CallHook?): shared Val -> (
     ;; 1. Equality and ordering
     if op == "==" then (return vals.boolVal(valEqual(a, b, hook)))
     if op == "!=" or op == "<>" then (return vals.boolVal(not valEqual(a, b, hook)))
@@ -869,7 +869,7 @@ def excMsg = fn (e: exception, fallback: string): string -> (
     if m != null then (m) else (fallback)
 )
 
-export def convertScalar = fn io (target: string, shared v: Val, shared hook: CallHook?): Val -> (
+export def convertScalar = fn io (target: string, v: shared Val, hook: shared CallHook?): shared Val -> (
     try (
         match target
             case "string" then (vals.StringVal(formatVal(v, hook)))
@@ -997,7 +997,7 @@ def parseRadixLong = fn (digits: string, radix: int): long -> (
     acc
 )
 
-export def parseIntLit = fn (raw: string): Val -> (
+export def parseIntLit = fn (raw: string): shared Val -> (
     def clean = stripUnderscores(raw)
     if clean.startsWith("0x") or clean.startsWith("0X") then (
         return vals.IntVal(int(parseRadixLong(clean.substring(2), 16)))
@@ -1012,7 +1012,7 @@ export def parseIntLit = fn (raw: string): Val -> (
     )
 )
 
-export def parseLongLit = fn (raw: string): Val -> (
+export def parseLongLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
     if clean.endsWith("L") or clean.endsWith("l") then (
         clean = clean.substring(0, clean.length() - 1)
@@ -1030,7 +1030,7 @@ export def parseLongLit = fn (raw: string): Val -> (
     )
 )
 
-export def parseFloatLit = fn (raw: string): Val -> (
+export def parseFloatLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
     if clean.endsWith("f") or clean.endsWith("F") then (
         clean = clean.substring(0, clean.length() - 1)
@@ -1042,7 +1042,7 @@ export def parseFloatLit = fn (raw: string): Val -> (
     )
 )
 
-export def parseDoubleLit = fn (raw: string): Val -> (
+export def parseDoubleLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
     if clean.endsWith("d") or clean.endsWith("D") then (
         clean = clean.substring(0, clean.length() - 1)

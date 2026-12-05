@@ -146,33 +146,50 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
     )
 )
 
-export def parseType = fn (mut c: Cursor): unique ast.TypeAst -> (
+def skipCapPrefix = fn (c: mut Cursor): null -> (
+    def k = c.curKind()
+    if k == tok.TK_CONST or k == tok.TK_MUT then (
+        c.advance()
+        def k2 = c.curKind()
+        if k2 == tok.TK_UNIQUE or k2 == tok.TK_BORROWED or k2 == tok.TK_SHARED then (
+            c.advance()
+        )
+    ) else if k == tok.TK_UNIQUE or k == tok.TK_BORROWED or k == tok.TK_SHARED then (
+        c.advance()
+    )
+    null
+)
+
+export def parseType = fn (c: mut Cursor): shared ast.TypeAst -> (
+    skipCapPrefix(c)
     def first = parseIntersectionType(c)
     if c.curKind() != tok.TK_PIPE then (
-        move(first)
+        first
     ) else (
         def startSpan = first.span
         var endSpan = startSpan
-        def members: list of ast.TypeAst = list()
-        members.add(move(first))
+        def members = list of ast.TypeAst ()
+        members.add(first)
         while c.curKind() == tok.TK_PIPE then (
             c.advance()
             c.skipNls()
+            skipCapPrefix(c)
             def next = parseIntersectionType(c)
             endSpan = next.span
-            members.add(move(next))
+            members.add(next)
         )
-        ast.UnionTypeAst(move(members), spanFrom(startSpan, endSpan))
+        ast.UnionTypeAst(freeze(move(members)), spanFrom(startSpan, endSpan))
     )
 )
 
 def canStartTypeToken = fn (k: int): bool -> (
-    k == tok.TK_LPAREN or k == tok.TK_FROZEN or k == tok.TK_FN or k == tok.TK_OVERLOAD or
+    tok.isCapWord(k) or k == tok.TK_LPAREN or k == tok.TK_FN or k == tok.TK_OVERLOAD or
         k == tok.TK_NULL or k == tok.TK_ANY or k == tok.TK_EXCEPTION or
         tok.isIdent(k) or tok.isCoreCollectionKeyword(k) or tok.isCoreScalarKeyword(k)
 )
 
-export def parsePatternBindingType = fn (mut c: Cursor): unique ast.TypeAst -> (
+export def parsePatternBindingType = fn (c: mut Cursor): shared ast.TypeAst -> (
+    skipCapPrefix(c)
     def first = parseIntersectionType(c)
     var hasMore = false
     if c.curKind() == tok.TK_PIPE then (
@@ -183,12 +200,12 @@ export def parsePatternBindingType = fn (mut c: Cursor): unique ast.TypeAst -> (
         hasMore = canStartTypeToken(c.peek(look).kind)
     )
     if not hasMore then (
-        move(first)
+        first
     ) else (
         def startSpan = first.span
         var endSpan = startSpan
-        def members: list of ast.TypeAst = list()
-        members.add(move(first))
+        def members = list of ast.TypeAst ()
+        members.add(first)
         while c.curKind() == tok.TK_PIPE then (
             var la = 1
             while c.peek(la).kind == tok.TK_NL then (
@@ -199,49 +216,46 @@ export def parsePatternBindingType = fn (mut c: Cursor): unique ast.TypeAst -> (
             )
             c.advance()
             c.skipNls()
+            skipCapPrefix(c)
             def next = parseIntersectionType(c)
             endSpan = next.span
-            members.add(move(next))
+            members.add(next)
         )
-        ast.UnionTypeAst(move(members), spanFrom(startSpan, endSpan))
+        ast.UnionTypeAst(freeze(move(members)), spanFrom(startSpan, endSpan))
     )
 )
 
-export def parseIntersectionType = fn (mut c: Cursor): unique ast.TypeAst -> (
+export def parseIntersectionType = fn (c: mut Cursor): shared ast.TypeAst -> (
     def first = parseNullableType(c)
     if c.curKind() != tok.TK_AMP then (
-        move(first)
+        first
     ) else (
         def startSpan = first.span
         var endSpan = startSpan
-        def members: list of ast.TypeAst = list()
-        members.add(move(first))
+        def members = list of ast.TypeAst ()
+        members.add(first)
         while c.curKind() == tok.TK_AMP then (
             c.advance()
             c.skipNls()
+            skipCapPrefix(c)
             def next = parseNullableType(c)
             endSpan = next.span
-            members.add(move(next))
+            members.add(next)
         )
-        ast.IntersectionTypeAst(move(members), spanFrom(startSpan, endSpan))
+        ast.IntersectionTypeAst(freeze(move(members)), spanFrom(startSpan, endSpan))
     )
 )
 
-export def parseNullableType = fn (mut c: Cursor): unique ast.TypeAst -> (
+export def parseNullableType = fn (c: mut Cursor): shared ast.TypeAst -> (
     def k0 = c.curKind()
-    if k0 == tok.TK_LPAREN or (k0 == tok.TK_FROZEN and c.peek(1).kind == tok.TK_LPAREN) then (
+    if k0 == tok.TK_LPAREN then (
         return parseParenType(c)
     )
     parseNonParenNullableType(c)
 )
 
-def parseParenType = fn (mut c: Cursor): ast.ParenTypeAst -> (
+def parseParenType = fn (c: mut Cursor): ast.ParenTypeAst -> (
     def startSpan = c.cur().span()
-    var isFrozen = false
-    if c.curKind() == tok.TK_FROZEN then (
-        c.advance()
-        isFrozen = true
-    )
     c.expect(tok.TK_LPAREN)
     c.skipNls()
     def inner = parseType(c)
@@ -255,10 +269,10 @@ def parseParenType = fn (mut c: Cursor): ast.ParenTypeAst -> (
         endSpan = c.advance().span()
         nullMod = ast.NULL_NONNULL
     )
-    ast.ParenTypeAst(isFrozen, inner, nullMod, spanFrom(startSpan, endSpan))
+    ast.ParenTypeAst(inner, nullMod, spanFrom(startSpan, endSpan))
 )
 
-export def parseNonParenNullableType = fn (mut c: Cursor): unique ast.TypeAst -> (
+export def parseNonParenNullableType = fn (c: mut Cursor): shared ast.TypeAst -> (
     def k = c.curKind()
     if k == tok.TK_FN then (
         return parseFnType(c)
@@ -273,9 +287,9 @@ export def parseNonParenNullableType = fn (mut c: Cursor): unique ast.TypeAst ->
     parseSimpleType(c)
 )
 
-def parseFnType = fn (mut c: Cursor): ast.FnTypeAst -> (
+def parseFnType = fn (c: mut Cursor): ast.FnTypeAst -> (
     def startSpan = c.expect(tok.TK_FN).span()
-    var tparams: list of ast.TypeParamAst = list()
+    var tparams: shared list of ast.TypeParamAst = list()
     if c.curKind() == tok.TK_OF then (
         c.advance()
         tparams = parseTypeParameters(c)
@@ -283,26 +297,21 @@ def parseFnType = fn (mut c: Cursor): ast.FnTypeAst -> (
     def effects = tryParseEffectPrefix(c)
     def fpRes = parseFnTypeParameters(c)
     var endSpan = fpRes.endSpan
-    var returnUnique = false
-    var returnType: ast.TypeAst? = null
+    var returnType: shared ast.TypeAst? = null
     if c.curKind() == tok.TK_COLON then (
         c.advance()
-        if c.curKind() == tok.TK_UNIQUE then (
-            c.advance()
-            returnUnique = true
-        )
         def rt = parseType(c)
         returnType = rt
         endSpan = rt.span
     )
-    ast.FnTypeAst(tparams, effects, fpRes.params, fpRes.kwOnlyStart, returnUnique, returnType, spanFrom(startSpan, endSpan))
+    ast.FnTypeAst(tparams, effects, fpRes.params, fpRes.kwOnlyStart, returnType, spanFrom(startSpan, endSpan))
 )
 
-def parseOverloadType = fn (mut c: Cursor): ast.OverloadTypeAst -> (
+def parseOverloadType = fn (c: mut Cursor): ast.OverloadTypeAst -> (
     def startSpan = c.expect(tok.TK_OVERLOAD).span()
     c.expect(tok.TK_LPAREN)
     c.skipNls()
-    def alts: list of ast.TypeAst = list()
+    def alts = list of ast.TypeAst ()
     alts.add(parseType(c))
     c.skipNls()
     while c.curKind() == tok.TK_COMMA then (
@@ -312,19 +321,14 @@ def parseOverloadType = fn (mut c: Cursor): ast.OverloadTypeAst -> (
         c.skipNls()
     )
     def endSpan = c.expect(tok.TK_RPAREN).span()
-    ast.OverloadTypeAst(alts, spanFrom(startSpan, endSpan))
+    ast.OverloadTypeAst(freeze(move(alts)), spanFrom(startSpan, endSpan))
 )
 
-def parseSimpleType = fn (mut c: Cursor): ast.SimpleTypeAst -> (
+def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
     def startSpan = c.cur().span()
-    var isFrozen = false
-    if c.curKind() == tok.TK_FROZEN then (
-        c.advance()
-        isFrozen = true
-    )
     def nameRes = parseTypeName(c)
     var endSpan = nameRes.endSpan
-    def args: list of ast.TypeAst = list()
+    def args = list of ast.TypeAst ()
     var nullMod = ast.NULL_NONE
     if c.curKind() == tok.TK_OF then (
         c.advance()
@@ -348,6 +352,7 @@ def parseSimpleType = fn (mut c: Cursor): ast.SimpleTypeAst -> (
                 nullMod = ast.NULL_NONNULL
             )
         ) else (
+            skipCapPrefix(c)
             def arg = parseNonParenNullableType(c)
             endSpan = arg.span
             args.add(arg)
@@ -359,10 +364,10 @@ def parseSimpleType = fn (mut c: Cursor): ast.SimpleTypeAst -> (
         endSpan = c.advance().span()
         nullMod = ast.NULL_NONNULL
     )
-    ast.SimpleTypeAst(isFrozen, nameRes.name, args, nullMod, spanFrom(startSpan, endSpan))
+    ast.SimpleTypeAst(nameRes.name, freeze(move(args)), nullMod, spanFrom(startSpan, endSpan))
 )
 
-def parseTypeName = fn (mut c: Cursor): NameSpan -> (
+def parseTypeName = fn (c: mut Cursor): NameSpan -> (
     def t = c.cur()
     if tok.isCoreTypeKeyword(t.kind) then (
         c.advance()
@@ -383,8 +388,8 @@ def parseTypeName = fn (mut c: Cursor): NameSpan -> (
     NameSpan(name, endSpan)
 )
 
-export def parseTypeList = fn (mut c: Cursor): unique list of ast.TypeAst -> (
-    def result: list of ast.TypeAst = list()
+export def parseTypeList = fn (c: mut Cursor): mut unique list of ast.TypeAst -> (
+    def result = list of ast.TypeAst ()
     result.add(parseType(c))
     while c.peekAfterNls().kind == tok.TK_COMMA then (
         c.skipNls()
@@ -395,8 +400,8 @@ export def parseTypeList = fn (mut c: Cursor): unique list of ast.TypeAst -> (
     result
 )
 
-export def parseTypeParameters = fn (mut c: Cursor): unique list of ast.TypeParamAst -> (
-    def params: list of ast.TypeParamAst = list()
+export def parseTypeParameters = fn (c: mut Cursor): mut unique list of ast.TypeParamAst -> (
+    def params = list of ast.TypeParamAst ()
     if c.curKind() == tok.TK_LPAREN then (
         c.advance()
         c.skipNls()
@@ -416,9 +421,9 @@ export def parseTypeParameters = fn (mut c: Cursor): unique list of ast.TypePara
     params
 )
 
-def parseTypeParam = fn (mut c: Cursor): ast.TypeParamAst -> (
+def parseTypeParam = fn (c: mut Cursor): ast.TypeParamAst -> (
     def idTok = c.expect(tok.TK_ID)
-    var bound: ast.TypeAst? = null
+    var bound: shared ast.TypeAst? = null
     var endSpan = idTok.span()
     if c.curKind() == tok.TK_COLON then (
         c.advance()
@@ -429,8 +434,8 @@ def parseTypeParam = fn (mut c: Cursor): ast.TypeParamAst -> (
     ast.TypeParamAst(idTok.text, bound, spanFrom(idTok.span(), endSpan))
 )
 
-export def parseTypeArguments = fn (mut c: Cursor): unique TypeArgsSpan -> (
-    def args: list of ast.TypeAst = list()
+export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
+    def args = list of ast.TypeAst ()
     if c.curKind() == tok.TK_LPAREN then (
         c.advance()
         c.skipNls()
@@ -443,29 +448,30 @@ export def parseTypeArguments = fn (mut c: Cursor): unique TypeArgsSpan -> (
             c.skipNls()
         )
         def closeTok = c.expect(tok.TK_RPAREN)
-        TypeArgsSpan(move(args), closeTok.span())
+        TypeArgsSpan(freeze(move(args)), closeTok.span())
     ) else (
+        skipCapPrefix(c)
         def single = parseNonParenNullableType(c)
         def endSpan = single.span
-        args.add(move(single))
-        TypeArgsSpan(move(args), endSpan)
+        args.add(single)
+        TypeArgsSpan(freeze(move(args)), endSpan)
     )
 )
 
-export def tryParseEffectPrefix = fn (mut c: Cursor): unique ast.EffectPrefixAst? -> (
+export def tryParseEffectPrefix = fn (c: mut Cursor): unique ast.EffectPrefixAst? -> (
     def k = c.curKind()
     if not tok.isEffectWord(k) and k != tok.TK_CALLING then (
         return null
     )
     def startSpan = c.cur().span()
     var endSpan = startSpan
-    def words: list of string = list()
+    def words = list of string ()
     while tok.isEffectWord(c.curKind()) then (
         def w = c.advance()
         words.add(w.text)
         endSpan = w.span()
     )
-    def callingNames: list of string = list()
+    def callingNames = list of string ()
     if c.curKind() == tok.TK_CALLING then (
         c.expect(tok.TK_CALLING)
         if c.curKind() == tok.TK_LPAREN then (
@@ -486,10 +492,10 @@ export def tryParseEffectPrefix = fn (mut c: Cursor): unique ast.EffectPrefixAst
             endSpan = idTok.span()
         )
     )
-    ast.EffectPrefixAst(move(words), move(callingNames), spanFrom(startSpan, endSpan))
+    ast.EffectPrefixAst(freeze(move(words)), freeze(move(callingNames)), spanFrom(startSpan, endSpan))
 )
 
-export def parseAxiomExpr = fn (mut c: Cursor, isExport: bool, startSpan: Span): unique ast.AxiomExpr -> (
+export def parseAxiomExpr = fn (c: mut Cursor, isExport: bool, startSpan: Span): unique ast.AxiomExpr -> (
     c.expect(tok.TK_AXIOM)
     def first = c.cur()
     if not tok.isIdent(first.kind) and not tok.isCoreScalarKeyword(first.kind) then (
@@ -502,18 +508,18 @@ export def parseAxiomExpr = fn (mut c: Cursor, isExport: bool, startSpan: Span):
         def seg = c.expectMemberName()
         target = target + "." + seg.text
     )
-    def tparams: list of ast.TypeParamAst = if c.curKind() == tok.TK_OF then (
+    def tparams = if c.curKind() == tok.TK_OF then (
         c.advance()
         parseTypeParameters(c)
     ) else (
-        list()
+        list of ast.TypeParamAst ()
     )
     c.expect(tok.TK_COLON)
     def endSpan = parseAxiomType(c)
-    ast.AxiomExpr(isExport, target, move(tparams), spanFrom(startSpan, endSpan))
+    ast.AxiomExpr(isExport, target, freeze(move(tparams)), spanFrom(startSpan, endSpan))
 )
 
-def skipCallingClause = fn (mut c: Cursor): Span -> (
+def skipCallingClause = fn (c: mut Cursor): Span -> (
     c.expect(tok.TK_CALLING)
     if c.curKind() == tok.TK_LPAREN then (
         c.advance()
@@ -531,7 +537,7 @@ def skipCallingClause = fn (mut c: Cursor): Span -> (
     c.expectIdent().span()
 )
 
-def parseAxiomType = fn (mut c: Cursor): Span -> (
+def parseAxiomType = fn (c: mut Cursor): Span -> (
     def k = c.curKind()
     if k == tok.TK_FN then (
         var endSpan = c.advance().span()
@@ -551,9 +557,6 @@ def parseAxiomType = fn (mut c: Cursor): Span -> (
         )
         if c.curKind() == tok.TK_COLON then (
             c.advance()
-            if c.curKind() == tok.TK_UNIQUE then (
-                c.advance()
-            )
             endSpan = parseType(c).span
         )
         return endSpan
@@ -573,18 +576,20 @@ def parseAxiomType = fn (mut c: Cursor): Span -> (
         )
         return endSpan
     )
+    skipCapPrefix(c)
     var endSpan = parseAxiomValueHead(c)
     while c.curKind() == tok.TK_PIPE or c.curKind() == tok.TK_AMP then (
         c.advance()
         c.skipNls()
+        skipCapPrefix(c)
         endSpan = parseNullableType(c).span
     )
     endSpan
 )
 
-def parseAxiomValueHead = fn (mut c: Cursor): Span -> (
+def parseAxiomValueHead = fn (c: mut Cursor): Span -> (
     def k = c.curKind()
-    if k == tok.TK_LPAREN or (k == tok.TK_FROZEN and c.peek(1).kind == tok.TK_LPAREN) then (
+    if k == tok.TK_LPAREN then (
         return parseParenType(c).span
     )
     if k == tok.TK_OVERLOAD then (
@@ -596,7 +601,7 @@ def parseAxiomValueHead = fn (mut c: Cursor): Span -> (
     parseSimpleType(c).span
 )
 
-def parseAxiomMembersBlock = fn (mut c: Cursor): Span -> (
+def parseAxiomMembersBlock = fn (c: mut Cursor): Span -> (
     c.expect(tok.TK_LPAREN)
     c.skipSeps()
     if c.curKind() != tok.TK_RPAREN then (
@@ -612,7 +617,7 @@ def parseAxiomMembersBlock = fn (mut c: Cursor): Span -> (
     c.expect(tok.TK_RPAREN).span()
 )
 
-def parseAxiomMember = fn (mut c: Cursor): null -> (
+def parseAxiomMember = fn (c: mut Cursor): null -> (
     c.expect(tok.TK_DEF)
     if c.curKind() == tok.TK_MUL then (
         c.advance()
@@ -624,10 +629,10 @@ def parseAxiomMember = fn (mut c: Cursor): null -> (
     null
 )
 
-def parseFnTypeParameters = fn (mut c: Cursor): FnTypeParamsResult -> (
+def parseFnTypeParameters = fn (c: mut Cursor): FnTypeParamsResult -> (
     c.expect(tok.TK_LPAREN)
     c.skipNls()
-    def params: list of ast.FnTypeParamAst = list()
+    def params = list of ast.FnTypeParamAst ()
     var kwOnlyStart = -1
     if c.curKind() == tok.TK_ELLIPSIS then (
         c.advance()
@@ -659,15 +664,12 @@ def parseFnTypeParameters = fn (mut c: Cursor): FnTypeParamsResult -> (
         )
     )
     def closeTok = c.expect(tok.TK_RPAREN)
-    FnTypeParamsResult(params, kwOnlyStart, closeTok.span())
+    FnTypeParamsResult(freeze(move(params)), kwOnlyStart, closeTok.span())
 )
 
-def parseFnTypeParam = fn (mut c: Cursor): ast.FnTypeParamAst -> (
+def parseFnTypeParam = fn (c: mut Cursor): ast.FnTypeParamAst -> (
     def startSpan = c.cur().span()
-    def mods: list of string = list()
-    while tok.isParamModifier(c.curKind()) then (
-        mods.add(c.advance().text)
-    )
+    def mods = list of string ()
     var name: string? = null
     if tok.isIdent(c.curKind()) and c.peek(1).kind == tok.TK_COLON then (
         name = c.advance().text
@@ -690,5 +692,5 @@ def parseFnTypeParam = fn (mut c: Cursor): ast.FnTypeParamAst -> (
         endSpan = c.expect(tok.TK_ELLIPSIS).span()
         optional = true
     )
-    ast.FnTypeParamAst(mods, name, ptype, restKind, optional, spanFrom(startSpan, endSpan))
+    ast.FnTypeParamAst(freeze(move(mods)), name, ptype, restKind, optional, spanFrom(startSpan, endSpan))
 )

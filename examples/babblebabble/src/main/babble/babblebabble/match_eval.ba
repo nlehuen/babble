@@ -14,22 +14,22 @@ def Val = vals.Val
 def Env = envMod.Env
 def CallHook = vals.CallHook
 
-def mergeMaps = fn (shared a: map of (string, Val), shared b: map of (string, Val)): map of (string, Val) -> (
-    def out: map of (string, Val) = map()
+def mergeMaps = fn (a: map of (string, shared Val), b: map of (string, shared Val)): mut unique map of (string, Val) -> (
+    def out = map of (string, Val) ()
     for e in a.entrySet() then (out.put(e.getKey(), e.getValue()))
     for e in b.entrySet() then (out.put(e.getKey(), e.getValue()))
     out
 )
 
 def matchDestructure = fn io (
-    shared target: Val,
-    shared pargs: ast.PatternArgsAst,
+    target: shared Val,
+    pargs: shared ast.PatternArgsAst,
     env: Env,
-    shared hook: CallHook
-): (map of (string, Val))? -> (
+    hook: shared CallHook
+): shared (map of (string, Val))? -> (
     def argPats = pargs.args
     def restPat = pargs.rest
-    var acc: map of (string, Val) = map()
+    var acc: shared map of (string, Val) = map()
 
     ;; 1. List destructuring: is list (a, b, ...rest)
     if target is vals.ListVal then (
@@ -51,7 +51,7 @@ def matchDestructure = fn io (
         )
         if restPat != null and restPat.bindingName != null then (
             def tail = cols.listSlice(target, k)
-            def extra: map of (string, Val) = map()
+            def extra = map of (string, Val) ()
             extra.put(restPat.bindingName!, tail)
             acc = mergeMaps(acc, extra)
         )
@@ -78,7 +78,7 @@ def matchDestructure = fn io (
         )
         if restPat != null and restPat.bindingName != null then (
             def tail = cols.arraySlice(target, k)
-            def extra: map of (string, Val) = map()
+            def extra = map of (string, Val) ()
             extra.put(restPat.bindingName!, tail)
             acc = mergeMaps(acc, extra)
         )
@@ -95,7 +95,7 @@ def matchDestructure = fn io (
         var i = 0
         while i < argPats.size() then (
             def pa = argPats.get(i)
-            def fieldVal: Val = if pa.label != null then (
+            def fieldVal: shared Val = if pa.label != null then (
                 def fname = pa.label!
                 if not cls.fieldIndex.containsKey(fname) then (return null)
                 def fi = cls.fieldIndex.get(fname)!
@@ -120,11 +120,11 @@ def matchDestructure = fn io (
 )
 
 export def matchPattern = fn io (
-    shared pat: ast.PatternAst,
-    shared scrutinee: Val,
+    pat: shared ast.PatternAst,
+    scrutinee: shared Val,
     env: Env,
-    shared hook: CallHook
-): (map of (string, Val))? -> (
+    hook: shared CallHook
+): shared (map of (string, Val))? -> (
     if pat is ast.OrPattern then (
         for alt in pat.alternatives then (
             def sub = matchPattern(alt, scrutinee, env, hook)
@@ -166,13 +166,13 @@ export def matchPattern = fn io (
                 return null
             )
         )
-        var acc: map of (string, Val) = map()
+        var acc: shared map of (string, Val) = map()
         if pat.args != null then (
             def sub = matchDestructure(scrutinee, pat.args!, env, hook)
             if sub == null then (return null)
             acc = sub
         )
-        def selfBind: map of (string, Val) = map()
+        def selfBind = map of (string, Val) ()
         selfBind.put(pat.name, scrutinee)
         return mergeMaps(acc, selfBind)
     )
@@ -189,11 +189,11 @@ export def matchPattern = fn io (
 )
 
 export def evalMatchExpr = fn io (
-    shared m: ast.MatchExpr,
+    m: shared ast.MatchExpr,
     env: Env,
-    shared hook: CallHook,
+    hook: shared CallHook,
     sourcePath: string?
-): Val -> (
+): shared Val -> (
     scopes.validateMatchCases(m, sourcePath)
     def scrutinee = hook.evalExprIn(m.scrutinee, env)
     for c in m.cases then (
@@ -212,11 +212,11 @@ export def evalMatchExpr = fn io (
     )
     if m.elseClause != null then (
         def ec = m.elseClause!
-        def elseMap: map of (string, Val) = map()
+        def elseMap = map of (string, Val) ()
         if ec.bindingName != null then (
             elseMap.put(ec.bindingName!, scrutinee)
         )
-        def elseEnv = envMod.childWithBindings(env, elseMap)
+        def elseEnv = envMod.childWithBindings(env, freeze(move(elseMap)))
         return hook.evalBlockIn(ec.body, elseEnv)
     )
     vals.NULL_VAL
