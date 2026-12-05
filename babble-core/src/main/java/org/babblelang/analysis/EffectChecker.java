@@ -1605,7 +1605,8 @@ final class EffectChecker {
                 raw.returnExternal(),
                 raw.returnKnown(),
                 raw.ctorStoredParams(),
-                raw.throwsJavaError());
+                raw.throwsJavaError(),
+                raw.returnCapability());
     }
 
     CallableSummary buildVisibleSummary(TypedCallable callable, CallableSummary internal) {

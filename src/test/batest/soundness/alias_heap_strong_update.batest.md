@@ -73,7 +73,7 @@ test()
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move b: variable is not unique (captured by a live closure)
 ```
 
 ## Live closure pins base and prevents strong update from dropping alias
@@ -217,7 +217,7 @@ test()
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move p: variable is not unique (reaches a non-unique value)
 ```
 
 ## Pure internal-aliasing mut callee blocks freeze and detects field alias
@@ -519,5 +519,5 @@ test()
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move p: variable is not unique (captured by a live closure)
 ```

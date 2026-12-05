@@ -501,7 +501,7 @@ def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box =
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Frame-local closure assigning unique local to outer local demotes uniqueness
@@ -515,7 +515,7 @@ def f = fn (): shared Box -> (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Assigning unique local to global variable demotes uniqueness
@@ -526,7 +526,7 @@ def f = fn io (): shared Box -> ( def u = Box(1); gSlot = u; freeze(move(u)) )
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Assigning unique local to static class field demotes uniqueness
@@ -539,7 +539,7 @@ def Cache = class () () static (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Escaped closure capturing unique local demotes uniqueness
@@ -569,7 +569,7 @@ def f = fn (): shared ErrBox -> (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Conditionally throwing unique local out of function demotes uniqueness
@@ -584,7 +584,7 @@ def f = fn (flag: bool): shared ErrBox -> (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Early return moves unique local and discarded self-returning call preserves uniqueness
@@ -602,7 +602,7 @@ def f = fn (): shared Box -> ( def b = Box(1); def a = b.self(); discard(a); fre
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move b: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Copied spread of unique local into shared rest parameter demotes uniqueness
@@ -624,7 +624,7 @@ def f = fn (): shared list of Box -> ( def xs = list(Box(1)); def ys = idRest(..
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move xs: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Fresh rvalue spread into rest parameter succeeds

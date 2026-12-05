@@ -426,3 +426,101 @@ def hasHead = fn (x: any): int -> (
 )
 assert(hasHead((array of int).of(10, 20, 30)) == 1 and hasHead(42) == 0)
 ```
+
+## Impossible Babble record destructure pattern on unrelated type
+
+```babble
+def bad = fn (n: int): int -> (
+    match n
+        case def p: Point(def x, def y) then (x + y)
+        else (0)
+)
+```
+
+```error
+Impossible pattern: int cannot match is Point
+```
+
+## Error: too many positional patterns in Babble record destructure
+
+```babble
+def bad = fn (p: Point): int -> (
+    match p
+        case is Point(def x, def y, def z) then (x + y + z)
+        else (0)
+)
+```
+
+```error
+Too many fields in record pattern: Point has 2
+```
+
+## Generic Babble record destructuring through union preserves type arguments
+
+```babble
+def extract = fn (x: Box of int | string): int -> (
+    match x
+        case is Box(def n) then (n + 1)
+        case def s: string then (s.length())
+)
+assert(extract(Box(41)) == 42 and extract("hi") == 2)
+```
+
+## Typed array destructuring with rest preserves mutable element capability
+
+```babble
+def MutBox = class (var v: int) ()
+def bumpFirst = fn (xs: mut array of mut MutBox): int -> (
+    match xs
+        case is array of mut MutBox (def first, ...def rest) then (first.v += 1; first.v + rest.size())
+        else (0)
+)
+def a = (array of mut MutBox).of(MutBox(10), MutBox(20))
+assert(bumpFirst(a) == 12 and a.get(0).v == 11)
+```
+
+## Error: array destructure propagates element pattern error
+
+```babble
+def bad = fn (xs: array of int): int -> (
+    match xs
+        case is array("nope") then (1)
+        else (0)
+)
+```
+
+```error
+Impossible pattern: int cannot match "nope"
+```
+
+## Error: named argument not allowed in array destructure pattern
+
+```babble
+def bad = fn (xs: array of int): int -> (
+    match xs
+        case is array(a: 1) then (1)
+        else (0)
+)
+```
+
+```error
+Named argument not allowed in sequence pattern
+```
+
+## List destructuring on borrowed view and mutable list preserves element capabilities
+
+```babble
+def MutBox = class (var v: int) ()
+def readHead = fn (xs: list of borrowed MutBox): int -> (
+    match xs
+        case is list(def h, ...) then (h.v)
+        else (0)
+)
+def mutHead = fn (xs: mut list of mut MutBox): int -> (
+    match xs
+        case is list(def h, ...) then (h.v += 5; h.v)
+        else (0)
+)
+def xs = list of mut MutBox (MutBox(7))
+assert(readHead(xs) == 7 and mutHead(xs) == 12)
+```

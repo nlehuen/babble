@@ -295,6 +295,57 @@ public class BorrowLivenessTestCase {
                 refOf(leafUnique).nodes(),
                 false,
                 "field bag[*] is captured by a live closure");
+
+        // Wildcard field path (root wildcard and nested field.*)
+        AllocResult wildHost = h.allocate(40, false, Ownership.UNIQUE, null);
+        AliasHeap hWild =
+                wildHost.heap()
+                        .havocMutGraph(
+                                null,
+                                refOf(wildHost),
+                                refOf(leafUnique).nodes(),
+                                false,
+                                false,
+                                true);
+        assertNull(BorrowLiveness.deepUniquenessFailureReason(hWild, refOf(wildHost), null));
+        assertEquals(
+                "a field is captured by a live closure",
+                BorrowLiveness.deepUniquenessFailureReason(
+                        hWild, refOf(wildHost), refOf(leafUnique).nodes()));
+        AllocResult wildOuter = hWild.allocate(42, false, Ownership.UNIQUE, null);
+        AliasHeap hWildOuter =
+                wildOuter
+                        .heap()
+                        .writeField(refOf(wildOuter), "w", refOf(wildHost), true, false, Set.of());
+        assertEquals(
+                "field w.* is captured by a live closure",
+                BorrowLiveness.deepUniquenessFailureReason(
+                        hWildOuter, refOf(wildOuter), refOf(leafUnique).nodes()));
+        assertNull(BorrowLiveness.deepUniquenessFailureReason(null, refOf(wildHost), null));
+
+        // ownedReachable skips sub-nodes rooted at Param/External/SHARED
+        AliasHeap hParam = AliasHeap.EMPTY.seedParam(0, false);
+        AllocResult ownerWithParam = hParam.allocate(41, false, Ownership.UNIQUE, null);
+        AliasHeap hMix =
+                ownerWithParam
+                        .heap()
+                        .writeField(
+                                refOf(ownerWithParam),
+                                "p",
+                                ValueRef.of(new NodeId.Param(0)),
+                                false,
+                                false,
+                                Set.of());
+        // Borrowing param 0 does NOT count as borrowing ownerWithParam's own nodes.
+        assertNull(
+                BorrowLiveness.checkNotBorrowed(
+                        hMix,
+                        refOf(ownerWithParam),
+                        "o",
+                        List.of("pb"),
+                        Map.of("pb", ValueRef.of(new NodeId.Param(0))),
+                        Map.of("pb", Capability.CONST_BORROWED),
+                        List.of()));
     }
 
     private static void assertConsistent(

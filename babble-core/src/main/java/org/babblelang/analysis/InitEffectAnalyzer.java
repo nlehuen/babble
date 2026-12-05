@@ -335,8 +335,12 @@ final class InitEffectAnalyzer {
         boolean imm = ec.javaResolver.isDeeplyImmutable(objExpr.type());
         boolean capturesBorrowed = false;
         boolean capturesMutOrVar = false;
-        if (objDecl != null && !objDecl.capturedBindings().isEmpty()) {
-            for (BindingId bid : objDecl.capturedBindings()) {
+        if (objDecl != null) {
+            List<BindingId> allCaps = new ArrayList<>(objDecl.capturedBindings());
+            for (TypedCallable m : objDecl.methods()) {
+                allCaps.addAll(m.capturedBindings());
+            }
+            for (BindingId bid : allCaps) {
                 BindingInfo bi = w.tree.bindingInfo(bid);
                 if (bi != null && bi.isVar()) {
                     capturesMutOrVar = true;
@@ -371,15 +375,15 @@ final class InitEffectAnalyzer {
             Capability.Ownership objOwn =
                     capturesBorrowed
                             ? Capability.Ownership.BORROWED
-                            : (objUnique
+                            : ((objUnique && !capturesMutOrVar)
                                     ? Capability.Ownership.UNIQUE
                                     : Capability.Ownership.SHARED);
             w.setCap(objExpr, Capability.of(objMut, objOwn));
         }
-        if (imm && capturedRef.isEmpty()) {
+        if (imm && !capturesBorrowed && !capturesMutOrVar && capturedRef.isEmpty()) {
             return ValueRef.EMPTY;
         }
-        if (!objUnique) {
+        if (!objUnique || capturesMutOrVar) {
             return capturedRef.isEmpty()
                     ? ValueRef.EXTERNAL
                     : ValueRef.join(ValueRef.EXTERNAL, capturedRef).withoutSourceBinding();
@@ -525,6 +529,9 @@ final class InitEffectAnalyzer {
                     || w.config.pseudoForwarded().containsKey(decl)
                     || typeDecl != null) {
                 captured = ValueRef.join(captured, ref.withoutSourceBinding());
+                if (typeDecl != null && info != null && info.isVar()) {
+                    captured = ValueRef.join(captured, ValueRef.EXTERNAL);
+                }
             } else {
                 w.markStoredRef(ref, destination, site);
             }

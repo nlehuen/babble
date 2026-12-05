@@ -525,3 +525,50 @@ def tagStr = fn injective (s: string): string -> ( "k:" + s )
 def tagInt = fn injective (n: int): string -> ( "n=" + n )
 assert(b2d(byte(3)) == 3.0 and tagStr("a") == "k:a" and tagInt(5) == "n=5")
 ```
+
+## SCP: match with guard, else binding, default param, and wildcard pattern
+
+```babble
+def countMatch = fn (n: int, acc: int = 0): int -> (
+    match n
+    case 0 then (acc)
+    case def k if k > 0 then (countMatch(k - 1, acc + 1))
+    else def r then (acc)
+)
+assert(countMatch(4) == 4 and countMatch(-2) == 0)
+```
+
+## SCP: recursive match with guard, default param, and else body exercises termination walker
+
+```babble
+def step = fn (n: int): int -> (if n <= 0 then (0) else (step(n - 1)))
+def walk = fn (n: int, d: int = step(1)): int -> (
+    match n
+    case 0 then (d)
+    case def k if step(k - 1) == 0 then (walk(k - 1, d))
+    else (step(0))
+)
+assert(walk(2) == 0)
+```
+
+## SCP: match on record destructure with whole binding proves structural termination
+
+```babble
+def ChainNode = record (v: int, next: ChainNode?) ()
+def sumNodes = fn (n: ChainNode?): int -> (
+    match n
+    case null then (0)
+    case def whole: ChainNode(def v, def nx) then (v + sumNodes(nx))
+)
+assert(sumNodes(ChainNode(1, ChainNode(2, null))) == 3)
+```
+
+## SCP: recursive function with reassigned param and while loop
+
+```babble
+def drain = fn (var n: int): int -> (
+    while n > 0 then (n -= 1)
+    if n < 0 then (drain(n + 1)) else (0)
+)
+assert(drain(3) == 0 and drain(-2) == 0)
+```

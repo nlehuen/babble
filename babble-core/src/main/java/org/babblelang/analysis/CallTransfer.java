@@ -1068,7 +1068,7 @@ final class CallTransfer {
                         && isSoleLastUseUniqueArg(input, arg, state, port);
         if (!uniqueP
                 && !soleLastUseUnique
-                && effRef.sourceBinding() != null
+                && (effRef.sourceBinding() != null || arg.capability() == Capability.MUT_SHARED)
                 && state.flow.heap.isOwnedShell(effRef)) {
             if (storedIntoLocalShell) {
                 EffectEscapeRules.demoteKeepLocalFresh(state, effRef);

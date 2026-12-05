@@ -19,7 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.TypeVariable;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Capability.Mutability;
 import org.babblelang.analysis.model.Capability.Ownership;
@@ -324,7 +329,10 @@ public class CapabilityMatrixPropertyTestCase {
 
         assertEquals("", CONST_SHARED.surfacePrefixStored());
         assertEquals("mut ", MUT_SHARED.surfacePrefixStored());
+        assertEquals("borrowed ", CONST_BORROWED.surfacePrefixStored());
+        assertEquals("mut borrowed ", MUT_BORROWED.surfacePrefixStored());
         assertEquals("unique ", CONST_UNIQUE.surfacePrefixStored());
+        assertEquals("mut unique ", MUT_UNIQUE.surfacePrefixStored());
         assertEquals(Ownership.BORROWED, Ownership.max(Ownership.UNIQUE, Ownership.BORROWED));
         assertEquals(Ownership.SHARED, Ownership.max(Ownership.SHARED, Ownership.UNIQUE));
         assertEquals(0, Ownership.UNIQUE.rank());
@@ -340,5 +348,122 @@ public class CapabilityMatrixPropertyTestCase {
         assertEquals("mut shared any", qt.display());
         assertThrows(IllegalArgumentException.class, () -> new QualType(null, CONST_SHARED));
         assertThrows(IllegalArgumentException.class, () -> new QualType(Type.ANY, null));
+    }
+
+    @SuppressWarnings("unused")
+    private interface GenericFixture<T> {
+        List<? extends T> upperList();
+
+        List<? super T> lowerList();
+
+        List<?> unboundedList();
+
+        List<List<T>> nestedList();
+
+        T[] genericArray();
+
+        List<T>[] genericListArray();
+    }
+
+    @Test
+    public void javaCapabilityEnvPropagatesAcrossSupertypesWildcardsAndGenericArrays()
+            throws Exception {
+        // Null/empty guards
+        assertTrue(JavaCapabilityEnv.build(null, List.of(MUT_SHARED)).isEmpty());
+        assertTrue(JavaCapabilityEnv.build(ArrayList.class, null).isEmpty());
+        assertTrue(JavaCapabilityEnv.build(ArrayList.class, List.of()).isEmpty());
+        assertTrue(
+                JavaCapabilityEnv.build(ArrayList.class, java.util.Collections.singletonList(null))
+                        .isEmpty());
+        assertTrue(JavaCapabilityEnv.build(String.class, List.of(MUT_SHARED)).isEmpty());
+
+        // Supertype propagation: ArrayList<E> -> List<E> -> Collection<E> -> Iterable<E>
+        Map<TypeVariable<?>, Capability> listEnv =
+                JavaCapabilityEnv.build(ArrayList.class, List.of(MUT_SHARED));
+        assertEquals(MUT_SHARED, listEnv.get(ArrayList.class.getTypeParameters()[0]));
+        assertEquals(MUT_SHARED, listEnv.get(List.class.getTypeParameters()[0]));
+        assertEquals(MUT_SHARED, listEnv.get(Iterable.class.getTypeParameters()[0]));
+
+        // capOf guards and wildcards
+        Map<TypeVariable<?>, Capability> env =
+                JavaCapabilityEnv.build(GenericFixture.class, List.of(MUT_SHARED));
+        assertNull(JavaCapabilityEnv.capOf(null, env));
+        assertNull(JavaCapabilityEnv.capOf(String.class, env));
+        assertNull(JavaCapabilityEnv.capOf(GenericFixture.class.getTypeParameters()[0], null));
+        assertNull(JavaCapabilityEnv.capOf(GenericFixture.class.getTypeParameters()[0], Map.of()));
+
+        Method upperM = GenericFixture.class.getMethod("upperList");
+        Method lowerM = GenericFixture.class.getMethod("lowerList");
+        Method unboundedM = GenericFixture.class.getMethod("unboundedList");
+        Method nestedM = GenericFixture.class.getMethod("nestedList");
+        Method arrM = GenericFixture.class.getMethod("genericArray");
+        Method listArrM = GenericFixture.class.getMethod("genericListArray");
+
+        java.lang.reflect.ParameterizedType upperPt =
+                (java.lang.reflect.ParameterizedType) upperM.getGenericReturnType();
+        java.lang.reflect.ParameterizedType lowerPt =
+                (java.lang.reflect.ParameterizedType) lowerM.getGenericReturnType();
+        java.lang.reflect.ParameterizedType unboundedPt =
+                (java.lang.reflect.ParameterizedType) unboundedM.getGenericReturnType();
+        assertEquals(MUT_SHARED, JavaCapabilityEnv.capOf(upperPt.getActualTypeArguments()[0], env));
+        assertEquals(MUT_SHARED, JavaCapabilityEnv.capOf(lowerPt.getActualTypeArguments()[0], env));
+        assertNull(JavaCapabilityEnv.capOf(unboundedPt.getActualTypeArguments()[0], env));
+
+        // applyCaps guards
+        Type listOfObj = new Type.JavaInstance(List.class, List.of(Type.ANY));
+        assertSame(listOfObj, JavaCapabilityEnv.applyCaps(listOfObj, null, env));
+        assertSame(listOfObj, JavaCapabilityEnv.applyCaps(listOfObj, upperPt, null));
+        assertSame(listOfObj, JavaCapabilityEnv.applyCaps(listOfObj, upperPt, Map.of()));
+        assertNull(JavaCapabilityEnv.applyCaps(null, upperPt, env));
+
+        // ParameterizedType + nullable + unchanged + nested
+        Type updatedUpper = JavaCapabilityEnv.applyCaps(Type.nullable(listOfObj), upperPt, env);
+        assertTrue(Type.containsNull(updatedUpper));
+        Type.JavaInstance unwrappedUpper = (Type.JavaInstance) Type.withoutNull(updatedUpper);
+        assertEquals(List.of(MUT_SHARED), unwrappedUpper.typeArgCapabilities());
+
+        Type unchangedUnbounded = JavaCapabilityEnv.applyCaps(listOfObj, unboundedPt, env);
+        assertSame(listOfObj, unchangedUnbounded);
+
+        Type nestedBabble = new Type.JavaInstance(List.class, List.of(listOfObj));
+        Type updatedNested =
+                JavaCapabilityEnv.applyCaps(nestedBabble, nestedM.getGenericReturnType(), env);
+        Type.JavaInstance outerJi = (Type.JavaInstance) updatedNested;
+        Type.JavaInstance innerJi = (Type.JavaInstance) outerJi.typeArguments().get(0);
+        assertEquals(List.of(MUT_SHARED), innerJi.typeArgCapabilities());
+
+        // Wildcard recursion at top-level applyCaps
+        assertSame(
+                Type.ANY,
+                JavaCapabilityEnv.applyCaps(
+                        Type.ANY, unboundedPt.getActualTypeArguments()[0], env));
+        assertSame(
+                Type.ANY,
+                JavaCapabilityEnv.applyCaps(Type.ANY, lowerPt.getActualTypeArguments()[0], env));
+
+        // GenericArrayType: direct T[] and nested List<T>[] (both non-null and nullable)
+        Type arrType = new Type.Array(Type.ANY, CONST_SHARED);
+        Type updatedArr =
+                JavaCapabilityEnv.applyCaps(
+                        Type.nullable(arrType), arrM.getGenericReturnType(), env);
+        assertTrue(Type.containsNull(updatedArr));
+        assertEquals(MUT_SHARED, ((Type.Array) Type.withoutNull(updatedArr)).elementCapability());
+
+        // Unchanged GenericArrayType when capability already matches
+        Type sameArr = new Type.Array(Type.ANY, MUT_SHARED);
+        assertSame(sameArr, JavaCapabilityEnv.applyCaps(sameArr, arrM.getGenericReturnType(), env));
+
+        // Nested GenericArrayType List<T>[]
+        Type listArrType = new Type.Array(listOfObj, CONST_SHARED);
+        Type updatedListArr =
+                JavaCapabilityEnv.applyCaps(listArrType, listArrM.getGenericReturnType(), env);
+        Type.Array updatedListArrTyped = (Type.Array) updatedListArr;
+        assertEquals(
+                List.of(MUT_SHARED),
+                ((Type.JavaInstance) updatedListArrTyped.element()).typeArgCapabilities());
+
+        // Fallback when javaType doesn't match babbleType
+        assertSame(Type.INT, JavaCapabilityEnv.applyCaps(Type.INT, String.class, env));
+        assertNotNull(Set.of(env));
     }
 }
