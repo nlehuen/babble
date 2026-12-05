@@ -134,7 +134,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
 
                 def first of T = fn io (a: array of T): T -> (a.get(0))
-                def swap of T = fn io (mut shared a: array of T): array of T -> (
+                def swap of T = fn io (a: mut shared array of T): mut shared array of T -> (
                     def tmp = a.get(0)
                     a.set(0, a.get(1))
                     a.set(1, tmp)
@@ -197,11 +197,12 @@ public class Bip020P4ArrayGenericsTestCase {
                 def first of T = fn io (a: array of T): T -> (a.get(0))
                 first("abc".toCharArray())
                 """;
-        assertDiagnostics(badDirectCall, "Type error: expected array of T, got array of char");
+        assertDiagnostics(
+                badDirectCall, "Type error: expected array of borrowed T, got array of char");
 
         String badMultiParam =
                 """
-                def fill of T = fn (shared x: T, mut a: array of T): T -> (
+                def fill of T = fn (x: shared T, a: mut array of T): shared T -> (
                     a.set(0, x)
                     x
                 )
@@ -224,7 +225,8 @@ public class Bip020P4ArrayGenericsTestCase {
                 def f = first of int
                 """;
         assertDiagnostics(
-                badTypeApply, "Type error: type argument int cannot be a primitive in array of T");
+                badTypeApply,
+                "Type error: type argument int cannot be a primitive in array of borrowed T");
 
         String badFnValueInstantiation =
                 """
@@ -233,7 +235,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badFnValueInstantiation,
-                "Type error: expected io (a: array of int): int, got fn of T io (a: array of T): T");
+                "Type error: expected io (a: array of int): int, got fn of T io (a: array of borrowed T): T");
 
         String badSneakyUnionCollapse =
                 """
@@ -241,15 +243,15 @@ public class Bip020P4ArrayGenericsTestCase {
                 sneaky(array.of(1, 2), 1, 2)
                 """;
         assertDiagnostics(
-                badSneakyUnionCollapse, "Type error: expected array of (T | U), got array of int");
+                badSneakyUnionCollapse,
+                "Type error: expected array of borrowed (T | U), got array of int");
 
-        String badFrozenElem =
+        String badConstElem =
                 """
-                def headFrozen of T = fn io (a: array of (frozen T), x: T): frozen T -> (a.get(0))
-                headFrozen(array.of(1, 2), 1)
+                def headConst of T = fn io (a: array of (shared T), x: T): shared T -> (a.get(0))
+                headConst(array.of(1, 2), 1)
                 """;
-        assertDiagnostics(
-                badFrozenElem, "Type error: expected array of (frozen T), got array of int");
+        assertDiagnostics(badConstElem, "Type error: expected array of T, got array of int");
 
         String badGenericClass =
                 """
@@ -283,7 +285,8 @@ public class Bip020P4ArrayGenericsTestCase {
                 firstAlias(ok)
                 """;
         assertDiagnostics(
-                badAliasFunctionVsDirectAlias, "Type error: expected array of T, got array of int");
+                badAliasFunctionVsDirectAlias,
+                "Type error: expected array of borrowed T, got array of int");
 
         String badIsAndAsTypeVar =
                 """
@@ -306,7 +309,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 println(boxed)
 
                 def ss = list("u", "v")
-                def sArr: array of string? = ss.toArray((array of string?).of())
+                def sArr: mut shared array of string? = ss.toArray((array of string?).of())
                 println(sArr)
 
                 def copied = java.util.Arrays.copyOf(sArr, 3)
@@ -388,7 +391,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
 
                 def GenericRev of T = class () implements tests.JavaClassDemo.ArrayTransformer of T (
-                    def transform = fn io (mut shared a: array of T): array of T -> (
+                    def transform = fn io (a: mut shared array of T): mut shared array of T -> (
                         def tmp = a.get(0)
                         a.set(0, a.get(1))
                         a.set(1, tmp)
@@ -397,7 +400,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
 
                 def Bag = class (def a: string, def b: string) implements tests.JavaClassDemo.ArrayExportable of string (
-                    def toArray of T = fn io (mut shared out: array of T): array of T -> (
+                    def toArray of T = fn io (out: mut shared array of T): mut shared array of T -> (
                         java.lang.System.arraycopy(array.of(this.a, this.b), 0, out, 0, 2)
                         out
                     )
@@ -413,7 +416,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 println(demo.invokeArrayTransformer(gr, (array of int?).of(9, 1)))
 
                 def bag = Bag("first", "second")
-                def bagIface: tests.JavaClassDemo.ArrayExportable of string = bag
+                def bagIface: mut shared tests.JavaClassDemo.ArrayExportable of string = bag
                 println(demo.invokeExportableStrings(bag))
                 println(bagIface.toArray())
                 """;

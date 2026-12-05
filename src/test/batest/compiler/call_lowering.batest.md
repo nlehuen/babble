@@ -465,7 +465,7 @@ interface IOv
 ## Non-accessible Java SAM spread into Iterable (asIterableByName)
 
 ```babble
-def takeIt = fn io (shared xs: java.lang.Iterable of tests.JavaClassDemo.HiddenIntSam): int -> (
+def takeIt = fn io (xs: mut shared java.lang.Iterable of (mut shared tests.JavaClassDemo.HiddenIntSam)): int -> (
     var n = 0; for x in xs then ( n += tests.JavaClassDemo.invokeHiddenSam(x, 4) ); n
 )
 def fns = list(fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x * 2 ))
@@ -495,7 +495,7 @@ fn takeIt (xs:obj) -> int {io}
 ## Non-accessible Java SAM spread into List (asListByName)
 
 ```babble
-def takeL = fn io (shared xs: list of tests.JavaClassDemo.HiddenIntSam): int -> (
+def takeL = fn io (xs: mut shared list of (mut shared tests.JavaClassDemo.HiddenIntSam)): int -> (
     tests.JavaClassDemo.invokeHiddenSam(xs.get(0), 5)
 )
 def fns = list(fn (x: int): int -> ( x + 1 ), fn (x: int): int -> ( x * 2 ))
@@ -517,7 +517,7 @@ fn takeL (xs:obj) -> int {io}
 ## Non-accessible Java SAM spread into Object-erased array
 
 ```babble
-def takeArr = fn io (shared xs: array of (tests.JavaClassDemo.HiddenIntSam & java.io.Serializable)): int -> (
+def takeArr = fn io (xs: mut shared array of (mut shared (tests.JavaClassDemo.HiddenIntSam & java.io.Serializable))): int -> (
     tests.JavaClassDemo.invokeHiddenSerializable(xs.get(0), 6)
 )
 def fns = list(fn (x: int): int -> ( x + 3 ))

@@ -227,7 +227,7 @@ Unused pure expression
 ```babble
 def f = fn (xs: list of int): int -> (
     sumList(xs)
-    for x in xs then ( x + 1 )
+    for x in xs then ( () )
     0
 )
 assert(f(list(1, 2)) == 0)
@@ -422,8 +422,8 @@ Function badPair declared injective violates injective guarantee
 ## Mut algebraic properties on `mut` parameter and with `return`
 
 ```babble
-def setVal = fn idempotent (mut b: Box, v: int) -> ( return (b.v = v) )
-def addVal = fn commutative (mut b: Box, d: int) -> ( b.v += d )
+def setVal = fn idempotent (b: mut Box, v: int) -> ( return (b.v = v) )
+def addVal = fn commutative (b: mut Box, d: int) -> ( b.v += d )
 def b = Box(0)
 setVal(b, 5)
 setVal(b, 5)
@@ -476,7 +476,7 @@ def sumSq = fn commutative (a: int, b: int): int -> (
     s += b
     s * s
 )
-def addBox = fn commutative (mut b: Box, d: int) -> ( b.v = b.v + d )
+def addBox = fn commutative (b: mut Box, d: int) -> ( b.v = b.v + d )
 def monoF = fn monotone (x: float): float -> ( x * 2.0f + 1.0f )
 def b = Box(1)
 addBox(b, 4)
@@ -486,8 +486,8 @@ assert(sumSq(2, 3) == 25 and b.v == 5 and monoF(2.0f) == 5.0f)
 ## Algebraic: ForwardMutCall (`mut commutative` delegating to another mut method)
 
 ```babble
-def addOne = fn commutative (mut b: Box, d: int) -> ( b.v += d )
-def fwdAdd = fn commutative (mut b: Box, d: int) -> ( addOne(b, d) )
+def addOne = fn commutative (b: mut Box, d: int) -> ( b.v += d )
+def fwdAdd = fn commutative (b: mut Box, d: int) -> ( addOne(b, d) )
 def b = Box(2)
 fwdAdd(b, 5)
 assert(b.v == 7)

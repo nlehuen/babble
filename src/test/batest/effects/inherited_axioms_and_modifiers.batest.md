@@ -9,8 +9,8 @@ def HF = tests.EffectsTestCase.HostFixtures
 def MH = tests.EffectsTestCase.MutableHolder
 def MHT = type tests.EffectsTestCase.MutableHolder
 def Box = class (var v: int) ()
-def MutCtor = class (mut b: Box) ( init ( b.v += 1 ) )
-def RetainCtor = class (shared b: Box) ()
+def MutCtor = class (b: mut Box) ( init ( b.v += 1 ) )
+def RetainCtor = class (b: shared Box) ()
 ```
 
 ## Inherited io axiom overrides built-in contract cleanly
@@ -125,7 +125,7 @@ Function compareTo violates borrow guarantee of axiom java.lang.Comparable.compa
 axiom java.util.function.Consumer.accept: fn pure
 def sink: any? = null
 def C = class () implements java.util.function.Consumer of any (
-    def accept = fn (shared x: any) -> ( discard(x) )
+    def accept = fn (x: shared any) -> ( discard(x) )
 )
 ```
 
@@ -138,7 +138,7 @@ Function accept violates borrow guarantee of axiom java.util.function.Consumer.a
 ```babble
 axiom java.util.function.Consumer.accept: fn shared
 def C = class () implements java.util.function.Consumer of any (
-    def accept = fn shared (shared x: any) -> ( discard(x) )
+    def accept = fn shared (x: shared any) -> ( discard(x) )
 )
 C().accept(1)
 assert(true)
@@ -147,14 +147,14 @@ assert(true)
 ## Inherited partial mut parameter axiom rejects mutating unannotated parameter
 
 ```babble
-axiom java.util.function.BiConsumer.accept: fn (mut a: any!, b: any!): void
+axiom java.util.function.BiConsumer.accept: fn (a: mut any!, b: any!): void
 def C = class () implements java.util.function.BiConsumer of (Box, Box) (
-    def accept = fn (mut a: Box, mut b: Box) -> ( a.v += 1; b.v += 1 )
+    def accept = fn (a: mut Box, b: mut Box) -> ( a.v += 1; b.v += 1 )
 )
 ```
 
 ```error
-Function accept violates pure guarantee of axiom java.util.function.BiConsumer.accept
+Type error: parameter a cannot be mut when implementing BiConsumer.accept
 ```
 
 ## Inherited axiom arity matching checks protected Object.clone and skips wrong-arity equals
@@ -203,7 +203,7 @@ assert(c is java.io.Closeable)
 ## Frame-local closure passed to shared parameter that only invokes callback stays local
 
 ```babble
-def run = fn (shared cb: fn (): int): int -> ( cb() )
+def run = fn (cb: mut shared fn (): int): int -> ( cb() )
 def outer = fn (): int -> (
     var x = 0
     run(fn () -> ( x += 1; x )) + x
@@ -214,7 +214,7 @@ assert(outer() == 2)
 ## Closure passed to shared parameter that returns callback escapes cleanly
 
 ```babble
-def leak = fn (shared cb: fn (): int): fn (): int -> ( cb )
+def leak = fn (cb: shared fn (): int): fn (): int -> ( cb )
 def outer = fn (): fn (): int -> ( def x = 5; leak(fn () -> ( x )) )
 assert(outer()() == 5)
 ```
@@ -236,10 +236,10 @@ assert(outer() == 4)
 
 ```babble
 def mk: fn (int): Box = Box
-def fm: fn (mut b: Box): MutCtor = MutCtor
-def fr: fn (shared b: Box): RetainCtor = RetainCtor
+def fm: fn (b: mut shared Box): MutCtor = MutCtor
+def fr: fn (b: shared Box): RetainCtor = RetainCtor
 def b = Box(2)
-assert(mk(1).v == 1 and fm(b) != null and b.v == 3 and fr(b) != null)
+assert(mk(1).v == 1 and fm(b) != null and b.v == 3 and fr(Box(4)) != null)
 ```
 
 ## callableSatisfies rejects mut Babble constructor assigned to borrow function type
@@ -307,31 +307,31 @@ Type error: expected \(h: .*MutableHolder, s: .*MutableHolder\): null, got .*mut
 ## Parameter modifier conflict: duplicate unique
 
 ```babble
-def f = fn (unique unique x: Box): Box -> ( x )
+def f = fn (x: unique unique Box): Box -> ( x )
 ```
 
 ```error
-Duplicate parameter modifier: unique
+Syntax error: unexpected 'unique'
 ```
 
 ## Parameter modifier conflict: unique and shared are mutually exclusive
 
 ```babble
-def f = fn (unique shared x: Box): Box -> ( x )
+def f = fn (x: unique shared Box): Box -> ( x )
 ```
 
 ```error
-unique and shared are mutually exclusive
+Syntax error: unexpected 'shared'
 ```
 
 ## Parameter modifier conflict: unique and mut are mutually exclusive
 
 ```babble
-def f = fn (unique mut x: Box): Box -> ( x )
+def f = fn (x: unique mut Box): Box -> ( x )
 ```
 
 ```error
-unique and mut are mutually exclusive: consuming unique parameters already allow private mutation
+Syntax error: unexpected 'mut'
 ```
 
 ## Function prefix conflict: pure and volatile cannot be combined
@@ -358,9 +358,9 @@ axiom and io cannot be combined
 
 ```babble
 def f1 = fn axiom volatile (): int -> ( 1 )
-def f2 = fn axiom volatile (mut x: Box): int -> ( x.v )
+def f2 = fn axiom volatile (x: mut Box): int -> ( x.v )
 def f3 = fn axiom (): unique Box -> ( Box(1) )
-def f4 = fn axiom (shared x: Box): int -> ( x.v )
+def f4 = fn axiom (x: shared Box): int -> ( x.v )
 def C = class (var v: int) ( def m = fn axiom shared (): int -> ( this.v ) )
 assert(f1() + f2(Box(2)) + f3().v + f4(Box(3)) + C(4).m() == 11)
 ```
@@ -372,7 +372,7 @@ def C = class (var v: int) (
     def vm = fn volatile mut (): int -> ( this.v += 1; this.v )
 )
 def ioNt = fn io nothrow (): int -> ( 1 )
-def volMut = fn volatile (mut b: Box): int -> ( b.v += 1; b.v )
+def volMut = fn volatile (b: mut Box): int -> ( b.v += 1; b.v )
 assert(C(5).vm() + ioNt() + volMut(Box(6)) == 14)
 ```
 
@@ -433,7 +433,7 @@ assert(f() + ov(3) + ov("hi") + C().m() == 9)
 def ok: fn (f: fn (): int): fn calling f (): int = fn (f: fn (): int): fn calling f (): int -> (
     fn calling f (): int -> ( f() )
 )
-def u: fn (unique b: Box): Box = fn (unique b: Box): Box -> ( b )
+def u: fn (b: mut unique Box): Box = fn (b: mut unique Box): Box -> ( b )
 assert(ok(fn (): int -> ( 4 ))() + u(Box(5)).v == 9)
 ```
 
@@ -457,5 +457,5 @@ def f = fn (s: S) -> ( for x in s then ( discard(x) ) )
 ```
 
 ```error
-Cannot mutate parameter s (iterator): mark parameter as mut s
+Cannot mutate const borrowed value via for loop
 ```

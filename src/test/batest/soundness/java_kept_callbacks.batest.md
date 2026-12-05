@@ -44,7 +44,7 @@ Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom
 ```babble
 var k = 1
 def vk = fn volatile (a: int): int -> ( a * k )
-def c: java.util.Comparator of int = java.util.Comparator.naturalOrder()
+def c: mut shared java.util.Comparator of int = java.util.Comparator.naturalOrder()
 def d = c.thenComparing(vk)
 ```
 
@@ -81,7 +81,7 @@ Callback kept by java.util.stream.Stream.map violates pure guarantee of axiom ja
 ## Pure keys a Comparator or a Stream keeps are accepted
 
 ```babble
-def c: java.util.Comparator of string = java.util.Comparator.comparing(fn (s: string): int -> ( s.length() ))
+def c = freeze(java.util.Comparator.comparing(fn (s: string): int -> ( s.length() )))
 def s = sortedset(from: list("ccc", "a", "bb"), comparator: c)
 println(s.first() + java.util.List.of(1, 2).stream().map(fn (x: int): int -> ( x * 10 )).toList())
 ```
@@ -93,7 +93,7 @@ a[10, 20]
 ## io callbacks Java runs at once, returns a final value from, or keeps in a Thread are accepted
 
 ```babble
-def m: java.util.Map of (int, int) = java.util.HashMap()
+def m: mut shared java.util.Map of (int, int) = java.util.HashMap()
 def t = java.lang.Thread(fn io () -> ( print("T") ))
 t.start()
 t.join()
@@ -108,8 +108,8 @@ TC2M1
 ## Java Comparator objects a Comparator keeps hold their own curated contract
 
 ```babble
-def nat: java.util.Comparator of int = java.util.Comparator.naturalOrder()
-def d: java.util.Comparator of int = java.util.Collections.reverseOrder(java.util.Comparator.nullsFirst(nat))
+def nat: mut shared java.util.Comparator of int = java.util.Comparator.naturalOrder()
+def d: mut shared java.util.Comparator of int = java.util.Collections.reverseOrder(java.util.Comparator.nullsFirst(nat))
 println(java.util.Comparator.comparing(fn (a: int): int -> ( -a ), d).compare(1, 2))
 ```
 
@@ -135,13 +135,13 @@ println(S.of("g", "i").flatMap(fn (x: string): java.util.stream.Stream of string
 ```babble
 def Box = class (var v: int) ()
 def Mut = class () implements java.util.function.Function of (Box, int) (
-    def apply = fn (mut b: Box): int -> ( b.v = b.v + 1; b.v )
+    def apply = fn (b: mut Box): int -> ( b.v = b.v + 1; b.v )
 )
 def c: java.util.Comparator of Box = java.util.Comparator.comparing(Mut())
 ```
 
 ```error
-Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom java.util.Comparator.compare
+Type error: parameter b cannot be mut when implementing Function.apply
 ```
 
 ## Retained callback with mut this must not break determinism under Comparator.compare (BIP032 round 20)
@@ -160,8 +160,8 @@ Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom
 ## Retained callback with shared parameter must not steal @BORROWED arg under Comparator.compare (BIP032 round 20)
 
 ```babble
-def Thief = class (def s = list of (list of int) ()) implements java.util.function.Function of (list of int, int) (
-    def apply = fn mut (shared a: list of int): int -> ( this.s.add(a); a.size() )
+def Thief = class (def s: mut list of list of int = list of (list of int) ()) implements java.util.function.Function of (list of int, int) (
+    def apply = fn mut (a: shared list of int): int -> ( this.s.add(a); a.size() )
 )
 def c: java.util.Comparator of (list of int) = java.util.Comparator.comparing(Thief())
 ```
@@ -212,9 +212,9 @@ Function compare violates pure guarantee of axiom java.util.Comparator.compare
 ```babble
 def Box = class (var v: int) ()
 def MutElem = class () implements java.util.function.UnaryOperator of Box (
-    def apply = fn (mut x: Box): Box -> (x.v = 99; x)
+    def apply = fn (x: mut Box): Box -> (x.v = 99; x)
 )
-def corrupt = fn (shared b: Box): int -> (
+def corrupt = fn (b: shared Box): int -> (
     def xs = list of Box (b)
     xs.replaceAll(MutElem())
     b.v
@@ -222,7 +222,7 @@ def corrupt = fn (shared b: Box): int -> (
 ```
 
 ```error
-Cannot mutate parameter b (callback element parameter): mark parameter as mut b
+Type error: parameter x cannot be mut when implementing Function.apply
 ```
 
 ## String.transform returning string? must not strip ? under class notnull (BIP032 round 21)
@@ -306,7 +306,7 @@ def Box = class (var v: int) ()
 def test = fn io (): int -> (
     def u = Box(1)
     def xs = java.util.List.of(u, u, u)
-    def f = freeze(u)
+    def f = freeze(move(u))
     xs.get(0).v = 99
     f.v
 )
@@ -314,7 +314,7 @@ println(test())
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Objects.requireNonNull must not duplicate a unique value and allow mutation after freeze (BIP032 round 22)
@@ -324,7 +324,7 @@ def Box = class (var v: int) ()
 def test = fn io (): int -> (
     def u = Box(1)
     def alias = java.util.Objects.requireNonNull(u)!
-    def f = freeze(u)
+    def f = freeze(move(u))
     alias.v = 99
     f.v
 )
@@ -332,22 +332,22 @@ println(test())
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Optional.orElse must not unfreeze frozen argument via false borrowParam inference (BIP032 round 22)
 
 ```babble
 def Box = class (var v: int) ()
-def f: frozen Box = freeze(Box(1))
+def f: shared Box = freeze(Box(1))
 def opt: java.util.Optional of Box = java.util.Optional.empty()
-def unfrozen: Box = opt.orElse(f)
+def unfrozen: mut Box = opt.orElse(f)
 unfrozen.v = 99
 println(f.v)
 ```
 
 ```error
-No applicable overload of java.util.Optional.orElse for (frozen Box)
+Cannot transfer const borrowed to mut borrowed (local unfrozen)
 ```
 
 ## Upcasting PatternSyntaxException to Throwable must not run io getMessage in pure nothrow fn (BIP032 round 22)
@@ -367,7 +367,7 @@ Type error: expected java.lang.Throwable, got java.util.regex.PatternSyntaxExcep
 ```babble
 def Box = class (var v: int) ()
 def b = Box(1)
-def tm = java.util.TreeMap of (string, Box) ()
+def tm = java.util.TreeMap of (string, mut Box) ()
 tm.put("k", b)
 def fe = freeze(tm.firstEntry()!)
 b.v = 99
@@ -375,7 +375,7 @@ println(fe.getValue().v)
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze expression: reaches a non-unique value
 ```
 
 ## ConcurrentHashMap.toString over identity-hashed keys must require volatile (BIP032 round 22)

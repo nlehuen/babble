@@ -5,14 +5,14 @@ References: `BIP014-I4`, `BIP007-I2`, `ScalarReplacePass`, `FbipReusePass`.
 ```babble
 ;; babble module=ext_rec.ba
 export def ExtVec = record (x: double, y: double) ()
-export def ExtHolder = record (items: list of int, count: int) ()
+export def ExtHolder = record (items: mut list of int, count: int) ()
 ```
 
 ```babble
 ;; babble preamble
 def Vec3 = record (x: double, y: double, z: double) ()
 def Pair = record (a: int, b: int) ()
-def Holder = record (items: list of int, count: int) ()
+def Holder = record (items: mut list of int, count: int) ()
 def mkVec = fn (x: double): Vec3 -> (
     if x < -999.0 then ( return Vec3(0.0, 0.0, 0.0) )
     Vec3(x, x + 1.0, 0.0)
@@ -27,7 +27,7 @@ def heavy = fn (a: Vec3, b: Vec3): double -> (
 
 ```babble
 def Plain = class (def k: int) ()
-def merge = fn (unique a: Holder, unique b: Holder, v: Vec3): Holder -> (
+def merge = fn (a: mut unique Holder, b: mut unique Holder, v: Vec3): Holder -> (
     var c = a.count + b.count + int(v.x)
     c = c + 1
     Holder(a.items, c)
@@ -63,10 +63,10 @@ fn merge (a:obj, b:obj, v:obj) -> obj {pure}
 ## FBIP record reuse tail shapes: one-armed if and empty block else
 
 ```babble
-def oneArm = fn (unique h: Holder, fl: bool): Holder? -> (
+def oneArm = fn (h: mut unique Holder, fl: bool): Holder? -> (
     if fl then ( Holder(h.items, h.count + 1) )
 )
-def emptyElse = fn (unique h: Holder, fl: bool): Holder? -> (
+def emptyElse = fn (h: mut unique Holder, fl: bool): Holder? -> (
     if fl then ( Holder(h.items, h.count + 1) ) else ()
 )
 assert(oneArm(Holder(list(1), 1), true)!.count == 2 and emptyElse(Holder(list(1), 1), false) == null)
@@ -105,7 +105,7 @@ fn emptyElse (h:obj, fl:bool) -> obj {nothrow}
 ## FBIP record reuse tail shapes: else-only reuse branch
 
 ```babble
-def onlyElse = fn (unique h: Holder, fl: bool): Holder? -> (
+def onlyElse = fn (h: mut unique Holder, fl: bool): Holder? -> (
     if fl then ( null ) else ( Holder(h.items, h.count + 2) )
 )
 assert(onlyElse(Holder(list(1), 1), false)!.count == 3 and onlyElse(Holder(list(1), 1), true) == null)
@@ -133,11 +133,11 @@ fn onlyElse (h:obj, fl:bool) -> obj {nothrow}
 
 ```babble
 def m = import("ext_rec.ba")
-def capH = fn (unique h: Holder): Holder -> (
+def capH = fn (h: mut unique Holder): Holder -> (
     def g = fn (): int -> ( h.count )
     Holder(h.items, g() + 1)
 )
-def toExt = fn (unique h: Holder): m.ExtHolder -> (
+def toExt = fn (h: mut unique Holder): m.ExtHolder -> (
     m.ExtHolder(h.items, h.count + 1)
 )
 assert(capH(Holder(list(1), 3)).count == 4)
@@ -167,8 +167,8 @@ fn toExt (h:obj) -> obj {nothrow}
 
 ```babble
 var HRef = Holder
-def pureLocal = fn (unique h: Holder): Holder -> ( def H = Holder; H(h.items, h.count + 1) )
-def nonInitRef = fn volatile (unique h: Holder): Holder -> ( HRef(h.items, h.count + 2) )
+def pureLocal = fn (h: mut unique Holder): Holder -> ( def H = Holder; H(h.items, h.count + 1) )
+def nonInitRef = fn volatile (h: mut unique Holder): Holder -> ( HRef(h.items, h.count + 2) )
 assert(pureLocal(Holder(list(1), 1)).count == 2 and nonInitRef(Holder(list(1), 1)).count == 3)
 ```
 
@@ -201,7 +201,7 @@ fn nonInitRef (h:obj) -> obj {volatile nothrow}
 
 ```babble
 def log = java.lang.StringBuilder()
-def impureRef = fn io (unique h: Holder): Holder -> (
+def impureRef = fn io (h: mut unique Holder): Holder -> (
     ( log.append("H"); Holder )(h.items, h.count + 3)
 )
 assert(impureRef(Holder(list(1), 1)).count == 4 and log.toString() == "H")

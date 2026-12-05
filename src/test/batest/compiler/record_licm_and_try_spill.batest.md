@@ -28,7 +28,7 @@ def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 def Box = record (v: int) implements Metric (
     def score = fn nothrow (): int -> ( this.v * 2 )
 )
-def run = fn (m: frozen Metric, b: Box, n: int): int -> (
+def run = fn (m: shared Metric, b: Box, n: int): int -> (
     def unused = m.score()
     var i = 0
     var s = 0
@@ -298,7 +298,7 @@ fn run (x:int) -> double {pure unique}
 ## Try expression inside RecordNew and RecordReuse arguments (stack-empty normalization)
 
 ```babble
-def bump = fn (unique h: Holder, fl: bool): Holder -> (
+def bump = fn (h: unique Holder, fl: bool): Holder -> (
     Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e then ( 9 ))
 )
 def r = fn (fl: bool): double -> (
@@ -310,7 +310,7 @@ assert(r(false) == 7.0 and r(true) == 17.0)
 
 ```hir
 ;; hir -O0 fn=bump
-fn bump (h:obj, fl:bool) -> obj {nothrow}
+fn bump (h:obj, fl:bool) -> obj {nothrow unique}
   (block
     (def $try0 name(Holder))
     (def $try1 (get-field var(h).items))
@@ -326,9 +326,9 @@ fn bump (h:obj, fl:bool) -> obj {nothrow}
 
 ```hir
 ;; hir -O1 fn=bump
-fn bump (h:obj, fl:bool) -> obj {nothrow}
+fn bump (h:obj, fl:bool) -> obj {nothrow unique}
   (block
-    (def $try0 var(h))
+    (def $try0 name(Holder))
     (def $try1 (get-field var(h).items))
     (def $try2
       (try
@@ -337,14 +337,14 @@ fn bump (h:obj, fl:bool) -> obj {nothrow}
           (+:int (get-field var(h).count) 1:int))
         (catch e
           9:int)))
-    (record-reuse var($try0) Holder var($try1) var($try2)))
+    (record-new Holder var($try1) var($try2)))
 ```
 
 ```hir
 ;; hir -O2 fn=bump
-fn bump (h:obj, fl:bool) -> obj {nothrow}
+fn bump (h:obj, fl:bool) -> obj {nothrow unique}
   (block
-    (def $try0 var(h))
+    (def $try0 name(Holder))
     (def $try1 (get-field var(h).items))
     (def $try2
       (try
@@ -353,7 +353,7 @@ fn bump (h:obj, fl:bool) -> obj {nothrow}
           (+:int (get-field var(h).count) 1:int))
         (catch e
           9:int)))
-    (record-reuse var($try0) Holder var($try1) var($try2)))
+    (record-new Holder var($try1) var($try2)))
 ```
 
 ## Try expression inside ThisFieldAssign and DirectThisMethodCall

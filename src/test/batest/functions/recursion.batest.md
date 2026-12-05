@@ -7,7 +7,7 @@ References: BIP001 (functions), BIP008 (return-type inference)
 def Node of T = class (def v: T, def next: (Node of T)?) ()
 def Stack of T = class () (
     var size = 0; var head: (Node of T)? = null
-    def push = fn mut (shared a: T) -> ( this.size += 1; this.head = Node(a, this.head) )
+    def push = fn mut (a: shared T) -> ( this.size += 1; this.head = Node(a, this.head) )
     def first = fn (): T? -> ( def h = this.head; if h == null then ( null ) else ( h.v ) )
     def pop = fn mut (): T? -> ( def h = this.head; if h == null then ( null ) else ( this.head = h.next; this.size -= 1; h.v ) )
     def clear = fn mut () -> ( if this.head == null then ( this.size ) else ( this.pop(); recurse() ) )
@@ -99,8 +99,8 @@ assert(fib(0) == 1 and fib(1) == 1 and fib(5) == 8 and fib(8) == 34)
 ## Generic mutable Stack push, pop, and join with truthiness while loop
 
 ```babble
-def create of T = fn (): unique Stack of T -> ( Stack() )
-def l: Stack of string = create()
+def create of T = fn (): mut unique Stack of T -> ( Stack() )
+def l: mut Stack of string = create()
 assert(l.size == 0)
 l.push("world"); l.push("hello")
 assert(l.size == 2 and l.join("/") == "hello/world" and l.join() == "hello world")
@@ -110,7 +110,7 @@ assert(l.pop() == "hello" and l.size == 1 and l.pop() == "world" and l.size == 0
 ## Generic mutable Stack recursive clear method using recurse()
 
 ```babble
-def l: Stack of string = Stack()
+def l: mut Stack of string = Stack()
 l.push("c"); l.push("b"); l.push("a")
 assert(l.size == 3)
 assert(l.clear() == 0)

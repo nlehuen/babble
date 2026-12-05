@@ -361,6 +361,10 @@ final class ExceptionTyper {
                         simple);
                 return false;
             }
+            if (checker.annotator.resolvesToCapabilityAlias(simple, scope)) {
+                checker.warn("Cannot catch capability-qualified type: " + simple.getText(), simple);
+                return false;
+            }
         }
         return true;
     }

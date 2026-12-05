@@ -6,7 +6,7 @@ References: `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
 ;; babble preamble
 def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch then (throw exception("bad")))
 def addIO = fn io (a: int, b: int): int -> (a + b)
-def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) else (v))
+def fail of T = fn io (f: bool, v: mut T): mut T -> (if f then (throw exception("e")) else (v))
 def Box = class (var v: int) (
     def addIO = fn io (a: int, b: int): int -> (this.v + a + b)
     def bumpCompound = fn mut io (s: string): int -> (

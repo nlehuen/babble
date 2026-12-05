@@ -205,8 +205,8 @@ falsefalsefalsefalse
 
 ```babble
 def mk = fn io (k: int): string -> (
-    def P = record (x: int) ( def bump = fn (): P -> ( P(this.x + 1) ) )
-    static ( def make = fn (v: int): P -> ( this(v * k) ) )
+    def P = record (x: int) ( def bump = fn (): shared P -> ( P(this.x + 1) ) )
+    static ( def make = fn (v: int): shared P -> ( this(v * k) ) )
     def a = P.make(2)
     "" + a.bump() + (classof(a.bump()) == P) + (a.bump() == P(2 * k + 1)) + set(P(1), P(1)).size()
 )
@@ -238,7 +238,7 @@ println(mk(3))
 ## Interface call to field-backed method before def throws Member used before definition on Wasm (BIP032 round 20)
 
 ```babble
-def mk = fn (): fn (): int -> ( fn (): int -> ( 5 ) )
+def mk = fn (): shared fn (): int -> ( fn (): int -> ( 5 ) )
 def I = interface ( def f: fn (): int )
 def callI = fn (i: I): int -> ( i.f() )
 def C = class () implements I (
@@ -270,8 +270,8 @@ println(list(D(-(0.0 / 0.0))).hashCode())
 ## Collections compare array elements by reference identity on Wasm as on JVM (BIP032 round 20)
 
 ```babble
-def a = array.of(1, 2)
-def b = array.of(1, 2)
+def a = freeze(array.of(1, 2))
+def b = freeze(array.of(1, 2))
 println(list(a) == list(b))
 println(set(a, b).size())
 ```
@@ -422,7 +422,7 @@ assert(f(null) == null)
 ## Wasm safe navigation to a list add runs like the JVM (BIP032 round 23)
 
 ```babble
-def f = fn (mut v: (list of int)?): int -> (
+def f = fn (v: mut (list of int)?): int -> (
     v?.add(1)
     if v != null then (v.size()) else (-1)
 )
@@ -444,7 +444,7 @@ assert(s?.contains("a") == true and e?.getKey() == "x" and e?.getValue() == 1)
 ## Wasm safe navigation picks list overloads by arity and argument type (BIP032 round 23)
 
 ```babble
-def f = fn (mut v: (list of int)?): string -> (
+def f = fn (v: mut (list of int)?): string -> (
     v?.add(0, 5)
     v?.add(7)
     def r = v?.remove(0)

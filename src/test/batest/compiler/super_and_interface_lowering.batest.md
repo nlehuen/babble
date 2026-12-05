@@ -220,8 +220,8 @@ def dyn = fn (v: any): any -> ( v )
 def DS = class () implements java.util.function.DoubleSupplier (
     def getAsDouble = fn (): any -> ( dyn(3.5) )
 )
-def f2: java.util.function.DoubleSupplier = DS()
-def r: java.lang.Runnable = fn () -> ( 1.5 + 2.5 )
+def f2: mut shared java.util.function.DoubleSupplier = DS()
+def r: mut shared java.lang.Runnable = fn () -> ( 1.5 + 2.5 )
 r.run()
 assert(f2.getAsDouble() == 3.5)
 ```
@@ -265,8 +265,8 @@ fn DS.getAsDouble () -> obj {nothrow unique}
 ```babble
 def DP = class () implements java.util.function.DoublePredicate ( def test = fn (d: double): bool -> ( d > 0.0 ) )
 def IP = class () implements java.util.function.IntPredicate ( def test = fn (i: int): bool -> ( i > 0 ) )
-def dp: java.util.function.DoublePredicate = DP()
-def ip: java.util.function.IntPredicate = IP()
+def dp: mut shared java.util.function.DoublePredicate = DP()
+def ip: mut shared java.util.function.IntPredicate = IP()
 assert(dp.test(1.5) and ip.test(3))
 ```
 
@@ -292,7 +292,7 @@ class DP
 def I2D = class () implements java.util.function.IntToDoubleFunction (
     def applyAsDouble = fn (i: int): double -> ( i + 0.5 )
 )
-def i2d: java.util.function.IntToDoubleFunction = I2D()
+def i2d: mut shared java.util.function.IntToDoubleFunction = I2D()
 assert(i2d.applyAsDouble(2) == 2.5)
 ```
 

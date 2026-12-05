@@ -367,6 +367,7 @@ final class CallTransfer {
                     rm.mut()
                             && input.receiverType() != Type.STRING
                             && (!input.implicitThisReceiver() || !recvRef.isEmpty());
+            boolean recvMutCapError = false;
             if (!input.implicitThisReceiver()
                     && input.receiverType() != Type.ERROR
                     && !port.isDeeplyImmutable(input.receiverType())) {
@@ -379,7 +380,8 @@ final class CallTransfer {
                                 : Capability.implicitTransfer(srcCap, dstCap);
                 if (tk == null) {
                     if (effectiveMutRecv && !srcCap.isMut()) {
-                        if (recvRef.nodes().isEmpty()) {
+                        recvMutCapError = true;
+                        if (recvRef.nodes().isEmpty() || !state.config.emitDiagnostics()) {
                             state.accum.hermetic = false;
                         }
                         String msg =
@@ -443,7 +445,7 @@ final class CallTransfer {
                             srcCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
                 }
             }
-            if (effectiveMutRecv) {
+            if (effectiveMutRecv && !recvMutCapError) {
                 String reason =
                         (contract.isJavaCall() ? "mut Java method " : "mut method ")
                                 + input.callLabel();
@@ -492,7 +494,7 @@ final class CallTransfer {
             participants.add(
                     new ExclusivityParticipant(
                             exclRecv,
-                            effectiveMutRecv || rm.unique(),
+                            (effectiveMutRecv && rm.borrow()) || rm.unique(),
                             rm.shallow(),
                             input.receiverSiteKey() != null
                                     ? input.receiverSiteKey()
@@ -524,7 +526,16 @@ final class CallTransfer {
                 EffectEscapeRules.recordTargetRead(
                         state, arg.rawRef(), arg.type(), arg.capability(), port);
             }
-            Capability dstCap = arg.expectedCap() != null ? arg.expectedCap() : pm.toCapability();
+            Capability dstCap =
+                    arg.expectedCap() != null
+                            ? arg.expectedCap()
+                            : (contract.isJavaCall()
+                                            && !pm.mut()
+                                            && !pm.borrow()
+                                            && !pm.unique()
+                                            && arg.capability().isMut()
+                                    ? Capability.MUT_SHARED
+                                    : pm.toCapability());
             boolean effectiveMutP =
                     pm.mut()
                             && arg.type() != Type.STRING
@@ -536,11 +547,16 @@ final class CallTransfer {
                             && arg.capability().guaranteesDeepImmutability()
                             && arg.effectiveRef() == arg.rawRef();
             boolean reportedCapError = false;
+            boolean checkUniqueRef =
+                    uniqueP
+                            && !Type.isCoreScalar(arg.type())
+                            && arg.type() != Type.STRING
+                            && arg.type() != Type.NULL;
             if (!arg.copiedSpread()
                     && arg.effectiveRef() == arg.rawRef()
                     && arg.type() != Type.ERROR
                     && arg.type() != Type.NOTHING
-                    && !port.isDeeplyImmutable(arg.type())) {
+                    && (!port.isDeeplyImmutable(arg.type()) || checkUniqueRef)) {
                 Capability srcCap = arg.capability();
                 boolean isTempArg =
                         arg.effectiveRef() == null || arg.effectiveRef().sourceBinding() == null;
@@ -623,7 +639,7 @@ final class CallTransfer {
                 applyUniqueParamCheck(contract, arg, pm, reportedCapError, state, port);
             }
             boolean argShallow = pm.shallow() || isImmutableElementArray(arg.type(), port);
-            if (effectiveMutP) {
+            if (effectiveMutP && !uniqueP && !reportedCapError) {
                 String reason =
                         contract.isJavaCall()
                                 ? "mut Java parameter"
@@ -677,7 +693,7 @@ final class CallTransfer {
                 participants.add(
                         new ExclusivityParticipant(
                                 exclArg,
-                                effectiveMutP || uniqueP,
+                                (effectiveMutP && borrowP) || uniqueP,
                                 argShallow,
                                 shallowOther,
                                 arg.siteKey(),
@@ -988,9 +1004,13 @@ final class CallTransfer {
         boolean deeplyUnique =
                 owner != AliasHeap.ATTACHED_PROJECTION
                         && state.flow.heap.isDeeplyUnique(effRef, pinned);
+        boolean checkUniqueRef =
+                !Type.isCoreScalar(arg.type())
+                        && arg.type() != Type.STRING
+                        && arg.type() != Type.NULL;
         if (!deeplyUnique
                 && !effRef.isEmpty()
-                && !port.isDeeplyImmutable(arg.type())
+                && (!port.isDeeplyImmutable(arg.type()) || checkUniqueRef)
                 && arg.type() != Type.ERROR) {
             String reason = state.flow.heap.deepUniquenessFailureReason(effRef, pinned);
             String msg =
@@ -1028,7 +1048,9 @@ final class CallTransfer {
             EffectFlowState state,
             EffectDiagnosticPort port) {
         ValueRef effRef = arg.effectiveRef();
-        if (arg.capability() != null && arg.capability().guaranteesDeepImmutability()) {
+        if (arg.capability() != null
+                && arg.capability().guaranteesDeepImmutability()
+                && !(state.flow.constructingSelf && arg.directThis())) {
             return;
         }
         RootSummary recvShellOwners =

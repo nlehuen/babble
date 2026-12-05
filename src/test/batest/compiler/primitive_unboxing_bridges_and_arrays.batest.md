@@ -189,9 +189,10 @@ class C
 ## Java bridge primitive and reference arguments widened into nullable numeric Babble params
 
 ```babble
-def PInt = class () implements java.util.function.IntPredicate ( def test = fn (x: long?): bool -> ( x == 7L ) )
-def PRef = class () implements java.util.function.Predicate of int ( def test = fn (x: long?): bool -> ( x == 7L ) )
-def a: java.util.function.IntPredicate = PInt(); def b: java.util.function.Predicate of int = PRef()
+def f = import("java.util.function")
+def PInt = class () implements f.IntPredicate ( def test = fn (x: long?): bool -> ( x == 7L ) )
+def PRef = class () implements f.Predicate of int ( def test = fn (x: long?): bool -> ( x == 7L ) )
+def a: mut shared f.IntPredicate = PInt(); def b: mut shared f.Predicate of int = PRef()
 assert(a.test(7) and not a.test(2) and b.test(7))
 ```
 

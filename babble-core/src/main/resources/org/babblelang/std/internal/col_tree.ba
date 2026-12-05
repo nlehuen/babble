@@ -441,7 +441,7 @@ export def TreeMap of (K, V) = class (
 )
 
 export def TreeSet of T = class (
-    cmp: (fn (borrowed T, borrowed T): int)? = null
+    cmp: shared ((fn (borrowed T, borrowed T): int)?) = null
 ) implements Iterable of T (
     private def backing: mut TreeMap of (T, bool) = TreeMap(cmp)
 

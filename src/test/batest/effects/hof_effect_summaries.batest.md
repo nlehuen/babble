@@ -8,9 +8,9 @@ export def Box = class (var v: int) ()
 export def Holder = class () ( var ref: Box? = null )
 export def idBox = fn (b: Box): Box -> ( b )
 export def readBox = fn (b: Box): int -> ( b.v )
-export def storeBox = fn (mut h: Holder, shared b: Box) -> ( h.ref = b )
+export def storeBox = fn (h: mut Holder, b: shared Box) -> ( h.ref = b )
 export def applyOpt = fn (b: Box, f: fn (Box): Box = idBox, g: fn (Box): int = readBox): int -> ( g(f(b)) )
-export def fwdStore = fn (mut h: Holder, shared b: Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
+export def fwdStore = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
 ```
 
 ```babble
@@ -21,11 +21,11 @@ def Cell = class (var v: int) (
     def applySelf = fn mut (f: fn (mut Cell): int): int -> ( f(this) )
     def inspectSelf = fn (f: fn (Cell): int): int -> ( f(this) )
     def bumpAndCall = fn mut (f: fn (int): int): int -> ( this.v += 1; f(this.v) )
-    def shareSelf = fn shared (mut h: Holder, f: fn (mut Holder, shared Cell)) -> ( f(h, this) )
+    def shareSelf = fn shared (h: mut Holder, f: fn (mut Holder, shared Cell)) -> ( f(h, this) )
 )
-def incCell = fn (mut c: Cell): int -> ( c.v += 1; c.v )
+def incCell = fn (c: mut Cell): int -> ( c.v += 1; c.v )
 def readCell = fn (c: Cell): int -> ( c.v )
-def storeBox = fn (mut h: Holder, shared b: Box) -> ( h.ref = b )
+def storeBox = fn (h: mut Holder, b: shared Box) -> ( h.ref = b )
 ```
 
 ## Symbolic thisFlow mutThis and deepMutThis propagation on non-calling HOF methods
@@ -41,7 +41,7 @@ assert(r1 == 3 and r2 == 8 and c.v == 4)
 
 ```babble
 def g = Cell(6)
-def readFrozen = fn (fc: frozen Cell): int -> ( fc.inspectSelf(readCell) )
+def readFrozen = fn (fc: shared Cell): int -> ( fc.inspectSelf(readCell) )
 def readGlobal = fn volatile (): int -> ( g.inspectSelf(readCell) )
 assert(readFrozen(freeze(Cell(5))) == 5 and readGlobal() == 6)
 ```
@@ -99,7 +99,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## Symbolic non-borrowed callback parameter propagates shared to HOF parameter
 
 ```babble
-def fwdStore = fn (mut h: Holder, shared b: Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
+def fwdStore = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
 def h = Holder()
 fwdStore(h, Box(7), storeBox)
 assert(h.ref != null)
@@ -108,8 +108,8 @@ assert(h.ref != null)
 ## Symbolic non-borrowed callback parameter rejects borrowed argument escape
 
 ```babble
-def fwdStore = fn (mut h: Holder, shared b: Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
-def bad = fn (mut h: Holder, b: Box) -> ( fwdStore(h, b, storeBox) )
+def fwdStore = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
+def bad = fn (h: mut Holder, b: Box) -> ( fwdStore(h, b, storeBox) )
 ```
 
 ```error
@@ -119,8 +119,8 @@ Borrowed parameter b escapes via call to fwdStore: mark parameter as shared b
 ## Symbolic non-borrowed callback parameter propagates borrowThis false via thisFlow
 
 ```babble
-def storeCell = fn (mut h: Holder, shared c: Cell) -> ( h.ref = c )
-def h = Holder(); def c = Cell(4)
+def storeCell = fn (h: mut Holder, c: shared Cell) -> ( h.ref = c )
+def h = Holder(); def c = freeze(Cell(4))
 c.shareSelf(h, storeCell)
 assert(same(h.ref, c))
 ```
@@ -128,8 +128,8 @@ assert(same(h.ref, c))
 ## Symbolic borrowThis false rejects borrowed receiver escape at call site
 
 ```babble
-def storeCell = fn (mut h: Holder, shared c: Cell) -> ( h.ref = c )
-def bad = fn (mut h: Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )
+def storeCell = fn (h: mut Holder, c: shared Cell) -> ( h.ref = c )
+def bad = fn (h: mut Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )
 ```
 
 ```error
@@ -179,9 +179,9 @@ assert(pipeOpt(Box(7)) == 7)
 
 ```babble
 def Cb = type fn (mut Holder, shared Box, int, Box): int
-def run4 = fn (mut h: Holder, shared b: Box, n: int, r: Box, cb: Cb): int -> ( cb(h, b, n, r) )
-def out = fn (mut h: Holder, shared b: Box, r: Box, f: Cb): int -> ( run4(h, b, 3, r, f) )
-def cb: Cb = fn (mut h: Holder, shared b: Box, n: int, r: Box): int -> ( h.ref = b; n + r.v )
+def run4 = fn (h: mut Holder, b: shared Box, n: int, r: Box, cb: Cb): int -> ( cb(h, b, n, r) )
+def out = fn (h: mut Holder, b: shared Box, r: Box, f: Cb): int -> ( run4(h, b, 3, r, f) )
+def cb: Cb = fn (h: mut Holder, b: shared Box, n: int, r: Box): int -> ( h.ref = b; n + r.v )
 assert(out(Holder(), Box(2), Box(4), cb) == 7)
 ```
 
@@ -222,8 +222,8 @@ assert(r == 8 and h.ref != null)
 ## Transitive HOF forwarding composes paramFlow through mut and shared wrappers
 
 ```babble
-def inner = fn (mut h: Holder, shared b: Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
-def outer = fn (mut h: Holder, shared b: Box, g: fn (mut Holder, shared Box)) -> ( inner(h, b, g) )
+def inner = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
+def outer = fn (h: mut Holder, b: shared Box, g: fn (mut Holder, shared Box)) -> ( inner(h, b, g) )
 def h = Holder()
 outer(h, Box(6), storeBox)
 assert(h.ref != null)
@@ -232,9 +232,9 @@ assert(h.ref != null)
 ## Transitive HOF forwarding rejects borrowed argument escape
 
 ```babble
-def inner = fn (mut h: Holder, shared b: Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
-def outer = fn (mut h: Holder, shared b: Box, g: fn (mut Holder, shared Box)) -> ( inner(h, b, g) )
-def bad = fn (mut h: Holder, b: Box) -> ( outer(h, b, storeBox) )
+def inner = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
+def outer = fn (h: mut Holder, b: shared Box, g: fn (mut Holder, shared Box)) -> ( inner(h, b, g) )
+def bad = fn (h: mut Holder, b: Box) -> ( outer(h, b, storeBox) )
 ```
 
 ```error

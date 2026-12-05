@@ -4,26 +4,17 @@ References: `BIP001` (JVM interfaces & SAM metafactory), `BIP008` (strict typing
 
 ```babble
 ;; babble preamble
-def tests = import("org.babblelang.tests")
-def Demo = tests.JavaClassDemo
+def tests = import("org.babblelang.tests"); def Demo = tests.JavaClassDemo
 def dyn = fn (v: any): any -> ( v )
-
-def findM = fn io (shared cls: java.lang.Class of any?, name: string): java.lang.reflect.Method -> (
-    for m in cls.getMethods() then (
-        if m != null and m.getName() == name then ( return m )
-    )
-    cls.getMethods().get(0)!
+axiom java.lang.reflect.InvocationHandler.invoke: fn io (p: any?, m: java.lang.reflect.Method?, a: (array of any?)?): any?
+def findM = fn io (c: mut shared java.lang.Class of any?, n: string): shared java.lang.reflect.Method -> (
+    for m in c.getMethods() then ( if m != null and m.getName() == n then ( return m ) )
+    c.getMethods().get(0)!
 )
-
-def makeP17 = fn io () -> (
-    Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) -> ( a + b ))
-)
-
-def args17 = fn io (shared a: any?, shared b: any?, shared c: any?, shared d: any?) -> (
-    def l: java.util.List of any? = java.util.ArrayList()
-    l.addAll(java.util.Collections.nCopies(17, 0))
-    l.set(0, a); l.set(1, b); l.set(2, c); l.set(3, d)
-    l.toArray()
+def makeP17 = fn io () -> ( Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) -> ( a + b )) )
+def args17 = fn io (a: shared any?, b: shared any?, c: shared any?, d: shared any?) -> (
+    def l = list of any?(a, b, c, d)
+    var i = 0; while i < 13 then ( l.add(0); i += 1 ); l.toArray()
 )
 ```
 
@@ -47,7 +38,7 @@ fmt.formatTo(null, 1, 2, 3)
 
 ```babble
 def jl = (javax.swing.JList of any?)()
-def lcr: javax.swing.ListCellRenderer of any? = fn (l, v, i, s, f) -> ( null )
+def lcr = javax.swing.ListCellRenderer(fn (l: any?, v: any?, i: int, s: bool, f: bool): java.awt.Component? -> ( null ))
 assert(lcr.getListCellRendererComponent(jl, "v", 0, true, false) == null)
 def obs = java.awt.image.ImageObserver(fn (i: any?, f: int, x: int, y: int, w: int, h: int): bool -> ( true ))
 assert(obs.imageUpdate(null, 1, 2, 3, 4, 5))
@@ -57,7 +48,7 @@ assert(obs.imageUpdate(null, 1, 2, 3, 4, 5))
 
 ```babble
 def jt = javax.swing.JTree()
-def tcr: javax.swing.tree.TreeCellRenderer = fn (t, v, s, e, l, r, f) -> ( null )
+def tcr = javax.swing.tree.TreeCellRenderer(fn (t: any?, v: any?, s: bool, e: bool, l: bool, r: int, f: bool): java.awt.Component? -> ( null ))
 assert(tcr.getTreeCellRendererComponent(jt, "v", true, false, true, 0, false) == null)
 ```
 
@@ -124,7 +115,7 @@ def C1 = class () implements tests.JavaClassDemo.StringCriterion (
         fn (s: string): bool -> ( s == "ok" )
     )
 )
-def s1: tests.JavaClassDemo.StringCriterion = C1()
+def s1: mut shared tests.JavaClassDemo.StringCriterion = C1()
 assert(s1.test("ok") and not s1.test("no"))
 ```
 
@@ -137,7 +128,7 @@ def C2 = class () implements tests.JavaClassDemo.StringCriterion (
         fn (x: any?): bool -> ( false )
     )
 )
-def s2: tests.JavaClassDemo.StringCriterion = C2()
+def s2: mut shared tests.JavaClassDemo.StringCriterion = C2()
 assert(s2.test("ok") and not s2.test("no"))
 ```
 
@@ -148,7 +139,7 @@ def C = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (x: int): int -> ( x + 1 )
     def andThen = overload ( fn (x: int): int -> ( x ), fn (s: string): string -> ( s ) )
 )
-def op: java.util.function.IntUnaryOperator = C()
+def op: mut shared java.util.function.IntUnaryOperator = C()
 def dbl = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x * 2 ))
 assert(op.andThen(dbl).applyAsInt(3) == 8)
 ```
@@ -161,7 +152,7 @@ def h = H(10)
 def C = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = overload ( h.f, fn (s: string): int -> ( s.length() ) )
 )
-def op: java.util.function.IntUnaryOperator = C()
+def op: mut shared java.util.function.IntUnaryOperator = C()
 def b = C().applyAsInt
 assert(op.applyAsInt(5) == 15 and b(3) == 13 and b("ab") == 2)
 ```
@@ -211,7 +202,7 @@ No implementation of Objects.equals(Object, Object)
 ```babble
 def p17 = makeP17()
 def h = java.lang.reflect.Proxy.getInvocationHandler(p17)
-h.invoke(p17, findM(p17.getClass(), "apply"), args17(null, 1.0, java.io.File("."), "s"))
+h.invoke(p17, findM(p17.getClass(), "apply"), args17(null, 1.0, "f", "s"))
 ```
 
 ```error
@@ -223,7 +214,7 @@ Type error: expected int, got null
 ```babble
 def p17 = makeP17()
 def h = java.lang.reflect.Proxy.getInvocationHandler(p17)
-h.invoke(p17, findM(p17.getClass(), "apply"), args17(1, null, java.io.File("."), "s"))
+h.invoke(p17, findM(p17.getClass(), "apply"), args17(1, null, "f", "s"))
 ```
 
 ```error
@@ -321,7 +312,7 @@ assert(useU(ovQ) == "nn:1|nn:x|q:null")
 
 ```babble
 def ovI = overload (
-    fn io (shared x: java.lang.CharSequence & java.lang.Comparable of string): string -> ( "cc:" + x ),
+    fn io (x: shared java.lang.CharSequence & java.lang.Comparable of string): string -> ( "cc:" + x ),
     fn io (x: any): string -> ( "a:" + x )
 )
 def useI = fn io (f: overload (fn io (s: string): string, fn io (x: int): string)): string -> ( f("hi") + "|" + f(3) )
@@ -332,10 +323,10 @@ assert(useI(ovI) == "cc:hi|a:3")
 
 ```babble
 def ovJ = overload (
-    fn io (shared x: java.util.Collection of string): string -> ( "col" ),
-    fn io (shared x: java.util.List of string): string -> ( "lst" ),
+    fn io (x: shared java.util.Collection of string): string -> ( "col" ),
+    fn io (x: shared java.util.List of string): string -> ( "lst" ),
     fn (n: int): string -> ( "n" )
 )
-def useJ = fn io (f: overload (fn io (shared x: java.util.ArrayList of string): string, fn io (n: int): string)): string -> ( f((java.util.ArrayList of string)()) )
+def useJ = fn io (f: overload (fn io (x: shared java.util.ArrayList of string): string, fn io (n: int): string)): string -> ( f((java.util.ArrayList of string)()) )
 assert(useJ(ovJ) == "lst")
 ```

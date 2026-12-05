@@ -255,7 +255,7 @@ s -= "i"
 Not a number: s
 ```
 
-## Error: Value members are read-only: x
+## Error: Cannot assign to field .x through const shared reference
 
 ```babble
 def Val = record (x: int) ()
@@ -391,23 +391,23 @@ arr.length = 5
 No such field in array of char: length (use size())
 ```
 
-## Assigning to a field of a frozen value is rejected
+## Assigning to a field of a const shared value is rejected
 
 ```babble
 def Cell = class (var v: int) ()
-def fb: frozen Cell = freeze(Cell(1))
+def fb: shared Cell = freeze(Cell(1))
 fb.v = 2
 ```
 
 ```error
-Cannot assign to field of frozen value
+Cannot assign to field .v through const shared reference
 ```
 
 ## Reading and writing fields through a bounded TypeVar and a generic instance
 
 ```babble
 def GCell of T = class (var v: T) ()
-def setCell of (T: GCell of int) = fn (mut b: T, x: int) -> ( b.v = x )
+def setCell of (T: GCell of int) = fn (b: mut T, x: int) -> ( b.v = x )
 def b = GCell of int (1)
 setCell(b, 9)
 assert(b.v == 9)

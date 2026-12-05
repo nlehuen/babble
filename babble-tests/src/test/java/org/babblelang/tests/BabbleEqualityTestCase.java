@@ -10,15 +10,15 @@ public class BabbleEqualityTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def a: java.util.List of int = java.util.ArrayList(); def b: java.util.List of int = java.util.ArrayList(); a.add(1); b.add(1); a == b"));
+                        "def a: mut java.util.List of int = java.util.ArrayList(); def b: mut java.util.List of int = java.util.ArrayList(); a.add(1); b.add(1); a == b"));
         Assertions.assertEquals(
                 false,
                 interpret(
-                        "def a: java.util.List of int = java.util.ArrayList(); def b: java.util.List of int = java.util.ArrayList(); a.add(1); b.add(2); a == b"));
+                        "def a: mut java.util.List of int = java.util.ArrayList(); def b: mut java.util.List of int = java.util.ArrayList(); a.add(1); b.add(2); a == b"));
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def a: java.util.List of int = java.util.ArrayList(); a.add(1); a.subList(0, 1) == a.subList(0, 1)"));
+                        "def a: mut java.util.List of int = java.util.ArrayList(); a.add(1); a.subList(0, 1) == a.subList(0, 1)"));
     }
 
     @Test

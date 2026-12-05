@@ -17,7 +17,7 @@ def ioId = fn io (x: int): int -> (println("in " + x); x)
 
 def Holder = class () (
     var cb: (fn (x: int): int)? = null
-    def put = fn mut (shared f: fn (x: int): int) -> (this.cb = f)
+    def put = fn mut (f: shared fn (x: int): int) -> (this.cb = f)
 )
 ```
 
@@ -192,7 +192,7 @@ in 2
 ## Case 16
 
 ```babble
-def composeShared of (A, B, C) = fn (shared f: fn (A): B, shared g: fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
+def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
 assert(composeShared(inc, fn (x: int): string -> ("v" + x))(41) == "v42")
 ```
 
@@ -238,11 +238,11 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Error: Parameter in calling clause escapes via call to h.put: remove f from...
 
 ```babble
-def keep = fn (mut h: Holder, f: fn (x: int): int): fn io calling f (x: int): int -> (fn io calling f (x: int): int -> (h.put(f); f(x)))
+def keep = fn (h: mut Holder, f: fn (x: int): int): fn io calling f (x: int): int -> (fn io calling f (x: int): int -> (h.put(f); f(x)))
 ```
 
 ```error
-Parameter in calling clause escapes via call to h.put: remove f from calling and mark it as shared
+Cannot pass const borrowed value to const shared parameter
 ```
 
 ## A closure capturing a borrowed parameter may be returned (BIP017-D6)
@@ -256,7 +256,7 @@ assert(wrap(dbl)(20) == 41)
 
 ```babble
 def wrap = fn (f: fn (x: int): int): fn (x: int): int -> (fn (x: int): int -> (f(x) + 1))
-def stash = fn (mut h: Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
+def stash = fn (h: mut Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
 ```
 
 ```error

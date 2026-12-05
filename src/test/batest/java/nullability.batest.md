@@ -31,7 +31,7 @@ Type error: expected int, got null
 ## Case 3
 
 ```babble
-def xs: java.util.List of string = java.util.ArrayList()
+def xs: mut java.util.List of string = java.util.ArrayList()
 xs.add("alpha")
 def first: string = xs.get(0)
 def opt: java.util.Optional of string = java.util.Optional.of("ok")
@@ -42,7 +42,7 @@ assert(first == "alpha" and first.startsWith("al") and optVal == "ok")
 ## Case 4
 
 ```babble
-def m: java.util.Map of (string, int) = java.util.HashMap()
+def m: mut java.util.Map of (string, int) = java.util.HashMap()
 m.put("a", 7)
 def hit: int? = m.get("a")
 def miss: int? = m.get("b")
@@ -75,7 +75,7 @@ Type error: expected string, got string?
 ## Defensive runtime check catches null element in raw-polluted List of int
 
 ```babble
-def xs: java.util.List of int = java.util.ArrayList()
+def xs: mut java.util.List of int = java.util.ArrayList()
 def raw = xs as java.util.List
 raw.add(null)
 xs.get(0)
@@ -88,7 +88,7 @@ Type error: expected int, got null
 ## Defensive runtime check catches wrong element type in raw-polluted List of int
 
 ```babble
-def xs: java.util.List of int = java.util.ArrayList()
+def xs: mut java.util.List of int = java.util.ArrayList()
 def raw = xs as java.util.List
 raw.add("oops")
 xs.get(0)
@@ -103,16 +103,16 @@ Type error: expected int, got string
 `java.util.function`'s type variables are parametric (JSpecify bounds them `T extends @Nullable Object`): a `Function of (string?, string?)` takes and returns a `string?`, so a lambda returning one fits and `apply(null)` is accepted.
 
 ```babble
-def f: java.util.function.Function of (string?, string?) = fn (a: string?): string? -> ( a )
-def p: java.util.function.Predicate of (string?) = fn (a: string?): bool -> ( a == null )
-def s: java.util.function.Supplier of (string?) = fn (): string? -> ( null )
+def f: mut shared java.util.function.Function of (string?, string?) = fn (a: string?): string? -> ( a )
+def p: mut shared java.util.function.Predicate of (string?) = fn (a: string?): bool -> ( a == null )
+def s: mut shared java.util.function.Supplier of (string?) = fn (): string? -> ( null )
 assert(f.apply(null) == null and p.test(null) and s.get() == null)
 ```
 
 ## A nullable result of a functional interface must be checked
 
 ```babble
-def f: java.util.function.Function of (string, string?) = fn (a: string): string? -> ( null )
+def f: mut shared java.util.function.Function of (string, string?) = fn (a: string): string? -> ( null )
 def s: string = f.apply("x")
 ```
 

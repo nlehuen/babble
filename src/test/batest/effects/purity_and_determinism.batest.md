@@ -14,7 +14,7 @@ export def ModCustom = class (def x: int) (
 ```babble
 ;; babble preamble
 def Reg = class (def v: int) ()
-def Box = class (def v: int) ()
+def Box = class (var v: int) ()
 def MutBox = class (var value: int) (
     def addTo = fn mut (k: int): int -> ( this.value += k; this.value )
     def read = fn (): int -> ( this.value )
@@ -159,7 +159,7 @@ Function badSamClass violates pure guarantee (performs I/O or external mutation)
 
 ```babble
 def SwapBox = class (var v: int) (
-    def swapWith = fn mut (mut other: SwapBox) -> (
+    def swapWith = fn mut (other: mut SwapBox) -> (
         def t = this.v
         this.v = other.v
         other.v = t
@@ -338,7 +338,7 @@ commutative without mut requires a pure binary (T, T): R signature
 ## Error: mut commutative requires a value parameter on the mutated target
 
 ```babble
-def badCommMutOne = fn (f: fn commutative (mut a: Box): null): int -> ( 1 )
+def badCommMutOne = fn (f: fn commutative (a: mut Box): null): int -> ( 1 )
 ```
 
 ```error
@@ -494,7 +494,7 @@ Function badMono declared monotone violates monotone guarantee
 ## Explicit mut parameter permits calling mut method while read-only parameter permits pure method
 
 ```babble
-def bumpBox = fn (mut b: MutBox, delta: int): int -> ( b.addTo(delta) )
+def bumpBox = fn (b: mut MutBox, delta: int): int -> ( b.addTo(delta) )
 def inspectBox = fn (b: MutBox): int -> ( b.read() )
 def box = MutBox(10)
 assert(bumpBox(box, 5) == 15)
@@ -508,7 +508,7 @@ axiom java.lang.Math.abs: fn pure nothrow
 axiom java.util.List.add: fn mut
 axiom java.util.List.size: fn pure
 def compute = fn (x: int): int -> ( java.lang.Math.abs(x) )
-def l: java.util.List of int = java.util.ArrayList()
+def l: mut java.util.List of int = java.util.ArrayList()
 l.add(-7)
 assert(compute(-7) == 7)
 assert(l.size() == 1)
@@ -521,13 +521,13 @@ def bad = fn (b: MutBox) -> ( b.addTo(1) )
 ```
 
 ```error
-Cannot mutate parameter b (mut method b.addTo): mark parameter as mut b
+Cannot call mut method on const borrowed value
 ```
 
 ## Passing the same receiver to two mut parameters violates exclusivity
 
 ```babble
-def swapAdd = fn (mut a: MutBox, mut b: MutBox) -> ( a.addTo(b.value) )
+def swapAdd = fn (a: mut MutBox, b: mut MutBox) -> ( a.addTo(b.value) )
 def x = MutBox(3)
 swapAdd(x, x)
 ```

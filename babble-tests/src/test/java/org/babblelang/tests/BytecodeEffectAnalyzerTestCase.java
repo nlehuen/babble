@@ -249,7 +249,7 @@ public class BytecodeEffectAnalyzerTestCase {
         Assertions.assertTrue(
                 dump.contains("def setValue: fn mut nothrow shallow (p0: int): void"), dump);
         Assertions.assertTrue(
-                dump.contains("def storeRef: fn mut nothrow shallow (shared p0: any?): void"),
+                dump.contains("def storeRef: fn mut nothrow shallow (p0: shared any?): void"),
                 dump);
         Assertions.assertTrue(dump.contains("def freshCopy: fn nothrow fresh ():"), dump);
         // Output parses back cleanly and obeys §3.4 canonical order:
@@ -283,12 +283,11 @@ public class BytecodeEffectAnalyzerTestCase {
                         org.babblelang.analysis.BuiltinAxioms.standard());
         Assertions.assertTrue(
                 listDump.startsWith("axiom java.util.ArrayList of E: class notnull (\n"), listDump);
-        Assertions.assertTrue(
-                listDump.contains("def clear: fn mut shared shallow (): void"), listDump);
+        Assertions.assertTrue(listDump.contains("def clear: fn mut shallow (): void"), listDump);
         // Not nothrow: the curated Collection contract covers stale subList views (BIP032 J2)
         Assertions.assertTrue(listDump.contains("def isEmpty: fn (): bool"), listDump);
         Assertions.assertTrue(
-                listDump.contains("def iterator: fn shared view (): (java.util.Iterator of any?)!"),
+                listDump.contains("def iterator: fn view (): (java.util.Iterator of any?)!"),
                 listDump);
         Assertions.assertEquals(
                 java.util.List.of(),
@@ -307,13 +306,13 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.AxiomDumper.dumpClass(ArithmeticException.class, axioms);
         Assertions.assertTrue(arithmetic.contains("def new: fn nothrow fresh ()"), arithmetic);
         Assertions.assertTrue(
-                arithmetic.contains("def new: fn nothrow (shared p0: string?)"), arithmetic);
+                arithmetic.contains("def new: fn nothrow (p0: shared string?)"), arithmetic);
         String linkage = org.babblelang.analysis.AxiomDumper.dumpClass(LinkageError.class, axioms);
         Assertions.assertTrue(
-                linkage.contains("def new: fn nothrow (shared p0: string?)"), linkage);
+                linkage.contains("def new: fn nothrow (p0: shared string?)"), linkage);
         Assertions.assertTrue(
                 linkage.contains(
-                        "def new: fn nothrow (shared p0: string?, shared p1: java.lang.Throwable?)"),
+                        "def new: fn nothrow (p0: shared string?, p1: shared java.lang.Throwable?)"),
                 linkage);
         Assertions.assertFalse(arithmetic.contains("jfrTracing"), arithmetic);
         Assertions.assertFalse(linkage.contains("jfrTracing"), linkage);

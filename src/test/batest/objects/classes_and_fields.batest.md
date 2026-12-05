@@ -13,7 +13,7 @@ def Counter = class (def label: string, seed: int = 0) (
     def describe = fn (): string -> ( this.label + "=" + this.count )
 ) static (
     def initial = 10
-    def create = fn (name: string): Counter -> ( this(name, this.initial) )
+    def create = fn (name: string): mut unique Counter -> ( this(name, this.initial) )
 )
 
 def Box = class () (

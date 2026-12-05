@@ -86,20 +86,20 @@ def bad = a as array of double
 Type error: expected array of double, got array of int
 ```
 
-## Frozen casts: frozen-to-frozen (interface -> class) and deeply-immutable record to frozen
+## Shared casts: shared-to-shared (interface -> class) and deeply-immutable record cast
 
 ```babble
 def I = interface (def get = fn (): int -> (0))
-def Impl = class (def n: int) implements I (def get = fn (): int -> (this.n))
+def Impl = class (var n: int) implements I (def get = fn (): int -> (this.n))
 def R = record (n: int) ()
-def fi: frozen I = freeze(Impl(5))
-def fImpl = fi as frozen Impl
-def fr: frozen R = R(7) as frozen R
-assert(fImpl.n == 5 and fr.n == 7)
+def fi: shared I = freeze(Impl(5))
+def fImpl = fi as shared Impl
+def r: R = R(7) as R
+assert(fImpl.n == 5 and r.n == 7)
 ```
 
 ```stderr
-Warning: Redundant cast: frozen R
+Warning: Redundant cast: R
 ```
 
 ## Babble/Java interface overlap checks and disjoint final Java class checks
@@ -122,13 +122,14 @@ g = fn (x: int): string -> ("v" + x)
 assert(f(3) == 6 and g(4) == "v4")
 ```
 
-## Incompatible cast from frozen mutable class to mutable class is rejected statically
+## Incompatible cast from const shared mutable class to mut class is rejected statically
 
 ```babble
-def fc: frozen C = freeze(C(1))
-def bad = fc as C
+def M = class (var x: int) ()
+def fa: shared any = freeze(M(1))
+def bad = fa as mut M
 ```
 
 ```error
-Type error: expected C, got frozen C
+Cannot cast const shared to mut borrowed
 ```

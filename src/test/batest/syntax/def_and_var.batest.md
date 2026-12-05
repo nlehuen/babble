@@ -37,7 +37,7 @@ No such parameter: var
 ```babble
 def bump = fn (var n: int, k: int): int -> ( n += k; n )
 def f: fn (int, int): int = bump
-def g = fn (var mut xs: list of int): int -> ( xs.add(9); xs = list(1, 2); xs.size() )
+def g = fn (var xs: mut list of int): int -> ( xs.add(9); xs = list(1, 2); xs.size() )
 def buf = list(0)
 assert(bump(3, 4) == 7 and f(10, 5) == 15 and g(buf) == 2 and buf.size() == 2)
 ```

@@ -15,10 +15,10 @@ def B = class () implements java.util.Set of int (
     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
     def size = fn (): int -> ( 0 )
     def isEmpty = fn (): bool -> ( true )
-    def iterator = fn (): java.util.Iterator of int -> ( list of int().iterator() )
+    def iterator = fn (): mut java.util.Iterator of int -> ( list of int().iterator() )
     def toArray = overload (
-        fn (): array of (any?) -> ( array of (any?).of() ),
-        fn of T (a: array of T): array of T -> ( a ))
+        fn (): array of shared any -> ( array of any.of() ),
+        fn of T (a: mut array of T?): array of T? -> ( a ))
     def add = fn (e: int): bool -> ( false )
     def remove = fn (o: any?): bool -> ( false )
     def containsAll = fn (c: java.util.Collection of any?): bool -> ( false )
@@ -45,10 +45,10 @@ def B = class () implements java.util.Set of int (
     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
     def size = fn (): int -> ( 0 )
     def isEmpty = fn (): bool -> ( true )
-    def iterator = fn (): java.util.Iterator of int -> ( list of int().iterator() )
+    def iterator = fn (): mut java.util.Iterator of int -> ( list of int().iterator() )
     def toArray = overload (
-        fn (): array of (any?) -> ( array of (any?).of() ),
-        fn of T (a: array of T): array of T -> ( a ))
+        fn (): array of shared any -> ( array of any.of() ),
+        fn of T (a: mut array of T?): array of T? -> ( a ))
     def add = fn (e: int): bool -> ( false )
     def remove = fn (o: any?): bool -> ( false )
     def containsAll = fn (c: java.util.Collection of any?): bool -> ( false )
@@ -76,10 +76,10 @@ def B = class (var n: int) implements java.util.Set of int (
     def contains = fn mut (o: any?): bool -> ( this.n += 1; false )
     def size = fn (): int -> ( 0 )
     def isEmpty = fn (): bool -> ( true )
-    def iterator = fn (): java.util.Iterator of int -> ( list of int().iterator() )
+    def iterator = fn (): mut java.util.Iterator of int -> ( list of int().iterator() )
     def toArray = overload (
-        fn (): array of (any?) -> ( array of (any?).of() ),
-        fn of T (a: array of T): array of T -> ( a ))
+        fn (): array of shared any -> ( array of any.of() ),
+        fn of T (a: mut array of T?): array of T? -> ( a ))
     def add = fn (e: int): bool -> ( false )
     def remove = fn (o: any?): bool -> ( false )
     def containsAll = fn (c: java.util.Collection of any?): bool -> ( false )
@@ -95,8 +95,7 @@ println("ESCAPE:MUT:" + b.n)
 ```
 
 ```error
-# error regex
-.*Cannot mutate parameter c.*
+Cannot call mut method contains on const borrowed value
 ```
 
 ## A Babble collection's own pure contains keeps x in c pure, in every mode
@@ -110,10 +109,10 @@ def B = class () implements java.util.Set of int (
     def contains = fn (o: any?): bool -> ( o == 3 )
     def size = fn (): int -> ( 0 )
     def isEmpty = fn (): bool -> ( true )
-    def iterator = fn (): java.util.Iterator of int -> ( list of int().iterator() )
+    def iterator = fn (): mut java.util.Iterator of int -> ( list of int().iterator() )
     def toArray = overload (
-        fn (): array of (any?) -> ( array of (any?).of() ),
-        fn of T (a: array of T): array of T -> ( a ))
+        fn (): array of shared any -> ( array of any.of() ),
+        fn of T (a: mut array of T?): array of T? -> ( a ))
     def add = fn (e: int): bool -> ( false )
     def remove = fn (o: any?): bool -> ( false )
     def containsAll = fn (c: java.util.Collection of any?): bool -> ( false )

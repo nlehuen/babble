@@ -135,7 +135,7 @@ assert(Demo.invokeAcceptString(c, null) == null and Demo.invokeAcceptString(c, "
 
 ```babble
 def R = class () implements java.lang.Runnable ( def run = fn () -> () )
-def tf = java.util.concurrent.ThreadFactory(fn io (shared r: java.lang.Runnable): java.lang.Thread -> ( java.lang.Thread(r) ))
+def tf = java.util.concurrent.ThreadFactory(fn io (r: mut shared java.lang.Runnable): java.lang.Thread -> ( java.lang.Thread(r) ))
 assert(tf.newThread(R()) != null)
 def ff = java.io.FilenameFilter(fn (d: java.io.File?, n: string): bool -> ( d == null ))
 assert(ff.accept(null, "a") and not ff.accept(java.io.File("."), "a"))
@@ -199,7 +199,7 @@ def eq = fn io (f: fn io (a: any?, b: any?): bool, x: any?, y: any?): bool -> ( 
 def oeq = java.util.Objects.equals
 assert(eq(oeq, null, null) and eq(oeq, null, null) and not eq(oeq, "a", null))
 def Box = class () ()
-def xs: java.util.List of any = java.util.ArrayList()
+def xs: mut java.util.List of any = java.util.ArrayList()
 def add = xs.add
 add(Box); add(fn (x: int): int -> ( x ))
 assert(xs.size() == 2)
@@ -208,13 +208,13 @@ assert(xs.size() == 2)
 ## JavaLinker isWrappedKind guard across StringBuilder, StringBuffer, and String
 
 ```babble
-def sb1 = java.lang.StringBuilder("a")
-def sb2 = java.lang.StringBuilder("b")
-def buf = java.lang.StringBuffer("c")
-def xs: java.util.List of any = java.util.ArrayList()
+def s1 = java.lang.StringBuilder("a")
+def s2 = java.lang.StringBuilder("b")
+def bf = java.lang.StringBuffer("c")
+def xs: mut java.util.List of (mut shared any) = java.util.ArrayList()
 def add = xs.add
-def push = fn io (f: fn io (shared v: any): bool, shared v: any): bool -> ( f(v) )
-push(add, sb1); push(add, sb2); push(add, buf); push(add, "s")
+def push = fn io (f: fn io (v: mut shared any): bool, v: mut shared any): bool -> (f(v))
+push(add, s1); push(add, s2); push(add, bf); xs.add("s")
 assert(xs.size() == 4)
 ```
 
@@ -224,6 +224,6 @@ assert(xs.size() == 4)
 def sb1 = java.lang.StringBuilder("a")
 def sb2 = java.lang.StringBuilder("b")
 def buf = java.lang.StringBuffer("c")
-def toStr = fn io (shared o: java.lang.CharSequence): string -> ( def m = o.toString; m() )
+def toStr = fn io (o: java.lang.CharSequence): string -> ( def m = o.toString; m() )
 assert(toStr(sb1) == "a" and toStr(sb2) == "b" and toStr(buf) == "c" and toStr("d") == "d")
 ```

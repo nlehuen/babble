@@ -221,7 +221,9 @@ final class CallSolver {
                         && arguments.size() == 1
                         && ScopeAnalysis.callParamName(arguments.get(0)) == null
                         && JavaTypes.isFunctionalInterface(java)) {
-                    Type.JavaInstance samTarget = new Type.JavaInstance(java, explicitTypeArgs);
+                    Type.JavaInstance samTarget =
+                            new Type.JavaInstance(
+                                    java, explicitTypeArgs, value.typeArgCapabilities());
                     Type actualArg = checker.check(arguments.get(0).expression(), samTarget);
                     checker.subsumes(arguments.get(0).expression(), actualArg, samTarget);
                     return samTarget;
@@ -255,7 +257,7 @@ final class CallSolver {
                     javaCalls.checkJavaArgumentWidening(
                             winner, env, arguments, argumentTypes, match.varArgs(), ctx);
                 }
-                return new Type.JavaInstance(java, explicitTypeArgs);
+                return new Type.JavaInstance(java, explicitTypeArgs, value.typeArgCapabilities());
             }
             if (java.isInterface()
                     && arguments.size() == 1
@@ -321,10 +323,15 @@ final class CallSolver {
                         best, bestEnv, arguments, argumentTypes, match.varArgs(), ctx);
                 return JavaTypeBridge.javaMethodResult(best, bestEnv, checker.algebra);
             }
+            Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> receiverCapEnv =
+                    method.typeArgCapabilities().isEmpty()
+                            ? Map.of()
+                            : JavaCapabilityEnv.build(method.owner(), method.typeArgCapabilities());
             return javaCalls.javaMethodCall(
                     all,
                     method.owner().getCanonicalName() + "." + method.name(),
                     receiverEnv,
+                    receiverCapEnv,
                     arguments,
                     ctx,
                     expected,
@@ -612,7 +619,7 @@ final class CallSolver {
             Type.Parameter parameter = parameters.get(index);
             if (parameter.rest()) {
                 resolvedRestKinds.put(ctx, PrimitiveKind.of(parameter.type()));
-                boolean borrowReadOnly = frozenBorrowSafe && parameter.borrow() && !parameter.mut();
+                boolean borrowReadOnly = frozenBorrowSafe && !parameter.mut();
                 Type expectedElem = parameter.type();
                 if (forwardedEffectParams.contains(index)
                         && expectedElem instanceof Type.Function cbType) {
@@ -694,7 +701,7 @@ final class CallSolver {
             }
             if (ScopeAnalysis.isSpread(argCtx)) {
                 Type actual = checker.check(argument, null);
-                boolean borrowReadOnly = frozenBorrowSafe && parameter.borrow() && !parameter.mut();
+                boolean borrowReadOnly = frozenBorrowSafe && !parameter.mut();
                 LoweringTargets.SpreadAdapt adapt =
                         checkSpreadIntoParam(
                                 argument,
@@ -716,7 +723,7 @@ final class CallSolver {
                         decl,
                         actual,
                         expectedParam,
-                        frozenBorrowSafe && parameter.borrow() && !parameter.mut(),
+                        frozenBorrowSafe && !parameter.mut(),
                         argument);
             }
         }
@@ -806,14 +813,29 @@ final class CallSolver {
         LoweringTargets.JavaSamTarget elemSam =
                 targetElem != null ? samTargetForElement(targetElem) : null;
         boolean needsSamAdapt = elemSam != null && TypeAlgebra.mayContainBabbleCallable(sourceElem);
+        if (!needsSamAdapt) {
+            org.babblelang.analysis.model.Capability srcElemCap =
+                    sequenceElementCapability(sourceType);
+            org.babblelang.analysis.model.Capability dstElemCap =
+                    sequenceElementCapability(targetParamType);
+            if (dstElemCap != null
+                    && dstElemCap.isMut()
+                    && srcElemCap != null
+                    && !srcElemCap.isMut()
+                    && !checker.isDeeplyImmutable(sourceElem)) {
+                return null;
+            }
+        }
         if (!needsSamAdapt
+                && targetBorrowed
+                && !targetMut
                 && checker.algebra.relate(
                         sourceType,
                         targetParamType,
                         TypeAlgebra.RelateMode.ASSIGNABLE,
                         null,
                         borrowReadOnly,
-                        targetBorrowed && !targetMut)) {
+                        true)) {
             return LoweringTargets.SpreadAdapt.AS_IS;
         }
         Type baseTarget = Type.withoutNull(targetParamType);
@@ -827,6 +849,10 @@ final class CallSolver {
                     null,
                     borrowReadOnly,
                     false)) {
+                if (targetMut || !targetBorrowed) {
+                    return LoweringTargets.SpreadAdapt.toList(
+                            false, needsSamAdapt ? elemSam : null);
+                }
                 return LoweringTargets.SpreadAdapt.toIterable(needsSamAdapt ? elemSam : null);
             }
             return null;
@@ -896,13 +922,45 @@ final class CallSolver {
         }
         Type targetElem = sequenceTargetElement(expectedParam);
         if (targetElem != null) {
+            org.babblelang.analysis.model.Capability dstElemCap =
+                    sequenceElementCapability(expectedParam);
+            String expectedStr =
+                    (dstElemCap != null
+                                    && dstElemCap.isMut()
+                                    && !checker.isDeeplyImmutable(targetElem))
+                            ? ("mut " + targetElem)
+                            : targetElem.toString();
             checker.warn(
-                    "Type error: expected " + targetElem + " elements, got " + sourceElem,
+                    "Type error: expected " + expectedStr + " elements, got " + sourceElem,
                     argument);
         } else {
             checker.subsumes(argument, actual, expectedParam);
         }
         return null;
+    }
+
+    private org.babblelang.analysis.model.Capability sequenceElementCapability(Type seqType) {
+        if (seqType == null || TypeChecker.isUnresolved(seqType)) {
+            return null;
+        }
+        org.babblelang.analysis.model.Capability joined = null;
+        for (Type m : Type.membersOf(Type.withoutNull(seqType))) {
+            org.babblelang.analysis.model.Capability c = null;
+            if (m instanceof Type.Array arr) {
+                c = arr.elementCapability();
+            } else if (m instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
+                c = ji.typeArgCapabilities().get(0);
+            } else if (m instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
+                c = cc.typeArgCapabilities().get(0);
+            }
+            if (c != null) {
+                joined =
+                        joined == null
+                                ? c
+                                : org.babblelang.analysis.model.Capability.join(joined, c);
+            }
+        }
+        return joined;
     }
 
     void bindArgument(
@@ -978,7 +1036,7 @@ final class CallSolver {
             if (argument != null) {
                 ConstraintStore store =
                         checker.algebra.store(Set.copyOf(function.typeParameters()), true);
-                boolean borrowReadOnly = parameters.get(0).borrow() && !parameters.get(0).mut();
+                boolean borrowReadOnly = !parameters.get(0).mut();
                 checker.algebra.relate(
                         argumentType,
                         expectedParam,
@@ -1032,7 +1090,7 @@ final class CallSolver {
                     decl,
                     argumentType,
                     expectedParam,
-                    frozenBorrowSafe && parameters.get(0).borrow() && !parameters.get(0).mut(),
+                    frozenBorrowSafe && !parameters.get(0).mut(),
                     argument);
         }
         return resultType;
@@ -1148,8 +1206,7 @@ final class CallSolver {
                 Type actual = checker.check(argExprs.get(i), expectedArg);
                 argTypes[i] = actual;
                 if (paramPattern != null) {
-                    boolean borrowReadOnly =
-                            argParams[i] != null && argParams[i].borrow() && !argParams[i].mut();
+                    boolean borrowReadOnly = argParams[i] != null && !argParams[i].mut();
                     if (!relateGenericArg(
                                     actual,
                                     paramPattern,
@@ -1738,7 +1795,9 @@ final class CallSolver {
                                 ctx.typeArguments(), badJavaClsArr.index()));
                 return Type.ERROR;
             }
-            return new Type.JavaClassValue(java, explicitTypeArgs);
+            List<org.babblelang.analysis.model.Capability> explicitCaps =
+                    checker.annotator.resolveTypeArgumentCapabilities(ctx.typeArguments());
+            return new Type.JavaClassValue(java, explicitTypeArgs, explicitCaps);
         }
         if (target instanceof Type.JavaMethod method) {
             if (!method.methodTypeArguments().isEmpty()) {

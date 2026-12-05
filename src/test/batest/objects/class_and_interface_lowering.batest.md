@@ -39,11 +39,9 @@ assert(r.x == 1 and r.m != null)
 ## Fast record bailouts: Java SAM field and more than eight parameters
 
 ```babble
-def RSam = record (r: java.lang.Runnable) ()
+def RSam = record (cmp: java.util.Comparator of int) ()
 def R9 = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) ()
-var ran = false
-RSam(fn io () -> ( ran = true )).r.run()
-assert(ran and R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9)
+assert(RSam(fn (a: int, b: int): int -> ( a - b )).cmp.compare(5, 2) == 3 and R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9)
 ```
 
 ## Overloaded class method bridging single-signature Babble interface and sub-interface overload
@@ -62,23 +60,21 @@ assert(s.work(4) == 8 and o1.pick(3) == "i:3" and o2.pick("a") == "s:a")
 ## Overloaded method bridging diamond Java interfaces and inherited Babble default
 
 ```babble
-def JDef = interface (
-    def run = overload(fn io (): void -> ( () ), fn (x: int): int -> ( x ))
-)
-def C = class () implements JDef, java.lang.Runnable ()
-def r: java.lang.Runnable = C()
+def J = interface (def run = overload(fn io (): void -> (()), fn (x: int): int -> (x)))
+def C = class () implements J, java.lang.Runnable ()
+def r: mut shared java.lang.Runnable = C()
 r.run()
 def D = class () implements java.lang.AutoCloseable, java.io.Closeable (
-    def close = overload(fn io (): void -> ( () ), fn (code: int): int -> ( code ))
+    def close = overload(fn io (): void -> (()), fn (k: int): int -> (k))
 )
-def cl: java.io.Closeable = D()
-cl.close()
+def c: mut shared java.io.Closeable = D()
+c.close()
 ```
 
 ## Java method lowering on bounded TypeVar and array toString
 
 ```babble
-def lenOf of (T: java.lang.CharSequence) = fn io (shared s: T): int -> ( s.length() )
+def lenOf of (T: java.lang.CharSequence) = fn io (s: shared T): int -> ( s.length() )
 def arr: array of int = array.of(1, 2)
 assert(lenOf("abc") == 3 and arr.toString().length() > 0)
 ```
@@ -90,7 +86,7 @@ def RunImpl = class () implements BaseI, java.lang.Runnable (
     def tag = fn (): string -> ( "ok" )
     def run = fn () -> ( () )
 )
-def callBoth = fn io (shared x: BaseI & java.lang.Runnable): string -> ( x.run(); x.tag() )
+def callBoth = fn io (x: mut shared (BaseI & java.lang.Runnable)): string -> ( x.run(); x.tag() )
 assert(callBoth(RunImpl()) == "ok")
 ```
 
@@ -389,14 +385,14 @@ secret is private
 
 ```babble
 def sB = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
-def sS = fn (shared xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def sS = fn (xs: shared int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
 assert(sB(1, ...list(2, 3)) == 6 and sS(1, ...list(2, 3)) == 6)
 ```
 
 ## Spread into shared Java SAM rest parameter
 
 ```babble
-def runAll = fn io (shared rs: java.lang.Runnable...) -> ( for r in rs then ( r.run() ) )
+def runAll = fn io (rs: mut shared java.lang.Runnable...) -> ( for r in rs then ( r.run() ) )
 var c = 0; def inc = fn io () -> ( c += 1 )
 runAll(...list(inc, inc))
 assert(c == 2)

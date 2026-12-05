@@ -76,6 +76,9 @@ final class TypingPass {
     /** AST-to-callableId mapping for this pass's emitted {@link #typedTree}. */
     Map<ParserRuleContext, Integer> callableIds = Map.of();
 
+    /** AST-to-BindingId mapping for this pass's emitted {@link #typedTree}. */
+    Map<ParserRuleContext, org.babblelang.analysis.typed.BindingId> declBindings = Map.of();
+
     Type typeOf(ParserRuleContext ctx) {
         return types.get(ctx);
     }

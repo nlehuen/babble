@@ -5,7 +5,7 @@ References: BIP011 (core types and char/string literals), BIP012 (memberName key
 ## Core-type keywords (such as set) remain valid as member names after '.'
 
 ```babble
-def xs: java.util.ArrayList of int = java.util.ArrayList()
+def xs: mut java.util.ArrayList of int = java.util.ArrayList()
 xs.add(1)
 xs.set(0, 7)
 assert(xs.get(0) == 7)

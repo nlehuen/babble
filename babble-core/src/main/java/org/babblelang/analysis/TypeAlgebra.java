@@ -688,7 +688,23 @@ final class TypeAlgebra {
             }
             List<Type.Function> signatures = env.callableSignatures(from);
             if (signatures != null
-                    && !anyOf(signatures, sig -> functionRelates(sig, target, false))) {
+                    && !anyOf(
+                            signatures,
+                            sig -> {
+                                if (!functionRelates(sig, target, false)) {
+                                    return false;
+                                }
+                                if (from instanceof Type.JavaMethod
+                                        && !(env.isDeeplyImmutable(sig.result())
+                                                && env.isDeeplyImmutable(target.result()))
+                                        && Capability.implicitTransfer(
+                                                        sig.returnCapability(),
+                                                        target.returnCapability())
+                                                == null) {
+                                    return false;
+                                }
+                                return true;
+                            })) {
                 return false;
             }
             return !env.checkingEffects() || env.callableSatisfies(from, target);
@@ -934,7 +950,13 @@ final class TypeAlgebra {
             }
             // A function forwarding a captured callback's effects has those effects on top of its
             // own, which only a type forwarding the same callback accounts for (BIP017-D5).
-            return effectiveFromEffects.satisfies(to.effects())
+            EffectSet targetFx =
+                    (to.effects().uniqueResult()
+                                    && env.isDeeplyImmutable(from.result())
+                                    && env.isDeeplyImmutable(to.result()))
+                            ? to.effects().withoutUniqueResult()
+                            : to.effects();
+            return effectiveFromEffects.satisfies(targetFx)
                     && to.capturedCallings().containsAll(from.capturedCallings());
         }
 

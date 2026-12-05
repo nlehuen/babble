@@ -145,8 +145,7 @@ final class OverloadCallResolver {
             if (argument != null) {
                 ConstraintStore store =
                         checker.algebra.store(Set.copyOf(alt.typeParameters()), true);
-                boolean borrowReadOnly =
-                        alt.parameters().get(0).borrow() && !alt.parameters().get(0).mut();
+                boolean borrowReadOnly = !alt.parameters().get(0).mut();
                 checker.algebra.relate(
                         argumentType,
                         expectedParam,
@@ -349,7 +348,7 @@ final class OverloadCallResolver {
         }
         ConstraintStore store = checker.algebra.store(Set.copyOf(alt.typeParameters()), true);
         Type expectedParam = alt.parameters().get(0).type();
-        boolean borrowReadOnly = alt.parameters().get(0).borrow() && !alt.parameters().get(0).mut();
+        boolean borrowReadOnly = !alt.parameters().get(0).mut();
         checker.algebra.relate(
                 comp,
                 expectedParam,
@@ -813,7 +812,7 @@ final class OverloadCallResolver {
             BabbleParser.CallParameterContext arg,
             Type argType,
             ConstraintStore store) {
-        boolean borrowCollect = param.borrow() && !param.mut();
+        boolean borrowCollect = !param.mut();
         if (param.rest()) {
             if (ScopeAnalysis.isSpread(arg)) {
                 Type seqElem = solver.extractSequenceElement(argType);
@@ -910,7 +909,7 @@ final class OverloadCallResolver {
             BabbleParser.CallParameterContext arg,
             Type argType,
             boolean frozenBorrowSafe) {
-        boolean borrowReadOnly = frozenBorrowSafe && param.borrow() && !param.mut();
+        boolean borrowReadOnly = frozenBorrowSafe && !param.mut();
         if (param.rest()) {
             if (ScopeAnalysis.isSpread(arg)) {
                 Type seqElem = solver.extractSequenceElement(argType);

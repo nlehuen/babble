@@ -9,7 +9,7 @@ def a = list of int ()
 a.add(10)
 a.add(20)
 def b = list of int? (1, null, 3)
-def c: list of int = list()
+def c: mut list of int = list()
 c.add(7)
 def d = list(1, 2.5)
 def e = set("a", null)
@@ -42,11 +42,11 @@ Missing type: cannot infer type arguments for list
 ## Case 4
 
 ```babble
-def capList: list of int = list(capacity: 4)
+def capList: mut list of int = list(capacity: 4)
 capList.add(1)
-def capSet: set of string = set(capacity: 4)
+def capSet: mut set of string = set(capacity: 4)
 capSet.add("hi")
-def capMap: map of (string, int) = map(capacity: 4)
+def capMap: mut map of (string, int) = map(capacity: 4)
 capMap.put("a", 5)
 assert(capList.size() == 1 and capSet.size() == 1 and capMap.get("a") == 5)
 ```
@@ -55,10 +55,10 @@ assert(capList.size() == 1 and capSet.size() == 1 and capMap.get("a") == 5)
 
 ```babble
 def ints = list(1, 2, 3)
-def widenedCopy: list of int? = list(from: ints)
+def widenedCopy: mut list of int? = list(from: ints)
 widenedCopy.add(null)
 def m1 = map(entry("a", 1))
-def m2: map of (string, int?) = map(from: m1)
+def m2: mut map of (string, int?) = map(from: m1)
 m2.put("b", null)
 assert(widenedCopy.size() == 4 and m2.get("b") == null)
 ```
@@ -128,7 +128,7 @@ Type error: Plain is not Comparable (pass comparator: ...)
 ## Case 12
 
 ```babble
-def smNullVal: sortedmap of (string, int?) = sortedmap()
+def smNullVal: mut sortedmap of (string, int?) = sortedmap()
 smNullVal.put("k", null)
 assert(smNullVal.containsKey("k") and smNullVal.get("k") == null)
 ```
@@ -159,8 +159,8 @@ Wrong number of type arguments: expected 1, got 2
 ## Mutable collection invariance (BIP011-D8)
 
 ```babble
-def xs: list of int = list(1, 2)
-def ys: list of int? = xs
+def xs: mut list of int = list(1, 2)
+def ys: mut list of int? = xs
 ```
 
 ```error
@@ -170,23 +170,23 @@ Type error: expected list(int?), got list(int)
 ## Mutable generic class invariance (BIP011-D8)
 
 ```babble
-def Box of T = class (def value: T) ()
-def b1: Box of int = Box(1)
-def b2: Box of any = b1
+def Box of T = class (var value: T) ()
+def b1: mut Box of int = Box(1)
+def b2: mut Box of any = b1
 ```
 
 ```error
 Type error: expected Box(any), got Box(int)
 ```
 
-## Covariance on immutable record, frozen entry, and java.util.Optional
+## Covariance on immutable record, const shared entry, and java.util.Optional
 
 ```babble
 def Pair of (A, B) = record (a: A, b: B) ()
 def p1: Pair of (int, string) = Pair(1, "ok")
 def p2: Pair of (any, any?) = p1
-def e1: frozen (entry of (string, int)) = freeze(entry("k", 7))
-def e2: frozen (entry of (any, int?)) = e1
+def e1: entry of (string, int) = entry("k", 7)
+def e2: entry of (any, int?) = e1
 def o1 = java.util.Optional.of("hi")
 def o2: java.util.Optional of any = o1
 assert(p2.a == 1 and e2.getValue() == 7 and o2.get() == "hi")
@@ -238,7 +238,7 @@ assert(ss.first() == Score(10) and sm.firstKey() == Score(1))
 ```babble
 def e1 = entry(value: 9, key: "k")
 def e2 = (entry of (string, int))("m", 7)
-def revInt = java.util.Comparator(fn (a: int, b: int): int -> (b - a))
+def revInt = freeze(java.util.Comparator(fn (a: int, b: int): int -> (b - a)))
 def ss1 = (sortedset of int)(comparator: revInt); ss1.add(1); ss1.add(3)
 def ss2 = (sortedset of int)(comparator: revInt, from: list(1, 3))
 assert(e1.getKey() == "k" and e2.getValue() == 7 and ss1.first() == 3 and ss2.first() == 3)
@@ -247,7 +247,7 @@ assert(e1.getKey() == "k" and e2.getValue() == 7 and ss1.first() == 3 and ss2.fi
 ## Case 23
 
 ```babble
-def revStr = java.util.Comparator(fn (a: string, b: string): int -> (b.compareTo(a)))
+def revStr = freeze(java.util.Comparator(fn (a: string, b: string): int -> (b.compareTo(a))))
 def sm1 = (sortedmap of (string, int))(comparator: revStr); sm1.put("a", 1); sm1.put("z", 2)
 def sm2 = (sortedmap of (string, int))(comparator: revStr, from: map(entry("a", 1), entry("z", 2)))
 assert(sm1.firstKey() == "z" and sm2.firstKey() == "z")

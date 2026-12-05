@@ -489,7 +489,7 @@ public class OptimizationZooTestCase {
                 )
 
                 export def zoo = fn (
-                    n: int, flag: bool, unique b1: Box, unique b2: Box, s: Shape
+                    n: int, flag: bool, b1: mut unique Box, b2: mut unique Box, s: Shape
                 ): double -> (
                     def scores = list of double ()
                     for x in 0..500 then (scores.add(encode(x)))

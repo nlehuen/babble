@@ -17,9 +17,9 @@ export def IoCons = class () implements java.util.function.Consumer of any (
 def Box = class (var v: int) (
     def inc = fn mut (): int -> ( this.v += 1; this.v )
 )
-def ListPair = class (def xs: list of int, def ys: list of int) (
+def ListPair = class (def xs: list of int, def ys: mut list of int) (
     def copyInto = fn mut () -> ( for x in this.xs then ( this.ys.add(x) ) )
-    def addTo = fn (mut b: Box) -> ( for x in this.xs then ( b.v += x ) )
+    def addTo = fn (b: mut Box) -> ( for x in this.xs then ( b.v += x ) )
 )
 def gBox = Box(10)
 def gList1 = list(1, 2)
@@ -31,7 +31,7 @@ def apply1 = fn calling f (f: fn (int): int, x: int): int -> ( f(x) )
 ## For-loop overlap matrix covers local fresh, distinct params, this, and external collections
 
 ```babble
-def sumAll = fn (xs: list of int, mut b: Box): int -> (
+def sumAll = fn (xs: list of int, b: mut Box): int -> (
     def tmp = Box(0); for x in xs then ( tmp.v += x )
     def loc = list(1, 2); for x in loc then ( b.v += x )
     for x in xs then ( b.v += x )
@@ -45,7 +45,7 @@ assert(sumAll(list(4, 5), b) == 24 and lp.ys.size() == 3)
 ## For-loop overlap matrix covers external collections and non-hermetic body
 
 ```babble
-def ioLoops = fn io (xs: list of int, mut b: Box): int -> (
+def ioLoops = fn io (xs: list of int, b: mut Box): int -> (
     for x in gList1 then ( gList2.add(x) )
     for x in gList1 then ( b.v += x )
     for x in xs then ( println(x) )
@@ -93,7 +93,7 @@ def bad = fn (it: BSeq): int -> ( var s = 0; for x in it then ( s += x ); s )
 ```
 
 ```error
-Cannot mutate parameter it (iterator): mark parameter as mut it
+Cannot mutate const borrowed value via for loop
 ```
 
 ## For-loop over pure Babble Iterator with mut hasNext requires mut parameter
@@ -107,7 +107,7 @@ def bad = fn (it: BIter): int -> ( var s = 0; for x in it then ( s += x ); s )
 ```
 
 ```error
-Cannot mutate parameter it (hasNext): mark parameter as mut it
+Cannot mutate const borrowed value via for loop
 ```
 
 ## For-loop multi-step alias shift triggers widening and detects parameter mutation
@@ -121,23 +121,23 @@ def bad = fn (xs: list of int, p: Box) -> (
 ```
 
 ```error
-Cannot mutate parameter p (field assignment .v): mark parameter as mut p
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## Forwarded mut callback on frozen receiver is rejected
 
 ```babble
-def bad = fn (fb: frozen Box, b: Box): int -> ( runCb(fb.inc, b) )
+def bad = fn (fb: shared Box, b: Box): int -> ( runCb(fb.inc, b) )
 ```
 
 ```error
-Cannot call mut method on frozen value
+Cannot call mut method on const shared value
 ```
 
 ## Forwarded mut callback aliasing another argument is rejected
 
 ```babble
-def bad = fn (mut b: Box): int -> ( runCb(b.inc, b) )
+def bad = fn (b: mut Box): int -> ( runCb(b.inc, b) )
 ```
 
 ```error
@@ -147,14 +147,14 @@ Exclusivity error: mut target b aliases argument b
 ## Forwarded mut callback held in local variable stays pure when receiver is mut and disjoint
 
 ```babble
-def okLocal = fn (mut b: Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
+def okLocal = fn (b: mut Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
 assert(okLocal(Box(2), Box(5)) == 8)
 ```
 
 ## Forwarded mut callback held in local variable aliasing another argument is rejected
 
 ```babble
-def badAlias = fn (mut b: Box): int -> ( def m = b.inc; runCb(m, b) )
+def badAlias = fn (b: mut Box): int -> ( def m = b.inc; runCb(m, b) )
 ```
 
 ```error
@@ -174,7 +174,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Forwarded mut callback held in local variable succeeds in io function
 
 ```babble
-def ok = fn io (mut b: Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
+def ok = fn io (b: mut Box, other: Box): int -> ( def m = b.inc; runCb(m, other) )
 assert(ok(Box(2), Box(5)) == 8)
 ```
 
@@ -264,11 +264,11 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## Array set on frozen array is rejected
 
 ```babble
-def bad = fn io (a: frozen array of int) -> ( a.set(0, 1) )
+def bad = fn io (a: shared array of int) -> ( a.set(0, 1) )
 ```
 
 ```error
-Cannot call mut method set on frozen value
+Cannot call mut method set on const shared value
 ```
 
 ## Core collections: sortedset and sortedmap with Babble and Java comparators
@@ -288,7 +288,7 @@ assert(f() == 3 and fJava() == 2)
 
 ```babble
 def m2 = (sortedmap of (string, int))(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ), from: map(entry("b", 2)))
-def rawFrom = fn (r: java.util.List of any): int -> ( (array of any)(from: r).size() + (list of any)(from: r).size() )
+def rawFrom = fn (r: java.util.List of shared any): int -> ( (array of any)(from: r).size() + (list of any)(from: r).size() )
 assert(m2.size() == 1 and rawFrom(list(1, 2)) == 4)
 ```
 
@@ -362,7 +362,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Java SAM UnaryOperator argument to replaceAll succeeds in io function
 
 ```babble
-def f = fn io (mut xs: list of int): int -> (
+def f = fn io (xs: mut list of int): int -> (
     def op: java.util.function.UnaryOperator of int = fn (x: int): int -> ( x + 1 )
     xs.replaceAll(op)
     xs.get(0)
@@ -451,11 +451,11 @@ assert(Dec(5).dec(3) == 2)
 ## Unannotated lambda infers mutParams alongside explicit mut and shared methods
 
 ```babble
-var store: any? = null
+var store: mut any? = null
 def C = class (var v: int) (
     def bump = fn mut () -> ( this.v += 1 )
     def bumpInner = fn mut () -> ( def h = fn mut () -> ( this.v += 1 ); h() )
-    def leak = fn io shared () -> ( store = this )
+    def leak = fn io mut shared () -> ( store = this )
 )
 def incP = fn (b) -> ( b.v += 1; b.v )
 def c = C(1); c.bump(); c.bumpInner(); c.leak()
@@ -488,7 +488,7 @@ Type error: expected (): int, got mut (): int
 ## EffectSet.intersect joins mut, volatile, and io function branches
 
 ```babble
-def f1 = fn io (flag: bool, mut b: Box): int -> (
+def f1 = fn io (flag: bool, b: mut Box): int -> (
     def m1 = if flag then ( b.inc ) else ( fn (): int -> ( 1 ) )
     def m2 = if flag then ( fn volatile (): int -> ( gBox.v ) ) else ( fn (): int -> ( 2 ) )
     def m3 = if flag then ( fn volatile (): int -> ( gBox.v ) ) else ( fn volatile (): int -> ( gBox.v ) )
@@ -527,7 +527,7 @@ def S = class (var v: int) (
     def a = fn shared (): S -> ( this )
     def b = fn (): S -> ( discard(Box(1)); this )
 )
-def pick = fn (flag: bool, shared s: S): S -> (
+def pick = fn (flag: bool, s: shared S): S -> (
     def m = if flag then ( s.a ) else ( s.b )
     m()
 )
@@ -593,8 +593,8 @@ fn ntUniq () -> obj {nothrow unique}
 ## EffectSet.toString formats mut-param throwing unique, mut-param throwing int, and shared method in HIR
 
 ```babble
-def mutThrowUniq = fn (mut b: Box, s: string): Box -> ( b.v = int(s); Box(b.v) )
-def mutThrowInt = fn (mut b: Box, s: string): int -> ( b.v = int(s); b.v )
+def mutThrowUniq = fn (b: mut Box, s: string): Box -> ( b.v = int(s); Box(b.v) )
+def mutThrowInt = fn (b: mut Box, s: string): int -> ( b.v = int(s); b.v )
 def SharedCls = class (var v: int) (
     def leak = fn io shared (): SharedCls -> ( this )
 )
@@ -625,8 +625,8 @@ fn SharedCls.leak () -> obj {io shared}
 ## Purity CONTEXTUALLY_SIDE_EFFECT_FREE via volatile mut-parameter helper
 
 ```babble
-def volMut = fn volatile (mut b: Box): int -> ( b.v += gBox.v; b.v )
-def run = fn volatile (mut b: Box): int -> ( volMut(b) )
+def volMut = fn volatile (b: mut Box): int -> ( b.v += gBox.v; b.v )
+def run = fn volatile (b: mut Box): int -> ( volMut(b) )
 def x = Box(2)
 assert(run(x) == 12)
 ```

@@ -59,7 +59,7 @@ assert(opt2.get() == 6)
 
 ```babble
 def lenOpt = java.util.Optional.of("abc").map(fn (s) -> ( java.lang.StringBuilder(s).length() )).get()
-def func: java.util.function.Function of (string, int) = fn (s) -> ( java.lang.StringBuilder(s).length() )
+def func: mut shared java.util.function.Function of (string, int) = fn (s) -> ( java.lang.StringBuilder(s).length() )
 assert(lenOpt == 3)
 assert(func.apply("hello") == 5)
 ```
@@ -67,7 +67,7 @@ assert(func.apply("hello") == 5)
 ## Case 6
 
 ```babble
-def xs: java.util.List of string = java.util.ArrayList()
+def xs: mut java.util.List of string = java.util.ArrayList()
 xs.add("bb"); xs.add("a"); xs.add("ccc")
 java.util.Collections.sort(xs, fn (a, b) -> ( java.lang.StringBuilder(a).length() - java.lang.StringBuilder(b).length() ))
 xs.replaceAll(fn (s) -> ( s + ":" + java.lang.StringBuilder(s).length() ))
@@ -88,11 +88,11 @@ Missing type: cannot infer type arguments for java.util.function.Function
 
 ```babble
 def Base of A = interface (
-    def get: fn (): A
-    def pair = fn io shared (): list of A -> ( list of A (this.get()) )
+    def get: fn (): shared A
+    def pair = fn io (): list of A -> (list of A(this.get()))
 )
-def Sub of B = interface extends Base of B ( def get2 = fn () -> ( this.get() ) )
-def Impl of C = class (def v: C) implements Sub of C ( def get = fn () -> ( this.v ) )
+def Sub of B = interface extends Base of B (def get2 = fn () -> (this.get()))
+def Impl of C = class (def v: C) implements Sub of C (def get = fn (): shared C -> (this.v))
 def i: Sub of string = Impl("hi")
 assert(i.get() == "hi" and i.get2() == "hi" and i.pair().get(0) == "hi")
 ```
@@ -151,7 +151,7 @@ Type error: type argument string does not satisfy bound E of java.util.EnumSet
 
 ```babble
 def ju = import("java.util")
-def xs: ju.List of string = ju.ArrayList()
+def xs: mut ju.List of string = ju.ArrayList()
 xs.add("ok")
 assert(xs.get(0) == "ok")
 ```
@@ -277,7 +277,7 @@ Type error: expected int, got double (x is double because of the call)
 
 ```babble
 def Item = class (def x: int) ()
-def xs: java.util.List of Item = java.util.ArrayList()
+def xs: mut java.util.List of Item = java.util.ArrayList()
 xs.add(Item(1))
 println(java.util.Collections.max(xs))
 ```
@@ -291,12 +291,12 @@ Type error: type argument Item does not satisfy bound T of java.util.Collections
 ```babble
 def ValBox of T = record (v: T) ()
 def Pair = record (v: int) ()
-def wrap of T = fn (x: T): ValBox of T -> ( ValBox(x) )
+def wrap of T = fn (x: shared T): ValBox of T -> ( ValBox(x) )
 def u: string | ValBox of int = wrap(42)
-def func: java.util.function.Function of (int, Pair) = Pair
+def f: mut shared java.util.function.Function of (int, Pair) = Pair
 def uv = if u is ValBox then ( u.v ) else ( 0 )
 var a = 1; a = 2.5
 var b = null; b = "ok"
-assert(uv == 42 and func.apply(7).v == 7)
+assert(uv == 42 and f.apply(7).v == 7)
 assert(a == 2.5 and b == "ok")
 ```

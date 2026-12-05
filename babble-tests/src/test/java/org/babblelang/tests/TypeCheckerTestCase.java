@@ -481,7 +481,7 @@ public class TypeCheckerTestCase {
     @Test
     public void testJava() {
         assertDiagnostics(
-                "def l: java.util.ArrayList of int = java.util.ArrayList()\nl.add(1)\nl.nope()\njava.lang.Math.abs(\"x\")\ndef m: string = java.lang.Math.max(1, 2)\njava.lang.Math.nope\n"
+                "def l: mut java.util.ArrayList of int = java.util.ArrayList()\nl.add(1)\nl.nope()\njava.lang.Math.abs(\"x\")\ndef m: string = java.lang.Math.max(1, 2)\njava.lang.Math.nope\n"
                         + "def b: java.util.List of int = l\ndef c: java.util.Map of (string, int) = l",
                 "3:1 No such name in java.util.ArrayList: nope",
                 "4:1 No applicable overload of java.lang.Math.abs for (string)",
@@ -490,7 +490,7 @@ public class TypeCheckerTestCase {
                 "8:41 Type error: expected map(string, int), got java.util.ArrayList(int)");
         // Babble functions convert to functional interfaces, and classes implement Java interfaces.
         assertDiagnostics(
-                "def l: java.util.List of any = java.util.ArrayList()\nl.removeIf(fn (v) -> ( v is int and v > 2 ))\n"
+                "def l: mut java.util.List of any = java.util.ArrayList()\nl.removeIf(fn (v) -> ( v is int and v > 2 ))\n"
                         + "def R = class () implements java.lang.Runnable ( def run = fn () -> ( null ) )\njava.lang.Thread(R())\ndef r: java.lang.Runnable = R()\n"
                         + "def P = class () ()\njava.lang.Thread(P())",
                 "7:1 No applicable overload of java.lang.Thread for (P)");
@@ -540,12 +540,12 @@ public class TypeCheckerTestCase {
     public void testAny() {
         assertDiagnostics(
                 "def a: any = 1\ndef b: any = \"s\"\ndef c: any = true\ndef d: any? = null\n"
-                        + "def f = fn io (shared v: any?): any? -> (\n"
+                        + "def f = fn io (v: shared any?): shared any? -> (\n"
                         + "  def ok1: bool = v == 1\n"
                         + "  def ok2: bool = v != null\n"
                         + "  def ok3: string = \"x = \" + v\n"
                         + "  println(v); discard(same(v, 1)); discard(classof(v)); java.lang.System.out.println(v)\n"
-                        + "  def l: java.util.List of any? = java.util.ArrayList(); l.add(v)\n"
+                        + "  def l: mut java.util.List of any? = java.util.ArrayList(); l.add(v)\n"
                         + "  def cond = true\n"
                         + "  def ok4: any = if cond then ( 1 ) else ( \"a\" )\n"
                         + "  def ok5: any? = if cond then ( 1 )\n"
@@ -714,14 +714,14 @@ public class TypeCheckerTestCase {
                         + "  def name = fn (): string -> ( \"c\" )\n"
                         + ")\n"
                         + "def strs = (array of string).of(\"a\")\n"
-                        + "def badNull: array of string? = strs\n"
+                        + "def badNull: mut array of string? = strs\n"
                         + "def okBorrow = fn (xs: array of string?): int -> ( xs.size() )\n"
                         + "okBorrow(strs)\n"
                         + "java.util.Arrays.toString(strs)\n"
-                        + "def inters: array of (Shape & Named) = (array of (Shape & Named)).of(Circle(1))\n"
-                        + "def badToShape: array of Shape = inters\n"
+                        + "def inters: mut array of (Shape & Named) = (array of (Shape & Named)).of(Circle(1))\n"
+                        + "def badToShape: mut array of Shape = inters\n"
                         + "def unions = (array of (int | string)).of(1, \"x\")\n"
-                        + "def badToAny: array of any = unions\n"
+                        + "def badToAny: mut array of any = unions\n"
                         + "def x: any = strs\n"
                         + "def w1 = x is array of string\n"
                         + "def w2 = x as array of Circle\n"
@@ -735,9 +735,9 @@ public class TypeCheckerTestCase {
                         + "def badIfaceArg: (tests.JavaClassDemo.ArrayTransformer of int)? = null";
         assertDiagnostics(
                 source,
-                "8:33 Type error: expected array of string?, got array of string",
-                "13:34 Type error: expected array of Shape, got array of (Shape & Named)",
-                "15:30 Type error: expected array of any, got array of (int | string)",
+                "8:37 Type error: expected array of string?, got array of string",
+                "13:38 Type error: expected array of Shape, got array of (Shape & Named)",
+                "15:34 Type error: expected array of any, got array of (int | string)",
                 "21:22 Type error: expected array of int, got array of string",
                 "26:59 Type error: type argument int cannot be a primitive in array of E");
         assertWarnings(
@@ -1148,21 +1148,21 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def A = interface ( def a: fn (): int )\n"
                         + "def RA = record () implements A ( def a = fn (): int -> ( 1 ) )\n"
-                        + "def Box = class (def item: A) ()\n"
-                        + "def BoxG of T = class (def xs: list of T) ()\n"
-                        + "def OpMut = class () ( def plus = overload ( fn (mut x: A): int -> ( 1 ), fn (x: int): int -> ( 2 ) ) )\n"
-                        + "def OpAlias = class () ( def plus = overload ( fn (x: A): Box -> ( Box(x) ), fn (x: int): Box -> ( Box(RA()) ) ) )\n"
+                        + "def Box = class (def item: mut A) ()\n"
+                        + "def BoxG of T = class (def xs: mut list of T) ()\n"
+                        + "def OpMut = class () ( def plus = overload ( fn (x: mut A): int -> ( 1 ), fn (x: int): int -> ( 2 ) ) )\n"
+                        + "def OpAlias = class () ( def plus = overload ( fn (x: mut shared A): Box -> ( Box(x) ), fn (x: int): Box -> ( Box(RA()) ) ) )\n"
                         + "def OpGen = class () ( def plus = overload ( fn of T (x: list of T): int -> ( x.size() ), fn (x: int): int -> ( x ) ) )\n"
                         + "def OpGenT = class () ( def plus = overload ( fn of T (x: list of T): T -> ( x.get(0) ), fn (x: int): int -> ( x ) ) )\n"
-                        + "def fBox = overload ( fn (x: A): Box -> ( Box(x) ), fn (x: int): Box -> ( Box(RA()) ) )\n"
-                        + "def fGenBox = overload ( fn of T (xs: list of T): BoxG of T -> ( BoxG(xs) ), fn (x: int): int -> ( x ) )\n"
-                        + "def fSpread = overload ( fn (k: int, xs: A...): Box -> ( var b = Box(RA()); for a in xs then ( b = Box(a) ); b ), fn (k: string, xs: A...): Box -> ( Box(RA()) ) )\n"
-                        + "def fa: frozen A = RA()\n"
-                        + "def ua: frozen A | int = fa\n"
-                        + "def fl: frozen list of int = freeze(list.of(1, 2))\n"
-                        + "def ul: frozen list of int | int = fl\n"
+                        + "def fBox = overload ( fn (x: mut shared A): Box -> ( Box(x) ), fn (x: int): Box -> ( Box(RA()) ) )\n"
+                        + "def fGenBox = overload ( fn of T (xs: mut shared list of T): BoxG of T -> ( BoxG(xs) ), fn (x: int): int -> ( x ) )\n"
+                        + "def fSpread = overload ( fn (k: int, xs: mut shared A...): int -> ( 1 ), fn (k: string, xs: mut shared A...): int -> ( 2 ) )\n"
+                        + "def fa: shared A = RA()\n"
+                        + "def ua: shared (A | int) = fa\n"
+                        + "def fl: shared list of int = freeze(list.of(1, 2))\n"
+                        + "def ul: shared (list of int | int) = fl\n"
                         + "def uli: list of int | int = list.of(3)\n"
-                        + "def faArr: frozen array of A = freeze(array.of(RA() as A))\n"
+                        + "def faArr: shared array of A = freeze(array.of(RA() as A))\n"
                         + "def uks: int | string = 1\n"
                         + "def bad1 = OpMut() + fa\n"
                         + "def bad2 = OpAlias() + fa\n"
@@ -1172,17 +1172,17 @@ public class TypeCheckerTestCase {
                         + "def ok1: int = OpGen() + fl\n"
                         + "def ok2: int = OpGenT() + ul\n"
                         + "def ok3: int = OpGenT() + uli\n"
-                        + "def fMutList = overload ( fn (k: int, xs: list of A): list of A -> ( xs ), fn (k: string, xs: list of A): int -> ( 0 ) )\n"
+                        + "def fMutList = overload ( fn (k: int, xs: list of (mut A)): list of (mut A) -> ( xs ), fn (k: string, xs: list of (mut A)): int -> ( 0 ) )\n"
                         + "def fGenList = overload ( fn of T (k: int, xs: list of T): list of T -> ( xs ), fn of T (k: string, xs: list of T): int -> ( 0 ) )\n"
-                        + "def faList: frozen list of RA = freeze(list(RA()))\n"
+                        + "def faList: shared list of A = freeze(list(RA() as A))\n"
                         + "def bad6 = fMutList(uks, ...faList)\n"
                         + "def ok4 = fGenList(uks, ...faList)",
-                "19:12 No applicable overload of OpMut().plus for (frozen A): candidates are (mut x: A), (x: int)",
-                "20:12 No applicable overload of OpAlias().plus for (frozen A): candidates are (x: A), (x: int)",
-                "21:12 No applicable overload of fBox for (frozen A | int): candidates are (x: A), (x: int)",
-                "22:12 No applicable overload of fGenBox for (frozen list of int | int): candidates are (xs: list of T), (x: int)",
-                "23:12 No applicable overload of fSpread for (int | string, ...frozen array of A): candidates are (k: int, xs: A...), (k: string, xs: A...)",
-                "30:12 No applicable overload of fMutList for (int | string, ...frozen list of RA): candidates are (k: int, xs: list of A), (k: string, xs: list of A)");
+                "19:22 Cannot pass const shared value to mut parameter of operator method plus",
+                "20:24 Cannot pass const shared value to mut parameter of operator method plus",
+                "21:17 Cannot pass const shared value to mut shared parameter",
+                "22:20 Cannot pass const shared value to mut shared parameter",
+                "23:28 Cannot pass const shared value to mut shared parameter",
+                "30:12 No applicable overload of fMutList for (int | string, ...list of A): candidates are (k: int, xs: list of mut A), (k: string, xs: list of mut A)");
 
         assertDiagnostics(
                 "def OpU = class () ( def plus = overload ( fn of (T, U) (x: T): U? -> ( null ) ) )\n"
@@ -1213,30 +1213,30 @@ public class TypeCheckerTestCase {
                 "7:16 Cannot dispatch g on Shape | Named: its alternatives are not told apart at runtime");
 
         assertDiagnostics(
-                "def MutA = class (var mut v: int) ( def inc = fn mut () -> ( this.v += 1 ) )\n"
-                        + "def leakIter = fn (shared xs: java.lang.Iterable of MutA): java.lang.Iterable of MutA -> ( xs )\n"
-                        + "def fl: frozen list of MutA = freeze(list(MutA(1)))\n"
+                "def MutA = class (var v: int) ( def inc = fn mut () -> ( this.v += 1 ) )\n"
+                        + "def leakIter = fn (xs: shared java.lang.Iterable of (mut MutA)): shared java.lang.Iterable of (mut MutA) -> ( xs )\n"
+                        + "def fl: shared list of MutA = freeze(list(MutA(1)))\n"
                         + "def badIter = leakIter(...fl)\n"
                         + "def idM = fn (xs: list of MutA): list of MutA -> ( xs )\n"
-                        + "def badMut = fn (xs: MutA...): int -> ( def l = idM(...xs); l.get(0).inc(); 0 )\n"
-                        + "def idI = fn (xs: list of int): list of int -> ( xs )\n"
+                        + "def badMut = fn io (xs: MutA...): int -> ( def l = idM(...xs); l.get(0).inc(); 0 )\n"
+                        + "def idI = fn (xs: mut list of int): mut list of int -> ( xs )\n"
                         + "def okMut = fn (xs: int...): int -> ( def l = idI(...xs); l.add(99); l.size() )\n"
-                        + "def takeU = fn (unique xs: list of MutA): list of MutA -> ( xs )\n"
-                        + "def ma = array.of(MutA(1))\n"
+                        + "def takeU = fn (xs: mut unique list of (mut MutA)): mut unique list of (mut MutA) -> ( xs )\n"
+                        + "def ma = (array of (mut MutA)).of(MutA(1))\n"
                         + "def badU = takeU(...ma)",
-                "4:27 Type error: expected MutA elements, got frozen MutA",
-                "6:61 Cannot mutate parameter xs (mut method l.get(0).inc): mark parameter as mut xs",
-                "11:21 Argument for unique parameter xs must be unique");
+                "4:27 Type error: expected mut MutA elements, got MutA",
+                "6:64 Cannot call mut method on const borrowed value",
+                "11:21 Cannot move: value is borrowed by an in-flight expression operand");
 
         assertDiagnostics(
-                "def takeRestSer = fn io (shared xs: (java.lang.Runnable & java.io.Serializable)...): string -> ( \"\" )\n"
+                "def takeRestSer = fn io (xs: mut shared (java.lang.Runnable & java.io.Serializable)...): string -> ( \"\" )\n"
                         + "def takeBorrowed = fn (xs: (java.lang.Runnable & java.io.Serializable)...): string -> ( \"\" )\n"
                         + "def fns = list(fn io () -> ())\n"
-                        + "def ffns = freeze(list(fn io () -> ()))\n"
+                        + "def ffns = freeze((list of (java.lang.Runnable & java.io.Serializable)).of(fn io () -> ()))\n"
                         + "def ok1 = takeRestSer(...fns)\n"
                         + "def ok2 = takeBorrowed(...ffns)\n"
                         + "def bad1 = takeRestSer(...ffns)",
-                "7:27 Type error: expected java.lang.Runnable & java.io.Serializable elements, got frozen (io (): null)");
+                "7:27 Cannot pass const unique value to mut shared parameter");
     }
 
     @Test
@@ -1445,7 +1445,7 @@ public class TypeCheckerTestCase {
         assertDiagnostics(
                 "def id of T = fn (x: T): T -> ( x )\n"
                         + "def Box of T = record (def value: T) (\n"
-                        + "  def mapBox of U = fn (f: fn (x: T): U): Box of U -> ( Box(f(this.value)) )\n"
+                        + "  def mapBox of U = fn (f: fn (x: T): shared U): Box of U -> ( Box(f(this.value)) )\n"
                         + ")\n"
                         + "def n: int = id(1)\n"
                         + "def idStr: fn (s: string): string = id\n"
@@ -1456,7 +1456,7 @@ public class TypeCheckerTestCase {
                         + "def mb: (Box of int)? = bi\n"
                         + "def narrowed: int = if mb is Box then ( mb.value ) else ( 0 )\n"
                         + "def rawCast: any = (\"hi\" as any)\n"
-                        + "def jl: java.util.List of string = java.util.ArrayList()\n"
+                        + "def jl: mut java.util.List of string = java.util.ArrayList()\n"
                         + "def first: string? = jl.get(0)\n"
                         + "def takeNullable of T = fn (x: T): any? -> ( x )\n"
                         + "takeNullable(1)");
@@ -1479,7 +1479,7 @@ public class TypeCheckerTestCase {
                         + "def paramCast = anyVal as Box of int\n"
                         + "def tvCast of T = fn (x: any) -> ( x as T )\n"
                         + "def tvToAny of T = fn (x: T): any -> ( x )\n"
-                        + "def jl: java.util.List of string = java.util.ArrayList()\n"
+                        + "def jl: mut java.util.List of string = java.util.ArrayList()\n"
                         + "jl.add(42)\n"
                         + "def il = java.util.List.of(1, 2)\n"
                         + "def badElem: int = il.get(0)\n"
@@ -1820,7 +1820,7 @@ public class TypeCheckerTestCase {
 
     @Test
     public void testBip030UniversalNonNullTypeSyntax() throws Exception {
-        // Positive cases: T! == T, stripping null from nullable/unions/aliases/generics, frozen,
+        // Positive cases: T! == T, stripping null from nullable/unions/aliases/generics, shared,
         // implements/extends/super, is/as.
         assertDiagnostics(
                 """
@@ -1849,10 +1849,10 @@ public class TypeCheckerTestCase {
                 def r1: string = id1("a")
                 def r2: int = id2(7)
                 def C = class (def n: int) ()
-                def fc1: frozen C! = freeze(C(1))
-                def fc2: frozen (C?)! = freeze(C(1))
+                def fc1: shared C! = freeze(C(1))
+                def fc2: shared (C?)! = freeze(C(1))
                 def MaybeC = type C?
-                def fc3: frozen MaybeC! = freeze(C(1))
+                def fc3: shared MaybeC! = freeze(C(1))
                 def I = interface ( def m = fn (): int -> ( 1 ) )
                 def J = interface extends I! ()
                 def Impl = class () implements I!, J! ( def m = fn (): int -> ( super(I!).m() ) )
@@ -1878,8 +1878,8 @@ public class TypeCheckerTestCase {
                 def e4: (null | null)! = null
                 def N = type null
                 def e5: N! = null
-                def e6: frozen (null)! = null
-                def e7: frozen void! = null
+                def e6: shared (null)! = null
+                def e7: shared void! = null
                 def e8: Unknown! = 1
                 def e9: (Unknown)! = 1
                 def e10: ((null)!)! = null
@@ -1898,8 +1898,8 @@ public class TypeCheckerTestCase {
                 "3:9 Cannot make null non-nullable: null",
                 "4:9 Cannot make null non-nullable: null",
                 "6:9 Cannot make null non-nullable: null",
-                "7:9 Cannot make null non-nullable: null",
-                "8:9 Cannot make null non-nullable: null",
+                "7:16 Cannot make null non-nullable: null",
+                "8:16 Cannot make null non-nullable: null",
                 "9:9 Unknown type: Unknown",
                 "10:10 Unknown type: Unknown",
                 "11:11 Cannot make null non-nullable: null",

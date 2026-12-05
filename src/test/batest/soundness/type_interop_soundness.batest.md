@@ -134,7 +134,7 @@ Field used before initialization: b
 ```babble
 def Box of T = class () (
     def first: T
-    init (a: array of T) -> (this.first = a.get(0))
+    init (a: array of shared T) -> (this.first = a.get(0))
 )
 def b = Box of int (array.of(10, 20))
 ```
@@ -156,7 +156,7 @@ def f: fn (a: array of int): int = C() + 42
 ```
 
 ```error
-Type error: type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of borrowed T
 ```
 
 ## Array subtype sequence pattern must not make match exhaustive on supertype array
@@ -185,7 +185,7 @@ println(c.v.length())
 ```
 
 ```error
-Type error: cannot mutate erased narrowed value (field assignment .v)
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## is array of string? must not allow writing null into non-null array of string (BIP032 round 22)
@@ -200,7 +200,7 @@ println(a.get(0).length())
 ```
 
 ```error
-Type error: cannot mutate erased narrowed value (mut method set)
+Cannot call mut method set on const borrowed value
 ```
 
 ## Spreading array of list of string into Arrays.fill must not pollute backing array (BIP032 round 22)
@@ -275,13 +275,13 @@ Type error: expected string, got int
 ## Erased narrowed array must not escape if expression into mutable binding (BIP032 round 22)
 
 ```babble
-def leak = fn (shared x: any): (array of string?)? -> (
+def leak = fn (x: mut shared any): mut (array of string?)? -> (
     if x is array of string? then (x) else (null)
 )
 ```
 
 ```error
-Type error: cannot escape erased narrowed value from if expression
+Cannot transfer const borrowed to mut borrowed (return)
 ```
 
 ## Match pattern is array of nullable must reject mutation of erased narrowed array (BIP032 round 22)
@@ -295,7 +295,7 @@ else ()
 ```
 
 ```error
-Type error: cannot mutate erased narrowed value (mut method set)
+Cannot call mut method set on const borrowed value
 ```
 
 ## Match pattern raw generic class must reject mutation of erased narrowed instance (BIP032 round 22)
@@ -310,7 +310,7 @@ else ()
 ```
 
 ```error
-Type error: cannot mutate erased narrowed value (field assignment .v)
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## Aliasing erased narrowed array into local binding must remain read-only (BIP032 round 22)
@@ -325,26 +325,26 @@ def f = fn (x: any) -> (
 ```
 
 ```error
-Type error: cannot mutate erased narrowed value (mut method set)
+Cannot call mut method set on const borrowed value
 ```
 
 ## Erased narrowed array must not escape via explicit return or field store (BIP032 round 22)
 
 ```babble
-def leak = fn (shared x: any): (array of string?)? -> (
+def leak = fn (x: mut shared any): mut (array of string?)? -> (
     if x is array of string? then (return x)
     null
 )
 ```
 
 ```error
-Type error: cannot escape erased narrowed value via return
+Cannot transfer const borrowed to mut borrowed (return)
 ```
 
 ## Erased narrowed array must not escape match arm into mutable binding (BIP032 round 22)
 
 ```babble
-def leak = fn (shared x: any): (array of string?)? -> (
+def leak = fn (x: mut shared any): mut (array of string?)? -> (
     def r = match x
     case is array of string? then (x)
     else (null)
@@ -353,7 +353,7 @@ def leak = fn (shared x: any): (array of string?)? -> (
 ```
 
 ```error
-Type error: cannot escape erased narrowed value from match arm
+Cannot transfer const borrowed to mut borrowed (return)
 ```
 
 ## Match binding pattern on erased nullable array must reject mutation (BIP032 round 22)
@@ -367,20 +367,20 @@ def f = fn (x: any) -> (
 ```
 
 ```error
-Type error: cannot mutate erased narrowed value (mut method set)
+Cannot call mut method set on const borrowed value
 ```
 
 ## Erased narrowed array must not escape via field assignment (BIP032 round 22)
 
 ```babble
 def H = class (var a: (array of string?)? = null) ()
-def f = fn (mut h: H, shared x: any) -> (
+def f = fn (h: mut H, x: shared any) -> (
     if x is array of string? then (h.a = x; ())
 )
 ```
 
 ```error
-Type error: cannot escape erased narrowed value via field .a
+Cannot transfer const borrowed to const shared (field .a)
 ```
 
 ## Borrowed interface extending generic parent with read-only callback overload remains covariant (BIP032 round 22)

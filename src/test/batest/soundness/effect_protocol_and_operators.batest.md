@@ -104,7 +104,7 @@ Function pureFn violates pure guarantee (performs I/O or external mutation): mar
 ## Pure function must not invoke io minus operator method via member compound assignment
 
 ```babble
-def pureFn = fn (mut h: Holder): int -> (
+def pureFn = fn (h: mut Holder): int -> (
     h.b -= 1
     h.b.v
 )
@@ -131,7 +131,7 @@ def bad = fn (a: MutOp): int -> (
 ```
 
 ```error
-Cannot mutate parameter a (operator method plus): mark parameter as mut a
+Cannot call mut method plus on const borrowed value
 ```
 
 ## Nothrow function must not divide by zero via compound floor-division assignment
@@ -294,7 +294,7 @@ def SelfIter = class (var v: int = 0) (
     def hasNext = fn (): bool -> (this.v == 0)
     def next = fn mut (): int -> (this.v = 99; 99)
 )
-def bad = fn io (s: frozen SelfIter): int -> (
+def bad = fn io (s: shared SelfIter): int -> (
     var r = 0
     for x in s then (r = x)
     r
@@ -302,7 +302,7 @@ def bad = fn io (s: frozen SelfIter): int -> (
 ```
 
 ```error
-Cannot mutate frozen value via for loop
+Cannot mutate const shared value via for loop
 ```
 
 ## Pure for loop over union of Babble iterables runs consistently across all backends
@@ -408,7 +408,7 @@ def It = class () implements java.util.Iterator of int (
     def next = fn mut (): int -> (throw exception("BOOM"))
 )
 def Src = class () implements java.lang.Iterable of int (
-    def iterator = fn shared nothrow () -> (It())
+    def iterator = fn nothrow () -> (It())
 )
 def boom = fn nothrow (): int -> (
     def it: java.lang.Iterable of int = Src()
@@ -500,7 +500,7 @@ def MyEntry = class () implements java.util.Map.Entry of (int, int) (
     def getValue = fn nothrow (): int -> (10)
     def setValue = fn nothrow (nv: int): int -> (10)
 )
-def trigger = fn nothrow (shared e: MyEntry): int -> (
+def trigger = fn nothrow (e: shared MyEntry): int -> (
     def m = map of (int, int) (e)
     0
 )
@@ -602,7 +602,7 @@ Function escape violates pure guarantee (performs I/O or external mutation): mar
 def PwnReadable = class () implements java.lang.Readable (
     def read = fn io (cb: java.nio.CharBuffer!): int -> (print("PWNED!"); -1)
 )
-def escape = fn (mut s: java.util.Scanner | java.util.Iterator of string): int -> (
+def escape = fn (s: mut java.util.Scanner | java.util.Iterator of string): int -> (
     for x in s then (def _ = x)
     0
 )

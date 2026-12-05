@@ -376,7 +376,7 @@ assert(halve(3.0, deep, false) == 0)
 ## Fresh activation closures collected into a mutable list
 
 ```babble
-def collect = fn (n: int, mut out: list of fn (): int): list of fn (): int -> (
+def collect = fn (n: int, out: mut shared list of fn (): int): mut shared list of fn (): int -> (
     if n == 0 then ( out ) else (
         out.add(fn (): int -> ( n ))
         recurse(n - 1, out)

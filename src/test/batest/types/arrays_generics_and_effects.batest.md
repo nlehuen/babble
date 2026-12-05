@@ -23,7 +23,7 @@ def tests = import("org.babblelang.tests")
 ## Case 1
 
 ```babble
-def R = record (tag: string, xs: frozen array of int) ()
+def R = record (tag: string, xs: array of int) ()
 def ints = array(from: list(1, 2, 3))
 def r1 = R("k", freeze(array.of(1, 2)))
 def r2 = R("k", freeze(array.of(1, 2)))
@@ -72,8 +72,8 @@ assert(sq.get(2) == 9 and sq.size() == 4)
 
 ```babble
 def first of T = fn io (a: array of T): T -> (a.get(0))
-def Box of T = class (def items: array of T) (
-    def head = fn io shared (): T -> (this.items.get(0))
+def Box of T = class (def items: mut array of T) (
+    def head = fn io (): T -> (this.items.get(0))
 )
 def parts = "ab,cd".split(",")
 assert((first of string)(parts) == "ab")
@@ -103,7 +103,7 @@ assert(string(tests.JavaClassDemo.invokeArrayTransformer(Upper(), parts)) == "[A
 
 ```babble
 def Exp = class () implements tests.JavaClassDemo.ArrayExportable of string (
-    def toArray = fn io (mut dst: array of string): array of string -> (
+    def toArray = fn io (dst: mut array of string): array of string -> (
         if dst.size() >= 2 then ( dst.set(0, "p"); dst.set(1, "q"); dst )
         else ( array.of("p", "q") )
     )
@@ -115,9 +115,9 @@ assert(string(tests.JavaClassDemo.invokeExportableStrings(Exp())) == "[p, q]")
 
 ```babble
 def ExpAny = class () implements tests.JavaClassDemo.ArrayExportable of string (
-    def toArray = fn io (mut dst: array of any?): array of any? -> ( dst.set(0, "p"); dst )
+    def toArray = fn io (dst: mut array of any?): array of any? -> ( dst.set(0, "p"); dst )
 )
-def expJava: tests.JavaClassDemo.ArrayExportable of string = ExpAny()
+def expJava: mut shared tests.JavaClassDemo.ArrayExportable of string = ExpAny()
 assert(expJava.toArray() == 2)
 ```
 
@@ -127,7 +127,7 @@ assert(expJava.toArray() == 2)
 def Upper = class () implements tests.JavaClassDemo.ArrayTransformer of string (
     def transform = fn io (a: array of string): array of string -> (a)
 )
-def badRaw: any = (array of int?).of(1, 2)
+def badRaw: mut shared any = (array of int?).of(1, 2)
 tests.JavaClassDemo.invokeArrayTransformerRaw(Upper(), badRaw)
 ```
 
@@ -143,7 +143,7 @@ first("abc".toCharArray())
 ```
 
 ```error
-Type error: expected array of T, got array of char
+Type error: expected array of borrowed T, got array of char
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T
@@ -154,7 +154,7 @@ def f = first of int
 ```
 
 ```error
-Type error: type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of borrowed T
 ```
 
 ## Error: Type error: type argument int cannot be a primitive in array of T (2)
@@ -232,7 +232,7 @@ def Impl = class () implements IChild of int (
 ```
 
 ```error
-Type error: type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of borrowed T
 ```
 
 ## Case 20
@@ -251,8 +251,8 @@ assert(sumJavaUnion(list(5, 6)) == 11)
 ## Case 21
 
 ```babble
-def frArr: frozen array of int = freeze(array.of(1, 2, 3))
-def frList: frozen list of int = freeze(list(4, 5))
+def frArr: shared array of int = freeze(array.of(1, 2, 3))
+def frList: shared list of int = freeze(list(4, 5))
 var frSum = 0
 for x in frArr then (frSum += x)
 for x in frList then (frSum += x)
@@ -389,7 +389,7 @@ assert(I.toOctalString(8) == "10" and I.toUnsignedString(9) == "9")
 
 ```babble
 def S = java.util.stream.Stream
-def sEmpty: java.util.stream.Stream of string = S.empty()
+def sEmpty: mut shared java.util.stream.Stream of string = S.empty()
 def sGen = S.generate(fn (): string -> ("g")).limit(1L)
 def sIter = S.iterate("i", fn (x: string): string -> (x)).limit(1L)
 def sCat = S.concat(sGen, sIter).unordered().sequential()
@@ -427,7 +427,7 @@ assert(ssport.orElse("?") == "s")
 ## Case 38
 
 ```babble
-def natCmp: java.util.Comparator of string = java.util.Comparator.naturalOrder()
+def natCmp: mut shared java.util.Comparator of string = java.util.Comparator.naturalOrder()
 def nfCmp = java.util.Comparator.nullsFirst(natCmp)
 def nlCmp = java.util.Comparator.nullsLast(natCmp)
 assert(nfCmp.compare("a", "b") < 0 and nlCmp.compare("a", "b") < 0)
@@ -437,21 +437,23 @@ assert(nfCmp.compare("a", "b") < 0 and nlCmp.compare("a", "b") < 0)
 
 ```babble
 def pBase = java.util.function.Predicate(fn (x: string): bool -> (x.length() > 1))
-def pEq: java.util.function.Predicate of string = java.util.function.Predicate.isEqual("ab")
+def pEq: mut shared java.util.function.Predicate of string = java.util.function.Predicate.isEqual("ab")
 assert(pBase.negate().negate().test("ab") and pEq.test("ab"))
 ```
 
 ## Case 40
 
 ```babble
-def fId: java.util.function.Function of (string, string) = java.util.function.Function.identity()
-assert(fId.andThen(fId).compose(fId).apply("ok") == "ok")
+def fId: mut shared java.util.function.Function of (string, string) = java.util.function.Function.identity()
+def fId2: mut shared java.util.function.Function of (string, string) = java.util.function.Function.identity()
+def fId3: mut shared java.util.function.Function of (string, string) = java.util.function.Function.identity()
+assert(fId.andThen(fId2).compose(fId3).apply("ok") == "ok")
 ```
 
 ## Case 41
 
 ```babble
-def natCmp: java.util.Comparator of string = java.util.Comparator.naturalOrder()
+def natCmp: mut shared java.util.Comparator of string = java.util.Comparator.naturalOrder()
 def minOp = java.util.function.BinaryOperator.minBy(natCmp)
 def maxOp = java.util.function.BinaryOperator.maxBy(natCmp)
 assert(minOp.apply("a", "b") == "a" and maxOp.apply("a", "b") == "b")

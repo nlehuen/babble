@@ -350,7 +350,7 @@ def M = class (var v: int, var vec: Vec) (
     def noop = fn mut () -> ()
     def locA = fn mut (var x: int) -> ( x = x + 1 )
     def mkB = fn mut () -> ( def b = Box(0); b.v = 1; Box(1) )
-    def divV = fn mut (shared d: Vec) -> ( this.vec /= d )
+    def divV = fn mut (d: shared Vec) -> ( this.vec /= d )
 )
 def m = M(0, Vec(8)); m.noop(); m.locA(1); m.mkB(); m.divV(Vec(2))
 assert(m.vec.v == 4)
@@ -359,10 +359,10 @@ assert(m.vec.v == 4)
 ## Mut body extraction: calling mut and volatile helpers on this
 
 ```babble
-def incB = fn (mut b: Box): int -> ( b.v += 1; b.v )
+def incB = fn (b: mut Box): int -> ( b.v += 1; b.v )
 def volR = fn volatile (): int -> ( extInt )
 def M = class (var v: int) (
-    def callM = fn mut (mut b: Box) -> ( this.v = incB(b) )
+    def callM = fn mut (b: mut Box) -> ( this.v = incB(b) )
     def callV = fn volatile mut () -> ( this.v = volR() )
 )
 def m = M(0); m.callM(Box(3)); m.callV()
@@ -372,9 +372,9 @@ assert(m.v == 3)
 ## Mut body extraction: sibling field write and nested receiver mutation
 
 ```babble
-def H2 = class (def a: Box) ()
-def sib = fn (mut a: Box, b: Box) -> ( a.v = b.v + 1 )
-def nest = fn (mut h: H2) -> ( h.a.v = 5 )
+def H2 = class (def a: mut Box) ()
+def sib = fn (a: mut Box, b: Box) -> ( a.v = b.v + 1 )
+def nest = fn (h: mut H2) -> ( h.a.v = 5 )
 def b1 = Box(0); sib(b1, Box(4))
 def h = H2(Box(0)); nest(h)
 assert(b1.v == 5 and h.a.v == 5)
@@ -387,7 +387,7 @@ def C = class (var v: int) ( def bad = fn mut (b: Box) -> ( b.v = 1 ) )
 ```
 
 ```error
-Cannot mutate parameter b (field assignment .v): mark parameter as mut b
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## Reassigned local function and outer mutable or reassigned vars in extractExpr and callSymbol

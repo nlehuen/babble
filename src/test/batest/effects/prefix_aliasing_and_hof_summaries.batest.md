@@ -11,27 +11,27 @@ References: BIP027-I4, BIP027-D5, BIP019 §4, Reachability, SymbolicEffectSummar
 export def Box = class (var v: int) ()
 export def applyBox = fn (f: fn (Box): int, b: Box): int -> ( f(b) )
 export def applyBox2 = fn (f: fn (Box): int, b: Box): int -> ( applyBox(f, b) )
-export def applyMutBox = fn (f: fn (mut Box): int, mut b: Box): int -> ( f(b) )
+export def applyMutBox = fn (f: fn (mut Box): int, b: mut Box): int -> ( f(b) )
 ```
 
 ```babble
 ;; babble preamble
 def Box = class (var v: int) ()
-def Pair = class (def a: Box, def b: Box) ()
-def Node = class (var v: int, def next: Node?) ()
+def Pair = class (def a: mut Box, def b: mut Box) ()
+def Node = class (var v: int, def next: mut Node?) ()
 
-def swapBoxes = fn (mut x: Box, mut y: Box) -> (
+def swapBoxes = fn (x: mut Box, y: mut Box) -> (
     def t = x.v
     x.v = y.v
     y.v = t
 )
 
-def mutatePairAndReadBox = fn (mut p: Pair, b: Box): int -> (
+def mutatePairAndReadBox = fn (p: mut Pair, b: Box): int -> (
     p.a.v = p.a.v + 1
     b.v
 )
 
-def mutateBoxAndReadPair = fn (mut b: Box, p: Pair): int -> (
+def mutateBoxAndReadPair = fn (b: mut Box, p: Pair): int -> (
     b.v = b.v + 1
     p.a.v
 )
@@ -82,7 +82,7 @@ Exclusivity error: mut target alias aliases argument p.a
 ## Depth-bounded access paths (k = 3): prefix overlap still caught past depth 3
 
 ```babble
-def touch = fn (mut x: Node?, y: Node?) -> ( if x != null then ( x.v = 9 ) )
+def touch = fn (x: mut Node?, y: Node?) -> ( if x != null then ( x.v = 9 ) )
 def n = Node(1, Node(2, Node(3, Node(4, Node(5, null)))))
 def a = n.next
 def b = if a != null then ( a.next ) else ( null )
@@ -98,7 +98,7 @@ Exclusivity error: mut target n aliases argument d
 ## Deep loop alias chain (> 8 iterations): widened loop fixpoint detects param mutation
 
 ```babble
-def f = fn (p: Box, mut q: Box): int -> (
+def f = fn (p: Box, q: mut Box): int -> (
     def a0 = p; var a1 = q; var a2 = q; var a3 = q; var a4 = q
     var a5 = q; var a6 = q; var a7 = q; var a8 = q; var a9 = q
     var i = 0
@@ -113,7 +113,7 @@ f(Box(0), Box(0))
 ```
 
 ```error
-Cannot mutate parameter p (field assignment .v): mark parameter as mut p
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## Widened loop traversing linked path chain converges and catches param mutation
@@ -131,7 +131,7 @@ walkAndMut(Node(1, null))
 ```
 
 ```error
-Cannot mutate parameter head (field assignment .v): mark parameter as mut head
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## Cross-module single-pass HOF: pure callback and transitive nested HOF in pure context
@@ -139,7 +139,7 @@ Cannot mutate parameter head (field assignment .v): mark parameter as mut head
 ```babble
 def hof = import("hof_lib.ba")
 def readBox = fn (b: hof.Box): int -> ( b.v )
-def runPure = fn (b: frozen hof.Box): int -> (
+def runPure = fn (b: shared hof.Box): int -> (
     hof.applyBox(readBox, b) + hof.applyBox2(readBox, b)
 )
 assert(runPure(freeze(hof.Box(21))) == 42)
@@ -163,7 +163,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 
 ```babble
 def hof = import("hof_lib.ba")
-def bump = fn (mut b: hof.Box): int -> ( b.v = b.v + 1; b.v )
+def bump = fn (b: mut hof.Box): int -> ( b.v = b.v + 1; b.v )
 def bad = fn (b: hof.Box): int -> ( hof.applyMutBox(bump, b) )
 bad(hof.Box(1))
 ```

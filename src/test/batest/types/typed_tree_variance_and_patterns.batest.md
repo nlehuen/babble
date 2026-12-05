@@ -243,14 +243,14 @@ match 1
 Syntax error.*
 ```
 
-## Frozen field is covariant
+## Const shared field is covariant
 
 ```babble
 def A = interface (def tag: fn (): int)
 def B = class () implements A (def tag = fn (): int -> (7))
-def Box of T = class (def v: frozen T) ()
+def Box of T = class (def v: T) ()
 def use = fn (b: Box of A): int -> (b.v.tag())
-println(use(Box(freeze(B()))))
+println(use(Box(B())))
 ```
 
 ```stdout
@@ -353,15 +353,15 @@ println(use(Sink(fn (x: (H of B) & M): int -> (1))))
 .*Type error.*
 ```
 
-## Frozen box with array field is covariant
+## Const shared box with array field is covariant
 
 ```babble
 def A = interface (def t: fn (): int)
 def B = class () implements A (def t = fn (): int -> (4))
-def Box of T = class (unique u: array of T) (def a = u)
-def mk = fn (): array of B? -> (def a = (array of B?)(1); a.set(0, B()); a)
-def use = fn (b: frozen Box of A?): int -> (match b.a.get(0) case def x: A then (x.t()) else (0))
-println(use(freeze(Box(mk()))))
+def Box of T = class (def a: array of T) ()
+def mk = fn (): mut unique array of B? -> (def a = (array of B?)(1); a.set(0, B()); move(a))
+def use = fn (b: shared Box of A?): int -> (match b.a.get(0) case def x: A then (x.t()) else (0))
+println(use(Box(freeze(mk()))))
 ```
 
 ```stdout
@@ -374,7 +374,7 @@ println(use(freeze(Box(mk()))))
 def A = interface ()
 def B = class () implements A ()
 def Box of T = class (def a: array of T?) ()
-def use = fn (mut b: Box of A): int -> (0)
+def use = fn (b: mut Box of A): int -> (0)
 def arr: array of B? = (array of B?)(1)
 println(use(Box(arr)))
 ```
@@ -439,7 +439,7 @@ def A = interface ()
 def B = class () implements A ()
 def Cell of X = class (var x: X) ()
 def Wrap of T = class (def c: Cell of T) ()
-def use = fn (mut w: Wrap of A): int -> (0)
+def use = fn (w: mut Wrap of A): int -> (0)
 println(use(Wrap(Cell(B()))))
 ```
 
@@ -448,14 +448,14 @@ println(use(Wrap(Cell(B()))))
 .*Type error.*
 ```
 
-## Frozen box with list and map fields is covariant
+## Const shared box with list and map fields is covariant
 
 ```babble
 def A = interface (def tag: fn (): int)
 def B = class () implements A (def tag = fn (): int -> (11))
-def Box of T = class (unique uxs: list of T, unique um: map of (string, T)) (def xs = uxs; def m = um)
-def use = fn (b: frozen Box of A): int -> (b.xs.get(0).tag())
-println(use(freeze(Box(list(B()), map(entry("k", B()))))))
+def Box of T = class (def xs: list of T, def m: map of (string, T)) ()
+def use = fn (b: shared Box of A): int -> (b.xs.get(0).tag())
+println(use(Box(freeze(list(B())), freeze(map(entry("k", B()))))))
 ```
 
 ```stdout
@@ -468,7 +468,7 @@ println(use(freeze(Box(list(B()), map(entry("k", B()))))))
 def A = interface ()
 def B = class () implements A ()
 def Box of T = class (def xs: list of T) ()
-def use = fn (mut b: Box of A): int -> (0)
+def use = fn (b: mut Box of A): int -> (0)
 def xs: list of B = list(B())
 println(use(Box(xs)))
 ```
@@ -559,10 +559,10 @@ println(
 1.0
 ```
 
-## For loop over bounded type variable and frozen bounded type variable
+## For loop over bounded type variable and shared bounded type variable
 
 ```babble
-def sum = fn of (T: list of int) (xs: T, fxs: frozen T): int -> (
+def sum = fn of (T: list of int) (xs: T, fxs: shared T): int -> (
     var s = 0
     for x in xs then (s = s + x)
     for y in fxs then (s = s + y)
@@ -583,7 +583,7 @@ def sum = fn (xs: list of int | array of int): int -> (
     for x in xs then (s = s + x)
     s
 )
-def a: array of int = (array of int)(2)
+def a: mut array of int = (array of int)(2)
 a.set(0, 10)
 a.set(1, 20)
 println(sum(list(1, 2)) + sum(a))
@@ -593,10 +593,10 @@ println(sum(list(1, 2)) + sum(a))
 33
 ```
 
-## For loop over frozen union of list and set
+## For loop over shared union of list and set
 
 ```babble
-def sum = fn (xs: frozen (list of int | set of int)): int -> (
+def sum = fn (xs: shared (list of int | set of int)): int -> (
     var s = 0
     for x in xs then (s = s + x)
     s
@@ -668,9 +668,9 @@ println(0)
 
 ```babble
 def Buf of T = class (def a: array of T) ()
-def a: array of string? = (array of string?)(1)
+def a = (array of string?)(1)
 a.set(0, "hi")
-def b: Buf of string? = Buf(a)
+def b: Buf of string? = Buf(freeze(move(a)))
 println(b.a.get(0))
 ```
 
@@ -783,10 +783,10 @@ println(match x case def a: array(def h) then (1) else (0))
 .*Impossible pattern.*
 ```
 
-## Bare array destructure on any, frozen any, and array union
+## Bare array destructure on any, shared any, and array union
 
 ```babble
-def f = fn (x: any, fx: frozen any, u: array of int | array of string): int -> (
+def f = fn (x: any, fx: shared any, u: array of int | array of string): int -> (
     def a = match x case is array(def h) then (1) else (0)
     def b = match fx case is array(def h) then (2) else (0)
     def c = match u case def w: array(def h) then (3) else (0)
@@ -794,7 +794,7 @@ def f = fn (x: any, fx: frozen any, u: array of int | array of string): int -> (
 )
 def ai = (array of int)(1)
 ai.set(0, 7)
-def fa: frozen any = freeze((array of int)(1))
+def fa: shared any = freeze((array of int)(1))
 println(f(ai, fa, ai))
 ```
 
@@ -882,10 +882,10 @@ println(match list(1) case is list("bad") then (1) else (0))
 .*Impossible pattern.*
 ```
 
-## List destructure with rest-only pattern and frozen list and frozen any
+## List destructure with rest-only pattern and shared list and shared any
 
 ```babble
-def f = fn (u: list of int | string, fl: frozen list of int, fa: frozen any): int -> (
+def f = fn (u: list of int | string, fl: shared list of int, fa: shared any): int -> (
     def a = match u case is list(...def rest) then (rest.size()) case def s: string then (s.length())
     def b = match fl case is list(def h) then (h) else (0)
     def c = match fa case is list(def h) then (1) else (0)

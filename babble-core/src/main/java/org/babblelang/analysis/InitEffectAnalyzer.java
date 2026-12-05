@@ -402,6 +402,7 @@ final class InitEffectAnalyzer {
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr clsExpr,
             TypedTypeDecl clsDecl) {
+        w.setCap(clsExpr, Capability.CONST_SHARED);
         return collectCapturedRef(
                 ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", clsExpr);
     }
@@ -411,6 +412,7 @@ final class InitEffectAnalyzer {
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr ifaceExpr,
             TypedTypeDecl ifaceDecl) {
+        w.setCap(ifaceExpr, Capability.CONST_SHARED);
         for (TypedExpr stmt : ifaceDecl.bodyStatements()) {
             if (stmt instanceof TypedExpr.LocalDecl def) {
                 if (def.init() instanceof TypedExpr.Lambda methodLam) {
@@ -606,6 +608,7 @@ final class InitEffectAnalyzer {
             }
         }
         Set<Object> innerEscaped = ec.closureEscapedDecls.get(innerCid);
+        boolean outerVarCaptured = false;
         for (BindingId decl : inner.capturedBindings()) {
             if (decl == null) {
                 continue;
@@ -624,6 +627,9 @@ final class InitEffectAnalyzer {
                 ref = ValueRef.of(new NodeId.Param(w.config.pseudoForwarded().get(decl)));
             }
             if (ref == null) {
+                if (isVar) {
+                    outerVarCaptured = true;
+                }
                 if (innerEscaped != null && innerEscaped.contains(decl)) {
                     w.accum.escapedOuterDecls.add(decl);
                 }
@@ -704,7 +710,7 @@ final class InitEffectAnalyzer {
                         innerSum != null ? innerSum.frameWriteOwners() : Set.of(),
                         assignedVars);
         boolean capturesBorrowed = false;
-        boolean capturesMutOrVar = false;
+        boolean capturesMutOrVar = outerVarCaptured;
         for (CaptureInfo.CapturedSlot slot : capturedSlots) {
             if (slot.varBinding() != null || slot.capability().isMut()) {
                 capturesMutOrVar = true;
@@ -888,7 +894,11 @@ final class InitEffectAnalyzer {
             }
         }
         if (w.accum.mutParams[index] && !imm) {
-            if (!w.capOf(defaultExpr).isMut()) {
+            Type defExprType = w.effectiveType(defaultExpr);
+            boolean samAdapt = EffectEscapeRules.isImplicitSamAdaptation(defExprType, pType);
+            if (!w.capOf(defaultExpr).isMut()
+                    && !w.ec.javaResolver.isDeeplyImmutable(defExprType)
+                    && !samAdapt) {
                 w.reportOnce(
                         "Default value for mut parameter "
                                 + paramName
@@ -1261,5 +1271,60 @@ final class InitEffectAnalyzer {
                     "Top-level static block io is disabled on this engine", blockSpan);
         }
         return ba.accum.hermetic;
+    }
+
+    static boolean endsWithReturn(TypedExpr expr) {
+        TypedExpr cur = expr;
+        while (cur != null) {
+            if (cur instanceof TypedExpr.Return) {
+                return true;
+            }
+            if (cur instanceof TypedExpr.Block blk) {
+                List<TypedExpr> stmts = blk.statements();
+                if (stmts.isEmpty()) {
+                    return false;
+                }
+                cur = stmts.get(stmts.size() - 1);
+            } else if (cur instanceof TypedExpr.Literally lit) {
+                cur = lit.body();
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    static Map<Object, Capability> applyErasedNarrowCaps(CoreEffectAnalyzer w, TypedExpr expr) {
+        Map<Object, Capability> saved = new HashMap<>();
+        applyErasedNarrowCapsInto(w, expr, saved);
+        return saved;
+    }
+
+    private static void applyErasedNarrowCapsInto(
+            CoreEffectAnalyzer w, TypedExpr raw, Map<Object, Capability> saved) {
+        if (raw == null) {
+            return;
+        }
+        TypedExpr u = CoreEffectAnalyzer.unwrapParens(raw);
+        if (u instanceof TypedExpr.BooleanOp bo && bo.isAnd()) {
+            applyErasedNarrowCapsInto(w, bo.left(), saved);
+            applyErasedNarrowCapsInto(w, bo.right(), saved);
+            return;
+        }
+        if (u instanceof TypedExpr.TypeTest isExpr) {
+            Type target = isExpr.targetType();
+            Type before = w.effectiveType(isExpr.expr());
+            if (target != null
+                    && before != null
+                    && w.ec.host.isErasedOrCovariantNarrow(before, target)) {
+                TypedExpr lhs = CoreEffectAnalyzer.unwrapParens(isExpr.expr());
+                if (lhs instanceof TypedExpr.VarRef ref && ref.binding() != null) {
+                    if (!saved.containsKey(ref.binding())) {
+                        saved.put(ref.binding(), w.flow.bindingCaps.get(ref.binding()));
+                    }
+                    w.flow.bindingCaps.put(ref.binding(), Capability.CONST_BORROWED);
+                }
+            }
+        }
     }
 }

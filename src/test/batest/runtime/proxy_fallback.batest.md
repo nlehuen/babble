@@ -5,25 +5,17 @@ References: BIP002 (Java interface bridges & SAM adapters), JavaTypes, Faces, Ja
 ```babble
 ;; babble preamble
 def Demo = import("org.babblelang.tests").JavaClassDemo
-def ju = import("java.util")
-def juf = import("java.util.function")
-
-def findM = fn io (shared cls: java.lang.Class of any?, name: string): java.lang.reflect.Method -> (
-    for m in cls.getMethods() then (
-        if m != null and m.getName() == name then ( return m )
-    )
-    cls.getMethods().get(0)!
+def ju = import("java.util"); def juf = import("java.util.function")
+axiom java.lang.reflect.InvocationHandler.invoke: fn io (p: any?, m: java.lang.reflect.Method?, a: (array of any?)?): any?
+def findM = fn io (c: mut shared java.lang.Class of any?, n: string): shared java.lang.reflect.Method -> (
+    for m in c.getMethods() then ( if m != null and m.getName() == n then ( return m ) )
+    c.getMethods().get(0)!
 )
-
-def args17 = fn io (shared a: any, shared b: any, shared c: any, shared d: any) -> (
-    def l: ju.List of any = ju.ArrayList(ju.List.of(a, b, c, d))
-    l.addAll(ju.Collections.nCopies(13, 0))
-    l.toArray()
+def args17 = fn io (a: mut shared any, b: mut shared any, c: mut shared any, d: mut shared any) -> (
+    def l = list of mut any(a, b, c, d)
+    var i = 0; while i < 13 then ( l.add(0); i += 1 ); l.toArray()
 )
-
-def makeP17 = fn io () -> (
-    Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) -> ( a + b ))
-)
+def makeP17 = fn io () -> ( Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q) -> ( a + b )) )
 ```
 
 ## Case 1
@@ -176,7 +168,7 @@ assert(cmp.compare("a", "b") == 0 and func.applyAsInt(4) == 5)
 ```babble
 def Sp = class () implements ju.Spliterator of int (
   var d = false
-  def tryAdvance = fn io mut (shared a: juf.Consumer of int) -> ( if this.d then ( false ) else ( this.d = true; a.accept(42); true ) )
+  def tryAdvance = fn io mut (a: mut shared juf.Consumer of int) -> ( if this.d then ( false ) else ( this.d = true; a.accept(42); true ) )
   def trySplit = fn () -> ( null )
   def estimateSize = fn () -> ( 1 )
   def characteristics = fn () -> ( 0 )
@@ -198,7 +190,7 @@ assert(ju.Objects.toString(f2) != "")
 
 ```babble
 def f2 = juf.IntUnaryOperator(fn (x: int): int -> ( x + 10 ))
-def holder: ju.List of juf.IntUnaryOperator = ju.ArrayList()
+def holder: mut ju.List of (mut shared juf.IntUnaryOperator) = ju.ArrayList()
 holder.add(f2)
 assert(holder.get(0).applyAsInt(5) == 15)
 ```

@@ -8,7 +8,7 @@ var closed = false
 def Handle = class () implements atoms.Closer (
     def close = fn io (): null -> (closed = true; null)
 )
-def h: atoms.Closer = Handle()
+def h: mut atoms.Closer = Handle()
 h.close()
 assert(closed)
 ```

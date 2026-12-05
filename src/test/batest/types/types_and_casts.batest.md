@@ -218,14 +218,14 @@ def bad: fn () = java.lang.System.gc
 Type error: expected (): any?, got java.lang.System.gc
 ```
 
-## Error: Type error: expected (x: int): any?, got io (values: (any | froze...
+## Error: Type error: expected (x: int): any?, got io (values: any?..., to:...
 
 ```babble
 def bad: fn (x: int) = print
 ```
 
 ```error
-Type error: expected (x: int): any?, got io (values: (any | frozen any | null)..., to: java.lang.Appendable = ...): null
+Type error: expected (x: int): any?, got io (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Case 19
@@ -282,7 +282,7 @@ Type error: expected string?, got (x: int): int
 ## Case 24
 
 ```babble
-def r: fn () = fn () -> ( )
+def r: shared fn () = fn () -> ( )
 def holder = java.lang.Thread(r)
 assert(holder != null)
 ```

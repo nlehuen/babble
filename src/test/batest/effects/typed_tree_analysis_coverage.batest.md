@@ -219,9 +219,9 @@ println(useRun(R(), fn (): int -> (10)))
 
 ```babble
 def Box = class (var v: int) ()
-def bump = fn (mut b: Box = Box(1)): int -> (b.v += 1; b.v)
-def take = fn (unique b: Box = Box(5)): int -> (b.v)
-def hold = fn (shared b: Box = Box(9)): int -> (b.v)
+def bump = fn (b: mut Box = Box(1)): int -> (b.v += 1; b.v)
+def take = fn (b: mut unique Box = Box(5)): int -> (b.v)
+def hold = fn (b: shared Box = Box(9)): int -> (b.v)
 println(bump() + take() + hold())
 ```
 
@@ -233,24 +233,24 @@ println(bump() + take() + hold())
 
 ```babble
 def Box = class (var v: int) ()
-def bad = fn io (mut b: Box = freeze(Box(1))): int -> (b.v += 1; b.v)
+def bad = fn io (b: mut Box = freeze(Box(1))): int -> (b.v += 1; b.v)
 println(bad())
 ```
 
 ```error
-Default value for mut parameter b cannot be frozen
+Default value for mut parameter b cannot be const unique
 ```
 
 ## Default parameter with frozen value for `unique` param is rejected
 
 ```babble
 def Box = class (var v: int) ()
-def bad = fn io (unique b: Box = freeze(Box(1))): int -> (b.v)
+def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
 println(bad())
 ```
 
 ```error
-Default value for unique parameter b cannot be frozen
+Default value for mut parameter b cannot be const unique
 ```
 
 ## Default parameter with non-unique outer variable for `unique` param is rejected
@@ -258,7 +258,7 @@ Default value for unique parameter b cannot be frozen
 ```babble
 def Box = class (var v: int) ()
 def g = Box(1)
-def bad = fn io (unique b: Box = g): int -> (b.v)
+def bad = fn io (b: mut unique Box = g): int -> (b.v)
 println(bad())
 ```
 
@@ -426,7 +426,7 @@ Impossible pattern: string cannot match is array
 
 ```babble
 def f of T = fn (x: T): int -> (match x case is array(def a, ...def r) then (2) else (0))
-def g = fn (a: frozen array of int): int -> (match a case is array(def x, _) then (x) else (0))
+def g = fn (a: shared array of int): int -> (match a case is array(def x, _) then (x) else (0))
 println(f(array.of(1, 2, 3)) + g(freeze(array.of(10, 20))))
 ```
 
@@ -439,7 +439,7 @@ println(f(array.of(1, 2, 3)) + g(freeze(array.of(10, 20))))
 ```babble
 def I = interface (def hasNext: fn (): bool; def next: fn mut (): int)
 def S = interface (def iterator: fn (): I)
-def go = fn (mut s: S): int -> (var t = 0; for x in s then (t += x); t)
+def go = fn (s: mut S): int -> (var t = 0; for x in s then (t += x); t)
 def c = object implements S (
 def iterator = fn (): I -> (object implements I (
 var i = 0; def hasNext = fn (): bool -> (this.i < 3); def next = fn mut (): int -> (this.i += 1; this.i)
@@ -460,12 +460,12 @@ def It = class () (
     def hasNext = fn (): bool -> (this.i < 2)
     def next = fn mut (): int -> (this.i += 1; this.i)
 )
-def bad = fn io (it: frozen It): int -> (var t = 0; for x in it then (t += x); t)
+def bad = fn io (it: shared It): int -> (var t = 0; for x in it then (t += x); t)
 println(bad(freeze(It())))
 ```
 
 ```error
-Cannot mutate frozen value via for loop
+Cannot mutate const shared value via for loop
 ```
 
 ## For loop over unordered set and map entries exercises hashCode effect path

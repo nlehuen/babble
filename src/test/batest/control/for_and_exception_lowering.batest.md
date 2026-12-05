@@ -11,7 +11,7 @@ def IntIterI = interface extends HasNextI (
     def next: fn mut (): int
 )
 def IntSeqI = interface (
-    def iterator: fn (): IntIterI
+    def iterator: fn (): mut unique IntIterI
 )
 def GenIterI of T = interface (
     def hasNext: fn (): bool
@@ -31,7 +31,7 @@ def RIter = class (var c: int, def n: int) implements IntIterI (
     def next = fn mut (): int -> ( def v = this.c; this.c += 1; v )
 )
 def RSeq = class (def n: int) implements IntSeqI (
-    def iterator = fn (): IntIterI -> ( RIter(0, this.n) )
+    def iterator = fn (): mut unique IntIterI -> ( RIter(0, this.n) )
 )
 def seq: IntSeqI = RSeq(4)
 var s = 0; for v in seq then ( s += v )
@@ -45,7 +45,7 @@ def OneIter = class (var done: bool) implements GenIterI of string (
     def hasNext = fn (): bool -> ( not this.done )
     def next = fn mut (): string -> ( this.done = true; "ok" )
 )
-def it: GenIterI of string = OneIter(false)
+def it: mut GenIterI of string = OneIter(false)
 var out = ""
 for s in it then ( out = out + s )
 assert(out == "ok")
@@ -63,7 +63,7 @@ assert(out == "ab")
 ## Throw lowering for frozen Java throwable
 
 ```babble
-def fex: frozen java.lang.RuntimeException = freeze(java.lang.IllegalStateException("fz"))
+def fex: shared java.lang.RuntimeException = freeze(java.lang.IllegalStateException("fz"))
 def c1 = try ( throw fex ) catch e: java.lang.IllegalStateException then ( e.getMessage() )
 assert(c1 == "fz")
 ```
@@ -71,8 +71,8 @@ assert(c1 == "fz")
 ## Throw lowering for Java-bounded and Babble-bounded TypeVars
 
 ```babble
-def rethrowJava of (E: java.lang.RuntimeException) = fn (shared e: E) -> ( throw e )
-def rethrowTag of (T: TagI) = fn (shared t: T) -> ( throw t )
+def rethrowJava of (E: java.lang.RuntimeException) = fn (e: shared E) -> ( throw e )
+def rethrowTag of (T: TagI) = fn (t: shared T) -> ( throw t )
 def c2 = try ( rethrowJava(java.lang.IllegalArgumentException("tv")) )
     catch e: java.lang.IllegalArgumentException then ( e.getMessage() )
 assert(c2 == "tv" and rethrowTag != null)
@@ -106,7 +106,7 @@ assert(r2 == "m")
 
 ```babble
 def I2 = interface ( def id: fn (): int )
-def throwInterB = fn (shared e: TagI & I2) -> ( throw e )
+def throwInterB = fn (e: shared TagI & I2) -> ( throw e )
 def throwNothing = fn () -> ( throw (throw AppErr("inner")) )
 def r = try ( throwNothing() ) catch e: AppErr then ( e.msg )
 assert(r == "inner")

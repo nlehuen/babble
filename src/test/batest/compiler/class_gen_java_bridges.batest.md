@@ -19,8 +19,8 @@ export def MyAAT = class () implements java.lang.reflect.AnnotatedType, java.lan
     def getAnnotatedOwnerType = fn (): AT? -> ( null )
     def getType = fn (): java.lang.reflect.Type -> ( java.lang.Object().getClass() )
     def getAnnotation = fn (c: any?): any? -> ( null )
-    def getAnnotations = fn (): array of Ann -> ( (array of Ann).of() )
-    def getDeclaredAnnotations = fn (): array of Ann -> ( (array of Ann).of() )
+    def getAnnotations = fn (): array of shared Ann -> ( (array of Ann).of() )
+    def getDeclaredAnnotations = fn (): array of shared Ann -> ( (array of Ann).of() )
 )
 ```
 
@@ -32,13 +32,14 @@ export def Cb = class () implements t.JavaClassDemo.TypedCallback (
     def acceptDouble = fn (v: double?): double -> ( (v!) * 2.0 )
     def acceptBool = fn (v: bool?): bool -> ( not (v!) )
     def acceptString = fn (v: string?): string -> ( (v!) + "!" )
-    def acceptRunnable = fn io (shared r: java.lang.Runnable?): int -> ( (r!).run(); 1 )
+    def acceptRunnable = fn io (r: mut shared java.lang.Runnable?): int -> ( (r!).run(); 1 )
 )
 ```
 
 ```babble
 ;; babble preamble
 def t = import("org.babblelang.tests")
+def f = import("java.util.function")
 def extCalc = import("ext_calc.ba")
 def jFix = import("java_fixtures.ba")
 def jCb = import("java_typed_cb.ba")
@@ -61,6 +62,7 @@ assert(c.add(3) == 18 and c.add(3, 2) == 10)
 ;; hir -O0,-O1 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
+  (def f (call name(import) "java.util.function"))
   (def extCalc (call name(import) "ext_calc.ba"))
   (def jFix (call name(import) "java_fixtures.ba"))
   (def jCb (call name(import) "java_typed_cb.ba"))
@@ -78,6 +80,7 @@ top-level:
 ;; hir -O2 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
+  (def f (call name(import) "java.util.function"))
   (def extCalc (call name(import) "ext_calc.ba"))
   (def jFix (call name(import) "java_fixtures.ba"))
   (def jCb (call name(import) "java_typed_cb.ba"))
@@ -340,6 +343,7 @@ assert(t.JavaClassDemo.invokeAcceptString(c, "ok") == "ok!")
 ;; hir -O0,-O1 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
+  (def f (call name(import) "java.util.function"))
   (def extCalc (call name(import) "ext_calc.ba"))
   (def jFix (call name(import) "java_fixtures.ba"))
   (def jCb (call name(import) "java_typed_cb.ba"))
@@ -360,6 +364,7 @@ top-level:
 ;; hir -O2 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
+  (def f (call name(import) "java.util.function"))
   (def extCalc (call name(import) "ext_calc.ba"))
   (def jFix (call name(import) "java_fixtures.ba"))
   (def jCb (call name(import) "java_typed_cb.ba"))
@@ -382,7 +387,7 @@ top-level:
 def Tag = class () implements java.util.function.UnaryOperator of string (
     def apply = fn (s: string, suf: string = "!"): string -> ( s + suf )
 )
-def u: java.util.function.UnaryOperator of string = Tag()
+def u: mut shared java.util.function.UnaryOperator of string = Tag()
 assert(u.apply("ok") == "ok!")
 ```
 
@@ -408,7 +413,7 @@ class Tag
 def WideVoid = class (var n: int) implements java.lang.Runnable (
     def run = fn mut (): double -> ( this.n += 1; 2.5 )
 )
-def w = WideVoid(0); def r: java.lang.Runnable = w
+def w = WideVoid(0); def r: mut shared java.lang.Runnable = w
 r.run()
 assert(w.n == 1)
 ```
@@ -434,11 +439,11 @@ class WideVoid (n:int)
 ## Java interface inherited Babble defaults returning byte and short
 
 ```babble
-def IB = interface extends t.JavaClassDemo.ByteUnary ( def apply = fn (x: byte): byte -> ( x ) )
-def IS = interface extends t.JavaClassDemo.ShortUnary ( def apply = fn (x: short): short -> ( x ) )
-def cb: t.JavaClassDemo.ByteUnary = (class () implements IB ())()
-def cs: t.JavaClassDemo.ShortUnary = (class () implements IS ())()
-assert(cb.apply(3) == byte(3) and cs.apply(4) == short(4))
+def IB = interface extends t.JavaClassDemo.ByteUnary (def apply = fn (x: byte): byte -> (x))
+def IS = interface extends t.JavaClassDemo.ShortUnary (def apply = fn (x: short): short -> (x))
+def b: mut shared t.JavaClassDemo.ByteUnary = (class () implements IB ())()
+def s: mut shared t.JavaClassDemo.ShortUnary = (class () implements IS ())()
+assert(b.apply(3) == byte(3) and s.apply(4) == short(4))
 ```
 
 ```hir
@@ -468,10 +473,10 @@ interface IS
 ## Java interface inherited Babble defaults returning float and 0-arg long
 
 ```babble
-def IF = interface extends t.JavaClassDemo.FloatUnary ( def apply = fn (x: float): float -> ( x ) )
-def IL = interface extends java.util.function.LongSupplier ( def getAsLong = fn (): long -> ( 42L ) )
-def cf: t.JavaClassDemo.FloatUnary = (class () implements IF ())()
-def cl: java.util.function.LongSupplier = (class () implements IL ())()
+def IF = interface extends t.JavaClassDemo.FloatUnary (def apply = fn (x: float): float -> (x))
+def IL = interface extends f.LongSupplier (def getAsLong = fn (): long -> (42L))
+def cf: mut shared t.JavaClassDemo.FloatUnary = (class () implements IF ())()
+def cl: mut shared f.LongSupplier = (class () implements IL ())()
 assert(cf.apply(1.5f) == 1.5f and cl.getAsLong() == 42L)
 ```
 
@@ -502,7 +507,7 @@ interface IL
 ## Java re-abstracted default method: AnnotatedType and AnnotatedArrayType
 
 ```babble
-def a: java.lang.reflect.AnnotatedArrayType = jFix.MyAAT()
+def a: mut shared java.lang.reflect.AnnotatedArrayType = jFix.MyAAT()
 assert(a.getAnnotatedOwnerType() == null and (a.getAnnotations()!).size() == 0)
 ```
 
@@ -510,6 +515,7 @@ assert(a.getAnnotatedOwnerType() == null and (a.getAnnotations()!).size() == 0)
 ;; hir -O0 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
+  (def f (call name(import) "java.util.function"))
   (def extCalc (call name(import) "ext_calc.ba"))
   (def jFix (call name(import) "java_fixtures.ba"))
   (def jCb (call name(import) "java_typed_cb.ba"))
@@ -527,6 +533,7 @@ top-level:
 ;; hir -O1 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
+  (def f (call name(import) "java.util.function"))
   (def extCalc (call name(import) "ext_calc.ba"))
   (def jFix (call name(import) "java_fixtures.ba"))
   (def jCb (call name(import) "java_typed_cb.ba"))
@@ -544,6 +551,7 @@ top-level:
 ;; hir -O2 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
+  (def f (call name(import) "java.util.function"))
   (def extCalc (call name(import) "ext_calc.ba"))
   (def jFix (call name(import) "java_fixtures.ba"))
   (def jCb (call name(import) "java_typed_cb.ba"))
@@ -684,7 +692,7 @@ def OvApp = interface extends java.lang.Appendable (
         fn (s: CS, i: int, j: int): App -> ( this )
     )
 )
-def a: App = (class () implements OvApp ())()
+def a: mut shared App = (class () implements OvApp ())()
 assert(a.append('x') != null and a.append("ab", 0, 1) != null)
 ```
 

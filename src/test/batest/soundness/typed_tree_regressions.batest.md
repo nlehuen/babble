@@ -64,7 +64,7 @@ Type error: expected (): int, got io (): int
 def Counter = class () (var n: int = 10)
 def c = Counter()
 var calls = 0
-def getC = fn io (): Counter -> (calls += 1; c)
+def getC = fn io (): mut Counter -> (calls += 1; c)
 def rhs = fn io (): int -> (calls += 10; 5)
 getC().n += rhs()
 println(c.n)
@@ -183,7 +183,7 @@ def Box = class () (
     var x: int = 1
     def bump = fn mut (): int -> (this.x += 1; this.x)
 )
-def f = fn io (b: frozen Box): int -> (
+def f = fn io (b: shared Box): int -> (
     def m = b.bump
     m()
 )
@@ -191,7 +191,7 @@ println(f(freeze(Box())))
 ```
 
 ```error
-Cannot call mut method on frozen value
+Cannot call mut method on const shared value
 ```
 
 ## Operator method `mut` receiver on frozen union value is rejected
@@ -202,14 +202,14 @@ def Acc = class () (
     def plus = fn mut (k: int): int -> (this.n += k; this.n)
 )
 def f = fn (flag: bool): int -> (
-    def a: Acc | frozen Acc = if flag then (Acc()) else (freeze(Acc()))
+    def a = if flag then (Acc()) else (freeze(Acc()))
     a + 2
 )
 println(f(false))
 ```
 
 ```error
-Cannot call mut method plus on frozen value
+Cannot call mut method plus on const borrowed value
 ```
 
 ## Operator method `mut` receiver and `mut` parameter reject same-alias argument
@@ -217,7 +217,7 @@ Cannot call mut method plus on frozen value
 ```babble
 def Acc = class () (
     var n: int = 1
-    def plus = fn mut (mut other: Acc): int -> (this.n += other.n; other.n += 1; this.n)
+    def plus = fn mut (other: mut Acc): int -> (this.n += other.n; other.n += 1; this.n)
 )
 def a = Acc()
 println(a + a)
@@ -232,8 +232,8 @@ Exclusivity error: mut target a aliases argument a
 ```babble
 def Box = class (var v: int) ()
 def Sink = class () (
-    var saved: Box? = null
-    def plus = fn mut (unique b: Box): int -> (this.saved = b; b.v)
+    var saved: mut Box? = null
+    def plus = fn mut (b: mut unique Box): int -> (def v = b.v; this.saved = move(b); v)
 )
 def s = Sink()
 def b = Box(5)
@@ -250,13 +250,13 @@ Argument for unique parameter of operator method plus must be unique
 ```babble
 def Box = class (var v: int) ()
 def Sink = class () (
-    var saved: Box? = null
-    def plus = fn mut (unique b: Box): int -> (this.saved = b; b.v)
+    var saved: mut Box? = null
+    def plus = fn mut (b: mut unique Box): int -> (def v = b.v; this.saved = move(b); v)
 )
 def ok = fn (): int -> (
     def s = Sink()
     def b = Box(7)
-    s + b
+    s + move(b)
 )
 println(ok())
 ```
@@ -271,7 +271,7 @@ println(ok())
 def Box = class (var v: int) ()
 def Holder = class () (
     var saved: Box? = null
-    def plus = fn mut (shared b: Box): int -> (this.saved = b; b.v)
+    def plus = fn mut (b: shared Box): int -> (this.saved = b; b.v)
 )
 def h = Holder()
 def b = Box(11)
@@ -304,8 +304,8 @@ println(pureAdd(6))
 ```babble
 def Box = class (var v: int) ()
 def Sink = class () (
-    var saved: Box? = null
-    def plus = fn mut (unique b: Box): int -> (this.saved = b; b.v)
+    var saved: mut Box? = null
+    def plus = fn mut (b: mut unique Box): int -> (def v = b.v; this.saved = move(b); v)
 )
 def bad = fn (b: Box): int -> (Sink() + b)
 println(bad(Box(1)))

@@ -94,6 +94,7 @@ final class JavaCallLowering {
                         resolver,
                         cj,
                         calleeLabel,
+                        calleeType,
                         cj.member().method(),
                         cj.isVarArgs(),
                         receiverExpr,
@@ -148,6 +149,7 @@ final class JavaCallLowering {
             CallTargetResolver resolver,
             TypedExpr call,
             String calleeLabel,
+            Type calleeType,
             Method rm,
             boolean varArgs,
             TypedExpr receiverExpr,
@@ -166,6 +168,7 @@ final class JavaCallLowering {
                 resolver,
                 call,
                 calleeLabel,
+                calleeType,
                 profile,
                 rm.getDeclaringClass(),
                 rm.getName(),
@@ -202,18 +205,29 @@ final class JavaCallLowering {
         Class<?>[] samTypes = findOverloadSamTypes(jm.owner(), jm.name(), argExprs.length);
         boolean isClassRecv =
                 receiverExpr != null && receiverExpr.type() instanceof Type.JavaClassValue;
+        java.lang.reflect.Type genericRet = null;
+        if (jm.typeArgCapabilities() != null && !jm.typeArgCapabilities().isEmpty()) {
+            for (Method m : org.babblelang.runtime.jvm.JavaTypes.methods(jm.owner(), jm.name())) {
+                if (m.getParameterCount() == argExprs.length
+                        && m.getGenericReturnType() instanceof java.lang.reflect.TypeVariable<?>) {
+                    genericRet = m.getGenericReturnType();
+                    break;
+                }
+            }
+        }
         return applyJavaCall(
                 ec,
                 w,
                 resolver,
                 call,
                 calleeLabel,
+                jm,
                 profile,
                 jm.owner(),
                 jm.name(),
                 samTypes,
                 samTypes,
-                null,
+                genericRet,
                 false,
                 false,
                 isClassRecv ? null : receiverExpr,
@@ -338,8 +352,17 @@ final class JavaCallLowering {
                         w.state,
                         w);
             }
-            w.setCap(call, w.capOf(argExprs[0]));
-            return argRefs[0];
+            boolean deepImm = ec.javaResolver.isDeeplyImmutable(resType);
+            w.setCap(call, deepImm ? Capability.CONST_SHARED : Capability.MUT_UNIQUE);
+            if (deepImm) {
+                return ValueRef.EMPTY;
+            }
+            ValueRef fresh = w.flow.allocate(call.nodeId(), AliasHeap.Ownership.UNIQUE, null);
+            if (!argRefs[0].isEmpty()) {
+                w.flow.heap =
+                        w.flow.heap.writeField(fresh, "$sam", argRefs[0], false, false, Set.of());
+            }
+            return fresh;
         }
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaConstructorProfile(jcv.type(), null);
@@ -372,6 +395,52 @@ final class JavaCallLowering {
             CallTargetResolver resolver,
             TypedExpr call,
             String calleeLabel,
+            EffectChecker.JavaCallProfile profile,
+            Class<?> owner,
+            String methodName,
+            Class<?>[] javaParamTypes,
+            java.lang.reflect.Type[] genericParamTypes,
+            java.lang.reflect.Type genericReturnType,
+            boolean varArgs,
+            boolean opaqueSlotStore,
+            TypedExpr receiverExpr,
+            ValueRef recvRef,
+            ValueRef calleeRef,
+            TypedExpr[] argExprs,
+            String[] argLabels,
+            ValueRef[] argRefs,
+            Type resType) {
+        return applyJavaCall(
+                ec,
+                w,
+                resolver,
+                call,
+                calleeLabel,
+                null,
+                profile,
+                owner,
+                methodName,
+                javaParamTypes,
+                genericParamTypes,
+                genericReturnType,
+                varArgs,
+                opaqueSlotStore,
+                receiverExpr,
+                recvRef,
+                calleeRef,
+                argExprs,
+                argLabels,
+                argRefs,
+                resType);
+    }
+
+    private static ValueRef applyJavaCall(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            CallTargetResolver resolver,
+            TypedExpr call,
+            String calleeLabel,
+            Type calleeType,
             EffectChecker.JavaCallProfile profile,
             Class<?> owner,
             String methodName,
@@ -513,8 +582,7 @@ final class JavaCallLowering {
             }
             Capability argCap = w.capOf(argExprs[i]);
             Capability expectedCap;
-            if (samClass != null
-                    && (argType instanceof Type.Function || argType instanceof Type.Overloaded)) {
+            if (samClass != null && isSamCallableArg(argType, ec)) {
                 expectedCap =
                         pm.borrow()
                                 ? (argCap.isMut()
@@ -596,17 +664,39 @@ final class JavaCallLowering {
                         callArgs,
                         Map.of());
         ValueRef out = CallTransfer.apply(contract, input, w.state, w);
+        boolean capHasReceiver = receiverExpr != null;
+        Type capRecvType = recvType;
+        Capability capRecvCap = recvCap;
+        if (!capHasReceiver
+                && calleeType instanceof Type.JavaMethod jm
+                && !jm.typeArgCapabilities().isEmpty()) {
+            capHasReceiver = true;
+            capRecvType =
+                    new Type.JavaInstance(jm.owner(), jm.typeArguments(), jm.typeArgCapabilities());
+            capRecvCap = Capability.CONST_SHARED;
+            if (calleeRef != null && !calleeRef.isEmpty()) {
+                CaptureInfo ci = w.flow.heap.captureOf(calleeRef);
+                if (ci != null && !ci.slots().isEmpty()) {
+                    Capability slotCap = ci.slots().iterator().next().capability();
+                    if (slotCap != null) {
+                        capRecvCap = slotCap;
+                    }
+                }
+            }
+        }
         w.setCap(
                 call,
                 computeJavaCallReturnCap(
                         ec,
+                        w,
                         profile,
                         owner,
                         methodName,
                         genericReturnType,
-                        receiverExpr != null,
-                        recvType,
-                        recvCap,
+                        capHasReceiver,
+                        capRecvType,
+                        capRecvCap,
+                        argExprs,
                         resType));
         return out;
     }
@@ -668,6 +758,7 @@ final class JavaCallLowering {
 
     private static Capability computeJavaCallReturnCap(
             EffectChecker ec,
+            CoreEffectAnalyzer w,
             EffectChecker.JavaCallProfile profile,
             Class<?> owner,
             String methodName,
@@ -675,6 +766,7 @@ final class JavaCallLowering {
             boolean hasReceiver,
             Type recvType,
             Capability recvCap,
+            TypedExpr[] argExprs,
             Type resType) {
         if (resType == null
                 || resType == Type.ERROR
@@ -692,9 +784,42 @@ final class JavaCallLowering {
             }
         }
         if (profile.view()) {
-            return recvCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
+            if ("subList".equals(methodName)
+                    || "entrySet".equals(methodName)
+                    || "keySet".equals(methodName)
+                    || "values".equals(methodName)
+                    || "headSet".equals(methodName)
+                    || "tailSet".equals(methodName)
+                    || "subSet".equals(methodName)
+                    || "headMap".equals(methodName)
+                    || "tailMap".equals(methodName)
+                    || "subMap".equals(methodName)
+                    || "reversed".equals(methodName)) {
+                return recvCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
+            }
+            Capability base =
+                    recvCap.isUnique()
+                            ? (recvCap.isMut()
+                                    ? Capability.MUT_BORROWED
+                                    : Capability.CONST_BORROWED)
+                            : recvCap;
+            if (argExprs != null) {
+                for (TypedExpr argExpr : argExprs) {
+                    Type at = w.effectiveType(argExpr);
+                    if (at != null && !ec.javaResolver.isDeeplyImmutable(at)) {
+                        Capability ac = w.capOf(argExpr);
+                        if (ac.isUnique()) {
+                            ac = ac.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
+                        }
+                        base = Capability.join(base, ac);
+                    }
+                }
+            }
+            return base;
         }
-        if (profile.fresh() || profile.effects().uniqueResult() || "<init>".equals(methodName)) {
+        if (profile.fresh()
+                || profile.effects().uniqueResult()
+                || ("<init>".equals(methodName) && profile.effects().isHermetic())) {
             return Capability.MUT_UNIQUE;
         }
         return Capability.MUT_SHARED;
@@ -1182,5 +1307,23 @@ final class JavaCallLowering {
             return sam;
         }
         return null;
+    }
+
+    private static boolean isSamCallableArg(Type argType, EffectChecker ec) {
+        if (argType instanceof Type.Function || argType instanceof Type.Overloaded) {
+            return true;
+        }
+        if (argType instanceof Type.Union u) {
+            boolean hasCallable = false;
+            for (Type m : u.members()) {
+                if (m instanceof Type.Function || m instanceof Type.Overloaded) {
+                    hasCallable = true;
+                } else if (m != Type.NULL && !ec.javaResolver.isDeeplyImmutable(m)) {
+                    return false;
+                }
+            }
+            return hasCallable;
+        }
+        return false;
     }
 }

@@ -219,7 +219,7 @@ def B1 = class (def v: int) (
     def bitOr = fn (o: B1): B1 -> (B1(this.v | o.v))
     def shl = fn (n: int): B1 -> (B1(this.v << n))
 )
-def g = fn (d: frozen B1): int -> ((d | B1(4)).v + (~d).v + (d << 3).v)
+def g = fn (d: shared B1): int -> ((d | B1(4)).v + (~d).v + (d << 3).v)
 assert(g(freeze(B1(1))) == 11)
 ```
 
@@ -356,13 +356,13 @@ hi
 ```babble
 def Box = class (var v: int) ()
 def Consumer = class () (
-    def bitOr = fn (unique b: Box): int -> (b.v)
+    def bitOr = fn (b: mut unique Box): int -> (b.v)
 )
 def takeLocal = fn (c: Consumer): int -> (
     def b = Box(42)
     c | b
 )
-def takeUniqueParam = fn (c: Consumer, unique b: Box): int -> (c | b)
+def takeUniqueParam = fn (c: Consumer, b: mut unique Box): int -> (c | b)
 assert(takeLocal(Consumer()) == 42 and takeUniqueParam(Consumer(), Box(7)) == 7)
 ```
 
@@ -396,8 +396,8 @@ assert(runPoly(PolyOp(3)) == "k:3:7")
 
 ```babble
 def Bucket = class () (
-    def items: list of int = list()
-    def plus = fn mut (shared xs: list of int): Bucket -> (
+    def items: mut list of int = list()
+    def plus = fn mut (xs: shared list of int): Bucket -> (
         for x in xs then (this.items.add(x))
         this
     )
@@ -405,7 +405,7 @@ def Bucket = class () (
 def run = fn (): int -> (
     def b = Bucket()
     def a = list(1, 2)
-    def r = b + a
+    def r = b + freeze(move(a))
     r.items.size()
 )
 assert(run() == 2)

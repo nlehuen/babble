@@ -30,23 +30,23 @@ Because Babble is call-by-value (strict), `Fix` is typed on function types (`Lam
 
 ```babble
 ;; babble module=hoas.ba
-export def Fn of (A, B) = type fn volatile (shared A): B
+export def Fn of (A, B) = type fn volatile (shared A): shared B
 export def Lam of T = interface (
-    def eval: fn volatile shared (): T
+    def eval: fn volatile (): shared T
 )
 export def Lift of A = record (v: A) implements Lam of A (
-    def eval = fn shared (): A -> (this.v)
+    def eval = fn (): shared A -> (this.v)
 )
 export def Abs of (A, B) = record (f: Fn of (Lam of A, Lam of B)) implements Lam of Fn of (A, B) (
-    def eval = fn shared (): Fn of (A, B) -> (
+    def eval = fn (): shared Fn of (A, B) -> (
         def f = this.f
-        fn volatile (shared x: A): B -> (f(Lift(x)).eval())
+        fn volatile (x: shared A): shared B -> (f(Lift(x)).eval())
     )
 )
 export def App of (A, B) = record (f: Lam of Fn of (A, B), x: Lam of A) implements Lam of B (
-    def eval = fn volatile shared (): B -> (this.f.eval()(this.x.eval()))
+    def eval = fn volatile (): shared B -> (this.f.eval()(this.x.eval()))
 )
-export def eval of T = fn volatile (shared e: Lam of T): T -> (e.eval())
+export def eval of T = fn volatile (e: Lam of T): shared T -> (e.eval())
 ```
 
 ```babble
@@ -54,12 +54,12 @@ export def eval of T = fn volatile (shared e: Lam of T): T -> (e.eval())
 def h = import("hoas.ba")
 export def Tup of (A, B) = record (a: A, b: B) ()
 export def Pair of (A, B) = record (l: h.Lam of A, r: h.Lam of B) implements h.Lam of Tup of (A, B) (
-    def eval = fn volatile shared (): Tup of (A, B) -> (Tup(this.l.eval(), this.r.eval()))
+    def eval = fn volatile (): shared Tup of (A, B) -> (Tup(this.l.eval(), this.r.eval()))
 )
 export def Fix of (A, B) = record (f: h.Lam of h.Fn of (h.Fn of (A, B), h.Fn of (A, B))) implements h.Lam of h.Fn of (A, B) (
-    def eval = fn volatile shared (): h.Fn of (A, B) -> (
+    def eval = fn volatile (): shared h.Fn of (A, B) -> (
         def step = this.f.eval()
-        fn volatile (shared x: A): B -> (step(recurse)(x))
+        fn volatile (x: shared A): shared B -> (step(recurse)(x))
     )
 )
 ```
@@ -77,7 +77,7 @@ assert(res == x.Tup(12, "dock"))
 
 ```babble
 def h = import("hoas.ba")
-def inc = h.Abs(fn volatile (shared y: h.Lam of int): h.Lam of int -> (h.Lift(h.eval(y) + 1)))
+def inc = h.Abs(fn volatile (y: shared h.Lam of int): shared h.Lam of int -> (h.Lift(h.eval(y) + 1)))
 assert(h.eval(h.App(inc, h.Lift(41))) == 42)
 ```
 
@@ -87,8 +87,8 @@ assert(h.eval(h.App(inc, h.Lift(41))) == 42)
 def h = import("hoas.ba")
 def x = import("hoas_ext.ba")
 def F = type h.Lam of h.Fn of (int, int)
-def fact = x.Fix of (int, int)(h.Abs(fn volatile (shared f: F): F -> (
-    h.Abs(fn volatile (shared y: h.Lam of int): h.Lam of int -> (
+def fact = x.Fix of (int, int)(h.Abs(fn volatile (f: shared F) -> (
+    h.Abs(fn volatile (y: shared h.Lam of int) -> (
         def n = h.eval(y)
         h.Lift(if n == 0 then (1) else (n * h.eval(f)(n - 1)))
     ))
@@ -101,10 +101,10 @@ assert(h.eval(fact)(0) == 1 and h.eval(fact)(10) == 3628800)
 ```babble
 def h = import("hoas.ba")
 def F = type h.Lam of h.Fn of (int, bool)
-def apply = h.Abs(fn volatile (shared x: F): F -> (
-    h.Abs(fn volatile (shared y: h.Lam of int): h.Lam of bool -> (h.App(x, y)))
+def apply = h.Abs(fn volatile (x: shared F): shared F -> (
+    h.Abs(fn volatile (y: shared h.Lam of int): shared h.Lam of bool -> (h.App(x, y)))
 ))
-def ok = h.App(apply, h.Lift of h.Fn of (int, bool)(fn (shared z: int): bool -> (true)))
+def ok = h.App(apply, h.Lift of h.Fn of (int, bool)(fn (z: int): bool -> (true)))
 assert(h.eval(ok)(42))
 ```
 
@@ -113,12 +113,12 @@ assert(h.eval(ok)(42))
 ```babble
 def h = import("hoas.ba")
 def F = type h.Lam of h.Fn of (int, bool)
-def apply = h.Abs(fn volatile (shared x: F): F -> (
-    h.Abs(fn volatile (shared y: h.Lam of int): h.Lam of bool -> (h.App(x, y)))
+def apply = h.Abs(fn volatile (x: shared F): shared F -> (
+    h.Abs(fn volatile (y: shared h.Lam of int): shared h.Lam of bool -> (h.App(x, y)))
 ))
 def bad = h.App(apply, h.Lift(true))
 ```
 
 ```error
-Type error: expected Lam(volatile (shared p0: int): bool), got Lift(bool)
+Type error: expected Lam(volatile (p0: shared int): bool), got Lift(bool)
 ```

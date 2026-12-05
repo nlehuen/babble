@@ -92,6 +92,11 @@ final class CollectionEffectAnalyzer {
                     imm
                             ? CallContract.SlotMode.IMMUTABLE_BORROW
                             : new CallContract.SlotMode(false, false, false, false, false);
+            Capability entryCap =
+                    call.type() instanceof Type.JavaInstance ji
+                                    && i < ji.typeArgCapabilities().size()
+                            ? ji.typeArgCapabilities().get(i)
+                            : null;
             callArgs.add(
                     simplePreservingArg(
                             w,
@@ -100,6 +105,7 @@ final class CollectionEffectAnalyzer {
                             argExprs[i],
                             argType,
                             argRefs[i],
+                            entryCap,
                             List.of()));
         }
         CallContract contract =
@@ -394,11 +400,18 @@ final class CollectionEffectAnalyzer {
                                 eff);
             }
             Capability expectedCap = null;
-            if (name == null
+            Type expectedType = null;
+            if ("comparator".equals(name)) {
+                Capability c = w.capOf(argExprs[i]);
+                expectedCap = c.isMut() ? Capability.MUT_SHARED : Capability.CONST_SHARED;
+            } else if (name == null
                     && !spec.isMap
                     && call.type() instanceof Type.JavaInstance ji
                     && !ji.typeArgCapabilities().isEmpty()) {
                 expectedCap = ji.typeArgCapabilities().get(0);
+                if (!ji.typeArguments().isEmpty()) {
+                    expectedType = ji.typeArguments().get(0);
+                }
             }
             callArgs.add(
                     simplePreservingArg(
@@ -409,6 +422,7 @@ final class CollectionEffectAnalyzer {
                             rawType,
                             argRefs[i],
                             expectedCap,
+                            expectedType,
                             candidates));
         }
         if (hasCapacity || ((hasFrom || hasElements) && spec.throwsOnElements)) {
@@ -587,7 +601,21 @@ final class CollectionEffectAnalyzer {
             ValueRef ref,
             Capability expectedCap,
             List<CallTransfer.CallbackCandidate> candidates) {
+        return simplePreservingArg(w, idx, argText, expr, type, ref, expectedCap, null, candidates);
+    }
+
+    private static CallTransfer.CallArg simplePreservingArg(
+            CoreEffectAnalyzer w,
+            int idx,
+            String argText,
+            TypedExpr expr,
+            Type type,
+            ValueRef ref,
+            Capability expectedCap,
+            Type expectedType,
+            List<CallTransfer.CallbackCandidate> candidates) {
         String label = argText != null ? argText : w.tree.exprLabel(expr);
+        Capability argCap = EffectEscapeRules.adaptSamBranchCap(w.capOf(expr), type, expectedType);
         return new CallTransfer.CallArg(
                 idx,
                 "#" + idx,
@@ -599,7 +627,7 @@ final class CollectionEffectAnalyzer {
                 false,
                 false,
                 false,
-                w.capOf(expr),
+                argCap,
                 expectedCap,
                 false,
                 -1,
@@ -655,7 +683,7 @@ final class CollectionEffectAnalyzer {
                 && java.util.Iterator.class.isAssignableFrom(ji.type())) {
             boolean[] flags = applyBabbleIteratorStep(ec, w, inst);
             if (iterReturnsAlias) {
-                mutReceiver |= flags[0] || true;
+                mutReceiver |= flags[0];
                 sharedIter |= flags[1];
             }
         }
@@ -741,6 +769,7 @@ final class CollectionEffectAnalyzer {
             }
             Capability elemCap =
                     call.type() instanceof Type.Array resArr ? resArr.elementCapability() : null;
+            Type elemType = call.type() instanceof Type.Array resArr ? resArr.element() : null;
             callArgs.add(
                     simplePreservingArg(
                             w,
@@ -750,6 +779,7 @@ final class CollectionEffectAnalyzer {
                             argType,
                             argRefs[i],
                             elemCap,
+                            elemType,
                             List.of()));
         }
         try {
@@ -879,6 +909,7 @@ final class CollectionEffectAnalyzer {
                                     t,
                                     argRefs[i],
                                     isVal ? arr.elementCapability() : null,
+                                    isVal ? arr.element() : null,
                                     List.of()));
                 }
                 contract =

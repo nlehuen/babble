@@ -213,7 +213,7 @@ assert(f(7, 8) == 7 and g(true) == 1.0 and g(false) == null)
 ```babble
 def fns = list of (fn (): null)(fn () -> ( null ))
 var n = 0
-for r: java.lang.Runnable in fns then ( r.run(); n += 1 )
+for r: mut java.lang.Runnable in fns then ( r.run(); n += 1 )
 assert(n == 1)
 ```
 

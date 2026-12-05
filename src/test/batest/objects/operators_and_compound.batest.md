@@ -43,7 +43,7 @@ assert(v == Vec(1.0, 1.0))
 ```babble
 def Box = class (var x: int) ()
 var calls = 0
-def getBox = fn io (b: Box): Box -> ( calls += 1; b )
+def getBox = fn io (b: mut shared Box): mut shared Box -> ( calls += 1; b )
 def b = Box(10)
 getBox(b).x += 5
 getBox(b).x -= 3
@@ -60,7 +60,7 @@ Type error: expected int, got double
 ```babble
 def Box = class (var x: double) ()
 var calls = 0
-def getBox = fn io (b: Box): Box -> ( calls += 1; b )
+def getBox = fn io (b: mut shared Box): mut shared Box -> ( calls += 1; b )
 def b = Box(10.0)
 getBox(b).x += 5
 getBox(b).x -= 3
@@ -116,7 +116,7 @@ assert(next() == 1 and next() == 2)
 
 def Particle = class () (
     var position = Vec(0.0, 0.0)
-    def move = fn (d) -> ( this.position += d )
+    def move = fn mut (d) -> ( this.position += d )
 )
 def p = Particle()
 p.move(Vec(1.0, 1.0))

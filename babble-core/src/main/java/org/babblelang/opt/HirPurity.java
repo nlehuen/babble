@@ -315,7 +315,7 @@ public final class HirPurity {
                                     fn, c.meta().effects(), module, visitingFns);
                 }
                 EffectSet fx = c.meta().effects();
-                yield fx.isPure() && fx.isNothrow() && fx.terminating();
+                yield fx.isPure() && !fx.mutThis() && fx.isNothrow() && fx.terminating();
             }
             case HirExpr.CoreMethodCall c -> {
                 if (!isPureNothrowTerminating(c.receiver(), module, visitingFns)
@@ -323,7 +323,7 @@ public final class HirPurity {
                     yield false;
                 }
                 EffectSet fx = c.meta().effects();
-                yield fx.isPure() && fx.isNothrow() && fx.terminating();
+                yield fx.isPure() && !fx.mutThis() && fx.isNothrow() && fx.terminating();
             }
             case HirExpr.InterfaceCall c -> {
                 if (!isPureNothrowTerminating(c.receiver(), module, visitingFns)
@@ -332,6 +332,7 @@ public final class HirPurity {
                 }
                 EffectSet fx = c.meta().effects();
                 yield fx.isPure()
+                        && !fx.mutThis()
                         && fx.isNothrow()
                         && fx.terminating()
                         && (c.receiver() instanceof HirExpr.ThisRef

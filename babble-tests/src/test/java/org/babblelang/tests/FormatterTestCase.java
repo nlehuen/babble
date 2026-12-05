@@ -625,8 +625,8 @@ public class FormatterTestCase {
                 def add: fn nothrow (a: int, b: int): int = fn nothrow (a: int, b: int): int -> (
                     a + b
                 )
-                def id of T = fn (shared x: T): T -> (x)
-                def step = fn (mut p: Point, q: Point): int -> (
+                def id of T = fn (x: shared T): T -> (x)
+                def step = fn (p: mut Point, q: Point): int -> (
                     p.x = q.x
                     p.x
                 )
@@ -643,8 +643,8 @@ public class FormatterTestCase {
                 def add : fn  nothrow ( a : int , b : int ) : int = fn  nothrow ( a : int , b : int ) : int -> (
                 a+b
                 )
-                def id  of  T = fn ( shared  x : T ) : T -> ( x )
-                def step = fn ( mut  p : Point , q : Point ) : int -> (
+                def id  of  T = fn ( x : shared  T ) : T -> ( x )
+                def step = fn ( p : mut  Point , q : Point ) : int -> (
                 p.x = q.x
                 p.x
                 )
@@ -681,16 +681,20 @@ public class FormatterTestCase {
         assertFormats(
                 """
                 axiom java.util.ArrayList: class () static (def new: fn pure unique)
-                def f = fn (unique b: Box, shared c: Box): unique Box -> (
-                    def x: frozen list of int = freeze(list(1, 2))
+                def f = fn (b: mut unique Box, c: shared Box, d: borrowed Box, e: const shared Box): mut unique Box -> (
+                    def x: shared list of int = freeze(list(1, 2))
+                    def y: const borrowed Box = d
+                    def z: const unique Box = b
                     discard(x)
                     move(b)
                 )
                 """,
                 """
                 axiom java . util . ArrayList : class ( ) static ( def new : fn pure unique )
-                def f = fn ( unique b : Box , shared c : Box ) : unique Box -> (
-                  def x : frozen list of int = freeze ( list ( 1 , 2 ) )
+                def f = fn ( b : mut  unique  Box , c : shared  Box , d : borrowed  Box , e : const  shared  Box ) : mut  unique  Box -> (
+                  def x : shared  list of int = freeze ( list ( 1 , 2 ) )
+                  def y : const  borrowed  Box = d
+                  def z : const  unique  Box = b
                   discard ( x )
                   move ( b )
                 )
@@ -988,7 +992,7 @@ public class FormatterTestCase {
                 def m: java.util.Map of (string!, int!)! = java.util.HashMap()
                 def f: fn (a: int!): string! = fn (a: int!): string! -> ("ok")
                 def varargs: fn (xs: string!...): void = fn (xs: string!...): void -> (null)
-                def fr: frozen (Box?)! = x
+                def fr: shared (Box?)! = x
                 def c1 = x is string!
                 def c2 = x as string!
                 def c3 = (x as string?)!
@@ -1020,7 +1024,7 @@ public class FormatterTestCase {
                 def m : java . util . Map of ( string ! , int ! ) ! = java . util . HashMap ( )
                 def f : fn ( a : int ! ) : string ! = fn ( a : int ! ) : string ! -> ( "ok" )
                 def varargs : fn ( xs : string ! ... ) : void = fn ( xs : string ! ... ) : void -> ( null )
-                def fr : frozen ( Box ? ) ! = x
+                def fr : shared ( Box ? ) ! = x
                 def c1 = x is string !
                 def c2 = x as string !
                 def c3 = ( x as string ? ) !
@@ -1049,7 +1053,7 @@ public class FormatterTestCase {
         assertFormats(
                 """
                 var x: int = 0
-                def f = fn (var n: int, var mut xs: list of int): int -> (
+                def f = fn (var n: int, var xs: mut list of int): int -> (
                     var acc = n
                     acc += xs.size()
                     acc
@@ -1063,7 +1067,7 @@ public class FormatterTestCase {
                 """,
                 """
                 var  x : int = 0
-                def f = fn ( var  n : int , var  mut  xs : list  of  int ) : int -> (
+                def f = fn ( var  n : int , var  xs : mut  list  of  int ) : int -> (
                 var acc=n
                 acc+=xs.size()
                 acc

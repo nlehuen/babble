@@ -7,7 +7,7 @@ Targets: Faces, JavaDefaultCall, Supers, Values.arity
 ;; babble preamble
 def EvenPred = class () implements java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( int(x / 2) * 2 == x )
-    def testInverted = fn io shared (x: int): bool -> ( super(java.util.function.IntPredicate).negate().test(x) )
+    def testInverted = fn io mut shared (x: int): bool -> ( super(java.util.function.IntPredicate).negate().test(x) )
 )
 
 def Base = interface (
@@ -151,9 +151,9 @@ IntUnaryOperator.applyAsInt takes 1 arguments, function takes 2
 ```babble
 def CustomOp = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (x: int): int -> ( x + 1 )
-    def andThen = fn (after: IntOp): IntOp -> ( after )
+    def andThen = fn (after: mut shared IntOp): mut shared IntOp -> ( after )
 )
-def op: IntOp = CustomOp()
+def op: mut shared IntOp = CustomOp()
 def dbl = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x * 2 ))
 assert(op.andThen(dbl).applyAsInt(5) == 10)
 ```
@@ -163,9 +163,9 @@ assert(op.andThen(dbl).applyAsInt(5) == 10)
 ```babble
 def RestOp = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (x: int): int -> ( x + 1 )
-    def andThen = fn (after: IntOp, extra: any...): IntOp -> ( after )
+    def andThen = fn (after: mut shared IntOp, extra: any...): mut shared IntOp -> ( after )
 )
-def op: IntOp = RestOp()
+def op: mut shared IntOp = RestOp()
 def dbl = java.util.function.IntUnaryOperator(fn (x: int): int -> ( x * 2 ))
 assert(op.andThen(dbl).applyAsInt(5) == 10)
 ```

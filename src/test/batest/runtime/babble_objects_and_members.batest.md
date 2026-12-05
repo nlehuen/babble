@@ -5,10 +5,10 @@ References: `BIP001` (object model & JVM interfaces), `BabbleObjects`, `BabbleCl
 ```babble
 ;; babble preamble
 def dyn = fn (v: any?): any? -> ( v )
-def coerce of T = fn io (shared x: any?): T -> (
-    def l: java.util.List of T = java.util.ArrayList()
-    def m = java.lang.Class.forName("java.util.List").getMethod("add", java.lang.Class.forName("java.lang.Object"))!
-    m.invoke(l, x)
+def coerce of T = fn io (x: shared any?): T -> (
+    def l: mut shared java.util.List of T = java.util.ArrayList()
+    def c = java.lang.Class.forName
+    c("java.util.List").getMethod("addAll", c("java.util.Collection"))!.invoke(l, list(x))
     l.get(0)
 )
 def C1 = class (def d: int) implements java.util.function.IntUnaryOperator (
@@ -99,7 +99,7 @@ assert(Impl().tag() == "i1!" and Impl().other() == 2)
 
 ```babble
 def Box = class (def n: int) ( def toString = fn (): string -> ( "B" + this.n ) )
-def toStr = fn io (shared o: Box | java.lang.StringBuilder): string -> ( o.toString() )
+def toStr = fn io (o: Box | java.lang.StringBuilder): string -> ( o.toString() )
 assert(toStr(Box(1)) == "B1" and toStr(java.lang.StringBuilder("hi")) == "hi")
 ```
 

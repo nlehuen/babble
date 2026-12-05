@@ -6,6 +6,7 @@ References: `BIP001-I2`, `BIP014-I2`, `org.babblelang.opt.hir.HirTryNormalize`.
 ;; babble preamble
 def parse = fn io (s: string): int -> (try (java.lang.Integer.parseInt(s)) catch then (throw exception("bad")))
 def fail of T = fn io (f: bool, v: T): T -> (if f then (throw exception("e")) else (v))
+def failM of T = fn io (f: bool, v: mut shared T): mut shared T -> (if f then (throw exception("e")) else (v))
 ```
 
 ## JavaConstructorCall: pure static callee and dynamic callee with try arg
@@ -131,7 +132,7 @@ def run = fn io (s: string, f: bool): string -> (
     def m = java.lang.Math.max(1, try (parse(s)) catch: exception then (2))
     def sb = java.lang.StringBuilder()
     sb.append(try (parse(s)) catch: exception then (9))
-    (try (fail(f, sb)) catch: exception then (sb)).append(":" + m)
+    (try (failM(f, sb)) catch: exception then (sb)).append(":" + m)
     sb.toString()
 )
 assert(run("5", false) == "5:5" and run("bad", true) == "9:2")
@@ -162,7 +163,7 @@ fn run (s:obj, f:bool) -> obj {io}
     (jcall StringBuilder.append var($try2) var($try3)))
   (jcall StringBuilder.append (try
       (block
-        (call name(fail) var(f) var(sb)))
+        (call name(failM) var(f) var(sb)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         var(sb))) (+:obj ":" var(m)))
   (jcall StringBuilder.toString var(sb))
@@ -193,7 +194,7 @@ fn run (s:obj, f:bool) -> obj {io}
     (jcall StringBuilder.append var($try2) var($try3)))
   (jcall StringBuilder.append (try
       (block
-        (call name(fail) var(f) var(sb)))
+        (call name(failM) var(f) var(sb)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         var(sb))) (+:obj ":" var(m)))
   (jcall StringBuilder.toString var(sb))
@@ -224,7 +225,7 @@ fn run (s:obj, f:bool) -> obj {io}
     (jcall StringBuilder.append var($try2) var($try3)))
   (jcall StringBuilder.append (try
       (block
-        (call name(fail) var(f) var(sb)))
+        (call name(failM) var(f) var(sb)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         var(sb))) (+:obj ":" var(m)))
   (jcall StringBuilder.toString var(sb))

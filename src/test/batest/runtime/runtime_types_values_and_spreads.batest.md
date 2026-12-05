@@ -4,20 +4,18 @@ References: `BIP001` (runtime helpers), `BIP008` (runtime type checks), `Types`,
 
 ```babble
 ;; babble preamble
-def dyn = fn (v: any?): any? -> ( v )
-def coerce of T = fn io (shared x: any?): T -> (
-    def l: java.util.List of T = java.util.ArrayList()
-    def m = java.lang.Class.forName("java.util.List").getMethod("add", java.lang.Class.forName("java.lang.Object"))!
-    m.invoke(l, x)
-    l.get(0)
-)
+def dyn = fn (v: any?) -> ( v )
+def ju = import("java.util")
+def _c = java.lang.Class.forName
+def coerceM of T = fn io (x: mut shared any?): T -> ( def l: mut shared ju.List of T = ju.ArrayList(); _c("java.util.List").getMethod("add", _c("java.lang.Object"))!.invoke(l, x); l.get(0) )
+def coerce of T = fn io (x: shared any?): T -> ( coerceM of (list of T)(list(x)).get(0) )
 def Tag = class (def id: int) ()
-def tests = import("org.babblelang.tests")
-def demo = tests.JavaClassDemo
-def countRest = fn (xs: any?...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
-def iterRest = fn (xs: int...): java.util.Iterator of int -> ( xs.iterator() )
-def sumRest = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def demo = import("org.babblelang.tests").JavaClassDemo
+def countRest = fn (xs: any?...) -> ( var n = 0; for _ in xs then ( n += 1 ); n )
+def iterRest = fn (xs: int...): mut ju.Iterator of int -> ( xs.iterator() )
+def sumRest = fn (xs: int...) -> ( var s = 0; for x in xs then ( s += x ); s )
 def A = type java.lang.annotation.Annotation
+def jlr = import("java.lang.reflect")
 ```
 
 ## Java default overload matching across any? and any parameters
@@ -102,10 +100,10 @@ assert(RN().nextLong() == 5L)
 
 ```babble
 def e = (array of A).of()
-def C = class () implements java.lang.reflect.AnnotatedElement (
+def C = class () implements jlr.AnnotatedElement (
     def getAnnotation = fn (c: java.lang.Class of any?): A? -> ( null )
-    def getAnnotations = fn io (): array of A -> ( e )
-    def getDeclaredAnnotations = fn io (): array of A -> ( e )
+    def getAnnotations = fn io (): array of shared A -> ( e )
+    def getDeclaredAnnotations = fn io (): array of shared A -> ( e )
     def isAnnotationPresent = fn (x: Tag): bool -> ( false )
 )
 assert(C().getAnnotations().size() == 0)
@@ -115,10 +113,10 @@ assert(C().getAnnotations().size() == 0)
 
 ```babble
 def e = (array of A).of()
-def C = class () implements java.lang.reflect.AnnotatedElement (
+def C = class () implements jlr.AnnotatedElement (
     def getAnnotation = fn (c: java.lang.Class of any?): A? -> ( null )
-    def getAnnotations = fn io (): array of A -> ( e )
-    def getDeclaredAnnotations = fn io (): array of A -> ( e )
+    def getAnnotations = fn io (): array of shared A -> ( e )
+    def getDeclaredAnnotations = fn io (): array of shared A -> ( e )
     def isAnnotationPresent = fn (x: java.lang.String): bool -> ( false )
 )
 assert(C().getAnnotations().size() == 0)
@@ -186,9 +184,9 @@ assert(w(1) == 1.0 and w("a") == "a" and java.util.Objects.toString(ov) != null 
 ## Values toJava SAM adaptation via array set and OverloadSet arity
 
 ```babble
-def ra = (array of java.lang.Runnable?)(1)
+def ra = (array of (mut shared java.lang.Runnable?))(1)
 var ran = 0
-coerce of (fn io (i: int, v: any?): null)(ra.set)(0, fn io () -> ( ran += 1 ))
+coerceM of (fn io (i: int, v: any?): null)(ra.set)(0, fn io () -> ( ran += 1 ))
 ra.get(0)!.run()
 def ov = overload ( fn (x: int): int -> ( x + 2 ), fn (x: string): int -> ( 0 ) )
 assert(ran == 1 and java.util.function.IntUnaryOperator(ov).applyAsInt(3) == 5)
@@ -199,7 +197,7 @@ assert(ran == 1 and java.util.function.IntUnaryOperator(ov).applyAsInt(3) == 5)
 ```babble
 def ca = (array of java.lang.CharSequence?)(1)
 var caught = false
-try ( coerce of (fn io (i: int, v: any?): null)(ca.set)(0, fn () -> ( () )) )
+try ( coerceM of (fn io (i: int, v: any?): null)(ca.set)(0, fn () -> ( () )) )
 catch e: java.lang.ArrayStoreException then ( caught = true )
 assert(caught)
 ```
@@ -207,9 +205,9 @@ assert(caught)
 ## Values fromJava preserves non-FaceHandler JDK Proxy
 
 ```babble
-def rc = java.lang.Class.forName("java.lang.Runnable")
-def pr = java.lang.reflect.Proxy.newProxyInstance(rc.getClassLoader(), (array of java.lang.Class of any?).of(rc), fn (p, m, a) -> ( null ))
-assert(same(list(pr).get(0), pr))
+def ifaces = java.lang.Class.forName("java.lang.Thread").getInterfaces()!
+def pr = java.lang.reflect.Proxy.newProxyInstance(null, (array of java.lang.Class of any?).of(ifaces.get(0)!), fn (p, m, a) -> ( null ))
+assert(same(list of (mut shared any?)(pr).get(0), pr))
 ```
 
 ## Values toJavaSamByName with and without marker interfaces
@@ -222,7 +220,7 @@ assert(demo.invokeHiddenSerializable(fn (x: int): int -> ( x + 2 ), 5) == 7)
 ## Values toJavaSamByName passes null through to Java method
 
 ```babble
-def nf: (fn (x: int): int)? = null
+def nf: mut shared (fn (x: int): int)? = null
 demo.invokeHiddenSam(nf, 5)
 ```
 

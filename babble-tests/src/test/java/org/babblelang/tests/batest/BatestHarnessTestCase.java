@@ -279,7 +279,7 @@ public class BatestHarnessTestCase {
                 ## Callback BabbleException unwrapped
 
                 ```babble
-                def l: java.util.List of int = java.util.ArrayList()
+                def l: mut java.util.List of int = java.util.ArrayList()
                 l.add(2)
                 l.add(1)
                 l.sort(fn (a: int, b: int): int -> ( assert(false, "boom"); 0 ))

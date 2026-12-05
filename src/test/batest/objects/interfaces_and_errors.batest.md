@@ -54,7 +54,7 @@ def Runner = class (def n: int) implements java.lang.Runnable (
 )
 def runner = Runner(3)
 assert(runner is java.lang.Runnable)
-def r: java.lang.Runnable = runner
+def r: mut shared java.lang.Runnable = runner
 r.run()
 assert(runner.ran == "run:m3")
 ```
@@ -64,7 +64,7 @@ assert(runner.ran == "run:m3")
 ```babble
 def SubI = interface extends java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( x > 0 )
-    def alt = fn io shared (x: int): bool -> ( super(java.util.function.IntPredicate).negate().test(x) )
+    def alt = fn io mut shared (x: int): bool -> ( super(java.util.function.IntPredicate).negate().test(x) )
 )
 def SubC = class () implements SubI ()
 def sub = SubC()

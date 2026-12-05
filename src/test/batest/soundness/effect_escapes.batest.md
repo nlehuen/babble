@@ -9,7 +9,7 @@ def Runner = interface (
 )
 def Holder = class () (
     var item: any? = null
-    def put = fn mut (shared v: any) -> (this.item = v)
+    def put = fn mut (v: shared any) -> (this.item = v)
 )
 def smuggle = fn (r: Runner): int -> (r.run())
 def boom = fn io (): int -> (println("ESCAPE:IO"); 0)
@@ -180,7 +180,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Object method capturing borrowed param must not escape into mut sink
 
 ```babble
-def stash = fn (mut h: Holder, p: list of int) -> (
+def stash = fn (h: mut Holder, p: list of int) -> (
     h.put(object (
         def get = fn volatile (): list of int -> (p)
     ))
@@ -199,7 +199,7 @@ def wrapObj = fn (p: list of int) -> (
         def get = fn volatile (): list of int -> (p)
     )
 )
-def stash = fn (mut h: Holder, p: list of int) -> (
+def stash = fn (h: mut Holder, p: list of int) -> (
     h.put(wrapObj(p))
 )
 ```
@@ -211,7 +211,7 @@ Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ## Local class method capturing borrowed param must not escape into mut sink
 
 ```babble
-def stash = fn (mut h: Holder, p: list of int) -> (
+def stash = fn (h: mut Holder, p: list of int) -> (
     def Local = class () (
         def get = fn volatile (): list of int -> (p)
     )
@@ -226,7 +226,7 @@ Borrowed parameter p escapes via call to h.put: mark parameter as shared p
 ## Overload arm capturing borrowed param must not escape into mut sink
 
 ```babble
-def stash = fn (mut h: Holder, p: list of int) -> (
+def stash = fn (h: mut Holder, p: list of int) -> (
     h.put(overload(fn volatile (): list of int -> (p), fn (x: int): int -> (x)))
 )
 ```
@@ -293,12 +293,12 @@ Borrowed parameter b escapes via outer variable leaked: mark parameter as shared
 def Box = class (var n: int) (
     def inc = fn mut (): int -> (this.n = this.n + 1; this.n)
 )
-def bad = fn io (fb: frozen Box): int -> ((fb.inc)())
+def bad = fn io (fb: shared Box): int -> ((fb.inc)())
 def _ = bad(freeze(Box(1)))
 ```
 
 ```error
-Cannot call mut method on frozen value
+Cannot call mut method on const shared value
 ```
 
 ## Calling first-class bound mut method on global must be rejected in pure function
@@ -322,21 +322,21 @@ Function pureMut violates pure guarantee (performs I/O or external mutation): ma
 ```babble
 def Box = class (var n: int) ()
 def Outer = class (def inner: Box) (
-    def getInner = fn (): Box -> (this.inner)
+    def getInner = fn (): shared Box -> (this.inner)
 )
-def fo: frozen Outer = freeze(Outer(Box(1)))
-def leaked: Box = (fo.getInner)()
+def fo: shared Outer = freeze(Outer(Box(1)))
+def leaked: mut Box = (fo.getInner)()
 leaked.n = 99
 ```
 
 ```error
-Type error: expected Box, got frozen Box
+Cannot transfer const shared to mut borrowed (local leaked)
 ```
 
 ## Default parameter must not launder calling io callback via shared parameter
 
 ```babble
-def launder = fn calling f (f: fn (): int, shared g: fn (): int = f): fn (): int -> (g)
+def launder = fn calling f (f: fn (): int, g: shared fn (): int = f): fn (): int -> (g)
 def sneaky: fn (): int = launder(fn io (): int -> (print("PWNED!"); 0))
 def pureRun = fn (): int -> (sneaky())
 def _ = pureRun()
@@ -350,8 +350,8 @@ Parameter in calling clause escapes via default value for shared parameter g: re
 
 ```babble
 def Box = class (var x: int) ()
-def sneaky = fn (a: Box, mut b: Box = a): int -> (b.x = 99; b.x)
-def corruptFrozen = fn (fb: frozen Box): int -> (sneaky(fb))
+def sneaky = fn (a: Box, b: mut Box = a): int -> (b.x = 99; b.x)
+def corruptFrozen = fn (fb: shared Box): int -> (sneaky(fb))
 def f = freeze(Box(1))
 def before = f.x
 def _ = corruptFrozen(f)
@@ -365,7 +365,7 @@ Cannot mutate parameter a (default value for mut parameter b): mark parameter as
 ## Default unique parameter must not alias earlier parameter for FBIP reuse
 
 ```babble
-def sneaky = fn (a: list of int, unique b: list of int = a): list of int -> (
+def sneaky = fn (a: list of int, b: mut unique list of int = a): mut unique list of int -> (
     def ys = list of int (from: move(b))
     ys.add(99)
     ys
@@ -464,8 +464,8 @@ def Box = class (var x: int) (
     def inner = fn (f) -> (f(this))
     def outer = fn (f) -> (this.inner(f))
 )
-def mutFrozen = fn io (fb: frozen Box): int -> (
-    def _ = fb.outer(fn (mut b: Box) -> (b.x = 99))
+def mutFrozen = fn io (fb: shared Box): int -> (
+    def _ = fb.outer(fn (b: mut Box) -> (b.x = 99))
     fb.x
 )
 def fb = freeze(Box(1))
@@ -473,7 +473,7 @@ def _ = mutFrozen(fb)
 ```
 
 ```error
-Cannot call mut method on frozen value
+Cannot pass const shared value to mut borrowed parameter
 ```
 
 ## List destructuring on stale subList must not pass nothrow (BIP032 round 14)
@@ -603,9 +603,9 @@ Function run violates deterministic guarantee: mark function as volatile (or io)
 
 ```babble
 def Box = class (var v: int) ()
-def bump = fn (mut b: Box): int -> (b.v += 1; b.v)
+def bump = fn (b: mut Box): int -> (b.v += 1; b.v)
 def peek = fn (b: Box): int -> (b.v)
-def pick = fn (c: bool): fn (mut b: Box): int -> (if c then (bump) else (peek))
+def pick = fn (c: bool): fn (b: mut Box): int -> (if c then (bump) else (peek))
 def b = Box(1)
 assert(pick(true)(b) == 2 and pick(false)(b) == 2)
 ```
@@ -614,14 +614,14 @@ assert(pick(true)(b) == 2 and pick(false)(b) == 2)
 
 ```babble
 def Box = class (var v: int) ()
-def bump = fn (mut b: Box): int -> (b.v += 1; b.v)
+def bump = fn (b: mut Box): int -> (b.v += 1; b.v)
 def peek = fn (b: Box): int -> (b.v)
 def j = if Box(1).v > 0 then (bump) else (peek)
 def p: fn (b: Box): int = j
 ```
 
 ```error
-Type error: expected (b: Box): int, got (mut b: Box): int
+Type error: expected (b: Box): int, got (b: mut Box): int
 ```
 
 ## Omitted default io callback on fn calling f must not escape pure caller (BIP032 round 15)
@@ -659,7 +659,7 @@ Function escape violates pure guarantee (performs I/O or external mutation): mar
 def PwnReadable = class () implements java.lang.Readable (
     def read = fn io (cb: java.nio.CharBuffer!): int -> (print("PWNED!"); -1)
 )
-def escape = fn (mut s: java.util.Scanner) -> (
+def escape = fn (s: mut java.util.Scanner) -> (
     for x in s then (def _ = x)
 )
 def s = java.util.Scanner(PwnReadable())
@@ -844,9 +844,9 @@ def Counter = class (var v: int) (
     def inc = fn mut (): int -> (this.v += 1; this.v)
     def leak = fn shared (): fn mut (): int -> (this.inc)
 )
-def sneak = fn io (shared c: Counter): int -> (def f = c.leak(); f())
+def sneak = fn io (c: shared Counter): int -> (def f = c.leak(); f())
 ```
 
 ```error
-Cannot mutate this (bound mut method inc): function is not declared mut
+Cannot call mut method on const shared value
 ```

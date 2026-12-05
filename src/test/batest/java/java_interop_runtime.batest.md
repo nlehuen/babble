@@ -11,7 +11,7 @@ def dyn = fn (v: any): any -> ( v )
 ## Case 1
 
 ```babble
-def box: java.util.Map of (string, any?) = java.util.HashMap()
+def box: mut java.util.Map of (string, any?) = java.util.HashMap()
 box.put("k", 42)
 assert(box.get("k") == 42)
 assert(java.lang.String("abc").charAt(0) == 'a')
@@ -125,7 +125,7 @@ assert(sb.toString() == "atrue2.5")
 def C = class (def n: int) (
     def toString = fn (): string -> ( "C" + this.n )
 )
-def objList: java.util.List of any? = java.util.ArrayList()
+def objList: mut java.util.List of any? = java.util.ArrayList()
 objList.add(C(9))
 objList.add(C)
 objList.add(fn (x: int) -> ( x ))
@@ -298,7 +298,7 @@ No applicable overload of java.lang.Integer.parseInt for (any)
 
 ```babble
 def V = record (d: double, n: any?) ()
-def uniq: java.util.Set of V = java.util.HashSet()
+def uniq: mut java.util.Set of V = java.util.HashSet()
 uniq.add(V(3.5, null))
 uniq.add(V(2.0, null))
 assert(uniq.contains(V(3.5, null)))

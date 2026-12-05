@@ -162,7 +162,10 @@ final class MemberTypes {
                         return Type.ERROR;
                     }
                     return new Type.ArrayOfFactory(
-                            cc.typeArguments().isEmpty() ? null : cc.typeArguments().get(0));
+                            cc.typeArguments().isEmpty() ? null : cc.typeArguments().get(0),
+                            cc.typeArgCapabilities().isEmpty()
+                                    ? org.babblelang.analysis.model.Capability.CONST_SHARED
+                                    : cc.typeArgCapabilities().get(0));
                 }
                 checker.warn("No such name in " + receiver + ": " + name, at);
                 return Type.ERROR;
@@ -202,7 +205,16 @@ final class MemberTypes {
             if (instance.type() == org.babblelang.runtime.jvm.Range.class) {
                 return rangeMember(instance, name, at);
             }
-            return javaMember(instance.type(), instance.typeArguments(), name, false, at);
+            Type mem = javaMember(instance.type(), instance.typeArguments(), name, false, at);
+            if (mem instanceof Type.JavaMethod jm && !instance.typeArgCapabilities().isEmpty()) {
+                return new Type.JavaMethod(
+                        jm.owner(),
+                        jm.typeArguments(),
+                        instance.typeArgCapabilities(),
+                        jm.name(),
+                        jm.methodTypeArguments());
+            }
+            return mem;
         }
         if (receiver == Type.STRING) {
             return javaMember(String.class, List.of(), name, false, at);
@@ -649,7 +661,12 @@ final class MemberTypes {
                 }
             } else if (parent instanceof Type.JavaInstance javaParent
                     && JavaTypeBridge.hasJavaMethod(javaParent.type(), name)) {
-                return new Type.JavaMethod(javaParent.type(), javaParent.typeArguments(), name);
+                return new Type.JavaMethod(
+                        javaParent.type(),
+                        javaParent.typeArguments(),
+                        javaParent.typeArgCapabilities(),
+                        name,
+                        List.of());
             }
         }
         return null;
@@ -743,6 +760,11 @@ final class MemberTypes {
                     projected instanceof Type.JavaInstance ji
                             ? JavaTypeBridge.javaTypeEnv(javaIface, ji.typeArguments())
                             : Map.of();
+            Map<java.lang.reflect.TypeVariable<?>, org.babblelang.analysis.model.Capability>
+                    javaCapEnv =
+                            projected instanceof Type.JavaInstance ji
+                                    ? JavaCapabilityEnv.build(javaIface, ji.typeArgCapabilities())
+                                    : Map.of();
             for (java.lang.reflect.Method jm :
                     org.babblelang.runtime.jvm.JavaTypes.abstractMethods(javaIface)) {
                 String sigKey = jm.getName() + "#" + org.objectweb.asm.Type.getMethodDescriptor(jm);
@@ -803,6 +825,7 @@ final class MemberTypes {
                                 javaParamTypes,
                                 fallbackParamTypes,
                                 javaRetType,
+                                javaCapEnv,
                                 errorSite);
                     }
                     continue;
@@ -833,6 +856,7 @@ final class MemberTypes {
                             javaParamTypes,
                             fallbackParamTypes,
                             javaRetType,
+                            javaCapEnv,
                             errorSite);
                 }
             }
@@ -863,6 +887,8 @@ final class MemberTypes {
             List<Type> javaParamTypes,
             List<Type> fallbackParamTypes,
             Type javaRetType,
+            Map<java.lang.reflect.TypeVariable<?>, org.babblelang.analysis.model.Capability>
+                    javaCapEnv,
             ParserRuleContext errorSite) {
         if (implFn.parameters().stream().anyMatch(Type.Parameter::unique)) {
             checker.reportTypeMismatch(implFn, javaFnType, errorSite);
@@ -871,6 +897,7 @@ final class MemberTypes {
         if (jm.getTypeParameters().length == 0) {
             List<Type.Parameter> params = implFn.parameters();
             int paramCount = jm.getParameterCount();
+            java.lang.reflect.Type[] genericParams = jm.getGenericParameterTypes();
             for (int i = 0; i < paramCount; i++) {
                 Type.Parameter p =
                         i < params.size()
@@ -880,6 +907,21 @@ final class MemberTypes {
                                         : null);
                 if (p == null) {
                     break;
+                }
+                if (p.mut() && !javaCapEnv.isEmpty() && i < genericParams.length) {
+                    org.babblelang.analysis.model.Capability ifaceCap =
+                            JavaCapabilityEnv.capOf(genericParams[i], javaCapEnv);
+                    if (ifaceCap != null && !ifaceCap.isMut()) {
+                        checker.warn(
+                                "Type error: parameter "
+                                        + p.name()
+                                        + " cannot be mut when implementing "
+                                        + jm.getDeclaringClass().getSimpleName()
+                                        + "."
+                                        + jm.getName(),
+                                errorSite);
+                        return;
+                    }
                 }
                 Type expectedParam = p.type();
                 if (p.rest() && jm.isVarArgs()) {

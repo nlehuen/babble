@@ -63,7 +63,10 @@ final class CollectionCallChecker {
         }
         Type explicitElem = factory.element();
         Type expectedElem = explicitElem == null ? extractExpectedArrayElement(expected) : null;
-        Capability expectedElemCap = extractExpectedArrayElementCap(expected);
+        Capability expectedElemCap =
+                explicitElem != null
+                        ? factory.elementCapability()
+                        : extractExpectedArrayElementCap(expected);
         Type hintElem = explicitElem != null ? explicitElem : expectedElem;
 
         if (args.isEmpty()) {
@@ -267,11 +270,33 @@ final class CollectionCallChecker {
                         arg0.expression());
                 return Type.ERROR;
             }
+            Capability srcElemCap = extractSourceElementCapability(srcType);
+            if (elemCap != null
+                    && elemCap.isMut()
+                    && srcElemCap != null
+                    && !srcElemCap.isMut()
+                    && !checker.isDeeplyImmutable(elem)) {
+                checker.warn(
+                        "Type error: expected mut "
+                                + elem
+                                + " elements, got "
+                                + srcElemCap.display()
+                                + " "
+                                + srcElem,
+                        arg0.expression());
+                return Type.ERROR;
+            }
             if (dependsOnTypeVar(elem)) {
                 checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
                 return Type.ERROR;
             }
-            return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+            Capability outCap =
+                    elemCap != null
+                            ? elemCap
+                            : (srcElemCap != null && srcElemCap.isMut()
+                                    ? Capability.MUT_SHARED
+                                    : null);
+            return outCap != null ? new Type.Array(elem, outCap) : new Type.Array(elem);
         }
 
         if (name0 == null) {
@@ -489,8 +514,17 @@ final class CollectionCallChecker {
             }
             Type borrowTarget =
                     isMap
-                            ? new Type.JavaInstance(Map.class, List.of(primaryType, secondaryType))
-                            : new Type.JavaInstance(Iterable.class, List.of(primaryType));
+                            ? (resolvedCaps != null && resolvedCaps.size() == 2
+                                    ? new Type.JavaInstance(
+                                            Map.class,
+                                            List.of(primaryType, secondaryType),
+                                            resolvedCaps)
+                                    : new Type.JavaInstance(
+                                            Map.class, List.of(primaryType, secondaryType)))
+                            : (resolvedCaps != null && resolvedCaps.size() == 1
+                                    ? new Type.JavaInstance(
+                                            Iterable.class, List.of(primaryType), resolvedCaps)
+                                    : new Type.JavaInstance(Iterable.class, List.of(primaryType)));
             checker.callableTyper.subsumesBorrow(
                     args.get(fromIdx).expression(), fromType, borrowTarget);
             if (count == 2) {
@@ -733,5 +767,19 @@ final class CollectionCallChecker {
             return checker.algebra.implementsJava(inst.descriptor(), Comparable.class);
         }
         return false;
+    }
+
+    private static Capability extractSourceElementCapability(Type srcType) {
+        Type base = Type.withoutNull(srcType);
+        if (base instanceof Type.Array arr) {
+            return arr.elementCapability();
+        }
+        if (base instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
+            return ji.typeArgCapabilities().get(0);
+        }
+        if (base instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
+            return cc.typeArgCapabilities().get(0);
+        }
+        return null;
     }
 }

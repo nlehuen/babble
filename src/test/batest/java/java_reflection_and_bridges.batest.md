@@ -20,7 +20,7 @@ assert(dsum == 9.0)
 ## Error: Type error: Comparator.compare must return int, got String
 
 ```babble
-def xs: java.util.List of int = java.util.ArrayList()
+def xs: mut java.util.List of int = java.util.ArrayList()
 xs.add(1)
 xs.add(2)
 def bad = fn (x: any?, y: any?): any? -> ( "oops" )
@@ -34,24 +34,23 @@ Type error: Comparator.compare must return int, got String
 ## Case 3
 
 ```babble
-def ip: java.util.function.IntPredicate = fn (x: int) -> ( x > 0 )
-def dp: java.util.function.DoublePredicate = fn (x: double) -> ( x > 1.0 )
-def ff: java.io.FilenameFilter = fn (d, s) -> ( s == "pom.xml" )
-def found = java.io.File(".").list(ff)!
-assert(java.util.stream.IntStream.range(1, 4).allMatch(ip))
-assert(java.util.stream.DoubleStream.of(1.5).allMatch(dp))
-assert(found.size() >= 0)
+def ip: mut shared java.util.function.IntPredicate = fn (x: int) -> (x > 0)
+def dp: mut shared java.util.function.DoublePredicate = fn (x: double) -> (x > 1.0)
+def ff: mut shared java.io.FilenameFilter = fn (d, s) -> (s == "pom.xml")
+assert(java.util.stream.IntStream.range(1, 4).allMatch(ip) and java.util.stream.DoubleStream.of(1.5).allMatch(dp))
+assert(java.io.File(".").list(ff)!.size() >= 0)
 ```
 
 ## BIP022-D7: `def ip: IntPredicate = fn ...` eagerly adapts `ip` to an `IntPredicate` instance,
 
 ```babble
 ;; so reflective `Method.invoke(ip, ["bad"])` reaches parameter validation rather than declaring-class check.
-def ip: java.util.function.IntPredicate = fn (x: int) -> ( x > 0 )
+def ip: mut shared java.util.function.IntPredicate = fn (x: int) -> ( x > 0 )
 def cls = java.lang.Class.forName("java.util.function.IntPredicate")
-def im = java.util.Arrays.stream(cls.getDeclaredMethods()).filter(fn (m) -> ( m != null and m.getName() == "test" )).findFirst().get()
-def badArgs: java.util.List of any = java.util.List.of of any ("bad")
-im.invoke(ip, badArgs.toArray())
+def im = cls.getMethod("test", java.lang.Integer.TYPE)!
+def badArgs = (array of any?)(1)
+badArgs.set(0, "bad")
+im.invoke(ip, badArgs)
 ```
 
 ```error
@@ -61,11 +60,13 @@ java.lang.IllegalArgumentException: argument type mismatch
 ## An unadapted Babble function without a Java SAM target still fails the declaring-class check.
 
 ```babble
+axiom java.lang.reflect.Method.invoke: fn io (obj: any?, args: (array of any?)?): any?
 def rawFn = fn (x: int) -> ( x > 0 )
 def cls = java.lang.Class.forName("java.util.function.IntPredicate")
-def im = java.util.Arrays.stream(cls.getDeclaredMethods()).filter(fn (m) -> ( m != null and m.getName() == "test" )).findFirst().get()
-def badArgs: java.util.List of any = java.util.List.of of any ("bad")
-im.invoke(rawFn, badArgs.toArray())
+def im = cls.getMethod("test", java.lang.Integer.TYPE)!
+def badArgs = (array of any?)(1)
+badArgs.set(0, "bad")
+im.invoke(rawFn, badArgs)
 ```
 
 ```error
@@ -104,24 +105,19 @@ assert(not (x is java.lang.AutoCloseable))
 
 ```babble
 var ran = false
-def R = class () implements java.lang.Runnable (
-    def run = fn io () -> ( ran = true )
-)
-def r: java.lang.Runnable = R()
+def R = class () implements java.lang.Runnable (def run = fn io () -> (ran = true))
+def r: mut shared java.lang.Runnable = R()
 r.run()
-assert(ran)
-assert(java.util.Objects.equals(r, r))
-assert(not java.util.Objects.equals(r, R()))
-assert(java.util.Objects.hashCode(r) == java.util.Objects.hashCode(r))
-assert(java.lang.String.valueOf(r) != null)
-assert(java.lang.Thread(R()) != null)
+def O = java.util.Objects
+assert(ran and O.equals(r, r) and not O.equals(r, R()) and O.hashCode(r) == O.hashCode(r))
+assert(java.lang.String.valueOf(r) != null and java.lang.Thread(R()) != null)
 ```
 
 ## Case 9
 
 ```babble
-def ds: java.util.function.DoubleSupplier = fn (): double -> ( 3.5 )
-def bs: java.util.function.BooleanSupplier = fn (): bool -> ( true )
+def ds: mut shared java.util.function.DoubleSupplier = fn (): double -> ( 3.5 )
+def bs: mut shared java.util.function.BooleanSupplier = fn (): bool -> ( true )
 assert(ds.getAsDouble() == 3.5)
 assert(bs.getAsBoolean())
 ```
@@ -142,8 +138,8 @@ assert(a is java.lang.Runnable)
 def P = class () implements java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( x > 0 )
 )
-def p: java.util.function.IntPredicate = P()
-def u: java.util.function.IntUnaryOperator = fn (x: int): int -> ( x + 1 )
+def p: mut shared java.util.function.IntPredicate = P()
+def u: mut shared java.util.function.IntUnaryOperator = fn (x: int): int -> ( x + 1 )
 def uComp = u.compose(fn (x: int): int -> ( x * 2 ))
 assert(not p.negate().test(5))
 assert(uComp.applyAsInt(3) == 7)

@@ -212,9 +212,9 @@ fn runScaler (sc:obj) -> double {pure unique}
 ## Case 10
 
 ```babble
-def op: java.util.function.LongUnaryOperator = fn (x: long): long -> ( x * 3L + 1L )
+def op: mut shared java.util.function.LongUnaryOperator = fn (x: long): long -> ( x * 3L + 1L )
 assert(op.applyAsLong(10L) == 31L)
-def func: java.util.function.ToLongFunction of string = fn (s: string): long -> ( long(s.length()) * 100L )
+def func: mut shared java.util.function.ToLongFunction of string = fn (s: string): long -> ( long(s.length()) * 100L )
 assert(func.applyAsLong("hello") == 500L)
 ```
 

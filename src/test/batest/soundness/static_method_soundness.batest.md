@@ -33,7 +33,7 @@ export def Tagged = class (v: int) () static (
     def id = fn of T (x: T): T -> ( x )
 )
 export def MutCell = class (var x: int) () static (
-    def bump = fn (mut b: MutCell): int -> ( b.x += 1; b.x )
+    def bump = fn (b: mut MutCell): int -> ( b.x += 1; b.x )
 )
 export def ovIo = overload (
     fn (x: int): int -> ( x + 1 ),
@@ -220,7 +220,7 @@ RAB:7
 ```babble
 def st = import("sstag.ba")
 def b = st.MutCell(1)
-def mutate = fn io (mut x: st.MutCell): int -> ( x.x = 99; 2 )
+def mutate = fn io (x: mut st.MutCell): int -> ( x.x = 99; 2 )
 def r1 = st.Tagged.sub(b.x, mutate(b))
 def P = record (x: int) ()
 var p = P(10)

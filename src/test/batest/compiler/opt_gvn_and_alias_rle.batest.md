@@ -90,7 +90,7 @@ def Box = class (v0: int) (
     )
 )
 def Pt = record (x: int) ()
-def frozenAcrossWrite = fn (p: Pt, mut b: Box, k: int): int -> (
+def frozenAcrossWrite = fn (p: Pt, b: mut Box, k: int): int -> (
     def a = p.x
     b.setAndRead(k)
     a + p.x
@@ -134,7 +134,7 @@ fn frozenAcrossWrite (p:obj, b:obj, k:int) -> int {nothrow unique}
 
 ```babble
 def Cell = class (v0: int) (var v = v0)
-def disjointUnique = fn (unique a: Cell, unique b: Cell): int -> (
+def disjointUnique = fn (a: mut unique Cell, b: mut unique Cell): int -> (
     def x = a.v
     b.v = 99
     x + a.v + b.v
@@ -243,7 +243,7 @@ fn gvnCalls (a:int, b:int) -> int {nothrow unique}
 
 ```babble
 def Box = class (v0: int) (var v = v0)
-def condWrite = fn (flag: bool, unique b: Box): int -> (
+def condWrite = fn (flag: bool, b: mut unique Box): int -> (
     def before = b.v
     if flag then (b.v = 10)
     before + b.v
@@ -467,7 +467,7 @@ fn nc (x:obj) -> int {pure unique}
 def B = class (var v: int) ()
 def M = interface (def f: fn (x: int): int; def s: fn (): string)
 def L = record (k: int) implements M (def f = fn (x: int): int -> (this.k * x); def s = fn (): string -> ("ok"))
-def run = fn (m: frozen M, x: int, mut b: B): int -> (
+def run = fn (m: shared M, x: int, b: mut B): int -> (
     def a = m.f(x + 1); b.v = 9; a + m.f(x + 1) + (m.s() + m.s()).length() + b.v
 )
 assert(run(freeze(L(3)), 4, B(0)) == 43)
@@ -506,7 +506,7 @@ fn run (m:obj, x:int, b:obj) -> int {unique}
 def E = record (t: int) ()
 def Bomb = interface (def f: fn (t: int): int)
 def Impl = record () implements Bomb (def f = fn (t: int): int -> (throw E(t)))
-def run = fn (b: frozen Bomb): int -> (
+def run = fn (b: shared Bomb): int -> (
     try (def x = b.f(1) + b.f(2); x + b.f(2)) catch e: E then (e.t)
 )
 assert(run(freeze(Impl())) == 1)
@@ -551,7 +551,7 @@ fn run (b:obj) -> int {pure unique}
 def C = class (var v: int) ()
 def G = interface (def get: fn (): int; def peek: fn (c: C): int)
 def B = class (var x: int) implements G (def get = fn (): int -> (this.x); def peek = fn (c: C): int -> (c.v))
-def run = fn (mut b: B, mut c: C): int -> (
+def run = fn (b: mut B, c: mut C): int -> (
     def g: G = b; def a = g.get(); b.x = 20; def p = g.peek(c); c.v = 40; a + g.get() + p + g.peek(c)
 )
 assert(run(B(1), C(2)) == 63)
@@ -595,7 +595,7 @@ fn run (b:obj, c:obj) -> int {unique}
 def P = class (def x: int) ()
 def M = interface (def mk: fn (): P; def inc: fn mut (): int)
 def I = class (var n: int) implements M (def mk = fn (): P -> (P(1)); def inc = fn mut (): int -> (this.n += 1; this.n))
-def run = fn (m: frozen M, mut c: M): int -> (
+def run = fn (m: shared M, c: mut M): int -> (
     (if not same(m.mk(), m.mk()) then (10) else (0)) + c.inc() + c.inc()
 )
 assert(run(freeze(I(0)), I(0)) == 13)
@@ -625,7 +625,7 @@ fn run (m:obj, c:obj) -> int {unique}
 def P = record (x: int, y: int) ()
 def M = interface (def mk: fn (a: int): P)
 def I = class (def k: int) implements M (def mk = fn (a: int): P -> (P(a + this.k, a - this.k)))
-def run = fn (m: frozen M, a: int): int -> (
+def run = fn (m: shared M, a: int): int -> (
     m.mk(a).x + m.mk(a).y
 )
 assert(run(freeze(I(5)), 10) == 20)
@@ -719,7 +719,7 @@ fn run (v:obj, k:double, n:int) -> double {nothrow unique}
 ```babble
 def DefOp = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements DefOp (def combine = fn (a: int, b: int): int -> (a - b))
-def noCse = fn (o: frozen DefOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+def noCse = fn (o: shared DefOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
 assert(noCse(freeze(Sub())) == -693)
 ```
 
@@ -734,7 +734,7 @@ fn noCse (o:obj) -> int {pure unique}
 ```babble
 def CommOp = interface (def combine: fn commutative (a: int, b: int): int)
 def Add = record () implements CommOp (def combine = fn commutative (a: int, b: int): int -> (a + b))
-def doCse = fn (o: frozen CommOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+def doCse = fn (o: shared CommOp): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
 assert(doCse(freeze(Add())) == 1313)
 ```
 

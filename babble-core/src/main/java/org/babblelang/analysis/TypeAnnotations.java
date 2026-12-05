@@ -99,8 +99,18 @@ final class TypeAnnotations {
         }
         if (ScopeAnalysis.isParamDecl(declaration)
                 && ScopeAnalysis.paramType(declaration) != null) {
+            boolean storedParam = false;
+            if (declaration instanceof BabbleParser.ClassParamContext cp) {
+                storedParam =
+                        cp.DEF() != null
+                                || cp.VAR() != null
+                                || (cp.getParent() != null
+                                        && cp.getParent().getParent()
+                                                instanceof BabbleParser.ClassExpressionContext cls
+                                        && cls.RECORD() != null);
+            }
             org.babblelang.analysis.model.Capability.Position pos =
-                    declaration instanceof BabbleParser.ClassParamContext
+                    storedParam
                             ? org.babblelang.analysis.model.Capability.Position.STORED
                             : org.babblelang.analysis.model.Capability.Position.PARAM;
             return qualAnnotation(
@@ -388,6 +398,16 @@ final class TypeAnnotations {
             return ScopeAnalysis.resolveCapPrefix(null, pos);
         }
         BabbleParser.CapPrefixContext outerPrefix = type.capPrefix();
+        if (outerPrefix != null
+                && !isRestParameterType(type)
+                && isBuiltinScalarOrNull(resolvedData)) {
+            checker.warn(
+                    "Capability modifier '"
+                            + sourceText(outerPrefix)
+                            + "' not allowed on deeply immutable type: "
+                            + resolvedData,
+                    outerPrefix);
+        }
         org.babblelang.analysis.model.Capability outerCap =
                 resolveCapOrReport(outerPrefix, pos, type);
         BabbleParser.BareTypeContext bare = type.bareType();
@@ -437,7 +457,30 @@ final class TypeAnnotations {
         return (sawExplicitArm && agreedNonImm != null) ? agreedNonImm : outerCap;
     }
 
-    private org.babblelang.analysis.model.Capability resolveCapOrReport(
+    private static boolean isRestParameterType(BabbleParser.TypeContext type) {
+        ParserRuleContext p = type.getParent();
+        return (p instanceof BabbleParser.FnParamContext fp && fp.rest != null)
+                || (p instanceof BabbleParser.FnTypeParamContext ftp && ftp.rest != null);
+    }
+
+    private static boolean isBuiltinScalarOrNull(Type type) {
+        if (type == null || type == Type.ERROR) {
+            return false;
+        }
+        Type u = Type.withoutNull(type);
+        return u == Type.INT
+                || u == Type.LONG
+                || u == Type.DOUBLE
+                || u == Type.FLOAT
+                || u == Type.BOOL
+                || u == Type.CHAR
+                || u == Type.BYTE
+                || u == Type.SHORT
+                || u == Type.STRING
+                || u == Type.NULL;
+    }
+
+    org.babblelang.analysis.model.Capability resolveCapOrReport(
             BabbleParser.CapPrefixContext prefix,
             org.babblelang.analysis.model.Capability.Position pos,
             ParserRuleContext at) {
@@ -1314,6 +1357,27 @@ final class TypeAnnotations {
         return body != null && Type.withoutNull(body) instanceof Type.Array;
     }
 
+    /** Whether {@code simple} resolves to a type alias carrying an explicit capability prefix. */
+    boolean resolvesToCapabilityAlias(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
+        List<String> path = ScopeAnalysis.simpleTypePath(simple);
+        Object resolved =
+                simple.typeName().coreTypeKeyword() != null
+                        ? null
+                        : TypeChecker.resolveName(null, path.get(0), scope);
+        if (!(resolved instanceof BabbleParser.DefExpressionContext def)) {
+            return false;
+        }
+        if (path.size() == 1 && def.value instanceof BabbleParser.TypeAliasExpressionContext) {
+            Type alias = aliasOf(def);
+            return alias instanceof Type.TypeAlias ta && ta.capability() != null;
+        }
+        if (fromModule(def.value, checker.scopeOf(def), 0)) {
+            Type through = typeThroughModule(checker.typeOfDeclaration(def), path, simple);
+            return through instanceof Type.TypeAlias ta && ta.capability() != null;
+        }
+        return false;
+    }
+
     /**
      * Resolves and validates arity of explicit {@code of ...} type arguments. Returns {@code null}
      * on diagnostic failure (caller returns {@link Type#ERROR}).
@@ -1705,10 +1769,17 @@ final class TypeAnnotations {
         Type result;
         try {
             Type aliased = annotation(alias.aliased, checker.scopeOf(def));
+            org.babblelang.analysis.model.Capability aliasCap =
+                    alias.aliased.capPrefix() != null
+                            ? ScopeAnalysis.resolveCapPrefix(
+                                    alias.aliased.capPrefix(),
+                                    org.babblelang.analysis.model.Capability.Position.PARAM)
+                            : null;
             result =
                     aliased == Type.ERROR
                             ? Type.ERROR
-                            : new Type.TypeAlias(def.name.getText(), typeVarsOf(def), aliased);
+                            : new Type.TypeAlias(
+                                    def.name.getText(), typeVarsOf(def), aliased, aliasCap);
         } finally {
             resolvingAliases.remove(def);
         }

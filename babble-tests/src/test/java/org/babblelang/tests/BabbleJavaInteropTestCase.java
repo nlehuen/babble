@@ -18,11 +18,11 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 1,
                 interpret(
-                        "def l: java.util.List of string = java.util.ArrayList(); l.add(\"a\"); l.size()"));
+                        "def l: mut java.util.List of string = java.util.ArrayList(); l.add(\"a\"); l.size()"));
         Assertions.assertEquals(
                 "a",
                 interpret(
-                        "def l: java.util.List of string = java.util.ArrayList(); l.add(\"a\"); l.get(0)"));
+                        "def l: mut java.util.List of string = java.util.ArrayList(); l.add(\"a\"); l.get(0)"));
     }
 
     @Test
@@ -108,7 +108,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 1,
                 interpret(
-                        "def l: java.util.List of java.util.List of int = java.util.ArrayList(); def m: java.util.List of int = java.util.ArrayList(); m.add(1); l.add(m); (l.get(0) as java.util.List).size()"));
+                        "def l: mut java.util.List of (mut java.util.List of int) = java.util.ArrayList(); def m: mut shared java.util.List of int = java.util.ArrayList(); m.add(1); l.add(m); (l.get(0) as java.util.List).size()"));
         Assertions.assertEquals(
                 "ab",
                 interpret("java.lang.StringBuilder().append(\"a\").append(\"b\").toString()"));
@@ -121,7 +121,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 "1",
                 interpret(
-                        "def l: java.util.List of any = java.util.ArrayList(); def m: java.util.List of int = java.util.ArrayList(); m.add(42); l.add(m); def sb = java.lang.StringBuilder(); l.forEach(fn io (x: any) -> ( sb.append((x as java.util.List).size()) )); sb.toString()"));
+                        "def l: mut java.util.List of any = java.util.ArrayList(); def m: mut unique java.util.List of int = java.util.ArrayList(); m.add(42); l.add(freeze(move(m))); def sb = java.lang.StringBuilder(); l.forEach(fn io (x: any) -> ( sb.append((x as java.util.List).size()) )); sb.toString()"));
         // A returned object is the Java object itself, unwrapped: equal, printed and compared as
         // Java does.
         Assertions.assertEquals("[1, 2]", interpret("\"\" + java.util.List.of(1, 2)"));
@@ -168,7 +168,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
                 interpret(
                         DEMO
                                 + "Demo.reset()\n"
-                                + "def seen: java.util.List of int = java.util.ArrayList()\n"
+                                + "def seen: mut java.util.List of int = java.util.ArrayList()\n"
                                 + "var i = 0\n"
                                 + "while i < 3 then ( seen.add(Demo.counter); Demo.bump(); i = i + 1 )\n"
                                 + "seen.toString()"));
@@ -206,7 +206,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
             {"java.awt.Point.x", "Not a static field: java.awt.Point.x"},
             {"java.awt.Point.x = 1", "Not a static field: java.awt.Point.x"},
             {
-                "def l: java.util.ArrayList of int = java.util.ArrayList(); l.size = 1",
+                "def l: mut java.util.ArrayList of int = java.util.ArrayList(); l.size = 1",
                 "No such field in java.util.ArrayList: size"
             },
             {

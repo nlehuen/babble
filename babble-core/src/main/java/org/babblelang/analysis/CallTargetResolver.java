@@ -659,7 +659,7 @@ final class CallTargetResolver {
         ValueRef ref = argRefs[0];
         Capability argCap = w.capOf(argExprs[0]);
         boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
-        w.setCap(call, immRes ? Capability.CONST_SHARED : argCap);
+        w.setCap(call, (immRes && !argCap.isUnique()) ? Capability.CONST_SHARED : argCap);
         if (decl == null) {
             w.reportOnce(
                     "Cannot move expression: target must be a unique local variable", argExprs[0]);
@@ -672,7 +672,7 @@ final class CallTargetResolver {
         if (w.config.paramIndex().containsKey(decl)
                 && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
             w.reportOnce("Cannot move borrowed parameter " + argLabels[0], argExprs[0]);
-            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+            return immRes ? ValueRef.EMPTY : ValueRef.MOVED;
         }
         if (!immRes && !argCap.isUnique()) {
             w.reportOnce(
@@ -702,7 +702,7 @@ final class CallTargetResolver {
                 w.reportOnce(
                         "Cannot move " + argLabels[0] + ": value is borrowed by " + who,
                         argExprs[0]);
-                return ValueRef.EXTERNAL;
+                return ValueRef.MOVED;
             }
         }
         Set<AliasHeap.NodeId> pinned =
@@ -924,7 +924,9 @@ final class CallTargetResolver {
                             argRefs,
                             resType);
             Capability branchCap = w.capOf(call);
-            combinedCap = combinedCap == null ? branchCap : Capability.join(combinedCap, branchCap);
+            combinedCap =
+                    EffectEscapeRules.joinBranchCap(
+                            combinedCap, branchCap, b.altType().result(), w);
             combinedOut = combinedOut.isEmpty() ? branchOut : ValueRef.join(combinedOut, branchOut);
             FlowSnapshot postBranch = w.flow.snapshot();
             mergedSnap =
@@ -1026,7 +1028,7 @@ final class CallTargetResolver {
                             argRefs,
                             resType);
             Capability branchCap = w.capOf(call);
-            combinedCap = combinedCap == null ? branchCap : Capability.join(combinedCap, branchCap);
+            combinedCap = EffectEscapeRules.joinBranchCap(combinedCap, branchCap, fn.result(), w);
             combinedOut = combinedOut.isEmpty() ? memberOut : ValueRef.join(combinedOut, memberOut);
             FlowSnapshot postMember = w.flow.snapshot();
             mergedSnap =
@@ -1088,7 +1090,8 @@ final class CallTargetResolver {
                             resType,
                             fn.forwardedEffectParams(),
                             symbolic,
-                            targetCid);
+                            targetCid,
+                            fn.parameters());
             List<CallTransfer.CallArg> memberArgs =
                     contracts.buildBabbleArgs(
                             call,
@@ -1192,7 +1195,7 @@ final class CallTargetResolver {
             Capability c =
                     resolveBabbleReturnCap(
                             call, fn, t.summary(), resType, isMethodCall, recvCap, recvType);
-            joinedRetCap = joinedRetCap == null ? c : Capability.join(joinedRetCap, c);
+            joinedRetCap = EffectEscapeRules.joinBranchCap(joinedRetCap, c, fn.result(), w);
         }
         w.setCap(call, joinedRetCap != null ? joinedRetCap : Capability.CONST_BORROWED);
         return out;
@@ -1255,7 +1258,8 @@ final class CallTargetResolver {
                         resType,
                         fn.forwardedEffectParams(),
                         symbolic,
-                        targetCid);
+                        targetCid,
+                        fn.parameters());
         List<CallTransfer.CallArg> callArgs =
                 contracts.buildBabbleArgs(
                         call,
@@ -1393,7 +1397,7 @@ final class CallTargetResolver {
         boolean ctorHermetic = cs != null && cs.effects().isHermetic();
         boolean ctorFresh = ctorHermetic && cs.effects().borrowThis();
         ValueRef ctorRef =
-                imm
+                (imm && ctorFresh)
                         ? ValueRef.EMPTY
                         : (ctorFresh
                                 ? w.flow.allocate(call.nodeId(), Ownership.UNIQUE, null)
@@ -1413,7 +1417,9 @@ final class CallTargetResolver {
             }
         }
         if (cs != null) {
-            List<Type.Parameter> cParams = ec.host.constructorParameters(node, ctorIdx);
+            List<Type.Parameter> cParams =
+                    BabbleCallContracts.substituteGenericCtorParams(
+                            ec.host.constructorParameters(node, ctorIdx), node, resType);
             boolean directPrimaryFields =
                     InitEffectAnalyzer.isDirectPrimaryFieldConstructor(w.tree, node, ctorIdx);
             for (int i = 0; i < args.size(); i++) {
@@ -1459,7 +1465,12 @@ final class CallTargetResolver {
             Set<Integer> forwarded = contracts.constructorForwardedParams(clsDecl, ctorIdx);
             CallContract contract =
                     contracts.buildConstructorContract(
-                            cs, forwarded, CallContract.ReturnRecipe.IMMUTABLE);
+                            cs,
+                            forwarded,
+                            CallContract.ReturnRecipe.IMMUTABLE,
+                            node,
+                            cParams,
+                            resType);
             List<CallTransfer.CallArg> callArgs =
                     contracts.buildBabbleArgs(
                             call, cParams, forwarded, null, args, argExprs, argLabels, argRefs,
@@ -1541,7 +1552,7 @@ final class CallTargetResolver {
                         && rawFn.returnCapability() == Capability.CONST_BORROWED) {
                     Type baseRet = Type.withoutNull(rawFn.result());
                     if (baseRet instanceof Type.TypeVar tv) {
-                        int idx = inst.descriptor().typeParameters.indexOf(tv);
+                        int idx = inst.descriptor().typeParameters.indexOf(tv.name());
                         if (idx >= 0 && idx < inst.typeArgCapabilities().size()) {
                             Capability adapted =
                                     Capability.adapt(recvCap, inst.typeArgCapabilities().get(idx));
@@ -1561,7 +1572,7 @@ final class CallTargetResolver {
             boolean imm,
             boolean ctorFresh) {
         if (imm) {
-            return Capability.CONST_SHARED;
+            return ctorFresh ? Capability.CONST_UNIQUE : Capability.CONST_SHARED;
         }
         boolean capturesBorrowed = false;
         boolean capturesMutOrVar = false;

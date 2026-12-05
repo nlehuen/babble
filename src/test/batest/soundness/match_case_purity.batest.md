@@ -9,7 +9,7 @@ def Box = class () (
     def setV = fn mut (n: int) -> (this.v = n)
 )
 def Point = record (x: int, y: int) ()
-def takeList = fn (unique xs: list of int): int -> (xs.size())
+def takeList = fn (xs: mut unique list of int): int -> (xs.size())
 def useStr = fn (s: string): int -> (s.length())
 ```
 
@@ -364,13 +364,13 @@ Case expression must be pure: cannot move variable xs
 def f = fn (): int -> (
     def xs = list(1, 2)
     match 1
-    case 1 if freeze(xs).size() > 5 then (0)
+    case 1 if freeze(move(xs)).size() > 5 then (0)
     else (xs.size())
 )
 ```
 
 ```error
-Case expression must be pure: cannot freeze variable xs
+Case expression must be pure: cannot move variable xs
 ```
 
 ## Implicitly consuming enclosing unique local via unique param in guard is rejected
@@ -400,7 +400,7 @@ def f = fn (): int -> (
 ```
 
 ```error
-Case expression must be pure: cannot move variable ys
+Cannot move ys: value is borrowed by an in-flight expression operand
 ```
 
 ## Non-local return inside guard is rejected
@@ -562,7 +562,7 @@ assert(f() == 12)
 ## Mutating a mut parameter or mut this inside a guard is rejected
 
 ```babble
-def f = fn (mut b: Box): int -> (
+def f = fn (b: mut Box): int -> (
     match b.v
     case 1 if (b.v = 2; false) then (0)
     else (b.v)
@@ -593,11 +593,11 @@ Case expression must be pure: cannot perform field assignment .v
 ## Deep mutation of guard-local list holding outer object is rejected
 
 ```babble
-def mutFirst = fn (mut xs: list of Box) -> (xs.get(0).v = 9)
+def mutFirst = fn (xs: mut list of mut Box) -> (xs.get(0).v = 9)
 def f = fn io (): int -> (
     def b = Box()
     match b.v
-    case 1 if (def t = list(b); mutFirst(t); false) then (0)
+    case 1 if (def t = list of mut Box (b); mutFirst(t); false) then (0)
     else (b.v)
 )
 ```

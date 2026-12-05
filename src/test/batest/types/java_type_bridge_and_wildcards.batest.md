@@ -16,7 +16,7 @@ def CloseAbsI = interface extends java.io.Closeable ()
 ## Lambda rejected for Runnable intersected with diamond Babble interface
 
 ```babble
-def f = fn io (shared r: java.lang.Runnable & DiamondI) -> ( r.run() )
+def f = fn io (r: java.lang.Runnable & DiamondI) -> ( null )
 f(fn () -> ( null ))
 ```
 
@@ -27,7 +27,7 @@ Not a functional interface: java.lang.Runnable & DiamondI
 ## Lambda rejected for Runnable intersected with Java-extending abstract Babble interface
 
 ```babble
-def f = fn io (shared r: java.lang.Runnable & CloseAbsI) -> ( r.run() )
+def f = fn io (r: java.lang.Runnable & CloseAbsI) -> ( null )
 f(fn () -> ( null ))
 ```
 
@@ -38,7 +38,7 @@ Not a functional interface: java.lang.Runnable & CloseAbsI
 ## Lambda rejected for Runnable intersected with multi-method Java CharSequence
 
 ```babble
-def h = fn io (shared r: java.lang.Runnable & java.lang.CharSequence) -> ( r.run() )
+def h = fn io (r: java.lang.Runnable & java.lang.CharSequence) -> ( null )
 h(fn () -> ( null ))
 ```
 
@@ -49,7 +49,7 @@ Not a functional interface: java.lang.Runnable & java.lang.CharSequence
 ## Lambda accepted for Runnable intersected with Babble interface providing Java default
 
 ```babble
-def g = fn io (shared r: java.lang.Runnable & CloseDefI) -> ( r.run() )
+def g = fn io (r: java.lang.Runnable & CloseDefI) -> ( null )
 g(fn () -> ( null ))
 ```
 
@@ -60,7 +60,7 @@ Type error: expected java.lang.Runnable & CloseDefI, got (): null
 ## Non-public Java return type widens to closest accessible supertype
 
 ```babble
-def f = fn io (shared x: java.lang.AbstractStringBuilder): int -> ( x.append("a") )
+def f = fn io (x: mut shared java.lang.AbstractStringBuilder): int -> ( x.append("a") )
 ```
 
 ```error
@@ -160,7 +160,7 @@ Ambiguous call to java.util.concurrent.ExecutorService.submit for ((): int)
 ## Deferred untyped lambda inference on generic Java spread method and TreeSet comparator
 
 ```babble
-def ts: java.util.TreeSet of string = java.util.TreeSet(fn (a: string, b: string): int -> ( b.compareTo(a) ))
+def ts: mut java.util.TreeSet of string = java.util.TreeSet(fn (a: string, b: string): int -> ( b.compareTo(a) ))
 ts.add("a"); ts.add("z")
 def out: (array of string)? = Demo.invokeArrayTransformer(fn (arr) -> ( arr ), ...list("x", "y"))
 assert(ts.first() == "z" and out != null and out.size() == 2 and out.get(0) == "x")
@@ -264,7 +264,7 @@ No applicable overload of org.babblelang.tests.JavaClassDemo.vaSumDoubles for (.
 def ab = (array of byte?).of(byte(1), null)
 def abo = (array of bool?).of(true, null)
 def ac = (array of char?).of('a', null)
-def fArr: frozen array of int = freeze(array.of(1, 2))
+def fArr: shared array of int = freeze(array.of(1, 2))
 def takeCl = fn (c: java.lang.Cloneable): bool -> ( c != null )
 assert(ab.size() == 2 and abo.size() == 2 and ac.size() == 2 and Demo.describe(fArr) != "" and takeCl(array.of(1)))
 ```
@@ -316,7 +316,7 @@ Not a static field: org.babblelang.tests.JavaClassDemo.count
 
 ```babble
 def d = Demo()
-def v: any = 42
+def v: shared any = 42
 d.count = v
 ```
 

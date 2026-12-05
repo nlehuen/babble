@@ -295,7 +295,7 @@ top-level:
 ## InlinePass: reassigned parameter in callee (freshParam allocation) and self-recursion by name
 
 ```babble
-def incMut = fn (var mut x: int): int -> (x = x + 1; x * 2)
+def incMut = fn (var x: int): int -> (x = x + 1; x * 2)
 def selfByName = fn (n: int): int -> (if n <= 0 then (0) else (selfByName(n - 1) + 1))
 def run = fn io (v: int): int -> (incMut(v) + incMut(4) + selfByName(v))
 assert(run(3) == 21)

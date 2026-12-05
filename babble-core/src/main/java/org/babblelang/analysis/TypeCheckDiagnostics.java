@@ -379,6 +379,11 @@ final class TypeCheckDiagnostics {
                 checker.walk.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
+            if (checker.annotator.resolvesToCapabilityAlias(simple, checker.scopeOf(ctx))) {
+                warn("Cannot test capability with 'is'", ctx.right);
+                checker.walk.isTargetTypes.put(ctx, Type.ERROR);
+                return Type.ERROR;
+            }
         }
         Type target = checker.annotator.annotation(ctx.right, checker.scopeOf(ctx), true);
         if (target == Type.ERROR) {

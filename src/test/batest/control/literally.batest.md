@@ -238,7 +238,7 @@ def run = fn (): double -> (
     def a = V(1.0, 2.0)
     dot(a, a) + literally (dot(a, a))
 )
-def bump = fn (unique h: H): H -> (H(h.items, literally (h.count + 1)))
+def bump = fn (h: unique H): H -> (H(h.items, literally (h.count + 1)))
 assert(run() == 14.0 and bump(H(list(1), 2)).count == 3)
 ```
 

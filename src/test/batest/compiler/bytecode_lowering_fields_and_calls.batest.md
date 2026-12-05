@@ -588,8 +588,8 @@ fn f (x:int, d:obj=1:int) -> double {nothrow unique}
 
 ```babble
 def C = class () ( def m = fn (x: int, xs: int...): int -> ( x + 10 ) )
-def op1: java.util.function.IntUnaryOperator = fn (x: int, xs: int...): int -> ( x + 1 )
-def op2: java.util.function.IntUnaryOperator = C().m
+def op1: mut shared java.util.function.IntUnaryOperator = fn (x: int, xs: int...): int -> ( x + 1 )
+def op2: mut shared java.util.function.IntUnaryOperator = C().m
 assert(op1.applyAsInt(5) == 6 and op2.applyAsInt(5) == 15)
 ```
 

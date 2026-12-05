@@ -27,7 +27,7 @@ implements needs a statically known interface
 def Entry = class (def k: any, var v: any) implements java.util.Map.Entry of (any, any) (
     def getKey = fn () -> ( this.k )
     def getValue = fn () -> ( this.v )
-    def setValue = fn mut (shared x: any) -> ( def o = this.v; this.v = x; o )
+    def setValue = fn mut (x: shared any) -> ( def o = this.v; this.v = x; o )
 )
 def e = Entry("k", 42)
 assert(e.getKey() == "k" and e.setValue(99) == 42 and e.getValue() == 99)
@@ -178,12 +178,12 @@ C does not implement I1.m
 ## Error: Type error: expected (a: Box, b: Box): int, got (mut a: Box, b :...
 
 ```babble
-def mutFn = fn (mut a: Box, b: Box): int -> ( a.v = 1; b.v )
+def mutFn = fn (a: mut Box, b: Box): int -> ( a.v = 1; b.v )
 def expectedFn: fn (a: Box, b: Box): int = mutFn
 ```
 
 ```error
-Type error: expected (a: Box, b: Box): int, got (mut a: Box, b: Box): int
+Type error: expected (a: Box, b: Box): int, got (a: mut Box, b: Box): int
 ```
 
 ## Error: Type error: expected (): null, got io (values: (any | frozen any |...
@@ -193,7 +193,7 @@ def p1: fn (): null = println
 ```
 
 ```error
-Type error: expected (): null, got io (values: (any | frozen any | null)..., to: java.lang.Appendable = ...): null
+Type error: expected (): null, got io (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (x: int): null, got io (values: (any | froze...
@@ -203,7 +203,7 @@ def p2: fn (x: int): null = println
 ```
 
 ```error
-Type error: expected (x: int): null, got io (values: (any | frozen any | null)..., to: java.lang.Appendable = ...): null
+Type error: expected (x: int): null, got io (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (s: string): null, got io (values: (any | fr...
@@ -213,7 +213,7 @@ def p3: fn (s: string): null = println
 ```
 
 ```error
-Type error: expected (s: string): null, got io (values: (any | frozen any | null)..., to: java.lang.Appendable = ...): null
+Type error: expected (s: string): null, got io (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (x: int): any?, got io (values: (any | froze...
@@ -223,7 +223,7 @@ def p4: fn (x: int): any? = println
 ```
 
 ```error
-Type error: expected (x: int): any?, got io (values: (any | frozen any | null)..., to: java.lang.Appendable = ...): null
+Type error: expected (x: int): any?, got io (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (v: string): null, got io (values: (any | fr...
@@ -233,7 +233,7 @@ def bad: fn (v: string): null = print
 ```
 
 ```error
-Type error: expected (v: string): null, got io (values: (any | frozen any | null)..., to: java.lang.Appendable = ...): null
+Type error: expected (v: string): null, got io (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Case 21
@@ -257,7 +257,7 @@ Type error: expected (): double, got java.lang.Math.random
 ## Error: Type error: expected (x: any): Holder, got class Holder
 
 ```babble
-def Holder = class (def shared x: any) ()
+def Holder = class (def x: shared any) ()
 def badBorrow: fn (x: any): Holder = Holder
 ```
 
@@ -278,7 +278,7 @@ pr("")
 ## Error: Type error: expected (p: java.util.ArrayList(int)): MutBox, got cl...
 
 ```babble
-def MutBox = class (mut p: java.util.ArrayList of int) (def ok: bool = p.add(1))
+def MutBox = class (p: mut java.util.ArrayList of int) (def ok: bool = p.add(1))
 def f: fn (p: java.util.ArrayList of int): MutBox = MutBox
 ```
 
@@ -312,8 +312,8 @@ Type error: expected (x: int): int, got org.babblelang.tests.EffectsTestCase$Hos
 
 ```babble
 def fnPrint: fn io (s: string): null = println
-def fnAppend: fn io (shared c: java.lang.CharSequence): java.lang.StringBuilder = java.lang.StringBuilder().append
-def samFn: java.util.function.Function of (int, double) = java.util.function.Function(fn (x) -> ( x + 1 ))
+def fnAppend: fn io (c: shared java.lang.CharSequence): java.lang.StringBuilder = java.lang.StringBuilder().append
+def samFn: mut shared java.util.function.Function of (int, double) = java.util.function.Function(fn (x) -> ( x + 1 ))
 assert(samFn.apply(4) == 5.0)
 ```
 
@@ -331,11 +331,11 @@ No applicable overload of java.lang.Runnable for (int)
 
 ```babble
 def pickFn = fn (flag: bool) -> (
-    if flag then ( fn (mut b: Box): int -> ( b.v = 1; b.v ) )
+    if flag then ( fn (b: mut Box): int -> ( b.v = 1; b.v ) )
     else ( fn (b: Box): int -> ( b.v ) )
 )
 var rf = fn (b: Box): int -> ( b.v )
-rf = fn (mut b: Box): int -> ( b.v = 2; b.v )
+rf = fn (b: mut Box): int -> ( b.v = 2; b.v )
 def bx = Box(5)
 assert(pickFn(false)(bx) == 5 and rf(bx) == 2)
 ```
@@ -494,7 +494,7 @@ Missing type: x (recursive)
 
 ```babble
 def Runner = class () (
-    def go = fn (mut b: InitBox) -> ( b.x = 1 )
+    def go = fn (b: mut InitBox) -> ( b.x = 1 )
 )
 def InitBox = class () (
     def trigger = Runner().go(this)
@@ -563,7 +563,7 @@ def bad: fn (array of int): int = fArr
 ```
 
 ```error
-Type error: expected (p0: array of int): int, got fn of T (xs: array of T): int
+Type error: expected (p0: array of int): int, got fn of T (xs: array of borrowed T): int
 ```
 
 ## Rest-parameter function subtyping with trailing keyword-only optionals

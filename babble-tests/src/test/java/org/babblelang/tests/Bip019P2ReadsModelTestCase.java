@@ -17,7 +17,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
             throws Exception {
         String script =
                 """
-                def Counter = class (def n: int) (
+                def Counter = class (var n: int) (
                     def get = fn (): int -> (this.n)
                 )
                 def readCounter = fn (c: Counter): int -> (c.n)
@@ -26,7 +26,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
                     def c = Counter(21)
                     readViaHelper(c)
                 )
-                def onFrozen = fn (c: frozen Counter): int -> (readCounter(c))
+                def onFrozen = fn (c: shared Counter): int -> (readCounter(c))
                 def f = freeze(Counter(10))
                 onLocal() + onFrozen(f)
                 """;
@@ -37,7 +37,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
     public void testReadOfMutableGlobalBecomesVolatile() throws Exception {
         String bad =
                 """
-                def Counter = class (def n: int) ()
+                def Counter = class (var n: int) ()
                 def globalC = Counter(5)
                 def readCounter = fn (c: Counter): int -> (c.n)
                 def f = fn (): int -> (readCounter(globalC))
@@ -52,7 +52,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
 
         String good =
                 """
-                def Counter = class (def n: int) ()
+                def Counter = class (var n: int) ()
                 def globalC = Counter(5)
                 def readCounter = fn (c: Counter): int -> (c.n)
                 def f = fn volatile (): int -> (readCounter(globalC))
@@ -95,10 +95,10 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
     public void testListFromCarriesElementProvenance() {
         String bad =
                 """
-                def Item = class (def v: int) ()
-                def Holder = class (shared items: list of Item) ()
-                def leak = fn (xs: list of Item): Holder -> (
-                    def copy = list(from: xs)
+                def Item = class (var v: int) ()
+                def Holder = class (def items: mut list of mut Item) ()
+                def leak = fn (xs: list of mut Item): mut shared Holder -> (
+                    def copy = (list of mut Item)(from: xs)
                     Holder(copy)
                 )
                 """;

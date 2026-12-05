@@ -80,7 +80,7 @@ export only applies to the top-level definitions of a file: bad
 
 ```babble
 def util = import("java.util")
-def xs: java.util.List of string = util.ArrayList()
+def xs: mut java.util.List of string = util.ArrayList()
 xs.add("hi")
 assert(xs.size() == 1)
 assert(xs.get(0) == "hi")

@@ -133,11 +133,21 @@ final class TypeDisplay {
         }
         text.append(')');
         if (function.result() != Type.ERROR) {
-            text.append(": ")
-                    .append(function.returnCapability().surfacePrefixNonStored())
-                    .append(display(function.result()));
+            String retPrefix =
+                    suppressCapabilityPrefix(function.result())
+                            ? ""
+                            : function.returnCapability().surfacePrefixNonStored();
+            text.append(": ").append(retPrefix).append(display(function.result()));
         }
         return text.toString();
+    }
+
+    private static boolean suppressCapabilityPrefix(Type t) {
+        Type base = Type.withoutNull(t);
+        return Type.isCoreScalar(base)
+                || base == Type.STRING
+                || base == Type.NULL
+                || base == Type.NOTHING;
     }
 
     private static String parameter(Type.Parameter parameter) {

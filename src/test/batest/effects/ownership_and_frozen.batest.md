@@ -12,20 +12,20 @@ def id of T = fn (x: T): T -> ( x )
 ## BIP007-D7: narrowing frozen any via `is MyRecord` must not lose frozen
 
 ```babble
-def a: frozen any = MyRecord(5)
-def b: MyRecord? = if a is MyRecord then ( a ) else ( null )
+def a: shared any = Box(5)
+def b: mut Box? = if a is Box then ( a ) else ( null )
 ```
 
 ```error
-Type error: expected MyRecord?, got frozen MyRecord
+Cannot transfer const shared to mut borrowed (local b)
 ```
 
 ## BIP007-D7: narrowing frozen any via `is MyRecord` preserves frozen
 
 ```babble
-def a: frozen any = MyRecord(5)
-def c: frozen MyRecord? = if a is MyRecord then ( a ) else ( null )
-assert(c != null and c.a == 5)
+def a: shared any = Box(5)
+def c: shared Box? = if a is Box then ( a ) else ( null )
+assert(c != null and c.n == 5)
 ```
 
 ## Unique local builder mutated inside a pure function and frozen for read-only sharing
@@ -35,11 +35,11 @@ def Counter = class (var n: int = 0) (
     def inc = fn mut nothrow () -> ( this.n = this.n + 1 )
     def value = fn nothrow (): int -> ( this.n )
 )
-def build = fn (): frozen Counter -> (
+def build = fn (): unique Counter -> (
     def c = Counter(0)
     c.inc()
     c.inc()
-    freeze(c)
+    freeze(move(c))
 )
 assert(build().value() == 2)
 ```
@@ -97,28 +97,28 @@ assert(smallest(Box(7), Box(3)).n == 3)
 ## BIP016-D10 soundness: returning a unique local through id demotes uniqueness so freeze fails
 
 ```babble
-def bad = fn (): frozen Box -> (
+def bad = fn (): shared Box -> (
     def u = Box(1)
     def alias = id(u)
     discard(alias.n)
-    freeze(u)
+    freeze(move(u))
 )
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze expression: reaches a shared mutable value
 ```
 
 ## Operator method with unique parameter consumes unique local
 
 ```babble
 def B = class (var v: int) (
-    def plus = fn (unique o: B): int -> (this.v + o.v)
+    def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
 def run = fn (): int -> (
     def a = B(1)
     def x = B(2)
-    a + x
+    a + move(x)
 )
 assert(run() == 3)
 ```
@@ -127,9 +127,9 @@ assert(run() == 3)
 
 ```babble
 def B = class (var v: int) (
-    def plus = fn (unique o: B): int -> (this.v + o.v)
+    def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
-def bad = fn (shared b: B): int -> (B(1) + b)
+def bad = fn (b: mut shared B): int -> (B(1) + b)
 ```
 
 ```error
@@ -140,7 +140,7 @@ Argument for unique parameter of operator method plus must be unique
 
 ```babble
 def B = class (var v: int) (
-    def plus = fn (unique o: B): int -> (this.v + o.v)
+    def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
 def bad = fn (b: B): int -> (B(1) + b)
 ```
@@ -153,10 +153,10 @@ Borrowed parameter b escapes via operator method plus: mark parameter as shared 
 
 ```babble
 def B = class (var v: int) (
-    def plus = fn (unique o: B): int -> (this.v + o.v)
+    def plus = fn (o: mut unique B): int -> (this.v + o.v)
 )
-def bad = fn (unique b: B): int -> (
-    def r = B(1) + b
+def bad = fn (b: mut unique B): int -> (
+    def r = B(1) + move(b)
     r + b.v
 )
 ```
@@ -168,19 +168,20 @@ Use of moved variable b
 ## Mut operator method storing unique local demotes uniqueness
 
 ```babble
-def B = class (var v: int, var peer: B? = null) (
-    def plus = fn mut (shared o: B): int -> (this.peer = o; this.v + o.v)
+def B = class (var v: int) (
+    var peer: mut B? = null
+    def plus = fn mut (o: mut shared B): int -> (this.peer = o; this.v + o.v)
 )
-def bad = fn (): frozen B -> (
+def bad = fn (): shared B -> (
     def a = B(1)
     def x = B(2)
     discard(a + x)
-    freeze(x)
+    freeze(move(x))
 )
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze expression: reaches a shared mutable value
 ```
 
 ## Interface and overloaded operator methods
@@ -202,7 +203,7 @@ assert(useIface(n) == 15 and (n + "abc") == 13)
 
 ```babble
 def B = class (var v: int) (
-    def plus = fn (mut o: B): int -> (o.v += this.v; o.v)
+    def plus = fn (o: mut B): int -> (o.v += this.v; o.v)
 )
 def bad = fn (): int -> (
     def x = B(1)

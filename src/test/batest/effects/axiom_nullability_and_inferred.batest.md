@@ -58,7 +58,7 @@ assert(sameBuf(java.io.StringWriter()))
 ## Migrated `Runtime.getRuntime` and `Thread.getName` in `fn nothrow`
 
 ```babble
-def rt = fn nothrow (): java.lang.Runtime! -> (java.lang.Runtime.getRuntime())
+def rt = fn nothrow (): mut shared java.lang.Runtime! -> (java.lang.Runtime.getRuntime())
 def tn = fn nothrow (t: java.lang.Thread!): string! -> (t.getName())
 assert(rt().availableProcessors() > 0)
 assert(tn(java.lang.Thread.currentThread()).length() > 0)
@@ -126,7 +126,7 @@ assert(countToks("a,bb,ccc") == 6)
 
 ```babble
 def floorVal = fn (k: int): string! -> (
-    def m: java.util.TreeMap of (int, string) = java.util.TreeMap()
+    def m: mut java.util.TreeMap of (int, string) = java.util.TreeMap()
     m.put(10, "ten")
     def e = m.floorEntry(k)
     if e != null then (e.getValue()) else ("none")
@@ -152,7 +152,7 @@ assert(name == "onlyname" and parent == null)
 axiom java.lang.String.trim: fn ...: string!
 axiom java.io.StringWriter.getBuffer: fn ...: java.lang.StringBuffer!
 def clean = fn nothrow (s: string!): string! -> (s.trim())
-def getBuf = fn nothrow (shared sw: java.io.StringWriter!): java.lang.StringBuffer! -> (sw.getBuffer())
+def getBuf = fn nothrow (sw: mut shared java.io.StringWriter!): java.lang.StringBuffer! -> (sw.getBuffer())
 def sw = java.io.StringWriter()
 assert(clean("  hi  ") == "hi" and same(getBuf(sw), sw.getBuffer()))
 ```
@@ -181,7 +181,7 @@ def S = class () implements java.util.function.Supplier of string (
         "v=" + n
     )
 )
-def s: java.util.function.Supplier of string = S()
+def s: mut shared java.util.function.Supplier of string = S()
 assert(s.get() == "v=1")
 ```
 
@@ -285,7 +285,7 @@ axiom java.lang.String.trim: fn ... nothrow (): string!
 ## Error: `...` cannot be combined with parameter effect modifiers
 
 ```babble
-axiom java.util.List.add: fn ... (shared e: any!): bool
+axiom java.util.List.add: fn ... (e: shared any!): bool
 ```
 
 ```error

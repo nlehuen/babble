@@ -208,7 +208,7 @@ assert(total == 60)
 ## Case 15
 
 ```babble
-def sumFrozen = fn (xs: frozen list of int): int -> (
+def sumFrozen = fn (xs: shared list of int): int -> (
     var s = 0
     for v in xs then ( s += v )
     s
@@ -315,7 +315,7 @@ break outside of a loop
 ## Mutating a collection while iterating over it in a pure/hermetic function (BIP013-D8)
 
 ```babble
-def bad = fn (mut xs: list of int) -> (
+def bad = fn (xs: mut list of int) -> (
     for v in xs then (
         xs.add(v)
     )
@@ -395,7 +395,7 @@ assert(sumInter(java.util.ArrayList of int (list(2, 3))) == 5)
 ## Frozen bounded-TypeVar iterable
 
 ```babble
-def sumBound of (T: java.lang.Iterable of int) = fn (xs: frozen T): int -> (
+def sumBound of (T: java.lang.Iterable of int) = fn (xs: shared T): int -> (
     var s = 0; for v in xs then ( s += v ); s
 )
 assert(sumBound(freeze(java.util.ArrayList of int (list(4, 5)))) == 9)
@@ -440,7 +440,7 @@ Not iterable: BadCol
 
 ```babble
 def It = class (def n: int) implements java.lang.Iterable of int (
-    def iterator = fn shared (): java.util.Iterator of int -> ( list(1, 2, this.n).iterator() )
+    def iterator = fn (): mut java.util.Iterator of int -> ( list(1, 2, this.n).iterator() )
 )
 for i in It(5) then ( println(i) )
 ```
@@ -477,7 +477,7 @@ def Down = class (def n: int) implements java.util.Iterator of int (
     def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
 )
 def Box = class (def n: int) implements java.lang.Iterable of int (
-    def iterator = fn shared (): java.util.Iterator of int -> ( Down(this.n) )
+    def iterator = fn (): mut unique java.util.Iterator of int -> ( Down(this.n) )
 )
 for i in Box(2) then ( println(i) )
 ```
@@ -495,7 +495,7 @@ def Down = class (def n: int) implements java.util.Iterator of int (
     def hasNext = fn (): bool -> ( this.k > 0 )
     def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
 )
-def it: java.util.Iterator of int = Down(2)
+def it: mut java.util.Iterator of int = Down(2)
 for i in it then ( println(i) )
 def able: java.lang.Iterable of int = list(7)
 for i in able then ( println(i) )
@@ -511,9 +511,9 @@ for i in able then ( println(i) )
 
 ```babble
 def Box = class (def n: int) implements java.lang.Iterable of int (
-    def iterator = fn shared (): java.util.Iterator of int -> ( list(this.n).iterator() )
+    def iterator = fn (): mut java.util.Iterator of int -> ( list(this.n).iterator() )
 )
-def f = fn (shared mut xs: Box | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
+def f = fn (xs: mut shared Box | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
 println(f(Box(3)) + f(list(1, 2)))
 ```
 
@@ -527,7 +527,7 @@ println(f(Box(3)) + f(list(1, 2)))
 def Bag = class (def n: int) (
     def iterator = fn shared (): java.util.Iterator of int -> ( list(this.n, this.n).iterator() )
 )
-def f = fn (shared mut xs: Bag | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
+def f = fn (xs: mut shared Bag | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
 println(f(Bag(3)) + f(list(1, 2)))
 ```
 
@@ -545,7 +545,7 @@ def Tick = class (var k: int) (
     def hasNext = fn (): bool -> ( this.k > 0 )
     def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
 )
-def f = fn (shared mut xs: Bag | Tick): int -> ( var s = 0; for i in xs then ( s += i ); s )
+def f = fn (xs: mut shared Bag | Tick): int -> ( var s = 0; for i in xs then ( s += i ); s )
 println(f(Bag(5)) + f(Tick(3)))
 ```
 
@@ -561,7 +561,7 @@ def Both = class (var k: int) (
     def next = fn mut (): int -> ( this.k -= 1; 100 )
     def iterator = fn shared (): java.util.Iterator of int -> ( list(1, 2).iterator() )
 )
-def f = fn (shared mut xs: Both | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
+def f = fn (xs: mut shared Both | list of int): int -> ( var s = 0; for i in xs then ( s += i ); s )
 println(f(Both(5)) + f(list(4)))
 ```
 
@@ -576,7 +576,7 @@ def Tick = class (var k: int) (
     def hasNext = fn (): bool -> ( this.k > 0 )
     def next = fn mut (): int -> ( this.k -= 1; this.k + 1 )
 )
-def f = fn (shared mut xs: list of int | Tick): int -> ( var s = 0; for i in xs then ( s += i ); s )
+def f = fn (xs: mut shared list of int | Tick): int -> ( var s = 0; for i in xs then ( s += i ); s )
 println(f(list(10, 20)) + f(Tick(3)))
 ```
 

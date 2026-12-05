@@ -35,7 +35,7 @@ def f = overload (
     fn (x: any): string -> ( "any" ),
     fn (x: string): string -> ( "str:" + x )
 )
-def jf: java.util.function.Function of (string, string) = f
+def jf: mut shared java.util.function.Function of (string, string) = f
 def bf: fn (string): string = f
 assert(jf.apply("hi") == "str:hi" and bf("ok") == "str:ok")
 ```
@@ -119,11 +119,11 @@ Ambiguous overloads of bad: bad(C1, C1) fits fn (x: C1, y: I1): int and fn (x: I
 ## Frozen interface and mutable interface meet at frozen intersection
 
 ```babble
-def bad = overload ( fn (x: frozen I1): int -> ( 1 ), fn (x: I2): int -> ( 2 ) )
+def bad = overload ( fn (x: shared I1): int -> ( 1 ), fn (x: I2): int -> ( 2 ) )
 ```
 
 ```error
-Ambiguous overloads of bad: bad(frozen (I1 & I2)) fits fn (x: frozen I1): int and fn (x: I2): int
+Ambiguous overloads of bad: bad(I1 & I2) fits fn (x: shared I1): int and fn (x: I2): int
 ```
 
 ## Rest-first alternative with fixed alternative and keyword-only options
@@ -216,7 +216,7 @@ f(array.of(1, 2))
 ```
 
 ```error
-No applicable overload of f for (array of int): candidates are (xs: array of T), (x: string)
+No applicable overload of f for (array of int): candidates are (xs: array of borrowed T), (x: string)
 ```
 
 ## Generic rest and sequence overload alternatives accept list and array spreads

@@ -19,8 +19,8 @@ export def MyAAT = class () implements java.lang.reflect.AnnotatedType, java.lan
     def getAnnotatedOwnerType = fn (): AT? -> ( null )
     def getType = fn (): java.lang.reflect.Type -> ( java.lang.Object().getClass() )
     def getAnnotation = fn (c: any?): any? -> ( null )
-    def getAnnotations = fn (): array of Ann -> ( (array of Ann).of() )
-    def getDeclaredAnnotations = fn (): array of Ann -> ( (array of Ann).of() )
+    def getAnnotations = fn (): array of shared Ann -> ( (array of Ann).of() )
+    def getDeclaredAnnotations = fn (): array of shared Ann -> ( (array of Ann).of() )
 )
 ```
 
@@ -32,7 +32,7 @@ export def Cb = class () implements t.JavaClassDemo.TypedCallback (
     def acceptDouble = fn (v: double?): double -> ( (v!) * 2.0 )
     def acceptBool = fn (v: bool?): bool -> ( not (v!) )
     def acceptString = fn (v: string?): string -> ( (v!) + "!" )
-    def acceptRunnable = fn io (shared r: java.lang.Runnable?): int -> ( (r!).run(); 1 )
+    def acceptRunnable = fn io (r: mut shared java.lang.Runnable?): int -> ( (r!).run(); 1 )
 )
 ```
 

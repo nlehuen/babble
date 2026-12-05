@@ -222,8 +222,8 @@ assert(whileShift34() == 7)
 
 ```babble
 def Box = class (var v: int) ()
-def bump = fn (mut b: Box) -> (b.v += 10)
-def test = fn (unique b: Box): int -> (
+def bump = fn (b: mut Box) -> (b.v += 10)
+def test = fn (b: mut unique Box): int -> (
     def a = b.v
     bump(b)
     def c = b.v
@@ -238,7 +238,7 @@ assert(test(Box(3)) == 313)
 def Box = class (var v: int) (
     def inc = fn mut () -> (this.v += 10)
 )
-def test = fn (unique b: Box): int -> (
+def test = fn (b: mut unique Box): int -> (
     def a = b.v
     b.inc()
     def c = b.v
@@ -251,8 +251,8 @@ assert(test(Box(3)) == 313)
 
 ```babble
 def Box = class (var v: int) ()
-def Wrap = record (b: Box) ()
-def test = fn io (unique b: Box): int -> (
+def Wrap = class (def b: mut Box) ()
+def test = fn io (b: mut unique Box): int -> (
     def a = b.v
     def w = Wrap(b)
     w.b.v = 99
@@ -266,11 +266,11 @@ assert(test(Box(3)) == 399)
 
 ```babble
 def Box = class (var v: int) ()
-def swapWrite = fn (mut a: Box, mut b: Box) -> (
+def swapWrite = fn (a: mut Box, b: mut Box) -> (
     a.v = 77
     b.v = 88
 )
-def test = fn (unique a: Box, mut b: Box, flag: bool): int -> (
+def test = fn (a: mut unique Box, b: mut Box, flag: bool): int -> (
     def first = a.v
     swapWrite(a, b)
     def second = if flag then (a.v) else (a.v + 1)
@@ -831,10 +831,10 @@ Mutable classes, `frozen` mutable collections, records holding a `frozen` mutabl
 
 ```babble
 def C = class (def x: int) ()
-def Wrap = record (xs: frozen list of int) ()
+def Wrap = record (xs: list of int) ()
 def mkC = fn (a: int): C -> ( C(a) )
 def mkW = fn (): Wrap -> ( Wrap(freeze(list(1))) )
-def fl = fn (): frozen list of int -> ( freeze(list(1)) )
+def fl = fn (): unique list of int -> ( freeze(list(1)) )
 def mkL = fn (a: int) -> ( def L = record (x: int) (); L(a) )
 println(same(fl(), fl()) or same(mkC(1), mkC(1)) or same(mkW(), mkW()) or same(mkL(1), mkL(1)))
 ```
@@ -865,7 +865,7 @@ println(cnt)
 
 ```babble
 def I = interface ( def bump: fn mut (): int )
-def mk = fn (): I -> ( object implements I ( var n: int = 0; def bump = fn mut (): int -> ( this.n += 1; this.n ) ) )
+def mk = fn (): mut unique I -> ( object implements I ( var n: int = 0; def bump = fn mut (): int -> ( this.n += 1; this.n ) ) )
 def a = mk()
 def b = mk()
 a.bump()
@@ -926,7 +926,7 @@ println(f(z))
 ## HirLicmPass must not hoist fresh reference-identity allocation out of loop breaking same() (BIP032 round 20)
 
 ```babble
-def W = record (xs: frozen list of int) ()
+def W = record (xs: list of int) ()
 def mk = fn nothrow (a: int): W -> ( if a == -9 then ( return W(freeze(list())) ); W(freeze(list(a))) )
 export def test = fn (k: int): bool -> (
     var p: W? = null; var d = false; var i = 0

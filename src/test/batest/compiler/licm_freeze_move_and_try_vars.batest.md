@@ -13,7 +13,7 @@ def bigSink = fn nothrow (x: double): double -> (return x; x)
 
 ```babble
 def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (return k + 2; k))
-def run = fn (n: int, mc: PC, fmc: frozen PC): double -> (
+def run = fn (n: int, mc: PC, fmc: shared PC): double -> (
     def mCls = java.lang.Math; var a = 0.0; var i = 0
     while i < n then (a += double(mc.pm(n) + fmc.pm(n)) + mCls.sin(0.0); i += 1); a
 )
@@ -40,13 +40,11 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
   (def a 0.0:double)
   (def i 0:int)
   (block
-    (def $licm0 (+:int var(n) 2:int))
-    (block
-      (def $licm1 (+:int (+:int var(n) 2:int) var($licm0)))
-      (while (<:bool var(i) var(n))
-        (block
-          (set a += (+:double (call name(double) var($licm1)) 0.0:double))
-          (set i += 1:int)))))
+    (def $licm0 (+:int (+:int var(n) var(n)) 4:int))
+    (while (<:bool var(i) var(n))
+      (block
+        (set a += (+:double (call name(double) var($licm0)) 0.0:double))
+        (set i += 1:int))))
   var(a)
 ```
 
@@ -72,7 +70,7 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
 def PI = interface (def m = fn nothrow (k: int): int -> (return k + 1; k))
 def PC = class () implements PI ()
 def PR = record (x: int) implements PI ()
-def run = fn (n: int, vi: PI, fvi: frozen PI, pr: PR): int -> (
+def run = fn (n: int, vi: PI, fvi: shared PI, pr: PR): int -> (
     var a = 0; var i = 0
     while i < n then (a += vi.m(n) + fvi.m(n) + pr.m(n); i += 1); a
 )
@@ -123,12 +121,12 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 
 ```babble
 def bm = fn (s: list of int): int -> (return s.size(); 0)
-def bf = fn nothrow (s: frozen array of int): int -> (return s.size(); 0)
+def bf = fn nothrow (s: shared array of int): int -> (return s.size(); 0)
 def run = fn (n: int, x: int): double -> (
   var a = 0.0; var i = 0
   while i < n then (
     def s = list(1); def r = array.of(1, 2)
-    a += double(bm(move(s)) + bf(freeze(r))) + bigSink((x + 1)); i += 1
+    a += double(bm(move(s)) + bf(freeze(move(r)))) + bigSink((x + 1)); i += 1
   ); a
 )
 assert(run(2, 3) == 14.0)
@@ -143,7 +141,7 @@ fn run (n:int, x:int) -> double {pure unique}
     (block
       (def s (core-new list 1:int))
       (def r (array-new OF 1:int 2:int))
-      (set a += (+:double (call name(double) (+:int (call-fn bm (move var(s))) (call-fn bf (freeze var(r))))) (call-fn bigSink (widen[double] (+:int var(x) 1:int)))))
+      (set a += (+:double (call name(double) (+:int (call-fn bm (move var(s))) (call-fn bf (freeze (move var(r)))))) (call-fn bigSink (widen[double] (+:int var(x) 1:int)))))
       (set i += 1:int)))
   var(a)
 ```
@@ -165,7 +163,7 @@ fn run (n:int, x:int) -> double {pure unique}
         (set a += (+:double (call name(double) (+:int (block
                   (def s#2 (move var(s#1)))
                   (jcall List.size var(s#2))) (block
-                  (def s#3 (freeze var(r)))
+                  (def s#3 (freeze (move var(r))))
                   (array-op SIZE var(s#3))))) var($licm0)))
         (set i += 1:int))))
   var(a)
@@ -183,7 +181,7 @@ fn run (n:int, x:int) -> double {pure unique}
       (set a += (+:double (call name(double) (+:int (block
                 (def s#2 (move var(s#1)))
                 (jcall List.size var(s#2))) (block
-                (def s#3 (freeze var(r)))
+                (def s#3 (freeze (move var(r))))
                 (array-op SIZE var(s#3))))) (block
             (def x#2 (widen[double] (+:int var(x#1) 1:int)))
             var(x#2))))

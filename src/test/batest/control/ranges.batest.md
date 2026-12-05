@@ -205,7 +205,7 @@ expectEq(back.end(), 5)
 ## Range as Iterable and explicit iterator()
 
 ```babble
-def sumIter = fn io (shared xs: java.lang.Iterable of int): int -> (
+def sumIter = fn io (xs: shared java.lang.Iterable of int): int -> (
     var total = 0
     def it = xs.iterator()
     while it.hasNext() then ( total += it.next() )
@@ -280,7 +280,7 @@ assert(not li.hasNext())
 ## Exhausted and empty range iterators throw NoSuchElementException
 
 ```babble
-def drained of T = fn io (mut it: java.util.Iterator of T): bool -> (
+def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
     while it.hasNext() then ( it.next() )
     try (
         it.next()

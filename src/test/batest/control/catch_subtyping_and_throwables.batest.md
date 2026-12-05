@@ -17,17 +17,17 @@ def ErrAB = record (v: int) implements ISub, IOther (
     def tag = fn (): int -> ( this.v )
     def code = fn (): int -> ( this.v )
 )
-def FrozenErr = type frozen ErrA
+def FrozenErr = type shared ErrA
 def ArrAlias of T = type array of T
 ```
 
 ## Throw frozen, bounded generic, and union throwables
 
 ```babble
-def rethrow of (T: IBase) = fn (shared e: T): int -> (
+def rethrow of (T: IBase) = fn (e: shared T): int -> (
     try ( throw e ) catch x: IBase then ( x.tag() )
 )
-def f1 = fn (x: frozen ErrA): int -> (
+def f1 = fn (x: shared ErrA): int -> (
     try ( throw x ) catch e: ErrA then ( e.v )
 )
 def f2 = fn (x: ErrA | ErrB): int -> (
@@ -109,7 +109,7 @@ assert(f(false) == 1)
 ## Throw unbounded type parameter is rejected
 
 ```babble
-def bad of T = fn (shared x: T) -> ( throw x )
+def bad of T = fn (x: shared T) -> ( throw x )
 ```
 
 ```error
@@ -119,7 +119,7 @@ Type error: cannot throw T
 ## Throw union containing non-throwable scalar is rejected
 
 ```babble
-def bad = fn (shared x: ErrA | int) -> ( throw x )
+def bad = fn (x: shared ErrA | int) -> ( throw x )
 ```
 
 ```error
@@ -129,7 +129,7 @@ Type error: cannot throw ErrA | int
 ## Throw intersection of non-throwable Java interfaces is rejected
 
 ```babble
-def bad = fn (shared x: java.lang.Runnable & java.lang.AutoCloseable) -> ( throw x )
+def bad = fn (x: shared java.lang.Runnable & java.lang.AutoCloseable) -> ( throw x )
 ```
 
 ```error
@@ -139,11 +139,11 @@ Type error: cannot throw java.lang.Runnable & java.lang.AutoCloseable
 ## Catch parenthesized frozen type is rejected
 
 ```babble
-try ( 1 ) catch e: frozen (ErrA) then ( 2 )
+try ( 1 ) catch e: shared (ErrA) then ( 2 )
 ```
 
 ```error
-Cannot catch 'frozen' type: frozen ErrA
+Cannot catch capability-qualified type: shared(ErrA)
 ```
 
 ## Catch type alias expanding to frozen type is rejected
@@ -153,7 +153,7 @@ try ( 1 ) catch e: FrozenErr then ( 2 )
 ```
 
 ```error
-Cannot catch 'frozen' type: frozen ErrA
+Cannot catch capability-qualified type: FrozenErr
 ```
 
 ## Catch void is rejected as non-exception type

@@ -345,9 +345,9 @@ public class StdContractTestCase {
                 def atoms = import("std/atoms")
                 def g = import("std/greet")
                 def C = class () implements atoms.Closer (
-                    def close = fn io (): null -> (null)
+                    def close = fn io mut (): null -> (null)
                 )
-                def c: atoms.Closer = C()
+                def c: mut atoms.Closer = C()
                 c.close()
                 println(g.hello("babble"))
                 """);
