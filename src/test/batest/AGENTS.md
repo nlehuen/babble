@@ -47,24 +47,23 @@ A non-empty `<reason>` is required — bare `large` or `large=""` is rejected by
 
 Each `.batest.md` file should test **one coherent aspect of the language** and live in the matching topic directory under `src/test/batest/`:
 
-|   Directory   |                                                                                                                                                                                                                                  Focus                                                                                                                                                                                                                                  |
-|---------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `syntax/`     | Lexing, parsing, significant newlines, continuations, syntax errors                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `primitives/` | Scalars (`byte`..`double`, `bool`, `char`, `string`), arithmetic, conversions                                                                                                                                                                                                                                                                                                                                                                                           |
-| `control/`    | Blocks, scoping, `if`/`else`, `while`, `for`, `break`/`continue`, `return`, `try`/`catch`/`finally`                                                                                                                                                                                                                                                                                                                                                                     |
-| `functions/`  | Calls, arity, named/default parameters, closures, cells, recursion                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `objects/`    | Classes, records, objects, interfaces, `super`, operator methods, compound assignment                                                                                                                                                                                                                                                                                                                                                                                   |
-| `types/`      | Inference, widening, unions, nullables, narrowing, `?.`, generics, arrays, intersections, aliases, casts                                                                                                                                                                                                                                                                                                                                                                |
-| `effects/`    | Purity, `io`/`volatile`/`mut`/`borrow`/`unique`/`frozen`, `calling` HOF forwarding, axioms                                                                                                                                                                                                                                                                                                                                                                              |
-| `modules/`    | `export`/`import`, virtual modules, cycles, cross-module types and effects                                                                                                                                                                                                                                                                                                                                                                                              |
-| `sessions/`   | Multi-input `BabbleSession` (`;; babble session`), shadowing, cross-input caches                                                                                                                                                                                                                                                                                                                                                                                        |
-| `java/`       | Java packages, classes, overloads, fields, arrays, functional interfaces, exceptions, nullability                                                                                                                                                                                                                                                                                                                                                                       |
-| `compiler/`   | JVM interface lowering, Java bridges, HIR optimizer passes & IR goldens, bytecode edge cases                                                                                                                                                                                                                                                                                                                                                                            |
-| `zoo/`        | The exhibits of the `BIP045` Optimization Zoo, one file per enclosure: Before as the case, After as its `babble equivalent` block (`BIP045-I1`); each case is anchored `<a id="<id>"></a>` and links back to its exhibit, which `docs/design/bip045_the-optimization-zoo.md` describes and links to instead of copying the code; each file opens and closes with a link to the previous enclosure, BIP045 and the next one (`OptimizationZooTestCase` checks the links) |
-| `caches/`     | Polymorphic and megamorphic `invokedynamic` inline caches                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `runtime/`    | Shared runtime helpers and boundary edge cases                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `soundness/`  | Permanent CI regressions promoted from `BIP032` adversarial soundness campaigns                                                                                                                                                                                                                                                                                                                                                                                         |
-| `jailbreaks/` | **Quarantined** unfixed `BIP032` jailbreaks — explicitly excluded from normal CI (`BatestTestCase`, `WasmBatestTestCase`, `FormatterTestCase`, `ParserGrammarTestCase`); reproduce & verify only inside isolated `-crib` (`BIP041`)                                                                                                                                                                                                                                     |
+- `syntax/`: Lexing, parsing, significant newlines, continuations, syntax errors
+- `primitives/`: Scalars (`byte`..`double`, `bool`, `char`, `string`), arithmetic, conversions
+- `control/`: Blocks, scoping, `if`/`else`, `while`, `for`, `break`/`continue`, `return`, `try`/`catch`/`finally`
+- `functions/`: Calls, arity, named/default parameters, closures, cells, recursion
+- `objects/`: Classes, records, objects, interfaces, `super`, operator methods, compound assignment
+- `types/`: Inference, widening, unions, nullables, narrowing, `?.`, generics, arrays, intersections, aliases, casts
+- `effects/`: Purity, `io`/`volatile`/`mut`/`borrow`/`unique`/`frozen`, `calling` HOF forwarding, axioms
+- `modules/`: `export`/`import`, virtual modules, cycles, cross-module types and effects
+- `sessions/`: Multi-input `BabbleSession` (`;; babble session`), shadowing, cross-input caches
+- `java/`: Java packages, classes, overloads, fields, arrays, functional interfaces, exceptions, nullability
+- `compiler/`: JVM interface lowering, Java bridges, HIR optimizer passes & IR goldens, bytecode edge cases
+- `std/`: Standard library (`std/*`) behavioral contracts, portable overlays, and parity specs
+- `zoo/`: The exhibits of the `BIP045` Optimization Zoo, one file per enclosure: Before as the case, After as its `babble equivalent` block (`BIP045-I1`); each case is anchored `<a id="<id>"></a>` and links back to its exhibit, which `docs/design/bip045_the-optimization-zoo.md` describes and links to instead of copying the code; each file opens and closes with a link to the previous enclosure, BIP045 and the next one (`OptimizationZooTestCase` checks the links)
+- `caches/`: Polymorphic and megamorphic `invokedynamic` inline caches
+- `runtime/`: Shared runtime helpers and boundary edge cases
+- `soundness/`: Permanent CI regressions promoted from `BIP032` adversarial soundness campaigns
+- `jailbreaks/`: **Quarantined** unfixed `BIP032` jailbreaks — explicitly excluded from normal CI (`BatestTestCase`, `WasmBatestTestCase`, `FormatterTestCase`, `ParserGrammarTestCase`); reproduce & verify only inside isolated `-crib` (`BIP041`)
 
 Name new files after the language feature (`types/type_aliases.batest.md`, `control/for_loops.batest.md`), not after implementation phases (`*_p1.batest.md`), grab-bag buckets (`*_edges.batest.md`), or numbered chunks (`*_1.batest.md`, `*_2.batest.md`).
 
@@ -194,23 +193,24 @@ rg -n ';; QUESTIONABLE' src/test/batest/
 rg -n 'large=' src/test/batest/
 ```
 
-Run a single file, glob, `#N` / `:line`, or `@caseName` across all three modes (fast inner loop, no JaCoCo):
+Run a single file, glob, `#N` / `:line`, or `@caseName` (fast inner loop, no JaCoCo):
 
 ```bash
-mvn -q test -Dtest=BatestTestCase -Dbatest.filter=types/type_aliases.batest.md
-mvn -q test -Dtest=BatestTestCase -Dbatest.filter=algebraic_simplify@idempotent
+./src/tools/ci_gate.sh --mode interpret --batest-filter types/type_aliases.batest.md --skip-spotless
+mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=types/type_aliases.batest.md
+mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=algebraic_simplify@idempotent
 ```
 
 Bless stale exact-golden IR blocks on behaviorally-passing cases (inspect `git diff` and re-run without the flag):
 
 ```bash
-mvn -q test -Dtest=BatestTestCase -Dbatest.filter=compiler/ -Dbatest.updateIr=true
+mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=compiler/ -Dbatest.updateIr=true
 ```
 
 Verify pure `PredictionMode.SLL` parsing across all `.batest.md` files:
 
 ```bash
-mvn -q test -Dtest=ParserGrammarTestCase
+mvn -q -pl babble-tests test -Dtest=ParserGrammarTestCase
 ```
 
 Run the full 4-JVM 7-scope JaCoCo coverage gate (`>= 80%` line and `>= 80%` branch coverage per scope from `.batest.md` alone, `>= 90%` combined with the Java unit-test coverage shard, or the scope's own target or branch floor in `src/test/coverage-gate.properties`, `98%` for the Interpreter):
@@ -222,5 +222,6 @@ mvn -q verify -Pbatest
 Re-render the report or inspect classes from existing JaCoCo XMLs without re-running tests:
 
 ```bash
-mvn -q exec:java@batest-report -Pbatest -Dbatest.inspect=HirEmitter,ClassGen -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0
+./src/tools/ci_gate.sh --report-only --inspect HirEmitter,ClassGen
+mvn -q -pl babble-tests exec:java@batest-report -Pbatest -Dbatest.inspect=HirEmitter,ClassGen -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0
 ```
