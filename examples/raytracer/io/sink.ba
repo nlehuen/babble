@@ -11,7 +11,7 @@ export def PixelSink = interface (
 
 export def renderSequential = fn io (
     scene: Scene,
-    mut sink: PixelSink,
+    sink: mut PixelSink,
     seed: int = scene.defaultSeed
 ): null -> (
     def cam = scene.camera

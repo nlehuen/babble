@@ -975,8 +975,10 @@ final class TypeChecker {
         if (ScopeAnalysis.isParamDecl(declaration)
                 && ScopeAnalysis.paramType(declaration) != null) {
             Type declared =
-                    annotator.annotation(
-                            ScopeAnalysis.paramType(declaration), scopeOf(declaration));
+                    ScopeAnalysis.isParamRest(declaration)
+                            ? annotator.annotation(
+                                    ScopeAnalysis.paramType(declaration), scopeOf(declaration))
+                            : annotator.declaredType(declaration);
             if (ScopeAnalysis.isParamRest(declaration) && declared != Type.ERROR) {
                 if (ScopeAnalysis.isParamRestNullable(declaration)) {
                     declared = Type.nullable(declared);
@@ -1386,6 +1388,15 @@ final class TypeChecker {
         callableTyper.subsumes(site, target, actual, expected);
     }
 
+    void subsumesBorrow(ParserRuleContext site, Type actual, Type expected) {
+        callableTyper.subsumesBorrow(site, actual, expected);
+    }
+
+    void subsumesBorrow(
+            ParserRuleContext site, ParserRuleContext target, Type actual, Type expected) {
+        callableTyper.subsumesBorrow(site, target, actual, expected);
+    }
+
     void coerce(ParserRuleContext site, Type actual, Type target) {
         callableTyper.coerce(site, actual, target);
     }
@@ -1753,7 +1764,11 @@ final class TypeChecker {
     Type parameterType(ParserRuleContext parameter, ScopeNode scope) {
         BabbleParser.TypeContext paramType = ScopeAnalysis.paramType(parameter);
         if (paramType != null) {
-            return annotator.annotation(paramType, scope);
+            org.babblelang.analysis.model.Capability.Position pos =
+                    parameter instanceof BabbleParser.ClassParamContext
+                            ? org.babblelang.analysis.model.Capability.Position.STORED
+                            : org.babblelang.analysis.model.Capability.Position.PARAM;
+            return annotator.qualAnnotation(paramType, scope, pos).type();
         }
         if (!inFile(parameter) && pass.session != null) {
             Type frozen = pass.session.declarationTypes.get(parameter);

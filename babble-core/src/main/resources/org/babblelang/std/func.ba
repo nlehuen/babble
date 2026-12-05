@@ -557,13 +557,13 @@ def ChunkedSource of T = class (
 
 ;; Internal helpers for Seq terminal sinks (taking Iterable of T so `this` is never mutated)
 
-def toListOf = fn of T (xs: Iterable of T): mut unique list of T -> (
+def toListOf = fn of T (xs: Iterable of shared T): mut unique list of T -> (
     def out = list of T ()
     for x in xs then (out.add(x))
     out
 )
 
-def toSetOf = fn of T (xs: Iterable of T): mut unique set of T -> (
+def toSetOf = fn of T (xs: Iterable of shared T): mut unique set of T -> (
     def out = set of T ()
     for x in xs then (out.add(x))
     out
@@ -625,7 +625,7 @@ export def map = fn of (T, R) calling f (xs: Iterable of T, f: fn (T): shared R)
     out
 )
 
-export def filter = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): mut unique list of T -> (
+export def filter = fn of T calling pred (xs: Iterable of shared T, pred: fn (T): bool): mut unique list of T -> (
     def out = list of T ()
     for x in xs then (
         if pred(x) then (out.add(x))
@@ -683,8 +683,8 @@ export def all = fn of T calling pred (xs: Iterable of T, pred: fn (T): bool): b
 )
 
 export def zip = fn of (A, B) (
-    xs: Iterable of A,
-    ys: Iterable of B
+    xs: Iterable of shared A,
+    ys: Iterable of shared B
 ): mut unique list of (Pair of (A, B)) -> (
     def out = list of (Pair of (A, B)) ()
     def itA = xs.iterator()
@@ -695,7 +695,7 @@ export def zip = fn of (A, B) (
     out
 )
 
-export def distinct = fn of T (xs: Iterable of T): mut unique list of T -> (
+export def distinct = fn of T (xs: Iterable of shared T): mut unique list of T -> (
     def seen = set of T ()
     def out = list of T ()
     for x in xs then (
@@ -705,7 +705,7 @@ export def distinct = fn of T (xs: Iterable of T): mut unique list of T -> (
 )
 
 export def partition = fn of T calling pred (
-    xs: Iterable of T,
+    xs: Iterable of shared T,
     pred: fn (T): bool
 ): Pair of (list of T, list of T) -> (
     def yes = list of T ()
@@ -717,7 +717,7 @@ export def partition = fn of T calling pred (
 )
 
 export def groupBy = fn of (T, K) calling keyFn (
-    xs: Iterable of T,
+    xs: Iterable of shared T,
     keyFn: fn (T): shared K
 ): mut unique map of (K, list of T) -> (
     def items = list of T ()

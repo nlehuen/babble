@@ -311,7 +311,12 @@ final class CallableTyper {
 
     Type expectedReturnType(BabbleParser.FunctionLiteralContext function) {
         if (function.type() != null) {
-            return checker.annotator.annotation(function.type(), checker.scopeOf(function));
+            return checker.annotator
+                    .qualAnnotation(
+                            function.type(),
+                            checker.scopeOf(function),
+                            org.babblelang.analysis.model.Capability.Position.RETURN)
+                    .type();
         }
         return checker.walk.contextualReturnTypes.get(function);
     }
@@ -529,13 +534,27 @@ final class CallableTyper {
         if (function.type() == null) {
             return;
         }
-        Type expected = checker.annotator.annotation(function.type(), checker.scopeOf(function));
+        org.babblelang.analysis.model.QualType qt =
+                checker.annotator.qualAnnotation(
+                        function.type(),
+                        checker.scopeOf(function),
+                        org.babblelang.analysis.model.Capability.Position.RETURN);
+        Type expected = qt.type();
+        boolean borrow = qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED;
         List<BabbleParser.ExpressionContext> statements = function.functionBlock.expression();
         if (statements.isEmpty()) {
-            subsumes(function.functionBlock, null, Type.NULL, expected);
+            if (borrow) {
+                subsumesBorrow(function.functionBlock, null, Type.NULL, expected);
+            } else {
+                subsumes(function.functionBlock, null, Type.NULL, expected);
+            }
         } else {
             BabbleParser.ExpressionContext last = statements.get(statements.size() - 1);
-            subsumes(last, function.functionBlock, checker.synth(last), expected);
+            if (borrow) {
+                subsumesBorrow(last, function.functionBlock, checker.synth(last), expected);
+            } else {
+                subsumes(last, function.functionBlock, checker.synth(last), expected);
+            }
         }
     }
 
@@ -554,12 +573,17 @@ final class CallableTyper {
     }
 
     void subsumesBorrow(ParserRuleContext site, Type actual, Type expected) {
+        subsumesBorrow(site, site, actual, expected);
+    }
+
+    void subsumesBorrow(
+            ParserRuleContext errorSite, ParserRuleContext widenSite, Type actual, Type expected) {
         if (actual != Type.ERROR
                 && expected != Type.ERROR
                 && !checker.algebra.borrowAssignable(actual, expected)) {
-            reportTypeMismatch(actual, expected, site);
+            reportTypeMismatch(actual, expected, errorSite);
         }
-        coerce(site, actual, expected);
+        coerce(widenSite, actual, expected);
     }
 
     /**

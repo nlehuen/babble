@@ -21,8 +21,8 @@ export def ceilingLight: AreaLight = AreaLight(
     Vec3(15.0, 15.0, 15.0)
 )
 
-export def buildList = fn (): unique HittableList -> (
-    def world: HittableList = HittableList()
+export def buildList = fn (): mut unique HittableList -> (
+    def world = HittableList()
 
     def red = Lambertian(Vec3(0.65, 0.05, 0.05))
     def white = Lambertian(Vec3(0.73, 0.73, 0.73))
@@ -61,8 +61,8 @@ export def build = fn (
     maxDepth: int = 10,
     seed: int = 2026
 ): Scene -> (
-    def worldList: HittableList = buildList()
-    def lights: list of AreaLight = list()
+    def worldList = buildList()
+    def lights = list of AreaLight ()
     lights.add(ceilingLight)
     def camera: Camera = Camera(
         aspectRatio: 1.0,
@@ -76,7 +76,7 @@ export def build = fn (
         defocusAngle: 0.0,
         focusDist: 800.0,
         background: SolidBackground(Vec3.zero),
-        lights: lights
+        lights: freeze(move(lights))
     )
     Scene("cornell-box", BVHNode.fromList(worldList), camera, seed)
 )

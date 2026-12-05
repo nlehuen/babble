@@ -51,7 +51,7 @@ export def Ellipsoid = class (
     )
 
     ;; Secondary constructor for an axis-aligned ellipsoid.
-    init (center: Vec3, rx: double, ry: double, rz: double, mat: Material) -> (
+    init (center: Vec3, rx: double, ry: double, rz: double, mat: shared Material) -> (
         this(center, Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, 0.0, 1.0), rx, ry, rz, mat)
     )
 
@@ -95,25 +95,25 @@ export def Ellipsoid = class (
 
     def kind = fn (): string -> ("ellipsoid")
 ) static (
-    def axisAligned = fn (center: Vec3, rx: double, ry: double, rz: double, mat: Material): Ellipsoid -> (
+    def axisAligned = fn (center: Vec3, rx: double, ry: double, rz: double, mat: shared Material): Ellipsoid -> (
         this(center, Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, 0.0, 1.0), rx, ry, rz, mat)
     )
 
-    def rotatedX = fn (center: Vec3, rx: double, ry: double, rz: double, angleDeg: double, mat: Material): Ellipsoid -> (
+    def rotatedX = fn (center: Vec3, rx: double, ry: double, rz: double, angleDeg: double, mat: shared Material): Ellipsoid -> (
         def rad: double = math.toRadians(angleDeg)
         def ca: double = math.cos(rad)
         def sa: double = math.sin(rad)
         this(center, Vec3(1.0, 0.0, 0.0), Vec3(0.0, ca, sa), Vec3(0.0, -sa, ca), rx, ry, rz, mat)
     )
 
-    def rotatedY = fn (center: Vec3, rx: double, ry: double, rz: double, angleDeg: double, mat: Material): Ellipsoid -> (
+    def rotatedY = fn (center: Vec3, rx: double, ry: double, rz: double, angleDeg: double, mat: shared Material): Ellipsoid -> (
         def rad: double = math.toRadians(angleDeg)
         def ca: double = math.cos(rad)
         def sa: double = math.sin(rad)
         this(center, Vec3(ca, 0.0, -sa), Vec3(0.0, 1.0, 0.0), Vec3(sa, 0.0, ca), rx, ry, rz, mat)
     )
 
-    def rotatedZ = fn (center: Vec3, rx: double, ry: double, rz: double, angleDeg: double, mat: Material): Ellipsoid -> (
+    def rotatedZ = fn (center: Vec3, rx: double, ry: double, rz: double, angleDeg: double, mat: shared Material): Ellipsoid -> (
         def rad: double = math.toRadians(angleDeg)
         def ca: double = math.cos(rad)
         def sa: double = math.sin(rad)

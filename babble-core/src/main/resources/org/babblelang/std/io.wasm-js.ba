@@ -45,8 +45,9 @@ def parseHostError = fn (raw: string, p: string?): core.IoError -> (
 )
 
 def JsFileReader = class (
-    private def inner: mut core.BytesReader
+    data: array of byte
 ) implements core.FileReader (
+    private def inner: mut core.BytesReader = core.BytesReader(data)
     def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         this.inner.read(buf, offset, len)
     )
@@ -93,7 +94,7 @@ def JsFs = class () implements core.Fs (
     )
 
     def openRead = fn io (p: core.Path | string): mut unique core.FileReader -> (
-        JsFileReader(core.BytesReader(this.readBytes(p)))
+        JsFileReader(this.readBytes(p))
     )
 
     def openWrite = fn io (p: core.Path | string, append: bool = false): mut unique core.FileWriter -> (

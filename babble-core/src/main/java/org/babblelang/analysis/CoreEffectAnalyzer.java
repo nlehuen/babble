@@ -1247,7 +1247,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                         : (initCap.isMut()
                                                 ? Capability.MUT_SHARED
                                                 : Capability.CONST_SHARED));
-                ec.bindingCapabilities.put(binding, globalCap);
+                flow.setBindingCap(binding, globalCap);
+                ec.recordBindingCap(binding, globalCap);
             }
             if (init != null && init.sourceBinding() != null && flow.heap.isOwnedShell(init)) {
                 EffectEscapeRules.demoteToShared(state, init);

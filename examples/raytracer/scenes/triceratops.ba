@@ -89,7 +89,7 @@ def worldToHead = fn (p: Vec3): Vec3 -> (
 )
 
 ;; Places a head-local SDF into world space.
-def placeInHead = fn (inner: frozen Sdf): SdfTranslate -> (
+def placeInHead = fn (inner: shared Sdf): SdfTranslate -> (
     SdfTranslate(
         SdfRotateY(SdfRotateX(SdfRotateZ(inner, headRollDeg), headPitchDeg), headYawDeg),
         headCenter
@@ -164,16 +164,16 @@ def FrillShieldSdf = record (
 ;; plump purple cel body, pale-lavender rounded chest/belly crescent/under-tail with crisp 3D ink seams,
 ;; leg tuck/thigh creases, and 12 cute cream pebble toes with crisp ink borders.
 def BodyMaterialField = record (
-    torsoAndTail: frozen Sdf,
-    legs: frozen Sdf,
-    toes: frozen Sdf,
-    bellyRegion: frozen Sdf,
+    torsoAndTail: Sdf,
+    legs: Sdf,
+    toes: Sdf,
+    bellyRegion: Sdf,
     matBody: Toon,
     matBelly: Toon,
     matCream: Toon,
     matInk: Emissive
 ) implements MaterialField (
-    def sample = fn (p: Vec3, normal: Vec3): Material -> (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
         def dToes: double = this.toes.distance(p)
         def dLegs: double = this.legs.distance(p)
         if dToes <= 0.003 then (
@@ -214,7 +214,7 @@ def BodyMaterialField = record (
 ;; Shades the curved 3D 5-petal frill + 9 cream osteoderm studs + pastel rim highlight + 4 valley fold creases.
 def FrillMaterialField = record (
     shield: FrillShieldSdf,
-    osteoderms: frozen Sdf,
+    osteoderms: Sdf,
     frillOffset: Vec3,
     frillYawRelDeg: double,
     frillPitchDeg: double,
@@ -238,7 +238,7 @@ def FrillMaterialField = record (
         this.fSinX = math.sin(rx)
     )
 
-    def sample = fn (p: Vec3, normal: Vec3): Material -> (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
         def dOst: double = this.osteoderms.distance(p)
         if dOst <= 0.004 then (
             return this.matCream
@@ -290,7 +290,7 @@ def HeadMaterialField = record (
     matEyeDark: Emissive,
     matInk: Emissive
 ) implements MaterialField (
-    def sample = fn (p: Vec3, normal: Vec3): Material -> (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
         def h: Vec3 = worldToHead(p)
 
         if h.z > 0.06 then (
@@ -379,13 +379,13 @@ def HeadMaterialField = record (
 
 ;; Shades the bright lime-green pacifier (butterfly shield, crisp center button, hollow 3D pull ring).
 def PacifierMaterialField = record (
-    ringSdf: frozen Sdf,
-    buttonSdf: frozen Sdf,
+    ringSdf: Sdf,
+    buttonSdf: Sdf,
     matPacifier: Toon,
     matPacifierDark: Emissive,
     matInk: Emissive
 ) implements MaterialField (
-    def sample = fn (p: Vec3, normal: Vec3): Material -> (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
         def dRing: double = this.ringSdf.distance(p)
         def dBtn: double = this.buttonSdf.distance(p)
         if dBtn <= 0.004 then (
@@ -435,7 +435,7 @@ def makeCurvedHorn = fn (
 
 ;; ---------------------------------------------------------------- Scene Builder
 
-export def buildList = fn (): unique HittableList -> (
+export def buildList = fn (): mut unique HittableList -> (
     def lightBody: Vec3 = Vec3(0.18, 0.68, 0.71)
     def lightHead: Vec3 = Vec3(0.06, 0.72, 0.69)
     def lightFrill: Vec3 = Vec3(-0.12, 0.46, 0.88)
@@ -457,7 +457,7 @@ export def buildList = fn (): unique HittableList -> (
     def matEyeDark = Emissive(colEyeDark)
     def matInk = Emissive(colOutline)
 
-    def world: HittableList = HittableList()
+    def world = HittableList()
 
     ;; ================================================================
     ;; 1. PLUMP POT-BELLY TORSO + SLEEK CURVED TAIL + 4 CHUBBY LEGS + 12 PEBBLE TOES
@@ -758,7 +758,7 @@ export def build = fn (
     maxDepth: int = 5,
     seed: int = 42
 ): Scene -> (
-    def worldList: HittableList = buildList()
+    def worldList = buildList()
     def camera: Camera = Camera(
         aspectRatio: 1.0,
         imageWidth: imageWidth,

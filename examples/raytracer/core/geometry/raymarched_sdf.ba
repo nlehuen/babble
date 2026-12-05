@@ -22,11 +22,11 @@ def Sdf = import("sdf.ba").Sdf
 
 export def MaterialField = interface (
     ;; Selects a material for a confirmed SDF hit point and outward surface normal.
-    def sample: fn (p: Vec3, normal: Vec3): Material
+    def sample: fn (p: Vec3, normal: Vec3): shared Material
 )
 
 export def RaymarchedSdf = record (
-    sdf: frozen Sdf,
+    sdf: Sdf,
     mat: Material,
     materialField: MaterialField? = null,
     maxSteps: int = 128,
@@ -110,7 +110,7 @@ export def RaymarchedSdf = record (
         ;; Track closest grazing approach for 3D view-independent cartoon silhouette outlining
         ;; (only enabled on exterior rays that enter strictly outside the outline shell, so
         ;; secondary AO bounce rays originating on the surface never falsely self-outline).
-        def outMat: Material? = this.outlineMat
+        def outMat = this.outlineMat
         def outlineEnabled: bool = outMat != null and this.outlineWidth > 0.0 and
             mediumSign > 0.0 and d0 > this.outlineWidth
         var minD: double = math.INFINITY
@@ -150,8 +150,8 @@ export def RaymarchedSdf = record (
                 if worldT <= tmin or worldT >= tmax then (return null)
                 def hitP: Vec3 = ro + rd * hitS
                 def outward: Vec3 = this.estimateNormal(hitP)
-                def mf: MaterialField? = this.materialField
-                def resolvedMat: Material = if mf != null then (
+                def mf = this.materialField
+                def resolvedMat = if mf != null then (
                     mf.sample(hitP, outward)
                 ) else (
                     this.mat

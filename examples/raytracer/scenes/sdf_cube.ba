@@ -53,7 +53,7 @@ def FloorTileField = record (
     matLight: Lambertian,
     matGrout: Lambertian
 ) implements MaterialField (
-    def sample = fn (p: Vec3, normal: Vec3): Material -> (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
         def gx: double = math.floor(p.x)
         def gz: double = math.floor(p.z)
         def fx: double = p.x - gx
@@ -69,13 +69,13 @@ def FloorTileField = record (
 ;; Tri-material CSG selector for the sculpted hero cube:
 ;; brushed gold inside carved cavity walls, chrome along the exoskeleton frame, ceramic shell outside.
 def HeroCubeField = record (
-    cavity: frozen Sdf,
-    frame: frozen Sdf,
+    cavity: Sdf,
+    frame: Sdf,
     matShell: Lambertian,
     matGold: Metal,
     matChrome: Metal
 ) implements MaterialField (
-    def sample = fn (p: Vec3, normal: Vec3): Material -> (
+    def sample = fn (p: Vec3, normal: Vec3): shared Material -> (
         if this.cavity.distance(p) <= 0.042 then (
             this.matGold
         ) else if this.frame.distance(p) <= 0.018 then (
@@ -86,8 +86,8 @@ def HeroCubeField = record (
     )
 )
 
-export def buildList = fn (): unique HittableList -> (
-    def world: HittableList = HittableList()
+export def buildList = fn (): mut unique HittableList -> (
+    def world = HittableList()
 
     ;; Materials (immutable records)
     def matShell = Lambertian(Vec3(0.10, 0.27, 0.42))
@@ -166,7 +166,7 @@ export def build = fn (
     maxDepth: int = 10,
     seed: int = 2026
 ): Scene -> (
-    def worldList: HittableList = buildList()
+    def worldList = buildList()
     def camera: Camera = Camera(
         aspectRatio: 16.0 / 9.0,
         imageWidth: imageWidth,

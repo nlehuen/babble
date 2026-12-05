@@ -16,7 +16,7 @@ def registry = import("scenes/registry.ba")
 def threeSpheres = import("scenes/three_spheres.ba")
 
 def SplitYMaterialField = record (upper: core.Metal, lower: core.Lambertian) implements core.MaterialField (
-    def sample = fn (p: Vec3, normal: Vec3): core.Material -> (
+    def sample = fn (p: Vec3, normal: Vec3): shared core.Material -> (
         if p.y > 0.0 then (this.upper) else (this.lower)
     )
 )
@@ -48,7 +48,7 @@ def runTests = fn () -> (
 
     ;; 3. Geometries: Sphere, Ellipsoid, RoundCone, SculptedLobe, and interface conformance
     def r: Ray = Ray(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
-    def lamMat: core.Material = core.Lambertian(Vec3(0.8, 0.3, 0.3))
+    def lamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
     def sphere: core.Sphere = core.Sphere(Vec3(0.0, 0.0, -1.0), 0.5, lamMat)
     assert(sphere is core.Hittable and sphere is core.Describable, "Sphere interface conformance failed")
     assert(sphere.describe() == "<sphere>(r=0.5)", "super(Hittable).describe() failed")
@@ -69,8 +69,8 @@ def runTests = fn () -> (
     def coneHit: core.HitRecord? = cone.hit(r, 0.001, math.INFINITY)
     assert(coneHit != null and math.abs(coneHit.t - 1.75) < 0.000001, "RoundCone hit failed")
 
-    def lobeCoeffs: array of double = (array of double).of(0.5, 0.0, 0.0)
-    def inkMat: core.Material = core.Emissive(Vec3.zero)
+    def lobeCoeffs = freeze((array of double).of(0.5, 0.0, 0.0))
+    def inkMat = core.Emissive(Vec3.zero)
     def lobe: core.SculptedLobe = core.SculptedLobe(Vec3(0.1, 0.0, -2.0), 0.5, 1.0, lobeCoeffs, 0.6, lamMat, inkMat, 0.02)
     def lobeHit: core.HitRecord? = lobe.hit(r, 0.001, math.INFINITY)
     assert(lobeHit != null and lobeHit.t > 1.4 and lobeHit.t < 1.7, "SculptedLobe hit failed")
@@ -81,33 +81,33 @@ def runTests = fn () -> (
     assert(quad.hit(Ray(Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "Quad miss failed")
 
     def box: core.Box = core.Box(Vec3(-0.5, -0.5, -0.5), Vec3(0.5, 0.5, 0.5), lamMat)
-    def movedBox: core.Hittable = core.Translate(core.RotateY(box, 45.0), Vec3(0.0, 0.0, -3.0))
+    def movedBox = core.Translate(core.RotateY(box, 45.0), Vec3(0.0, 0.0, -3.0))
     def boxHit: core.HitRecord? = movedBox.hit(r, 0.001, math.INFINITY)
     assert(boxHit != null and math.abs(boxHit.t - (3.0 - math.sqrt(0.5))) < 0.000001, "Translate/RotateY box hit failed")
 
     ;; 4. All 5 core materials: Lambertian, Metal, Dielectric, Emissive, Toon
-    def rng: Rng = Rng(99)
+    def rng = Rng(99)
     def sLam: core.Scatter? = lamMat.scatter(r, hit, rng)
     assert(sLam != null and sLam.attenuation == Vec3(0.8, 0.3, 0.3) and sLam.scattered != null, "Lambertian scatter failed")
 
-    def metalMat: core.Material = core.Metal(Vec3(0.7, 0.6, 0.5), 0.1)
+    def metalMat = core.Metal(Vec3(0.7, 0.6, 0.5), 0.1)
     def sMetal: core.Scatter? = metalMat.scatter(r, hit, rng)
     assert(sMetal != null and sMetal.attenuation == Vec3(0.7, 0.6, 0.5), "Metal scatter failed")
 
-    def glassMat: core.Material = core.Dielectric(1.5)
+    def glassMat = core.Dielectric(1.5)
     def sGlass: core.Scatter? = glassMat.scatter(r, hit, rng)
     assert(sGlass != null and sGlass.attenuation == Vec3.one, "Dielectric scatter failed")
 
-    def emMat: core.Material = core.Emissive(Vec3(0.2, 0.4, 0.6))
+    def emMat = core.Emissive(Vec3(0.2, 0.4, 0.6))
     def sEm: core.Scatter? = emMat.scatter(r, hit, rng)
     assert(sEm != null and sEm.scattered == null and sEm.emission == Vec3(0.2, 0.4, 0.6), "Emissive scatter failed")
 
-    def toonMat: core.Material = core.Toon(Vec3(0.9, 0.5, 0.7), Vec3(0.4, 0.2, 0.3), Vec3(0.0, 0.0, 1.0), 0.0)
+    def toonMat = core.Toon(Vec3(0.9, 0.5, 0.7), Vec3(0.4, 0.2, 0.3), Vec3(0.0, 0.0, 1.0), 0.0)
     def sToon: core.Scatter? = toonMat.scatter(r, hit, rng)
     assert(sToon != null and sToon.scattered == null and sToon.emission == Vec3(0.9, 0.5, 0.7), "Toon scatter failed")
 
     ;; 5. HittableList, iterables, std/func pipelines, and BVHNode parity
-    def sceneList: core.HittableList = threeSpheres.buildList()
+    def sceneList = freeze(threeSpheres.buildList())
     assert(sceneList.size() == 5, "threeSpheres size failed")
 
     var spheres: int = 0

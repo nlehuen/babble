@@ -31,7 +31,7 @@ export def fill = fn of T (xs: mut list of T, value: shared T): null -> (
     null
 )
 
-export def copyOf = fn of T (xs: list of T): mut unique list of T -> (
+export def copyOf = fn of T (xs: list of shared T): mut unique list of T -> (
     def out = list of T ()
     var i = 0
     def n = xs.size()

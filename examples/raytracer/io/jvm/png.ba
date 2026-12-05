@@ -11,10 +11,10 @@ def Scene = import("../../core/scene.ba").Scene
 ;; When threads > 1, worker threads claim scanlines atomically; per-row deterministic RNG
 ;; guarantees bit-for-bit identical output regardless of thread count.
 export def renderBufferedImage = fn io (
-    shared scene: Scene,
+    scene: Scene,
     threads: int = 1,
     seed: int = scene.defaultSeed
-): java.awt.image.BufferedImage -> (
+): mut shared java.awt.image.BufferedImage -> (
     def cam = scene.camera
     def image = java.awt.image.BufferedImage(
         cam.imageWidth,
@@ -53,7 +53,7 @@ export def renderBufferedImage = fn io (
 )
 
 export def renderPng = fn io (
-    shared scene: Scene,
+    scene: Scene,
     outputPath: string,
     threads: int = sys.runtimeInfo().cpuCount,
     seed: int = scene.defaultSeed

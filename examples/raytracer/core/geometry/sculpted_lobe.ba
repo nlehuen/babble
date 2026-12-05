@@ -163,8 +163,8 @@ export def SculptedLobe = class (
         def nz: double = (p.z - this.center.z) * this.invRz * this.invRz
         def outward: Vec3 = Vec3(nx, ny, nz).unit()
 
-        def rm: Material? = this.rimMat
-        def mat: Material = if this.border > 0.0 and dy < this.openTop and dx < this.openRight and dPerp < this.border then (
+        def rm = this.rimMat
+        def mat = if this.border > 0.0 and dy < this.openTop and dx < this.openRight and dPerp < this.border then (
             this.inkMat
         ) else if this.rimWidth > 0.0 and rm != null and dPerp < this.border + this.rimWidth then (
             rm
