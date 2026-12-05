@@ -142,7 +142,7 @@ def c = col.LruCache of (int, int)(2); c.put(1, 10); assert(c.get(1) == 10 and c
 ## `col_algos` `sortBy` empty, `binarySearch` left half, and `sortArray` int
 
 ```babble
-def empty: list of int = list(); col.sortBy(empty, fn (a: int, b: int): int -> (a - b))
+def empty = list of int (); col.sortBy(empty, fn (a: int, b: int): int -> (a - b))
 def xs = list(1, 3, 5, 7, 9)
 assert(col.binarySearch(xs, 1) == 0 and col.binarySearch(xs, 2) < 0)
 def i1 = array of int (1); col.sortArray(i1)

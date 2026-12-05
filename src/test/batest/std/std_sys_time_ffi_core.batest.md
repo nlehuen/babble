@@ -92,7 +92,7 @@ assert(sl.toBytes().size() == 16 and sl.slice(0, 4).size() == 4)
 ## `Arena`, `withArena`, and `toCString`/`fromCString` edge cases
 
 ```babble
-def out = ffi.withArena(fn (mut a: ffi.Arena): int -> (
+def out = ffi.withArena(fn (a: mut ffi.Arena): int -> (
     def s = ffi.toCString("abc", a); def e = ffi.toCString("", a)
     assert(not a.isClosed() and ffi.fromCString(e) == "" and ffi.fromCString(s) == "abc")
     a.totalAllocated()

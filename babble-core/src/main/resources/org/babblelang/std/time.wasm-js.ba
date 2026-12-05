@@ -23,4 +23,4 @@ def JsClock = class () implements core.Clock (
     )
 )
 
-export def clock: core.Clock = JsClock()
+export def clock: mut core.Clock = JsClock()

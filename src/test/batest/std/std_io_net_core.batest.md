@@ -78,7 +78,7 @@ assert(throws(fn io (): any? -> (bw.flush())))
 ## `using` closes resource after callback
 
 ```babble
-def n = io.using(io.BytesReader(text.encodeUtf8("ok")), fn (mut r: io.BytesReader): int -> (r.read(array of byte (2))))
+def n = io.using(io.BytesReader(text.encodeUtf8("ok")), fn (r: mut io.BytesReader): int -> (r.read(array of byte (2))))
 assert(n == 2)
 ```
 

@@ -164,6 +164,7 @@ final class CallSolver {
             return collections.coreCollectionCall(
                     cc.kind(),
                     cc.typeArguments().isEmpty() ? null : cc.typeArguments(),
+                    cc.typeArgCapabilities().isEmpty() ? null : cc.typeArgCapabilities(),
                     ctx,
                     expected);
         }
@@ -175,9 +176,9 @@ final class CallSolver {
         }
         if (callee instanceof Type.Function function) {
             List<? extends ParserRuleContext> decls = checker.parameterDecls(function);
-            boolean frozenBorrowSafe =
-                    function.effects().uniqueResult()
-                            || checker.isDeeplyImmutable(function.result());
+            // Under BIP053 §4.3.2, every const-borrowed parameter enables read-only covariance
+            // (TypeVariance + Capability.view) regardless of return type.
+            boolean frozenBorrowSafe = true;
             Set<Integer> relaxed =
                     withCapturedCallbacks(
                             function.forwardedEffectParams(),
@@ -203,8 +204,14 @@ final class CallSolver {
             return instantiateCapturedCallings(result, function.parameters(), arguments);
         }
         if (callee instanceof Type.ClassValue value && !value.descriptor().isInterface()) {
-            return callClassConstructor(
-                    value.descriptor(), value.typeArguments(), arguments, ctx, expected, false);
+            return constructors.callClassConstructor(
+                    value.descriptor(),
+                    value.typeArguments(),
+                    value.typeArgCapabilities(),
+                    arguments,
+                    ctx,
+                    expected,
+                    false);
         }
         if (callee instanceof Type.JavaClassValue value) {
             Class<?> java = value.type();
@@ -1110,8 +1117,7 @@ final class CallSolver {
                     argTypes[i] = actual;
                     if (paramPattern != null) {
                         boolean borrowReadOnly =
-                                frozenBorrowSafePattern
-                                        && argParams[i] != null
+                                argParams[i] != null
                                         && argParams[i].borrow()
                                         && !argParams[i].mut();
                         if (!relateGenericArg(
@@ -1143,10 +1149,7 @@ final class CallSolver {
                 argTypes[i] = actual;
                 if (paramPattern != null) {
                     boolean borrowReadOnly =
-                            frozenBorrowSafePattern
-                                    && argParams[i] != null
-                                    && argParams[i].borrow()
-                                    && !argParams[i].mut();
+                            argParams[i] != null && argParams[i].borrow() && !argParams[i].mut();
                     if (!relateGenericArg(
                                     actual,
                                     paramPattern,
@@ -1221,7 +1224,7 @@ final class CallSolver {
             return Type.ERROR;
         }
         Type substitutedResult = checker.algebra.substitute(resultPattern, inferred);
-        boolean frozenBorrowSafe = uniqueResult || checker.isDeeplyImmutable(substitutedResult);
+        boolean frozenBorrowSafe = true;
         List<Type.Parameter> substitutedParams = new ArrayList<>(parameters.size());
         for (Type.Parameter p : parameters) {
             substitutedParams.add(p.withType(checker.algebra.substitute(p.type(), inferred)));
@@ -1589,7 +1592,10 @@ final class CallSolver {
                         ctx.typeArguments());
                 return Type.ERROR;
             }
-            return new Type.CoreCollection(cc.kind(), explicitTypeArgs);
+            return new Type.CoreCollection(
+                    cc.kind(),
+                    explicitTypeArgs,
+                    checker.annotator.resolveTypeArgumentCapabilities(ctx.typeArguments()));
         }
         if (target instanceof Type.Function fn) {
             if (fn.typeParameters().isEmpty()) {
@@ -1642,6 +1648,7 @@ final class CallSolver {
                             List.of(),
                             substitutedParams,
                             substitutedResult,
+                            fn.returnCapability(),
                             fn.effects(),
                             fn.forwardedEffectParams(),
                             fn.capturedCallings());
@@ -1682,7 +1689,10 @@ final class CallSolver {
                         TypeAnnotations.typeArgumentNode(ctx.typeArguments(), badClsArr.index()));
                 return Type.ERROR;
             }
-            return new Type.ClassValue(node, explicitTypeArgs);
+            return new Type.ClassValue(
+                    node,
+                    explicitTypeArgs,
+                    checker.annotator.resolveTypeArgumentCapabilities(ctx.typeArguments()));
         }
         if (target instanceof Type.JavaClassValue jcv) {
             if (!jcv.typeArguments().isEmpty()) {

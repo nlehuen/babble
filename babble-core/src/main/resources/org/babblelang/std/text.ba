@@ -9,7 +9,7 @@ def u8 = fn axiom pure nothrow (v: int): byte -> (byte((v << 24) >> 24))
 
 ;; Mutable O(n) char-buffer StringBuilder
 export def StringBuilder = class (initialCapacity: int = 16) (
-    var buf: array of char = array of char (if initialCapacity > 0 then (initialCapacity) else (16))
+    var buf: mut array of char = array of char (if initialCapacity > 0 then (initialCapacity) else (16))
     var len: int = 0
 
     private def ensure = fn mut (extra: int): null -> (
@@ -64,7 +64,7 @@ export def StringBuilder = class (initialCapacity: int = 16) (
     def toString = fn (): string -> (fromChars(this.buf, 0, this.len))
 )
 
-export def stringBuilder = fn (initialCapacity: int = 16): unique StringBuilder -> (
+export def stringBuilder = fn (initialCapacity: int = 16): mut unique StringBuilder -> (
     StringBuilder(initialCapacity)
 )
 
@@ -112,7 +112,7 @@ export def utf8Length = fn axiom pure nothrow (s: string): int -> (
     bytes
 )
 
-export def encodeUtf8Into = fn (s: string, mut dst: array of byte, offset: int = 0): int -> (
+export def encodeUtf8Into = fn (s: string, dst: mut array of byte, offset: int = 0): int -> (
     def n = s.length()
     var pos: int = offset
     var i: int = 0
@@ -157,7 +157,7 @@ export def encodeUtf8Into = fn (s: string, mut dst: array of byte, offset: int =
     pos - offset
 )
 
-export def encodeUtf8 = fn (s: string): unique array of byte -> (
+export def encodeUtf8 = fn (s: string): mut unique array of byte -> (
     def len = utf8Length(s)
     def out = array of byte (len)
     encodeUtf8Into(s, out, 0)
@@ -361,10 +361,10 @@ export def padRight = fn (s: string, width: int, pad: char = ' '): string -> (
     sb.toString()
 )
 
-export def formatIntInto = fn (n: int, mut dst: array of byte, offset: int = 0, radix: int = 10): int -> (
+export def formatIntInto = fn (n: int, dst: mut array of byte, offset: int = 0, radix: int = 10): int -> (
     if radix < 2 or radix > 36 then (throw exception("Invalid radix: " + radix))
     def digits = "0123456789abcdefghijklmnopqrstuvwxyz"
-    var tmp: array of byte = array of byte (33)
+    def tmp = array of byte (33)
     var count: int = 0
     var v: long = long(n)
     def neg = v < 0L
@@ -410,7 +410,7 @@ export def encodeHex = fn (bytes: array of byte): string -> (
     fromChars(chars, 0, n * 2)
 )
 
-export def decodeHex = fn (s: string): unique (array of byte)? -> (
+export def decodeHex = fn (s: string): mut unique (array of byte)? -> (
     def n = s.length()
     if (n & 1) != 0 then (return null)
     def out = array of byte (n >>> 1)
@@ -455,7 +455,7 @@ def base64Val = fn nothrow (c: char): int -> (
     if c >= 'A' and c <= 'Z' then (int(c) - 65) else if c >= 'a' and c <= 'z' then (int(c) - 71) else if c >= '0' and c <= '9' then (int(c) + 4) else if c == '+' then (62) else if c == '/' then (63) else (-1)
 )
 
-export def decodeBase64 = fn (s: string): unique (array of byte)? -> (
+export def decodeBase64 = fn (s: string): mut unique (array of byte)? -> (
     def n = s.length()
     if n == 0 then (return array of byte (0))
     if (n & 3) != 0 then (return null)

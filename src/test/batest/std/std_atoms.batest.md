@@ -7,7 +7,7 @@ var closed = false
 def Handle = class () implements Closer (
     def close = fn io (): null -> (closed = true; null)
 )
-def h: Closer = Handle()
+def h: mut Closer = Handle()
 h.close()
 assert(closed)
 ```
@@ -21,9 +21,9 @@ def sum = fn (xs: Iterable of int): int -> (
     acc
 )
 assert(sum(list(1, 2, 3, 4)) == 10)
-def it: Iterator of int = list(5, 6).iterator()
+def it: mut Iterator of int = list(5, 6).iterator()
 assert(it.hasNext() and it.next() == 5 and it.next() == 6 and not it.hasNext())
-def w: Appendable = STDOUT
+def w: mut shared Appendable = STDOUT
 w.append("ok\n")
 ```
 
@@ -54,7 +54,7 @@ var closed = false
 def H = class () implements atoms.Closer (
     def close = fn io (): null -> (closed = true; null)
 )
-def h: Closer = H()
+def h: mut Closer = H()
 h.close()
 assert(closed)
 ```

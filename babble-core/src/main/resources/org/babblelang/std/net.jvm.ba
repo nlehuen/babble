@@ -22,16 +22,16 @@ export def HttpResponse = core.HttpResponse
 export def HttpClient = core.HttpClient
 
 def _nextHandle = java.util.concurrent.atomic.AtomicInteger(0)
-def _sockets: java.util.concurrent.ConcurrentHashMap of (int, java.net.Socket) = java.util.concurrent.ConcurrentHashMap()
-def _servers: java.util.concurrent.ConcurrentHashMap of (int, java.net.ServerSocket) = java.util.concurrent.ConcurrentHashMap()
-def _udps: java.util.concurrent.ConcurrentHashMap of (int, java.net.DatagramSocket) = java.util.concurrent.ConcurrentHashMap()
+def _sockets: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.Socket) = java.util.concurrent.ConcurrentHashMap()
+def _servers: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.ServerSocket) = java.util.concurrent.ConcurrentHashMap()
+def _udps: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.net.DatagramSocket) = java.util.concurrent.ConcurrentHashMap()
 
 def classifyNetError = fn io (e: any?, addr: string?): core.NetError -> (
     def kind = if e is java.net.ConnectException then (core.NetErrorKind.CONNECTION_REFUSED) else if e is java.net.SocketTimeoutException then (core.NetErrorKind.TIMED_OUT) else if e is java.net.UnknownHostException then (core.NetErrorKind.DNS_FAILED) else if e is java.net.BindException then (core.NetErrorKind.ADDR_IN_USE) else (core.NetErrorKind.OTHER)
     core.NetError(kind, "" + e, addr)
 )
 
-def copyBytes = fn (src: array of byte, offset: int, len: int): unique array of byte -> (
+def copyBytes = fn (src: array of byte, offset: int, len: int): mut unique array of byte -> (
     def out = array of byte (len)
     var i = 0
     while i < len then (
@@ -44,7 +44,7 @@ def copyBytes = fn (src: array of byte, offset: int, len: int): unique array of 
 export def TcpStream = class (
     private def handleId: int
 ) implements io.Reader, io.Writer, Closer (
-    def read = fn io mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def sock = _sockets.get(this.handleId)
@@ -120,7 +120,7 @@ export def TcpStream = class (
 export def TcpListener = class (
     private def handleId: int
 ) implements Closer (
-    def accept = fn io (): unique TcpStream -> (
+    def accept = fn io (): mut unique TcpStream -> (
         def server = _servers.get(this.handleId)
         if server == null then (throw core.NetError(core.NetErrorKind.OTHER, "Listener closed"))
         try (
@@ -188,7 +188,9 @@ export def UdpSocket = class (
             sock.receive(pkt)
             def n = pkt.getLength()
             def out = copyBytes(buf, 0, n)
-            UdpPacket(out, core.SocketAddr(pkt.getAddress().getHostAddress(), pkt.getPort()))
+            UdpPacket(
+                freeze(move(out)),
+                core.SocketAddr(pkt.getAddress().getHostAddress(), pkt.getPort()))
         ) catch e then (
             throw classifyNetError(e, null)
         )
@@ -202,14 +204,14 @@ export def UdpSocket = class (
 )
 
 export def Net = interface (
-    def connect: fn io (addr: core.SocketAddr, timeout: time.Duration? = ...): unique TcpStream
-    def listen: fn io (addr: core.SocketAddr): unique TcpListener
-    def bindUdp: fn io (addr: core.SocketAddr): unique UdpSocket
+    def connect: fn io (addr: core.SocketAddr, timeout: time.Duration? = ...): mut unique TcpStream
+    def listen: fn io (addr: core.SocketAddr): mut unique TcpListener
+    def bindUdp: fn io (addr: core.SocketAddr): mut unique UdpSocket
     def resolve: fn io (host: string): list of core.IpAddr
 )
 
 def JvmNet = class () implements Net (
-    def connect = fn io (addr: core.SocketAddr, timeout: time.Duration? = null): unique TcpStream -> (
+    def connect = fn io (addr: core.SocketAddr, timeout: time.Duration? = null): mut unique TcpStream -> (
         try (
             def sock = java.net.Socket()
             def ep = java.net.InetSocketAddress(addr.host, addr.port)
@@ -223,7 +225,7 @@ def JvmNet = class () implements Net (
         )
     )
 
-    def listen = fn io (addr: core.SocketAddr): unique TcpListener -> (
+    def listen = fn io (addr: core.SocketAddr): mut unique TcpListener -> (
         try (
             def ss = java.net.ServerSocket()
             ss.setReuseAddress(true)
@@ -236,7 +238,7 @@ def JvmNet = class () implements Net (
         )
     )
 
-    def bindUdp = fn io (addr: core.SocketAddr): unique UdpSocket -> (
+    def bindUdp = fn io (addr: core.SocketAddr): mut unique UdpSocket -> (
         try (
             def ds = java.net.DatagramSocket(java.net.InetSocketAddress(addr.host, addr.port))
             def id = _nextHandle.incrementAndGet()
@@ -250,7 +252,7 @@ def JvmNet = class () implements Net (
     def resolve = fn io (host: string): list of core.IpAddr -> (
         try (
             def addrs = java.net.InetAddress.getAllByName(host)
-            def out: list of core.IpAddr = list()
+            def out = list of core.IpAddr ()
             var i = 0
             while i < addrs.size() then (
                 def ia = addrs.get(i)
@@ -266,7 +268,7 @@ def JvmNet = class () implements Net (
 )
 
 def JvmHttpClient = class () implements core.HttpClient (
-    def send = fn io (req: core.HttpRequest): unique core.HttpResponse -> (
+    def send = fn io (req: core.HttpRequest): mut unique core.HttpResponse -> (
         if core.parseUrl(req.url) == null then (
             throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", req.url)
         )
@@ -289,7 +291,7 @@ def JvmHttpClient = class () implements core.HttpClient (
                 os.close()
             )
             def status = conn.getResponseCode()
-            def respHeaders: map of (string, string) = map()
+            def respHeaders = map of (string, string) ()
             def rawHdrs = conn.getHeaderFields()
             for hk in rawHdrs.keySet() then (
                 if hk != null then (
@@ -305,14 +307,14 @@ def JvmHttpClient = class () implements core.HttpClient (
             if stream != null then (stream.close())
             conn.disconnect()
             def bodyCopy = copyBytes(rawBytes, 0, rawBytes.size())
-            core.HttpResponse(status, move(respHeaders), move(bodyCopy))
+            core.HttpResponse(status, freeze(move(respHeaders)), freeze(move(bodyCopy)))
         ) catch e then (
             if e is core.NetError then (throw e)
             throw classifyNetError(e, req.url)
         )
     )
 
-    def get = fn io (url: string): unique core.HttpResponse -> (
+    def get = fn io (url: string): mut unique core.HttpResponse -> (
         this.send(core.HttpRequest("GET", url, map(), null))
     )
 )

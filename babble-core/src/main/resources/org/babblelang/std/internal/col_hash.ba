@@ -3,40 +3,20 @@
 
 def colList = import("./col_list.ba")
 
-def LinkedSetIterator of T = class (
-    private def keys: array of ((colList.Box of T)?),
-    private def nextOrder: array of int,
-    private var cur: int,
-    private def modCnt: colList.ModCounter,
-    private def expectedMod: int
-) implements Iterator of T (
-    def hasNext = fn (): bool -> (this.cur >= 0)
-
-    def next = fn mut (): T -> (
-        if this.modCnt.value != this.expectedMod then (
-            throw exception("ConcurrentModificationException")
-        )
-        if this.cur < 0 then (throw exception("No more elements"))
-        def v = this.keys.get(this.cur)!.value
-        this.cur = this.nextOrder.get(this.cur)
-        v
-    )
-)
-
 export def LinkedHashSet of T = class () implements Iterable of T (
     ;; Entry storage (dense append-only up to rehash; deleted entries marked alive=false)
-    private var keys: array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
-    private var alive: array of bool = array of bool (8)
-    private var prevOrd: array of int = array of int (8)
-    private var nextOrd: array of int = array of int (8)
+    private var keys: mut array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
+    private var alive: mut array of bool = array of bool (8)
+    private var prevOrd: mut array of int = array of int (8)
+    private var nextOrd: mut array of int = array of int (8)
     private var entryCount: int = 0
     private var liveCount: int = 0
     private var head: int = -1
     private var tail: int = -1
     ;; Open-addressed hash table storing entry index + 1 (0 = empty, -1 = tombstone)
-    private var table: array of int = array of int (16)
+    private var table: mut array of int = array of int (16)
     private var usedSlots: int = 0
-    private def modCnt: colList.ModCounter = colList.ModCounter()
+    private def modCnt: mut colList.ModCounter = colList.ModCounter()
 
     private def rehash = fn mut (newTableCap: int, newEntryCap: int): null -> (
         def nKeys = (array of ((colList.Box of T)?))(newEntryCap)
@@ -97,7 +77,7 @@ export def LinkedHashSet of T = class () implements Iterable of T (
     def isEmpty = fn (): bool -> (this.liveCount == 0)
     def contains = fn (value: any?): bool -> (this.findSlot(value) >= 0)
 
-    def add = fn mut (shared value: T): bool -> (
+    def add = fn mut (value: T): bool -> (
         if (this.usedSlots + 1) * 10 >= this.table.size() * 7 or this.entryCount >= this.keys.size() then (
             var newTCap = this.table.size()
             if (this.liveCount + 1) * 10 >= newTCap * 6 then (newTCap *= 2)
@@ -166,8 +146,8 @@ export def LinkedHashSet of T = class () implements Iterable of T (
         null
     )
 
-    def toList = fn shared (): list of T -> (
-        def out: list of T = list()
+    def toList = fn (): mut unique list of T -> (
+        def out = list of T ()
         var cur = this.head
         while cur >= 0 then (
             out.add(this.keys.get(cur)!.value)
@@ -176,45 +156,44 @@ export def LinkedHashSet of T = class () implements Iterable of T (
         out
     )
 
-    def iterator = fn shared (): Iterator of T -> (
-        LinkedSetIterator(this.keys, this.nextOrd, this.head, this.modCnt, this.modCnt.value)
-    )
-)
+    def iterator = fn (): mut borrowed Iterator of T -> (
+        def keys = this.keys
+        def nextOrder = this.nextOrd
+        def initCur = this.head
+        def modCnt = this.modCnt
+        def expectedMod = this.modCnt.value
+        def Iter = class () implements Iterator of T (
+            private var cur: int = initCur
 
-def LinkedMapIterator of (K, V) = class (
-    private def keys: array of ((colList.Box of K)?),
-    private def vals: array of ((colList.Box of V)?),
-    private def nextOrder: array of int,
-    private var cur: int,
-    private def modCnt: colList.ModCounter,
-    private def expectedMod: int
-) implements Iterator of (colList.MapEntry of (K, V)) (
-    def hasNext = fn (): bool -> (this.cur >= 0)
+            def hasNext = fn (): bool -> (this.cur >= 0)
 
-    def next = fn mut (): colList.MapEntry of (K, V) -> (
-        if this.modCnt.value != this.expectedMod then (
-            throw exception("ConcurrentModificationException")
+            def next = fn mut (): T -> (
+                if modCnt.value != expectedMod then (
+                    throw exception("ConcurrentModificationException")
+                )
+                if this.cur < 0 then (throw exception("No more elements"))
+                def v = keys.get(this.cur)!.value
+                this.cur = nextOrder.get(this.cur)
+                v
+            )
         )
-        if this.cur < 0 then (throw exception("No more elements"))
-        def e = colList.MapEntry(this.keys.get(this.cur)!.value, this.vals.get(this.cur)!.value)
-        this.cur = this.nextOrder.get(this.cur)
-        e
+        Iter()
     )
 )
 
 export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.MapEntry of (K, V)) (
-    private var keys: array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(8)
-    private var vals: array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(8)
-    private var alive: array of bool = array of bool (8)
-    private var prevOrd: array of int = array of int (8)
-    private var nextOrd: array of int = array of int (8)
+    private var keys: mut array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(8)
+    private var vals: mut array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(8)
+    private var alive: mut array of bool = array of bool (8)
+    private var prevOrd: mut array of int = array of int (8)
+    private var nextOrd: mut array of int = array of int (8)
     private var entryCount: int = 0
     private var liveCount: int = 0
     private var head: int = -1
     private var tail: int = -1
-    private var table: array of int = array of int (16)
+    private var table: mut array of int = array of int (16)
     private var usedSlots: int = 0
-    private def modCnt: colList.ModCounter = colList.ModCounter()
+    private def modCnt: mut colList.ModCounter = colList.ModCounter()
 
     private def rehash = fn mut (newTableCap: int, newEntryCap: int): null -> (
         def nKeys = (array of ((colList.Box of K)?))(newEntryCap)
@@ -300,7 +279,7 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         this.vals.get(this.table.get(slot) - 1)!.value
     )
 
-    def put = fn mut (shared key: K, shared value: V): V? -> (
+    def put = fn mut (key: K, value: V): V? -> (
         if (this.usedSlots + 1) * 10 >= this.table.size() * 7 or this.entryCount >= this.keys.size() then (
             var newTCap = this.table.size()
             if (this.liveCount + 1) * 10 >= newTCap * 6 then (newTCap *= 2)
@@ -377,8 +356,8 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         null
     )
 
-    def keyList = fn shared (): list of K -> (
-        def out: list of K = list()
+    def keyList = fn (): mut unique list of K -> (
+        def out = list of K ()
         var cur = this.head
         while cur >= 0 then (
             out.add(this.keys.get(cur)!.value)
@@ -387,10 +366,10 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         out
     )
 
-    def keySet = fn shared (): list of K -> (this.keyList())
+    def keySet = fn (): mut unique list of K -> (this.keyList())
 
-    def valueList = fn shared (): list of V -> (
-        def out: list of V = list()
+    def valueList = fn (): mut unique list of V -> (
+        def out = list of V ()
         var cur = this.head
         while cur >= 0 then (
             out.add(this.vals.get(cur)!.value)
@@ -399,10 +378,10 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         out
     )
 
-    def values = fn shared (): list of V -> (this.valueList())
+    def values = fn (): mut unique list of V -> (this.valueList())
 
-    def entryList = fn shared (): list of (colList.MapEntry of (K, V)) -> (
-        def out: list of (colList.MapEntry of (K, V)) = list()
+    def entryList = fn (): mut unique list of (colList.MapEntry of (K, V)) -> (
+        def out = list of (colList.MapEntry of (K, V)) ()
         var cur = this.head
         while cur >= 0 then (
             out.add(colList.MapEntry(this.keys.get(cur)!.value, this.vals.get(cur)!.value))
@@ -411,7 +390,28 @@ export def LinkedHashMap of (K, V) = class () implements Iterable of (colList.Ma
         out
     )
 
-    def iterator = fn shared (): Iterator of (colList.MapEntry of (K, V)) -> (
-        LinkedMapIterator(this.keys, this.vals, this.nextOrd, this.head, this.modCnt, this.modCnt.value)
+    def iterator = fn (): mut borrowed Iterator of (colList.MapEntry of (K, V)) -> (
+        def keys = this.keys
+        def vals = this.vals
+        def nextOrder = this.nextOrd
+        def initCur = this.head
+        def modCnt = this.modCnt
+        def expectedMod = this.modCnt.value
+        def Iter = class () implements Iterator of (colList.MapEntry of (K, V)) (
+            private var cur: int = initCur
+
+            def hasNext = fn (): bool -> (this.cur >= 0)
+
+            def next = fn mut (): colList.MapEntry of (K, V) -> (
+                if modCnt.value != expectedMod then (
+                    throw exception("ConcurrentModificationException")
+                )
+                if this.cur < 0 then (throw exception("No more elements"))
+                def e = colList.MapEntry(keys.get(this.cur)!.value, vals.get(this.cur)!.value)
+                this.cur = nextOrder.get(this.cur)
+                e
+            )
+        )
+        Iter()
     )
 )

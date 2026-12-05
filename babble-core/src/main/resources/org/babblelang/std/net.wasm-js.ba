@@ -21,7 +21,7 @@ export def HttpRequest = core.HttpRequest
 export def HttpResponse = core.HttpResponse
 export def HttpClient = core.HttpClient
 
-def decodeHexCopy = fn (hex: string): unique array of byte -> (
+def decodeHexCopy = fn (hex: string): mut unique array of byte -> (
     def parsedBytes = text.decodeHex(hex)
     if parsedBytes == null then (return array of byte (0))
     def out = array of byte (parsedBytes.size())
@@ -34,7 +34,7 @@ def decodeHexCopy = fn (hex: string): unique array of byte -> (
 )
 
 def JsHttpClient = class () implements core.HttpClient (
-    def send = fn io (req: core.HttpRequest): unique core.HttpResponse -> (
+    def send = fn io (req: core.HttpRequest): mut unique core.HttpResponse -> (
         if core.parseUrl(req.url) == null then (
             throw core.NetError(core.NetErrorKind.INVALID_URL, "Invalid URL", req.url)
         )
@@ -65,7 +65,7 @@ def JsHttpClient = class () implements core.HttpClient (
         def hdrText = if sep2 < 0 then ("") else (rest.substring(0, sep2))
         def bodyHex = if sep2 < 0 then (rest) else (rest.substring(sep2 + 1))
 
-        def hdrs: map of (string, string) = map()
+        def hdrs = map of (string, string) ()
         var start = 0
         var i = 0
         while i <= hdrText.length() then (
@@ -83,10 +83,10 @@ def JsHttpClient = class () implements core.HttpClient (
             )
             i += 1
         )
-        core.HttpResponse(status, move(hdrs), decodeHexCopy(bodyHex))
+        core.HttpResponse(status, freeze(move(hdrs)), decodeHexCopy(bodyHex))
     )
 
-    def get = fn io (url: string): unique core.HttpResponse -> (
+    def get = fn io (url: string): mut unique core.HttpResponse -> (
         this.send(core.HttpRequest("GET", url, map(), null))
     )
 )

@@ -49,8 +49,10 @@ final class MemberReadEffectAnalyzer {
                 w.flow.recordActiveTryUnwinds();
             }
             if (immRes) {
+                w.setCap(sel, Capability.CONST_SHARED);
                 return ValueRef.EMPTY;
             }
+            w.setCap(sel, Capability.MUT_SHARED);
             return JavaEffectResolver.isStaticField(jft)
                     ? ValueRef.EXTERNAL
                     : w.readFieldRef(recvRef, fieldName, false);
@@ -63,6 +65,7 @@ final class MemberReadEffectAnalyzer {
                 w.accum.nothrow = false;
                 w.flow.recordActiveTryUnwinds();
             }
+            w.setCap(sel, immRes ? Capability.CONST_SHARED : Capability.MUT_SHARED);
             return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         if (recvType instanceof Type.ClassValue cv) {
@@ -71,12 +74,21 @@ final class MemberReadEffectAnalyzer {
                     && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
                 w.accum.deterministic = false;
             }
+            w.setCap(
+                    sel,
+                    immRes
+                            ? Capability.CONST_SHARED
+                            : (sm != null && sm.capability != null
+                                    ? sm.capability
+                                    : Capability.CONST_SHARED));
             return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         if (recvType instanceof Type.Module mod) {
-            if (!ec.host.isModuleExportImmutable(mod.module(), fieldName, resType)) {
+            boolean immExport = ec.host.isModuleExportImmutable(mod.module(), fieldName, resType);
+            if (!immExport) {
                 w.accum.deterministic = false;
             }
+            w.setCap(sel, (immRes || immExport) ? Capability.CONST_SHARED : Capability.MUT_SHARED);
             return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         if (w.tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {

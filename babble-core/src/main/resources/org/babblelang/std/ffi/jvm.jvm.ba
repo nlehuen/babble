@@ -3,14 +3,14 @@
 
 def ffi = import("std/ffi")
 
-export def toJavaList = fn of T (shared xs: Iterable of T): java.util.ArrayList of T -> (
-    def out: java.util.ArrayList of T = java.util.ArrayList()
+export def toJavaList = fn of T (xs: Iterable of T): mut unique java.util.ArrayList of T -> (
+    def out = java.util.ArrayList of T ()
     for x in xs then (out.add(x))
     out
 )
 
-export def toJavaMap = fn of (K, V) (shared m: map of (K, V)): java.util.LinkedHashMap of (K, V) -> (
-    def out: java.util.LinkedHashMap of (K, V) = java.util.LinkedHashMap()
+export def toJavaMap = fn of (K, V) (m: map of (K, V)): mut unique java.util.LinkedHashMap of (K, V) -> (
+    def out = java.util.LinkedHashMap of (K, V) ()
     for k in m.keySet() then (
         def v = m.get(k)
         if v != null then (out.put(k, v))

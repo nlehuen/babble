@@ -57,7 +57,7 @@ print(sub.readI32Be(0), "|", dst.get(3), "|", oob)
 
 ```babble
 def ffi = import("std/ffi")
-def out = ffi.withArena(fn (mut a: ffi.Arena): string -> (
+def out = ffi.withArena(fn (a: mut ffi.Arena): string -> (
     def cstr = ffi.toCString("hello-ffi", a)
     assert(cstr.size() == 10 and cstr.getByte(9) == byte(0))
     ffi.fromCString(cstr)!

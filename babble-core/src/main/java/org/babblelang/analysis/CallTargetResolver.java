@@ -693,7 +693,7 @@ final class CallTargetResolver {
                             w.liveBindingsAt(call),
                             w.flow.env,
                             w.flow.bindingCaps,
-                            w.flow.inFlightOperands);
+                            inFlightWithoutTop(w.flow.inFlightOperands));
             if (conflict != null) {
                 String who =
                         conflict.inFlightOperand()
@@ -705,7 +705,11 @@ final class CallTargetResolver {
                 return ValueRef.EXTERNAL;
             }
         }
-        Set<AliasHeap.NodeId> pinned = w.pinnedNodesAt(call);
+        Set<AliasHeap.NodeId> pinned =
+                w.flow.heap.pinnedNodes(
+                        w.liveBindingsAt(call),
+                        w.flow.env,
+                        inFlightWithoutTop(w.flow.inFlightOperands));
         if (!w.flow.heap.isDeeplyUnique(ref, pinned)) {
             String reason = w.flow.heap.deepUniquenessFailureReason(ref, pinned);
             w.reportOnce(
@@ -773,7 +777,7 @@ final class CallTargetResolver {
                             w.liveBindingsAt(call),
                             w.flow.env,
                             w.flow.bindingCaps,
-                            w.flow.inFlightOperands);
+                            inFlightWithoutTop(w.flow.inFlightOperands));
             if (conflict != null) {
                 String who =
                         conflict.inFlightOperand()
@@ -782,7 +786,11 @@ final class CallTargetResolver {
                 w.reportOnce("Cannot freeze: value is borrowed by " + who, argExprs[0]);
                 return ValueRef.EMPTY;
             }
-            Set<AliasHeap.NodeId> pinned = w.pinnedNodesAt(argExprs[0]);
+            Set<AliasHeap.NodeId> pinned =
+                    w.flow.heap.pinnedNodes(
+                            w.liveBindingsAt(call),
+                            w.flow.env,
+                            inFlightWithoutTop(w.flow.inFlightOperands));
             if (!w.flow.heap.isDeeplyUnique(ref, pinned)) {
                 String reason = w.flow.heap.deepUniquenessFailureReason(ref, pinned);
                 w.reportOnce(
@@ -793,6 +801,27 @@ final class CallTargetResolver {
             }
         }
         return ref.withoutSourceBinding();
+    }
+
+    /**
+     * Returns all in-flight operands excluding the single top entry pushed by {@link #evalArgs} for
+     * {@code move(x)} / {@code freeze(x)}'s own argument, while preserving every outer expression's
+     * already-evaluated operands (e.g. {@code sneaky(borrowChild(h), freeze(move(h)))}).
+     */
+    private static List<ValueRef> inFlightWithoutTop(java.util.Deque<ValueRef> stack) {
+        if (stack == null || stack.size() <= 1) {
+            return List.of();
+        }
+        List<ValueRef> out = new ArrayList<>(stack.size() - 1);
+        boolean skippedFirst = false;
+        for (ValueRef v : stack) {
+            if (!skippedFirst) {
+                skippedFirst = true;
+                continue;
+            }
+            out.add(v);
+        }
+        return out;
     }
 
     private ValueRef evalBabbleRecurse(
@@ -1399,7 +1428,10 @@ final class CallTargetResolver {
                 Type argType = w.effectiveType(argExprs[i]);
                 boolean unattachedUnique =
                         w.isUnattachedUniqueOrImmutable(argRefs[i], argType, argExprs[i]);
-                if (!imm && !argRefs[i].isEmpty() && (storedInSelf || !borrowed || uniqueP)) {
+                if (!imm
+                        && !argRefs[i].isEmpty()
+                        && !w.capOf(argExprs[i]).guaranteesDeepImmutability()
+                        && (storedInSelf || !borrowed || uniqueP)) {
                     if (!uniqueP
                             && !unattachedUnique
                             && argRefs[i].sourceBinding() != null
@@ -1556,6 +1588,18 @@ final class CallTargetResolver {
                 if (!mem.isMethod() && (mem.isMutable() || mem.capability.isMut())) {
                     hasMutField = true;
                     break;
+                }
+                if (mem.isMethod()) {
+                    Type mt = ec.host.memberType(node, mem);
+                    if (mt instanceof Type.Function tf && tf.effects().mutThis()) {
+                        hasMutField = true;
+                        break;
+                    }
+                    if (mt instanceof Type.Overloaded ov
+                            && ov.alternatives().stream().anyMatch(f -> f.effects().mutThis())) {
+                        hasMutField = true;
+                        break;
+                    }
                 }
             }
         }

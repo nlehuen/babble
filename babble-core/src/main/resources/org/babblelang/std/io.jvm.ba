@@ -28,8 +28,8 @@ export def FileWriter = core.FileWriter
 export def Fs = core.Fs
 
 def _nextHandle = java.util.concurrent.atomic.AtomicInteger(0)
-def _readers: java.util.concurrent.ConcurrentHashMap of (int, java.io.InputStream) = java.util.concurrent.ConcurrentHashMap()
-def _writers: java.util.concurrent.ConcurrentHashMap of (int, java.io.OutputStream) = java.util.concurrent.ConcurrentHashMap()
+def _readers: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.io.InputStream) = java.util.concurrent.ConcurrentHashMap()
+def _writers: mut java.util.concurrent.ConcurrentHashMap of (int, mut java.io.OutputStream) = java.util.concurrent.ConcurrentHashMap()
 
 def classifyIoError = fn io (e: any?, p: string?): core.IoError -> (
     def kind = if e is java.nio.file.NoSuchFileException or e is java.io.FileNotFoundException then (
@@ -46,7 +46,7 @@ def classifyIoError = fn io (e: any?, p: string?): core.IoError -> (
     core.IoError(kind, "" + e, p)
 )
 
-def copyArray = fn (src: array of byte, offset: int, len: int): unique array of byte -> (
+def copyArray = fn (src: array of byte, offset: int, len: int): mut unique array of byte -> (
     def out = array of byte (len)
     var i = 0
     while i < len then (
@@ -60,7 +60,7 @@ def JvmFileReader = class (
     private def handleId: int,
     private def pathStr: string
 ) implements core.FileReader (
-    def read = fn io mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def stream = _readers.get(this.handleId)
@@ -137,7 +137,7 @@ def JvmFileWriter = class (
 )
 
 def JvmFs = class () implements core.Fs (
-    def openRead = fn io (p: core.Path | string): unique core.FileReader -> (
+    def openRead = fn io (p: core.Path | string): mut unique core.FileReader -> (
         def ps = core.pathString(p)
         try (
             def id = _nextHandle.incrementAndGet()
@@ -148,7 +148,7 @@ def JvmFs = class () implements core.Fs (
         )
     )
 
-    def openWrite = fn io (p: core.Path | string, append: bool = false): unique core.FileWriter -> (
+    def openWrite = fn io (p: core.Path | string, append: bool = false): mut unique core.FileWriter -> (
         def ps = core.pathString(p)
         try (
             def id = _nextHandle.incrementAndGet()
@@ -159,7 +159,7 @@ def JvmFs = class () implements core.Fs (
         )
     )
 
-    def readBytes = fn io (p: core.Path | string): unique array of byte -> (
+    def readBytes = fn io (p: core.Path | string): mut unique array of byte -> (
         def ps = core.pathString(p)
         try (
             def raw = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(ps))
@@ -206,7 +206,7 @@ def JvmFs = class () implements core.Fs (
         if not f.exists() then (throw core.IoError(core.IoErrorKind.NOT_FOUND, "Directory not found", ps))
         if not f.isDirectory() then (throw core.IoError(core.IoErrorKind.NOT_DIRECTORY, "Not a directory", ps))
         def names = f.list()
-        def out: list of string = list()
+        def out = list of string ()
         if names != null then (
             var i = 0
             while i < names.size() then (
@@ -251,7 +251,7 @@ def JvmFs = class () implements core.Fs (
 )
 
 def JvmStdinReader = class () implements core.Reader (
-    def read = fn io mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         def tmp = array of byte (actualLen)
@@ -285,9 +285,9 @@ def JvmPrintWriterAdapter = class (
 )
 
 export def fs: core.Fs = JvmFs()
-export def stdin: core.Reader = JvmStdinReader()
-export def stdout: core.Writer = JvmPrintWriterAdapter(false)
-export def stderr: core.Writer = JvmPrintWriterAdapter(true)
+export def stdin: mut core.Reader = JvmStdinReader()
+export def stdout: mut core.Writer = JvmPrintWriterAdapter(false)
+export def stderr: mut core.Writer = JvmPrintWriterAdapter(true)
 
 export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
 export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): null -> (

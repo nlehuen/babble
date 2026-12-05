@@ -35,8 +35,8 @@ export def collectCycles = fn (): null -> (null)
 def JsEnv = class () implements core.Env (
     def get = fn io (name: string): string? -> (wasm.babble_sys.env_get(name))
 
-    def all = fn io (): map of (string, string) -> (
-        def out: map of (string, string) = map()
+    def all = fn io (): mut unique map of (string, string) -> (
+        def out = map of (string, string) ()
         def raw = wasm.babble_sys.env_keys()
         if raw.length() > 0 then (
             var start = 0
@@ -91,22 +91,22 @@ def JsProcess = class () implements core.Process (
     )
 )
 
-def loadArgs = fn io (): list of string -> (
-    def out: list of string = list()
+def loadArgs = fn io (): shared list of string -> (
+    def out = list of string ()
     def n = wasm.babble_sys.args_count()
     var i = 0
     while i < n then (
         out.add(wasm.babble_sys.arg_at(i))
         i += 1
     )
-    out
+    freeze(move(out))
 )
 
 export def env: core.Env = JsEnv()
 export def process: core.Process = JsProcess()
 export def args: list of string = loadArgs()
 
-export def secureRandomBytes = fn io (n: int): unique array of byte -> (
+export def secureRandomBytes = fn io (n: int): mut unique array of byte -> (
     if n < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
     def hex = wasm.babble_sys.secure_random_hex(n)
     def decoded = text.decodeHex(hex)

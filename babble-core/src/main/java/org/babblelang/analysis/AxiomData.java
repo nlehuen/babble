@@ -262,9 +262,15 @@ final class AxiomData {
             boolean[] bParams = new boolean[paramCount];
             boolean[] uParams = new boolean[paramCount];
             if (effects.isIO()) {
+                if (hasSignature) {
+                    int len = Math.min(paramCount, mutParams.length);
+                    System.arraycopy(mutParams, 0, mParams, 0, len);
+                    System.arraycopy(borrowParams, 0, bParams, 0, len);
+                    System.arraycopy(uniqueParams, 0, uParams, 0, len);
+                }
                 return new EffectChecker.JavaCallProfile(
                         EffectSet.IO_DECLARED,
-                        false,
+                        !isStatic,
                         false,
                         mParams,
                         bParams,

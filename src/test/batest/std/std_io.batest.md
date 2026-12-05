@@ -43,9 +43,9 @@ def Res = class () implements Closer (
     def close = fn io mut (): null -> (closed += 1; null)
     def value = fn (): int -> (7)
 )
-def v = io.using(Res(), fn (mut r: Res): int -> (r.value()))
+def v = io.using(Res(), fn (r: mut Res): int -> (r.value()))
 try (
-    io.using(Res(), fn (mut r: Res): int -> (throw exception("boom")))
+    io.using(Res(), fn (r: mut Res): int -> (throw exception("boom")))
 ) catch e then (null)
 print(v, ",", closed)
 ```

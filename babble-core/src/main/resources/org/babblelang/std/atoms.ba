@@ -16,12 +16,12 @@ export def MemoryBuffer = interface (
     def size: fn (): int
     def getByte: fn (index: int): byte
     def setByte: fn mut (index: int, value: byte): null
-    def copyTo: fn (srcOff: int, mut dst: array of byte, dstOff: int, len: int): null
+    def copyTo: fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): null
     def copyFrom: fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): null
 )
 
 export def Allocator = interface (
-    def alloc: fn mut (size: int, align: int = ...): unique MemoryBuffer
-    def free: fn mut (unique buf: MemoryBuffer): null
-    def realloc: fn mut (unique buf: MemoryBuffer, newSize: int, align: int = ...): unique MemoryBuffer
+    def alloc: fn mut (size: int, align: int = ...): mut unique MemoryBuffer
+    def free: fn mut (buf: mut unique MemoryBuffer): null
+    def realloc: fn mut (buf: mut unique MemoryBuffer, newSize: int, align: int = ...): mut unique MemoryBuffer
 )

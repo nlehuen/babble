@@ -15,13 +15,13 @@ export def TreeSet of T = type java.util.TreeSet of T
 export def TreeMap of (K, V) = type java.util.TreeMap of (K, V)
 
 ;; Constructors matching portable std/collections.ba
-export def arrayList = fn of T (): java.util.ArrayList of T -> (java.util.ArrayList())
-export def linkedHashSet = fn of T (): java.util.LinkedHashSet of T -> (java.util.LinkedHashSet())
-export def linkedHashMap = fn of (K, V) (): java.util.LinkedHashMap of (K, V) -> (java.util.LinkedHashMap())
-export def treeSet = fn of T (shared cmp: (fn (T, T): int)? = null): java.util.TreeSet of T -> (
+export def arrayList = fn of T (): mut unique java.util.ArrayList of T -> (java.util.ArrayList())
+export def linkedHashSet = fn of T (): mut unique java.util.LinkedHashSet of T -> (java.util.LinkedHashSet())
+export def linkedHashMap = fn of (K, V) (): mut unique java.util.LinkedHashMap of (K, V) -> (java.util.LinkedHashMap())
+export def treeSet = fn of T (cmp: shared (fn (T, T): int)? = null): mut unique java.util.TreeSet of T -> (
     if cmp == null then (java.util.TreeSet()) else (java.util.TreeSet(cmp))
 )
-export def treeMap = fn of (K, V) (shared cmp: (fn (K, K): int)? = null): java.util.TreeMap of (K, V) -> (
+export def treeMap = fn of (K, V) (cmp: shared (fn (K, K): int)? = null): mut unique java.util.TreeMap of (K, V) -> (
     if cmp == null then (java.util.TreeMap()) else (java.util.TreeMap(cmp))
 )
 

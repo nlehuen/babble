@@ -38,7 +38,8 @@ final class ClosureEscapeClassifier {
             TypedProgramTree tree,
             Map<Integer, Integer> frameLocalOwner,
             Map<Integer, Integer> callingFrameLocalOwner,
-            Set<BindingId> escapedCapturedLocals) {
+            Set<BindingId> escapedCapturedLocals,
+            Map<BindingId, Integer> privateLocalClassVars) {
         Map<BindingId, Integer> localFnDefs = new HashMap<>();
         Map<Integer, ExprUse> lambdaUses = new HashMap<>();
         Map<BindingId, List<ExprUse>> bindingUses = new HashMap<>();
@@ -123,13 +124,284 @@ final class ClosureEscapeClassifier {
             }
         }
 
+        // Identify local `var`s owned privately by a single-instance local class (BIP053-D12).
+        classifyPrivateLocalClassVars(tree, privateLocalClassVars);
+
         // Mark local defs captured by any escaping closure so they are not treated as private
-        // frame locals.
+        // frame locals. Non-reassigned defs and private single-instance vars captured by a local
+        // class stay owned scope locals so BIP053-D12 local-class borrowed captures track
+        // borrow/escape at construction time.
         for (TypedCallable c : tree.callables()) {
             if (c.inFile() && c.isFunction() && !frameLocalOwner.containsKey(c.id())) {
-                escapedCapturedLocals.addAll(c.capturedBindings());
+                if (c.ownerTypeDeclId() > 0) {
+                    for (BindingId b : c.capturedBindings()) {
+                        BindingInfo bi = tree.bindingInfo(b);
+                        if (bi != null
+                                && bi.isReassigned()
+                                && !Integer.valueOf(c.ownerTypeDeclId())
+                                        .equals(privateLocalClassVars.get(b))) {
+                            escapedCapturedLocals.add(b);
+                        }
+                    }
+                } else {
+                    escapedCapturedLocals.addAll(c.capturedBindings());
+                }
             }
         }
+    }
+
+    private static void classifyPrivateLocalClassVars(
+            TypedProgramTree tree, Map<BindingId, Integer> privateLocalClassVars) {
+        Map<Integer, BindingId> classDefBinding = new HashMap<>();
+        Map<BindingId, Integer> classDefCount = new HashMap<>();
+        Map<BindingId, Boolean> classSingleCallOk = new HashMap<>();
+        Map<BindingId, Set<Integer>> varUseOwners = new HashMap<>();
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            scanVarAndClassUses(
+                    tree,
+                    stmt,
+                    0,
+                    false,
+                    classDefBinding,
+                    classDefCount,
+                    classSingleCallOk,
+                    varUseOwners);
+        }
+        for (TypedTypeDecl td : tree.types()) {
+            for (TypedExpr stmt : td.bodyStatements()) {
+                scanVarAndClassUses(
+                        tree,
+                        stmt,
+                        td.id(),
+                        false,
+                        classDefBinding,
+                        classDefCount,
+                        classSingleCallOk,
+                        varUseOwners);
+            }
+            for (TypedExpr stmt : td.staticStatements()) {
+                scanVarAndClassUses(
+                        tree,
+                        stmt,
+                        0,
+                        false,
+                        classDefBinding,
+                        classDefCount,
+                        classSingleCallOk,
+                        varUseOwners);
+            }
+        }
+        for (TypedCallable c : tree.callables()) {
+            if (!c.inFile()) {
+                continue;
+            }
+            int tdOwner = c.ownerTypeDeclId() > 0 ? c.ownerTypeDeclId() : 0;
+            for (TypedParam p : c.params()) {
+                if (p.defaultValue() != null) {
+                    scanVarAndClassUses(
+                            tree,
+                            p.defaultValue(),
+                            tdOwner,
+                            false,
+                            classDefBinding,
+                            classDefCount,
+                            classSingleCallOk,
+                            varUseOwners);
+                }
+            }
+            if (c.body() != null) {
+                scanVarAndClassUses(
+                        tree,
+                        c.body(),
+                        tdOwner,
+                        false,
+                        classDefBinding,
+                        classDefCount,
+                        classSingleCallOk,
+                        varUseOwners);
+            }
+        }
+        for (TypedTypeDecl td : tree.types()) {
+            if (!td.inFile() || td.isStaticTopLevel() || td.capturedBindings().isEmpty()) {
+                continue;
+            }
+            BindingId clsBind = classDefBinding.get(td.id());
+            if (clsBind == null
+                    || classDefCount.getOrDefault(clsBind, 0) != 1
+                    || !Boolean.TRUE.equals(classSingleCallOk.get(clsBind))) {
+                continue;
+            }
+            for (BindingId b : td.capturedBindings()) {
+                BindingInfo bi = tree.bindingInfo(b);
+                if (bi == null
+                        || !bi.isReassigned()
+                        || bi.isFileScope()
+                        || bi.isClassOrInterfaceBodyScope()
+                        || bi.isStaticBodyScope()
+                        || bi.isMemberOrStaticDef()
+                        || b.kind() == BindingId.BindingKind.PARAM) {
+                    continue;
+                }
+                Set<Integer> owners = varUseOwners.get(b);
+                if (owners != null && owners.size() == 1 && owners.contains(td.id())) {
+                    privateLocalClassVars.put(b, td.id());
+                }
+            }
+        }
+    }
+
+    private static void scanVarAndClassUses(
+            TypedProgramTree tree,
+            TypedExpr expr,
+            int currentTdOwner,
+            boolean inLoop,
+            Map<Integer, BindingId> classDefBinding,
+            Map<BindingId, Integer> classDefCount,
+            Map<BindingId, Boolean> classSingleCallOk,
+            Map<BindingId, Set<Integer>> varUseOwners) {
+        if (expr == null) {
+            return;
+        }
+        if (expr instanceof TypedExpr.LocalDecl def) {
+            if (def.binding() != null && def.init() instanceof TypedExpr.TypeDeclExpr tde) {
+                classDefBinding.put(tde.typeDeclId(), def.binding());
+                return;
+            }
+            if (def.init() != null) {
+                scanVarAndClassUses(
+                        tree,
+                        def.init(),
+                        currentTdOwner,
+                        inLoop,
+                        classDefBinding,
+                        classDefCount,
+                        classSingleCallOk,
+                        varUseOwners);
+            }
+            return;
+        }
+        if (expr instanceof TypedExpr.VarRef ref && ref.binding() != null) {
+            varUseOwners.computeIfAbsent(ref.binding(), k -> new HashSet<>()).add(currentTdOwner);
+            classDefCount.merge(ref.binding(), 1, Integer::sum);
+            classSingleCallOk.put(ref.binding(), Boolean.FALSE);
+            return;
+        }
+        if (expr instanceof TypedExpr.Assign a) {
+            if (a.binding() != null) {
+                varUseOwners.computeIfAbsent(a.binding(), k -> new HashSet<>()).add(currentTdOwner);
+            }
+            scanVarAndClassUses(
+                    tree,
+                    a.rhs(),
+                    currentTdOwner,
+                    inLoop,
+                    classDefBinding,
+                    classDefCount,
+                    classSingleCallOk,
+                    varUseOwners);
+            return;
+        }
+        if (expr instanceof TypedExpr.NewBabble nb) {
+            if (nb.classExpr() instanceof TypedExpr.VarRef ref && ref.binding() != null) {
+                int nextCount = classDefCount.merge(ref.binding(), 1, Integer::sum);
+                if (nextCount == 1 && !inLoop) {
+                    classSingleCallOk.putIfAbsent(ref.binding(), Boolean.TRUE);
+                } else {
+                    classSingleCallOk.put(ref.binding(), Boolean.FALSE);
+                }
+            } else if (nb.classExpr() != null) {
+                scanVarAndClassUses(
+                        tree,
+                        nb.classExpr(),
+                        currentTdOwner,
+                        inLoop,
+                        classDefBinding,
+                        classDefCount,
+                        classSingleCallOk,
+                        varUseOwners);
+            }
+            for (TypedExpr.CallArg arg : nb.args()) {
+                scanVarAndClassUses(
+                        tree,
+                        arg.expr(),
+                        currentTdOwner,
+                        inLoop,
+                        classDefBinding,
+                        classDefCount,
+                        classSingleCallOk,
+                        varUseOwners);
+            }
+            return;
+        }
+        if (expr instanceof TypedExpr.While wl) {
+            scanVarAndClassUses(
+                    tree,
+                    wl.condition(),
+                    currentTdOwner,
+                    true,
+                    classDefBinding,
+                    classDefCount,
+                    classSingleCallOk,
+                    varUseOwners);
+            scanVarAndClassUses(
+                    tree,
+                    wl.body(),
+                    currentTdOwner,
+                    true,
+                    classDefBinding,
+                    classDefCount,
+                    classSingleCallOk,
+                    varUseOwners);
+            return;
+        }
+        if (expr instanceof TypedExpr.Forever fr) {
+            scanVarAndClassUses(
+                    tree,
+                    fr.body(),
+                    currentTdOwner,
+                    true,
+                    classDefBinding,
+                    classDefCount,
+                    classSingleCallOk,
+                    varUseOwners);
+            return;
+        }
+        if (expr instanceof TypedExpr.For fl) {
+            scanVarAndClassUses(
+                    tree,
+                    fl.iterable(),
+                    currentTdOwner,
+                    inLoop,
+                    classDefBinding,
+                    classDefCount,
+                    classSingleCallOk,
+                    varUseOwners);
+            scanVarAndClassUses(
+                    tree,
+                    fl.body(),
+                    currentTdOwner,
+                    true,
+                    classDefBinding,
+                    classDefCount,
+                    classSingleCallOk,
+                    varUseOwners);
+            return;
+        }
+        if (expr instanceof TypedExpr.Lambda || expr instanceof TypedExpr.TypeDeclExpr) {
+            return;
+        }
+        TypedTreeWalk.forEachChild(
+                expr,
+                child ->
+                        scanVarAndClassUses(
+                                tree,
+                                child,
+                                currentTdOwner,
+                                inLoop,
+                                classDefBinding,
+                                classDefCount,
+                                classSingleCallOk,
+                                varUseOwners));
     }
 
     private static void scanClosureUses(

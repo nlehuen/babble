@@ -72,33 +72,10 @@ export def MapEntry of (K, V) = record (
     def getValue = fn (): V -> (this.value)
 )
 
-def ArrayListIterator of T = class (
-    private def snap: array of ((Box of T)?),
-    private def len: int,
-    private def modCnt: ModCounter,
-    private def expectedMod: int
-) implements Iterator of T (
-    private var idx: int = 0
-
-    def hasNext = fn (): bool -> (this.idx < this.len)
-
-    def next = fn mut (): T -> (
-        if this.modCnt.value != this.expectedMod then (
-            throw exception("ConcurrentModificationException")
-        )
-        if this.idx >= this.len then (
-            throw exception("No more elements")
-        )
-        def b = this.snap.get(this.idx)!
-        this.idx += 1
-        b.value
-    )
-)
-
 export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable of T (
-    private var data: array of ((Box of T)?) = (array of ((Box of T)?))(if initialCapacity < 4 then (4) else (initialCapacity))
+    private var data: mut array of ((Box of T)?) = (array of ((Box of T)?))(if initialCapacity < 4 then (4) else (initialCapacity))
     private var len: int = 0
-    private def modCnt: ModCounter = ModCounter()
+    private def modCnt: mut ModCounter = ModCounter()
 
     private def ensureCapacity = fn mut (needed: int): null -> (
         if needed <= this.data.size() then (return null)
@@ -125,7 +102,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         this.data.get(index)!.value
     )
 
-    def set = fn mut (index: int, shared value: T): T -> (
+    def set = fn mut (index: int, value: T): T -> (
         if index < 0 or index >= this.len then (
             throw exception("Index out of bounds: " + index)
         )
@@ -134,7 +111,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         prev
     )
 
-    def add = fn mut (shared value: T): bool -> (
+    def add = fn mut (value: T): bool -> (
         this.ensureCapacity(this.len + 1)
         this.data.set(this.len, Box(value))
         this.len += 1
@@ -142,7 +119,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         true
     )
 
-    def addAt = fn mut (index: int, shared value: T): null -> (
+    def addAt = fn mut (index: int, value: T): null -> (
         if index < 0 or index > this.len then (
             throw exception("Index out of bounds: " + index)
         )
@@ -214,8 +191,8 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         null
     )
 
-    def toList = fn shared (): list of T -> (
-        def out: list of T = list()
+    def toList = fn (): mut unique list of T -> (
+        def out = list of T ()
         var i = 0
         while i < this.len then (
             out.add(this.data.get(i)!.value)
@@ -224,7 +201,28 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         out
     )
 
-    def iterator = fn shared (): Iterator of T -> (
-        ArrayListIterator(this.data, this.len, this.modCnt, this.modCnt.value)
+    def iterator = fn (): mut borrowed Iterator of T -> (
+        def snap = this.data
+        def len = this.len
+        def modCnt = this.modCnt
+        def expectedMod = this.modCnt.value
+        def Iter = class () implements Iterator of T (
+            private var idx: int = 0
+
+            def hasNext = fn (): bool -> (this.idx < len)
+
+            def next = fn mut (): T -> (
+                if modCnt.value != expectedMod then (
+                    throw exception("ConcurrentModificationException")
+                )
+                if this.idx >= len then (
+                    throw exception("No more elements")
+                )
+                def b = snap.get(this.idx)!
+                this.idx += 1
+                b.value
+            )
+        )
+        Iter()
     )
 )

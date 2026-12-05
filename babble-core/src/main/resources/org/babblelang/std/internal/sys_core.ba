@@ -47,7 +47,7 @@ export def Process = interface (
 )
 
 export def HeapMemoryBuffer = class (
-    private def unique buf: array of byte
+    private def buf: mut array of byte
 ) implements MemoryBuffer (
     def size = fn (): int -> (this.buf.size())
 
@@ -66,7 +66,7 @@ export def HeapMemoryBuffer = class (
         null
     )
 
-    def copyTo = fn (srcOff: int, mut dst: array of byte, dstOff: int, len: int): null -> (
+    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): null -> (
         if srcOff < 0 or dstOff < 0 or len < 0 or srcOff + len > this.buf.size() or dstOff + len > dst.size() then (
             throw exception("MemoryBuffer copyTo out of bounds")
         )
@@ -92,14 +92,14 @@ export def HeapMemoryBuffer = class (
 )
 
 export def SystemAllocator = class () implements Allocator (
-    def alloc = fn mut (size: int, align: int = 8): unique MemoryBuffer -> (
+    def alloc = fn mut (size: int, align: int = 8): mut unique MemoryBuffer -> (
         if size < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
         HeapMemoryBuffer(array of byte (size))
     )
 
-    def free = fn mut (unique buf: MemoryBuffer): null -> (null)
+    def free = fn mut (buf: mut unique MemoryBuffer): null -> (null)
 
-    def realloc = fn mut (unique buf: MemoryBuffer, newSize: int, align: int = 8): unique MemoryBuffer -> (
+    def realloc = fn mut (buf: mut unique MemoryBuffer, newSize: int, align: int = 8): mut unique MemoryBuffer -> (
         if newSize < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
         def out = array of byte (newSize)
         def copyLen = if buf.size() < newSize then (buf.size()) else (newSize)
@@ -109,7 +109,7 @@ export def SystemAllocator = class () implements Allocator (
 )
 
 export def BumpArena = class (
-    private def unique backing: MemoryBuffer
+    private def backing: mut MemoryBuffer
 ) (
     private var cursor: int = 0
 
@@ -198,7 +198,7 @@ export def Rng = class (seed: long = -7046029254386353131L) (
         minVal + (maxVal - minVal) * this.nextDouble()
     )
 
-    def nextBytes = fn mut (n: int): unique array of byte -> (
+    def nextBytes = fn mut (n: int): mut unique array of byte -> (
         if n < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
         def out = array of byte (n)
         var i = 0
@@ -238,8 +238,8 @@ export def Lcg32 = class (private var seed: int = 1337) (
         minVal + (maxVal - minVal) * this.nextDouble()
     )
 ) static (
-    def forRow = fn (seed: int, row: int): unique Lcg32 -> (
-        def rng: Lcg32 = this(seed + row * 1000003)
+    def forRow = fn (seed: int, row: int): mut unique Lcg32 -> (
+        def rng = this(seed + row * 1000003)
         rng.nextInt()
         rng.nextInt()
         rng.nextInt()
