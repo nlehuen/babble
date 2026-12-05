@@ -193,8 +193,7 @@ final class OverloadCallResolver {
         if (argument != null) {
             List<? extends ParserRuleContext> decls = checker.parameterDecls(alt);
             ParserRuleContext decl = decls != null && !decls.isEmpty() ? decls.get(0) : null;
-            boolean frozenBorrowSafe =
-                    alt.effects().uniqueResult() || checker.isDeeplyImmutable(resultType);
+            boolean frozenBorrowSafe = true;
             solver.bindArgument(
                     decl,
                     argumentType,
@@ -685,8 +684,7 @@ final class OverloadCallResolver {
         LoweringTargets.SpreadAdapt[] adapts = null;
         int maxSpreadRank = 0;
         List<Type> effectiveParams = new ArrayList<>(argCount);
-        boolean frozenBorrowSafe =
-                alt.effects().uniqueResult() || checker.isDeeplyImmutable(alt.result());
+        boolean frozenBorrowSafe = true;
 
         for (int i = 0; i < argCount; i++) {
             int pIdx = paramIndexForArg(bind, i);
@@ -776,8 +774,7 @@ final class OverloadCallResolver {
             return null;
         }
         Type instResult = checker.algebra.substitute(alt.result(), solved);
-        boolean frozenBorrowSafe =
-                alt.effects().uniqueResult() || checker.isDeeplyImmutable(instResult);
+        boolean frozenBorrowSafe = true;
 
         // Re-verify all arguments (including frozen borrow safety and spread adaptation) against
         // instantiated parameter types.

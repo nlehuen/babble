@@ -277,7 +277,7 @@ final class CollectionCallChecker {
             Capability srcElemCap = extractSourceElementCapability(srcType);
             if (elemCap != null
                     && srcElemCap != null
-                    && elemCap != srcElemCap
+                    && Capability.implicitTransfer(srcElemCap, elemCap) == null
                     && !checker.isDeeplyImmutable(elem)) {
                 checker.warn(
                         "Type error: expected "
@@ -512,6 +512,9 @@ final class CollectionCallChecker {
                     checker.synth(args.get(1 - fromIdx).expression());
                 }
                 return Type.ERROR;
+            }
+            if (resolvedCaps == null) {
+                resolvedCaps = inferFromContainerCaps(fromType, isMap);
             }
             Type borrowTarget =
                     isMap
@@ -768,6 +771,35 @@ final class CollectionCallChecker {
             return checker.algebra.implementsJava(inst.descriptor(), Comparable.class);
         }
         return false;
+    }
+
+    private List<Capability> inferFromContainerCaps(Type fromType, boolean isMap) {
+        if (TypeChecker.isUnresolved(fromType)) {
+            return null;
+        }
+        if (isMap) {
+            Type projected = checker.algebra.projectToJava(fromType, Map.class);
+            if (projected instanceof Type.JavaInstance ji && ji.typeArgCapabilities().size() == 2) {
+                Capability kCap =
+                        ji.typeArgCapabilities().get(0) == Capability.MUT_SHARED
+                                ? Capability.MUT_SHARED
+                                : Capability.CONST_SHARED;
+                Capability vCap =
+                        ji.typeArgCapabilities().get(1) == Capability.MUT_SHARED
+                                ? Capability.MUT_SHARED
+                                : Capability.CONST_SHARED;
+                return (kCap == Capability.MUT_SHARED || vCap == Capability.MUT_SHARED)
+                        ? List.of(kCap, vCap)
+                        : null;
+            }
+            return null;
+        }
+        Capability srcCap = extractSourceElementCapability(fromType);
+        if (srcCap == null) {
+            Type projected = checker.algebra.projectToJava(fromType, Iterable.class);
+            srcCap = extractSourceElementCapability(projected);
+        }
+        return srcCap == Capability.MUT_SHARED ? List.of(Capability.MUT_SHARED) : null;
     }
 
     private static Capability extractSourceElementCapability(Type srcType) {

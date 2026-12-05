@@ -312,7 +312,14 @@ final class JavaEffectResolver {
                         profile.effects().isIO(),
                         profile.effects().explicitVolatile(),
                         false);
-        return new Type.Function(rawSam.typeParameters(), updated, rawSam.result(), fnEffects);
+        return new Type.Function(
+                rawSam.typeParameters(),
+                updated,
+                rawSam.result(),
+                rawSam.returnCapability(),
+                fnEffects,
+                rawSam.forwardedEffectParams(),
+                rawSam.capturedCallings());
     }
 
     /**

@@ -144,10 +144,7 @@ final class OverloadSolver {
             List<Type> witness,
             boolean borrowAware) {
         if (fn.typeParameters().isEmpty()) {
-            boolean frozenBorrowSafe =
-                    borrowAware
-                            && (fn.effects().uniqueResult()
-                                    || algebra.isDeeplyImmutable(fn.result()));
+            boolean frozenBorrowSafe = borrowAware;
             for (int i = 0; i < fnParams.size(); i++) {
                 boolean borrowReadOnly = false;
                 if (frozenBorrowSafe) {
@@ -504,14 +501,7 @@ final class OverloadSolver {
                 }
             }
         }
-        Type instResult =
-                borrowAware
-                        ? algebra.substitute(algebra.substitute(general.result(), finalMap), solved)
-                        : null;
-        boolean frozenBorrowSafe =
-                borrowAware
-                        && (general.effects().uniqueResult()
-                                || algebra.isDeeplyImmutable(instResult));
+        boolean frozenBorrowSafe = borrowAware;
         // Verify each substituted parameter accepts the corresponding arg type.
         for (int i = 0; i < genParams.size(); i++) {
             Type instParam =

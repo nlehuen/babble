@@ -138,13 +138,13 @@ final class ConstructorCallSolver {
                                     && explicitTypeArgCaps.size() == explicitTypeArgs.size()
                             ? new Type.Instance(node, explicitTypeArgs, explicitTypeArgCaps)
                             : new Type.Instance(node, explicitTypeArgs);
-            boolean frozenBorrowSafe = uniqueResult || checker.isDeeplyImmutable(result);
+            boolean frozenBorrowSafe = true;
             solver.bind(substituted, decls, arguments, ctx, frozenBorrowSafe, forwarded);
             return result;
         }
         if (classVars.isEmpty()) {
             Type result = new Type.Instance(node);
-            boolean frozenBorrowSafe = uniqueResult || checker.isDeeplyImmutable(result);
+            boolean frozenBorrowSafe = true;
             solver.bind(parameters, decls, arguments, ctx, frozenBorrowSafe, forwarded);
             return result;
         }
