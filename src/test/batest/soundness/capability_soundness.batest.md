@@ -749,3 +749,31 @@ discard(bad)
 ```error
 Cannot move arr: variable is not unique (field [[lit:i:0]] reaches a non-unique value)
 ```
+
+## Generic mut field on mut Outer of (mut Box) preserves mut capability
+
+```babble
+def Outer of T = class (var item: T) ()
+def f = fn (o: mut Outer of (mut Box)): int -> (
+    def i = o.item
+    i.v = 42
+    i.v
+)
+def o = Outer of (mut Box)(Box(1))
+assert(f(o) == 42 and o.item.v == 42)
+```
+
+## Generic mut field read through const borrowed Outer of (mut Box) adapts to const borrowed
+
+```babble
+def Outer of T = class (var item: T) ()
+def bad = fn (o: Outer of (mut Box)) -> (
+    def i = o.item
+    i.v = 42
+)
+discard(bad)
+```
+
+```error
+Cannot assign to field .v through const borrowed reference
+```

@@ -149,7 +149,7 @@ final class RuntimeShaker {
                 hir,
                 stmts -> {
                     for (HirExpr s : stmts) {
-                        walk.apply(s);
+                        var unused = walk.apply(s);
                     }
                     return stmts;
                 });

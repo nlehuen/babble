@@ -149,6 +149,11 @@ public class EffectsTestCase {
         }
 
         @Override
+        public boolean equals(Object o) {
+            return o instanceof MutableHolder other && this.value == other.value;
+        }
+
+        @Override
         public int hashCode() {
             return Integer.hashCode(value);
         }

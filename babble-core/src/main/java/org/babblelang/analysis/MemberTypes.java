@@ -470,8 +470,7 @@ final class MemberTypes {
                 return true;
             }
             try {
-                java.type().getField(name);
-                return true;
+                return java.type().getField(name) != null;
             } catch (NoSuchFieldException e) {
                 return false;
             }

@@ -1,5 +1,7 @@
 package org.babblelang.analysis.model;
 
+import com.google.errorprone.annotations.CheckReturnValue;
+
 /**
  * Unified 2×3 reference capability system ({@code BIP053-I3}, {@code BIP053-D1}–{@code D4}, {@code
  * BIP053-D14}):
@@ -24,6 +26,7 @@ package org.babblelang.analysis.model;
  *       (§4.7).
  * </ul>
  */
+@CheckReturnValue
 public enum Capability {
     /**
      * Sole owner, deeply immutable (surface: {@code unique T}; produced only by {@code freeze}).

@@ -303,7 +303,10 @@ public class HirCanonicalPrinterTestCase {
                         "def f = fn (): int -> ( 1 )\nassert(f() == 1)\n",
                         1,
                         IrSnapshot.STAGE_FINAL);
-        var ir = snaps.get(IrSnapshot.STAGE_FINAL).ir();
+        var snap = snaps.get(IrSnapshot.STAGE_FINAL);
+        combined.onSnapshot(snap);
+        Assertions.assertEquals(List.of("b:" + IrSnapshot.STAGE_FINAL), events);
+        var ir = snap.ir();
         Assertions.assertThrows(
                 IllegalArgumentException.class,
                 () -> ir.printCanonical(IrTarget.parse("fn=missing")));

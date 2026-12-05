@@ -1990,7 +1990,7 @@ final class TypeAlgebra {
         for (Object parent : node.parents) {
             if (parent instanceof TypeDescriptor parentNode
                     ? implementsJava(parentNode, java)
-                    : java.isAssignableFrom((Class<?>) parent)) {
+                    : (parent instanceof Class<?> c && java.isAssignableFrom(c))) {
                 return true;
             }
         }
