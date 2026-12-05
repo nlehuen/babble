@@ -1203,6 +1203,25 @@ final class AliasHeap {
             if (cur == null) {
                 continue;
             }
+            NodeId root = rootOf(id);
+            if (root != null && root.equals(id) && cur.ownership() == Ownership.SHARED) {
+                NodeId.Region reg = ensureSharedRegion(next, root);
+                HeapNode regNode = next.get(reg);
+                next.put(
+                        reg,
+                        new HeapNode(
+                                reg,
+                                regNode.ownership(),
+                                true,
+                                regNode.fields(),
+                                writeWildcardFields
+                                        ? unionSets(regNode.wildcardFields(), targets)
+                                        : regNode.wildcardFields(),
+                                unionSets(regNode.elements(), targets),
+                                Map.of(),
+                                regNode.captures()));
+                continue;
+            }
             Ownership nextOwn =
                     demoteOutOfUnique && cur.ownership() == Ownership.UNIQUE
                             ? Ownership.LOCAL_FRESH

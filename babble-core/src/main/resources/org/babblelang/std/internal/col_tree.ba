@@ -120,6 +120,61 @@ def TreeSetIterator of T = class (
     )
 )
 
+def treeH = fn (height: array of int, idx: int): int -> (
+    if idx < 0 then (0) else (height.get(idx))
+)
+
+def treeUpdateH = fn (left: array of int, right: array of int, mut height: array of int, idx: int): null -> (
+    def hl = treeH(height, left.get(idx))
+    def hr = treeH(height, right.get(idx))
+    height.set(idx, (if hl > hr then (hl) else (hr)) + 1)
+    null
+)
+
+def treeBalanceFactor = fn (left: array of int, right: array of int, height: array of int, idx: int): int -> (
+    treeH(height, left.get(idx)) - treeH(height, right.get(idx))
+)
+
+def treeRotateRight = fn (mut left: array of int, mut right: array of int, mut height: array of int, y: int): int -> (
+    def x = left.get(y)
+    def t2 = right.get(x)
+    right.set(x, y)
+    left.set(y, t2)
+    treeUpdateH(left, right, height, y)
+    treeUpdateH(left, right, height, x)
+    x
+)
+
+def treeRotateLeft = fn (mut left: array of int, mut right: array of int, mut height: array of int, x: int): int -> (
+    def y = right.get(x)
+    def t2 = left.get(y)
+    left.set(y, x)
+    right.set(x, t2)
+    treeUpdateH(left, right, height, x)
+    treeUpdateH(left, right, height, y)
+    y
+)
+
+def treeRebalance = fn (mut left: array of int, mut right: array of int, mut height: array of int, idx: int): int -> (
+    treeUpdateH(left, right, height, idx)
+    def bf = treeBalanceFactor(left, right, height, idx)
+    if bf > 1 then (
+        def l = left.get(idx)
+        if treeBalanceFactor(left, right, height, l) < 0 then (
+            left.set(idx, treeRotateLeft(left, right, height, l))
+        )
+        return treeRotateRight(left, right, height, idx)
+    )
+    if bf < -1 then (
+        def r = right.get(idx)
+        if treeBalanceFactor(left, right, height, r) > 0 then (
+            right.set(idx, treeRotateRight(left, right, height, r))
+        )
+        return treeRotateLeft(left, right, height, idx)
+    )
+    idx
+)
+
 export def TreeMap of (K, V) = class (
     private def cmp: (fn (K, K): int)? = null
 ) implements Iterable of (colList.MapEntry of (K, V)) (
@@ -141,61 +196,6 @@ export def TreeMap of (K, V) = class (
     private def cmpKeys = fn (a: K, b: K): int -> (
         def c = this.cmp
         if c != null then (c(a, b)) else (compareAny(a, b))
-    )
-
-    private def h = fn (idx: int): int -> (
-        if idx < 0 then (0) else (this.height.get(idx))
-    )
-
-    private def updateH = fn mut (idx: int): null -> (
-        def hl = this.h(this.left.get(idx))
-        def hr = this.h(this.right.get(idx))
-        this.height.set(idx, (if hl > hr then (hl) else (hr)) + 1)
-        null
-    )
-
-    private def balanceFactor = fn (idx: int): int -> (
-        this.h(this.left.get(idx)) - this.h(this.right.get(idx))
-    )
-
-    private def rotateRight = fn mut (y: int): int -> (
-        def x = this.left.get(y)
-        def t2 = this.right.get(x)
-        this.right.set(x, y)
-        this.left.set(y, t2)
-        this.updateH(y)
-        this.updateH(x)
-        x
-    )
-
-    private def rotateLeft = fn mut (x: int): int -> (
-        def y = this.right.get(x)
-        def t2 = this.left.get(y)
-        this.left.set(y, x)
-        this.right.set(x, t2)
-        this.updateH(x)
-        this.updateH(y)
-        y
-    )
-
-    private def rebalance = fn mut (idx: int): int -> (
-        this.updateH(idx)
-        def bf = this.balanceFactor(idx)
-        if bf > 1 then (
-            def l = this.left.get(idx)
-            if this.balanceFactor(l) < 0 then (
-                this.left.set(idx, this.rotateLeft(l))
-            )
-            return this.rotateRight(idx)
-        )
-        if bf < -1 then (
-            def r = this.right.get(idx)
-            if this.balanceFactor(r) > 0 then (
-                this.right.set(idx, this.rotateRight(r))
-            )
-            return this.rotateLeft(idx)
-        )
-        idx
     )
 
     private def grow = fn mut (): null -> (
@@ -260,12 +260,12 @@ export def TreeMap of (K, V) = class (
         if c < 0 then (
             def newLeft = this.insertRec(this.left.get(node), key, value)
             this.left.set(node, newLeft)
-            return this.rebalance(node)
+            return treeRebalance(this.left, this.right, this.height, node)
         )
         if c > 0 then (
             def newRight = this.insertRec(this.right.get(node), key, value)
             this.right.set(node, newRight)
-            return this.rebalance(node)
+            return treeRebalance(this.left, this.right, this.height, node)
         )
         this.lastReplaced = this.vals.get(node)
         this.vals.set(node, colList.Box(value))
@@ -284,7 +284,7 @@ export def TreeMap of (K, V) = class (
         def l = this.left.get(node)
         if l < 0 then (return this.right.get(node))
         this.left.set(node, this.removeMinRec(l))
-        this.rebalance(node)
+        treeRebalance(this.left, this.right, this.height, node)
     )
 
     private def removeRec = fn mut (node: int, key: K): int -> (
@@ -292,11 +292,11 @@ export def TreeMap of (K, V) = class (
         def c = this.cmpKeys(key, this.keys.get(node)!.value)
         if c < 0 then (
             this.left.set(node, this.removeRec(this.left.get(node), key))
-            return this.rebalance(node)
+            return treeRebalance(this.left, this.right, this.height, node)
         )
         if c > 0 then (
             this.right.set(node, this.removeRec(this.right.get(node), key))
-            return this.rebalance(node)
+            return treeRebalance(this.left, this.right, this.height, node)
         )
         this.didRemove = true
         this.removedBox = this.vals.get(node)
@@ -315,7 +315,7 @@ export def TreeMap of (K, V) = class (
         this.vals.set(node, this.vals.get(succ))
         this.right.set(node, this.removeMinRec(r))
         this.freeNode(succ)
-        this.rebalance(node)
+        treeRebalance(this.left, this.right, this.height, node)
     )
 
     private def findNode = fn (key: K): int -> (

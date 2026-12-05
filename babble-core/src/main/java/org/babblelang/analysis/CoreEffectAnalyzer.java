@@ -1721,12 +1721,22 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         } finally {
             flow.readOnlyNarrowedNodes.removeAll(addedReadOnly);
         }
+        boolean thenDead = ctx.thenBranch().type() == Type.NOTHING;
         EffectFlowState.FlowSnapshot afterThen = flow.snapshot();
 
         flow.restore(snapshot);
         ValueRef elseRef = ctx.elseBranch() != null ? eval(ctx.elseBranch()) : ValueRef.EMPTY;
+        boolean elseDead = ctx.elseBranch() != null && ctx.elseBranch().type() == Type.NOTHING;
         EffectFlowState.FlowSnapshot afterElse = flow.snapshot();
 
+        if (thenDead && !elseDead) {
+            flow.restore(afterElse);
+            return elseRef;
+        }
+        if (elseDead && !thenDead) {
+            flow.restore(afterThen);
+            return thenRef;
+        }
         flow.restore(EffectFlowState.FlowSnapshot.join(afterThen, afterElse, false));
         return EffectEscapeRules.joinBranchValues(state, thenRef, elseRef);
     }
