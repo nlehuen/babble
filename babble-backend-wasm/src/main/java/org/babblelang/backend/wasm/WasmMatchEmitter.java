@@ -593,9 +593,9 @@ final class WasmMatchEmitter {
         int eLocal = ctx.newLocal("$mElem", ts.anyRef());
         c.localGet(listLocal)
                 .refAsNonNull()
-                .structGet(ts.listType, 0)
                 .i32Const(idx)
-                .arrayGet(ts.anyArrType)
+                .i32Const(0)
+                .call(cols.fnListGet)
                 .localSet(eLocal);
         emitPatternMatch(sd.elemPatterns().get(idx), eLocal, PrimitiveKind.NONE);
         c.if_(WasmValType.I32);

@@ -48,6 +48,12 @@ final class WasmControlAndTypeEmitter {
             ctx.stackKind = PrimitiveKind.BOOL;
             return;
         }
+        if (i.target() != null && i.target().arrayDims() > 0) {
+            arrOps.emitBabbleArrayTypeCheck(
+                    fn, valLocal, i.target().typeId(), i.target().arrayDims());
+            ctx.stackKind = PrimitiveKind.BOOL;
+            return;
+        }
         if (objects.emitNominalIsCheck(c, valLocal, i.target(), i.intersectionTargets())) {
             ctx.stackKind = PrimitiveKind.BOOL;
             return;
@@ -92,6 +98,16 @@ final class WasmControlAndTypeEmitter {
             }
             case "babble" -> {
                 if (!objects.emitNominalIsCheckById(c, valLocal, desc.payload())) {
+                    c.i32Const(0);
+                }
+            }
+            case "babble_array" -> {
+                String p = desc.payload();
+                int sep = p != null ? p.indexOf(':') : -1;
+                if (sep > 0) {
+                    int dims = Integer.parseInt(p.substring(0, sep));
+                    arrOps.emitBabbleArrayTypeCheck(fn, valLocal, p.substring(sep + 1), dims);
+                } else {
                     c.i32Const(0);
                 }
             }
@@ -220,7 +236,7 @@ final class WasmControlAndTypeEmitter {
                                         c.localGet(valLocal).refTest(ts.doubleRangeType);
                                 case COMPARABLE_RANGE ->
                                         c.localGet(valLocal).refTest(ts.stringRangeType);
-                                case EXCEPTION -> c.localGet(valLocal).refTest(ts.babbleExnType);
+                                case EXCEPTION -> emitBabbleExnOnlyTest(c, valLocal);
                             }
                         } else if (fqcn.startsWith("[")) {
                             arrOps.emitArrayTypeCheck(fn, valLocal, fqcn);
@@ -284,7 +300,15 @@ final class WasmControlAndTypeEmitter {
         String descStr = a.targetDescriptor();
         WasmTypeDesc desc = descStr != null ? WasmTypeDesc.parse(descStr) : null;
         if (desc == null && a.target() != null) {
-            desc = new WasmTypeDesc("babble", a.target().typeId(), a.target().typeId(), List.of());
+            desc =
+                    a.target().arrayDims() > 0
+                            ? new WasmTypeDesc(
+                                    "babble_array",
+                                    a.target().typeId(),
+                                    a.target().arrayDims() + ":" + a.target().typeId(),
+                                    List.of())
+                            : new WasmTypeDesc(
+                                    "babble", a.target().typeId(), a.target().typeId(), List.of());
         }
         if (desc == null) {
             fn.emitAs(a.left(), a.meta().kind());
@@ -857,10 +881,23 @@ final class WasmControlAndTypeEmitter {
             return;
         }
         if (target.catchesBabble()) {
-            c.localGet(exnValLocal).refTest(ts.babbleExnType);
+            emitBabbleExnOnlyTest(c, exnValLocal);
             return;
         }
         c.i32Const(1);
+    }
+
+    private void emitBabbleExnOnlyTest(WasmCodeBuilder c, int valLocal) {
+        c.localGet(valLocal)
+                .refTest(ts.babbleExnType)
+                .if_(WasmValType.I32)
+                .localGet(valLocal)
+                .refCast(ts.babbleExnType)
+                .structGet(ts.babbleExnType, 5)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .else_()
+                .i32Const(0)
+                .end();
     }
 
     private void emitTryBodyScoped(HirExpr.Try t, PrimitiveKind resKind) {

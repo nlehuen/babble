@@ -38,7 +38,8 @@ final class WasmListOpsGen {
             WasmModule.FuncDef dAddAll,
             WasmModule.FuncDef dSub,
             WasmModule.FuncDef dSlice,
-            WasmModule.FuncDef dIter) {
+            WasmModule.FuncDef dIter,
+            WasmModule.FuncDef dSnap) {
         // list_new(cap)
         {
             WasmCodeBuilder c = dNew.code();
@@ -66,8 +67,32 @@ final class WasmListOpsGen {
             int sz = dAdd.addLocal("sz", WasmValType.I32, 2);
             int cap = dAdd.addLocal("cap", WasmValType.I32, 2);
             int grown = dAdd.addLocal("grown", WasmValType.refNull(ts.anyArrType), 2);
-            c.localGet(0).structGet(ts.listType, 0).localTee(arr).arrayLen().localSet(cap);
             c.localGet(0).structGet(ts.listType, 1).localSet(sz);
+            // If subList view, delegate directly to parent and bump view size
+            c.localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refIsNull()
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .if_()
+                    .localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refAsNonNull()
+                    .localGet(0)
+                    .structGet(ts.listType, 3)
+                    .localGet(sz)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .localGet(1)
+                    .i32Const(0)
+                    .call(col.fnListAddAt)
+                    .localGet(0)
+                    .localGet(sz)
+                    .i32Const(1)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .structSet(ts.listType, 1)
+                    .i32Const(1)
+                    .return_()
+                    .end();
+            c.localGet(0).structGet(ts.listType, 0).localTee(arr).arrayLen().localSet(cap);
             c.localGet(sz)
                     .localGet(cap)
                     .op(WasmInstr.SimpleOp.I32_GE_S)
@@ -96,23 +121,6 @@ final class WasmListOpsGen {
                     .i32Const(1)
                     .op(WasmInstr.SimpleOp.I32_ADD)
                     .structSet(ts.listType, 1);
-            // Propagate to backing parent list if this is a subList view
-            c.localGet(0)
-                    .structGet(ts.listType, 2)
-                    .refIsNull()
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .if_()
-                    .localGet(0)
-                    .structGet(ts.listType, 2)
-                    .refAsNonNull()
-                    .localGet(0)
-                    .structGet(ts.listType, 3)
-                    .localGet(sz)
-                    .op(WasmInstr.SimpleOp.I32_ADD)
-                    .localGet(1)
-                    .i32Const(0)
-                    .call(col.fnListAddAt)
-                    .end();
             c.i32Const(1);
         }
         // list_addAt(l, i, v, line)
@@ -134,6 +142,28 @@ final class WasmListOpsGen {
                     .if_();
             rt.emitStringLit(c, "Index out of bounds");
             c.localGet(3).call(rt.fnThrowMsg).unreachable().end();
+            c.localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refIsNull()
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .if_()
+                    .localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refAsNonNull()
+                    .localGet(0)
+                    .structGet(ts.listType, 3)
+                    .localGet(1)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .localGet(2)
+                    .localGet(3)
+                    .call(col.fnListAddAt)
+                    .localGet(0)
+                    .localGet(sz)
+                    .i32Const(1)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .structSet(ts.listType, 1)
+                    .return_()
+                    .end();
             c.localGet(0).structGet(ts.listType, 0).localTee(arr).arrayLen().localSet(cap);
             c.localGet(sz)
                     .localGet(cap)
@@ -186,22 +216,6 @@ final class WasmListOpsGen {
                     .i32Const(1)
                     .op(WasmInstr.SimpleOp.I32_ADD)
                     .structSet(ts.listType, 1);
-            c.localGet(0)
-                    .structGet(ts.listType, 2)
-                    .refIsNull()
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .if_()
-                    .localGet(0)
-                    .structGet(ts.listType, 2)
-                    .refAsNonNull()
-                    .localGet(0)
-                    .structGet(ts.listType, 3)
-                    .localGet(1)
-                    .op(WasmInstr.SimpleOp.I32_ADD)
-                    .localGet(2)
-                    .localGet(3)
-                    .call(col.fnListAddAt)
-                    .end();
         }
         // list_get(l, i, line)
         {
@@ -217,6 +231,22 @@ final class WasmListOpsGen {
                     .if_();
             rt.emitStringLit(c, "Index out of bounds");
             c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
+            c.localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refIsNull()
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .if_()
+                    .localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refAsNonNull()
+                    .localGet(0)
+                    .structGet(ts.listType, 3)
+                    .localGet(1)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .localGet(2)
+                    .call(col.fnListGet)
+                    .return_()
+                    .end();
             c.localGet(0).structGet(ts.listType, 0).localGet(1).arrayGet(ts.anyArrType);
         }
         // list_set(l, i, v, line) -> prev
@@ -235,12 +265,6 @@ final class WasmListOpsGen {
             rt.emitStringLit(c, "Index out of bounds");
             c.localGet(3).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(0)
-                    .structGet(ts.listType, 0)
-                    .localGet(1)
-                    .arrayGet(ts.anyArrType)
-                    .localSet(prev);
-            c.localGet(0).structGet(ts.listType, 0).localGet(1).localGet(2).arraySet(ts.anyArrType);
-            c.localGet(0)
                     .structGet(ts.listType, 2)
                     .refIsNull()
                     .op(WasmInstr.SimpleOp.I32_EQZ)
@@ -255,8 +279,14 @@ final class WasmListOpsGen {
                     .localGet(2)
                     .localGet(3)
                     .call(col.fnListSet)
-                    .drop()
+                    .return_()
                     .end();
+            c.localGet(0)
+                    .structGet(ts.listType, 0)
+                    .localGet(1)
+                    .arrayGet(ts.anyArrType)
+                    .localSet(prev);
+            c.localGet(0).structGet(ts.listType, 0).localGet(1).localGet(2).arraySet(ts.anyArrType);
             c.localGet(prev);
         }
         // list_removeAt(l, i, line) -> prev
@@ -277,6 +307,29 @@ final class WasmListOpsGen {
                     .if_();
             rt.emitStringLit(c, "Index out of bounds");
             c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
+            c.localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refIsNull()
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .if_()
+                    .localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refAsNonNull()
+                    .localGet(0)
+                    .structGet(ts.listType, 3)
+                    .localGet(1)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .localGet(2)
+                    .call(col.fnListRemoveAt)
+                    .localSet(prev)
+                    .localGet(0)
+                    .localGet(sz)
+                    .i32Const(1)
+                    .op(WasmInstr.SimpleOp.I32_SUB)
+                    .structSet(ts.listType, 1)
+                    .localGet(prev)
+                    .return_()
+                    .end();
             c.localGet(0)
                     .structGet(ts.listType, 0)
                     .localTee(arr)
@@ -309,31 +362,13 @@ final class WasmListOpsGen {
                     .end();
             c.localGet(arr).refAsNonNull().localGet(sz).refNull(ts.anyType).arraySet(ts.anyArrType);
             c.localGet(0).localGet(sz).structSet(ts.listType, 1);
-            c.localGet(0)
-                    .structGet(ts.listType, 2)
-                    .refIsNull()
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .if_()
-                    .localGet(0)
-                    .structGet(ts.listType, 2)
-                    .refAsNonNull()
-                    .localGet(0)
-                    .structGet(ts.listType, 3)
-                    .localGet(1)
-                    .op(WasmInstr.SimpleOp.I32_ADD)
-                    .localGet(2)
-                    .call(col.fnListRemoveAt)
-                    .drop()
-                    .end();
             c.localGet(prev);
         }
         // list_indexOf(l, v)
         {
             WasmCodeBuilder c = dIdx.code();
-            int arr = dIdx.addLocal("arr", WasmValType.refNull(ts.anyArrType), 2);
             int sz = dIdx.addLocal("sz", WasmValType.I32, 2);
             int i = dIdx.addLocal("i", WasmValType.I32, 2);
-            c.localGet(0).structGet(ts.listType, 0).localSet(arr);
             c.localGet(0).structGet(ts.listType, 1).localSet(sz);
             c.i32Const(0).localSet(i);
             c.loop()
@@ -341,10 +376,10 @@ final class WasmListOpsGen {
                     .localGet(sz)
                     .op(WasmInstr.SimpleOp.I32_LT_S)
                     .if_()
-                    .localGet(arr)
-                    .refAsNonNull()
+                    .localGet(0)
                     .localGet(i)
-                    .arrayGet(ts.anyArrType)
+                    .i32Const(0)
+                    .call(col.fnListGet)
                     .localGet(1)
                     .call(rt.fnJavaEquals)
                     .if_()
@@ -363,9 +398,7 @@ final class WasmListOpsGen {
         // list_lastIndexOf(l, v)
         {
             WasmCodeBuilder c = dLastIdx.code();
-            int arr = dLastIdx.addLocal("arr", WasmValType.refNull(ts.anyArrType), 2);
             int i = dLastIdx.addLocal("i", WasmValType.I32, 2);
-            c.localGet(0).structGet(ts.listType, 0).localSet(arr);
             c.localGet(0)
                     .structGet(ts.listType, 1)
                     .i32Const(1)
@@ -376,10 +409,10 @@ final class WasmListOpsGen {
                     .i32Const(0)
                     .op(WasmInstr.SimpleOp.I32_GE_S)
                     .if_()
-                    .localGet(arr)
-                    .refAsNonNull()
+                    .localGet(0)
                     .localGet(i)
-                    .arrayGet(ts.anyArrType)
+                    .i32Const(0)
+                    .call(col.fnListGet)
                     .localGet(1)
                     .call(rt.fnJavaEquals)
                     .if_()
@@ -456,57 +489,44 @@ final class WasmListOpsGen {
         }
         // list_addAll(l, src, line)
         emitCollectionAddAll(dAddAll, true);
-        // list_subList(l, from, to, line)
+        // list_subList(l, from, to, line) -> live backed view over parent list l
         {
             WasmCodeBuilder c = dSub.code();
             int sz = dSub.addLocal("sz", WasmValType.I32, 4);
-            int res = dSub.addLocal("res", WasmValType.refNull(ts.listType), 4);
-            int i = dSub.addLocal("i", WasmValType.I32, 4);
             c.localGet(0).structGet(ts.listType, 1).localSet(sz);
+            c.localGet(1).i32Const(0).op(WasmInstr.SimpleOp.I32_LT_S).if_();
+            rt.emitStringLit(c, "java.lang.IndexOutOfBoundsException: fromIndex = ");
             c.localGet(1)
-                    .i32Const(0)
-                    .op(WasmInstr.SimpleOp.I32_LT_S)
-                    .localGet(2)
-                    .localGet(sz)
-                    .op(WasmInstr.SimpleOp.I32_GT_S)
-                    .op(WasmInstr.SimpleOp.I32_OR)
-                    .localGet(1)
-                    .localGet(2)
-                    .op(WasmInstr.SimpleOp.I32_GT_S)
-                    .op(WasmInstr.SimpleOp.I32_OR)
-                    .if_();
-            rt.emitStringLit(c, "Index out of bounds");
-            c.localGet(3).call(rt.fnThrowMsg).unreachable().end();
+                    .call(rt.fnIntToStr)
+                    .call(rt.fnStrConcat)
+                    .localGet(3)
+                    .call(rt.fnThrowJavaRuntime)
+                    .unreachable()
+                    .end();
+            c.localGet(2).localGet(sz).op(WasmInstr.SimpleOp.I32_GT_S).if_();
+            rt.emitStringLit(c, "java.lang.IndexOutOfBoundsException: toIndex = ");
             c.localGet(2)
+                    .call(rt.fnIntToStr)
+                    .call(rt.fnStrConcat)
+                    .localGet(3)
+                    .call(rt.fnThrowJavaRuntime)
+                    .unreachable()
+                    .end();
+            c.localGet(1).localGet(2).op(WasmInstr.SimpleOp.I32_GT_S).if_();
+            rt.emitStringLit(c, "java.lang.IllegalArgumentException: fromIndex(");
+            c.localGet(1).call(rt.fnIntToStr).call(rt.fnStrConcat);
+            rt.emitStringLit(c, ") > toIndex(");
+            c.call(rt.fnStrConcat).localGet(2).call(rt.fnIntToStr).call(rt.fnStrConcat);
+            rt.emitStringLit(c, ")");
+            c.call(rt.fnStrConcat).localGet(3).call(rt.fnThrowJavaRuntime).unreachable().end();
+            c.i32Const(0)
+                    .arrayNewDefault(ts.anyArrType)
+                    .localGet(2)
                     .localGet(1)
                     .op(WasmInstr.SimpleOp.I32_SUB)
-                    .call(col.fnListNew)
-                    .localSet(res);
-            c.localGet(1).localSet(i);
-            c.loop()
-                    .localGet(i)
-                    .localGet(2)
-                    .op(WasmInstr.SimpleOp.I32_LT_S)
-                    .if_()
-                    .localGet(res)
-                    .refAsNonNull()
                     .localGet(0)
-                    .structGet(ts.listType, 0)
-                    .localGet(i)
-                    .arrayGet(ts.anyArrType)
-                    .call(col.fnListAdd)
-                    .drop()
-                    .localGet(i)
-                    .i32Const(1)
-                    .op(WasmInstr.SimpleOp.I32_ADD)
-                    .localSet(i)
-                    .br(1)
-                    .end()
-                    .end();
-            // Link live backing parent & offset AFTER initial copy
-            c.localGet(res).refAsNonNull().localGet(0).structSet(ts.listType, 2);
-            c.localGet(res).refAsNonNull().localGet(1).structSet(ts.listType, 3);
-            c.localGet(res).refAsNonNull();
+                    .localGet(1)
+                    .structNew(ts.listType);
         }
         // list_slice(l, from) -> fresh independent $List containing l[from..size)
         {
@@ -537,9 +557,9 @@ final class WasmListOpsGen {
                     .localGet(res)
                     .refAsNonNull()
                     .localGet(0)
-                    .structGet(ts.listType, 0)
                     .localGet(i)
-                    .arrayGet(ts.anyArrType)
+                    .i32Const(0)
+                    .call(col.fnListGet)
                     .call(col.fnListAdd)
                     .drop()
                     .localGet(i)
@@ -554,11 +574,53 @@ final class WasmListOpsGen {
         // list_iter(l)
         dIter.code()
                 .localGet(0)
-                .structGet(ts.listType, 0)
+                .call(col.fnListSnapshot)
                 .localGet(0)
                 .structGet(ts.listType, 1)
                 .i32Const(0)
                 .structNew(ts.collectionIterType);
+        // list_snapshot(l) -> backing $AnyArr (zero-copy when not a subList view)
+        {
+            WasmCodeBuilder c = dSnap.code();
+            int sz = dSnap.addLocal("sz", WasmValType.I32, 1);
+            int out = dSnap.addLocal("out", WasmValType.refNull(ts.anyArrType), 1);
+            int i = dSnap.addLocal("i", WasmValType.I32, 1);
+            c.localGet(0)
+                    .structGet(ts.listType, 2)
+                    .refIsNull()
+                    .if_()
+                    .localGet(0)
+                    .structGet(ts.listType, 0)
+                    .return_()
+                    .end();
+            c.localGet(0)
+                    .structGet(ts.listType, 1)
+                    .localTee(sz)
+                    .arrayNewDefault(ts.anyArrType)
+                    .localSet(out);
+            c.i32Const(0).localSet(i);
+            c.loop()
+                    .localGet(i)
+                    .localGet(sz)
+                    .op(WasmInstr.SimpleOp.I32_LT_S)
+                    .if_()
+                    .localGet(out)
+                    .refAsNonNull()
+                    .localGet(i)
+                    .localGet(0)
+                    .localGet(i)
+                    .i32Const(0)
+                    .call(col.fnListGet)
+                    .arraySet(ts.anyArrType)
+                    .localGet(i)
+                    .i32Const(1)
+                    .op(WasmInstr.SimpleOp.I32_ADD)
+                    .localSet(i)
+                    .br(1)
+                    .end()
+                    .end();
+            c.localGet(out).refAsNonNull();
+        }
     }
 
     void emitCollectionAddAll(WasmModule.FuncDef fn, boolean isList) {
@@ -579,7 +641,7 @@ final class WasmListOpsGen {
                 .if_()
                 .localGet(1)
                 .refCast(ts.listType)
-                .structGet(ts.listType, 0)
+                .call(col.fnListSnapshot)
                 .localSet(srcArr)
                 .localGet(1)
                 .refCast(ts.listType)

@@ -1407,7 +1407,6 @@ public final class WasmRuntimeOpsGen {
             BUILTIN_BOOL, ts.boxBoolType,
             BUILTIN_CHAR, ts.boxCharType,
             BUILTIN_STRING, ts.stringType,
-            BUILTIN_EXCEPTION, ts.babbleExnType,
             BUILTIN_LIST, ts.listType,
             BUILTIN_ENTRY, ts.entryType,
             BUILTIN_RANGE, ts.rangeBaseType
@@ -1422,6 +1421,23 @@ public final class WasmRuntimeOpsGen {
                     .return_()
                     .end();
         }
+        // exception (BabbleException only, excluding Java runtime errors)
+        c.localGet(1)
+                .i32Const(BUILTIN_EXCEPTION)
+                .op(WasmInstr.SimpleOp.I32_EQ)
+                .if_()
+                .localGet(0)
+                .refTest(ts.babbleExnType)
+                .if_()
+                .localGet(0)
+                .refCast(ts.babbleExnType)
+                .structGet(ts.babbleExnType, 5)
+                .op(WasmInstr.SimpleOp.I32_EQZ)
+                .return_()
+                .end()
+                .i32Const(0)
+                .return_()
+                .end();
         // set / sortedset (sortedset is a subtype of set in Babble!)
         c.localGet(1)
                 .i32Const(BUILTIN_SET)

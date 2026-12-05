@@ -34,6 +34,7 @@ public final class WasmCollectionOpsGen {
     public final int fnListSubList;
     public final int fnListSlice;
     public final int fnListIter;
+    public final int fnListSnapshot;
 
     // Set / SortedSet
     public final int fnSetNew;
@@ -173,6 +174,12 @@ public final class WasmCollectionOpsGen {
                 mod.addFunction(
                         "list_iter",
                         ts.internFuncType(List.of(refList), List.of(refIter)),
+                        List.of("l"));
+        WasmModule.FuncDef dListSnap =
+                mod.addFunction(
+                        "list_snapshot",
+                        ts.internFuncType(
+                                List.of(refList), List.of(WasmValType.ref(ts.anyArrType))),
                         List.of("l"));
 
         WasmModule.FuncDef dSetNew =
@@ -345,6 +352,7 @@ public final class WasmCollectionOpsGen {
         this.fnListSubList = dListSub.funcIndex();
         this.fnListSlice = dListSlice.funcIndex();
         this.fnListIter = dListIter.funcIndex();
+        this.fnListSnapshot = dListSnap.funcIndex();
 
         this.fnSetNew = dSetNew.funcIndex();
         this.fnSetAdd = dSetAdd.funcIndex();
@@ -399,7 +407,8 @@ public final class WasmCollectionOpsGen {
                 dListAddAll,
                 dListSub,
                 dListSlice,
-                dListIter);
+                dListIter,
+                dListSnap);
         mapSetOps.emitSetOps(
                 dSetNew,
                 dSetAdd,
@@ -468,14 +477,14 @@ public final class WasmCollectionOpsGen {
                 .if_()
                 .localGet(0)
                 .refCast(ts.listType)
-                .structGet(ts.listType, 0)
                 .localGet(i)
-                .arrayGet(ts.anyArrType)
+                .i32Const(0)
+                .call(fnListGet)
                 .localGet(1)
                 .refCast(ts.listType)
-                .structGet(ts.listType, 0)
                 .localGet(i)
-                .arrayGet(ts.anyArrType)
+                .i32Const(0)
+                .call(fnListGet)
                 .call(rt.fnJavaEquals)
                 .op(WasmInstr.SimpleOp.I32_EQZ)
                 .if_()
@@ -662,9 +671,9 @@ public final class WasmCollectionOpsGen {
                 .op(WasmInstr.SimpleOp.I32_MUL)
                 .localGet(0)
                 .refCast(ts.listType)
-                .structGet(ts.listType, 0)
                 .localGet(i)
-                .arrayGet(ts.anyArrType)
+                .i32Const(0)
+                .call(fnListGet)
                 .call(rt.fnJavaHash)
                 .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(h)
@@ -1004,11 +1013,13 @@ public final class WasmCollectionOpsGen {
                 .localGet(out)
                 .refAsNonNull()
                 .localGet(0)
-                .refCast(structType)
-                .structGet(structType, arrField)
-                .localGet(i)
-                .arrayGet(ts.anyArrType)
-                .call(rt.fnFormat)
+                .refCast(structType);
+        if (structType == ts.listType) {
+            c.localGet(i).i32Const(0).call(fnListGet);
+        } else {
+            c.structGet(structType, arrField).localGet(i).arrayGet(ts.anyArrType);
+        }
+        c.call(rt.fnFormat)
                 .call(rt.fnStrConcat)
                 .localSet(out)
                 .localGet(i)

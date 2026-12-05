@@ -510,6 +510,17 @@ final class LoweringAnalyzer {
             return new LoweringTargets.IsTarget(null, null, ji.type().getName().replace('.', '/'));
         }
         if (target instanceof Type.Array array) {
+            BabbleArrayTarget babbleArr = babbleArrayTarget(array);
+            if (babbleArr != null) {
+                if (babbleArr.inst().descriptor().isStaticTopLevel()) {
+                    return new LoweringTargets.IsTarget(
+                            babbleArr.inst().descriptor().id,
+                            babbleArr.inst().descriptor().kind,
+                            null,
+                            babbleArr.dims());
+                }
+                return null;
+            }
             Class<?> checked = JavaTypeBridge.checkedArrayClass(array);
             if (JavaTypeBridge.isBytecodeAccessible(checked)) {
                 return new LoweringTargets.IsTarget(
@@ -517,6 +528,18 @@ final class LoweringAnalyzer {
             }
         }
         return null;
+    }
+
+    private record BabbleArrayTarget(Type.Instance inst, int dims) {}
+
+    private static BabbleArrayTarget babbleArrayTarget(Type.Array array) {
+        int dims = 0;
+        Type cur = array;
+        while (cur instanceof Type.Array a) {
+            dims++;
+            cur = Type.withoutNull(a.element());
+        }
+        return cur instanceof Type.Instance inst ? new BabbleArrayTarget(inst, dims) : null;
     }
 
     private static List<LoweringTargets.IsTarget> intersectionIsTargets(Type.Intersection inter) {
@@ -876,6 +899,15 @@ final class LoweringAnalyzer {
             return "java|" + java.type().getName() + "|" + java.type().getName();
         }
         if (type instanceof Type.Array array) {
+            BabbleArrayTarget babbleArr = babbleArrayTarget(array);
+            if (babbleArr != null) {
+                return "babble_array|"
+                        + array
+                        + "|"
+                        + babbleArr.dims()
+                        + ":"
+                        + babbleArr.inst().descriptor().id;
+            }
             return "java|" + array + "|" + JavaTypeBridge.checkedArrayClass(array).getName();
         }
         return null;

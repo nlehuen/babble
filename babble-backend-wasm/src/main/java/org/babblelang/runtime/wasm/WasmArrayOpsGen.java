@@ -60,6 +60,7 @@ public final class WasmArrayOpsGen {
 
     private final WasmModule.FuncDef fnInitArrayTypesDef;
     public final int fnInitArrayTypes;
+    private final WasmArrayTypeDescGen typeDescs;
 
     public WasmArrayOpsGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmRuntimeOpsGen ops) {
@@ -67,6 +68,7 @@ public final class WasmArrayOpsGen {
         this.ts = ts;
         this.rt = rt;
         this.ops = ops;
+        this.typeDescs = new WasmArrayTypeDescGen(this, ts, rt);
 
         WasmValType refTdNull = WasmValType.refNull(ts.typeDescType);
         this.gTdByte = mod.addGlobal("TD_byte", refTdNull, true, ts.defaultConstExpr(refTdNull));
@@ -454,6 +456,7 @@ public final class WasmArrayOpsGen {
             }
             c.i32Const(0).return_().end();
         }
+        typeDescs.emitCoreJavaSubtypes(c, ak, ek, aid, eid);
         c.i32Const(0);
     }
 
@@ -600,6 +603,7 @@ public final class WasmArrayOpsGen {
                 .end()
                 .localSet(ok)
                 .end();
+        typeDescs.emitCheckCoreJavaRefStore(c, kind, id, ok);
         c.localGet(ok).op(WasmInstr.SimpleOp.I32_EQZ).if_();
         rt.emitStringLit(c, "java.lang.ArrayStoreException: ");
         c.localGet(1)
@@ -1372,7 +1376,7 @@ public final class WasmArrayOpsGen {
                         .if_()
                         .localGet(src)
                         .refCast(ts.listType)
-                        .structGet(ts.listType, 0)
+                        .call(fe.linker().collections().fnListSnapshot)
                         .localSet(srcArr)
                         .localGet(src)
                         .refCast(ts.listType)
@@ -1663,37 +1667,17 @@ public final class WasmArrayOpsGen {
         c.call(fnTdSubtype).else_().i32Const(0).end();
     }
 
+    /**
+     * Emits an {@code i32} (0 or 1) checking whether {@code valLocal} is an instance of a
+     * Babble-element array type ({@code array of Foo}, {@code array of (array of Foo)}, etc.).
+     */
+    public void emitBabbleArrayTypeCheck(
+            WasmFuncEmitter fe, int valLocal, String typeId, int dims) {
+        typeDescs.emitBabbleArrayTypeCheck(fe, valLocal, typeId, dims);
+    }
+
     private void emitTypeDescForJvmElemDesc(WasmCodeBuilder c, String elemDesc) {
-        switch (elemDesc) {
-            case "B" -> c.globalGet(gTdByte).refAsNonNull();
-            case "S" -> c.globalGet(gTdShort).refAsNonNull();
-            case "I" -> c.globalGet(gTdInt).refAsNonNull();
-            case "J" -> c.globalGet(gTdLong).refAsNonNull();
-            case "F" -> c.globalGet(gTdFloat).refAsNonNull();
-            case "D" -> c.globalGet(gTdDouble).refAsNonNull();
-            case "Z" -> c.globalGet(gTdBool).refAsNonNull();
-            case "C" -> c.globalGet(gTdChar).refAsNonNull();
-            case "Ljava.lang.Byte;" -> c.globalGet(gTdBoxByte).refAsNonNull();
-            case "Ljava.lang.Short;" -> c.globalGet(gTdBoxShort).refAsNonNull();
-            case "Ljava.lang.Integer;" -> c.globalGet(gTdBoxInt).refAsNonNull();
-            case "Ljava.lang.Long;" -> c.globalGet(gTdBoxLong).refAsNonNull();
-            case "Ljava.lang.Float;" -> c.globalGet(gTdBoxFloat).refAsNonNull();
-            case "Ljava.lang.Double;" -> c.globalGet(gTdBoxDouble).refAsNonNull();
-            case "Ljava.lang.Boolean;" -> c.globalGet(gTdBoxBool).refAsNonNull();
-            case "Ljava.lang.Character;" -> c.globalGet(gTdBoxChar).refAsNonNull();
-            case "Ljava.lang.String;" -> c.globalGet(gTdString).refAsNonNull();
-            case "Ljava.lang.Object;" -> c.globalGet(gTdAny).refAsNonNull();
-            default -> {
-                if (elemDesc.startsWith("[")) {
-                    c.i32Const(5).i32Const(0);
-                    emitTypeDescForJvmElemDesc(c, elemDesc.substring(1));
-                    rt.emitStringLit(c, "");
-                    c.structNew(ts.typeDescType);
-                } else {
-                    c.globalGet(gTdAny).refAsNonNull();
-                }
-            }
-        }
+        typeDescs.emitTypeDescForJvmElemDesc(c, elemDesc);
     }
 
     private void emitBackingArrayGet(WasmCodeBuilder c, PrimitiveKind ek, int backingType) {
@@ -1708,83 +1692,7 @@ public final class WasmArrayOpsGen {
 
     private void emitTypeDesc(
             WasmFuncEmitter fe, WasmCodeBuilder c, PrimitiveKind ek, HirArrayElementType elemType) {
-        if (ek != null && ek.isPrimitive()) {
-            c.globalGet(primTypeDescGlobal(ek)).refAsNonNull();
-            return;
-        }
-        if (elemType == null || elemType instanceof HirArrayElementType.Any) {
-            c.globalGet(gTdAny).refAsNonNull();
-            return;
-        }
-        if (elemType instanceof HirArrayElementType.Primitive p) {
-            c.globalGet(primTypeDescGlobal(p.kind())).refAsNonNull();
-            return;
-        }
-        if (elemType instanceof HirArrayElementType.BoxedPrimitive bp) {
-            c.globalGet(boxedPrimTypeDescGlobal(bp.kind())).refAsNonNull();
-            return;
-        }
-        if (elemType instanceof HirArrayElementType.StringType) {
-            c.globalGet(gTdString).refAsNonNull();
-            return;
-        }
-        if (elemType instanceof HirArrayElementType.BabbleType bt) {
-            WasmObjectSystem objects = fe.linker().objects();
-            if (bt.isInterface()) {
-                WasmObjectSystem.IfaceInfo ii = objects.ifaceByTypeId(bt.typeId());
-                if (ii != null) {
-                    c.i32Const(4).i32Const(ii.ifaceIdx).refNull(ts.typeDescType);
-                    rt.emitStringLit(c, "array of " + ii.hir.shape().name());
-                    c.structNew(ts.typeDescType);
-                    return;
-                }
-            } else {
-                WasmObjectSystem.ClassInfo ci = objects.classByTypeId(bt.typeId());
-                if (ci != null) {
-                    c.i32Const(3).i32Const(ci.classId).refNull(ts.typeDescType);
-                    rt.emitStringLit(c, "array of " + ci.shape.name());
-                    c.structNew(ts.typeDescType);
-                    return;
-                }
-            }
-            c.globalGet(gTdAny).refAsNonNull();
-            return;
-        }
-        if (elemType instanceof HirArrayElementType.Array arr) {
-            c.i32Const(5).i32Const(0);
-            emitTypeDesc(fe, c, null, arr.element());
-            rt.emitStringLit(c, "array of (" + formatArrayDisplayName(fe, arr.element()) + ")");
-            c.structNew(ts.typeDescType);
-            return;
-        }
-        c.globalGet(gTdAny).refAsNonNull();
-    }
-
-    private String formatArrayDisplayName(WasmFuncEmitter fe, HirArrayElementType elemType) {
-        if (elemType instanceof HirArrayElementType.Primitive p) {
-            return "array of " + p.kind().name().toLowerCase(java.util.Locale.ROOT);
-        }
-        if (elemType instanceof HirArrayElementType.BoxedPrimitive bp) {
-            return "array of " + bp.kind().name().toLowerCase(java.util.Locale.ROOT) + "?";
-        }
-        if (elemType instanceof HirArrayElementType.StringType) {
-            return "array of string";
-        }
-        if (elemType instanceof HirArrayElementType.BabbleType bt) {
-            WasmObjectSystem objects = fe.linker().objects();
-            if (bt.isInterface()) {
-                WasmObjectSystem.IfaceInfo ii = objects.ifaceByTypeId(bt.typeId());
-                if (ii != null) return "array of " + ii.hir.shape().name();
-            } else {
-                WasmObjectSystem.ClassInfo ci = objects.classByTypeId(bt.typeId());
-                if (ci != null) return "array of " + ci.shape.name();
-            }
-            return "array of any";
-        }
-        if (elemType instanceof HirArrayElementType.Array arr) {
-            return "array of (" + formatArrayDisplayName(fe, arr.element()) + ")";
-        }
-        return "array of any";
+        typeDescs.emitTypeDesc(fe, c, ek, elemType);
     }
 
     /** Allocates an array wrapper of {@code ek} and populates it from a {@code $List} local. */
@@ -1808,9 +1716,9 @@ public final class WasmArrayOpsGen {
         c.localGet(arrObj)
                 .localGet(i)
                 .localGet(listLocal)
-                .structGet(ts.listType, 0)
                 .localGet(i)
-                .arrayGet(ts.anyArrType)
+                .i32Const(0)
+                .call(fe.linker().collections().fnListGet)
                 .i32Const(line)
                 .call(fnArraySetBoxed)
                 .drop();

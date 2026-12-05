@@ -416,9 +416,14 @@ public final class LoweringTargets {
             Class<?> providerJavaClass,
             String memberName) {}
 
-    public record IsTarget(String typeId, ClassShape.Kind kind, String jvmInternalName) {
+    public record IsTarget(
+            String typeId, ClassShape.Kind kind, String jvmInternalName, int arrayDims) {
         public IsTarget(String typeId, ClassShape.Kind kind) {
-            this(typeId, kind, null);
+            this(typeId, kind, null, 0);
+        }
+
+        public IsTarget(String typeId, ClassShape.Kind kind, String jvmInternalName) {
+            this(typeId, kind, jvmInternalName, 0);
         }
     }
 

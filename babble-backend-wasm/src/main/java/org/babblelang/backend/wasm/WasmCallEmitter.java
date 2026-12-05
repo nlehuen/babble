@@ -987,9 +987,9 @@ public final class WasmCallEmitter {
         c.localGet(arrLocal)
                 .localGet(alI)
                 .localGet(listLocal)
-                .structGet(ts.listType, 0)
                 .localGet(alI)
-                .arrayGet(ts.anyArrType)
+                .i32Const(0)
+                .call(fe.linker().collections().fnListGet)
                 .arraySet(ts.anyArrType);
         c.localGet(alI)
                 .i32Const(1)

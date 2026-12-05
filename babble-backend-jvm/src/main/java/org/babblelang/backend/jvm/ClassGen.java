@@ -352,6 +352,13 @@ final class ClassGen {
                 implementedInterfaces.length == 0 ? null : implementedInterfaces);
         writer.visitSource(emitter.sourceFile, null);
         writer.visitField(
+                        ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
+                        "$babble$typeId",
+                        "Ljava/lang/String;",
+                        null,
+                        shape.id())
+                .visitEnd();
+        writer.visitField(
                         ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
                         "$babble$class",
                         "L" + BABBLE_CLASS + ";",
