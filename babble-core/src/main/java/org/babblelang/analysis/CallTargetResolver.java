@@ -718,7 +718,7 @@ final class CallTargetResolver {
                             + ": variable is not unique"
                             + (reason != null ? " (" + reason + ")" : ""),
                     argExprs[0]);
-            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+            return immRes ? ValueRef.EMPTY : ValueRef.MOVED;
         }
         w.flow.env.put(decl, ValueRef.MOVED);
         // Preserve the exact NodeId graph of decl without sourceBinding (§5.3).
@@ -1524,7 +1524,10 @@ final class CallTargetResolver {
         if (summary != null && summary.returnCapability() != null) {
             // For explicitly annotated functions, fn.returnCapability() matches declared cap;
             // for unannotated functions, summary.returnCapability() holds the inferred return cap.
-            int cid = fn != null ? w.tree.typingFacts().functionLiteralId(fn) : 0;
+            int cid =
+                    (call instanceof TypedExpr.CallBabble cb && cb.targetCallableId() > 0)
+                            ? cb.targetCallableId()
+                            : (fn != null ? w.tree.typingFacts().functionLiteralId(fn) : 0);
             TypedCallable tc = cid > 0 ? w.tree.callable(cid) : null;
             if (tc != null && tc.declaredReturnType() == null) {
                 return summary.returnCapability();
@@ -1619,7 +1622,9 @@ final class CallTargetResolver {
         Capability.Ownership own =
                 capturesBorrowed
                         ? Capability.Ownership.BORROWED
-                        : (ctorFresh ? Capability.Ownership.UNIQUE : Capability.Ownership.SHARED);
+                        : ((ctorFresh && !capturesMutOrVar)
+                                ? Capability.Ownership.UNIQUE
+                                : Capability.Ownership.SHARED);
         return Capability.of(mut, own);
     }
 

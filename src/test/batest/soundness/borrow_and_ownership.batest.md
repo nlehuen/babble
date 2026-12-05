@@ -34,7 +34,7 @@ test()
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move xs: variable is not unique (captured by a live closure)
 ```
 
 ## Closure capturing unique parameter invalidates uniqueness before move
@@ -48,7 +48,7 @@ def bad = fn volatile (xs: mut unique list of int): int -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move xs: variable is not unique (captured by a live closure)
 ```
 
 ## Closure capturing already-moved unique local is rejected
@@ -78,7 +78,7 @@ def bad = fn volatile (): int -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move xs: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Local class capturing unique local invalidates uniqueness before move
@@ -94,7 +94,7 @@ def bad = fn volatile (): int -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move xs: variable is not unique (reaches a non-unique value)
 ```
 
 ## Freeze after closure captures unique local is rejected
@@ -109,7 +109,7 @@ def bad = fn volatile (): int -> (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move xs: variable is not unique (captured by a live closure)
 ```
 
 ## Frame-local closure updating local var and local list mutation remain pure
@@ -612,7 +612,7 @@ def t = fn (c: bool): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move a: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Match arm yielding a unique local aliases it
@@ -627,7 +627,7 @@ def t = fn (n: int): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move a: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Try body yielding a unique local aliases it
@@ -643,7 +643,7 @@ def t = fn (c: bool): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move a: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Loop break value yielding a unique local aliases it
@@ -658,7 +658,7 @@ def t = fn (): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move a: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Branch argument yielding a unique local aliases a later unique argument
@@ -688,7 +688,7 @@ def t = fn (c: bool, p: list of int): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique: reaches a shared mutable value
+Cannot move o: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Fresh branch values and a branch moving the local stay unique

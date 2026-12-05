@@ -106,7 +106,7 @@ def bad = fn (): shared Box -> (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Operator method with unique parameter consumes unique local
@@ -181,7 +181,7 @@ def bad = fn (): shared B -> (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move x: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Interface and overloaded operator methods

@@ -244,6 +244,151 @@ def f = fn (n: int): int -> (
 .*Unreachable case: already matched by earlier case.*
 ```
 
+## Byte, short, and float range matching and subsumption
+
+```babble
+def fb = fn (b: byte): int -> (match b case byte(0)..byte(5) then (1) else (0))
+def fs = fn (s: short): int -> (match s case short(0)..short(5) then (1) else (0))
+def ff = fn (f: float): int -> (match f case 0.0f..1.0f then (1) else (0))
+assert(fb(byte(2)) == 1 and fs(short(3)) == 1 and ff(0.5f) == 1)
+```
+
+## Error: unreachable short scalar inside earlier short range
+
+```babble
+def bad = fn (s: short): int -> (
+    match s
+    case 0..10 then (1)
+    case 5 then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable float range subsumed by earlier float range
+
+```babble
+def bad = fn (f: float): int -> (
+    match f
+    case 0.0f..10.0f then (1)
+    case 2.0f..5.0f then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable byte scalar inside earlier byte range
+
+```babble
+def bad = fn (b: byte): int -> (
+    match b
+    case 0..10 then (1)
+    case 3 then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: Or-pattern propagates impossible alternative type error
+
+```babble
+def bad = fn (n: int): int -> (
+    match n
+    case 1 | "nope" then (1)
+    else (0)
+)
+```
+
+```error
+Impossible pattern: int cannot match "nope"
+```
+
+## Exclusive double range containment distinguishes interior from upper bound
+
+```babble
+def f = fn (d: double): int -> (
+    match d
+    case 0.0..<10.0 then (1)
+    case 10.0 then (2)
+    else (0)
+)
+assert(f(5.0) == 1 and f(10.0) == 2 and f(11.0) == 0)
+```
+
+## Error: unreachable scalar inside exclusive double range
+
+```babble
+def bad = fn (d: double): int -> (
+    match d
+    case 0.0..<10.0 then (1)
+    case 5.0 then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable exclusive double range subsumed by earlier inclusive range
+
+```babble
+def bad = fn (d: double): int -> (
+    match d
+    case 0.0..10.0 then (1)
+    case 2.0..<5.0 then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable exclusive int range covered by union of earlier exclusive ranges
+
+```babble
+def bad = fn (n: int): int -> (
+    match n
+    case 0..<5 then (1)
+    case 5..<10 then (2)
+    case 2..<8 then (3)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Sequence pattern on java.util.Collection supertype of List
+
+```babble
+def checkCol = fn (c: java.util.Collection of int | java.util.Set of int | string): int -> (
+    match c
+    case is list(def a, ...) then (if a is int then (a) else (0))
+    case is java.util.Set then (2)
+    case is string then (3)
+    else (0)
+)
+assert(checkCol(list(7, 8)) == 7 and checkCol(set(9)) == 2 and checkCol("x") == 3)
+```
+
 ## Error: unreachable scalar shadowed by constant range
 
 ```babble
@@ -354,4 +499,263 @@ def f = fn (n: int): int -> (
 ```error
 # error regex
 .*Impossible pattern: int cannot match is string.*
+```
+
+## Exhaustive match on null type and redundant second null case
+
+```babble
+def f = fn (x: null): int -> (
+    match x
+    case null then (1)
+)
+def g = fn (b: bool): int -> (
+    match b
+    case true then (1)
+    case is bool then (2)
+)
+assert(f(null) == 1 and g(true) == 1 and g(false) == 2)
+```
+
+## Error: unreachable second null case on null scrutinee
+
+```babble
+def bad = fn (x: null): int -> (
+    match x
+    case null then (1)
+    case null then (2)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable is bool case after true and false
+
+```babble
+def bad = fn (b: bool): int -> (
+    match b
+    case true then (1)
+    case false then (2)
+    case is bool then (3)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable Or-pattern when every alternative is already covered
+
+```babble
+def f = fn (n: int): int -> (
+    match n
+    case 1 then (1)
+    case 2 then (2)
+    case 1 | 2 then (3)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Range subsumption and scalar containment across char, long, and double
+
+```babble
+def fc = fn (c: char): int -> (match c case 'a'..'f' then (1) case 'g'..'z' then (2) else (0))
+def fl = fn (n: long): int -> (match n case 0L..10L then (1) case 11L..20L then (2) else (0))
+def fd = fn (d: double): int -> (match d case 0.0..1.0 then (1) case 2.0..3.0 then (2) else (0))
+assert(fc('c') == 1 and fl(15L) == 2 and fd(0.5) == 1)
+```
+
+## Error: unreachable char scalar inside earlier char range
+
+```babble
+def f = fn (c: char): int -> (
+    match c
+    case 'a'..'z' then (1)
+    case 'm' then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable int range covered by union of earlier discrete ranges
+
+```babble
+def f = fn (n: int): int -> (
+    match n
+    case 0..5 then (1)
+    case 6..10 then (2)
+    case 2..8 then (3)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable long range subsumed by earlier wider long range
+
+```babble
+def f = fn (n: long): int -> (
+    match n
+    case 0L..100L then (1)
+    case 10L..20L then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Error: unreachable double scalar inside earlier double range
+
+```babble
+def f = fn (d: double): int -> (
+    match d
+    case 0.0..10.0 then (1)
+    case 5.0 then (2)
+    else (0)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Sequence exhaustiveness with exact lengths plus rest threshold
+
+```babble
+def sz = fn (xs: list of int): int -> (
+    match xs
+    case is list() then (0)
+    case is list(_) then (1)
+    case is list(_, _, ...) then (2)
+)
+assert(sz(list()) == 0 and sz(list(1)) == 1 and sz(list(1, 2, 3)) == 2)
+```
+
+## Error: missing exact length in sequence match reports witness
+
+```babble
+def sz = fn (xs: list of int): int -> (
+    match xs
+    case is list() then (0)
+    case is list(_, _, ...) then (2)
+)
+```
+
+```error
+# error regex
+.*Non-exhaustive match:.*
+```
+
+## Nullable record match covers null and record fields exhaustively
+
+```babble
+def BoolPair = record (a: bool, b: bool) ()
+def evalPair = fn (p: BoolPair?): int -> (
+    match p
+    case null then (0)
+    case is BoolPair(true, true) then (1)
+    case is BoolPair(true, false) then (2)
+    case is BoolPair(false, _) then (3)
+)
+assert(evalPair(null) == 0 and evalPair(BoolPair(true, false)) == 2)
+```
+
+## Error: Java sealed interface match reports non-exhaustive missing subtype
+
+```babble
+def checkDesc = fn (c: java.lang.constant.ConstantDesc): int -> (
+    match c
+    case is string then (1)
+    case is java.lang.Integer then (2)
+)
+```
+
+```error
+# error regex
+.*Non-exhaustive match:.*
+```
+
+## Error: unreachable enum case already covered by earlier Or-pattern
+
+```babble
+def score = fn (d: java.time.DayOfWeek): int -> (
+    match d
+    case java.time.DayOfWeek.MONDAY | java.time.DayOfWeek.TUESDAY then (1)
+    case java.time.DayOfWeek.TUESDAY then (2)
+    else (3)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
+```
+
+## Union of two records matched exhaustively with field patterns and wildcards
+
+```babble
+def R1 = record (a: bool, b: bool) ()
+def R2 = record (c: bool) ()
+def evalUnion = fn (x: R1 | R2): int -> (
+    match x
+    case is R1(true, _) then (1)
+    case is R1(false, true) then (2)
+    case is R1(false, false) then (3)
+    case is R2(true) then (4)
+    case is R2(false) then (5)
+)
+assert(evalUnion(R1(true, false)) == 1 and evalUnion(R2(false)) == 5)
+```
+
+## Error: non-exhaustive union of two records missing one record field combination
+
+```babble
+def R1 = record (a: bool, b: bool) ()
+def R2 = record (c: bool) ()
+def bad = fn (x: R1 | R2): int -> (
+    match x
+    case is R1(true, _) then (1)
+    case is R1(false, true) then (2)
+    case is R2(_) then (3)
+)
+```
+
+```error
+# error regex
+.*Non-exhaustive match:.*
+```
+
+## Error: unreachable record pattern shadowed by earlier wildcard record arm
+
+```babble
+def R1 = record (a: bool, b: bool) ()
+def bad = fn (x: R1): int -> (
+    match x
+    case is R1(_, _) then (1)
+    case is R1(true, false) then (2)
+)
+```
+
+```error
+# error regex
+.*Unreachable case: already matched by earlier case.*
 ```

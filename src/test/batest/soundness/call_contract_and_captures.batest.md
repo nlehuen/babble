@@ -439,7 +439,7 @@ def bad = fn (xs: mut list of mut Box): int -> (
 ```
 
 ```error
-Argument for unique parameter b must be unique: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Callback returning unique local into Escaped sink demotes unique owner (BIP052-D13)
@@ -458,7 +458,7 @@ def bad = fn volatile (r: Runner): int -> (
 ```
 
 ```error
-Argument for unique parameter b must be unique: reaches a shared mutable value
+Cannot move u: variable is not unique (reaches a shared mutable value)
 ```
 
 ## Collection.removeIf with pure predicate stays pure on local list (BIP052-D14)

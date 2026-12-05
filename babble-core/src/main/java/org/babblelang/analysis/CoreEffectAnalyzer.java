@@ -595,8 +595,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 state, srcRef, srcCap, dstCap, srcType, dstType, targetDesc, siteKey, this);
     }
 
-    ValueRef bindLocalRef(BindingId decl, ValueRef rhs, Type localType, boolean isBorrowedTarget) {
-        return EffectEscapeRules.bindLocalRef(state, decl, rhs, localType, isBorrowedTarget, this);
+    ValueRef bindLocalRef(BindingId decl, ValueRef rhs, Type localType, Capability targetCap) {
+        return EffectEscapeRules.bindLocalRef(state, decl, rhs, localType, targetCap, this);
     }
 
     void recordTargetMutation(
@@ -1250,7 +1250,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                     : initCap;
                 }
             }
-            flow.env.put(binding, bindLocalRef(binding, init, defType, boundCap.isBorrowed()));
+            flow.env.put(binding, bindLocalRef(binding, init, defType, boundCap));
             flow.setBindingCap(binding, boundCap);
             ec.recordBindingCap(binding, boundCap);
         } else {
@@ -1370,8 +1370,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             "parameter " + assignedName,
                             assign);
                 }
-                ValueRef merged =
-                        bindLocalRef(decl, assignedVal, pType, pCap != null && pCap.isBorrowed());
+                ValueRef merged = bindLocalRef(decl, assignedVal, pType, pCap);
                 flow.env.put(decl, merged);
                 return merged;
             }
@@ -1401,12 +1400,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     flow.setBindingCap(decl, boundCap);
                 }
                 Capability finalCap = flow.bindingCap(decl);
-                ValueRef next =
-                        bindLocalRef(
-                                decl,
-                                assignedVal,
-                                dType,
-                                finalCap != null && finalCap.isBorrowed());
+                ValueRef next = bindLocalRef(decl, assignedVal, dType, finalCap);
                 flow.env.put(decl, next);
                 return next;
             }

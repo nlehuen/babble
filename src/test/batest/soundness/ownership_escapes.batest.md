@@ -100,7 +100,7 @@ def test = fn io (): int -> (
 ```
 
 ```error
-Cannot freeze expression: reaches a shared mutable value
+Cannot move b: variable is not unique (reaches a shared mutable value)
 ```
 
 ## List.replaceAll callback returning borrowed param must require shared (BIP032 round 21)

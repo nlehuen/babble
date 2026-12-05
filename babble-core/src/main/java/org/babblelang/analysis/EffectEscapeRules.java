@@ -116,7 +116,7 @@ final class EffectEscapeRules {
             Object declKey,
             ValueRef rhs,
             Type localType,
-            boolean isBorrowedTarget,
+            Capability targetCap,
             EffectDiagnosticPort port) {
         if (rhs == null || rhs.isEmpty()) {
             return ValueRef.EMPTY;
@@ -127,14 +127,18 @@ final class EffectEscapeRules {
         if (rhs.moved()) {
             return ValueRef.MOVED;
         }
+        boolean isBorrowedTarget = targetCap != null && targetCap.isBorrowed();
         if (!isBorrowedTarget
                 && rhs.sourceBinding() != null
-                && !Objects.equals(rhs.sourceBinding(), declKey)) {
+                && !Objects.equals(rhs.sourceBinding(), declKey)
+                && state.flow.heap.isOwnedShell(rhs)) {
             // Local aliasing without move(...) demotes UNIQUE -> SHARED (§5.3 rule 11);
             // a borrowed local keeps the source UNIQUE while BorrowLiveness guards it.
-            if (state.flow.heap.isOwnedShell(rhs)) {
-                state.flow.heap = state.flow.heap.demoteReachable(rhs.nodes(), Ownership.SHARED);
-            }
+            state.flow.heap = state.flow.heap.demoteReachable(rhs.nodes(), Ownership.SHARED);
+        } else if (targetCap == Capability.MUT_SHARED && state.flow.heap.isOwnedShell(rhs)) {
+            // Binding a mut shared projection or explicit mut shared local loses UNIQUE
+            // (blocking move/freeze) while preserving LOCAL_FRESH for local hermeticity.
+            state.flow.heap = state.flow.heap.demoteReachable(rhs.nodes(), Ownership.LOCAL_FRESH);
         }
         return rhs.withoutSourceBinding();
     }
@@ -797,6 +801,12 @@ final class EffectEscapeRules {
                 state.flow.setBindingCap(srcRef.sourceBinding(), demoted);
                 demoteToShared(state, srcRef);
             }
+        } else if (kind == Capability.TransferKind.COPY
+                && dstCap == Capability.MUT_SHARED
+                && srcRef != null
+                && state.flow.heap.isOwnedShell(srcRef)) {
+            state.flow.heap =
+                    state.flow.heap.demoteReachable(srcRef.nodes(), Ownership.LOCAL_FRESH);
         }
         return true;
     }

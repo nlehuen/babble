@@ -437,7 +437,7 @@ public class OwnershipTestCase {
                     freeze(move(cp))
                 )
                 """,
-                "Cannot freeze expression");
+                "Cannot move cp: variable is not unique");
 
         // Storing a `mut shared` param into a unique list demotes the list -> cannot freeze!
         assertHasError(
@@ -449,7 +449,7 @@ public class OwnershipTestCase {
                     freeze(move(xs))
                 )
                 """,
-                "Cannot freeze expression");
+                "Cannot move xs: variable is not unique");
 
         // `@Unique` Java method annotation produces a `unique` list usable in pure `fn` & `freeze`!
         String javaUnique =
@@ -762,7 +762,7 @@ public class OwnershipTestCase {
                     freeze(move(xs))
                 )
                 """,
-                "Cannot freeze expression");
+                "Cannot move xs: variable is not unique");
 
         // Soundness check #2: Mutating an element read back from a local container is rejected in
         // pure fn!
