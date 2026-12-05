@@ -1721,12 +1721,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         } finally {
             flow.readOnlyNarrowedNodes.removeAll(addedReadOnly);
         }
-        boolean thenDead = ctx.thenBranch().type() == Type.NOTHING;
+        boolean thenDead = endsWithReturn(ctx.thenBranch());
         EffectFlowState.FlowSnapshot afterThen = flow.snapshot();
 
         flow.restore(snapshot);
         ValueRef elseRef = ctx.elseBranch() != null ? eval(ctx.elseBranch()) : ValueRef.EMPTY;
-        boolean elseDead = ctx.elseBranch() != null && ctx.elseBranch().type() == Type.NOTHING;
+        boolean elseDead = ctx.elseBranch() != null && endsWithReturn(ctx.elseBranch());
         EffectFlowState.FlowSnapshot afterElse = flow.snapshot();
 
         if (thenDead && !elseDead) {
@@ -1739,6 +1739,27 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         flow.restore(EffectFlowState.FlowSnapshot.join(afterThen, afterElse, false));
         return EffectEscapeRules.joinBranchValues(state, thenRef, elseRef);
+    }
+
+    private static boolean endsWithReturn(TypedExpr expr) {
+        TypedExpr cur = expr;
+        while (cur != null) {
+            if (cur instanceof TypedExpr.Return) {
+                return true;
+            }
+            if (cur instanceof TypedExpr.Block blk) {
+                List<TypedExpr> stmts = blk.statements();
+                if (stmts.isEmpty()) {
+                    return false;
+                }
+                cur = stmts.get(stmts.size() - 1);
+            } else if (cur instanceof TypedExpr.Literally lit) {
+                cur = lit.body();
+            } else {
+                return false;
+            }
+        }
+        return false;
     }
 
     private List<NodeId> collectUnsoundMutableNarrowedNodes(TypedExpr expr) {
