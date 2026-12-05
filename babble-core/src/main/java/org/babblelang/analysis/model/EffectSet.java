@@ -1,5 +1,6 @@
 package org.babblelang.analysis.model;
 
+import com.google.errorprone.annotations.CheckReturnValue;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Objects;
@@ -17,6 +18,7 @@ import org.babblelang.effects.Effect;
  * uniqueResult}, algebraic traits) are decoupled from Layer 2's opt-out surface syntax ({@code io},
  * {@code volatile}, {@code mut}, {@code shared}, {@code unique}, opt-in {@code nothrow}).
  */
+@CheckReturnValue
 public final class EffectSet {
 
     /** Canonical algebraic modifier display order. */

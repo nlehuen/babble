@@ -277,7 +277,7 @@ public final class CribEvaluator {
         ClassLoader loader = CribEvaluator.class.getClassLoader();
         for (String name : classNames) {
             try {
-                Class.forName(name, false, loader).getDeclaredMethods();
+                var unused = Class.forName(name, false, loader).getDeclaredMethods();
             } catch (Throwable t) {
                 failed.add(name);
             }

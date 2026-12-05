@@ -1,5 +1,6 @@
 package org.babblelang.analysis;
 
+import com.google.errorprone.annotations.CheckReturnValue;
 import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.Collection;
@@ -24,6 +25,7 @@ import java.util.function.Predicate;
  * pinning, havoc of {@code mut} call graphs, shell-encapsulated {@code private} fields, and sound
  * {@link #mayAlias} certification.
  */
+@CheckReturnValue
 final class AliasHeap {
 
     static final int MAX_FIELD_PROJ_DEPTH = 3;

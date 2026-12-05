@@ -847,7 +847,7 @@ final class TypeChecks {
         for (Object parent : iface.parents) {
             if (parent instanceof TypeNode node
                     ? isInterfaceMember(node, member)
-                    : hasJavaMethod((Class<?>) parent, member)) {
+                    : (parent instanceof Class<?> c && hasJavaMethod(c, member))) {
                 return true;
             }
         }

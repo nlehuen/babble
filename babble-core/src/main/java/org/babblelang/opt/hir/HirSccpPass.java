@@ -1394,12 +1394,10 @@ public final class HirSccpPass implements HirPass {
             // variable (`a.get((a = big; 3))`, BIP032 round 20).
             Flow preArgsFlow = checkBounds ? flow.copy() : null;
             List<HirExpr> newArgs = null;
-            List<Eval> argEvals = new ArrayList<>(op.args().size());
             boolean provenInBounds = false;
             for (int i = 0; i < op.args().size(); i++) {
                 HirExpr old = op.args().get(i);
                 Eval ev = eval(old, flow, rewriting);
-                argEvals.add(ev);
                 if (rewriting && ev.expr() != old) {
                     if (newArgs == null) newArgs = new ArrayList<>(op.args());
                     newArgs.set(i, ev.expr());
