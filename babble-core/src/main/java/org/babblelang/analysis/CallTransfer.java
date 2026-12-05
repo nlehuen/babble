@@ -400,6 +400,7 @@ final class CallTransfer {
             if (uniqueP && !arg.effectiveRef().moved()) {
                 applyUniqueParamCheck(contract, arg, pm, frozenArg, state, port);
             }
+            boolean argShallow = pm.shallow() || isImmutableElementArray(arg.type(), port);
             if (effectiveMutP) {
                 String reason =
                         contract.isJavaCall()
@@ -411,7 +412,7 @@ final class CallTransfer {
                         arg.type() == Type.ERROR,
                         reason,
                         arg.siteKey(),
-                        pm.shallow(),
+                        argShallow,
                         pm.mayWriteRef(),
                         port);
             }
@@ -439,18 +440,20 @@ final class CallTransfer {
                             || (contract.opaqueSlotStore() && !effectiveMutP && !uniqueP);
             if (!opaqueArrayStoreVal) {
                 ValueRef exclArg = arg.type() == Type.STRING ? ValueRef.EMPTY : arg.rawRef();
+                boolean immArr = isImmutableElementArray(arg.type(), port);
                 boolean shallowOther =
-                        contract.isJavaCall()
-                                && "put".equals(input.methodName())
-                                && i == 1
-                                && !effectiveMutP
-                                && !uniqueP
-                                && state.flow.heap.captureOf(exclArg) == null;
+                        immArr
+                                || (contract.isJavaCall()
+                                        && "put".equals(input.methodName())
+                                        && i == 1
+                                        && !effectiveMutP
+                                        && !uniqueP
+                                        && state.flow.heap.captureOf(exclArg) == null);
                 participants.add(
                         new ExclusivityParticipant(
                                 exclArg,
                                 effectiveMutP || uniqueP,
-                                pm.shallow(),
+                                argShallow,
                                 shallowOther,
                                 arg.siteKey(),
                                 arg.label(),
@@ -990,6 +993,15 @@ final class CallTransfer {
         }
         return port.isDeadAfterExpr(input.callKey(), binding)
                 && state.flow.heap.isDeeplyUnique(effRef, port.pinnedNodesAt(input.callKey()));
+    }
+
+    private static boolean isImmutableElementArray(Type type, EffectDiagnosticPort port) {
+        if (type == null) {
+            return false;
+        }
+        Type u = Type.withoutNull(TypeAlgebra.unwrapFrozen(type));
+        return u instanceof Type.Array a
+                && (Type.isPrimitiveScalar(a.element()) || port.isDeeplyImmutable(a.element()));
     }
 
     private static boolean holdsOnlyImmutable(Type type, EffectDiagnosticPort port) {

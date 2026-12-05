@@ -315,6 +315,7 @@ final class EffectEscapeRules {
                     "field ." + fieldName,
                     atKey,
                     storingIntoSelfThis,
+                    !(storingIntoSelfThis && encapsulatedThisField),
                     false,
                     false,
                     port);
@@ -393,6 +394,28 @@ final class EffectEscapeRules {
             boolean recordCallbackEscape,
             boolean escapeToExternal,
             EffectDiagnosticPort port) {
+        markStoredRef(
+                state,
+                value,
+                destination,
+                atKey,
+                ignoreThis,
+                true,
+                recordCallbackEscape,
+                escapeToExternal,
+                port);
+    }
+
+    private static void markStoredRef(
+            EffectFlowState state,
+            ValueRef value,
+            String destination,
+            Object atKey,
+            boolean ignoreThis,
+            boolean recordPrivateEscape,
+            boolean recordCallbackEscape,
+            boolean escapeToExternal,
+            EffectDiagnosticPort port) {
         if (value == null || value.isEmpty()) {
             return;
         }
@@ -400,7 +423,9 @@ final class EffectEscapeRules {
             port.report(
                     "Type error: cannot escape erased narrowed value via " + destination, atKey);
         }
-        port.recordPrivateFieldEscape(value);
+        if (recordPrivateEscape) {
+            port.recordPrivateFieldEscape(value);
+        }
         if (recordCallbackEscape) {
             state.symbolic.recordRefSink(
                     state.flow.heap, value, CallContract.CallbackReturnSink.ESCAPED);
