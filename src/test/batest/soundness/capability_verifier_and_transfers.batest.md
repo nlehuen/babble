@@ -214,3 +214,18 @@ def f = fn (xs: list of (list of borrowed Box)): int -> (0)
 ```error
 Stored position cannot be borrowed: Box
 ```
+
+## Plain constructor parameter shadowing a stored body field preserves field capability
+
+```babble
+def A = class (b: mut Box) (
+    def b: Box = freeze(Box(1))
+)
+def m = Box(2)
+def a = A(m)
+a.b.v = 99
+```
+
+```error
+Cannot assign to field .v through const shared reference
+```

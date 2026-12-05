@@ -217,7 +217,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badNullArrayWithPrimArg,
-                "Type error: type argument int cannot be a primitive in array of T");
+                "Type error: type argument int cannot be a primitive in array of borrowed T");
 
         String badTypeApply =
                 """

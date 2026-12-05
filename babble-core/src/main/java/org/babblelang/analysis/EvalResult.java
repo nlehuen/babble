@@ -31,10 +31,4 @@ record EvalResult(ValueRef ref, Capability cap) {
                 ? EMPTY_CONST_SHARED
                 : new EvalResult(ref, Capability.CONST_SHARED);
     }
-
-    static EvalResult constBorrowed(ValueRef ref) {
-        return (ref == null || ref == ValueRef.EMPTY)
-                ? EMPTY_CONST_BORROWED
-                : new EvalResult(ref, Capability.CONST_BORROWED);
-    }
 }
