@@ -5,7 +5,7 @@ import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free diagnostic, case-purity, liveness-pinning, and immutability callback port used by {@link
- * EffectEscapeRules} and {@link CallTransfer} ({@code BIP052-I1}, {@code BIP053-P2}).
+ * EffectEscapeRules} and {@link CallTransfer} ({@code BIP052-I1}, {@code BIP053-I2}).
  */
 interface EffectDiagnosticPort {
     void report(String message, Object siteKey);

@@ -73,7 +73,7 @@ record CallContract(
 
     /**
      * Uniform per-slot reference capability contract (Hierarchy 2, {@code BIP044}, {@code
-     * BIP052-D16}, {@code BIP053-P2} §5.3 rule 10).
+     * BIP052-D16}, {@code BIP053-I2} §5.3 rule 10).
      *
      * <p>{@code mayWriteRef} is the 1-bit internal-aliasing summary: {@code false} when the callee
      * only writes primitive/deeply-immutable values into this slot's graph, preserving {@code

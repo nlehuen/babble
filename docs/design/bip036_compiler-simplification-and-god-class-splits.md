@@ -202,7 +202,7 @@ All new classes are package-private in `org.babblelang.backend.wasm`, follow the
 
 ## 5. Historical Bridge to `BIP015`
 
-*Note (2026-12-04):* [`BIP053-I1`](bip053_unified-capabilities-alias-heap-and-typed-tree.md) already confined the ANTLR4 parse tree to the front end (`TypedTree` sits between `TypeChecker` and all five analyzers plus `HirBuilder`, with `BIP053-P2` cutting the remaining transitive `Type → TypeNode` edge and `BIP054-P1` isolating `AxiomData`). That completes `BIP015` §1.1's layering directly and removes the motivation for `BIP015` Option 2.
+*Note (2026-12-04):* [`BIP053-I1`](bip053_unified-capabilities-alias-heap-and-typed-tree.md) already confined the ANTLR4 parse tree to the front end (`TypedTree` sits between `TypeChecker` and all five analyzers plus `HirBuilder`, with `BIP053-I2` cutting the remaining transitive `Type → TypeNode` edge and `BIP054-P1` isolating `AxiomData`). That completes `BIP015` §1.1's layering directly and removes the motivation for `BIP015` Option 2.
 
 ---
 

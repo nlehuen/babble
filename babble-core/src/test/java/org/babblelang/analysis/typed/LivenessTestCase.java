@@ -10,7 +10,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.Type;
 import org.junit.jupiter.api.Test;
 
-/** Unit tests for backward {@link Liveness} over {@link TypedExpr} ({@code BIP053-P2}). */
+/** Unit tests for backward {@link Liveness} over {@link TypedExpr} ({@code BIP053-I2}). */
 class LivenessTestCase {
 
     private static BindingId local(int id, String name) {

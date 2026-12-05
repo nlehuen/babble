@@ -25,7 +25,7 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
  * AST-free effect, ownership, and case-expression purity analysis for {@code match} expressions
- * over {@link AliasHeap} ({@code BIP038}, {@code BIP053-P2}).
+ * over {@link AliasHeap} ({@code BIP038}, {@code BIP053-I2}).
  */
 final class MatchEffectAnalyzer {
 

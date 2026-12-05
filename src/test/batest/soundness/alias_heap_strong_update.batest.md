@@ -1,6 +1,6 @@
-# `AliasHeap` strong updates, pinning, havoc, `mayAlias`, and captured `var` soundness (`BIP053-P2`)
+# `AliasHeap` strong updates, pinning, havoc, `mayAlias`, and captured `var` soundness (`BIP053-I2`)
 
-Tests the `BIP053-P2` abstract heap transfer rules (§5.3 rules 1–11) end-to-end across `interpret`,
+Tests the `BIP053-I2` abstract heap transfer rules (§5.3 rules 1–11) end-to-end across `interpret`,
 JVM (`-O0`/`-O1`/`-O2`), and WebAssembly 3.0: accepted strong updates on recent unpinned locals,
 weak-update fallbacks on loop summaries, `SHARED` roots, branch joins, live closures, and in-flight
 operands, exceptional-edge unwinds, `mut` havoc, sound `for`-loop certification, private-field

@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Deterministic Tier-3 white-box property suite verifying all 15 algebraic and soundness laws of
- * {@link AliasHeap} and {@link CaptureInfo} ({@code BIP053-P2} §5.4).
+ * {@link AliasHeap} and {@link CaptureInfo} ({@code BIP053-I2} §5.4).
  */
 class AliasHeapPropertyTestCase {
 

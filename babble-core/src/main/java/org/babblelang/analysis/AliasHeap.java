@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * AST-free, reflection-free finite-height points-to and ownership region graph ({@code BIP053-P2},
+ * AST-free, reflection-free finite-height points-to and ownership region graph ({@code BIP053-I2},
  * {@code BIP053-D6}, {@code BIP053-D7}).
  *
  * <p>Replaces the flat {@code Reachability.Origin} + {@code PathKey} + {@code Provenance} model

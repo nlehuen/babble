@@ -12,7 +12,7 @@ import java.util.Objects;
 import org.babblelang.analysis.model.Type;
 import org.junit.jupiter.api.Test;
 
-/** Unit tests for {@link StructuredFlow} ({@code BIP053-I1}, {@code BIP053-P2}). */
+/** Unit tests for {@link StructuredFlow} ({@code BIP053-I1}, {@code BIP053-I2}). */
 class StructuredFlowTestCase {
     private static final StructuredFlow.Domain<BitSet> UNION_DOMAIN =
             new StructuredFlow.Domain<>() {
