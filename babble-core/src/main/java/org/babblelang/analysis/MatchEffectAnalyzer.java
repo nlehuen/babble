@@ -1,13 +1,16 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.BitSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.ReadResult;
+import org.babblelang.analysis.AliasHeap.RootSummary;
+import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -22,12 +25,7 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
 
 /**
  * AST-free effect, ownership, and case-expression purity analysis for {@code match} expressions
- * ({@code BIP038}, {@code BIP053-I1}).
- *
- * <p>Every {@code case} pattern expression and {@code if} guard must be side-effect-free (pure): no
- * I/O, no mutation of enclosing variables, fields, parameters, {@code this}, collections, or
- * external state, no moving/freezing/consuming outer {@code unique} variables, no invoking {@code
- * calling}-forwarded callbacks, and no non-local {@code return}/{@code break}/{@code continue}.
+ * over {@link AliasHeap} ({@code BIP038}, {@code BIP053-P2}).
  */
 final class MatchEffectAnalyzer {
 
@@ -44,98 +42,92 @@ final class MatchEffectAnalyzer {
 
     private MatchEffectAnalyzer() {}
 
-    static Reachability.Origin evalMatch(CoreEffectAnalyzer w, TypedExpr.Match ctx) {
-        Reachability.Origin scrutOrig = w.eval(ctx.scrutinee());
+    static ValueRef evalMatch(CoreEffectAnalyzer w, TypedExpr.Match ctx) {
+        ValueRef scrutRef = w.eval(ctx.scrutinee());
         Type scrutType = w.effectiveType(ctx.scrutinee());
         if (ctx.elseArm() == null
                 && MatchExhaustiveness.containsExternalClosedJavaType(scrutType)) {
-            // Runtime defense-in-depth throw if external Java enum/sealed adds a variant (BIP038
-            // §5.3).
             w.accum.nothrow = false;
+            w.flow.recordActiveTryUnwinds();
         }
-        Reachability.Origin activeScrutOrig = scrutOrig;
-        Map<Object, Reachability.Origin> fallthroughEnv = new HashMap<>(w.flow.env);
-        List<Map<Object, Reachability.Origin>> armEnvs = new ArrayList<>();
-        Reachability.Origin resultOrig = null;
-        List<Reachability.Origin> armOrigins = new ArrayList<>();
+        w.flow.pushOperand(scrutRef);
+        try {
+            FlowSnapshot fallthroughSnap = w.flow.snapshot();
+            List<FlowSnapshot> armSnaps = new ArrayList<>();
+            ValueRef resultRef = null;
+            List<ValueRef> armRefs = new ArrayList<>();
 
-        Object scrutKey = resolveSimpleScrutineeKey(ctx.scrutinee());
-        for (TypedExpr.TypedMatchArm arm : ctx.arms()) {
-            w.flow.env = new HashMap<>(fallthroughEnv);
-            List<Object> addedReadOnly = new ArrayList<>();
-            Set<LoopId> patLoops = collectLoopsInPattern(arm.pattern());
-            runCasePure(
-                    w,
-                    arm.pattern().span(),
-                    patLoops,
-                    () -> {
-                        evalPatternEffects(
-                                w,
-                                arm.pattern(),
-                                activeScrutOrig,
-                                scrutType,
-                                true,
-                                scrutKey,
-                                addedReadOnly);
-                        return null;
-                    });
-            if (arm.guard() != null) {
-                Map<Object, Reachability.Origin> postPatternEnv = new HashMap<>(w.flow.env);
-                Set<LoopId> guardLoops = collectLoopsInExpr(arm.guard());
+            for (TypedExpr.TypedMatchArm arm : ctx.arms()) {
+                w.flow.restore(fallthroughSnap);
+                List<NodeId> addedReadOnly = new ArrayList<>();
+                Set<LoopId> patLoops = collectLoopsInPattern(arm.pattern());
                 runCasePure(
                         w,
-                        arm.guard().span(),
-                        guardLoops,
+                        arm.pattern().span(),
+                        patLoops,
                         () -> {
-                            w.eval(arm.guard());
+                            evalPatternEffects(
+                                    w, arm.pattern(), scrutRef, scrutType, true, addedReadOnly);
                             return null;
                         });
-                // Guard cannot mutate or move outer/pattern state; restore pre-guard ownership so
-                // confined guard-local aliases do not spuriously demote outer unique bindings.
-                w.flow.env = postPatternEnv;
-            }
-            Reachability.Origin armOrig;
-            try {
-                armOrig = w.eval(arm.body());
-                if (!addedReadOnly.isEmpty()
-                        && EffectEscapeRules.touchesReadOnlyNarrowed(w.state, armOrig)
-                        && w.flow.discardedExprKey != CoreEffectAnalyzer.unwrapParens(ctx)) {
-                    w.reportOnce(
-                            "Type error: cannot escape erased narrowed value from match arm",
-                            arm.span());
+                if (arm.guard() != null) {
+                    FlowSnapshot postPatternSnap = w.flow.snapshot();
+                    Set<LoopId> guardLoops = collectLoopsInExpr(arm.guard());
+                    runCasePure(
+                            w,
+                            arm.guard().span(),
+                            guardLoops,
+                            () -> {
+                                w.eval(arm.guard());
+                                return null;
+                            });
+                    w.flow.restore(postPatternSnap);
                 }
-            } finally {
-                for (Object k : addedReadOnly) {
-                    w.flow.readOnlyNarrowedKeys.remove(k);
+                ValueRef armRef;
+                try {
+                    armRef = w.eval(arm.body());
+                    if (!addedReadOnly.isEmpty()
+                            && EffectEscapeRules.touchesReadOnlyNarrowed(w.state, armRef)
+                            && w.flow.discardedExprKey != CoreEffectAnalyzer.unwrapParens(ctx)) {
+                        w.reportOnce(
+                                "Type error: cannot escape erased narrowed value from match arm",
+                                arm.span());
+                    }
+                } finally {
+                    for (NodeId n : addedReadOnly) {
+                        w.flow.readOnlyNarrowedNodes.remove(n);
+                    }
                 }
+                armSnaps.add(w.flow.snapshot());
+                armRefs.add(armRef);
+                resultRef = resultRef == null ? armRef : ValueRef.join(resultRef, armRef);
             }
-            armEnvs.add(w.flow.env);
-            armOrigins.add(armOrig);
-            resultOrig = resultOrig == null ? armOrig : resultOrig.join(armOrig);
-        }
-        if (ctx.elseArm() != null) {
-            w.flow.env = new HashMap<>(fallthroughEnv);
-            TypedExpr.TypedMatchElse elseArm = ctx.elseArm();
-            if (elseArm.binding() != null) {
-                w.flow.env.put(
-                        elseArm.binding(),
-                        bindPatternOrigin(w, elseArm.binding(), activeScrutOrig, true, true));
+            if (ctx.elseArm() != null) {
+                w.flow.restore(fallthroughSnap);
+                TypedExpr.TypedMatchElse elseArm = ctx.elseArm();
+                if (elseArm.binding() != null) {
+                    w.flow.env.put(
+                            elseArm.binding(),
+                            bindPatternRef(w, elseArm.binding(), scrutRef, true, true));
+                }
+                ValueRef elseRef = w.eval(elseArm.body());
+                armSnaps.add(w.flow.snapshot());
+                armRefs.add(elseRef);
+                resultRef = resultRef == null ? elseRef : ValueRef.join(resultRef, elseRef);
+            } else {
+                armSnaps.add(fallthroughSnap);
             }
-            Reachability.Origin elseOrig = w.eval(elseArm.body());
-            armEnvs.add(w.flow.env);
-            armOrigins.add(elseOrig);
-            resultOrig = resultOrig == null ? elseOrig : resultOrig.join(elseOrig);
-        } else {
-            armEnvs.add(fallthroughEnv);
+            FlowSnapshot merged = armSnaps.get(0);
+            for (int i = 1; i < armSnaps.size(); i++) {
+                merged = FlowSnapshot.join(merged, armSnaps.get(i), false);
+            }
+            w.flow.restore(merged);
+            return resultRef != null
+                    ? EffectEscapeRules.settleBranchValues(w.state, armRefs, resultRef)
+                    : ValueRef.EMPTY;
+        } finally {
+            w.flow.popOperand();
         }
-        Map<Object, Reachability.Origin> merged = armEnvs.get(0);
-        for (int i = 1; i < armEnvs.size(); i++) {
-            merged = w.mergeEnvs(merged, armEnvs.get(i));
-        }
-        w.flow.env = merged;
-        return resultOrig != null
-                ? EffectEscapeRules.settleBranchValues(w.state, armOrigins, resultOrig)
-                : Reachability.Origin.IMMUTABLE;
     }
 
     private static Set<LoopId> collectLoopsInExpr(TypedExpr root) {
@@ -222,54 +214,32 @@ final class MatchEffectAnalyzer {
         return res;
     }
 
-    private static Reachability.Origin bindPatternOrigin(
+    private static ValueRef bindPatternRef(
             CoreEffectAnalyzer w,
             BindingId decl,
-            Reachability.Origin sourceOrig,
+            ValueRef sourceRef,
             boolean isTopLevel,
             boolean allowUnique) {
         BindingInfo info = decl != null ? w.tree.bindingInfo(decl) : null;
         Type boundType = info != null ? info.type() : null;
         if (boundType == null || w.ec.javaResolver.isDeeplyImmutable(boundType)) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
-        if (sourceOrig.moved) {
-            return Reachability.Origin.MOVED;
+        if (sourceRef.moved()) {
+            return ValueRef.MOVED;
         }
-        if (allowUnique && isTopLevel && sourceOrig.unique && sourceOrig.uniqueOwner == null) {
-            return new Reachability.Origin(
-                    (BitSet) sourceOrig.params.clone(),
-                    sourceOrig.aliasesThis,
-                    sourceOrig.external,
-                    true,
-                    sourceOrig.elements(),
-                    false,
-                    decl,
-                    Set.of(decl),
-                    new Reachability.PathKey(decl, List.of()));
+        if (allowUnique
+                && isTopLevel
+                && sourceRef.sourceBinding() == null
+                && w.flow.heap.isDeeplyUnique(sourceRef, Set.of())) {
+            return sourceRef.withoutSourceBinding();
         }
-        Reachability.Origin flat = sourceOrig.flattenElements();
-        Set<Object> keys = new HashSet<>(flat.directKeys);
-        keys.add(decl);
-        Set<Reachability.PathKey> paths = new HashSet<>(sourceOrig.paths);
-        paths.add(new Reachability.PathKey(decl, List.of()));
-        Reachability.Origin bound =
-                new Reachability.Origin(
-                        (BitSet) flat.params.clone(),
-                        flat.aliasesThis,
-                        flat.external,
-                        false,
-                        sourceOrig.elements(),
-                        false,
-                        null,
-                        Set.copyOf(keys),
-                        Set.copyOf(paths),
-                        sourceOrig.elementPaths);
-        if (isTopLevel) {
-            return bound;
+        if (sourceRef.sourceBinding() != null && w.flow.heap.isOwnedShell(sourceRef)) {
+            EffectEscapeRules.demoteToShared(w.state, sourceRef);
+        } else if (!allowUnique && w.flow.heap.isOwnedShell(sourceRef)) {
+            EffectEscapeRules.demoteToShared(w.state, sourceRef);
         }
-        Reachability.Origin element = sourceOrig.deriveProjection(false);
-        return bound.join(element.owned() ? element.withoutUnique() : element);
+        return sourceRef.withoutSourceBinding();
     }
 
     private static boolean hasPatternBindings(TypedPattern pat) {
@@ -313,28 +283,21 @@ final class MatchEffectAnalyzer {
         };
     }
 
-    private static Object resolveSimpleScrutineeKey(TypedExpr scrutinee) {
-        TypedExpr u = CoreEffectAnalyzer.unwrapParens(scrutinee);
-        if (u instanceof TypedExpr.VarRef ref && ref.binding() != null) {
-            return ref.binding();
-        }
-        return null;
-    }
-
     private static void markReadOnlyNarrowedIfUnsound(
             CoreEffectAnalyzer w,
             Type before,
             Type target,
-            Object key,
-            List<Object> addedReadOnly) {
-        if (key != null
+            ValueRef narrowedRef,
+            List<NodeId> addedReadOnly) {
+        if (narrowedRef != null
+                && !narrowedRef.nodes().isEmpty()
                 && before != null
                 && target != null
-                && w.ec.host.isUnsoundMutableNarrow(before, target)
-                && !w.flow.readOnlyNarrowedKeys.contains(key)) {
-            w.flow.readOnlyNarrowedKeys.add(key);
-            if (addedReadOnly != null) {
-                addedReadOnly.add(key);
+                && w.ec.host.isUnsoundMutableNarrow(before, target)) {
+            for (NodeId n : narrowedRef.nodes()) {
+                if (w.flow.readOnlyNarrowedNodes.add(n) && addedReadOnly != null) {
+                    addedReadOnly.add(n);
+                }
             }
         }
     }
@@ -342,28 +305,26 @@ final class MatchEffectAnalyzer {
     private static void evalPatternEffects(
             CoreEffectAnalyzer w,
             TypedPattern pat,
-            Reachability.Origin scrutOrig,
+            ValueRef scrutRef,
             Type scrutType,
             boolean isTopLevel) {
-        evalPatternEffects(w, pat, scrutOrig, scrutType, isTopLevel, null, null);
+        evalPatternEffects(w, pat, scrutRef, scrutType, isTopLevel, null);
     }
 
     private static void evalPatternEffects(
             CoreEffectAnalyzer w,
             TypedPattern pat,
-            Reachability.Origin scrutOrig,
+            ValueRef scrutRef,
             Type scrutType,
             boolean isTopLevel,
-            Object scrutKey,
-            List<Object> addedReadOnly) {
+            List<NodeId> addedReadOnly) {
         if (pat == null) {
             return;
         }
         switch (pat) {
             case TypedPattern.Or or -> {
                 for (TypedPattern alt : or.alternatives()) {
-                    evalPatternEffects(
-                            w, alt, scrutOrig, scrutType, isTopLevel, scrutKey, addedReadOnly);
+                    evalPatternEffects(w, alt, scrutRef, scrutType, isTopLevel, addedReadOnly);
                 }
             }
             case TypedPattern.Range r -> {
@@ -373,11 +334,13 @@ final class MatchEffectAnalyzer {
                     w.eval(r.step());
                     if (!CoreEffectAnalyzer.isPositiveIntegerConstant(r.step())) {
                         w.accum.nothrow = false;
+                        w.flow.recordActiveTryUnwinds();
                     }
                 }
                 if (r.elemKind() == PrimitiveKind.NONE && !r.stringElement()) {
                     Type elem = Type.withoutNull(scrutType);
                     w.applyEffects(w.ec.javaResolver.comparisonProfile(elem, elem));
+                    w.flow.recordActiveTryUnwinds();
                 }
             }
             case TypedPattern.Value v -> {
@@ -386,6 +349,7 @@ final class MatchEffectAnalyzer {
                     w.applyEffects(
                             w.ec.javaResolver.equalityProfile(
                                     scrutType, w.effectiveType(v.expr())));
+                    w.flow.recordActiveTryUnwinds();
                 }
             }
             case TypedPattern.Relational rp -> {
@@ -399,6 +363,7 @@ final class MatchEffectAnalyzer {
                             w.ec.javaResolver.comparisonProfile(
                                     Type.withoutNull(scrutType), rhsType));
                 }
+                w.flow.recordActiveTryUnwinds();
             }
             case TypedPattern.InCollection mp ->
                     applyMembershipEffects(
@@ -408,42 +373,39 @@ final class MatchEffectAnalyzer {
                             mp.container(),
                             w.eval(mp.container()),
                             null,
-                            scrutOrig);
+                            scrutRef);
             case TypedPattern.Bind bp -> {
                 if (bp.binding() == null) {
-                    // Wildcard `_`
                     break;
                 }
                 boolean subBindings = hasPatternBindings(bp.nested());
-                Reachability.Origin bound =
-                        bindPatternOrigin(w, bp.binding(), scrutOrig, isTopLevel, !subBindings);
+                ValueRef bound =
+                        bindPatternRef(w, bp.binding(), scrutRef, isTopLevel, !subBindings);
                 w.flow.env.put(bp.binding(), bound);
                 Type target = bp.targetType();
                 if (target != null && bp.hasExplicitTypeTest()) {
-                    markReadOnlyNarrowedIfUnsound(
-                            w, scrutType, target, bp.binding(), addedReadOnly);
+                    markReadOnlyNarrowedIfUnsound(w, scrutType, target, bound, addedReadOnly);
                     if (isTopLevel) {
                         markReadOnlyNarrowedIfUnsound(
-                                w, scrutType, target, scrutKey, addedReadOnly);
+                                w, scrutType, target, scrutRef, addedReadOnly);
                     }
                 }
                 if (bp.nested() != null) {
-                    Reachability.Origin subScrut =
-                            bound != Reachability.Origin.IMMUTABLE ? bound : scrutOrig;
+                    ValueRef subScrut = !bound.isEmpty() ? bound : scrutRef;
                     evalPatternEffects(w, bp.nested(), subScrut, scrutType, false);
                 }
             }
             case TypedPattern.TypeTest tt -> {
                 Type target = tt.targetType();
                 if (target != null && isTopLevel) {
-                    markReadOnlyNarrowedIfUnsound(w, scrutType, target, scrutKey, addedReadOnly);
+                    markReadOnlyNarrowedIfUnsound(w, scrutType, target, scrutRef, addedReadOnly);
                 }
                 if (tt.nested() != null) {
-                    evalPatternEffects(w, tt.nested(), scrutOrig, scrutType, false);
+                    evalPatternEffects(w, tt.nested(), scrutRef, scrutType, false);
                 }
             }
             case TypedPattern.RecordDestructure rd -> {
-                Reachability.Origin subScrut = scrutOrig;
+                ValueRef subScrut = scrutRef;
                 if (rd.wholeBinding() != null) {
                     boolean subBindings = false;
                     for (TypedPattern.FieldSubPattern f : rd.fields()) {
@@ -452,21 +414,21 @@ final class MatchEffectAnalyzer {
                             break;
                         }
                     }
-                    Reachability.Origin bound =
-                            bindPatternOrigin(
-                                    w, rd.wholeBinding(), scrutOrig, isTopLevel, !subBindings);
+                    ValueRef bound =
+                            bindPatternRef(
+                                    w, rd.wholeBinding(), scrutRef, isTopLevel, !subBindings);
                     w.flow.env.put(rd.wholeBinding(), bound);
                     if (rd.targetType() != null) {
                         markReadOnlyNarrowedIfUnsound(
-                                w, scrutType, rd.targetType(), rd.wholeBinding(), addedReadOnly);
+                                w, scrutType, rd.targetType(), bound, addedReadOnly);
                     }
-                    if (bound != Reachability.Origin.IMMUTABLE) {
+                    if (!bound.isEmpty()) {
                         subScrut = bound;
                     }
                 }
                 if (rd.targetType() != null && isTopLevel) {
                     markReadOnlyNarrowedIfUnsound(
-                            w, scrutType, rd.targetType(), scrutKey, addedReadOnly);
+                            w, scrutType, rd.targetType(), scrutRef, addedReadOnly);
                 }
                 if (rd.isJavaRecord()) {
                     for (java.lang.reflect.Method acc : rd.javaAccessors()) {
@@ -476,14 +438,17 @@ final class MatchEffectAnalyzer {
                                                 acc.getDeclaringClass(), acc.getName(), acc)
                                         .effects());
                     }
+                    w.flow.recordActiveTryUnwinds();
                 }
                 for (TypedPattern.FieldSubPattern f : rd.fields()) {
                     Type subType = f.fieldType() != null ? f.fieldType() : Type.NULLABLE_ANY;
-                    evalPatternEffects(w, f.pattern(), subScrut, subType, false);
+                    ReadResult fr = w.flow.heap.readField(subScrut, f.fieldName(), false);
+                    w.flow.heap = fr.heap();
+                    evalPatternEffects(w, f.pattern(), fr.value(), subType, false);
                 }
             }
             case TypedPattern.SeqDestructure sd -> {
-                Reachability.Origin subScrut = scrutOrig;
+                ValueRef subScrut = scrutRef;
                 if (sd.wholeBinding() != null) {
                     boolean subBindings = sd.restBinding() != null;
                     if (!subBindings) {
@@ -494,21 +459,21 @@ final class MatchEffectAnalyzer {
                             }
                         }
                     }
-                    Reachability.Origin bound =
-                            bindPatternOrigin(
-                                    w, sd.wholeBinding(), scrutOrig, isTopLevel, !subBindings);
+                    ValueRef bound =
+                            bindPatternRef(
+                                    w, sd.wholeBinding(), scrutRef, isTopLevel, !subBindings);
                     w.flow.env.put(sd.wholeBinding(), bound);
                     if (sd.targetType() != null) {
                         markReadOnlyNarrowedIfUnsound(
-                                w, scrutType, sd.targetType(), sd.wholeBinding(), addedReadOnly);
+                                w, scrutType, sd.targetType(), bound, addedReadOnly);
                     }
-                    if (bound != Reachability.Origin.IMMUTABLE) {
+                    if (!bound.isEmpty()) {
                         subScrut = bound;
                     }
                 }
                 if (sd.targetType() != null && isTopLevel) {
                     markReadOnlyNarrowedIfUnsound(
-                            w, scrutType, sd.targetType(), scrutKey, addedReadOnly);
+                            w, scrutType, sd.targetType(), scrutRef, addedReadOnly);
                 }
                 w.recordTargetRead(subScrut, scrutType);
                 if (!sd.isArray()) {
@@ -534,52 +499,62 @@ final class MatchEffectAnalyzer {
                                                         listCls, "get", int.class))
                                         .effects());
                     }
+                    w.flow.recordActiveTryUnwinds();
                 }
                 Type elemType = sd.elementType() != null ? sd.elementType() : Type.NULLABLE_ANY;
-                for (TypedPattern p : sd.prefix()) {
-                    evalPatternEffects(w, p, subScrut, elemType, false);
+                List<TypedPattern> prefix = sd.prefix();
+                for (int i = 0; i < prefix.size(); i++) {
+                    ReadResult er =
+                            w.flow.heap.readElement(subScrut, "[lit:i:" + i + "]", Set.of());
+                    w.flow.heap = er.heap();
+                    evalPatternEffects(w, prefix.get(i), er.value(), elemType, false);
                 }
                 if (sd.restBinding() != null) {
                     BindingId rp = sd.restBinding();
-                    Reachability.Provenance elemProv = Reachability.Provenance.EMPTY;
-                    Set<Reachability.PathKey> restElemPaths = Set.of();
-                    boolean restUnique = true;
-                    if (!w.ec.javaResolver.isDeeplyImmutable(elemType)) {
-                        Reachability.Origin flat = subScrut.flattenElements();
-                        elemProv =
-                                new Reachability.Provenance(
-                                        flat.params, flat.aliasesThis, flat.external);
-                        restElemPaths =
-                                Reachability.unionPaths(
-                                        Reachability.truncatePaths(
-                                                subScrut.paths, subScrut.directKeys),
-                                        subScrut.elementPaths);
-                        restUnique = subScrut.unique && subScrut.uniqueOwner == null;
+                    int restSite = w.flow.syntheticSiteId(sd);
+                    boolean immElem = w.ec.javaResolver.isDeeplyImmutable(elemType);
+                    boolean restUnique =
+                            immElem
+                                    || (subScrut.sourceBinding() == null
+                                            && w.flow.heap.isDeeplyUnique(subScrut, Set.of()));
+                    ValueRef restRef =
+                            w.flow.allocate(
+                                    restSite,
+                                    restUnique ? Ownership.UNIQUE : Ownership.LOCAL_FRESH,
+                                    null);
+                    if (!immElem && !subScrut.isEmpty()) {
+                        if (w.flow.heap.isOwnedShell(subScrut)) {
+                            EffectEscapeRules.demoteKeepLocalFresh(w.state, subScrut);
+                        }
+                        ReadResult elemRead = w.flow.heap.readElement(subScrut, null, Set.of());
+                        w.flow.heap = elemRead.heap();
+                        w.flow.heap =
+                                w.flow.heap.writeElement(
+                                        restRef, null, elemRead.value(), restUnique, Set.of());
                     }
-                    w.flow.env.put(
-                            rp,
-                            new Reachability.Origin(
-                                    Reachability.Origin.EMPTY_BITS,
-                                    false,
-                                    false,
-                                    restUnique,
-                                    elemProv,
-                                    false,
-                                    rp,
-                                    Set.of(rp),
-                                    Set.of(new Reachability.PathKey(rp, List.of())),
-                                    restElemPaths));
+                    w.flow.env.put(rp, restRef);
                 }
             }
         }
     }
 
     /** Effects of {@code x in c} and {@code x not in c}, the same as {@code case in c}. */
-    static Reachability.Origin evalIn(CoreEffectAnalyzer w, TypedExpr.In in) {
-        Reachability.Origin valueOrig = w.eval(in.left());
-        applyMembershipEffects(
-                w, in.membershipTarget(), in, in.right(), w.eval(in.right()), in.left(), valueOrig);
-        return Reachability.Origin.IMMUTABLE;
+    static ValueRef evalIn(CoreEffectAnalyzer w, TypedExpr.In in) {
+        ValueRef valueRef = w.eval(in.left());
+        w.flow.pushOperand(valueRef);
+        try {
+            applyMembershipEffects(
+                    w,
+                    in.membershipTarget(),
+                    in,
+                    in.right(),
+                    w.eval(in.right()),
+                    in.left(),
+                    valueRef);
+        } finally {
+            w.flow.popOperand();
+        }
+        return ValueRef.EMPTY;
     }
 
     private static void applyMembershipEffects(
@@ -587,14 +562,14 @@ final class MatchEffectAnalyzer {
             LoweringTargets.MembershipTarget mt,
             Object siteKey,
             TypedExpr container,
-            Reachability.Origin contOrig,
+            ValueRef contRef,
             TypedExpr value,
-            Reachability.Origin valueOrig) {
+            ValueRef valueRef) {
         if (mt == null) {
             return;
         }
         Type contType = w.effectiveType(container);
-        w.recordTargetRead(contOrig, contType);
+        w.recordTargetRead(contRef, contType);
         switch (mt.kind()) {
             case DYNAMIC -> {
                 w.accum.deterministic = false;
@@ -606,7 +581,7 @@ final class MatchEffectAnalyzer {
                 boolean map = mt.kind() == LoweringTargets.MembershipKind.MAP;
                 String method = map ? "containsKey" : "contains";
                 if (OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
-                                w, siteKey, method, container, contOrig, contType, value, valueOrig)
+                                w, siteKey, method, container, contRef, contType, value, valueRef)
                         == null) {
                     Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
                     applyJavaMembership(
@@ -636,6 +611,7 @@ final class MatchEffectAnalyzer {
                 }
             }
         }
+        w.flow.recordActiveTryUnwinds();
     }
 
     private static void applyJavaMembership(CoreEffectAnalyzer w, Class<?> cls, String method) {
@@ -672,27 +648,30 @@ final class MatchEffectAnalyzer {
     }
 
     static boolean isOwnedInsideCaseExpr(
-            CoreEffectAnalyzer w,
-            Reachability.Origin target,
-            CasePureFrame frame,
-            boolean shallow) {
-        if (!(target.unique || (target.localFresh() && shallow))
-                || target.external
-                || !target.params.isEmpty()
-                || target.aliasesThis) {
+            CoreEffectAnalyzer w, ValueRef target, CasePureFrame frame, boolean shallow) {
+        if (target == null || target.isEmpty()) {
             return false;
         }
-        if (!shallow && target.hasElementTaint()) {
+        RootSummary own = w.flow.heap.owners(target.nodes(), shallow);
+        if (!own.isEmpty()) {
             return false;
         }
-        if (target.uniqueOwner != null) {
-            return isKeyInsideFrame(w, target.uniqueOwner, frame);
-        }
-        if (target.directKeys.isEmpty()) {
+        boolean owned =
+                w.flow.heap.isDeeplyUnique(target, Set.of())
+                        || (shallow && w.flow.heap.isOwnedShell(target));
+        if (!owned) {
             return false;
         }
-        for (Object k : target.directKeys) {
-            if (!isKeyInsideFrame(w, k, frame)) {
+        if (target.sourceBinding() != null) {
+            return isKeyInsideFrame(w, target.sourceBinding(), frame);
+        }
+        for (NodeId n : target.nodes()) {
+            if (n instanceof NodeId.AllocSite as) {
+                SourceSpan sp = w.allocSpan(as.typedNodeId());
+                if (sp == null || !frame.rootSpan.contains(sp)) {
+                    return false;
+                }
+            } else {
                 return false;
             }
         }
@@ -737,11 +716,7 @@ final class MatchEffectAnalyzer {
     }
 
     static void checkCaseTargetMutation(
-            CoreEffectAnalyzer w,
-            Reachability.Origin target,
-            String reason,
-            SourceSpan at,
-            boolean shallow) {
+            CoreEffectAnalyzer w, ValueRef target, String reason, SourceSpan at, boolean shallow) {
         if (w.casePureStack.isEmpty()) {
             return;
         }

@@ -118,7 +118,7 @@ def sumTo = fn (n: int, acc: int): int -> (
 
 ```hir
 ;; hir -O2 fn=sumTo
-fn sumTo (n:int, acc:int) -> int {nothrow}
+fn sumTo (n:int, acc:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) var(acc) (tail-call sumTo (-:int var(n) 1:int) (+:int var(acc) var(n))))
 ```
 

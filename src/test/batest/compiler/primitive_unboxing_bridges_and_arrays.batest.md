@@ -97,9 +97,9 @@ assert(w.a(2) == 2 and w.b(3) == 3.0)
 class C
   (def a (fn-ref C.a))
   (def b (fn-ref C.b))
-  fn C.a (x:obj) -> int {pure}
+  fn C.a (x:obj) -> int {pure unique}
     (if (is var(x) int) (block (narrow.is[int] var(x))) (block (call name(int) var(x))))
-  fn C.b (x:obj) -> double {nothrow}
+  fn C.b (x:obj) -> double {nothrow unique}
     (if (is var(x) int) (block (call name(double) (narrow.is[int] var(x)))) (block var(x)))
 ```
 
@@ -108,9 +108,9 @@ class C
 class C
   (def a (fn-ref C.a))
   (def b (fn-ref C.b))
-  fn C.a (x:obj) -> int {pure}
+  fn C.a (x:obj) -> int {pure unique}
     (if (is var(x) int) (narrow.is[int] var(x)) (call name(int) var(x)))
-  fn C.b (x:obj) -> double {nothrow}
+  fn C.b (x:obj) -> double {nothrow unique}
     (if (is var(x) int) (call name(double) (narrow.is[int] var(x))) var(x))
 ```
 
@@ -119,9 +119,9 @@ class C
 class C
   (def a (fn-ref C.a))
   (def b (fn-ref C.b))
-  fn C.a (x:obj) -> int {pure}
+  fn C.a (x:obj) -> int {pure unique}
     (if (is var(x) int) (narrow.is[int] var(x)) (call name(int) var(x)))
-  fn C.b (x:obj) -> double {nothrow}
+  fn C.b (x:obj) -> double {nothrow unique}
     (if (is var(x) int) (call name(double) (narrow.is[int] var(x))) var(x))
 ```
 

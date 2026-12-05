@@ -9,6 +9,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -29,7 +31,7 @@ final class JavaCallLowering {
         return cj != null && cj.member() != null && cj.member().method() != null;
     }
 
-    static Reachability.Origin evalResolvedCollectionMethod(
+    static ValueRef evalResolvedCollectionMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -39,10 +41,10 @@ final class JavaCallLowering {
             boolean varArgs,
             boolean opaqueSlotStore,
             TypedExpr receiverExpr,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(m.getDeclaringClass(), m.getName(), m);
@@ -60,15 +62,15 @@ final class JavaCallLowering {
                 varArgs,
                 opaqueSlotStore && profile.shallow(),
                 receiverExpr,
-                recvOrig,
-                Reachability.Origin.IMMUTABLE,
+                recvRef,
+                ValueRef.EMPTY,
                 argExprs,
                 argLabels,
-                argOrigins,
+                argRefs,
                 resType);
     }
 
-    static Reachability.Origin tryEvalJavaCall(
+    static ValueRef tryEvalJavaCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -76,11 +78,11 @@ final class JavaCallLowering {
             String calleeLabel,
             Type calleeType,
             TypedExpr receiverExpr,
-            Reachability.Origin recvOrig,
-            Reachability.Origin calleeOrig,
+            ValueRef recvRef,
+            ValueRef calleeRef,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         if (call instanceof TypedExpr.CallJava cj && cj.member() != null) {
             if (cj.member().method() != null) {
@@ -93,11 +95,11 @@ final class JavaCallLowering {
                         cj.member().method(),
                         cj.isVarArgs(),
                         receiverExpr,
-                        recvOrig,
-                        calleeOrig,
+                        recvRef,
+                        calleeRef,
                         argExprs,
                         argLabels,
-                        argOrigins,
+                        argRefs,
                         resType);
             }
             if (cj.member().constructor() != null) {
@@ -111,7 +113,7 @@ final class JavaCallLowering {
                         cj.isVarArgs(),
                         argExprs,
                         argLabels,
-                        argOrigins,
+                        argRefs,
                         resType);
             }
         }
@@ -124,30 +126,21 @@ final class JavaCallLowering {
                     calleeLabel,
                     jm,
                     receiverExpr,
-                    recvOrig,
-                    calleeOrig,
+                    recvRef,
+                    calleeRef,
                     argExprs,
                     argLabels,
-                    argOrigins,
+                    argRefs,
                     resType);
         }
         if (calleeType instanceof Type.JavaClassValue jcv) {
             return evalClassValueCall(
-                    ec,
-                    w,
-                    resolver,
-                    call,
-                    calleeLabel,
-                    jcv,
-                    argExprs,
-                    argLabels,
-                    argOrigins,
-                    resType);
+                    ec, w, resolver, call, calleeLabel, jcv, argExprs, argLabels, argRefs, resType);
         }
         return null;
     }
 
-    static Reachability.Origin evalResolvedMethod(
+    static ValueRef evalResolvedMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -156,11 +149,11 @@ final class JavaCallLowering {
             Method rm,
             boolean varArgs,
             TypedExpr receiverExpr,
-            Reachability.Origin recvOrig,
-            Reachability.Origin calleeOrig,
+            ValueRef recvRef,
+            ValueRef calleeRef,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(rm.getDeclaringClass(), rm.getName(), rm);
@@ -179,15 +172,15 @@ final class JavaCallLowering {
                 varArgs,
                 false,
                 instanceRecv,
-                recvOrig,
-                calleeOrig,
+                recvRef,
+                calleeRef,
                 argExprs,
                 argLabels,
-                argOrigins,
+                argRefs,
                 resType);
     }
 
-    static Reachability.Origin evalDynamicMethod(
+    static ValueRef evalDynamicMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -195,11 +188,11 @@ final class JavaCallLowering {
             String calleeLabel,
             Type.JavaMethod jm,
             TypedExpr receiverExpr,
-            Reachability.Origin recvOrig,
-            Reachability.Origin calleeOrig,
+            ValueRef recvRef,
+            ValueRef calleeRef,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name(), null);
@@ -220,15 +213,15 @@ final class JavaCallLowering {
                 false,
                 false,
                 isClassRecv ? null : receiverExpr,
-                recvOrig,
-                calleeOrig,
+                recvRef,
+                calleeRef,
                 argExprs,
                 argLabels,
-                argOrigins,
+                argRefs,
                 resType);
     }
 
-    static Reachability.Origin evalResolvedConstructor(
+    static ValueRef evalResolvedConstructor(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -238,7 +231,7 @@ final class JavaCallLowering {
             boolean varArgs,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaConstructorProfile(rc.getDeclaringClass(), rc);
@@ -256,15 +249,15 @@ final class JavaCallLowering {
                 varArgs,
                 false,
                 null,
-                Reachability.Origin.IMMUTABLE,
-                Reachability.Origin.IMMUTABLE,
+                ValueRef.EMPTY,
+                ValueRef.EMPTY,
                 argExprs,
                 argLabels,
-                argOrigins,
+                argRefs,
                 resType);
     }
 
-    static Reachability.Origin evalClassValueCall(
+    static ValueRef evalClassValueCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -273,7 +266,7 @@ final class JavaCallLowering {
             Type.JavaClassValue jcv,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         if (jcv.type().isInterface()
                 && argExprs.length == 1
@@ -324,8 +317,8 @@ final class JavaCallLowering {
                                 argLabels[0],
                                 argExprs[0],
                                 argType,
-                                argOrigins[0],
-                                argOrigins[0],
+                                argRefs[0],
+                                argRefs[0],
                                 false,
                                 false,
                                 false,
@@ -336,15 +329,11 @@ final class JavaCallLowering {
                 CallTransfer.apply(
                         contract,
                         CallTransfer.CallSiteInput.receiverless(
-                                call,
-                                calleeLabel,
-                                Type.NULL,
-                                Reachability.Origin.IMMUTABLE,
-                                List.of(arg)),
+                                call, calleeLabel, Type.NULL, ValueRef.EMPTY, List.of(arg)),
                         w.state,
                         w);
             }
-            return argOrigins[0];
+            return argRefs[0];
         }
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaConstructorProfile(jcv.type(), null);
@@ -362,15 +351,15 @@ final class JavaCallLowering {
                 false,
                 false,
                 null,
-                Reachability.Origin.IMMUTABLE,
-                Reachability.Origin.IMMUTABLE,
+                ValueRef.EMPTY,
+                ValueRef.EMPTY,
                 argExprs,
                 argLabels,
-                argOrigins,
+                argRefs,
                 resType);
     }
 
-    private static Reachability.Origin applyJavaCall(
+    private static ValueRef applyJavaCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -384,14 +373,14 @@ final class JavaCallLowering {
             boolean varArgs,
             boolean opaqueSlotStore,
             TypedExpr receiverExpr,
-            Reachability.Origin recvOrig,
-            Reachability.Origin calleeOrig,
+            ValueRef recvRef,
+            ValueRef calleeRef,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         if (resType == Type.ERROR) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         Type recvType = receiverExpr != null ? w.effectiveType(receiverExpr) : null;
         EffectSet effects = profile.effects();
@@ -431,7 +420,8 @@ final class JavaCallLowering {
                         profile.shallow(),
                         effectiveBorrowRecv,
                         false,
-                        profile.readsReceiver());
+                        profile.readsReceiver(),
+                        profile.mutReceiver() && !profile.shallow());
         if (profile.mutReceiver() && receiverExpr == null && !effects.mutThis()) {
             effects =
                     EffectSet.ofInferred(
@@ -462,7 +452,7 @@ final class JavaCallLowering {
                 if (unforwardedEnclosingCalling) {
                     candidates = List.of(CallTransfer.CallbackCandidate.UNKNOWN);
                 } else {
-                    candidates = buildSamCandidates(ec, w, argType, argOrigins[i], samClass);
+                    candidates = buildSamCandidates(ec, w, argType, argRefs[i], samClass);
                 }
                 CallContract.RetainedContract rc =
                         !pm.borrow()
@@ -511,8 +501,8 @@ final class JavaCallLowering {
                             argLabels[i],
                             argExprs[i],
                             argType,
-                            argOrigins[i],
-                            argOrigins[i],
+                            argRefs[i],
+                            argRefs[i],
                             false,
                             false,
                             false,
@@ -557,8 +547,8 @@ final class JavaCallLowering {
                         receiverExpr,
                         receiverExpr != null ? w.tree.exprLabel(receiverExpr) : null,
                         recvType,
-                        recvOrig,
-                        calleeOrig != null ? calleeOrig : Reachability.Origin.IMMUTABLE,
+                        recvRef,
+                        calleeRef != null ? calleeRef : ValueRef.EMPTY,
                         false,
                         callArgs,
                         Map.of());
@@ -660,7 +650,8 @@ final class JavaCallLowering {
                 return new CallContract.ReturnRecipe.Fresh(
                         allArgs, false, !aliasesElements, aliasesElements);
             }
-            return new CallContract.ReturnRecipe.External(false, new BitSet(0));
+            return new CallContract.ReturnRecipe.External(
+                    false, aliasesElements ? allArgs : new BitSet(0));
         }
         if (deterministicCall) {
             return new CallContract.ReturnRecipe.Projection(hasReceiver, allArgs, null, false);
@@ -715,14 +706,14 @@ final class JavaCallLowering {
 
     static List<CallTransfer.CallbackCandidate> buildSamCandidates(
             EffectChecker ec, Type argType, Class<?> samClass) {
-        return buildSamCandidates(ec, null, argType, Reachability.Origin.IMMUTABLE, samClass);
+        return buildSamCandidates(ec, null, argType, ValueRef.EMPTY, samClass);
     }
 
     static List<CallTransfer.CallbackCandidate> buildSamCandidates(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             Type argType,
-            Reachability.Origin argOrig,
+            ValueRef argRef,
             Class<?> samClass) {
         List<CallTransfer.CallbackCandidate> out = new ArrayList<>();
         Method sam = JavaTypes.functionalMethod(samClass);
@@ -732,7 +723,7 @@ final class JavaCallLowering {
             }
             Type unwrapped = TypeAlgebra.unwrapFrozen(m);
             CallTransfer.CallbackCandidate cand =
-                    buildSingleSamCandidate(ec, w, unwrapped, argOrig, sam);
+                    buildSingleSamCandidate(ec, w, unwrapped, argRef, sam);
             out.add(cand);
         }
         return out;
@@ -740,20 +731,15 @@ final class JavaCallLowering {
 
     private static List<CallTransfer.CallbackCandidate> buildRetainedCandidates(
             EffectChecker ec, Type argType, Class<?> samClass) {
-        return buildSamCandidates(ec, null, argType, Reachability.Origin.IMMUTABLE, samClass);
+        return buildSamCandidates(ec, null, argType, ValueRef.EMPTY, samClass);
     }
 
     private static CallTransfer.CallbackCandidate buildSingleSamCandidate(
-            EffectChecker ec,
-            CoreEffectAnalyzer w,
-            Type unwrapped,
-            Reachability.Origin argOrig,
-            Method sam) {
+            EffectChecker ec, CoreEffectAnalyzer w, Type unwrapped, ValueRef argRef, Method sam) {
         if (unwrapped instanceof Type.Intersection inter) {
             for (Type part : inter.members()) {
                 CallTransfer.CallbackCandidate c =
-                        buildSingleSamCandidate(
-                                ec, w, TypeAlgebra.unwrapFrozen(part), argOrig, sam);
+                        buildSingleSamCandidate(ec, w, TypeAlgebra.unwrapFrozen(part), argRef, sam);
                 if (!c.unknown()) {
                     return c;
                 }
@@ -765,10 +751,10 @@ final class JavaCallLowering {
             boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
             if (cid > 0 && ec.summaries.containsKey(cid)) {
                 EffectChecker.CallableSummary sum = ec.summaries.get(cid);
-                Reachability.Origin retOrig =
+                ValueRef retRef =
                         immRet
-                                ? Reachability.Origin.IMMUTABLE
-                                : computeCandidateReturnOrigin(ec, w, cid, sum, argOrig);
+                                ? ValueRef.EMPTY
+                                : computeCandidateReturnRef(ec, w, cid, sum, argRef);
                 return new CallTransfer.CallbackCandidate(
                         false,
                         sum.effects(),
@@ -780,7 +766,7 @@ final class JavaCallLowering {
                         false,
                         null,
                         false,
-                        retOrig,
+                        retRef,
                         sum.returnKnown(),
                         sum.returnParams());
             }
@@ -796,9 +782,7 @@ final class JavaCallLowering {
                     false,
                     null,
                     false,
-                    immRet || argOrig == null
-                            ? Reachability.Origin.IMMUTABLE
-                            : argOrig.flattenElements(),
+                    immRet || argRef == null ? ValueRef.EMPTY : argRef.withoutSourceBinding(),
                     immRet,
                     EffectChecker.EMPTY_SUMMARY_BITS);
         }
@@ -807,10 +791,10 @@ final class JavaCallLowering {
             int implCid = impl != null ? ec.host.memberCallableId(impl) : 0;
             if (implCid > 0 && ec.summaries.containsKey(implCid)) {
                 EffectChecker.CallableSummary sum = ec.summaries.get(implCid);
-                Reachability.Origin retOrig =
-                        (sum.returnThis() || sum.returnExternal()) && argOrig != null
-                                ? argOrig.flattenElements()
-                                : Reachability.Origin.IMMUTABLE;
+                ValueRef retRef =
+                        (sum.returnThis() || sum.returnExternal()) && argRef != null
+                                ? argRef.withoutSourceBinding()
+                                : ValueRef.EMPTY;
                 return new CallTransfer.CallbackCandidate(
                         false,
                         sum.effects(),
@@ -822,7 +806,7 @@ final class JavaCallLowering {
                         true,
                         sam.getName(),
                         false,
-                        retOrig,
+                        retRef,
                         sum.returnKnown(),
                         sum.returnParams());
             }
@@ -845,9 +829,7 @@ final class JavaCallLowering {
                         true,
                         sam.getName(),
                         false,
-                        immRet || argOrig == null
-                                ? Reachability.Origin.IMMUTABLE
-                                : argOrig.flattenElements(),
+                        immRet || argRef == null ? ValueRef.EMPTY : argRef.withoutSourceBinding(),
                         immRet,
                         EffectChecker.EMPTY_SUMMARY_BITS);
             }
@@ -881,41 +863,47 @@ final class JavaCallLowering {
                         false,
                         sam.getName(),
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        ValueRef.EMPTY);
             }
         }
         return CallTransfer.CallbackCandidate.UNKNOWN;
     }
 
-    static Reachability.Origin computeCandidateReturnOrigin(
+    static ValueRef computeCandidateReturnRef(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             int targetCid,
             EffectChecker.CallableSummary sum,
-            Reachability.Origin argOrig) {
-        Reachability.Origin out = Reachability.Origin.IMMUTABLE;
+            ValueRef argRef) {
+        ValueRef out = ValueRef.EMPTY;
         Set<BindingId> retLocals = targetCid > 0 ? ec.returnedFrameLocals.get(targetCid) : null;
         if (w != null && retLocals != null && !retLocals.isEmpty()) {
             for (BindingId decl : retLocals) {
-                Reachability.Origin cap =
-                        w.flow.env.getOrDefault(decl, Reachability.Origin.ofExternal(decl, false));
-                if (cap != Reachability.Origin.IMMUTABLE) {
+                ValueRef cap = w.flow.env.get(decl);
+                if (cap == null) {
+                    w.flow.heap = w.flow.heap.ensureOuterBinding(decl);
+                    cap = ValueRef.of(new NodeId.OuterBinding(decl));
+                }
+                if (!cap.isEmpty()) {
                     out =
-                            out == Reachability.Origin.IMMUTABLE
-                                    ? cap.flattenElements()
-                                    : out.join(cap.flattenElements());
+                            out.isEmpty()
+                                    ? cap.withoutSourceBinding()
+                                    : ValueRef.join(out, cap).withoutSourceBinding();
                 }
             }
-        } else if (sum != null
-                && sum.returnExternal()
-                && argOrig != null
-                && argOrig != Reachability.Origin.IMMUTABLE) {
-            out = argOrig.flattenElements();
+        } else if (sum != null && sum.returnExternal() && argRef != null && !argRef.isEmpty()) {
+            out = argRef.withoutSourceBinding();
         }
-        if (sum != null && sum.returnThis() && argOrig != null && argOrig.capture != null) {
-            for (Reachability.CapturedSlot slot : argOrig.capture.slots()) {
-                Reachability.Origin flat = slot.origin().flattenElements();
-                out = out == Reachability.Origin.IMMUTABLE ? flat : out.join(flat);
+        if (w != null && sum != null && sum.returnThis() && argRef != null && !argRef.isEmpty()) {
+            CaptureInfo ci = w.flow.heap.captureOf(argRef);
+            if (ci != null) {
+                for (CaptureInfo.CapturedSlot slot : ci.slots()) {
+                    ValueRef slotRef =
+                            ValueRef.of(AliasHeap.resolveCapturedSlotNodes(slot, w.flow.env));
+                    if (!slotRef.isEmpty()) {
+                        out = out.isEmpty() ? slotRef : ValueRef.join(out, slotRef);
+                    }
+                }
             }
         }
         return out;

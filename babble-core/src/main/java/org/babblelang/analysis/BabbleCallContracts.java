@@ -58,7 +58,8 @@ final class BabbleCallContracts {
                                 summary.effects().mutThis() && !summary.deepMutThis(),
                                 effectiveBorrowRecv,
                                 false,
-                                summary.readsThis())
+                                summary.readsThis(),
+                                summary.receiverMode().mayWriteRef())
                         : summary.receiverMode();
         List<CallContract.CallbackClause> cbs;
         if (!forwardedEffectParams.isEmpty()) {
@@ -112,6 +113,7 @@ final class BabbleCallContracts {
             EffectChecker.CallableSummary cs,
             Set<Integer> forwarded,
             CallContract.ReturnRecipe recipe) {
+        boolean ctorFresh = cs.effects().isHermetic() && cs.effects().borrowThis();
         return new CallContract(
                 cs.effects(),
                 cs.throwsJavaError(),
@@ -125,7 +127,7 @@ final class BabbleCallContracts {
                 false,
                 buildForwardedCallbackClauses(forwarded, null),
                 recipe,
-                false);
+                ctorFresh);
     }
 
     private List<CallContract.CallbackClause> buildForwardedCallbackClauses(
@@ -191,7 +193,7 @@ final class BabbleCallContracts {
             List<TypedExpr.CallArg> args,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins,
+            AliasHeap.ValueRef[] argRefs,
             LoweringTargets.SpreadAdapt[] explicitAdapts) {
         LoweringTargets.SpreadAdapt[] callAdapts =
                 explicitAdapts != null
@@ -201,11 +203,11 @@ final class BabbleCallContracts {
         for (int i = 0; i < args.size(); i++) {
             int pIdx = ArgumentBinder.parameterIndexForArg(calleeParams, args, i);
             Type argType = w.effectiveType(argExprs[i]);
-            Reachability.Origin effectiveOrig = argOrigins[i];
+            AliasHeap.ValueRef effectiveRef = argRefs[i];
             boolean copiedSpread = false;
             boolean mutCopiedSpread = false;
             if (args.get(i).isSpread()) {
-                w.recordTargetRead(argOrigins[i], argType);
+                w.recordTargetRead(argRefs[i], argType);
                 LoweringTargets.SpreadAdapt adapt =
                         callAdapts != null && i < callAdapts.length
                                 ? callAdapts[i]
@@ -220,25 +222,31 @@ final class BabbleCallContracts {
                                 ec.host.resolveForIterableInfo(argType);
                         if (iterInfo != null) {
                             OperatorAndLoopEffectAnalyzer.applyForIterableEffects(
-                                    w,
-                                    argType,
-                                    iterInfo,
-                                    argOrigins[i],
-                                    argExprs[i],
-                                    new boolean[3]);
+                                    w, argType, iterInfo, argRefs[i], argExprs[i], new boolean[3]);
                         } else {
                             w.accum.nothrow = false;
                         }
                     }
                     Type elemType = ec.host.extractSequenceElement(argType);
+                    int spreadSite =
+                            argExprs[i] != null
+                                    ? argExprs[i].nodeId()
+                                    : w.flow.syntheticSiteId(argExprs[i]);
                     if ((elemType != null && ec.javaResolver.isDeeplyImmutable(elemType))
-                            || w.isUnattachedUniqueOrImmutable(argOrigins[i], argType)) {
-                        effectiveOrig = Reachability.Origin.ofUnique(argExprs[i], null, false);
+                            || w.isUnattachedUniqueOrImmutable(argRefs[i], argType, argExprs[i])) {
+                        effectiveRef =
+                                w.flow.allocate(spreadSite, AliasHeap.Ownership.UNIQUE, null);
                     } else {
                         mutCopiedSpread = true;
-                        effectiveOrig =
-                                Reachability.Origin.ofUnique(argExprs[i], null, false)
-                                        .absorbElement(argOrigins[i]);
+                        effectiveRef =
+                                w.flow.allocate(spreadSite, AliasHeap.Ownership.LOCAL_FRESH, null);
+                        w.flow.heap =
+                                w.flow.heap.writeElement(
+                                        effectiveRef,
+                                        null,
+                                        argRefs[i],
+                                        false,
+                                        w.pinnedNodesAt(argExprs[i]));
                     }
                 }
             }
@@ -257,7 +265,7 @@ final class BabbleCallContracts {
                             : -1;
             List<CallTransfer.CallbackCandidate> candidates = List.of();
             if ((isForwardedSlot || isSymbolicCbSlot) && !forwardedParam && ownerSymIdx < 0) {
-                candidates = buildBabbleCallbackCandidates(argType, effectiveOrig);
+                candidates = buildBabbleCallbackCandidates(argType, effectiveRef);
             }
             out.add(
                     new CallTransfer.CallArg(
@@ -266,8 +274,8 @@ final class BabbleCallContracts {
                             argLabels[i],
                             argExprs[i],
                             argType,
-                            argOrigins[i],
-                            effectiveOrig,
+                            argRefs[i],
+                            effectiveRef,
                             copiedSpread,
                             mutCopiedSpread,
                             InitEffectAnalyzer.isDirectThisExpr(argExprs[i]),
@@ -280,14 +288,14 @@ final class BabbleCallContracts {
     }
 
     private List<CallTransfer.CallbackCandidate> buildBabbleCallbackCandidates(
-            Type argType, Reachability.Origin argOrig) {
+            Type argType, AliasHeap.ValueRef argRef) {
         List<CallTransfer.CallbackCandidate> out = new ArrayList<>();
         for (Type m : Type.membersOf(argType)) {
             if (m instanceof Type.Function f) {
-                out.add(candidateForFunction(f, argOrig));
+                out.add(candidateForFunction(f, argRef));
             } else if (m instanceof Type.Overloaded ov) {
                 for (Type.Function f : ov.alternatives()) {
-                    out.add(candidateForFunction(f, argOrig));
+                    out.add(candidateForFunction(f, argRef));
                 }
             } else if (m instanceof Type.JavaMethod jm) {
                 EffectChecker.JavaCallProfile prof =
@@ -304,9 +312,9 @@ final class BabbleCallContracts {
                                 false,
                                 jm.name(),
                                 false,
-                                argOrig != null
-                                        ? argOrig.flattenElements()
-                                        : Reachability.Origin.IMMUTABLE,
+                                argRef != null
+                                        ? argRef.withoutSourceBinding()
+                                        : AliasHeap.ValueRef.EMPTY,
                                 false,
                                 EffectChecker.EMPTY_SUMMARY_BITS));
             } else if (m instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
@@ -330,9 +338,9 @@ final class BabbleCallContracts {
                                     false,
                                     null,
                                     false,
-                                    argOrig != null
-                                            ? argOrig.flattenElements()
-                                            : Reachability.Origin.IMMUTABLE,
+                                    argRef != null
+                                            ? argRef.withoutSourceBinding()
+                                            : AliasHeap.ValueRef.EMPTY,
                                     false,
                                     cs.ctorStoredParams()));
                 }
@@ -347,7 +355,7 @@ final class BabbleCallContracts {
     }
 
     private CallTransfer.CallbackCandidate candidateForFunction(
-            Type.Function fn, Reachability.Origin argOrig) {
+            Type.Function fn, AliasHeap.ValueRef argRef) {
         int cid = w.tree.typingFacts().functionLiteralId(fn);
         boolean immRet = ec.javaResolver.isDeeplyImmutable(fn.result());
         if (cid > 0 && ec.summaries.containsKey(cid)) {
@@ -360,11 +368,10 @@ final class BabbleCallContracts {
                                             || target.declaredEffects().explicitVolatile())
                             ? visibleOrBuilt(ec, target, base)
                             : ec.visibleSummaries.getOrDefault(cid, base);
-            Reachability.Origin retOrig =
+            AliasHeap.ValueRef retRef =
                     immRet
-                            ? Reachability.Origin.IMMUTABLE
-                            : JavaCallLowering.computeCandidateReturnOrigin(
-                                    ec, w, cid, sum, argOrig);
+                            ? AliasHeap.ValueRef.EMPTY
+                            : JavaCallLowering.computeCandidateReturnRef(ec, w, cid, sum, argRef);
             return new CallTransfer.CallbackCandidate(
                     false,
                     sum.effects(),
@@ -376,7 +383,7 @@ final class BabbleCallContracts {
                     false,
                     null,
                     isLexicallyEnclosedInWalker(cid),
-                    retOrig,
+                    retRef,
                     sum.returnKnown(),
                     sum.returnParams());
         }
@@ -393,9 +400,7 @@ final class BabbleCallContracts {
                 false,
                 null,
                 false,
-                immRet || argOrig == null
-                        ? Reachability.Origin.IMMUTABLE
-                        : argOrig.flattenElements(),
+                immRet || argRef == null ? AliasHeap.ValueRef.EMPTY : argRef.withoutSourceBinding(),
                 immRet,
                 EffectChecker.EMPTY_SUMMARY_BITS);
     }
@@ -434,7 +439,7 @@ final class BabbleCallContracts {
                                     false,
                                     null,
                                     false,
-                                    Reachability.Origin.IMMUTABLE)));
+                                    AliasHeap.ValueRef.EMPTY)));
         }
         return out;
     }
@@ -493,7 +498,7 @@ final class BabbleCallContracts {
                 false,
                 null,
                 false,
-                Reachability.Origin.IMMUTABLE);
+                AliasHeap.ValueRef.EMPTY);
     }
 
     private CallContract.SlotMode[] slotModesFromParameters(List<Type.Parameter> params) {
@@ -641,7 +646,7 @@ final class BabbleCallContracts {
             TypedExpr calleeExpr,
             TypedExpr receiverExpr,
             List<TypedExpr.CallArg> args,
-            Reachability.Origin[] argOrigins) {
+            AliasHeap.ValueRef[] argRefs) {
         if (isForwardedParamExpr(calleeExpr)) {
             w.accum.stmtHasSideEffect = true;
             MatchEffectAnalyzer.checkCaseForwardedCallback(w, calleeExpr);
@@ -684,7 +689,7 @@ final class BabbleCallContracts {
             for (int i = 0; i < args.size(); i++) {
                 int slotIdx = ArgumentBinder.parameterIndexForArg(fn.parameters(), args, i);
                 if (slotIdx >= 0) {
-                    w.recordCallbackArgFlow(cbParamIdx, slotIdx, argOrigins[i]);
+                    w.recordCallbackArgFlow(cbParamIdx, slotIdx, argRefs[i]);
                 }
             }
             int n = fn.parameters().size();

@@ -164,7 +164,7 @@ checkStrIeee("hi", -0.0, "hiab", false)
 
 ```hir
 ;; hir -O0 fn=checkStrIeee
-fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure}
+fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure unique}
   (call name(assert) (==:bool (+:obj (+:obj var(s) "a") "b") var(expStr)))
   (call name(assert) (==:bool (jcall Double.isNaN (+:double (*:double var(d) 0.0:double) 0.0:double)) var(expNan)))
   (if var(expNan) (block (call name(assert) (jcall Double.isNaN (+:double (+:double var(d) 1.0:double) 2.0:double)))) (block (call name(assert) (==:bool (+:double (+:double var(d) 1.0:double) 2.0:double) 3.0:double))))
@@ -172,7 +172,7 @@ fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure}
 
 ```hir
 ;; hir -O1 fn=checkStrIeee
-fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure}
+fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure unique}
   (call name(assert) (==:bool (+:obj var(s) "ab") var(expStr)))
   (call name(assert) (==:bool (jcall Double.isNaN (+:double (*:double var(d) 0.0:double) 0.0:double)) var(expNan)))
   (if var(expNan) (call name(assert) (jcall Double.isNaN (+:double (+:double var(d) 1.0:double) 2.0:double))) (call name(assert) (==:bool (+:double (+:double var(d) 1.0:double) 2.0:double) 3.0:double)))
@@ -180,7 +180,7 @@ fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure}
 
 ```hir
 ;; hir -O2 fn=checkStrIeee
-fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure}
+fn checkStrIeee (s:obj, d:double, expStr:obj, expNan:bool) -> bool {pure unique}
   (call name(assert) (==:bool (+:obj var(s) "ab") var(expStr)))
   (call name(assert) (==:bool (jcall Double.isNaN (+:double (*:double var(d) 0.0:double) 0.0:double)) var(expNan)))
   (if var(expNan) (call name(assert) (jcall Double.isNaN (+:double (+:double var(d) 1.0:double) 2.0:double))) (call name(assert) (==:bool (+:double (+:double var(d) 1.0:double) 2.0:double) 3.0:double)))

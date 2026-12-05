@@ -151,14 +151,14 @@ assert(f() == 1)
 
 ```hir
 ;; hir -O0 fn=f
-fn f () -> int {nothrow}
+fn f () -> int {nothrow unique}
   (def x (literally (block 5:int)))
   (if (>:bool var(x) 3:int) (block 1:int) (block 2:int))
 ```
 
 ```hir
 ;; hir -O1,-O2 fn=f
-fn f () -> int {nothrow}
+fn f () -> int {nothrow unique}
   (def x (literally (block 5:int)))
   (if (>:bool var(x) 3:int) 1:int 2:int)
 ```

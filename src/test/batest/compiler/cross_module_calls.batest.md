@@ -483,19 +483,19 @@ true
 
 ```hir
 ;; hir -O0 fn=f
-fn f (x:double) -> double {nothrow}
+fn f (x:double) -> double {nothrow unique}
   (if (and (<:bool var(x) (export name(math).INFINITY)) (>:bool var(x) (export name(math).NEG_INFINITY))) (block (+:double var(x) (*:double 2.0:double (export name(math).PI)))) (block (export name(math).NAN)))
 ```
 
 ```hir
 ;; hir -O1 fn=f
-fn f (x:double) -> double {nothrow}
+fn f (x:double) -> double {nothrow unique}
   (if (and (<:bool var(x) Infinity:double) (>:bool var(x) -Infinity:double)) (+:double var(x) 6.283185307179586:double) NaN:double)
 ```
 
 ```hir
 ;; hir -O2 fn=f
-fn f (x:double) -> double {nothrow}
+fn f (x:double) -> double {nothrow unique}
   (if (and (<:bool var(x) Infinity:double) (>:bool var(x) -Infinity:double)) (+:double var(x) 6.283185307179586:double) NaN:double)
 ```
 

@@ -23,8 +23,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Direct unit tests for the AST-free {@code BIP027-I5} cores: {@link ModalKindTable} (mode
- * crossing), the shallow modality of {@link Reachability.Origin}, the {@link Purity} lattice, and
- * the lowering of host registrations into axioms ({@link HostEffects.Registry}).
+ * crossing), the shallow modality of {@link AliasHeap}, the {@link Purity} lattice, and the
+ * lowering of host registrations into axioms ({@link HostEffects.Registry}).
  */
 public class ModalKindsAndPurityTestCase {
 
@@ -244,42 +244,50 @@ public class ModalKindsAndPurityTestCase {
 
     @Test
     public void testShallowModalityKeepsTheShellFreshAndFlattensOnEscape() {
-        Reachability.Origin fresh = Reachability.Origin.ofUnique("xs", "xs", false);
-        Assertions.assertTrue(fresh.unique);
-        Assertions.assertTrue(fresh.localFresh());
-        Assertions.assertTrue(fresh.owned());
-        Assertions.assertFalse(fresh.hasElementTaint());
+        AliasHeap h = AliasHeap.EMPTY.seedParam(1, false).seedParam(2, false);
+        AliasHeap.AllocResult alloc = h.allocate(1, false, AliasHeap.Ownership.UNIQUE, null);
+        h = alloc.heap();
+        AliasHeap.ValueRef fresh = AliasHeap.ValueRef.of(alloc.allocatedNode());
+        Assertions.assertTrue(h.isDeeplyUnique(fresh, Set.of()));
+        Assertions.assertTrue(h.isOwnedShell(fresh));
 
-        // Storing a parameter's value into the fresh container: the shell stays owned, the element
-        // is tracked.
-        Reachability.Origin param = Reachability.Origin.ofParam(1, "p", false);
-        Reachability.Origin filled = fresh.absorbElement(param);
-        Assertions.assertFalse(filled.unique);
-        Assertions.assertTrue(filled.localFresh());
-        Assertions.assertTrue(filled.owned());
-        Assertions.assertTrue(filled.params.isEmpty(), "the shell itself reaches no parameter");
-        Assertions.assertTrue(filled.elements().params().get(1));
+        // Storing a parameter's value into the fresh container: the shell stays LOCAL_FRESH,
+        // the element reaches param 1.
+        AliasHeap.ValueRef param1 = AliasHeap.ValueRef.of(new AliasHeap.NodeId.Param(1));
+        h = h.writeElement(fresh, null, param1, false, Set.of());
+        Assertions.assertFalse(h.isDeeplyUnique(fresh, Set.of()));
+        Assertions.assertTrue(h.isLocalFreshShell(fresh));
+        Assertions.assertTrue(h.isOwnedShell(fresh));
+        Assertions.assertTrue(
+                h.owners(fresh.nodes(), true).params().isEmpty(),
+                "the shell itself reaches no parameter");
+        Assertions.assertTrue(h.exposes(fresh).params().get(1));
 
-        // Reading, escaping, or joining with an unowned value flattens the elements into direct
-        // provenance.
-        Reachability.Origin flat = filled.flattenElements();
-        Assertions.assertFalse(flat.localFresh());
-        Assertions.assertTrue(flat.params.get(1));
-        Reachability.Origin joined = filled.join(param);
-        Assertions.assertFalse(joined.owned());
-        Assertions.assertTrue(joined.params.get(1));
+        // Deep reachability / escaping exposes the stored parameter.
+        Assertions.assertTrue(h.owners(fresh.nodes(), false).params().get(1));
+        AliasHeap.ValueRef joined = AliasHeap.ValueRef.join(fresh, param1);
+        Assertions.assertFalse(h.isOwnedShell(joined));
+        Assertions.assertTrue(h.owners(joined.nodes(), true).params().get(1));
 
-        // Two fresh shells join into a fresh shell whose elements reach both.
-        Reachability.Origin other =
-                Reachability.Origin.ofUnique("xs", "xs", false)
-                        .absorbElement(Reachability.Origin.ofParam(2, "q", false));
-        Reachability.Origin both = filled.join(other);
-        Assertions.assertTrue(both.localFresh());
+        // Two fresh shells joined over the heap reach both parameters via elements.
+        AliasHeap h2 = AliasHeap.EMPTY.seedParam(1, false).seedParam(2, false);
+        AliasHeap.AllocResult alloc2 = h2.allocate(1, false, AliasHeap.Ownership.UNIQUE, null);
+        h2 = alloc2.heap();
+        AliasHeap.ValueRef fresh2 = AliasHeap.ValueRef.of(alloc2.allocatedNode());
+        h2 =
+                h2.writeElement(
+                        fresh2,
+                        null,
+                        AliasHeap.ValueRef.of(new AliasHeap.NodeId.Param(2)),
+                        false,
+                        Set.of());
+        AliasHeap both = AliasHeap.join(h, h2);
+        Assertions.assertTrue(both.isOwnedShell(fresh));
         BitSet expected = new BitSet();
         expected.set(1);
         expected.set(2);
-        Assertions.assertEquals(expected, both.elements().params());
-        Assertions.assertEquals(both, filled.join(other));
+        Assertions.assertEquals(expected, both.exposes(fresh).params());
+        Assertions.assertEquals(both, AliasHeap.join(h, h2));
     }
 
     // ---------------------------------------------------------------- Purity lattice

@@ -16,7 +16,7 @@ assert(mix(byte(2), short(3), 4, 100L, 2.5f, 1.0, 'B', true) == 0.0)
 
 ```hir
 ;; hir -O0 fn=mix
-fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow}
+fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow unique}
   (def sl (+:long (+:long (+:long var(l) (call name(long) var(i))) (call name(long) var(b))) (call name(long) var(s))))
   (def sf (+:float var(f) (call name(float) var(i))))
   (if (and var(ok) (==:bool var(c) 'A')) (block (+:double (+:double (call name(double) var(sl)) (call name(double) var(sf))) var(d))) (block 0.0:double))
@@ -24,7 +24,7 @@ fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> d
 
 ```hir
 ;; hir -O1 fn=mix
-fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow}
+fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow unique}
   (def sl (+:long (+:long (+:long var(l) (call name(long) var(i))) (call name(long) var(b))) (call name(long) var(s))))
   (def sf (+:float var(f) (call name(float) var(i))))
   (if (and var(ok) (==:bool var(c) 'A')) (+:double (+:double (call name(double) var(sl)) (call name(double) var(sf))) var(d)) 0.0:double)
@@ -32,7 +32,7 @@ fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> d
 
 ```hir
 ;; hir -O2 fn=mix
-fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow}
+fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow unique}
   (def sl (+:long (+:long (+:long var(l) (call name(long) var(i))) (call name(long) var(b))) (call name(long) var(s))))
   (def sf (+:float var(f) (call name(float) var(i))))
   (if (and var(ok) (==:bool var(c) 'A')) (+:double (+:double (call name(double) var(sl)) (call name(double) var(sf))) var(d)) 0.0:double)
@@ -273,12 +273,12 @@ assert(capParams(byte(1), short(2), 3L, 4.5f, 'Z')() == "1:2:3:4.5:Z")
 
 ```hir
 ;; hir -O0,-O1 fn=capParams
-fn capParams (b:byte, s:short, l:long, f:float, c:char) -> obj {nothrow}
+fn capParams (b:byte, s:short, l:long, f:float, c:char) -> obj {nothrow unique}
   (fn-ref <anon#0>)
 ```
 
 ```hir
 ;; hir -O2 fn=capParams
-fn capParams (b:byte, s:short, l:long, f:float, c:char) -> obj {nothrow}
+fn capParams (b:byte, s:short, l:long, f:float, c:char) -> obj {nothrow unique}
   (fn-ref <anon#0>)
 ```

@@ -2,7 +2,6 @@ package org.babblelang.analysis;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
@@ -12,8 +11,8 @@ import org.babblelang.effects.Effect;
 import org.junit.jupiter.api.Test;
 
 /**
- * Exhaustive Tier-3 algebraic lattice property tests for {@link CallContract}, {@link
- * Reachability}, and {@link EffectFlowState} verifying Soundness Law L1 (commutativity,
+ * Exhaustive Tier-3 algebraic lattice property tests for {@link CallContract}, {@link AliasHeap},
+ * {@link CaptureInfo}, and {@link EffectFlowState} verifying Soundness Law L1 (commutativity,
  * associativity, idempotence, top-bounding, and finite-height loop widening) without an AST ({@code
  * BIP052-D10}, {@code BIP052-I6}).
  */
@@ -273,27 +272,41 @@ class EffectLatticePropertyTestCase {
     }
 
     @Test
-    void lawL1_originAndCaptureInfoWidenFiniteHeight() {
-        Object root = new Object();
-        Reachability.Origin cur = Reachability.Origin.ofParam(0, root, false);
-        List<Reachability.CapturedSlot> slots = new ArrayList<>();
-        // Repeatedly widen deeper paths and distinct captured origins: must converge quickly.
+    void lawL1_aliasHeapAndCaptureInfoWidenFiniteHeight() {
+        AliasHeap cur = AliasHeap.EMPTY.seedParam(0, false);
+        AliasHeap.ValueRef ref = AliasHeap.ValueRef.of(new AliasHeap.NodeId.Param(0));
+        CaptureInfo curCap = null;
         int stepsToFixpoint = 0;
         for (int i = 0; i < 16; i++) {
-            Reachability.Origin derived = cur.deriveMember("f" + i, false);
-            slots.add(new Reachability.CapturedSlot(derived, (i % 3) != 0, (i % 3) == 1, i == 5));
-            Reachability.CaptureInfo cap = Reachability.CaptureInfo.of(slots, Set.of(), Set.of());
-            Reachability.Origin next = cur.widen(derived.withCapture(cap));
-            if (next.equals(cur)) {
+            AliasHeap.ReadResult rr = cur.readField(ref, "f" + i, false);
+            AliasHeap nextHeap = rr.heap();
+            ref = rr.value();
+            CaptureInfo nextCap =
+                    CaptureInfo.of(
+                            List.of(
+                                    new CaptureInfo.CapturedSlot(
+                                            ref.nodes(),
+                                            null,
+                                            (i % 3) != 0,
+                                            (i % 3) == 1,
+                                            i == 5,
+                                            "f" + i)),
+                            Set.of(),
+                            Set.of(),
+                            java.util.Map.of());
+            CaptureInfo widenedCap = CaptureInfo.widen(curCap, nextCap);
+            AliasHeap widenedHeap = AliasHeap.widen(cur, nextHeap);
+            if (widenedHeap.equals(cur) && java.util.Objects.equals(widenedCap, curCap)) {
                 break;
             }
-            cur = next;
+            cur = widenedHeap;
+            curCap = widenedCap;
             stepsToFixpoint++;
         }
-        assertNotNull(cur.capture);
+        assertNotNull(curCap);
         assertTrue(
-                cur.capture.slots().size() <= 3,
-                "CaptureInfo.widen must bound slot count to <= 3 buckets: " + cur.capture);
+                curCap.slots().size() <= 3,
+                "CaptureInfo.widen must bound slot count to <= 3 buckets: " + curCap);
         assertTrue(
                 stepsToFixpoint < 12, "widen must stabilize in bounded height: " + stepsToFixpoint);
     }

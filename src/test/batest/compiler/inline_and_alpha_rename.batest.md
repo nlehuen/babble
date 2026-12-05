@@ -77,7 +77,7 @@ assert(Counter(1).sum(3) == 7 and forBodyCell(list(5, 6)) == 10 and inc(1) == 2)
 ;; hir -O0 record=Counter
 record Counter (n:int)
   (def sum (fn-ref Counter.sum))
-  fn Counter.sum (k:int) -> int {nothrow}
+  fn Counter.sum (k:int) -> int {nothrow unique}
     (if (<=:bool var(k) 0:int) (block (get-this-field n)) (block (+:int var(k) (call-method this.sum (-:int var(k) 1:int)))))
 ```
 
@@ -85,7 +85,7 @@ record Counter (n:int)
 ;; hir -O1 record=Counter
 record Counter (n:int)
   (def sum (fn-ref Counter.sum))
-  fn Counter.sum (k:int) -> int {nothrow}
+  fn Counter.sum (k:int) -> int {nothrow unique}
     (if (<=:bool var(k) 0:int) (get-this-field n) (+:int var(k) (call-method this.sum (-:int var(k) 1:int))))
 ```
 
@@ -93,7 +93,7 @@ record Counter (n:int)
 ;; hir -O2 record=Counter
 record Counter (n:int)
   (def sum (fn-ref Counter.sum))
-  fn Counter.sum (k:int) -> int {nothrow}
+  fn Counter.sum (k:int) -> int {nothrow unique}
     (if (<=:bool var(k) 0:int) (get-this-field n) (+:int var(k) (call-method this.sum (-:int var(k) 1:int))))
 ```
 

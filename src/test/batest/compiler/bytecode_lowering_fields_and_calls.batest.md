@@ -462,19 +462,19 @@ assert(pick(false, true) == 2.0 and pick(false, false) == 3.5 and sumR(1, 2, 3) 
 
 ```hir
 ;; hir -O0 fn=pick
-fn pick (a:bool, b:bool) -> double {nothrow}
+fn pick (a:bool, b:bool) -> double {nothrow unique}
   (if var(a) (widen[double] (block 1:int)) (if var(b) (widen[double] (block 2:int)) (block 3.5:double)))
 ```
 
 ```hir
 ;; hir -O1 fn=pick
-fn pick (a:bool, b:bool) -> double {nothrow}
+fn pick (a:bool, b:bool) -> double {nothrow unique}
   (if var(a) 1.0:double (if var(b) 2.0:double 3.5:double))
 ```
 
 ```hir
 ;; hir -O2 fn=pick
-fn pick (a:bool, b:bool) -> double {nothrow}
+fn pick (a:bool, b:bool) -> double {nothrow unique}
   (if var(a) 1.0:double (if var(b) 2.0:double 3.5:double))
 ```
 

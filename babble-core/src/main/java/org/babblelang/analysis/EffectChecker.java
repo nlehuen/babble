@@ -543,6 +543,13 @@ final class EffectChecker {
 
     final Map<Integer, Set<Object>> closureEscapedDecls = new HashMap<>();
 
+    /**
+     * Outer captured {@code var} reassignments performed by each closure callableId ({@code BIP053}
+     * §5.3).
+     */
+    final Map<Integer, Map<Object, CaptureInfo.AssignedVarEffect>> closureAssignedVars =
+            new HashMap<>();
+
     final Set<BindingId> escapedCapturedLocals = new HashSet<>();
 
     /**
@@ -594,6 +601,7 @@ final class EffectChecker {
         returnedFrameLocals.clear();
         closureMutatedDecls.clear();
         closureEscapedDecls.clear();
+        closureAssignedVars.clear();
         escapedCapturedLocals.clear();
         nonEncapsulatedPrivateFields.clear();
         nonUniquePrimaryParams.clear();
@@ -1162,8 +1170,8 @@ final class EffectChecker {
                 InitEffectAnalyzer.bindDefaultParam(analyzer, p, i, p.defaultValue(), p.name());
             }
         }
-        Reachability.Origin bodyResult = analyzer.evalBlockExpr(fn.body(), false);
-        analyzer.recordReturnOrigin(bodyResult, false, fn.body() != null ? fn.body() : fn.span());
+        AliasHeap.ValueRef bodyResult = analyzer.evalBlockExpr(fn.body(), false);
+        analyzer.recordReturnRef(bodyResult, false, fn.body() != null ? fn.body() : fn.span());
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
         if (analyzer.accum.hermetic) {
@@ -1198,22 +1206,34 @@ final class EffectChecker {
         } else {
             closureEscapedDecls.remove(fn.id());
         }
+        if (!analyzer.accum.assignedOuterVars.isEmpty()) {
+            closureAssignedVars.put(fn.id(), new HashMap<>(analyzer.accum.assignedOuterVars));
+        } else {
+            closureAssignedVars.remove(fn.id());
+        }
         CallableSummary residual =
                 new CallableSummary(
                         nextSet,
-                        analyzer.accum.mutParams,
-                        analyzer.accum.borrowParams,
-                        current.uniqueParams(),
+                        new CallContract.SlotMode(
+                                nextSet.mutThis(),
+                                nextSet.mutThis() && !analyzer.accum.deepMutThis,
+                                nextSet.borrowThis(),
+                                false,
+                                analyzer.accum.readsThis,
+                                analyzer.accum.mutThisWritesRef),
+                        CallContract.SlotMode.fromArrays(
+                                analyzer.accum.mutParams,
+                                analyzer.accum.borrowParams,
+                                current.uniqueParams(),
+                                analyzer.accum.readParams,
+                                analyzer.accum.mutParamWritesRef),
                         Set.copyOf(analyzer.accum.frameReadOwners),
                         Set.copyOf(analyzer.accum.frameWriteOwners),
-                        analyzer.accum.deepMutThis,
                         (BitSet) analyzer.accum.returnParams.clone(),
                         analyzer.accum.returnThis,
                         analyzer.accum.returnExternal,
                         true,
                         EMPTY_SUMMARY_BITS,
-                        analyzer.accum.readParams,
-                        analyzer.accum.readsThis,
                         analyzer.accum.throwsJavaError);
 
         if (analyzer.config.trackSymbolic() && !analyzer.symbolic.calledCallbacks.isEmpty()) {
@@ -1397,21 +1417,25 @@ final class EffectChecker {
                         false,
                         false,
                         false);
+        CallContract.SlotMode finRecv =
+                new CallContract.SlotMode(
+                        finalized.mutThis(),
+                        finalized.mutThis() && !raw.deepMutThis(),
+                        finalized.borrowThis(),
+                        false,
+                        raw.readsThis(),
+                        raw.receiverMode().mayWriteRef());
         return new CallableSummary(
                 finalized,
-                raw.mutParams(),
-                raw.borrowParams(),
-                raw.uniqueParams(),
+                finRecv,
+                raw.paramModes(),
                 raw.frameReadOwners(),
                 raw.frameWriteOwners(),
-                raw.deepMutThis(),
                 raw.returnParams(),
                 raw.returnThis(),
                 raw.returnExternal(),
                 raw.returnKnown(),
                 raw.ctorStoredParams(),
-                raw.readParams(),
-                raw.readsThis(),
                 raw.throwsJavaError());
     }
 
@@ -1483,21 +1507,35 @@ final class EffectChecker {
                         prefix.io(),
                         prefix.explicitVolatile(),
                         false);
+        CallContract.SlotMode[] visParamModes = new CallContract.SlotMode[params.size()];
+        for (int i = 0; i < params.size(); i++) {
+            boolean r = i < internal.readParams().length && internal.readParams()[i];
+            boolean wr =
+                    visMut[i]
+                            && (i >= internal.paramModes().length
+                                    || internal.paramModes()[i].mayWriteRef());
+            visParamModes[i] =
+                    new CallContract.SlotMode(visMut[i], false, visBorrow[i], visUnique[i], r, wr);
+        }
+        CallContract.SlotMode visRecv =
+                new CallContract.SlotMode(
+                        visSet.mutThis(),
+                        visSet.mutThis() && !internal.deepMutThis(),
+                        visSet.borrowThis(),
+                        false,
+                        internal.readsThis(),
+                        visSet.mutThis() && internal.receiverMode().mayWriteRef());
         return new CallableSummary(
                 visSet,
-                visMut,
-                visBorrow,
-                visUnique,
+                visRecv,
+                visParamModes,
                 internal.frameReadOwners(),
                 internal.frameWriteOwners(),
-                internal.deepMutThis(),
                 internal.returnParams(),
                 internal.returnThis(),
                 internal.returnExternal(),
                 internal.returnKnown(),
                 internal.ctorStoredParams(),
-                internal.readParams(),
-                internal.readsThis(),
                 internal.throwsJavaError());
     }
 

@@ -1,6 +1,5 @@
 ;; Pure-Babble hittable container over `list of Hittable`.
 
-def col = import("std/collections")
 def Ray = import("../ray.ba").Ray
 def AABB = import("../aabb.ba").AABB
 def HitRecord = import("../interfaces.ba").HitRecord
@@ -30,7 +29,11 @@ export def HittableList = class () implements Hittable, Iterable of Hittable (
 
     ;; A copy of the hittables, in the order they were added
     def toList = fn shared (): list of Hittable -> (
-        col.copyOf(this.items)
+        def out: list of Hittable = list()
+        for h in this.items then (
+            out.add(h)
+        )
+        out
     )
 
     ;; Iterable: `for item in list then (...)` and `std/func` pipelines

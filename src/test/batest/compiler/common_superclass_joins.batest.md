@@ -294,18 +294,18 @@ assert(pickFn(false)() == 2)
 
 ```hir
 ;; hir -O0 fn=pickFn
-fn pickFn (flag:bool) -> obj {nothrow}
+fn pickFn (flag:bool) -> obj {nothrow unique}
   (if var(flag) (block (fn-ref <anon#0>)) (block (fn-ref <anon#1>)))
 ```
 
 ```hir
 ;; hir -O1 fn=pickFn
-fn pickFn (flag:bool) -> obj {nothrow}
+fn pickFn (flag:bool) -> obj {nothrow unique}
   (if var(flag) (fn-ref <anon#0>) (fn-ref <anon#1>))
 ```
 
 ```hir
 ;; hir -O2 fn=pickFn
-fn pickFn (flag:bool) -> obj {nothrow}
+fn pickFn (flag:bool) -> obj {nothrow unique}
   (if var(flag) (fn-ref <anon#0>) (fn-ref <anon#1>))
 ```

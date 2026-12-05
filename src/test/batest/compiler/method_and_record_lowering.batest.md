@@ -94,19 +94,19 @@ assert(C().bump() == 3 and enclosing == 11 and sumDown(3) == 6)
 
 ```hir
 ;; hir -O0 fn=sumDown
-fn sumDown (n:int, step:int=2:int) -> int {nothrow}
+fn sumDown (n:int, step:int=2:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) (block 0:int) (block (+:int var(step) (self-recurse sumDown (-:int var(n) 1:int)))))
 ```
 
 ```hir
 ;; hir -O1 fn=sumDown
-fn sumDown (n:int, step:int=2:int) -> int {nothrow}
+fn sumDown (n:int, step:int=2:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) 0:int (+:int var(step) (self-recurse sumDown (-:int var(n) 1:int))))
 ```
 
 ```hir
 ;; hir -O2 fn=sumDown
-fn sumDown (n:int, step:int=2:int) -> int {nothrow}
+fn sumDown (n:int, step:int=2:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) 0:int (+:int var(step) (self-recurse sumDown (-:int var(n) 1:int))))
 ```
 
@@ -267,19 +267,19 @@ assert(rep("x") == "aaaxbbb" and Joiner("!").build("a") == "!!axx")
 
 ```hir
 ;; hir -O0 fn=rep
-fn rep (s:obj) -> obj {nothrow}
+fn rep (s:obj) -> obj {nothrow unique}
   (if (>=:bool (jcall String.length var(s)) 4:int) (block var(s)) (block (+:obj "a" (self-recurse rep (+:obj var(s) "b")))))
 ```
 
 ```hir
 ;; hir -O1 fn=rep
-fn rep (s:obj) -> obj {nothrow}
+fn rep (s:obj) -> obj {nothrow unique}
   (if (>=:bool (jcall String.length var(s)) 4:int) var(s) (+:obj "a" (self-recurse rep (+:obj var(s) "b"))))
 ```
 
 ```hir
 ;; hir -O2 fn=rep
-fn rep (s:obj) -> obj {nothrow}
+fn rep (s:obj) -> obj {nothrow unique}
   (if (>=:bool (jcall String.length var(s)) 4:int) var(s) (+:obj "a" (self-recurse rep (+:obj var(s) "b"))))
 ```
 
@@ -294,19 +294,19 @@ assert(r9(3, 0, 0, 0, 0, 0, 0, 0, 0) == 3)
 
 ```hir
 ;; hir -O0 fn=r9
-fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow}
+fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) (block 0:int) (block (+:int 1:int (call recurse (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h)))))
 ```
 
 ```hir
 ;; hir -O1 fn=r9
-fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow}
+fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (call recurse (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
 ```
 
 ```hir
 ;; hir -O2 fn=r9
-fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow}
+fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (call recurse (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
 ```
 

@@ -61,19 +61,19 @@ fn wf1 () -> double {nothrow unique}
 
 ```hir
 ;; hir -O0 fn=wf2
-fn wf2 (flag:bool) -> double {nothrow}
+fn wf2 (flag:bool) -> double {nothrow unique}
   (if var(flag) (widen[double] (block 1:int)) (block 2.5:double))
 ```
 
 ```hir
 ;; hir -O1 fn=wf2
-fn wf2 (flag:bool) -> double {nothrow}
+fn wf2 (flag:bool) -> double {nothrow unique}
   (if var(flag) 1.0:double 2.5:double)
 ```
 
 ```hir
 ;; hir -O2 fn=wf2
-fn wf2 (flag:bool) -> double {nothrow}
+fn wf2 (flag:bool) -> double {nothrow unique}
   (if var(flag) 1.0:double 2.5:double)
 ```
 

@@ -8,6 +8,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.RootSummary;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -43,17 +47,14 @@ final class InitEffectAnalyzer {
         return ownerSpan != null && ownerSpan.contains(info.span());
     }
 
-    static Reachability.Origin recordConstructingFieldStore(
-            CoreEffectAnalyzer w,
-            Reachability.Origin rhs,
-            Type valueType,
-            String fieldName,
-            Object siteKey) {
-        w.markStoredIntoTarget(
-                Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+    static ValueRef recordConstructingFieldStore(
+            CoreEffectAnalyzer w, ValueRef rhs, Type valueType, String fieldName, Object siteKey) {
+        w.markStoredIntoField(
+                ValueRef.THIS,
                 rhs,
                 valueType,
                 fieldName,
+                w.isEncapsulatedPrivateField(fieldName),
                 siteKey);
         return rhs;
     }
@@ -223,7 +224,7 @@ final class InitEffectAnalyzer {
         }
     }
 
-    static Reachability.Origin evalObjectExpression(
+    static ValueRef evalObjectExpression(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr objExpr,
@@ -233,16 +234,16 @@ final class InitEffectAnalyzer {
         w.flow.constructingSelf = true;
         w.accum.ctorStoredParams.clear();
         boolean objUnique = true;
-        Reachability.Origin capturedOrigin = Reachability.Origin.IMMUTABLE;
+        ValueRef capturedRef = ValueRef.EMPTY;
         try {
             for (TypedExpr s : objDecl.bodyStatements()) {
                 if (s instanceof TypedExpr.LocalDecl def) {
                     if (def.init() instanceof TypedExpr.Lambda methodLam) {
                         TypedCallable mc = w.tree.callable(methodLam.callableId());
-                        capturedOrigin =
-                                joinOrigins(
-                                        capturedOrigin,
-                                        collectCapturedOrigin(
+                        capturedRef =
+                                ValueRef.join(
+                                        capturedRef,
+                                        collectCapturedRef(
                                                 ec,
                                                 w,
                                                 mc != null ? mc.capturedBindings() : List.of(),
@@ -251,21 +252,21 @@ final class InitEffectAnalyzer {
                                                 "object method " + def.name(),
                                                 methodLam));
                     } else if (def.init() instanceof TypedExpr.OverloadLiteral ov) {
-                        capturedOrigin =
-                                joinOrigins(
-                                        capturedOrigin,
+                        capturedRef =
+                                ValueRef.join(
+                                        capturedRef,
                                         collectOverloadCaptures(
                                                 ec, w, ov, "object method " + def.name()));
                     } else if (def.init() != null) {
-                        Reachability.Origin init = w.eval(def.init());
-                        if (!w.isUnattachedUniqueOrImmutable(init, w.effectiveType(def.init()))) {
-                            capturedOrigin = joinOrigins(capturedOrigin, init);
-                            if (init.unique && init.uniqueOwner != null) {
-                                w.demoteUniqueOwner(
-                                        init.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                        ValueRef init = w.eval(def.init());
+                        if (!w.isUnattachedUniqueOrImmutable(
+                                init, w.effectiveType(def.init()), def.init())) {
+                            capturedRef = ValueRef.join(capturedRef, init);
+                            if (init.sourceBinding() != null && w.flow.heap.isOwnedShell(init)) {
+                                EffectEscapeRules.demoteToShared(w.state, init);
                             }
                         }
-                        w.markStoredOrigin(init, "field " + def.name(), def);
+                        w.markStoredRef(init, "field " + def.name(), def);
                     }
                 } else if (s instanceof TypedExpr.NoOp noOp && noOp.initCallableId() > 0) {
                     TypedCallable objInit = w.tree.callable(noOp.initCallableId());
@@ -323,8 +324,7 @@ final class InitEffectAnalyzer {
             for (int p = w.accum.ctorStoredParams.nextSetBit(0);
                     p >= 0;
                     p = w.accum.ctorStoredParams.nextSetBit(p + 1)) {
-                capturedOrigin =
-                        joinOrigins(capturedOrigin, Reachability.Origin.ofParam(p, objExpr, false));
+                capturedRef = ValueRef.join(capturedRef, ValueRef.of(new NodeId.Param(p)));
             }
         } finally {
             w.flow.constructingSelf = prevConstructing;
@@ -332,28 +332,37 @@ final class InitEffectAnalyzer {
             w.accum.ctorStoredParams.or(prevCtorStored);
         }
         boolean imm = ec.javaResolver.isDeeplyImmutable(objExpr.type());
-        if (capturedOrigin != Reachability.Origin.IMMUTABLE) {
-            Reachability.Origin base =
-                    objUnique
-                            ? Reachability.Origin.ofUnique(objExpr, null, false)
-                            : Reachability.Origin.ofExternal(objExpr, false);
-            return base.absorbElement(capturedOrigin);
+        if (imm && capturedRef.isEmpty()) {
+            return ValueRef.EMPTY;
         }
-        return objUnique
-                ? Reachability.Origin.ofUnique(objExpr, null, imm)
-                : Reachability.Origin.ofExternal(objExpr, imm);
+        if (!objUnique) {
+            return capturedRef.isEmpty()
+                    ? ValueRef.EXTERNAL
+                    : ValueRef.join(ValueRef.EXTERNAL, capturedRef).withoutSourceBinding();
+        }
+        ValueRef objRef =
+                w.flow.allocate(
+                        objExpr.nodeId(),
+                        capturedRef.isEmpty() ? Ownership.UNIQUE : Ownership.LOCAL_FRESH,
+                        null);
+        if (!capturedRef.isEmpty()) {
+            w.flow.heap =
+                    w.flow.heap.writeElement(
+                            objRef, null, capturedRef, false, w.pinnedNodesAt(objExpr));
+        }
+        return objRef;
     }
 
-    static Reachability.Origin evalClassExpression(
+    static ValueRef evalClassExpression(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr clsExpr,
             TypedTypeDecl clsDecl) {
-        return collectCapturedOrigin(
+        return collectCapturedRef(
                 ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", clsExpr);
     }
 
-    static Reachability.Origin evalInterfaceExpression(
+    static ValueRef evalInterfaceExpression(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr ifaceExpr,
@@ -362,8 +371,8 @@ final class InitEffectAnalyzer {
             if (stmt instanceof TypedExpr.LocalDecl def) {
                 if (def.init() instanceof TypedExpr.Lambda methodLam) {
                     TypedCallable mc = w.tree.callable(methodLam.callableId());
-                    Reachability.Origin cap =
-                            collectCapturedOrigin(
+                    ValueRef cap =
+                            collectCapturedRef(
                                     ec,
                                     w,
                                     mc != null ? mc.capturedBindings() : List.of(),
@@ -371,29 +380,29 @@ final class InitEffectAnalyzer {
                                     null,
                                     "interface method " + def.name(),
                                     methodLam);
-                    w.markStoredOrigin(cap, "interface method " + def.name(), def);
+                    w.markStoredRef(cap, "interface method " + def.name(), def);
                 } else if (def.init() instanceof TypedExpr.OverloadLiteral ov) {
-                    Reachability.Origin cap =
+                    ValueRef cap =
                             collectOverloadCaptures(ec, w, ov, "interface method " + def.name());
-                    w.markStoredOrigin(cap, "interface method " + def.name(), def);
+                    w.markStoredRef(cap, "interface method " + def.name(), def);
                 }
             }
         }
-        return Reachability.Origin.IMMUTABLE;
+        return ValueRef.EMPTY;
     }
 
-    private static Reachability.Origin collectOverloadCaptures(
+    private static ValueRef collectOverloadCaptures(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.OverloadLiteral ov,
             String destination) {
-        Reachability.Origin acc = Reachability.Origin.IMMUTABLE;
+        ValueRef acc = ValueRef.EMPTY;
         for (TypedExpr arm : ov.alternatives()) {
-            Reachability.Origin armOrig;
+            ValueRef armRef;
             if (arm instanceof TypedExpr.Lambda lam) {
                 TypedCallable mc = w.tree.callable(lam.callableId());
-                armOrig =
-                        collectCapturedOrigin(
+                armRef =
+                        collectCapturedRef(
                                 ec,
                                 w,
                                 mc != null ? mc.capturedBindings() : List.of(),
@@ -402,14 +411,14 @@ final class InitEffectAnalyzer {
                                 destination,
                                 lam);
             } else {
-                armOrig = w.eval(arm);
+                armRef = w.eval(arm);
             }
-            acc = joinOrigins(acc, armOrig);
+            acc = ValueRef.join(acc, armRef);
         }
         return acc;
     }
 
-    static Reachability.Origin collectCapturedOrigin(
+    static ValueRef collectCapturedRef(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             List<BindingId> capturedBindings,
@@ -418,30 +427,27 @@ final class InitEffectAnalyzer {
             String destination,
             TypedExpr site) {
         if (capturedBindings == null || capturedBindings.isEmpty()) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         Set<Object> scopeEscaped = collectMethodEscapedDecls(ec, fnCid, typeDecl);
         Map<Object, Boolean> scopeMutated = collectMethodMutatedDecls(ec, fnCid, typeDecl);
-        Reachability.Origin captured = Reachability.Origin.IMMUTABLE;
+        ValueRef captured = ValueRef.EMPTY;
         for (BindingId decl : capturedBindings) {
             if (decl == null) {
                 continue;
             }
             BindingInfo info = w.tree.bindingInfo(decl);
-            Reachability.Origin orig = w.flow.env.get(decl);
-            if (orig == null && w.config.paramIndex().containsKey(decl)) {
-                orig =
-                        Reachability.Origin.ofParam(
-                                w.config.paramIndex().get(decl),
-                                decl,
-                                ec.javaResolver.isDeeplyImmutable(
-                                        info != null ? info.type() : Type.ANY));
-            } else if (orig == null && w.config.pseudoForwarded().containsKey(decl)) {
-                orig =
-                        Reachability.Origin.ofParam(
-                                w.config.pseudoForwarded().get(decl), decl, false);
+            ValueRef ref = w.flow.env.get(decl);
+            if (ref == null && w.config.paramIndex().containsKey(decl)) {
+                int idx = w.config.paramIndex().get(decl);
+                ref =
+                        ec.javaResolver.isDeeplyImmutable(info != null ? info.type() : Type.ANY)
+                                ? ValueRef.EMPTY
+                                : ValueRef.of(new NodeId.Param(idx));
+            } else if (ref == null && w.config.pseudoForwarded().containsKey(decl)) {
+                ref = ValueRef.of(new NodeId.Param(w.config.pseudoForwarded().get(decl)));
             }
-            if (orig == null) {
+            if (ref == null) {
                 if (scopeEscaped.contains(decl)) {
                     w.accum.escapedOuterDecls.add(decl);
                 }
@@ -451,28 +457,25 @@ final class InitEffectAnalyzer {
                 }
                 continue;
             }
-            if (orig.moved) {
+            if (ref.moved()) {
                 w.reportOnce("Use of moved variable " + decl.name(), site);
                 continue;
             }
-            if (orig.unique && orig.uniqueOwner != null) {
-                w.demoteUniqueOwner(orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                orig = w.flow.env.getOrDefault(decl, orig.withoutUnique());
+            if (w.flow.heap.isOwnedShell(ref)) {
+                EffectEscapeRules.demoteToShared(w.state, ref);
             }
             if (scopeEscaped.contains(decl)) {
-                w.markStoredOrigin(orig, destination, site);
+                w.markStoredRef(ref, destination, site);
             }
             Boolean innerShallow = scopeMutated.get(decl);
             if (innerShallow != null) {
-                w.recordTargetMutation(orig, site, destination, site, innerShallow);
+                w.recordTargetMutation(ref, site, destination, site, innerShallow);
             }
             if (w.config.paramIndex().containsKey(decl)
                     || w.config.pseudoForwarded().containsKey(decl)) {
-                Reachability.Origin flat = orig.flattenElements();
-                Reachability.Origin alias = flat.stripDirectIdentity(false);
-                captured = joinOrigins(captured, alias);
+                captured = ValueRef.join(captured, ref.withoutSourceBinding());
             } else {
-                w.markStoredOrigin(orig, destination, site);
+                w.markStoredRef(ref, destination, site);
             }
         }
         return captured;
@@ -516,37 +519,29 @@ final class InitEffectAnalyzer {
         return out;
     }
 
-    static Reachability.Origin checkClosureCaptureEscape(
+    static ValueRef checkClosureCaptureEscape(
             EffectChecker ec, CoreEffectAnalyzer w, TypedExpr.Lambda lam) {
         int innerCid = lam.callableId();
         TypedCallable inner = w.tree.callable(innerCid);
         if (inner == null) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         boolean frameLocal =
                 w.ownerCallableId > 0
                         && Integer.valueOf(w.ownerCallableId)
                                 .equals(ec.frameLocalOwner.get(innerCid));
         EffectChecker.CallableSummary innerSum = ec.summaries.get(innerCid);
-        Reachability.Origin closure = Reachability.Origin.IMMUTABLE;
-        Set<Reachability.PathKey> capturedPaths = new HashSet<>();
-        List<Reachability.CapturedSlot> capturedSlots = new ArrayList<>();
+        List<CaptureInfo.CapturedSlot> capturedSlots = new ArrayList<>();
+        Set<NodeId> capturedElements = new HashSet<>();
         Map<Object, Boolean> mutatedOuter = ec.closureMutatedDecls.getOrDefault(innerCid, Map.of());
         if (w.callableContainsThis(inner)) {
-            capturedPaths.add(new Reachability.PathKey(Reachability.THIS_KEY, List.of(), true));
             boolean mutThis = innerSum != null && innerSum.effects().mutThis();
             boolean shallowThis = mutThis && !innerSum.deepMutThis();
             capturedSlots.add(
-                    new Reachability.CapturedSlot(
-                            Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
-                            mutThis,
-                            shallowThis,
-                            false,
-                            "this"));
+                    new CaptureInfo.CapturedSlot(
+                            Set.of(NodeId.This.INSTANCE), mutThis, shallowThis, false, "this"));
             if (!frameLocal) {
-                closure =
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false)
-                                .stripDirectIdentity(false);
+                capturedElements.add(NodeId.This.INSTANCE);
             }
             if (innerSum != null && innerSum.effects().mutThis() && !w.accum.mutThis) {
                 if (w.config.inferMut()) {
@@ -558,10 +553,7 @@ final class InitEffectAnalyzer {
                 }
             }
             if (innerSum != null && !innerSum.effects().borrowThis()) {
-                w.markStoredOrigin(
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
-                        "captured closure",
-                        lam);
+                w.markStoredRef(ValueRef.THIS, "captured closure", lam);
             }
         }
         Set<Object> innerEscaped = ec.closureEscapedDecls.get(innerCid);
@@ -571,19 +563,18 @@ final class InitEffectAnalyzer {
             }
             BindingInfo info = w.tree.bindingInfo(decl);
             Type declType = info != null ? info.type() : Type.ANY;
-            Reachability.Origin orig = w.flow.env.get(decl);
-            if (orig == null && w.config.paramIndex().containsKey(decl)) {
-                orig =
-                        Reachability.Origin.ofParam(
-                                w.config.paramIndex().get(decl),
-                                decl,
-                                ec.javaResolver.isDeeplyImmutable(declType));
-            } else if (orig == null && w.config.pseudoForwarded().containsKey(decl)) {
-                orig =
-                        Reachability.Origin.ofParam(
-                                w.config.pseudoForwarded().get(decl), decl, false);
+            boolean isVar = info != null && info.isVar();
+            ValueRef ref = w.flow.env.get(decl);
+            if (ref == null && w.config.paramIndex().containsKey(decl)) {
+                int idx = w.config.paramIndex().get(decl);
+                ref =
+                        ec.javaResolver.isDeeplyImmutable(declType)
+                                ? ValueRef.EMPTY
+                                : ValueRef.of(new NodeId.Param(idx));
+            } else if (ref == null && w.config.pseudoForwarded().containsKey(decl)) {
+                ref = ValueRef.of(new NodeId.Param(w.config.pseudoForwarded().get(decl)));
             }
-            if (orig == null) {
+            if (ref == null) {
                 if (innerEscaped != null && innerEscaped.contains(decl)) {
                     w.accum.escapedOuterDecls.add(decl);
                 }
@@ -593,32 +584,28 @@ final class InitEffectAnalyzer {
                 }
                 continue;
             }
-            if (orig.moved) {
+            if (ref.moved()) {
                 w.reportOnce("Use of moved variable " + decl.name(), lam);
                 continue;
             }
-            if (orig.unique && orig.uniqueOwner != null) {
-                if (frameLocal) {
-                    w.dropUniqueKeepFresh(orig.uniqueOwner);
-                } else {
-                    w.demoteUniqueOwner(orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                }
-                orig = w.flow.env.getOrDefault(decl, orig.withoutUnique());
+            // Escaping closures demote captured UNIQUE locals immediately; frame-local closures
+            // pin them via Liveness + AliasHeap.pinnedNodes until dead (§5.3 rule 9, Law 14).
+            if (!frameLocal && w.flow.heap.isOwnedShell(ref)) {
+                EffectEscapeRules.demoteToShared(w.state, ref);
             }
-            if (orig != Reachability.Origin.IMMUTABLE) {
-                Set<Reachability.PathKey> capPaths = orig.allReachablePaths();
-                if (capPaths.isEmpty()) {
-                    capturedPaths.add(new Reachability.PathKey(decl, List.of(), true));
-                } else {
-                    capturedPaths.addAll(capPaths);
-                }
+            if (!ref.isEmpty() || isVar) {
                 Boolean shallowFlag = mutatedOuter.get(decl);
                 boolean capMut = shallowFlag != null;
                 boolean capShallow = Boolean.TRUE.equals(shallowFlag);
                 boolean capFrozen = CoreEffectAnalyzer.containsFrozen(declType);
                 capturedSlots.add(
-                        new Reachability.CapturedSlot(
-                                orig, capMut, capShallow, capFrozen, decl.name()));
+                        new CaptureInfo.CapturedSlot(
+                                ref.nodes(),
+                                isVar ? decl : null,
+                                capMut,
+                                capShallow,
+                                capFrozen,
+                                decl.name()));
             }
             if (w.config.paramIndex().containsKey(decl)
                     || w.config.pseudoForwarded().containsKey(decl)) {
@@ -629,65 +616,76 @@ final class InitEffectAnalyzer {
                                                 .forwardedParams()
                                                 .contains(w.config.paramIndex().get(decl)));
                 if (!isCallingParam && innerEscaped != null && innerEscaped.contains(decl)) {
-                    w.markStoredOrigin(orig, "captured closure", lam);
+                    w.markStoredRef(ref, "captured closure", lam);
                 }
                 Boolean innerShallow = mutatedOuter.get(decl);
                 if (innerShallow != null) {
-                    w.recordTargetMutation(orig, lam, "captured closure", lam, innerShallow);
+                    w.recordTargetMutation(ref, lam, "captured closure", lam, innerShallow);
                 }
-                Reachability.Origin flat = orig.flattenElements();
-                Reachability.Origin alias = flat.stripDirectIdentity(false);
-                closure = closure == Reachability.Origin.IMMUTABLE ? alias : closure.join(alias);
+                capturedElements.addAll(ref.nodes());
             } else if (!frameLocal) {
-                w.markStoredOrigin(orig, "captured closure", lam);
+                w.markStoredRef(ref, "captured closure", lam);
+                capturedElements.addAll(ref.nodes());
             } else {
                 if (innerEscaped != null && innerEscaped.contains(decl)) {
-                    w.markStoredOrigin(orig, "captured closure", lam);
+                    w.markStoredRef(ref, "captured closure", lam);
                 }
                 Boolean innerShallow = mutatedOuter.get(decl);
                 if (innerShallow != null) {
-                    w.recordTargetMutation(orig, lam, "captured closure", lam, innerShallow);
+                    w.recordTargetMutation(ref, lam, "captured closure", lam, innerShallow);
                 }
             }
         }
-        collectOuterRefPathsForCallable(ec, w, inner, inner.span(), capturedPaths);
-        Reachability.Origin out =
-                capturedPaths.isEmpty()
-                        ? closure
-                        : closure.withAddedPaths(Set.copyOf(capturedPaths));
-        Reachability.CaptureInfo capInfo =
-                Reachability.CaptureInfo.of(
+        collectOuterRefNodesForCallable(ec, w, inner, inner.span(), capturedElements);
+        Map<Object, CaptureInfo.AssignedVarEffect> assignedVars =
+                ec.closureAssignedVars.getOrDefault(innerCid, Map.of());
+        CaptureInfo capInfo =
+                CaptureInfo.of(
                         capturedSlots,
                         innerSum != null ? innerSum.frameReadOwners() : Set.of(),
-                        innerSum != null ? innerSum.frameWriteOwners() : Set.of());
-        return capInfo != null ? out.withCapture(capInfo) : out;
+                        innerSum != null ? innerSum.frameWriteOwners() : Set.of(),
+                        assignedVars);
+        if (capInfo == null && capturedElements.isEmpty()) {
+            return ValueRef.EMPTY;
+        }
+        ValueRef closRef =
+                w.flow.allocate(
+                        lam.nodeId(),
+                        frameLocal ? Ownership.LOCAL_FRESH : Ownership.SHARED,
+                        capInfo);
+        if (!capturedElements.isEmpty()) {
+            w.flow.heap =
+                    w.flow.heap.writeElement(
+                            closRef, null, ValueRef.of(capturedElements), false, Set.of());
+        }
+        return closRef;
     }
 
-    private static void collectOuterRefPathsForCallable(
+    private static void collectOuterRefNodesForCallable(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedCallable inner,
             SourceSpan rootSpan,
-            Set<Reachability.PathKey> out) {
+            Set<NodeId> out) {
         if (inner == null) {
             return;
         }
         for (TypedParam p : inner.params()) {
             if (p.defaultValue() != null) {
-                collectOuterRefPaths(ec, w, rootSpan, p.defaultValue(), out);
+                collectOuterRefNodes(ec, w, rootSpan, p.defaultValue(), out);
             }
         }
         if (inner.body() != null) {
-            collectOuterRefPaths(ec, w, rootSpan, inner.body(), out);
+            collectOuterRefNodes(ec, w, rootSpan, inner.body(), out);
         }
     }
 
-    private static void collectOuterRefPaths(
+    private static void collectOuterRefNodes(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             SourceSpan rootSpan,
             TypedExpr expr,
-            Set<Reachability.PathKey> out) {
+            Set<NodeId> out) {
         if (expr == null) {
             return;
         }
@@ -697,20 +695,20 @@ final class InitEffectAnalyzer {
         } else if (expr instanceof TypedExpr.Assign assign) {
             refDecl = assign.binding();
         } else if (expr instanceof TypedExpr.Lambda nestedLam) {
-            collectOuterRefPathsForCallable(
+            collectOuterRefNodesForCallable(
                     ec, w, w.tree.callable(nestedLam.callableId()), rootSpan, out);
             return;
         } else if (expr instanceof TypedExpr.TypeDeclExpr tdExpr) {
             TypedTypeDecl td = w.tree.typeDecl(tdExpr.typeDeclId());
             if (td != null) {
                 for (TypedExpr s : td.bodyStatements()) {
-                    collectOuterRefPaths(ec, w, rootSpan, s, out);
+                    collectOuterRefNodes(ec, w, rootSpan, s, out);
                 }
                 for (TypedCallable m : td.methods()) {
-                    collectOuterRefPathsForCallable(ec, w, m, rootSpan, out);
+                    collectOuterRefNodesForCallable(ec, w, m, rootSpan, out);
                 }
                 for (TypedCallable c : td.inits()) {
-                    collectOuterRefPathsForCallable(ec, w, c, rootSpan, out);
+                    collectOuterRefNodesForCallable(ec, w, c, rootSpan, out);
                 }
             }
             return;
@@ -718,32 +716,30 @@ final class InitEffectAnalyzer {
         if (refDecl != null) {
             BindingInfo info = w.tree.bindingInfo(refDecl);
             if (info != null && !rootSpan.contains(info.span())) {
-                Reachability.Origin orig = w.flow.env.get(refDecl);
-                if (orig != null) {
-                    if (orig != Reachability.Origin.IMMUTABLE && !orig.moved) {
-                        Set<Reachability.PathKey> paths = orig.allReachablePaths();
-                        if (paths.isEmpty()) {
-                            out.add(new Reachability.PathKey(refDecl, List.of(), true));
-                        } else {
-                            out.addAll(paths);
-                        }
+                ValueRef bound = w.flow.env.get(refDecl);
+                if (bound != null) {
+                    if (!bound.isEmpty() && !bound.moved()) {
+                        out.addAll(bound.nodes());
                     }
                 } else {
                     Type declType = info.type();
                     if (declType != null
                             && declType != Type.ERROR
                             && !ec.javaResolver.isDeeplyImmutable(declType)
+                            && !(declType instanceof Type.Function)
+                            && !(declType instanceof Type.Overloaded)
                             && !(declType instanceof Type.ClassValue)
                             && !(declType instanceof Type.JavaClassValue)
                             && !(declType instanceof Type.JavaPackage)
                             && !(declType instanceof Type.Module)) {
-                        out.add(new Reachability.PathKey(refDecl, List.of(), true));
+                        w.flow.heap = w.flow.heap.ensureOuterBinding(refDecl);
+                        out.add(new NodeId.OuterBinding(refDecl));
                     }
                 }
             }
         }
         TypedTreeWalk.forEachChild(
-                expr, child -> collectOuterRefPaths(ec, w, rootSpan, child, out));
+                expr, child -> collectOuterRefNodes(ec, w, rootSpan, child, out));
     }
 
     static String literalIndexSegment(TypedExpr[] argExprs) {
@@ -765,16 +761,6 @@ final class InitEffectAnalyzer {
             }
         }
         return null;
-    }
-
-    private static Reachability.Origin joinOrigins(Reachability.Origin a, Reachability.Origin b) {
-        if (a == Reachability.Origin.IMMUTABLE) {
-            return b;
-        }
-        if (b == Reachability.Origin.IMMUTABLE) {
-            return a;
-        }
-        return a.join(b);
     }
 
     static boolean isDirectPrimaryFieldConstructor(
@@ -805,16 +791,17 @@ final class InitEffectAnalyzer {
             int index,
             TypedExpr defaultExpr,
             String paramName) {
-        Reachability.Origin defOrig = w.eval(defaultExpr);
+        ValueRef defRef = w.eval(defaultExpr);
         Type pType = param.type();
         boolean imm = w.ec.javaResolver.isDeeplyImmutable(pType);
+        boolean unattachedUnique =
+                w.isUnattachedUniqueOrImmutable(defRef, w.effectiveType(defaultExpr), defaultExpr);
         if (w.accum.uniqueParams[index] && !imm) {
             if (CoreEffectAnalyzer.containsFrozen(w.effectiveType(defaultExpr))) {
                 w.reportOnce(
                         "Default value for unique parameter " + paramName + " cannot be frozen",
                         defaultExpr);
-            } else if ((!defOrig.unique && defOrig != Reachability.Origin.IMMUTABLE)
-                    || (defOrig.unique && defOrig.uniqueOwner != null)) {
+            } else if (!unattachedUnique) {
                 w.reportOnce(
                         "Default value for unique parameter " + paramName + " must be unique",
                         defaultExpr);
@@ -827,16 +814,13 @@ final class InitEffectAnalyzer {
                         defaultExpr);
             }
             w.recordTargetMutation(
-                    defOrig,
+                    defRef,
                     defaultExpr,
                     "default value for mut parameter " + paramName,
                     defaultExpr,
                     false);
-            if (!defOrig.params.isEmpty()
-                    || defOrig.aliasesThis
-                    || defOrig.external
-                    || (!defOrig.unique && defOrig != Reachability.Origin.IMMUTABLE)
-                    || (defOrig.unique && defOrig.uniqueOwner != null)) {
+            RootSummary exp = w.flow.heap.exposes(defRef);
+            if (!exp.isEmpty() || !unattachedUnique) {
                 w.reportOnce(
                         "Exclusivity error: default value for mut parameter "
                                 + paramName
@@ -845,16 +829,20 @@ final class InitEffectAnalyzer {
             }
         }
         if (!w.accum.borrowParams[index] && !imm) {
-            w.markStoredOrigin(
-                    defOrig, "default value for shared parameter " + paramName, defaultExpr);
+            EffectEscapeRules.markStoredRef(
+                    w.state,
+                    defRef,
+                    "default value for shared parameter " + paramName,
+                    defaultExpr,
+                    false,
+                    true,
+                    false,
+                    w);
         }
-        if (!imm
-                && defOrig != Reachability.Origin.IMMUTABLE
-                && !w.accum.uniqueParams[index]
-                && param.binding() != null) {
-            Reachability.Origin cur = w.flow.env.get(param.binding());
+        if (!imm && !defRef.isEmpty() && !w.accum.uniqueParams[index] && param.binding() != null) {
+            ValueRef cur = w.flow.env.get(param.binding());
             if (cur != null) {
-                w.flow.env.put(param.binding(), cur.join(defOrig));
+                w.flow.env.put(param.binding(), ValueRef.join(cur, defRef).withoutSourceBinding());
             }
         }
     }

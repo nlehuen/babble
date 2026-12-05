@@ -62,7 +62,7 @@ assert((c is Calc) and (c is Impl) and not ("no" is Calc))
 ;; hir -O0 class=Impl
 class Impl (bias:double)
   (def calc (fn-ref Impl.calc))
-  fn Impl.calc (a:int, b:double, neg:bool) -> double {nothrow}
+  fn Impl.calc (a:int, b:double, neg:bool) -> double {nothrow unique}
     (def v (+:double (+:double (convert[double] var(a)) var(b)) var(bias)))
     (if var(neg) (block (neg var(v))) (block var(v)))
 ```
@@ -71,7 +71,7 @@ class Impl (bias:double)
 ;; hir -O1 class=Impl
 class Impl (bias:double)
   (def calc (fn-ref Impl.calc))
-  fn Impl.calc (a:int, b:double, neg:bool) -> double {nothrow}
+  fn Impl.calc (a:int, b:double, neg:bool) -> double {nothrow unique}
     (def v (+:double (+:double (convert[double] var(a)) var(b)) var(bias)))
     (if var(neg) (neg var(v)) var(v))
 ```
@@ -80,7 +80,7 @@ class Impl (bias:double)
 ;; hir -O2 class=Impl
 class Impl (bias:double)
   (def calc (fn-ref Impl.calc))
-  fn Impl.calc (a:int, b:double, neg:bool) -> double {nothrow}
+  fn Impl.calc (a:int, b:double, neg:bool) -> double {nothrow unique}
     (def v (+:double (+:double (convert[double] var(a)) var(b)) var(bias)))
     (if var(neg) (neg var(v)) var(v))
 ```

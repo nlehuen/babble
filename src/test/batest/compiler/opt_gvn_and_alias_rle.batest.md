@@ -17,7 +17,7 @@ assert(cseComm(3, 4, true) == 38 and cseComm(3, 4, false) == 14)
 
 ```hir
 ;; hir -O0 fn=cseComm
-fn cseComm (a:int, b:int, flag:bool) -> int {nothrow}
+fn cseComm (a:int, b:int, flag:bool) -> int {nothrow unique}
   (def x (+:int var(a) var(b)))
   (def y (+:int var(b) var(a)))
   (if var(flag) (block (+:int (+:int (+:int var(x) var(y)) (*:int var(a) var(b))) (*:int var(b) var(a)))) (block (+:int var(x) (+:int var(b) var(a)))))
@@ -25,7 +25,7 @@ fn cseComm (a:int, b:int, flag:bool) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=cseComm
-fn cseComm (a:int, b:int, flag:bool) -> int {nothrow}
+fn cseComm (a:int, b:int, flag:bool) -> int {nothrow unique}
   (def x (+:int var(a) var(b)))
   (def y (+:int var(b) var(a)))
   (if var(flag) (+:int (+:int (+:int var(x) var(y)) (*:int var(a) var(b))) (*:int var(b) var(a))) (+:int var(x) (+:int var(b) var(a))))
@@ -33,7 +33,7 @@ fn cseComm (a:int, b:int, flag:bool) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=cseComm
-fn cseComm (a:int, b:int, flag:bool) -> int {nothrow}
+fn cseComm (a:int, b:int, flag:bool) -> int {nothrow unique}
   (def x (+:int var(a) var(b)))
   (if var(flag)
     (block
@@ -356,7 +356,7 @@ fn rbCheck (xs:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=rbNarrow
-fn rbNarrow (x:obj, z:obj) -> obj {nothrow}
+fn rbNarrow (x:obj, z:obj) -> obj {nothrow unique}
   (if (<>:bool var(x) null) (narrow.nonnull var(x)) (if (is var(z) double) (narrow.is[double] var(z)) null))
 ```
 
@@ -393,7 +393,7 @@ assert(Holder("init").setAndRead(5) == 15)
 
 ```hir
 ;; hir -O0 fn=Holder.setAndRead
-fn Holder.setAndRead (x:int) -> int {nothrow mut}
+fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
   (set-this-field v var(x))
   (def cur (get-this-field v))
   (if (is var(cur) int) (block (+:int (narrow.is[int] var(cur)) 10:int)) (block 0:int))
@@ -401,7 +401,7 @@ fn Holder.setAndRead (x:int) -> int {nothrow mut}
 
 ```hir
 ;; hir -O1 fn=Holder.setAndRead
-fn Holder.setAndRead (x:int) -> int {nothrow mut}
+fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
   (set-this-field v var(x))
   (def cur (get-this-field v))
   (if (is var(cur) int) (+:int (narrow.is[int] var(cur)) 10:int) 0:int)
@@ -409,7 +409,7 @@ fn Holder.setAndRead (x:int) -> int {nothrow mut}
 
 ```hir
 ;; hir -O2 fn=Holder.setAndRead
-fn Holder.setAndRead (x:int) -> int {nothrow mut}
+fn Holder.setAndRead (x:int) -> int {nothrow mut unique}
   (set-this-field v var(x))
   (def cur (box var(x)))
   (if (is var(cur) int) (+:int var(x) 10:int) 0:int)
@@ -457,7 +457,7 @@ fn widenAs (x:int) -> obj {injective unique}
 
 ```hir
 ;; hir -O2 fn=nc
-fn nc (x:obj) -> int {pure}
+fn nc (x:obj) -> int {pure unique}
   (if (<>:bool var(x) null) (as (narrow.nonnull var(x)) int|int|) -1:int)
 ```
 

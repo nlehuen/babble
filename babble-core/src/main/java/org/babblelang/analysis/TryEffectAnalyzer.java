@@ -1,10 +1,11 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
@@ -14,15 +15,15 @@ import org.babblelang.analysis.typed.TypedExpr;
 
 /**
  * AST-free exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally})
- * effect, {@code nothrow}-restoration, and local-catch provenance analysis ({@code BIP028-D7}–
- * {@code D8}, {@code BIP032}, {@code BIP053-I1}).
+ * effect, {@code nothrow}-restoration, and local-catch provenance analysis over {@link AliasHeap}
+ * ({@code BIP028-D7}–{@code D8}, {@code BIP032}, {@code BIP053-P2} §5.3 rule 8).
  */
 final class TryEffectAnalyzer {
     private TryEffectAnalyzer() {}
 
-    static Reachability.Origin evalThrow(CoreEffectAnalyzer w, TypedExpr.Throw ctx) {
+    static ValueRef evalThrow(CoreEffectAnalyzer w, TypedExpr.Throw ctx) {
         w.accum.stmtHasSideEffect = true;
-        Reachability.Origin orig = w.eval(ctx.value());
+        ValueRef ref = w.eval(ctx.value());
         Type exprType = w.effectiveType(ctx.value());
         boolean locallyCaught = false;
         if (exprType != null && exprType != Type.ERROR && exprType != Type.NOTHING) {
@@ -45,17 +46,15 @@ final class TryEffectAnalyzer {
                         frame.hadLocalThrow = true;
                         w.flow.deepestThrowEscapeLevel =
                                 Math.min(w.flow.deepestThrowEscapeLevel, frame.level);
-                        if (orig != Reachability.Origin.IMMUTABLE) {
-                            Reachability.Origin routed = orig.flattenElements();
-                            if (orig.unique && orig.uniqueOwner != null) {
-                                w.demoteUniqueOwner(
-                                        orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                                routed = routed.demoteAlias(Reachability.Origin.IMMUTABLE);
+                        if (!ref.isEmpty()) {
+                            if (ref.sourceBinding() != null && w.flow.heap.isOwnedShell(ref)) {
+                                EffectEscapeRules.demoteToShared(w.state, ref);
                             }
-                            frame.caughtOrigins[i] =
-                                    frame.caughtOrigins[i] == null
+                            ValueRef routed = ref.withoutSourceBinding();
+                            frame.caughtRefs[i] =
+                                    frame.caughtRefs[i] == null
                                             ? routed
-                                            : frame.caughtOrigins[i].join(routed);
+                                            : ValueRef.join(frame.caughtRefs[i], routed);
                         }
                         locallyCaught = true;
                         break;
@@ -70,6 +69,7 @@ final class TryEffectAnalyzer {
                 }
             }
         }
+        w.flow.recordActiveTryUnwinds();
         if (!locallyCaught) {
             w.accum.nothrow = false;
             if (exprType != null
@@ -79,22 +79,21 @@ final class TryEffectAnalyzer {
                 w.accum.throwsJavaError = true;
             }
             w.flow.deepestThrowEscapeLevel = -1;
-            if (orig != Reachability.Origin.IMMUTABLE) {
-                if (orig.unique && orig.uniqueOwner != null) {
-                    w.demoteUniqueOwner(orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            if (!ref.isEmpty()) {
+                if (ref.sourceBinding() != null && w.flow.heap.isOwnedShell(ref)) {
+                    EffectEscapeRules.demoteToShared(w.state, ref);
                 }
-                w.markStoredOrigin(orig, "throw", ctx);
+                EffectEscapeRules.markStoredRef(w.state, ref, "throw", ctx, false, true, false, w);
             }
         }
-        return Reachability.Origin.IMMUTABLE;
+        return ValueRef.EMPTY;
     }
 
-    static Reachability.Origin evalTry(CoreEffectAnalyzer w, TypedExpr.Try ctx) {
-        Map<Object, Reachability.Origin> preEnv = new HashMap<>(w.flow.env);
+    static ValueRef evalTry(CoreEffectAnalyzer w, TypedExpr.Try ctx) {
+        FlowSnapshot preSnap = w.flow.snapshot();
         List<TypedExpr.TypedCatch> catches = ctx.catches();
         int outerFloor = w.flow.activeTryStack.size();
-        StructuredFlow.TryScope<Map<Object, Reachability.Origin>> tryScope =
-                w.flow.structured.enterTry(preEnv);
+        StructuredFlow.TryScope<FlowSnapshot> tryScope = w.flow.structured.enterTry(preSnap);
         EffectFlowState.TryFrame frame =
                 new EffectFlowState.TryFrame(outerFloor, catches, catches.size(), tryScope);
 
@@ -109,14 +108,14 @@ final class TryEffectAnalyzer {
         w.accum.deterministic = true;
         w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
         w.flow.activeTryStack.push(frame);
-        Reachability.Origin tryOrig;
-        Map<Object, Reachability.Origin> catchEntryEnv;
+        ValueRef tryRef;
+        FlowSnapshot catchEntrySnap;
         try {
-            tryOrig = w.evalBlockExpr(ctx.tryBody(), false);
-            w.flow.structured.mayThrow(w.flow.env);
+            tryRef = w.evalBlockExpr(ctx.tryBody(), false);
+            w.flow.recordActiveTryUnwinds();
         } finally {
             w.flow.activeTryStack.pop();
-            catchEntryEnv = w.flow.structured.exitTry(tryScope);
+            catchEntrySnap = w.flow.structured.exitTry(tryScope);
         }
         int tryEscape = w.flow.deepestThrowEscapeLevel;
         boolean tryThrowsJavaError = w.accum.throwsJavaError;
@@ -124,7 +123,7 @@ final class TryEffectAnalyzer {
         boolean tryDeterministic = w.accum.deterministic;
         w.accum.hermetic = outerHermetic && tryHermetic;
         w.accum.deterministic = outerDeterministic && tryDeterministic;
-        Map<Object, Reachability.Origin> afterTry = w.flow.env;
+        FlowSnapshot afterTry = w.flow.snapshot();
         boolean tryHadNonLocalThrow = !w.accum.nothrow || frame.hadEscapingThrow;
         boolean tryNothrow =
                 w.accum.nothrow
@@ -147,12 +146,11 @@ final class TryEffectAnalyzer {
             }
         }
 
-        Map<Object, Reachability.Origin> finallyEntryEnv = w.mergeEnvs(catchEntryEnv, afterTry);
+        FlowSnapshot finallyEntrySnap = FlowSnapshot.join(catchEntrySnap, afterTry, false);
         Type tryType = ctx.tryBody() != null ? ctx.tryBody().type() : Type.NULL;
-        Map<Object, Reachability.Origin> normalExitEnv = tryType != Type.NOTHING ? afterTry : null;
-        Reachability.Origin resultOrig =
-                tryType != Type.NOTHING ? tryOrig : Reachability.Origin.IMMUTABLE;
-        List<Reachability.Origin> resultParts = new ArrayList<>(List.of(resultOrig));
+        FlowSnapshot normalExitSnap = tryType != Type.NOTHING ? afterTry : null;
+        ValueRef resultRef = tryType != Type.NOTHING ? tryRef : ValueRef.EMPTY;
+        List<ValueRef> resultParts = new ArrayList<>(List.of(resultRef));
 
         boolean catchesAllNonError = false;
         boolean catchesAllErrors = false;
@@ -169,46 +167,45 @@ final class TryEffectAnalyzer {
             if (catchesJavaThrowable(catchType) || catchesJavaError(catchType)) {
                 catchesAllErrors = true;
             }
-            w.flow.env = new HashMap<>(catchEntryEnv);
+            w.flow.restore(catchEntrySnap);
             BindingId bindKey = cc.binding();
             BindingInfo bindInfo = bindKey != null ? w.tree.bindingInfo(bindKey) : null;
             Type boundType = bindInfo != null ? bindInfo.type() : catchType;
             Object envKey = bindKey != null ? bindKey : cc;
-            Reachability.Origin eOrig;
+            ValueRef eRef;
             if (boundType != null && w.ec.javaResolver.isDeeplyImmutable(boundType)) {
-                eOrig = Reachability.Origin.IMMUTABLE;
+                eRef = ValueRef.EMPTY;
             } else {
-                Reachability.Origin localRouted = frame.caughtOrigins[i];
+                ValueRef localRouted = frame.caughtRefs[i];
                 if (tryHadNonLocalThrow || localRouted == null) {
-                    Reachability.Origin nonLocal =
-                            (!tryHermetic || !tryDeterministic)
-                                    ? Reachability.Origin.ofExternal(envKey, false)
-                                    : new Reachability.Origin(
-                                            Reachability.Origin.EMPTY_BITS,
-                                            false,
-                                            false,
-                                            java.util.Set.of(envKey),
-                                            new Reachability.PathKey(envKey, List.of()));
-                    if (frame.nonLocalStoredOrigins != null) {
-                        nonLocal =
-                                nonLocal.join(
-                                        frame.nonLocalStoredOrigins.demoteAlias(
-                                                Reachability.Origin.IMMUTABLE));
+                    ValueRef nonLocal;
+                    if (!tryHermetic || !tryDeterministic) {
+                        nonLocal = ValueRef.EXTERNAL;
+                    } else {
+                        int catchSite = w.flow.syntheticSiteId(cc);
+                        nonLocal = w.flow.allocate(catchSite, Ownership.SHARED, null);
                     }
-                    eOrig =
+                    if (frame.nonLocalStoredRefs != null) {
+                        EffectEscapeRules.demoteToShared(w.state, frame.nonLocalStoredRefs);
+                        ValueRef storedAndSelf = ValueRef.join(nonLocal, frame.nonLocalStoredRefs);
+                        w.flow.heap =
+                                w.flow.heap.writeElement(
+                                        nonLocal, null, storedAndSelf, false, Set.of());
+                        nonLocal = storedAndSelf;
+                    }
+                    eRef =
                             localRouted == null
-                                    ? nonLocal
-                                    : w.withLocalAliasKey(
-                                            localRouted.join(nonLocal), envKey, boundType);
+                                    ? nonLocal.withoutSourceBinding()
+                                    : ValueRef.join(localRouted, nonLocal).withoutSourceBinding();
                 } else {
-                    eOrig = w.withLocalAliasKey(localRouted, envKey, boundType);
+                    eRef = localRouted.withoutSourceBinding();
                 }
             }
-            w.flow.env.put(envKey, eOrig);
+            w.flow.env.put(envKey, eRef);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
-            Reachability.Origin catchOrig = w.evalBlockExpr(cc.body(), false);
+            ValueRef catchRef = w.evalBlockExpr(cc.body(), false);
             int catchEscape = w.flow.deepestThrowEscapeLevel;
             allCatchesNothrow &= w.accum.nothrow && catchEscape >= outerFloor;
             anyCatchThrowsJavaError |= w.accum.throwsJavaError;
@@ -216,24 +213,23 @@ final class TryEffectAnalyzer {
                 propagatedEscape = Math.min(propagatedEscape, catchEscape);
             }
             w.flow.env.remove(envKey);
-            Map<Object, Reachability.Origin> afterCatch = w.flow.env;
-            finallyEntryEnv = w.mergeEnvs(finallyEntryEnv, afterCatch);
+            FlowSnapshot afterCatch = w.flow.snapshot();
+            finallyEntrySnap = FlowSnapshot.join(finallyEntrySnap, afterCatch, false);
             Type catchBlockType = cc.body() != null ? cc.body().type() : Type.NULL;
             if (catchBlockType != Type.NOTHING) {
-                normalExitEnv =
-                        normalExitEnv == null ? afterCatch : w.mergeEnvs(normalExitEnv, afterCatch);
-                resultParts.add(catchOrig);
-                resultOrig =
-                        resultOrig == Reachability.Origin.IMMUTABLE
-                                ? catchOrig
-                                : resultOrig.join(catchOrig);
+                normalExitSnap =
+                        normalExitSnap == null
+                                ? afterCatch
+                                : FlowSnapshot.join(normalExitSnap, afterCatch, false);
+                resultParts.add(catchRef);
+                resultRef = resultRef.isEmpty() ? catchRef : ValueRef.join(resultRef, catchRef);
             }
         }
 
         boolean finallyNothrow = true;
         boolean finallyThrowsJavaError = false;
         if (ctx.finallyBody() != null) {
-            w.flow.env = new HashMap<>(finallyEntryEnv);
+            w.flow.restore(finallyEntrySnap);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
@@ -248,23 +244,18 @@ final class TryEffectAnalyzer {
                 w.tree.lowering().markTryFinallyNothrow(ctx.nodeId());
             }
             w.ec.host.loweringSink().onTryFinallyNothrow(ctx.astOrigin(), finallyNothrow);
-            // Refresh pre-finally result origins against post-finally variable provenance so a
-            // local stored or moved in `finally` cannot be returned with a stale `@UNIQUE` origin.
-            resultOrig = Reachability.Origin.IMMUTABLE;
+            // Refresh pre-finally result refs against post-finally env moves (heap demotions in
+            // finally are already live in w.flow.heap).
+            resultRef = ValueRef.EMPTY;
             for (int i = 0; i < resultParts.size(); i++) {
-                Reachability.Origin refreshed = refreshAfterFinally(resultParts.get(i), w.flow.env);
+                ValueRef refreshed = refreshAfterFinally(resultParts.get(i), w.flow);
                 resultParts.set(i, refreshed);
-                resultOrig =
-                        resultOrig == Reachability.Origin.IMMUTABLE
-                                ? refreshed
-                                : resultOrig.join(refreshed);
+                resultRef = resultRef.isEmpty() ? refreshed : ValueRef.join(resultRef, refreshed);
             }
         } else {
-            w.flow.env = normalExitEnv != null ? normalExitEnv : preEnv;
+            w.flow.restore(normalExitSnap != null ? normalExitSnap : preSnap);
         }
 
-        // Untyped catch excludes java.lang.Error (BIP028-D4), so any escaping throw or call that
-        // may throw java.lang.Error prevents nothrow restoration unless Error/Throwable is caught.
         boolean tryUncaughtByThis =
                 frame.hadEscapingThrow || (tryThrowsJavaError && !catchesAllErrors);
         boolean tryPropagatesError =
@@ -284,42 +275,20 @@ final class TryEffectAnalyzer {
                         || finallyThrowsJavaError;
         w.flow.deepestThrowEscapeLevel = Math.min(outerEscape, propagatedEscape);
 
-        return EffectEscapeRules.settleBranchValues(w.state, resultParts, resultOrig);
+        return EffectEscapeRules.settleBranchValues(w.state, resultParts, resultRef);
     }
 
-    private static Reachability.Origin refreshAfterFinally(
-            Reachability.Origin orig, Map<Object, Reachability.Origin> postFinallyEnv) {
-        if (orig == null || orig == Reachability.Origin.IMMUTABLE || orig.moved) {
-            return orig;
+    private static ValueRef refreshAfterFinally(ValueRef ref, EffectFlowState.FlowEnv flow) {
+        if (ref == null || ref.isEmpty() || ref.moved()) {
+            return ref;
         }
-        Reachability.Origin refreshed = orig;
-        if (orig.uniqueOwner instanceof BindingId ownerDecl) {
-            Reachability.Origin now = postFinallyEnv.get(ownerDecl);
-            if (now != null) {
-                if (now.moved) {
-                    return Reachability.Origin.MOVED;
-                }
-                if (!now.unique) {
-                    refreshed = now;
-                }
+        if (ref.sourceBinding() != null) {
+            ValueRef now = flow.env.get(ref.sourceBinding());
+            if (now != null && now.moved()) {
+                return ValueRef.MOVED;
             }
         }
-        for (Object key : orig.directKeys) {
-            if (key instanceof BindingId decl) {
-                Reachability.Origin now = postFinallyEnv.get(decl);
-                if (now != null && !now.equals(refreshed)) {
-                    if (now.moved && Objects.equals(refreshed.uniqueOwner, decl)) {
-                        return Reachability.Origin.MOVED;
-                    }
-                    boolean keepUnique = refreshed.unique && now.unique;
-                    refreshed = refreshed.join(now);
-                    if (!keepUnique && refreshed.owned()) {
-                        refreshed = refreshed.withoutUnique();
-                    }
-                }
-            }
-        }
-        return refreshed;
+        return ref;
     }
 
     private static boolean catchesJavaThrowable(Type catchType) {

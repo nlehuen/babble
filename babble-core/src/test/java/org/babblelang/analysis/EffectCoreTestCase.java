@@ -104,48 +104,41 @@ public class EffectCoreTestCase {
     }
 
     @Test
-    public void testReachabilityPathKeyDepthBoundOverlapAndWidening() {
-        Object rootA = new Object();
-        Object rootB = new Object();
+    public void testAliasHeapFieldProjDepthBoundOverlapAndExclusivity() {
+        AliasHeap h = AliasHeap.EMPTY.seedParam(0, false).seedParam(1, false);
+        AliasHeap.ValueRef p0 = AliasHeap.ValueRef.of(new AliasHeap.NodeId.Param(0));
+        AliasHeap.ValueRef p1 = AliasHeap.ValueRef.of(new AliasHeap.NodeId.Param(1));
 
-        Reachability.PathKey pRoot = new Reachability.PathKey(rootA, List.of());
-        Reachability.PathKey pA = pRoot.append("a");
-        Reachability.PathKey pB = pRoot.append("b");
-        Reachability.PathKey pAX = pA.append("x");
-        Reachability.PathKey pAXY = pAX.append("y");
-        Reachability.PathKey pAXYZ = pAXY.append("z");
-        Reachability.PathKey pOther = new Reachability.PathKey(rootB, List.of("a"));
+        AliasHeap.ReadResult rA = h.readField(p0, "a", false);
+        h = rA.heap();
+        AliasHeap.ReadResult rB = h.readField(p0, "b", false);
+        h = rB.heap();
+        AliasHeap.ReadResult rAX = h.readField(rA.value(), "x", false);
+        h = rAX.heap();
+        AliasHeap.ReadResult rAXY = h.readField(rAX.value(), "y", false);
+        h = rAXY.heap();
+        AliasHeap.ReadResult rAXYZ = h.readField(rAXY.value(), "z", false);
+        h = rAXYZ.heap();
+        AliasHeap.ReadResult rOther = h.readField(p1, "a", false);
+        h = rOther.heap();
 
-        // Depth bound k = 3: 4th segment truncates at depth 3.
-        Assertions.assertFalse(pAXY.truncated());
-        Assertions.assertEquals(3, pAXY.segments().size());
-        Assertions.assertTrue(pAXYZ.truncated());
-        Assertions.assertEquals(List.of("a", "x", "y"), pAXYZ.segments());
+        // Depth bound k = 3: 4th segment collapses to the parameter's shared Region.
+        AliasHeap.NodeId nAXY = rAXY.value().nodes().iterator().next();
+        AliasHeap.NodeId nAXYZ = rAXYZ.value().nodes().iterator().next();
+        Assertions.assertInstanceOf(AliasHeap.NodeId.FieldProj.class, nAXY);
+        Assertions.assertEquals("y", ((AliasHeap.NodeId.FieldProj) nAXY).field());
+        Assertions.assertInstanceOf(AliasHeap.NodeId.Region.class, nAXYZ);
 
-        // Prefix-overlap exclusivity (BIP027-D5).
-        Assertions.assertTrue(pRoot.overlaps(pA));
-        Assertions.assertTrue(pA.overlaps(pRoot));
-        Assertions.assertTrue(pA.overlaps(pAX));
-        Assertions.assertTrue(pAXY.overlaps(pAXYZ));
-        Assertions.assertFalse(pA.overlaps(pB), "Disjoint sibling fields must not overlap");
-        Assertions.assertFalse(pA.overlaps(pOther), "Different roots must not overlap");
-
-        // Widening converges to longest common prefix and is idempotent.
-        Reachability.PathKey pAZ = pA.append("z");
-        Reachability.PathKey widened = pAX.widen(pAZ);
-        Assertions.assertEquals(new Reachability.PathKey(rootA, List.of("a"), true), widened);
-        Assertions.assertEquals(widened, widened.widen(pAZ));
-        Assertions.assertNull(pA.widen(pOther));
-
-        // Origin.staticallySameObject enforces prefix overlap and alias-root overlap.
-        Reachability.Origin origPair = Reachability.Origin.ofParam(0, rootA, false);
-        Reachability.Origin origPairA = origPair.deriveMember("a", false);
-        Reachability.Origin origPairB = origPair.deriveMember("b", false);
-        Assertions.assertTrue(Reachability.staticallySameObject(origPair, origPairA));
-        Assertions.assertTrue(Reachability.staticallySameObject(origPairA, origPair));
-        Assertions.assertFalse(Reachability.staticallySameObject(origPairA, origPairB));
+        // Shallow exclusivity separates disjoint sibling fields while catching prefix overlap.
+        Assertions.assertTrue(h.staticallyAliases(p0, false, rA.value(), true));
+        Assertions.assertTrue(h.staticallyAliases(rA.value(), true, p0, false));
         Assertions.assertFalse(
-                Reachability.staticallySameObject(origPair, Reachability.Origin.IMMUTABLE));
+                h.staticallyAliases(rA.value(), true, rB.value(), true),
+                "Disjoint sibling fields must not shallow-alias");
+        Assertions.assertFalse(
+                h.staticallyAliases(rA.value(), true, rOther.value(), true),
+                "Different roots must not alias");
+        Assertions.assertFalse(h.staticallyAliases(p0, false, AliasHeap.ValueRef.EMPTY, false));
     }
 
     @Test

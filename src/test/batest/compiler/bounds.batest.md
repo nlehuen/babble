@@ -24,7 +24,7 @@ assert(sumQuot(0, 1) == 0)
 
 ```hir
 ;; hir -O0 fn=sumQuot
-fn sumQuot (n:int, x:int) -> int {pure}
+fn sumQuot (n:int, x:int) -> int {pure unique}
   (if (==:bool var(x) 1:int)
     (block (*:int 5:int var(n)))
     (block
@@ -37,7 +37,7 @@ fn sumQuot (n:int, x:int) -> int {pure}
 
 ```hir
 ;; hir -O1 fn=sumQuot
-fn sumQuot (n:int, x:int) -> int {pure}
+fn sumQuot (n:int, x:int) -> int {pure unique}
   (if (==:bool var(x) 1:int)
     (*:int var(n) 5:int)
     (block
@@ -50,7 +50,7 @@ fn sumQuot (n:int, x:int) -> int {pure}
 
 ```hir
 ;; hir -O2 fn=sumQuot
-fn sumQuot (n:int, x:int) -> int {pure}
+fn sumQuot (n:int, x:int) -> int {pure unique}
   (if (==:bool var(x) 1:int)
     (*:int var(n) 5:int)
     (block
@@ -189,7 +189,7 @@ assert(classify(2) == 150)
 
 ```hir
 ;; hir -O0 fn=classify
-fn classify (x:int) -> int {pure}
+fn classify (x:int) -> int {pure unique}
   (match var(x)
     (case 0:int (block 10:int))
     (case 1:int (block 20:int))
@@ -198,7 +198,7 @@ fn classify (x:int) -> int {pure}
 
 ```hir
 ;; hir -O1 fn=classify
-fn classify (x:int) -> int {pure}
+fn classify (x:int) -> int {pure unique}
   (match var(x)
     (case 0:int 10:int)
     (case 1:int 20:int)
@@ -207,7 +207,7 @@ fn classify (x:int) -> int {pure}
 
 ```hir
 ;; hir -O2 fn=classify
-fn classify (x:int) -> int {pure}
+fn classify (x:int) -> int {pure unique}
   (match var(x)
     (case 0:int 10:int)
     (case 1:int 20:int)
@@ -367,7 +367,7 @@ assert(smallRangeArith(10) == 0)
 
 ```hir
 ;; hir -O0 fn=smallRangeArith
-fn smallRangeArith (x:int) -> int {nothrow}
+fn smallRangeArith (x:int) -> int {nothrow unique}
   (if (and (<=:bool 0:int var(x)) (<:bool var(x) 10:int))
     (block
       (def a (mod:int var(x) 10:int))
@@ -379,7 +379,7 @@ fn smallRangeArith (x:int) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=smallRangeArith
-fn smallRangeArith (x:int) -> int {nothrow}
+fn smallRangeArith (x:int) -> int {nothrow unique}
   (if (and (<=:bool 0:int var(x)) (<:bool var(x) 10:int))
     (block
       (def a (mod:int var(x) 10:int))
@@ -391,7 +391,7 @@ fn smallRangeArith (x:int) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=smallRangeArith
-fn smallRangeArith (x:int) -> int {nothrow}
+fn smallRangeArith (x:int) -> int {nothrow unique}
   (if (and (<=:bool 0:int var(x)) (<:bool var(x) 10:int)) (+:int var(x) var(x)) 0:int)
 ```
 
@@ -564,19 +564,19 @@ assert(modWrap((array of int)(0), 5) == 0)
 
 ```hir
 ;; hir -O0 fn=modWrap
-fn modWrap (a:obj, k:int) -> int {pure}
+fn modWrap (a:obj, k:int) -> int {pure unique}
   (if (>:bool (array-op SIZE var(a)) 0:int) (block (array-op GET var(a) (mod:int var(k) (array-op SIZE var(a))))) (block 0:int))
 ```
 
 ```hir
 ;; hir -O1 fn=modWrap
-fn modWrap (a:obj, k:int) -> int {pure}
+fn modWrap (a:obj, k:int) -> int {pure unique}
   (if (>:bool (array-op SIZE var(a)) 0:int) (array-op GET var(a) (mod:int var(k) (array-op SIZE var(a)))) 0:int)
 ```
 
 ```hir
 ;; hir -O2 fn=modWrap
-fn modWrap (a:obj, k:int) -> int {pure}
+fn modWrap (a:obj, k:int) -> int {pure unique}
   (block
     (def $cse0 (array-op SIZE var(a)))
     (if (>:bool var($cse0) 0:int) (array-op GET var(a) (mod:int var(k) var($cse0))) 0:int))
@@ -632,19 +632,19 @@ assert(fastDivMod(-1, 5) == 0)
 
 ```hir
 ;; hir -O0 fn=fastDivMod
-fn fastDivMod (x:int, d:int) -> int {pure}
+fn fastDivMod (x:int, d:int) -> int {pure unique}
   (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (block (+:int (//:int var(x) var(d)) (mod:int var(x) var(d)))) (block 0:int))
 ```
 
 ```hir
 ;; hir -O1 fn=fastDivMod
-fn fastDivMod (x:int, d:int) -> int {pure}
+fn fastDivMod (x:int, d:int) -> int {pure unique}
   (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (mod:int var(x) var(d))) 0:int)
 ```
 
 ```hir
 ;; hir -O2 fn=fastDivMod
-fn fastDivMod (x:int, d:int) -> int {pure}
+fn fastDivMod (x:int, d:int) -> int {pure unique}
   (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (mod:int var(x) var(d))) 0:int)
 ```
 
@@ -674,7 +674,7 @@ assert(fastStep(10, 0) == 0)
 
 ```hir
 ;; hir -O0 fn=fastStep
-fn fastStep (n:int, k:int) -> int {pure}
+fn fastStep (n:int, k:int) -> int {pure unique}
   (if (>:bool var(k) 0:int)
     (block
       (def s 0:int)
@@ -687,7 +687,7 @@ fn fastStep (n:int, k:int) -> int {pure}
 
 ```hir
 ;; hir -O1 fn=fastStep
-fn fastStep (n:int, k:int) -> int {pure}
+fn fastStep (n:int, k:int) -> int {pure unique}
   (if (>:bool var(k) 0:int)
     (block
       (def s 0:int)
@@ -700,7 +700,7 @@ fn fastStep (n:int, k:int) -> int {pure}
 
 ```hir
 ;; hir -O2 fn=fastStep
-fn fastStep (n:int, k:int) -> int {pure}
+fn fastStep (n:int, k:int) -> int {pure unique}
   (if (>:bool var(k) 0:int)
     (block
       (def s 0:int)

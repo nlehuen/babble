@@ -43,6 +43,11 @@ public final class Liveness {
             this.entryLive = entryLive;
         }
 
+        /** Returns {@code true} iff liveness was recorded for {@code exprNodeId}. */
+        public boolean hasNode(int exprNodeId) {
+            return liveAfterExpr.containsKey(exprNodeId);
+        }
+
         /** Returns {@code true} iff {@code binding} may be read after {@code exprNodeId}. */
         public boolean isLiveAfter(int exprNodeId, BindingId binding) {
             if (binding == null) {
@@ -133,9 +138,16 @@ public final class Liveness {
         if (tree == null || tree.topLevelStatements().isEmpty()) {
             return Result.EMPTY;
         }
+        return analyzeStatements(tree, tree.topLevelStatements());
+    }
+
+    /** Analyzes an ordered statement sequence. */
+    public static Result analyzeStatements(TypedProgramTree tree, List<TypedExpr> stmts) {
+        if (tree == null || stmts == null || stmts.isEmpty()) {
+            return Result.EMPTY;
+        }
         Liveness pass = new Liveness(tree);
         BitSet live = new BitSet();
-        List<TypedExpr> stmts = tree.topLevelStatements();
         for (int i = stmts.size() - 1; i >= 0; i--) {
             live = pass.transfer(stmts.get(i), live);
         }
