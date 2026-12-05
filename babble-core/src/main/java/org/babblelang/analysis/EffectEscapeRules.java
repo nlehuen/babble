@@ -12,7 +12,7 @@ import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free, reflection-free abstract ownership, mutation, escape, and branch-join transitions over
- * {@link EffectFlowState} and {@link AliasHeap} ({@code BIP052-D5}, {@code BIP053-P2}).
+ * {@link EffectFlowState} and {@link AliasHeap} ({@code BIP052-D5}, {@code BIP053-I2}).
  */
 final class EffectEscapeRules {
     private EffectEscapeRules() {}

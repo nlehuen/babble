@@ -12,7 +12,7 @@ import java.util.Set;
 
 /**
  * AST-free, reflection-free capture provenance carried on closure and bound-method {@link
- * AliasHeap.HeapNode}s ({@code BIP052-D2}, {@code BIP052-D12}, {@code BIP053-P2} §5.3 rules 2 & 9).
+ * AliasHeap.HeapNode}s ({@code BIP052-D2}, {@code BIP052-D12}, {@code BIP053-I2} §5.3 rules 2 & 9).
  */
 record CaptureInfo(
         Set<CaptureInfo.CapturedSlot> slots,

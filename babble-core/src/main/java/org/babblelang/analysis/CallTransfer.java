@@ -17,7 +17,7 @@ import org.babblelang.analysis.typed.TypedExpr;
 
 /**
  * AST-free, reflection-free unified 8-step call transfer function over {@link AliasHeap} ({@code
- * BIP052-D1}, {@code BIP052-D3}, {@code BIP052-D4}, {@code BIP053-P2} §5.3–§5.4).
+ * BIP052-D1}, {@code BIP052-D3}, {@code BIP052-D4}, {@code BIP053-I2} §5.3–§5.4).
  */
 final class CallTransfer {
     private CallTransfer() {}

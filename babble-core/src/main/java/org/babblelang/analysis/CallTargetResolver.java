@@ -22,7 +22,7 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
  * AST-free resolver that lowers Babble call targets (functions, methods, overloads, split
  * overloads, {@code recurse}, builtins, and {@code init}/{@code this(...)} constructors) into
  * {@link CallContract} + {@link CallTransfer.CallSiteInput} bundles and executes {@link
- * CallTransfer#apply} over {@link AliasHeap} ({@code BIP052-D1}, {@code BIP053-P2}).
+ * CallTransfer#apply} over {@link AliasHeap} ({@code BIP052-D1}, {@code BIP053-I2}).
  */
 final class CallTargetResolver {
     private final EffectChecker ec;

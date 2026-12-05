@@ -10,7 +10,7 @@
 
 ---
 
-> **Alignment note (2026-12-04):** `BIP043-P1` (thread-safe `Interpreter`) has zero prerequisites and can land anytime. Before settling `BIP043-Q1`–`Q6` and starting `BIP043-P2`–`P6`, this draft will be refreshed onto [`BIP053-P2`–`P3`](bip053_unified-capabilities-alias-heap-and-typed-tree.md)'s 2×3 `{const, mut} × {unique, @BORROWED, shared}` capability grid: `const shared T` (with `T <: Send`) is automatically `Sync` (retiring the `frozen U` special cases in §2–§3), type-side modifiers (`items: mut unique list`) replace pre-name parameter modifiers (`BIP053-D10`), and `AliasHeap.isDeeplyUnique` directly subsumes `BIP043-Q4`. Pre-implementation formal verification (`BIP046-P4`) will likewise target the `BIP053` capability grid.
+> **Alignment note (2026-12-04):** `BIP043-P1` (thread-safe `Interpreter`) has zero prerequisites and can land anytime. Before settling `BIP043-Q1`–`Q6` and starting `BIP043-P2`–`P6`, this draft will be refreshed onto [`BIP053-I2`, `BIP053-P3`](bip053_unified-capabilities-alias-heap-and-typed-tree.md)'s 2×3 `{const, mut} × {unique, @BORROWED, shared}` capability grid: `const shared T` (with `T <: Send`) is automatically `Sync` (retiring the `frozen U` special cases in §2–§3), type-side modifiers (`items: mut unique list`) replace pre-name parameter modifiers (`BIP053-D10`), and `AliasHeap.isDeeplyUnique` directly subsumes `BIP043-Q4`. Pre-implementation formal verification (`BIP046-P4`) will likewise target the `BIP053` capability grid.
 
 ## 1. Summary & Vision
 

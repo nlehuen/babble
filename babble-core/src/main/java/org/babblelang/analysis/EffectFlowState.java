@@ -22,7 +22,7 @@ import org.babblelang.analysis.typed.StructuredFlow;
 
 /**
  * AST-free, reflection-free lifetime-separated state of a single intra-procedural effect walk over
- * {@link AliasHeap} ({@code BIP052-D6}, {@code BIP053-P2} §5.2–§5.3).
+ * {@link AliasHeap} ({@code BIP052-D6}, {@code BIP053-I2} §5.2–§5.3).
  */
 final class EffectFlowState {
 

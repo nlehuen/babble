@@ -10,7 +10,7 @@
 
 ---
 
-> **Alignment note (2026-12-04):** `BIP046-P2` (SMT / bitvector verification of `AlgebraicRules`, `AlgebraicVerifier`, `BIP042` `PipelineRules R1`–`R8`, and `BIP047` `IntBounds`/`IntBoundsArithmetic`) targets shipped, stable passes and is ready immediately. By contrast, `BIP046-P1`, `BIP046-P3`, and `BIP046-P4` should target [`BIP052`](bip052_unified-call-contract-and-effect-checker.md)'s `CallContract` and [`BIP053`](bip053_unified-capabilities-alias-heap-and-typed-tree.md)'s 2×3 capability grid + `AliasHeap` (not legacy `frozen`, `Bridge 3`, `EffectBodyWalker`, or `Reachability.Origin`, which `BIP052` and `BIP053` retire), optionally co-verifying `BIP053` §4 before or alongside `BIP053-P2`–`P3`.
+> **Alignment note (2026-12-04):** `BIP046-P2` (SMT / bitvector verification of `AlgebraicRules`, `AlgebraicVerifier`, `BIP042` `PipelineRules R1`–`R8`, and `BIP047` `IntBounds`/`IntBoundsArithmetic`) targets shipped, stable passes and is ready immediately. By contrast, `BIP046-P1`, `BIP046-P3`, and `BIP046-P4` should target [`BIP052`](bip052_unified-call-contract-and-effect-checker.md)'s `CallContract` and [`BIP053`](bip053_unified-capabilities-alias-heap-and-typed-tree.md)'s 2×3 capability grid + `AliasHeap` (not legacy `frozen`, `Bridge 3`, `EffectBodyWalker`, or `Reachability.Origin`, which `BIP052` and `BIP053` retire), optionally co-verifying `BIP053` §4 before or alongside `BIP053-I2`, `BIP053-P3`.
 
 ## 1. Executive Summary & Motivation
 

@@ -13,7 +13,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.Type;
 
 /**
- * Backward live-variable analysis over {@link TypedExpr} ({@code BIP053-P2} §4.6, §5.3 rule 9).
+ * Backward live-variable analysis over {@link TypedExpr} ({@code BIP053-I2} §4.6, §5.3 rule 9).
  *
  * <p>Computes, for every {@link TypedExpr#nodeId()} in a callable or top-level statement list, the
  * set of {@link BindingId}s that may be read on some path after that expression (including loop

@@ -9,7 +9,7 @@ import java.util.function.UnaryOperator;
 
 /**
  * Shared structured forward dataflow engine over {@link TypedExpr} ({@code BIP053-I1}, {@code
- * BIP053-P2} §6.3–§6.4).
+ * BIP053-I2} §6.3–§6.4).
  *
  * <p>Provides null-safe lattice joins ({@code null} = unreachable bottom), {@link LoopId}-keyed
  * {@code break}/{@code continue} accumulators with monotone loop fixed-point iteration, structured

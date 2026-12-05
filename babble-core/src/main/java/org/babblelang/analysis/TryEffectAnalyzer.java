@@ -16,7 +16,7 @@ import org.babblelang.analysis.typed.TypedExpr;
 /**
  * AST-free exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally})
  * effect, {@code nothrow}-restoration, and local-catch provenance analysis over {@link AliasHeap}
- * ({@code BIP028-D7}–{@code D8}, {@code BIP032}, {@code BIP053-P2} §5.3 rule 8).
+ * ({@code BIP028-D7}–{@code D8}, {@code BIP032}, {@code BIP053-I2} §5.3 rule 8).
  */
 final class TryEffectAnalyzer {
     private TryEffectAnalyzer() {}

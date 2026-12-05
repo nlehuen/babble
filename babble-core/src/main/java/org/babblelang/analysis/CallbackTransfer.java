@@ -11,7 +11,7 @@ import org.babblelang.analysis.model.Type;
 /**
  * AST-free, reflection-free unified callback transfer engine executed during Step 5 of {@link
  * CallTransfer#apply} ({@code BIP052-D3}, {@code BIP052-D13}, {@code BIP052-D14}, {@code
- * BIP053-P2}).
+ * BIP053-I2}).
  */
 final class CallbackTransfer {
     private CallbackTransfer() {}

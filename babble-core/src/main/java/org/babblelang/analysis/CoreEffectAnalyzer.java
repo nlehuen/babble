@@ -34,7 +34,7 @@ import org.babblelang.runtime.jvm.Operators;
 
 /**
  * AST-free, reflection-free intra-procedural effect body analyzer on {@link TypedProgramTree} and
- * {@link AliasHeap} ({@code BIP053-I1}, {@code BIP053-P2}).
+ * {@link AliasHeap} ({@code BIP053-I1}, {@code BIP053-I2}).
  *
  * <p>Isolates flow state in {@link EffectFlowState} and ownership/escape transitions in {@link
  * EffectEscapeRules}, delegating calls to {@link CallTargetResolver}, loops/operators to {@link
