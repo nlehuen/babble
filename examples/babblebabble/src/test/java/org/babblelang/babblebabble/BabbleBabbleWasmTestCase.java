@@ -246,9 +246,36 @@ public class BabbleBabbleWasmTestCase {
         }
     }
 
+    private static volatile Boolean supportsExnrefFlag;
+
+    private static boolean hasExnrefFlag() {
+        Boolean cached = supportsExnrefFlag;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (BabbleBabbleWasmTestCase.class) {
+            if (supportsExnrefFlag != null) {
+                return supportsExnrefFlag;
+            }
+            try {
+                Process p =
+                        new ProcessBuilder("node", "--experimental-wasm-exnref", "-e", "")
+                                .redirectErrorStream(true)
+                                .start();
+                supportsExnrefFlag = (p.waitFor() == 0);
+            } catch (Exception e) {
+                supportsExnrefFlag = false;
+            }
+            return supportsExnrefFlag;
+        }
+    }
+
     private static ProcessBuilder nodeProcess(String... args) {
-        List<String> cmd = new ArrayList<>(args.length + 1);
+        List<String> cmd = new ArrayList<>(args.length + 2);
         cmd.add("node");
+        if (hasExnrefFlag()) {
+            cmd.add("--experimental-wasm-exnref");
+        }
         for (String arg : args) {
             cmd.add(arg);
         }

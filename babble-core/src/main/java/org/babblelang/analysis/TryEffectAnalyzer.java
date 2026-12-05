@@ -152,7 +152,9 @@ final class TryEffectAnalyzer {
         FlowSnapshot normalExitSnap = tryType != Type.NOTHING ? afterTry : null;
         ValueRef resultRef = tryType != Type.NOTHING ? tryRef : ValueRef.EMPTY;
         Capability joinedCap =
-                (tryType != Type.NOTHING && ctx.tryBody() != null) ? w.capOf(ctx.tryBody()) : null;
+                (tryType != Type.NOTHING && ctx.tryBody() != null)
+                        ? EffectEscapeRules.joinBranchCap(null, w.capOf(ctx.tryBody()), tryType, w)
+                        : null;
         List<ValueRef> resultParts = new ArrayList<>(List.of(resultRef));
 
         boolean catchesAllNonError = false;
@@ -233,7 +235,7 @@ final class TryEffectAnalyzer {
                 resultRef = resultRef.isEmpty() ? catchRef : ValueRef.join(resultRef, catchRef);
                 Capability catchCap =
                         cc.body() != null ? w.capOf(cc.body()) : Capability.CONST_SHARED;
-                joinedCap = joinedCap == null ? catchCap : Capability.join(joinedCap, catchCap);
+                joinedCap = EffectEscapeRules.joinBranchCap(joinedCap, catchCap, catchBlockType, w);
             }
         }
 

@@ -1800,7 +1800,15 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             return thenRef;
         }
         flow.restore(EffectFlowState.FlowSnapshot.join(afterThen, afterElse, false));
-        setCap(ctx, Capability.join(thenCap, elseCap));
+        Capability joined =
+                EffectEscapeRules.joinBranchCap(
+                        null, thenCap, effectiveType(ctx.thenBranch()), this);
+        if (ctx.elseBranch() != null) {
+            joined =
+                    EffectEscapeRules.joinBranchCap(
+                            joined, elseCap, effectiveType(ctx.elseBranch()), this);
+        }
+        setCap(ctx, joined != null ? joined : Capability.CONST_SHARED);
         return EffectEscapeRules.joinBranchValues(state, thenRef, elseRef);
     }
 

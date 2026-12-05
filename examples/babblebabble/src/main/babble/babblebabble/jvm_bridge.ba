@@ -5,19 +5,32 @@ def api = import("api.ba")
 def vals = import("values.ba")
 def ops = import("operators.ba")
 
-def WriterSink = class (private def writer: java.io.Writer) implements api.OutputSink (
+def writerHeap = map of (int, mut java.io.Writer) ()
+var nextWriterId: int = 1
+
+def WriterSink = record (id: int) implements api.OutputSink (
     def writeText = fn io shared (text: string): null -> (
-        this.writer.write(text)
-        this.writer.flush()
+        def w = writerHeap.get(this.id)!
+        w.write(text)
+        w.flush()
         null
     )
 )
 
-def CallbackLoader = class (
-    private def resolver: java.util.function.BiFunction of (string, string?, (array of string)?)
-) implements api.ModuleLoader (
+def newWriterSink = fn io (w: mut shared java.io.Writer): WriterSink -> (
+    def id = nextWriterId
+    nextWriterId += 1
+    writerHeap.put(id, w)
+    WriterSink(id)
+)
+
+def resolverHeap = map of (int, mut (java.util.function.BiFunction of (string, string?, (array of string)?))) ()
+var nextResolverId: int = 1
+
+def CallbackLoader = record (id: int) implements api.ModuleLoader (
     def loadSource = fn io shared (spec: string, fromPath: string?): api.LoadedModule? -> (
-        def pair = this.resolver.apply(spec, fromPath)
+        def r = resolverHeap.get(this.id)!
+        def pair = r.apply(spec, fromPath)
         if pair == null then (
             return null
         )
@@ -25,25 +38,39 @@ def CallbackLoader = class (
     )
 )
 
+def newCallbackLoader = fn io (
+    r: mut shared (java.util.function.BiFunction of (string, string?, (array of string)?))
+): CallbackLoader -> (
+    def id = nextResolverId
+    nextResolverId += 1
+    resolverHeap.put(id, r)
+    CallbackLoader(id)
+)
+
 export def evalScript = fn io (
     source: string,
     sourcePath: string?,
-    shared writer: java.io.Writer?,
-    shared resolver: (java.util.function.BiFunction of (string, string?, (array of string)?))?,
+    writer: mut shared java.io.Writer?,
+    resolver: mut shared (java.util.function.BiFunction of (string, string?, (array of string)?))?,
     guestArgs: list of string
 ): api.EvalResult -> (
-    def sink: api.OutputSink? = if writer != null then (WriterSink(writer)) else (null)
-    def loader: api.ModuleLoader? = if resolver != null then (CallbackLoader(resolver)) else (null)
-    api.runWith(source, loader, sink, guestArgs, sourcePath)
+    def sink: shared WriterSink? = if writer != null then (newWriterSink(writer)) else (null)
+    def loader: shared CallbackLoader? = if resolver != null then (newCallbackLoader(resolver)) else (null)
+    try (
+        api.runWith(source, loader, sink, guestArgs, sourcePath)
+    ) finally (
+        if sink != null then (writerHeap.remove(sink.id))
+        if loader != null then (resolverHeap.remove(loader.id))
+    )
 )
 
 export def openSession = fn io (
-    shared writer: java.io.Writer?,
-    shared resolver: (java.util.function.BiFunction of (string, string?, (array of string)?))?,
+    writer: mut shared java.io.Writer?,
+    resolver: mut shared (java.util.function.BiFunction of (string, string?, (array of string)?))?,
     guestArgs: list of string
 ): api.Session -> (
-    def sink: api.OutputSink? = if writer != null then (WriterSink(writer)) else (null)
-    def loader: api.ModuleLoader? = if resolver != null then (CallbackLoader(resolver)) else (null)
+    def sink: shared api.OutputSink? = if writer != null then (newWriterSink(writer)) else (null)
+    def loader: shared api.ModuleLoader? = if resolver != null then (newCallbackLoader(resolver)) else (null)
     api.newSession(sink, sink, loader, guestArgs)
 )
 
@@ -59,7 +86,7 @@ export def classifyInput = fn volatile (source: string): int -> (
     api.classify(source)
 )
 
-export def toJavaValue = fn io (shared v: vals.Val): any? -> (
+export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (
     if v is vals.NullVal then (return null)
     if v is vals.BoolVal then (return v.v)
     if v is vals.ByteVal then (return v.v)
@@ -71,25 +98,25 @@ export def toJavaValue = fn io (shared v: vals.Val): any? -> (
     if v is vals.CharVal then (return v.v)
     if v is vals.StringVal then (return v.v)
     if v is vals.ListVal then (
-        def out: list of any? = list()
+        def out = list of any? ()
         for item in vals.listItems(v) then (
             out.add(toJavaValue(item))
         )
-        return out
+        return freeze(move(out))
     )
     if v is vals.SetVal then (
-        def out: set of any? = set()
+        def out = set of any? ()
         for item in vals.setItems(v) then (
             out.add(toJavaValue(item))
         )
-        return out
+        return freeze(move(out))
     )
     if v is vals.MapVal then (
-        def out: map of (any?, any?) = map()
+        def out = map of (any?, any?) ()
         for p in vals.mapEntries(v) then (
             out.put(toJavaValue(p.key), toJavaValue(p.value))
         )
-        return out
+        return freeze(move(out))
     )
     if v is vals.ArrayVal then (
         def items = vals.arrayItems(v)
@@ -99,7 +126,7 @@ export def toJavaValue = fn io (shared v: vals.Val): any? -> (
             out.set(i, toJavaValue(items.get(i)))
             i += 1
         )
-        return out
+        return freeze(move(out))
     )
     ops.formatVal(v, null)
 )

@@ -34,7 +34,7 @@ export def EvalResult = record (
     isParseError: bool
 ) ()
 
-def formatGuestError = fn io (shared gt: vals.GuestThrow, shared hook: vals.CallHook): string -> (
+def formatGuestError = fn io (gt: shared vals.GuestThrow, hook: shared vals.CallHook): string -> (
     def th = gt.thrown
     def msg = if th is vals.ExceptionVal then (
         th.message
@@ -63,7 +63,7 @@ def SessionState = class (
     var closed: bool
 ) ()
 
-def sessionTable: map of (int, SessionState) = map()
+def sessionTable = map of (int, mut SessionState) ()
 var nextSessionId: int = 1
 
 export def Session = record (id: int) (
@@ -115,14 +115,14 @@ export def Session = record (id: int) (
 )
 
 export def createSession = fn io (
-    shared stdoutSink: vals.OutputSink?,
-    shared stderrSink: vals.OutputSink?,
-    shared loader: vals.ModuleLoader?,
+    stdoutSink: shared vals.OutputSink?,
+    stderrSink: shared vals.OutputSink?,
+    loader: shared vals.ModuleLoader?,
     guestArgs: list of string
 ): Session -> (
     def buf: vals.BufferSink? = if stdoutSink == null then (vals.newBufferSink()) else (null)
-    def outSink: vals.OutputSink = if stdoutSink != null then (stdoutSink) else (buf!)
-    def errSink: vals.OutputSink = if stderrSink != null then (stderrSink) else (outSink)
+    def outSink: shared vals.OutputSink = if stdoutSink != null then (stdoutSink) else (buf!)
+    def errSink: shared vals.OutputSink = if stderrSink != null then (stderrSink) else (outSink)
     def ev = evalMod.createEvaluator(outSink, errSink, loader, guestArgs)
     def root = evalMod.getRootEnv(ev)
     def sessEnv = root.child()

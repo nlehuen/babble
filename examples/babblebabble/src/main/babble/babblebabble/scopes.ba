@@ -15,7 +15,7 @@ export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport
         def e0 = exprs.get(0)
         if not (e0 is ast.DefExpr) and not (e0 is ast.InitExpr) then (return null)
     )
-    def seen: set of string = set()
+    def seen = set of string ()
     var i = 0
     while i < n then (
         def e = exprs.get(i)
@@ -101,7 +101,7 @@ def patternArgsShadowName = fn volatile (pargs: ast.PatternArgsAst, name: string
     false
 )
 
-def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tailSpans: set of int): null -> (
+def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, tailSpans: mut set of int): null -> (
     if e is ast.ReturnExpr then (
         markTailExpr(e.value, selfName, true, tailSpans)
         return null
@@ -211,8 +211,8 @@ def markTailExpr = fn io (e: ast.Expr, selfName: string?, inTail: bool, mut tail
     null
 )
 
-export def findSelfTailCalls = fn io (fnExpr: ast.FnExpr, selfName: string?): set of int -> (
-    def tailSpans: set of int = set()
+export def findSelfTailCalls = fn volatile (fnExpr: ast.FnExpr, selfName: string?): mut unique set of int -> (
+    def tailSpans = set of int ()
     var effName = selfName
     if effName != null then (
         for p in fnExpr.params then (
@@ -222,12 +222,14 @@ export def findSelfTailCalls = fn io (fnExpr: ast.FnExpr, selfName: string?): se
         )
     )
     markTailExpr(fnExpr.body, effName, true, tailSpans)
-    tailSpans
+    def out = set of int ()
+    for sp in tailSpans then (out.add(sp))
+    out
 )
 
 ;; --- BIP038 match pattern structural validation ---
 
-def collectPatternBindings = fn io (pat: ast.PatternAst, inOr: bool, mut seen: set of string, sourcePath: string?): null -> (
+def collectPatternBindings = fn io (pat: ast.PatternAst, inOr: bool, seen: mut set of string, sourcePath: string?): null -> (
     if pat is ast.BindingPattern then (
         if inOr then (
             vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + pat.name, pat.span, sourcePath)
@@ -256,7 +258,7 @@ def collectPatternBindings = fn io (pat: ast.PatternAst, inOr: bool, mut seen: s
     null
 )
 
-def collectPatternArgBindings = fn io (pargs: ast.PatternArgsAst, inOr: bool, mut seen: set of string, sourcePath: string?): null -> (
+def collectPatternArgBindings = fn io (pargs: ast.PatternArgsAst, inOr: bool, seen: mut set of string, sourcePath: string?): null -> (
     for a in pargs.args then (
         collectPatternBindings(a.pattern, inOr, seen, sourcePath)
     )
@@ -287,7 +289,7 @@ export def validateMatchCases = fn io (m: ast.MatchExpr, sourcePath: string?): n
                 )
             )
         )
-        def seen: set of string = set()
+        def seen = set of string ()
         collectPatternBindings(pat, false, seen, sourcePath)
     )
     null

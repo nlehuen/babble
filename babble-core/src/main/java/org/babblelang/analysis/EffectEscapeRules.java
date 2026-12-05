@@ -586,6 +586,21 @@ final class EffectEscapeRules {
     }
 
     /** Pairwise branch value join ({@code BIP032} R8, §5.3 rule 11). */
+    /**
+     * Joins branch capabilities while letting deeply-immutable / {@code null} / {@code nothing}
+     * branches cross modes without degrading the live branch's capability ({@code BIP053} §4.9).
+     */
+    static Capability joinBranchCap(
+            Capability acc, Capability branchCap, Type branchType, EffectDiagnosticPort port) {
+        if (branchType == null
+                || branchType == Type.NOTHING
+                || branchType == Type.NULL
+                || port.isDeeplyImmutable(branchType)) {
+            return acc;
+        }
+        return acc == null ? branchCap : Capability.join(acc, branchCap);
+    }
+
     static ValueRef joinBranchValues(EffectFlowState state, ValueRef a, ValueRef b) {
         return settleBranchValues(state, List.of(a, b), ValueRef.join(a, b));
     }

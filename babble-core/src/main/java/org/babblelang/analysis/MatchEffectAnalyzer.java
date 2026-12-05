@@ -86,9 +86,9 @@ final class MatchEffectAnalyzer {
                     w.flow.restore(postPatternSnap);
                 }
                 ValueRef armRef = w.eval(arm.body());
-                Capability armCap = w.capOf(arm.body());
                 joinedArmCap =
-                        joinedArmCap == null ? armCap : Capability.join(joinedArmCap, armCap);
+                        EffectEscapeRules.joinBranchCap(
+                                joinedArmCap, w.capOf(arm.body()), w.effectiveType(arm.body()), w);
                 armSnaps.add(w.flow.snapshot());
                 armRefs.add(armRef);
                 resultRef = resultRef == null ? armRef : ValueRef.join(resultRef, armRef);
@@ -103,9 +103,12 @@ final class MatchEffectAnalyzer {
                     w.flow.setBindingCap(elseArm.binding(), scrutCap);
                 }
                 ValueRef elseRef = w.eval(elseArm.body());
-                Capability elseCap = w.capOf(elseArm.body());
                 joinedArmCap =
-                        joinedArmCap == null ? elseCap : Capability.join(joinedArmCap, elseCap);
+                        EffectEscapeRules.joinBranchCap(
+                                joinedArmCap,
+                                w.capOf(elseArm.body()),
+                                w.effectiveType(elseArm.body()),
+                                w);
                 armSnaps.add(w.flow.snapshot());
                 armRefs.add(elseRef);
                 resultRef = resultRef == null ? elseRef : ValueRef.join(resultRef, elseRef);

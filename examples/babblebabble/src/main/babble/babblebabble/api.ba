@@ -25,9 +25,9 @@ export def INPUT_COMPLETE = sessMod.INPUT_COMPLETE
 export def INPUT_INCOMPLETE = sessMod.INPUT_INCOMPLETE
 
 export def newSession = fn io (
-    shared stdoutSink: vals.OutputSink? = null,
-    shared stderrSink: vals.OutputSink? = null,
-    shared loader: vals.ModuleLoader? = null,
+    stdoutSink: shared vals.OutputSink? = null,
+    stderrSink: shared vals.OutputSink? = null,
+    loader: shared vals.ModuleLoader? = null,
     guestArgs: list of string = list()
 ): Session -> (
     sessMod.createSession(stdoutSink, stderrSink, loader, guestArgs)
@@ -39,8 +39,8 @@ export def run = fn io (source: string): EvalResult -> (
 
 export def runWith = fn io (
     source: string,
-    shared loader: vals.ModuleLoader? = null,
-    shared stdoutSink: vals.OutputSink? = null,
+    loader: shared vals.ModuleLoader? = null,
+    stdoutSink: shared vals.OutputSink? = null,
     guestArgs: list of string = list(),
     sourcePath: string? = null
 ): EvalResult -> (
@@ -65,4 +65,4 @@ export def asFloatVal = fn (v: Val): float -> ((v as vals.FloatVal).v)
 export def asDoubleVal = fn (v: Val): double -> ((v as vals.DoubleVal).v)
 export def asCharVal = fn (v: Val): char -> ((v as vals.CharVal).v)
 export def asStringVal = fn (v: Val): string -> ((v as vals.StringVal).v)
-export def formatVal = fn io (shared v: Val): string -> (ops.formatVal(v, null))
+export def formatVal = fn io (v: shared Val): string -> (ops.formatVal(v, null))

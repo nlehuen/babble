@@ -9,21 +9,21 @@ def ops = import("operators.ba")
 def Val = vals.Val
 def CallHook = vals.CallHook
 
-def oneArg = fn (shared v: Val): list of Val -> (
-    def r: list of Val = list()
+def oneArg = fn (v: shared Val): list of Val -> (
+    def r = list of Val ()
     r.add(v)
     r
 )
 
 def oneNullName = fn (): list of string? -> (
-    def r: list of string? = list()
+    def r = list of string? ()
     r.add(null)
     r
 )
 
 ;; --- Ranges (BIP013 / Range.java) ---
 
-export def makeRange = fn io (shared lo: Val, shared hi: Val, inclusive: bool, shared hook: CallHook?): Val -> (
+export def makeRange = fn io (lo: shared Val, hi: shared Val, inclusive: bool, hook: shared CallHook?): shared Val -> (
     if lo is vals.CharVal and hi is vals.CharVal then (
         return vals.RangeVal(vals.RK_CHAR, lo, hi, inclusive, vals.IntVal(1), false)
     )
@@ -55,7 +55,7 @@ export def makeRange = fn io (shared lo: Val, shared hi: Val, inclusive: bool, s
     vals.runtimeError("Cannot create range between " + ops.describeVal(lo) + " and " + ops.describeVal(hi))
 )
 
-export def rangeIsEmpty = fn io (shared r: vals.RangeVal, shared hook: CallHook?): bool -> (
+export def rangeIsEmpty = fn io (r: shared vals.RangeVal, hook: shared CallHook?): bool -> (
     match r.rangeKind
         case vals.RK_INT then (
             def s = ops.asInt(r.startVal)
@@ -84,7 +84,7 @@ export def rangeIsEmpty = fn io (shared r: vals.RangeVal, shared hook: CallHook?
         )
 )
 
-export def rangeContains = fn io (shared r: vals.RangeVal, shared v: Val, shared hook: CallHook?, widenMatch: bool = false): bool -> (
+export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: shared CallHook?, widenMatch: bool = false): bool -> (
     if rangeIsEmpty(r, hook) then (
         return false
     )
@@ -181,10 +181,10 @@ def IK_LIST = 3
 def IK_BYTE = 4
 def IK_SHORT = 5
 
-def iterTable: map of (int, IterState) = map()
+def iterTable: mut map of (int, mut IterState) = map()
 var nextIterId: int = 1
 
-def allocIter = fn io (shared st: IterState): int -> (
+def allocIter = fn io (st: mut shared IterState): int -> (
     def id = nextIterId
     nextIterId += 1
     iterTable.put(id, st)
@@ -207,7 +207,7 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
         more
     )
 
-    def next = fn io shared (): Val -> (
+    def next = fn io shared (): shared Val -> (
         if not this.hasNext() then (
             vals.runtimeError("No more elements")
         )
@@ -250,7 +250,7 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
     )
 )
 
-export def makeRangeIterator = fn io (shared r: vals.RangeVal, shared hook: CallHook?): vals.GuestIterator -> (
+export def makeRangeIterator = fn io (r: shared vals.RangeVal, hook: shared CallHook?): shared vals.GuestIterator -> (
     def empty = rangeIsEmpty(r, hook)
     match r.rangeKind
         case vals.RK_INT then (
@@ -305,7 +305,7 @@ export def makeRangeIterator = fn io (shared r: vals.RangeVal, shared hook: Call
         )
 )
 
-export def evalRangeMethod = fn io (shared r: vals.RangeVal, name: string, shared args: list of Val, shared hook: CallHook?): Val -> (
+export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
         case "isEmpty" then (vals.boolVal(rangeIsEmpty(r, hook)))
         case "contains" then (
@@ -425,7 +425,7 @@ export def evalRangeMethod = fn io (shared r: vals.RangeVal, name: string, share
 
 ;; --- Portable string methods (WASM_BARE-clean) ---
 
-export def evalStringMethod = fn io (s: string, name: string, shared args: list of Val, shared hook: CallHook?): Val -> (
+export def evalStringMethod = fn io (s: string, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
         case "length" then (vals.IntVal(s.length()))
         case "isEmpty" then (vals.boolVal(s.isEmpty()))
@@ -519,14 +519,14 @@ export def evalStringMethod = fn io (s: string, name: string, shared args: list 
         case "split" then (
             def delim = (args.get(0) as vals.StringVal).v
             def parts = vals.splitLiteral(s, delim)
-            def items: list of Val = list()
+            def items = list of Val ()
             for p in parts then (
                 items.add(vals.StringVal(p))
             )
             vals.newArrayVal("string", null, 0, items)
         )
         case "toCharArray" then (
-            def items: list of Val = list()
+            def items = list of Val ()
             var i = 0
             while i < s.length() then (
                 items.add(vals.CharVal(s.charAt(i)))
@@ -547,7 +547,7 @@ export def evalStringMethod = fn io (s: string, name: string, shared args: list 
 
 ;; --- Scalar methods (int/long/float/double/byte/short/bool/char) ---
 
-export def evalScalarMethod = fn io (shared v: Val, name: string, shared args: list of Val, shared hook: CallHook?): Val -> (
+export def evalScalarMethod = fn io (v: shared Val, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
         case "equals" then (vals.boolVal(ops.valEqual(v, args.get(0), hook)))
         case "hashCode" then (vals.IntVal(ops.valHash(v, hook)))
@@ -560,7 +560,7 @@ export def evalScalarMethod = fn io (shared v: Val, name: string, shared args: l
 
 export def UserGuestIter = class (
     private def target: Val,
-    private def shared hook: CallHook
+    private def hook: shared CallHook
 ) implements vals.GuestIterator (
     def hasNext = fn io shared (): bool -> (
         def res = this.hook.invokeMethod(this.target, "hasNext", list(), list())
@@ -570,7 +570,7 @@ export def UserGuestIter = class (
         ops.isTruthy(res!)
     )
 
-    def next = fn io shared (): Val -> (
+    def next = fn io shared (): shared Val -> (
         def res = this.hook.invokeMethod(this.target, "next", list(), list())
         if res == null then (
             vals.runtimeError("No such member: next on iterator")
@@ -595,21 +595,21 @@ def clsHasMethod = fn (cls: vals.ClassVal, name: string): bool -> (
     false
 )
 
-export def makeIterator = fn io (shared v: Val, shared hook: CallHook): vals.GuestIterator -> (
+export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared vals.GuestIterator -> (
     if v is vals.ArrayVal then (
-        def snap: list of Val = list()
+        def snap = list of Val ()
         for item in vals.arrayItems(v) then (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, snap, 0)))
+        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
     )
     if v is vals.ListVal then (
-        def snap: list of Val = list()
+        def snap = list of Val ()
         for item in vals.listItems(v) then (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, snap, 0)))
+        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
     )
     if v is vals.SetVal then (
-        def snap: list of Val = list()
+        def snap = list of Val ()
         for item in vals.setItems(v) then (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, snap, 0)))
+        return TableGuestIter(allocIter(IterState(IK_LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
     )
     if v is vals.RangeVal then (
         return makeRangeIterator(v, hook)
@@ -638,7 +638,7 @@ export def decodeUtf8Bytes = fn (bytes: array of byte): string -> (
     if s != null then (s) else ("")
 )
 
-export def evalIteratorMethod = fn io (shared it: vals.IteratorVal, name: string): Val -> (
+export def evalIteratorMethod = fn io (it: shared vals.IteratorVal, name: string): shared Val -> (
     match name
         case "hasNext" then (vals.boolVal(it.iter.hasNext()))
         case "next" then (it.iter.next())

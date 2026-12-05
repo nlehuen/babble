@@ -10,10 +10,10 @@ def StdoutSink = class () implements api.OutputSink (
     )
 )
 
-def FileSystemLoader = class (private def rootDir: java.nio.file.Path) implements api.ModuleLoader (
+def FileSystemLoader = class (private def rootDir: string) implements api.ModuleLoader (
     def loadSource = fn io shared (spec: string, fromPath: string?): api.LoadedModule? -> (
         def resolved = import("values.ba").resolveRelative(spec, fromPath)
-        def candidate = this.rootDir.resolve(resolved)
+        def candidate = java.nio.file.Path.of(this.rootDir).resolve(resolved)
         if java.nio.file.Files.isRegularFile(candidate) then (
             def text = java.nio.file.Files.readString(candidate, java.nio.charset.StandardCharsets.UTF_8)!
             return api.LoadedModule(resolved, text)
@@ -26,7 +26,7 @@ if args.size() >= 1 then (
     def scriptPath = java.nio.file.Path.of(args.get(0)).toAbsolutePath().normalize()
     def root = scriptPath.getParent()
     def source = java.nio.file.Files.readString(scriptPath, java.nio.charset.StandardCharsets.UTF_8)!
-    def guestArgs: list of string = list()
+    def guestArgs = list of string ()
     var i = 1
     while i < args.size() then (
         guestArgs.add(args.get(i))
@@ -34,7 +34,7 @@ if args.size() >= 1 then (
     )
     def res = api.runWith(
         source,
-        if root != null then (FileSystemLoader(root)) else (null),
+        if root != null then (FileSystemLoader(root.toString())) else (null),
         StdoutSink(),
         guestArgs,
         scriptPath.getFileName().toString()

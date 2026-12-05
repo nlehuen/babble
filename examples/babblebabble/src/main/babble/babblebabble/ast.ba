@@ -53,7 +53,6 @@ export def EffectPrefixAst = record (
 ) ()
 
 export def SimpleTypeAst = record (
-    frozenMod: bool,
     name: string,
     typeArgs: list of TypeAst,
     nullMod: int,
@@ -61,7 +60,6 @@ export def SimpleTypeAst = record (
 ) implements TypeAst ()
 
 export def ParenTypeAst = record (
-    frozenMod: bool,
     inner: TypeAst,
     nullMod: int,
     span: Span
@@ -82,7 +80,6 @@ export def FnTypeAst = record (
     effects: EffectPrefixAst?,
     params: list of FnTypeParamAst,
     kwOnlyStart: int,
-    returnUnique: bool,
     returnType: TypeAst?,
     span: Span
 ) implements TypeAst ()
@@ -308,7 +305,6 @@ export def FnExpr = record (
     effects: EffectPrefixAst?,
     params: list of ParamAst,
     kwOnlyStart: int,
-    returnUnique: bool,
     returnType: TypeAst?,
     body: BlockExpr,
     span: Span

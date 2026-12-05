@@ -15,7 +15,7 @@ def Val = vals.Val
 def Env = envMod.Env
 def CallHook = vals.CallHook
 
-def activeInitStack: list of vals.InstanceVal = list()
+def activeInitStack = list of vals.InstanceVal ()
 var nextClassTypeId: int = 1000
 
 export def allocTypeId = fn io (): int -> (
@@ -29,8 +29,8 @@ export def isActiveInitTarget = fn io (inst: vals.InstanceVal): bool -> (
     same(activeInitStack.get(activeInitStack.size() - 1), inst)
 )
 
-def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): list of vals.InterfaceVal -> (
-    def out: list of vals.InterfaceVal = list()
+def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): mut unique list of vals.InterfaceVal -> (
+    def out = list of vals.InterfaceVal ()
     for t in typeAsts then (
         if t is ast.SimpleTypeAst then (
             def resolved = objs.resolveNamedType(t.name, env)
@@ -45,27 +45,27 @@ def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): list
     out
 )
 
-def tagMethodOwner = fn (shared v: Val, ownerClassId: int, ownerIfaceId: int): Val -> (
+def tagMethodOwner = fn (v: shared Val, ownerClassId: int, ownerIfaceId: int): shared Val -> (
     if v is vals.FnVal then (
         return vals.FnVal(v.name, v.expr, v.closure, true, ownerClassId, ownerIfaceId, v.sourcePath)
     )
     if v is vals.OverloadVal then (
-        def tagged: list of Val = list()
+        def tagged = list of Val ()
         for alt in v.alts then (
             tagged.add(tagMethodOwner(alt, ownerClassId, ownerIfaceId))
         )
-        return vals.OverloadVal(v.name, tagged)
+        return vals.OverloadVal(v.name, freeze(move(tagged)))
     )
     v
 )
 
 def evalStaticBlockInto = fn io (
-    shared block: ast.BlockExpr,
+    block: shared ast.BlockExpr,
     env: Env,
-    shared thisVal: Val,
-    shared thisClass: vals.ClassVal?,
+    thisVal: shared Val,
+    thisClass: shared vals.ClassVal?,
     staticId: int,
-    shared hook: CallHook,
+    hook: shared CallHook,
     sourcePath: string?
 ): null -> (
     def srcEnv = env.childWithSource(sourcePath)
@@ -92,8 +92,8 @@ def evalStaticBlockInto = fn io (
     null
 )
 
-def collectStaticMut = fn (block: ast.BlockExpr): set of string -> (
-    def out: set of string = set()
+def collectStaticMut = fn (block: ast.BlockExpr): mut unique set of string -> (
+    def out = set of string ()
     for stmt in block.exprs then (
         if stmt is ast.DefExpr and stmt.isVar then (
             out.add(stmt.name)
@@ -103,18 +103,18 @@ def collectStaticMut = fn (block: ast.BlockExpr): set of string -> (
 )
 
 export def evalInterfaceExpr = fn io (
-    shared ie: ast.InterfaceExpr,
+    ie: shared ast.InterfaceExpr,
     env: Env,
     nameHint: string?,
-    shared hook: CallHook,
+    hook: shared CallHook,
     sourcePath: string?
-): Val -> (
+): shared Val -> (
     envMod.markCaptured(env)
     def parents = resolveInterfaceList(ie.extendsList, env)
-    def methods: map of (string, Val) = map()
-    def absMethods: set of string = set()
+    def methods = map of (string, Val) ()
+    def absMethods = set of string ()
     def staticId = vals.allocStatics(map())
-    def staticMut: set of string = if ie.staticBody != null then (
+    def staticMut: shared set of string = if ie.staticBody != null then (
         collectStaticMut(ie.staticBody!)
     ) else (
         set()
@@ -135,9 +135,9 @@ export def evalInterfaceExpr = fn io (
         if nameHint != null then (nameHint) else ("<interface>"),
         ie,
         env,
-        parents,
-        methods,
-        absMethods,
+        freeze(move(parents)),
+        freeze(move(methods)),
+        freeze(move(absMethods)),
         staticId,
         staticMut,
         sourcePath
@@ -153,25 +153,25 @@ def buildClassMeta = fn io (
     name: string,
     isRecord: bool,
     isObject: bool,
-    shared classExpr: ast.ClassExpr?,
-    shared objExpr: ast.ObjectExpr?,
+    classExpr: shared ast.ClassExpr?,
+    objExpr: shared ast.ObjectExpr?,
     env: Env,
-    shared headerParams: list of ast.ClassParamAst,
+    headerParams: shared list of ast.ClassParamAst,
     headerKwOnlyStart: int,
     implTypes: list of ast.TypeAst,
-    shared body: ast.BlockExpr,
-    shared staticBody: ast.BlockExpr?,
-    shared hook: CallHook,
+    body: shared ast.BlockExpr,
+    staticBody: shared ast.BlockExpr?,
+    hook: shared CallHook,
     sourcePath: string?
 ): vals.ClassVal -> (
     envMod.markCaptured(env)
     def ifaces = resolveInterfaceList(implTypes, env)
-    def fieldDecls: list of vals.FieldDecl = list()
-    def fieldIndex: map of (string, int) = map()
-    def methods: map of (string, Val) = map()
-    def privateMembers: set of string = set()
-    def inits: list of vals.InitDecl = list()
-    def bodyInits: list of vals.InitDecl = list()
+    def fieldDecls = list of vals.FieldDecl ()
+    def fieldIndex = map of (string, int) ()
+    def methods = map of (string, Val) ()
+    def privateMembers = set of string ()
+    def inits = list of vals.InitDecl ()
+    def bodyInits = list of vals.InitDecl ()
     var hasNonFieldHeader = false
 
     ;; Header params that declare fields (records implicitly declare all params as def fields)
@@ -187,7 +187,7 @@ def buildClassMeta = fn io (
     )
 
     ;; First pass: collect field decls, private members, and init decls
-    def methodStmts: list of ast.DefExpr = list()
+    def methodStmts = list of ast.DefExpr ()
     for stmt in body.exprs then (
         if stmt is ast.DefExpr then (
             if stmt.visibility == ast.VIS_EXPORT then (
@@ -216,7 +216,7 @@ def buildClassMeta = fn io (
     )
 
     def staticId = vals.allocStatics(map())
-    def staticMut: set of string = if staticBody != null then (
+    def staticMut: shared set of string = if staticBody != null then (
         collectStaticMut(staticBody)
     ) else (
         set()
@@ -236,15 +236,15 @@ def buildClassMeta = fn io (
         classExpr,
         objExpr,
         env,
-        ifaces,
+        freeze(move(ifaces)),
         headerParams,
         headerKwOnlyStart,
-        fieldDecls,
-        fieldIndex,
-        methods,
-        privateMembers,
-        inits,
-        bodyInits,
+        freeze(move(fieldDecls)),
+        freeze(move(fieldIndex)),
+        freeze(move(methods)),
+        freeze(move(privateMembers)),
+        freeze(move(inits)),
+        freeze(move(bodyInits)),
         hasNonFieldHeader,
         staticId,
         staticMut,
@@ -259,12 +259,12 @@ def buildClassMeta = fn io (
 )
 
 export def evalClassExpr = fn io (
-    shared ce: ast.ClassExpr,
+    ce: shared ast.ClassExpr,
     env: Env,
     nameHint: string?,
-    shared hook: CallHook,
+    hook: shared CallHook,
     sourcePath: string?
-): Val -> (
+): shared Val -> (
     buildClassMeta(
         if nameHint != null then (nameHint) else ("<class>"),
         ce.isRecord,
@@ -283,12 +283,12 @@ export def evalClassExpr = fn io (
 )
 
 export def evalObjectExpr = fn io (
-    shared oe: ast.ObjectExpr,
+    oe: shared ast.ObjectExpr,
     env: Env,
     nameHint: string?,
-    shared hook: CallHook,
+    hook: shared CallHook,
     sourcePath: string?
-): Val -> (
+): shared Val -> (
     def cls = buildClassMeta(
         if nameHint != null then (nameHint) else ("<object>"),
         false,
@@ -307,8 +307,8 @@ export def evalObjectExpr = fn io (
     constructInstance(cls, list(), list(), hook)
 )
 
-def classParamsToFnParams = fn (shared cparams: list of ast.ClassParamAst): list of ast.ParamAst -> (
-    def out: list of ast.ParamAst = list()
+def classParamsToFnParams = fn (cparams: list of ast.ClassParamAst): mut unique list of ast.ParamAst -> (
+    def out = list of ast.ParamAst ()
     for cp in cparams then (
         out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.REST_NONE, cp.defaultValue, cp.span))
     )
@@ -323,10 +323,10 @@ def isThisDelegationCall = fn (e: ast.Expr): ast.CallExpr? -> (
 )
 
 def runFieldInitializers = fn io (
-    shared cls: vals.ClassVal,
-    shared inst: vals.InstanceVal,
+    cls: shared vals.ClassVal,
+    inst: shared vals.InstanceVal,
     initEnv: Env,
-    shared hook: CallHook
+    hook: shared CallHook
 ): null -> (
     var i = 0
     while i < cls.fieldDecls.size() then (
@@ -345,11 +345,11 @@ def runFieldInitializers = fn io (
 )
 
 def runPrimaryInit = fn io (
-    shared cls: vals.ClassVal,
-    shared inst: vals.InstanceVal,
-    shared args: list of Val,
+    cls: shared vals.ClassVal,
+    inst: shared vals.InstanceVal,
+    args: shared list of Val,
     names: list of string?,
-    shared hook: CallHook
+    hook: shared CallHook
 ): null -> (
     def closureEnv = envMod.asEnv(cls.closure)
     def fnParams = classParamsToFnParams(cls.headerParams)
@@ -390,12 +390,12 @@ def runPrimaryInit = fn io (
 )
 
 def runInitBody = fn io (
-    shared cls: vals.ClassVal,
-    shared inst: vals.InstanceVal,
-    shared decl: vals.InitDecl,
-    shared args: list of Val,
+    cls: shared vals.ClassVal,
+    inst: shared vals.InstanceVal,
+    decl: shared vals.InitDecl,
+    args: shared list of Val,
     names: list of string?,
-    shared hook: CallHook
+    hook: shared CallHook
 ): null -> (
     def closureEnv = envMod.asEnv(cls.closure)
     def pList: list of ast.ParamAst = if decl.expr.params != null then (decl.expr.params!) else (list())
@@ -424,8 +424,8 @@ def runInitBody = fn io (
                 i += 1
             )
             def dcall = stmts.get(delegIdx) as ast.CallExpr
-            def dArgs: list of Val = list()
-            def dNames: list of string? = list()
+            def dArgs = list of Val ()
+            def dNames = list of string? ()
             for ca in dcall.args then (
                 def v = hook.evalExprIn(ca.value, initEnv)
                 if ca.spread then (
@@ -440,10 +440,11 @@ def runInitBody = fn io (
                 )
             )
             def targetInit = objs.resolveCtorChoice(cls, dArgs, dNames)
+            def frozenDArgs = freeze(move(dArgs))
             if targetInit == null then (
-                runPrimaryInit(cls, inst, dArgs, dNames, hook)
+                runPrimaryInit(cls, inst, frozenDArgs, dNames, hook)
             ) else (
-                runInitBody(cls, inst, targetInit, dArgs, dNames, hook)
+                runInitBody(cls, inst, targetInit, frozenDArgs, dNames, hook)
             )
             var j = delegIdx + 1
             while j < stmts.size() then (
@@ -475,22 +476,22 @@ def hasOnlyHeaderRecordFields = fn (cls: vals.ClassVal): bool -> (
 )
 
 export def constructInstance = fn io (
-    shared cls: vals.ClassVal,
-    shared args: list of Val,
+    cls: shared vals.ClassVal,
+    args: shared list of Val,
     names: list of string?,
-    shared hook: CallHook
-): Val -> (
+    hook: shared CallHook
+): shared Val -> (
     ;; Fast GC-managed path for pure header-only records (Vec3, Ray, Hit, Token, Span, AST nodes)
     if hasOnlyHeaderRecordFields(cls) then (
         def closureEnv = envMod.asEnv(cls.closure)
         def fnParams = classParamsToFnParams(cls.headerParams)
         def initEnv = objs.createCallEnv(fnParams, cls.headerKwOnlyStart, args, names, closureEnv, null, cls, null, hook)
-        def fVals: list of Val = list()
+        def fVals = list of Val ()
         for fd in cls.fieldDecls then (
             fVals.add(initEnv.getVal(fd.name))
         )
         envMod.releaseIfUncaptured(initEnv)
-        return vals.newImmutableInstance(cls, fVals)
+        return vals.newImmutableInstance(cls, freeze(move(fVals)))
     )
 
     def inst = vals.newMutableInstance(cls, cls.fieldDecls.size())

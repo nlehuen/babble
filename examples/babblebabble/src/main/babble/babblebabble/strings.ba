@@ -84,7 +84,7 @@ export def normalizeNewlines = fn (s: string): string -> (
 )
 
 def splitLines = fn (body: string): list of string -> (
-    def result: list of string = list()
+    def result = list of string ()
     def len = body.length()
     var start = 0
     var i = 0
@@ -123,7 +123,7 @@ def unicodeSnippet = fn (s: string, start: int): string -> (
     s.substring(start, end)
 )
 
-def computeMinIndent = fn (lines: list of string, mut blank: array of bool): int -> (
+def computeMinIndent = fn (lines: list of string, blank: mut array of bool): int -> (
     def maxInt = 2147483647
     var minIndent = maxInt
     var hasSpace = false
