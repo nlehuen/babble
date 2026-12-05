@@ -368,14 +368,10 @@ final class TypeAnnotations {
         }
         org.babblelang.analysis.model.Capability cap =
                 resolveTypeCapability(type, data, scope, pos);
-        if (data instanceof Type.Array
-                || data instanceof Type.Instance
-                || data instanceof Type.JavaInstance) {
-            if (cap == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
-                data = applyBorrowedViewArgDefaults(type, data, scope);
-            } else {
-                rejectBorrowedStoredTypeArgs(type, data);
-            }
+        if (cap == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+            data = applyBorrowedViewArgDefaults(type, data, scope);
+        } else {
+            rejectBorrowedStoredTypeArgs(type, data);
         }
         org.babblelang.analysis.model.QualType result =
                 new org.babblelang.analysis.model.QualType(data, cap);
@@ -496,43 +492,107 @@ final class TypeAnnotations {
         return cap;
     }
 
-    private void rejectBorrowedStoredTypeArgs(BabbleParser.TypeContext type, Type data) {
-        BabbleParser.SimpleTypeContext simple = singleSimpleType(type);
-        if (simple == null || simple.OF() == null) {
+    private void rejectBorrowedStoredTypeArgs(ParserRuleContext atFallback, Type data) {
+        if (data == null || data == Type.ERROR) {
             return;
         }
-        List<org.babblelang.analysis.model.Capability> caps =
-                switch (data) {
-                    case Type.Array a -> List.of(a.elementCapability());
-                    case Type.JavaInstance ji -> ji.typeArgCapabilities();
-                    case Type.Instance inst -> inst.typeArgCapabilities();
-                    default -> List.of();
-                };
-        for (int i = 0; i < caps.size(); i++) {
-            if (caps.get(i).isBorrowed()) {
-                ParserRuleContext at = simpleTypeArgNode(simple, i);
-                checker.warn("Stored position cannot be borrowed: " + sourceText(at), at);
+        BabbleParser.SimpleTypeContext simple =
+                atFallback instanceof BabbleParser.TypeContext tc
+                        ? singleSimpleType(tc)
+                        : (atFallback instanceof BabbleParser.SimpleTypeContext sc ? sc : null);
+        switch (data) {
+            case Type.Array a ->
+                    checkStoredArg(simple, 0, atFallback, a.element(), a.elementCapability());
+            case Type.JavaInstance ji ->
+                    checkStoredArgs(
+                            simple, atFallback, ji.typeArguments(), ji.typeArgCapabilities());
+            case Type.Instance inst ->
+                    checkStoredArgs(
+                            simple, atFallback, inst.typeArguments(), inst.typeArgCapabilities());
+            case Type.Union u -> {
+                for (Type m : u.members()) {
+                    rejectBorrowedStoredTypeArgs(atFallback, m);
+                }
             }
+            case Type.Intersection inter -> {
+                for (Type m : inter.members()) {
+                    rejectBorrowedStoredTypeArgs(atFallback, m);
+                }
+            }
+            default -> {}
         }
+    }
+
+    private void checkStoredArgs(
+            BabbleParser.SimpleTypeContext simple,
+            ParserRuleContext atFallback,
+            List<Type> args,
+            List<org.babblelang.analysis.model.Capability> caps) {
+        for (int i = 0; i < caps.size(); i++) {
+            Type arg = i < args.size() ? args.get(i) : null;
+            checkStoredArg(simple, i, atFallback, arg, caps.get(i));
+        }
+    }
+
+    private void checkStoredArg(
+            BabbleParser.SimpleTypeContext simple,
+            int index,
+            ParserRuleContext atFallback,
+            Type arg,
+            org.babblelang.analysis.model.Capability cap) {
+        ParserRuleContext at =
+                simple != null && simple.OF() != null
+                        ? simpleTypeArgNode(simple, index)
+                        : atFallback;
+        if (cap.isBorrowed()) {
+            checker.warn("Stored position cannot be borrowed: " + sourceText(at), at);
+        }
+        rejectBorrowedStoredTypeArgs(at, arg);
     }
 
     /**
      * Adjusts bare or explicitly {@code borrowed} type arguments of a {@code const borrowed} outer
      * view ({@code xs: list of Box}, {@code xs: list of borrowed Box}, {@code xs: array of Box},
-     * {@code xs: Iterable of T}) to {@code CONST_BORROWED} when {@link TypeVariance} proves the
-     * parameter read-only covariant ({@code BIP053-D11}, §4.3.2, §4.7), and rejects explicit {@code
-     * borrowed} on invariant type parameters.
+     * {@code xs: Iterable of T}, including nullable {@code (list of Box)?} and union arms) to
+     * {@code CONST_BORROWED} when {@link TypeVariance} proves the parameter read-only covariant
+     * ({@code BIP053-D11}, §4.3.2, §4.7), and rejects explicit {@code borrowed} on invariant type
+     * parameters.
      */
     private Type applyBorrowedViewArgDefaults(
             BabbleParser.TypeContext type, Type data, ScopeNode scope) {
+        if (data instanceof Type.Union u) {
+            BabbleParser.SimpleTypeContext unwrappedSingle = singleSimpleType(type);
+            List<Type> updated = new ArrayList<>(u.members().size());
+            boolean changed = false;
+            for (Type m : u.members()) {
+                BabbleParser.SimpleTypeContext armSimple =
+                        unwrappedSingle != null
+                                ? unwrappedSingle
+                                : findMatchingSimpleType(type, m, scope);
+                Type nm = armSimple != null ? applyBorrowedViewSimple(armSimple, m, scope) : m;
+                if (nm != m) {
+                    changed = true;
+                }
+                updated.add(nm);
+            }
+            return changed ? Type.union(updated) : u;
+        }
         BabbleParser.SimpleTypeContext simple = singleSimpleType(type);
+        return simple != null ? applyBorrowedViewSimple(simple, data, scope) : data;
+    }
+
+    private Type applyBorrowedViewSimple(
+            BabbleParser.SimpleTypeContext simple, Type data, ScopeNode scope) {
         if (simple == null || simple.OF() == null) {
             return data;
         }
         if (data instanceof Type.Array arr) {
             BabbleParser.CapPrefixContext argCap = simpleTypeArgCapPrefix(simple, 0);
+            ParserRuleContext argNode = simpleTypeArgNode(simple, 0);
+            Type elem = arr.element();
+            rejectBorrowedStoredTypeArgs(argNode, elem);
             if ((argCap == null || (argCap.BORROWED() != null && argCap.MUT() == null))
-                    && !checker.isDeeplyImmutable(arr.element())) {
+                    && !checker.isDeeplyImmutable(elem)) {
                 return arr.withCapability(org.babblelang.analysis.model.Capability.CONST_BORROWED);
             }
             return arr;
@@ -540,49 +600,71 @@ final class TypeAnnotations {
         if (data instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
             List<org.babblelang.analysis.model.Capability> updated =
                     new ArrayList<>(ji.typeArgCapabilities());
-            boolean changed = false;
-            for (int i = 0; i < ji.typeArguments().size(); i++) {
-                BabbleParser.CapPrefixContext argCap = simpleTypeArgCapPrefix(simple, i);
-                boolean covariant = checker.algebra.isJavaParamReadOnlyCovariant(ji.type(), i);
-                if (argCap != null && argCap.BORROWED() != null && !covariant) {
-                    ParserRuleContext at = simpleTypeArgNode(simple, i);
-                    checker.warn(
-                            "Invariant type parameter cannot be borrowed: " + sourceText(at), at);
-                    updated.set(i, org.babblelang.analysis.model.Capability.CONST_SHARED);
-                    changed = true;
-                } else if (argCap == null
-                        && !checker.isDeeplyImmutable(ji.typeArguments().get(i))
-                        && covariant) {
-                    updated.set(i, org.babblelang.analysis.model.Capability.CONST_BORROWED);
-                    changed = true;
-                }
-            }
+            boolean changed =
+                    applyBorrowedViewTypeArgs(
+                            simple,
+                            ji.typeArguments(),
+                            updated,
+                            i -> checker.algebra.isJavaParamReadOnlyCovariant(ji.type(), i));
             return changed ? ji.withCapabilities(updated) : ji;
         }
         if (data instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
             List<org.babblelang.analysis.model.Capability> updated =
                     new ArrayList<>(inst.typeArgCapabilities());
-            boolean changed = false;
-            for (int i = 0; i < inst.typeArguments().size(); i++) {
-                BabbleParser.CapPrefixContext argCap = simpleTypeArgCapPrefix(simple, i);
-                boolean covariant =
-                        checker.algebra.isBabbleParamReadOnlyCovariant(inst.descriptor(), i);
-                if (argCap != null && argCap.BORROWED() != null && !covariant) {
-                    ParserRuleContext at = simpleTypeArgNode(simple, i);
-                    checker.warn(
-                            "Invariant type parameter cannot be borrowed: " + sourceText(at), at);
-                    updated.set(i, org.babblelang.analysis.model.Capability.CONST_SHARED);
-                    changed = true;
-                } else if (argCap == null
-                        && !checker.isDeeplyImmutable(inst.typeArguments().get(i))
-                        && covariant) {
-                    updated.set(i, org.babblelang.analysis.model.Capability.CONST_BORROWED);
-                    changed = true;
-                }
-            }
+            boolean changed =
+                    applyBorrowedViewTypeArgs(
+                            simple,
+                            inst.typeArguments(),
+                            updated,
+                            i ->
+                                    checker.algebra.isBabbleParamReadOnlyCovariant(
+                                            inst.descriptor(), i));
             return changed ? inst.withCapabilities(updated) : inst;
         }
         return data;
+    }
+
+    private boolean applyBorrowedViewTypeArgs(
+            BabbleParser.SimpleTypeContext simple,
+            List<Type> args,
+            List<org.babblelang.analysis.model.Capability> updatedCaps,
+            java.util.function.IntPredicate isCovariant) {
+        boolean changed = false;
+        for (int i = 0; i < args.size(); i++) {
+            BabbleParser.CapPrefixContext argCap = simpleTypeArgCapPrefix(simple, i);
+            ParserRuleContext argNode = simpleTypeArgNode(simple, i);
+            Type argType = args.get(i);
+            rejectBorrowedStoredTypeArgs(argNode, argType);
+            boolean covariant = isCovariant.test(i);
+            if (argCap != null && argCap.BORROWED() != null && !covariant) {
+                checker.warn(
+                        "Invariant type parameter cannot be borrowed: " + sourceText(argNode),
+                        argNode);
+                updatedCaps.set(i, org.babblelang.analysis.model.Capability.CONST_SHARED);
+                changed = true;
+            } else if (argCap == null && !checker.isDeeplyImmutable(argType) && covariant) {
+                updatedCaps.set(i, org.babblelang.analysis.model.Capability.CONST_BORROWED);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private BabbleParser.SimpleTypeContext findMatchingSimpleType(
+            BabbleParser.TypeContext type, Type target, ScopeNode scope) {
+        if (type == null || type.bareType() == null || target == Type.NULL) {
+            return null;
+        }
+        for (BabbleParser.NullableTypeContext part : type.bareType().nullableType()) {
+            BabbleParser.SimpleTypeContext s = unwrapNullableSimpleType(part);
+            if (s != null) {
+                Type resolved = Type.withoutNull(nullableAnnotation(part, scope, false));
+                if (resolved.equals(target)) {
+                    return s;
+                }
+            }
+        }
+        return null;
     }
 
     private static BabbleParser.SimpleTypeContext singleSimpleType(BabbleParser.TypeContext type) {
@@ -593,10 +675,19 @@ final class TypeAnnotations {
         if (parts.size() != 1) {
             return null;
         }
-        BabbleParser.NullableTypeContext only = parts.get(0);
+        return unwrapNullableSimpleType(parts.get(0));
+    }
+
+    private static BabbleParser.SimpleTypeContext unwrapNullableSimpleType(
+            BabbleParser.NullableTypeContext only) {
         if (only instanceof BabbleParser.NonParenTypeContext npt
                 && npt.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps) {
             return nps.simpleType();
+        }
+        if (only instanceof BabbleParser.ParenTypeContext paren
+                && paren.type() != null
+                && paren.type().capPrefix() == null) {
+            return singleSimpleType(paren.type());
         }
         return null;
     }

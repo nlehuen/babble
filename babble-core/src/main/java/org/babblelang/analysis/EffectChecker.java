@@ -1292,7 +1292,7 @@ final class EffectChecker {
                 fn.body(),
                 false,
                 fn.body() != null ? fn.body() : fn.span());
-        if (emitDiagnostics) {
+        if (emitDiagnostics || verifyCasePurity) {
             nodeCapabilities.putAll(analyzer.exprCaps);
         }
         Capability inferredRetCap =

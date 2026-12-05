@@ -840,7 +840,7 @@ println(test())
 ```
 
 ```error
-Cannot assign to field .x through const borrowed reference
+Cannot assign to field .x through const shared reference
 ```
 
 ## Destructuring binding pattern must link sub-binding paths for mut exclusivity

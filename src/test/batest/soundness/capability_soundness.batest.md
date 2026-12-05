@@ -377,7 +377,7 @@ fb.v
 ```
 
 ```error
-Cannot transfer const borrowed to const shared (return)
+Cannot transfer mut shared to const shared (return)
 ```
 
 ## Match rest slice of mut list of mut Box cannot escape as const shared list of Box

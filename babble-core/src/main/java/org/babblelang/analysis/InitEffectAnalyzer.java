@@ -1356,10 +1356,8 @@ final class InitEffectAnalyzer {
         return false;
     }
 
-    static Map<Object, Capability> applyErasedNarrowCaps(CoreEffectAnalyzer w, TypedExpr expr) {
-        Map<Object, Capability> saved = new HashMap<>();
-        applyErasedNarrowCapsInto(w, expr, saved);
-        return saved;
+    static void applyErasedNarrowCaps(CoreEffectAnalyzer w, TypedExpr expr) {
+        applyErasedNarrowCapsInto(w, expr);
     }
 
     static boolean hasBorrowedCaptureOrOwner(CoreEffectAnalyzer w, ValueRef ref) {
@@ -1573,15 +1571,14 @@ final class InitEffectAnalyzer {
         return Capability.CONST_SHARED;
     }
 
-    private static void applyErasedNarrowCapsInto(
-            CoreEffectAnalyzer w, TypedExpr raw, Map<Object, Capability> saved) {
+    private static void applyErasedNarrowCapsInto(CoreEffectAnalyzer w, TypedExpr raw) {
         if (raw == null) {
             return;
         }
         TypedExpr u = CoreEffectAnalyzer.unwrapParens(raw);
         if (u instanceof TypedExpr.BooleanOp bo && bo.isAnd()) {
-            applyErasedNarrowCapsInto(w, bo.left(), saved);
-            applyErasedNarrowCapsInto(w, bo.right(), saved);
+            applyErasedNarrowCapsInto(w, bo.left());
+            applyErasedNarrowCapsInto(w, bo.right());
             return;
         }
         if (u instanceof TypedExpr.TypeTest isExpr) {
@@ -1592,10 +1589,7 @@ final class InitEffectAnalyzer {
                     && w.ec.host.isErasedOrCovariantNarrow(before, target)) {
                 TypedExpr lhs = CoreEffectAnalyzer.unwrapParens(isExpr.expr());
                 if (lhs instanceof TypedExpr.VarRef ref && ref.binding() != null) {
-                    if (!saved.containsKey(ref.binding())) {
-                        saved.put(ref.binding(), w.flow.bindingCaps.get(ref.binding()));
-                    }
-                    w.flow.bindingCaps.put(ref.binding(), Capability.CONST_BORROWED);
+                    w.flow.putNarrowCap(ref.binding(), Capability.CONST_BORROWED);
                 }
             }
         }
