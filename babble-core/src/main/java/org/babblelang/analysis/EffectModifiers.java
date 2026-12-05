@@ -453,7 +453,7 @@ final class EffectModifiers {
         }
 
         // Typed function literal, function type, or interface method: pure & deterministic &
-        // @BORROWED by default (BIP016-D3, D4)!
+        // borrowed by default (BIP016-D3, D4)!
         if (io) {
             effects.remove(Effect.PURE);
             effects.remove(Effect.HERMETIC);

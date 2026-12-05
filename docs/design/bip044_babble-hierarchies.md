@@ -12,7 +12,7 @@
 
 ## 1. Executive Summary
 
-Babble's static semantics evolved across more than fifteen focused proposals. Read individually, each proposal is crisp; read together, readers and contributors often ask how `class`/`record`/`interface`/`frozen`, `def`/`var`, `unique`/`shared`/`mut`/`@BORROWED`, and `io`/`volatile`/`nothrow`/`associative`/`calling` fit into one coherent picture.
+Babble's static semantics evolved across more than fifteen focused proposals. Read individually, each proposal is crisp; read together, readers and contributors often ask how `class`/`record`/`interface`/`frozen`, `def`/`var`, `unique`/`shared`/`mut`/`borrowed`, and `io`/`volatile`/`nothrow`/`associative`/`calling` fit into one coherent picture.
 
 This document establishes **one unified mental model and canonical vocabulary**:
 
@@ -23,7 +23,7 @@ This document establishes **one unified mental model and canonical vocabulary**:
 2. **Hierarchy 2 — Reference Capabilities (`Type.Parameter` + `Reachability.Origin`):** *"Who owns this reference, may it escape this call frame, and may this call mutate through it?"*
 3. **Hierarchy 3 — Function Effects & Algebraic Laws (`EffectSet` + `Purity`):** *"What observable impact does calling this function have on the world, and what mathematical laws does it obey?"*
 
-All three hierarchies share one core ergonomic principle from `BIP016`: **Layer 1 (compiler lattices)** tracks fine-grained, orthogonal internal facts (`@HERMETIC`, `@DETERMINISTIC`, `@BORROWED`, `@CONST`, `@UNIQUE`, `Purity`, `Reachability.Origin`, `ModalKindTable`), while **Layer 2 (surface syntax)** defaults to the safest common case and requires keywords only to opt out (`io`, `volatile`, `mut`, `shared`) or request stronger guarantees (`unique`, `frozen`, `nothrow`, algebraic traits).
+All three hierarchies share one core ergonomic principle from `BIP016`: **Layer 1 (compiler lattices)** tracks fine-grained, orthogonal internal facts (`@HERMETIC`, `@DETERMINISTIC`, `borrowed`, `const`, `@UNIQUE`, `Purity`, `Reachability.Origin`, `ModalKindTable`), while **Layer 2 (surface syntax)** defaults to the safest common case and requires keywords only to opt out (`io`, `volatile`, `mut`, `shared`) or request stronger guarantees (`unique`, `frozen`, `nothrow`, algebraic traits).
 
 ```mermaid
 flowchart TB
@@ -41,8 +41,8 @@ flowchart TB
 
     subgraph H2["2. Reference Capabilities — 'Who owns it, may it escape, may it mutate?'"]
         direction TB
-        R_OWN["Ownership / Escape axis (value order):\nunique <: shared <: @BORROWED (default)"]
-        R_MUT["Mutability axis:\n@CONST (default) vs mut (static call-site exclusivity)"]
+        R_OWN["Ownership / Escape axis (value order):\nunique <: shared <: borrowed (default)"]
+        R_MUT["Mutability axis:\nconst (default) vs mut (static call-site exclusivity)"]
         R_SHAL["Local provenance: Reachability.Origin + shallow container modality"]
     end
 
@@ -63,7 +63,7 @@ flowchart TB
 
 > **Reading guide:** Sections **§2–§6** describe **today's implemented Babble semantics**, grounded directly in the compiler's source files (note that [`BIP052`](bip052_unified-call-contract-and-effect-checker.md) unified the internal compiler realization around `CallContract`, `SlotMode`, `CallTransfer`/`CallbackTransfer`, `CaptureInfo`, and `EffectFlowState`/`EffectEscapeRules`, and [`BIP053-I1`](bip053_unified-capabilities-alias-heap-and-typed-tree.md) migrated all analyzers onto AST-free `TypedTree`). Section **§7** is clearly demarcated and describes **how draft `BIP043` (Verified Structured Parallelism)** extends the exact same three hierarchies without adding a fourth. See also [BIP046](bip046_formal-verification-strategies.md) for a survey of formal verification strategies and tooling targeting these three hierarchies and their cross-hierarchy bridges.
 >
-> **Planned unification (`BIP053-P3`):** [BIP053](bip053_unified-capabilities-alias-heap-and-typed-tree.md) (`BIP053-D1`–`D5`, `D10`–`D11`, planned) unifies Hierarchy 2 into a 2×3 reference capability grid (`{const, mut} × {unique, @BORROWED, shared}`) with a transfer relation at binding points (`mut shared ⇒ const shared` is ❌), a view relation under type constructors, and viewpoint adaptation for reads, so that — with `freeze` gated by `AliasHeap` deep uniqueness (`BIP053-I2`) — `const shared` and `const unique` guarantee deep immutability, retiring `frozen T` from Hierarchy 1, retiring `Bridge 3` return-through-borrow gates, and typing narrowing with the source's capability (or `const @BORROWED` when type arguments are unverifiable). Sections §2–§6 below continue to document today's implemented semantics until `BIP053-P3` lands, at which point `BIP044` will be updated in the same change.
+> **Planned unification (`BIP053-I3`):** [BIP053](bip053_unified-capabilities-alias-heap-and-typed-tree.md) (`BIP053-D1`–`D5`, `D10`–`D11`, planned) unifies Hierarchy 2 into a 2×3 reference capability grid (`{const, mut} × {unique, borrowed, shared}`) with a transfer relation at binding points (`mut shared ⇒ const shared` is ❌), a view relation under type constructors, and viewpoint adaptation for reads, so that — with `freeze` gated by `AliasHeap` deep uniqueness (`BIP053-I2`) — `const shared` and `const unique` guarantee deep immutability, retiring `frozen T` from Hierarchy 1, retiring `Bridge 3` return-through-borrow gates, and typing narrowing with the source's capability (or `const borrowed` when type arguments are unverifiable). Sections §2–§6 below continue to document today's implemented semantics until `BIP053-I3` lands, at which point `BIP044` will be updated in the same change.
 
 ---
 
@@ -75,11 +75,11 @@ Earlier BIPs used slightly different names for overlapping concepts ("ownership 
 
 |      Canonical Term      |                                                                                                                                                                    Definition                                                                                                                                                                    |                                                              Distinct From                                                               |
 |--------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
-| **Data Type**            | Static classification of a value's shape, members, and intrinsic immutability (`int`, `Vec3`, `Hittable & Describable`, `frozen list of int`, `fn (...): R`). Represented by `Type`.                                                                                                                                                             | Reference capabilities (`unique`, `mut`, `shared`, `@BORROWED`) and function effects (`io`, `volatile`).                                 |
+| **Data Type**            | Static classification of a value's shape, members, and intrinsic immutability (`int`, `Vec3`, `Hittable & Describable`, `frozen list of int`, `fn (...): R`). Represented by `Type`.                                                                                                                                                             | Reference capabilities (`unique`, `mut`, `shared`, `borrowed`) and function effects (`io`, `volatile`).                                  |
 | **Value Kind**           | How a data type is declared or backed: core scalar (`byte`..`string`), `null`, `record`, `class`, `object`, `interface`, core collection (`list`..`entry`), `array of T`, `range of T`, `exception`, `fn`, `overload`, or Java class/interface.                                                                                                  | Meta-types (`ClassValue`, `Module`, `JavaPackage`, `TypeAlias`) which denote declarations/namespaces rather than runtime data instances. |
-| **Binding Mutability**   | Whether a *variable or field slot* may be rebound via `=` (`def` = non-reassignable; `var` = reassignable, `BIP034`).                                                                                                                                                                                                                            | Reference mutability (`@CONST`/`mut`) and deep type immutability (`frozen T`).                                                           |
-| **Reference Capability** | The **2D per-slot static capability** governing a reference in a parameter, receiver (`this`), return slot, or local expression: **Ownership/Escape** (`@UNIQUE`, `@SHARED`, `@BORROWED`) × **Mutability** (`@CONST`, `@MUTABLE`), tracked locally via `Reachability.Origin`.                                                                    | Data types (`Type`) and Pony's bundled type qualifiers (see §6.2).                                                                       |
-| **Deep Immutability**    | Intrinsic guarantee that *no mutable state is reachable anywhere* from a value (`ModalKindTable.isDeeplyImmutable`): core scalars, `null`, `frozen T`, deep `record`s, stateless `object`s, `range`s, `entry` of deeply immutable parts, and curated immutable Java types.                                                                       | Binding immutability (`def`) and shallow `@CONST` read-only borrowing.                                                                   |
+| **Binding Mutability**   | Whether a *variable or field slot* may be rebound via `=` (`def` = non-reassignable; `var` = reassignable, `BIP034`).                                                                                                                                                                                                                            | Reference mutability (`const`/`mut`) and deep type immutability (`frozen T`).                                                            |
+| **Reference Capability** | The **2D per-slot static capability** governing a reference in a parameter, receiver (`this`), return slot, or local expression: **Ownership/Escape** (`@UNIQUE`, `@SHARED`, `borrowed`) × **Mutability** (`const`, `@MUTABLE`), tracked locally via `Reachability.Origin`.                                                                      | Data types (`Type`) and Pony's bundled type qualifiers (see §6.2).                                                                       |
+| **Deep Immutability**    | Intrinsic guarantee that *no mutable state is reachable anywhere* from a value (`ModalKindTable.isDeeplyImmutable`): core scalars, `null`, `frozen T`, deep `record`s, stateless `object`s, `range`s, `entry` of deeply immutable parts, and curated immutable Java types.                                                                       | Binding immutability (`def`) and shallow `const` read-only borrowing.                                                                    |
 | **Function Effect**      | Behavioral and relational contract on invoking a callable (`EffectSet` / `Purity` lattice: `@HERMETIC`, `@DETERMINISTIC`, `@NOTHROW`, `@TERMINATING`, plus algebraic laws and `fn calling f` forwarding).                                                                                                                                        | Reference capabilities of individual parameter/receiver slots.                                                                           |
 | **Axiom (`axiom`)**      | An audited static trust declaration asserting a Data Type invariant (`class notnull`, `immutable`, future `send`/`sync`), Reference Capability (`mut`, `shared`, `unique`), or Function Effect (`pure`, `volatile`, `nothrow`, `associative`, ...) across a boundary the compiler cannot verify structurally (primarily Java/Wasm host interop). | Compiler-verified Babble declarations.                                                                                                   |
 
@@ -90,8 +90,8 @@ The single most common mental-model trap in Babble is conflating **binding**, **
 |                    Kind                     |                                       Surface Syntax                                        |                                       What Is Forbidden                                       |                                       What Remains Allowed                                        |
 |---------------------------------------------|---------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
 | **1. Binding immutability** (`BIP034`)      | `def x = Box(1)` *(vs. `var x = Box(1)`)*                                                   | Reassigning `x = Box(2)`                                                                      | Mutating the object `x` points to (`x.val = 2`, if `Box.val` is `var` and `x` is local/`mut`)     |
-| **2. Reference immutability** (Hierarchy 2) | `fn (b: Box)` *(default `@CONST`, vs. `fn (mut b: Box)`)*                                   | Mutating `b` or calling `mut` methods on `b` *inside this callee*                             | The *caller* may still hold a mutable alias to the same `Box` and mutate it before/after the call |
-| **3. Deep type immutability** (Hierarchy 1) | `def fb: frozen Box = freeze(Box(1))` *(or `record Vec3(x: double, y: double, z: double)`)* | Mutating *any* object reachable from `fb`, *anywhere*, *forever* (zero mutable aliases exist) | Freely sharing `fb` across fields, collections, closures, and `@CONST @BORROWED` reads            |
+| **2. Reference immutability** (Hierarchy 2) | `fn (b: Box)` *(default `const`, vs. `fn (mut b: Box)`)*                                    | Mutating `b` or calling `mut` methods on `b` *inside this callee*                             | The *caller* may still hold a mutable alias to the same `Box` and mutate it before/after the call |
+| **3. Deep type immutability** (Hierarchy 1) | `def fb: frozen Box = freeze(Box(1))` *(or `record Vec3(x: double, y: double, z: double)`)* | Mutating *any* object reachable from `fb`, *anywhere*, *forever* (zero mutable aliases exist) | Freely sharing `fb` across fields, collections, closures, and `const borrowed` reads              |
 
 ```babble
 def b = Box(1)          ;; 1. Binding is immutable (`def`), object is mutable & `unique`
@@ -99,8 +99,8 @@ b.val = 2               ;; OK: mutating `unique` local object
 ;; b = Box(3)           ;; ERROR: Cannot assign to immutable binding b (`def`)
 
 def readOnly = fn (x: Box): int -> (
-    ;; x.val = 9        ;; ERROR: Cannot mutate parameter x (reference is @CONST)
-    x.val               ;; OK: reading through @CONST @BORROWED reference
+    ;; x.val = 9        ;; ERROR: Cannot mutate parameter x (reference is const)
+    x.val               ;; OK: reading through const borrowed reference
 )
 
 def fb: frozen Box = freeze(b)  ;; 3. Deep type immutability (`b` is now @MOVED)
@@ -118,10 +118,10 @@ Following `BIP007` §3 and `BIP016` §6.1, internal compiler states use **`@UPPE
 | **Data Types**        | `frozen T`                                                          | `Type.Frozen` (`Type.frozen(T)`)                                                             | Unfrozen `T`                                                     |
 | **Data Types**        | `T?` / `T!`                                                         | `Type.Union(T, NULL)` / non-null `T`                                                         | Non-nullable `T`                                                 |
 | **Data Types**        | `A \| B`, `A & B`                                                   | `Type.Union`, `Type.Intersection`                                                            | —                                                                |
-| **Ref. Capabilities** | *(omitted on param / `this`)*                                       | `@CONST` + `@BORROWED` (`mut=false, borrow=true`)                                            | `@CONST @BORROWED` *(untouched, non-escaping)*                   |
-| **Ref. Capabilities** | `mut` *(on param or `fn mut`)*                                      | `@MUTABLE` (`mut=true` / `mutThis=true`)                                                     | `@CONST` (`mut=false`)                                           |
-| **Ref. Capabilities** | `shared` *(on param or `fn shared`)*                                | `@SHARED` (`explicitShared=true, borrow=false`)                                              | `@BORROWED` (`borrow=true`)                                      |
-| **Ref. Capabilities** | `unique` *(on param or `: unique R`)*                               | `@UNIQUE` (`unique=true` / `uniqueResult=true`)                                              | `@BORROWED` (param) / non-unique (return)                        |
+| **Ref. Capabilities** | *(omitted on param / `this`)*                                       | `const` + `borrowed` (`mut=false, borrow=true`)                                              | `const borrowed` *(untouched, non-escaping)*                     |
+| **Ref. Capabilities** | `mut` *(on param or `fn mut`)*                                      | `@MUTABLE` (`mut=true` / `mutThis=true`)                                                     | `const` (`mut=false`)                                            |
+| **Ref. Capabilities** | `shared` *(on param or `fn shared`)*                                | `@SHARED` (`explicitShared=true, borrow=false`)                                              | `borrowed` (`borrow=true`)                                       |
+| **Ref. Capabilities** | `unique` *(on param or `: unique R`)*                               | `@UNIQUE` (`unique=true` / `uniqueResult=true`)                                              | `borrowed` (param) / non-unique (return)                         |
 | **Ref. Capabilities** | `move(x)` / `freeze(x)`                                             | Kill effect → `Origin.MOVED`                                                                 | Auto-inferred `move` on provable last use                        |
 | **Function Effects**  | `fn (...)` *(typed)*                                                | `@HERMETIC @DETERMINISTIC` (`Purity.PURE` or `CONTEXTUALLY_PURE`)                            | Pure-by-default (`@NOTHROW` & `@TERMINATING` inferred on bodies) |
 | **Function Effects**  | `fn volatile (...)`                                                 | `@HERMETIC`, `!@DETERMINISTIC` (`Purity.SIDE_EFFECT_FREE` / `CONTEXTUALLY_SIDE_EFFECT_FREE`) | `@DETERMINISTIC`                                                 |
@@ -175,19 +175,19 @@ Key lattice laws:
 
 ### 3.2 Variance Depends on Access Mode
 
-Babble computes **per-type-parameter covariance** (`BIP011-D8`, `BIP032`) based on whether the container is accessed in an **owned/mutable mode** (`readOnly = false`) or a **read-only mode** (`readOnly = true`, i.e., `frozen T` or `@CONST @BORROWED` parameter):
+Babble computes **per-type-parameter covariance** (`BIP011-D8`, `BIP032`) based on whether the container is accessed in an **owned/mutable mode** (`readOnly = false`) or a **read-only mode** (`readOnly = true`, i.e., `frozen T` or `const borrowed` parameter):
 
-|                       Generic Type                       |                                             Owned / `shared` / `mut` (`readOnly = false`)                                              |                                                                    `@CONST @BORROWED` or `frozen T` (`readOnly = true`)                                                                    |
-|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `list of T`, `set of T`, `sortedset of T`, `array of T`  | **Invariant** *(prevents heap pollution)*                                                                                              | **Covariant** (`list of Dog <: list of Animal`)                                                                                                                                            |
-| `map of (K, V)`, `sortedmap of (K, V)`                   | **Invariant** in `K` and `V`                                                                                                           | **Covariant** in `K` and `V`                                                                                                                                                               |
-| `range of T`, `entry of (K, V)`, `java.util.Optional<T>` | **Covariant** *(inherently immutable)*                                                                                                 | **Covariant**                                                                                                                                                                              |
-| Babble `record` / `class` / `interface` of `T`           | **Covariant** only if *every* member/field uses `T` strictly in positive positions (no `var` fields, no `mut` or contravariant params) | **Covariant** if every `@CONST` member uses `T` strictly in positive positions (`var` writes & `mut` methods are forbidden, while contravariant non-`mut` methods still force invariance!) |
+|                       Generic Type                       |                                             Owned / `shared` / `mut` (`readOnly = false`)                                              |                                                                    `const borrowed` or `frozen T` (`readOnly = true`)                                                                     |
+|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `list of T`, `set of T`, `sortedset of T`, `array of T`  | **Invariant** *(prevents heap pollution)*                                                                                              | **Covariant** (`list of Dog <: list of Animal`)                                                                                                                                           |
+| `map of (K, V)`, `sortedmap of (K, V)`                   | **Invariant** in `K` and `V`                                                                                                           | **Covariant** in `K` and `V`                                                                                                                                                              |
+| `range of T`, `entry of (K, V)`, `java.util.Optional<T>` | **Covariant** *(inherently immutable)*                                                                                                 | **Covariant**                                                                                                                                                                             |
+| Babble `record` / `class` / `interface` of `T`           | **Covariant** only if *every* member/field uses `T` strictly in positive positions (no `var` fields, no `mut` or contravariant params) | **Covariant** if every `const` member uses `T` strictly in positive positions (`var` writes & `mut` methods are forbidden, while contravariant non-`mut` methods still force invariance!) |
 
 ```babble
 def printNames = fn (animals: list of Animal): null -> ( ... )
 def dogs = list of Dog ()
-printNames(dogs)     ;; OK: `animals` is @CONST @BORROWED -> read-only covariant!
+printNames(dogs)     ;; OK: `animals` is const borrowed -> read-only covariant!
 
 def addCat = fn (mut animals: list of Animal, c: Cat): null -> ( animals.add(c); null )
 ;; addCat(dogs, Cat()) ;; ERROR: `mut` slot is invariant (prevents storing a Cat in `list of Dog`)
@@ -220,19 +220,19 @@ Reference capabilities describe **how a specific binding, parameter, receiver (`
 
 ### 4.1 The Two Axes: Ownership/Escape × Mutability
 
-|              Ownership \ Mutability              |                                                                                     `@CONST` *(default — read-only)*                                                                                     |                                        `mut` *(`@MUTABLE` — may write)*                                         |
+|              Ownership \ Mutability              |                                                                                     `const` *(default — read-only)*                                                                                      |                                        `mut` *(`@MUTABLE` — may write)*                                         |
 |--------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
-| **`@BORROWED`** *(default — frame-local loan)*   | `x: T` / `fn (...)` — may read and return-through-borrow (`BIP016-D10`); cannot store past call or mutate                                                                                                | `mut x: T` / `fn mut (...)` — may mutate within call with static call-site exclusivity; cannot store past call  |
+| **`borrowed`** *(default — frame-local loan)*    | `x: T` / `fn (...)` — may read and return-through-borrow (`BIP016-D10`); cannot store past call or mutate                                                                                                | `mut x: T` / `fn mut (...)` — may mutate within call with static call-site exclusivity; cannot store past call  |
 | **`shared`** *(`@SHARED` — may escape)*          | `shared x: T` / `fn shared (...)` — may retain in fields, collections, globals, or escaping closures; cannot mutate                                                                                      | `mut shared x: T` / `fn mut shared (...)` — may both mutate and retain past call                                |
 | **`unique`** *(`@UNIQUE` — sole-owner transfer)* | `unique x: T` / `: unique R` — **consumes** caller's ownership via `move(x)`; callee becomes sole owner and may mutate privately even in a pure function *(making `mut` redundant as a caller contract)* | *(redundant on consuming `unique` param; `unique` return `: unique R` yields a fresh mutable sole-owned graph)* |
 
 #### Capability Order & Subtyping Polarity
 
 - **Value / argument capability order (what a caller holds):**
-  $$\texttt{unique} \quad <:\quad \texttt{shared} \quad <:\quad \texttt{@BORROWED}$$
-  - A `unique` value can satisfy any slot (`unique` via move, `shared` via irreversible demotion, or `@BORROWED` via call-scoped loan).
-  - A `shared` value can satisfy `shared` or `@BORROWED`, never `unique`.
-  - A `@BORROWED` value can only be re-borrowed to `@BORROWED`, never stored as `shared` or moved as `unique`.
+  $$\texttt{unique} \quad <:\quad \texttt{shared} \quad <:\quad \texttt{borrowed}$$
+  - A `unique` value can satisfy any slot (`unique` via move, `shared` via irreversible demotion, or `borrowed` via call-scoped loan).
+  - A `shared` value can satisfy `shared` or `borrowed`, never `unique`.
+  - A `borrowed` value can only be re-borrowed to `borrowed`, never stored as `shared` or moved as `unique`.
 - **Function parameter subtyping (contravariant — demanding less is a subtype):**
   $$\texttt{fn (x: T)} \quad <:\quad \texttt{fn (shared x: T)} \quad <:\quad \texttt{fn (unique x: T)}$$
   $$\texttt{fn (x: T)} \quad <:\quad \texttt{fn (mut x: T)}$$
@@ -247,19 +247,19 @@ stateDiagram-v2
     unique --> unique: "move(x) — invalidates source (@MOVED)"
     unique --> frozen: "freeze(x) — consumes, irreversible -> frozen T"
     unique --> shared: "alias / store / pass to shared (irreversible)"
-    unique --> borrowed: "pass to @BORROWED slot (stays unique after call*)"
-    shared --> borrowed: "pass to @BORROWED slot (stays shared after call)"
-    frozen --> borrowed: "pass to @CONST @BORROWED slot (stays frozen*)"
-    borrowed --> borrowed: "re-borrow to nested @BORROWED callee"
+    unique --> borrowed: "pass to borrowed slot (stays unique after call*)"
+    shared --> borrowed: "pass to borrowed slot (stays shared after call)"
+    frozen --> borrowed: "pass to const borrowed slot (stays frozen*)"
+    borrowed --> borrowed: "re-borrow to nested borrowed callee"
 ```
 
-- *`unique --> borrowed`:* stays `unique` after a `@CONST` call and after a `hermetic mut` call whose arguments are `unique` or deeply immutable; demotes to `shared` if a `shared` reference may be stored into the graph (`BIP007-D6`) or if a non-`unique` mutable alias is returned via return-through-borrow (`BIP016-D10`).
+- *`unique --> borrowed`:* stays `unique` after a `const` call and after a `hermetic mut` call whose arguments are `unique` or deeply immutable; demotes to `shared` if a `shared` reference may be stored into the graph (`BIP007-D6`) or if a non-`unique` mutable alias is returned via return-through-borrow (`BIP016-D10`).
 - *`frozen --> borrowed`:* permitted only when the callee's return type cannot smuggle a non-frozen alias (§6.1 Bridge 3).
 - *Locals only:* `unique` ownership is tracked exclusively on **function-local bindings not captured by any closure**. Top-level, module, static, and captured bindings are always `@EXTERNAL` (`shared`).
 
 ### 4.3 Shallow Local-Container Modality (`BIP016-D9`, `BIP027-I5`)
 
-Storing a `@BORROWED` or `shared` element into a freshly allocated local `list` (e.g., collecting parameter references to iterate locally inside a pure function) demotes the container from deep `unique` (it can no longer be `freeze(...)`d or returned as `: unique`), **yet its outer shell has still never escaped**. Babble's **shallow modality** (`Origin.shallow`) keeps the container's own shell locally mutable inside a pure function while separately tracking the provenance (`Provenance`) of its elements — propagating element provenance on reads, deep mutations, or escapes, never confusing shell mutation with parameter mutation.
+Storing a `borrowed` or `shared` element into a freshly allocated local `list` (e.g., collecting parameter references to iterate locally inside a pure function) demotes the container from deep `unique` (it can no longer be `freeze(...)`d or returned as `: unique`), **yet its outer shell has still never escaped**. Babble's **shallow modality** (`Origin.shallow`) keeps the container's own shell locally mutable inside a pure function while separately tracking the provenance (`Provenance`) of its elements — propagating element provenance on reads, deep mutations, or escapes, never confusing shell mutation with parameter mutation.
 
 ### 4.4 Two Strengths of `mut` Exclusivity (`BIP007-D9`)
 
@@ -342,8 +342,8 @@ The three hierarchies are orthogonal by default and interact **only** through se
 
 #### Bridge 1 — `Type.Function` Unifies All Three Hierarchies
 
-A function type `fn <effects> (p1, ..., pn): [unique] R` carries Data Types (`T_i`, `R`), Reference Capabilities (per-slot `mut`/`shared`/`unique`/`@BORROWED`, receiver `mutThis`/`borrowThis`, return `uniqueResult`), and Function Effects (`EffectSet` + `calling`). Subtyping `actual <: target` checks all three simultaneously:
-- **Contravariant in parameters:** `target.T_i <: actual.T_i`, `actual.mut_i => target.mut_i`, and `actual` demands no stricter ownership than `target` (`@BORROWED <: shared <: unique`).
+A function type `fn <effects> (p1, ..., pn): [unique] R` carries Data Types (`T_i`, `R`), Reference Capabilities (per-slot `mut`/`shared`/`unique`/`borrowed`, receiver `mutThis`/`borrowThis`, return `uniqueResult`), and Function Effects (`EffectSet` + `calling`). Subtyping `actual <: target` checks all three simultaneously:
+- **Contravariant in parameters:** `target.T_i <: actual.T_i`, `actual.mut_i => target.mut_i`, and `actual` demands no stricter ownership than `target` (`borrowed <: shared <: unique`).
 - **Covariant in return & effects:** `actual.R <: target.R`, `target.uniqueResult => actual.uniqueResult`, and `actual.EffectSet <: target.EffectSet`.
 
 #### Bridge 2 — `freeze(unique x) -> frozen T` *(Hierarchy 2 → Hierarchy 1)*
@@ -358,16 +358,16 @@ def buildLookup = fn (): frozen map of (string, int) -> (
 )
 ```
 
-#### Bridge 3 — `frozen T <: @CONST @BORROWED T` + Return-Through-Borrow Gate *(Hierarchy 1 → Hierarchy 2, `BIP016-D10`)*
+#### Bridge 3 — `frozen T <: const borrowed T` + Return-Through-Borrow Gate *(Hierarchy 1 → Hierarchy 2, `BIP016-D10`)*
 
-A `frozen T` value may be lent to any `@CONST @BORROWED T` parameter **only when the callee's return type cannot smuggle out an unfrozen mutable alias** (i.e., the return type is deeply immutable or `: unique R`).
+A `frozen T` value may be lent to any `const borrowed T` parameter **only when the callee's return type cannot smuggle out an unfrozen mutable alias** (i.e., the return type is deeply immutable or `: unique R`).
 
 ```babble
 def sum = fn (xs: list of int): int -> ( ... )
 def unwrap = fn (b: Box): Box -> ( b )
 
 def fxs: frozen list of int = freeze(list of int ())
-sum(fxs)              ;; OK: `xs` is @CONST @BORROWED and return `int` is deeply immutable
+sum(fxs)              ;; OK: `xs` is const borrowed and return `int` is deeply immutable
 
 def fb: frozen Box = freeze(Box(1))
 ;; def m: Box = unwrap(fb)  ;; REJECTED: return type `Box` could smuggle mutable alias to `fb`!
@@ -378,15 +378,15 @@ def fb2 = id(fb)            ;; OK: generic `id of T` infers `T = frozen Box` dir
 
 A pure-by-default function (`@HERMETIC @DETERMINISTIC`) forbids mutating parameters, `this`, or globals, **but allows mutating freshly allocated `unique` local objects** (and shallow local containers, §4.3) via `hermetic mut` methods (such as `list.add`, `map.put`, or `fn mut` helpers) — eliminating Haskell-style `ST` monad ceremony while remaining 100% observationally pure.
 
-#### Bridge 5 — `@CONST @BORROWED` & `frozen` Unlock Read-Only Generic Covariance *(Hierarchy 2 → Hierarchy 1, `TypeVariance`)*
+#### Bridge 5 — `const borrowed` & `frozen` Unlock Read-Only Generic Covariance *(Hierarchy 2 → Hierarchy 1, `TypeVariance`)*
 
-Mutable generic containers (`list of T`, `array of T`, `map of (K, V)`) are invariant under owned/`mut`/`shared` access, but become **covariant** when viewed through either a `@CONST @BORROWED` Reference Capability or a `frozen T` Data Type (§3.2).
+Mutable generic containers (`list of T`, `array of T`, `map of (K, V)`) are invariant under owned/`mut`/`shared` access, but become **covariant** when viewed through either a `const borrowed` Reference Capability or a `frozen T` Data Type (§3.2).
 
 #### Bridge 6 — Closures & Capture Semantics *(All 3 Hierarchies, `BIP016` + `BIP034`)*
 
 - Capturing an immutable `def` local captures **by value** (`IrEffect.PURE_NOTHROW`, no `Cell` allocation) and keeps the closure pure if the captured value is deeply immutable (or only read non-mutably).
 - Capturing a mutable `var` local allocates a `Cell`; reading a `var` drops `@DETERMINISTIC` (`volatile`), and writing it drops `@HERMETIC` (`io`).
-- A closure that does not escape its enclosing call is a **frame-local `@BORROWED` closure** (may capture `@BORROWED` parameters); returning or storing a closure requires captured parameters/`this` to be `shared`.
+- A closure that does not escape its enclosing call is a **frame-local `borrowed` closure** (may capture `borrowed` parameters); returning or storing a closure requires captured parameters/`this` to be `shared`.
 - `unique` local bindings can **never** be captured by a closure (`@UNIQUE` is strictly non-escaping, single-owner).
 
 #### Bridge 7 — Constructors (`init`, `BIP040`) & `record`s *(All 3 Hierarchies)*
@@ -399,12 +399,12 @@ Documenting the clean model also means being honest about its three intentional 
 
 1. **Babble "Reference Capabilities" vs. Pony's Bundled Capabilities:**
    In Pony, reference capabilities (`iso`, `val`, `ref`, `box`, `trn`, `tag`) are **bundled type qualifiers** that simultaneously encode aliasing, local mutation, and cross-actor sending on every type. Babble deliberately **decomposes** them:
-   - *Ownership/escape* (`unique`, `shared`, `@BORROWED`) and *mutability* (`@CONST`, `mut`) stay **orthogonal per-slot modifiers** (Hierarchy 2), avoiding a 6-way qualifier matrix on every type name.
+   - *Ownership/escape* (`unique`, `shared`, `borrowed`) and *mutability* (`const`, `mut`) stay **orthogonal per-slot modifiers** (Hierarchy 2), avoiding a 6-way qualifier matrix on every type name.
    - *Deep immutability* (`frozen T`) is separated into Hierarchy 1 (§6.2 #2 below).
    - *Thread-safety* (`BIP043`) is separated into structural marker interfaces + `@THREADSAFE` (§7).
      Readers familiar with Pony should remember that Babble's "Reference Capability" refers to the *per-slot* pair `(ownership, mutability)` rather than a type constructor.
 2. **Why `frozen T` Lives in Data Types (Hierarchy 1) Instead of Reference Capabilities (Hierarchy 2):**
-   `unique`, `shared`, `@BORROWED`, and `mut` exist only on call signatures and local flow analysis — you cannot write a class field `def xs: unique list of int` (top-level/heap fields can be shared through their owning object). Deep immutability, by contrast, **must survive** inside fields, generic collections (`list of frozen Box`), return types, and `is` narrowing. Placing `frozen T` in Hierarchy 1 (`Type.Frozen`) gives it full compositional type power while keeping Hierarchy 2 strictly lexical and flow-sensitive.
+   `unique`, `shared`, `borrowed`, and `mut` exist only on call signatures and local flow analysis — you cannot write a class field `def xs: unique list of int` (top-level/heap fields can be shared through their owning object). Deep immutability, by contrast, **must survive** inside fields, generic collections (`list of frozen Box`), return types, and `is` narrowing. Placing `frozen T` in Hierarchy 1 (`Type.Frozen`) gives it full compositional type power while keeping Hierarchy 2 strictly lexical and flow-sensitive.
 3. **`BIP027`'s `ModalKindTable.Axis` (`CONTENTION`/`PORTABILITY`) vs. `BIP043`'s `Send`/`Sync`:**
    [`ModalKindTable.java`](../../src/main/java/org/babblelang/analysis/ModalKindTable.java) (`BIP027-I5`) already introduced two OxCaml-inspired internal modal axes — `CONTENTION` (safe shared reads) and `PORTABILITY` (safe cross-thread transfer) — alongside `Reachability.Origin`'s shallow modality. Meanwhile, draft `BIP043` exposes thread-safety at the surface as two Rust-inspired structural marker interfaces (`Send` and `Sync`, naming open in `BIP043-Q1`). As §7.2 shows, these are **not competing mechanisms**: `ModalKindTable` is the exact Layer 1 engine that implements `BIP043`'s Layer 2 structural traits!
 
@@ -431,7 +431,7 @@ flowchart TB
 
     subgraph H2["2. Reference Capabilities (ZERO new keywords)"]
         direction TB
-        R_SAME["Same 2 axes: {unique, shared, @BORROWED} x {@CONST, mut}"]
+        R_SAME["Same 2 axes: {unique, shared, borrowed} x {const, mut}"]
         R_PAR["Structured parallelism reuses existing rules:\n• Scoped read-only borrow of unique (stays unique after join)\n• Disjoint in-place mut of unique array/list (BIP007-D6)\n• Disjoint move(unique) across parallel (...) siblings"]
         R_SAME --- R_PAR
     end
@@ -450,11 +450,11 @@ flowchart TB
 
 ### 7.1 Before / After Delta Across All Three Hierarchies
 
-|           Hierarchy           |                               Today (Implemented, §2–§6)                                |                                                                                                                                                                             Delta Added by Draft `BIP043`                                                                                                                                                                              |
-|-------------------------------|-----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **1. Data Types**             | `Type` lattice (`nothing`..`any?`, `interface` / `A & B`, `frozen T`, `ModalKindTable`) | Adds two **built-in, auto-derived, erased TitleCase marker interfaces** (`Send` and `Sync`; exact names open in `BIP043-Q1`) inside the existing interface / `BIP022` intersection lattice. Pure Babble types derive them structurally; Java classes default `!Send, !Sync` until blessed via `axiom ...: class send [sync]`.                                                          |
-| **2. Reference Capabilities** | `{unique, shared, @BORROWED}` × `{@CONST, mut}` + `Reachability.Origin`                 | **Zero new reference-capability keywords.** Reuses `unique` + `@CONST @BORROWED` for scoped read-only borrowing across structured joins, `unique` + `BIP007-D6` alias-freedom for disjoint in-place mutation (`parallel.fill` / `mapInPlace` / `forEachMut`), and `move(...)` definite-unassignment for disjoint sibling branches in `parallel (def a = e1; def b = e2) [then (...)]`. |
-| **3. Function Effects**       | `Purity` (`nothrow`..`io`), `@TERMINATING`, 5 algebraic laws, `fn calling f`            | Adds one covariant effect flag **`@THREADSAFE` (`threadsafe`)**: auto-inferred on pure-by-default Babble functions (when captures are `Sync` / disjoint moved `unique` `Send` and callees are `@THREADSAFE`), opt-in on `io`/`volatile`/`mut`/Java axioms, and forwarded by `fn calling f`. Existing `associative`/`commutative` certify `parallel.reduce`.                            |
+|           Hierarchy           |                               Today (Implemented, §2–§6)                                |                                                                                                                                                                            Delta Added by Draft `BIP043`                                                                                                                                                                             |
+|-------------------------------|-----------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **1. Data Types**             | `Type` lattice (`nothing`..`any?`, `interface` / `A & B`, `frozen T`, `ModalKindTable`) | Adds two **built-in, auto-derived, erased TitleCase marker interfaces** (`Send` and `Sync`; exact names open in `BIP043-Q1`) inside the existing interface / `BIP022` intersection lattice. Pure Babble types derive them structurally; Java classes default `!Send, !Sync` until blessed via `axiom ...: class send [sync]`.                                                        |
+| **2. Reference Capabilities** | `{unique, shared, borrowed}` × `{const, mut}` + `Reachability.Origin`                   | **Zero new reference-capability keywords.** Reuses `unique` + `const borrowed` for scoped read-only borrowing across structured joins, `unique` + `BIP007-D6` alias-freedom for disjoint in-place mutation (`parallel.fill` / `mapInPlace` / `forEachMut`), and `move(...)` definite-unassignment for disjoint sibling branches in `parallel (def a = e1; def b = e2) [then (...)]`. |
+| **3. Function Effects**       | `Purity` (`nothrow`..`io`), `@TERMINATING`, 5 algebraic laws, `fn calling f`            | Adds one covariant effect flag **`@THREADSAFE` (`threadsafe`)**: auto-inferred on pure-by-default Babble functions (when captures are `Sync` / disjoint moved `unique` `Send` and callees are `@THREADSAFE`), opt-in on `io`/`volatile`/`mut`/Java axioms, and forwarded by `fn calling f`. Existing `associative`/`commutative` certify `parallel.reduce`.                          |
 
 ### 7.2 Unifying `ModalKindTable.Axis` (`BIP027`) with `BIP043` (`Send` / `Sync`)
 
@@ -478,6 +478,6 @@ When designing a new language feature or static guarantee, use this decision tab
 |                                                       Question About the New Static Property                                                        |              Target Hierarchy               |                                             Compiler Home                                              |                                                                                                   Examples                                                                                                    |
 |-----------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------|--------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Does it describe **what a value is** and must it **survive fields, collections, returns, and generics**?                                            | **Hierarchy 1 — Data Types**                | `Type`, `TypeAlgebra`, `TypeVariance`, `ModalKindTable`, `IntBounds`                                   | `range of T` (`BIP031`), `frozen T` (`BIP007`), `A & B` (`BIP022`), `int(> 0)` (`BIP047-P6`–`P7`; Layer 1 inferred bounds in `BIP047-I1`–`I5`), `tensor of (DType, ...)` (`BIP033`), `Send`/`Sync` (`BIP043`) |
-| Does it describe **aliasing, lifetime/escape, or write permission of a specific binding or call-site slot**?                                        | **Hierarchy 2 — Reference Capabilities**    | `Type.Parameter`, `Reachability` (`Origin`, `Provenance`, `PathKey`)                                   | `unique`, `shared`, `@BORROWED`, `mut`, `move`, shallow local container modality, scoped `unique` borrowing (`BIP043`)                                                                                        |
+| Does it describe **aliasing, lifetime/escape, or write permission of a specific binding or call-site slot**?                                        | **Hierarchy 2 — Reference Capabilities**    | `Type.Parameter`, `Reachability` (`Origin`, `Provenance`, `PathKey`)                                   | `unique`, `shared`, `borrowed`, `mut`, `move`, shallow local container modality, scoped `unique` borrowing (`BIP043`)                                                                                         |
 | Does it describe **what invoking a callable does** (side effects, non-determinism, exceptions, termination, thread-safety) or an **algebraic law**? | **Hierarchy 3 — Function Effects**          | `Effect`, `EffectSet`, `Purity`, `SymbolicEffectSummary`, `AlgebraicVerifier`, `SizeChangeTermination` | `io`, `volatile`, `nothrow`, `@TERMINATING`, `associative`/`monotone`/`injective`, `fn calling f`, `@THREADSAFE` (`BIP043`)                                                                                   |
 | Is it about **whether a variable/field name may be reassigned** (`=`), or an **optimizer-only barrier**?                                            | **Orthogonal discipline** *(outside all 3)* | `BlockScopes`, `FieldInitAnalysis`, `HirNameInitAnalysis`, `HirExpr.Literally`                         | `def` vs. `var` (`BIP034`), definite single assignment in `init` (`BIP040`), `lazy def` / `scoped def` (`BIP018`), `literally (...)` (`BIP048`)                                                               |

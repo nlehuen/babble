@@ -1,4 +1,4 @@
-# Capability soundness and adversarial counterexamples (`BIP053-P3`, `BIP032`)
+# Capability soundness and adversarial counterexamples (`BIP053-I3`, `BIP032`)
 
 Adversarial soundness suite enforcing invariant $\mathcal{I}$ (*no live `mut` reference reaches any
 node of a `const unique` or `const shared` graph*), frame confinement of `borrowed` / `mut borrowed`

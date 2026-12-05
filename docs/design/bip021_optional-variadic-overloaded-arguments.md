@@ -402,7 +402,7 @@ maxOf(...firstList, ...secondList, 5, -12)   ;; any number of spreads and plain 
 java.lang.String.format("%s-%s", ...parts)   ;; into a Java varargs array
 ```
 
-So **nothing is copied when caller and callee follow the same convention**, and the conversions callers would otherwise write by hand (`list(from: …)`, `toArray`, wrapping an array) disappear when they do not. A copy is a fresh value (`unique`), so passing it costs no effect; passing as is or viewed only reads `e` (`@BORROWED`).
+So **nothing is copied when caller and callee follow the same convention**, and the conversions callers would otherwise write by hand (`list(from: …)`, `toArray`, wrapping an array) disappear when they do not. A copy is a fresh value (`unique`), so passing it costs no effect; passing as is or viewed only reads `e` (`borrowed`).
 
 * A spread fills exactly **one** parameter: the rest when the spread stands at or after the rest's position, the parameter at its position or of its name otherwise. Spreading the elements of one iterable over several fixed parameters (`f(...pair)` for `f(a, b)`) stays refused (`BIP021-Q4`): its arity is unknowable statically. Only a rest takes several spreads and plain arguments together, in any order and any number. This is why `maxOf` above takes `xs: int...` rather than `fn (first: int, rest: int...)`: with that signature, the first spread would land on `first`, an `int`, and the call is refused; the function then checks for an empty `xs` itself.
 * A spread into a parameter that takes no sequence is `Spread into a parameter that takes no sequence: x`. A bare `java.util.Iterator` is not spread: it cannot be iterated twice.

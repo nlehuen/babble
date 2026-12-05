@@ -10,11 +10,11 @@
 
 ---
 
-> **Alignment note (2026-12-04):** `BIP043-P1` (thread-safe `Interpreter`) has zero prerequisites and can land anytime. Before settling `BIP043-Q1`–`Q6` and starting `BIP043-P2`–`P6`, this draft will be refreshed onto [`BIP053-I2`, `BIP053-P3`](bip053_unified-capabilities-alias-heap-and-typed-tree.md)'s 2×3 `{const, mut} × {unique, @BORROWED, shared}` capability grid: `const shared T` (with `T <: Send`) is automatically `Sync` (retiring the `frozen U` special cases in §2–§3), type-side modifiers (`items: mut unique list`) replace pre-name parameter modifiers (`BIP053-D10`), and `AliasHeap.isDeeplyUnique` directly subsumes `BIP043-Q4`. Pre-implementation formal verification (`BIP046-P4`) will likewise target the `BIP053` capability grid.
+> **Alignment note (2026-12-04):** `BIP043-P1` (thread-safe `Interpreter`) has zero prerequisites and can land anytime. Before settling `BIP043-Q1`–`Q6` and starting `BIP043-P2`–`P6`, this draft will be refreshed onto [`BIP053-I2`, `BIP053-I3`](bip053_unified-capabilities-alias-heap-and-typed-tree.md)'s 2×3 `{const, mut} × {unique, borrowed, shared}` capability grid: `const shared T` (with `T <: Send`) is automatically `Sync` (retiring the `frozen U` special cases in §2–§3), type-side modifiers (`items: mut unique list`) replace pre-name parameter modifiers (`BIP053-D10`), and `AliasHeap.isDeeplyUnique` directly subsumes `BIP043-Q4`. Pre-implementation formal verification (`BIP046-P4`) will likewise target the `BIP053` capability grid.
 
 ## 1. Summary & Vision
 
-Babble's existing effect and ownership system ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)) already gives the compiler deep knowledge of **purity** (`@HERMETIC`), **determinism** (`@DETERMINISTIC`), **ownership** (`unique`, `shared`, `@BORROWED`, `frozen T`), and **algebraic laws** (`associative`, `commutative`, `idempotent`). Yet multi-threaded Babble programs today — such as [`examples/raytracer/io/jvm/png.ba`](../../examples/raytracer/io/jvm/png.ba) — must drop down to raw `java.lang.Thread`, `AtomicInteger`, and unverified `fn io` closures, forfeiting both static data-race protection and WebAssembly portability.
+Babble's existing effect and ownership system ([bip007_effects.md](bip007_effects.md), [bip016_consolidating-effect-annotations.md](bip016_consolidating-effect-annotations.md), [bip017_higher-order-function-effects.md](bip017_higher-order-function-effects.md)) already gives the compiler deep knowledge of **purity** (`@HERMETIC`), **determinism** (`@DETERMINISTIC`), **ownership** (`unique`, `shared`, `borrowed`, `frozen T`), and **algebraic laws** (`associative`, `commutative`, `idempotent`). Yet multi-threaded Babble programs today — such as [`examples/raytracer/io/jvm/png.ba`](../../examples/raytracer/io/jvm/png.ba) — must drop down to raw `java.lang.Thread`, `AtomicInteger`, and unverified `fn io` closures, forfeiting both static data-race protection and WebAssembly portability.
 
 **BIP043** completes the parallelism vision sketched in [bip007_effects.md §10](bip007_effects.md#10-future-directions) with **verified structured data & task parallelism first** (`BIP043-D1`), plugging directly into Babble's existing three static hierarchies without adding a fourth (see [bip044_babble-hierarchies.md §7](bip044_babble-hierarchies.md#7-how-draft-bip043-parallelism-extends-the-three-hierarchies), and [bip046_formal-verification-strategies.md](bip046_formal-verification-strategies.md) for candidate pre-implementation Data-Race Freedom verification strategies):
 
@@ -168,7 +168,7 @@ parallel.forEach(0..<1000, fn io threadsafe (i: int): null -> (
 
 ### 3.1 Why Two Separate Structural Traits (`BIP043-D2`)
 
-Babble's existing ownership system (`unique`, `shared`, `@BORROWED`, `frozen T`) tracks **aliasing and mutability**, not **thread affinity** or **synchronized interior mutability**:
+Babble's existing ownership system (`unique`, `shared`, `borrowed`, `frozen T`) tracks **aliasing and mutability**, not **thread affinity** or **synchronized interior mutability**:
 
 |                           Concept                           |                          Example                          | Alias-isolated (`unique`)? | Safe to move across threads (`Send`)? |    Safe to share across threads (`Sync`)?    |
 |-------------------------------------------------------------|-----------------------------------------------------------|----------------------------|---------------------------------------|----------------------------------------------|
@@ -276,11 +276,11 @@ $$\text{fn io threadsafe } (\dots) \quad <:\quad \text{fn io } (\dots)$$
 
 A mutable `list of T` or `array of T` (where `T: Sync`) is `Send`, **not** `Sync`, because in general another alias could mutate it while workers read it. Requiring `Sync` on every parallel input would force callers to call irreversible `freeze(xs)` (or copy `xs`) even when they own `xs` uniquely and want to keep mutating it afterwards.
 
-Because every construct in `BIP043` is **structured** (the caller blocks until all worker threads have joined) and takes read-only inputs as **`@CONST @BORROWED`**:
+Because every construct in `BIP043` is **structured** (the caller blocks until all worker threads have joined) and takes read-only inputs as **`const borrowed`**:
 
 - When a caller passes a **`unique`** binding `xs` (of a `Send` type whose read operations are `threadsafe`, such as `list of T`, `array of T`, `set of T`, `map of (K, V)` with `Sync` elements/keys/values) into a structured read-only parallel slot (e.g. `parallel.map(xs, ...)`, or read-only capture in `parallel (...)`):
   1. `xs` is temporarily treated as **read-only and shared (`Sync`-view)** for the duration of the parallel construct — no sibling branch may mutate or `move` `xs`.
-  2. No other alias to `xs` exists (guaranteed by `unique`), and `@BORROWED` prevents any worker from retaining `xs` past the join.
+  2. No other alias to `xs` exists (guaranteed by `unique`), and `borrowed` prevents any worker from retaining `xs` past the join.
   3. Once the parallel construct joins, all workers are gone, so `xs` resumes its **`unique` mutable** state in the caller.
 
 This is the exact Babble counterpart to Rust's `std::thread::scope` / `rayon::par_iter(&xs)` borrowing `&Vec<T>` across threads for a bounded lexical scope.

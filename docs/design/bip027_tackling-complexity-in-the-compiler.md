@@ -152,7 +152,7 @@ Jane Street's OxCaml modal type system (`[Lor+24]` ICFP 2024, `[DRF25]` POPL 202
 
 |         Modal Axis          |                      Submoding Order ($\bot \le \top$)                       |        Babble Equivalent         |                                   Downstream Payoff                                   |
 |-----------------------------|------------------------------------------------------------------------------|----------------------------------|---------------------------------------------------------------------------------------|
-| **Locality**                | `global` (`shared`) $\le$ `local` (`borrowed`)                               | `shared` vs. default `@BORROWED` | Frame-local closures, `BIP014-I4` scalar replacement                                  |
+| **Locality**                | `global` (`shared`) $\le$ `local` (`borrowed`)                               | `shared` vs. default `borrowed`  | Frame-local closures, `BIP014-I4` scalar replacement                                  |
 | **Uniqueness**              | `unique` $\le$ `aliased`                                                     | `unique` vs. default             | Pure local mutation, `move`/`freeze`, `BIP014-I4` FBIP reuse (`[UdM19]`, `[RXdML21]`) |
 | **Contention / Mutability** | `uncontended` (`mut`) $\le$ `shared_read` (`frozen`/const) $\le$ `contended` | `mut` / default const / `frozen` | `BIP019` mutable-read determinism + parallel read sharing                             |
 | **Portability** *(future)*  | `portable` (`threadsafe`) $\le$ `nonportable`                                | `BIP007` §10 `threadsafe`        | Safe parallel combinators (`parallelMap`/`parallelReduce`)                            |

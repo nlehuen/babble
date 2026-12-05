@@ -18,7 +18,7 @@ import org.babblelang.analysis.model.Capability;
  * §4.6).
  *
  * <p>Combines backward {@link org.babblelang.analysis.typed.Liveness} with {@link AliasHeap} and
- * {@link CoreEffectAnalyzer}'s in-flight expression operand stack: while any live {@code @BORROWED}
+ * {@link CoreEffectAnalyzer}'s in-flight expression operand stack: while any live {@code borrowed}
  * binding (other than the target itself) or any already-evaluated operand of an unfinished
  * expression reaches a node in the target's mutable graph ({@code reachable(H, other) ∩
  * reachable(H, target) ≠ ∅}), the target cannot be moved, frozen, or transferred into a {@code
@@ -37,7 +37,7 @@ final class BorrowLiveness {
     record BorrowConflict(Object conflictingBinding, boolean inFlightOperand, Set<NodeId> shared) {}
 
     /**
-     * Checks that no live {@code @BORROWED} binding (other than {@code targetBinding}) and no
+     * Checks that no live {@code borrowed} binding (other than {@code targetBinding}) and no
      * in-flight expression operand reaches any node in {@code targetRef}'s reachable graph.
      *
      * <p>Returns {@code null} when the target is free of live borrows, or a {@link BorrowConflict}

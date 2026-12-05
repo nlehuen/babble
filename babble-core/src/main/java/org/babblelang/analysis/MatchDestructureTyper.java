@@ -17,7 +17,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Record and sequence destructuring pattern typing ({@code BIP038-I3}). Extracted from {@link
- * MatchTyper} for file-size headroom ahead of {@code BIP053-P3}.
+ * MatchTyper} for file-size headroom ahead of {@code BIP053-I3}.
  */
 final class MatchDestructureTyper {
     private final TypeChecker checker;

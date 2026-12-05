@@ -88,7 +88,7 @@ final class TypeAlgebra {
 
         /**
          * Whether type parameter {@code paramIndex} of Babble type {@code node} is sound to treat
-         * covariantly in the given access mode ({@code readOnly = true} for {@code const @BORROWED}
+         * covariantly in the given access mode ({@code readOnly = true} for {@code const borrowed}
          * views).
          */
         default boolean isBabbleParamCovariant(
@@ -106,8 +106,8 @@ final class TypeAlgebra {
 
         /**
          * Whether type parameter {@code paramIndex} of Java class/interface {@code raw} is sound to
-         * treat covariantly in the given access mode ({@code readOnly = true} for {@code
-         * const @BORROWED} views).
+         * treat covariantly in the given access mode ({@code readOnly = true} for {@code const
+         * borrowed} views).
          */
         default boolean isJavaParamCovariant(Class<?> raw, int paramIndex, boolean readOnly) {
             return readOnly
@@ -633,7 +633,7 @@ final class TypeAlgebra {
 
         /**
          * Generic arguments: covariant where {@code covariant} allows it (always for runtime
-         * representations), invariant otherwise; under a {@code const @BORROWED} outer reference,
+         * representations), invariant otherwise; under a {@code const borrowed} outer reference,
          * read-only covariant arguments compare capabilities by {@link Capability#view} ({@code
          * BIP053-D11}, §4.3.2), while invariant arguments require exact capability equality.
          */
@@ -1486,7 +1486,7 @@ final class TypeAlgebra {
     /**
      * Greatest lower bound (contravariant meet) of two parameter capabilities in the implicit
      * transfer order: the weakest capability {@code c} such that {@code c => a} and {@code c => b},
-     * or {@code null} when none exists (e.g. {@code mut @BORROWED} vs {@code const shared}).
+     * or {@code null} when none exists (e.g. {@code mut borrowed} vs {@code const shared}).
      */
     private static Capability paramCapabilityMeet(Capability a, Capability b) {
         if (a == b) {

@@ -1,6 +1,6 @@
 ;; Layer 3: JVM overlay for std/io (BIP051-D4, BIP051-D7, BIP051-D19).
 ;; Uses thread-safe integer handle tables so FileReader/FileWriter are unique and borrow-clean
-;; for io.using() @BORROWED escape enforcement without weakening Java io soundness.
+;; for io.using() borrowed escape enforcement without weakening Java io soundness.
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")

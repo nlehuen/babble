@@ -16,7 +16,7 @@ import org.babblelang.common.ClassShape;
 
 /**
  * Member-read and bound-method effect analysis. Extracted from {@link CoreEffectAnalyzer} for
- * file-size headroom ahead of {@code BIP053-P3} (viewpoint-adapted field reads and {@code mut
+ * file-size headroom ahead of {@code BIP053-I3} (viewpoint-adapted field reads and {@code mut
  * unique} base demotion). AST-free and reflection-free.
  */
 final class MemberReadEffectAnalyzer {

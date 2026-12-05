@@ -166,9 +166,9 @@ Every call slot — the receiver (`this`) and each parameter $p_0, \dots, p_{k-1
 
 ```java
 record SlotMode(
-        boolean mut,       // @MUTABLE vs @CONST
+        boolean mut,       // @MUTABLE vs const
         boolean shallow,   // true iff mutating only the shell (never elements); meaningful when mut=true
-        boolean borrow,    // @BORROWED (does not escape/retain) vs @SHARED (may store/escape)
+        boolean borrow,    // borrowed (does not escape/retain) vs @SHARED (may store/escape)
         boolean unique,    // @UNIQUE precondition (consumes unless borrow=true)
         boolean read       // reads mutable state reachable from this slot
 ) {
@@ -480,7 +480,7 @@ Because `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRule
 | **L3** | **`frozen` Deep Immutability**    | For any `CallContract` and any receiver, argument, or `CapturedSlot` with `mut=true` carrying `frozen`, if `!slot.allowsFrozen()` (i.e., `mut`, `unique`, or `!borrow`), `CallTransfer` **always** reports a violation.                                                                                              |
 | **L4** | **Unified `mut` Exclusivity**     | Whenever any two distinct participants in `[receiver, calleeCapturedSlots..., syncCallbackCapturedSlots..., args[]]` satisfy `Reachability.staticallyAliases(a, aShallow, b, bShallow)` and at least one requires exclusivity (`mut` or `unique`), `CallTransfer` **always** reports an exclusivity error.           |
 | **L5** | **`unique` Linearity**            | Consuming a live `unique` owner sets `env[owner] = MOVED`; any non-move aliasing or `!borrow` store demotes `uniqueOwner`; a `unique` return origin never carries `params`, `aliasesThis`, or `external` provenance.                                                                                                 |
-| **L6** | **`@BORROWED` Non-Escape**        | Passing a `@BORROWED` parameter or `this` into any `!borrow` slot — or returning it from a synchronous callback whose `returnSink` is `StoredIntoReceiver`, `StoredIntoParams`, or `Escaped` — **always** clears `borrow` / reports a borrow-escape diagnostic.                                                      |
+| **L6** | **`borrowed` Non-Escape**         | Passing a `borrowed` parameter or `this` into any `!borrow` slot — or returning it from a synchronous callback whose `returnSink` is `StoredIntoReceiver`, `StoredIntoParams`, or `Escaped` — **always** clears `borrow` / reports a borrow-escape diagnostic.                                                       |
 | **L7** | **Callback Soundness**            | For every synchronous `CallbackClause` and every member $m \in \text{membersOf}(\text{argType})$, the resulting effects are bounded above by `residual ⊔ effects(m)`; unknown/non-callable members widen to `EffectSet.IO_DECLARED`; every retained callback failing `retainedContract` is rejected.                 |
 | **L8** | **Exception Unwind Monotonicity** | For any call with `!contract.effects.isNothrow()` inside active `TryFrame`s, every `TryFrame.unwindEnv` absorbs all `MOVED` and demoted-owner updates performed during the call.                                                                                                                                     |
 

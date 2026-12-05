@@ -14,7 +14,7 @@ import org.babblelang.parser.BabbleParser;
 /**
  * Parsing and standalone type resolution for Babble-name axioms ({@code builtins.ba} and user
  * {@code axiom foo: fn ...}) and WebAssembly host-import axioms ({@code axiom wasm.<mod>.<name>: fn
- * ...}). Extracted from {@link AxiomData} for file-size headroom ahead of {@code BIP053-P3}.
+ * ...}). Extracted from {@link AxiomData} for file-size headroom ahead of {@code BIP053-I3}.
  */
 final class AxiomBuiltinParser {
     private AxiomBuiltinParser() {}

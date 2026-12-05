@@ -264,7 +264,7 @@ export def Arena = class () implements Closer (
     )
 )
 
-;; Scoped arena: callback receives a @BORROWED mutable Arena and must return a unique/immutable value,
+;; Scoped arena: callback receives a borrowed mutable Arena and must return a unique/immutable value,
 ;; statically rejecting any attempt to return the Arena or a borrowed ByteSlice after close (BIP051-D12).
 export def withArena = fn of T calling f (f: fn (mut Arena): mut unique T): mut unique T -> (
     def arena = Arena()

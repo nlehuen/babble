@@ -1,7 +1,7 @@
 package org.babblelang.analysis.model;
 
 /**
- * Unified 2×3 reference capability system ({@code BIP053-P3}, {@code BIP053-D1}–{@code D4}, {@code
+ * Unified 2×3 reference capability system ({@code BIP053-I3}, {@code BIP053-D1}–{@code D4}, {@code
  * BIP053-D14}):
  *
  * <pre>
@@ -152,9 +152,7 @@ public enum Capability {
         return this == CONST_UNIQUE || this == CONST_SHARED;
     }
 
-    /**
-     * Diagnostic label ({@code const @BORROWED}, {@code mut unique}, {@code const shared}, ...).
-     */
+    /** Diagnostic label ({@code const borrowed}, {@code mut unique}, {@code const shared}, ...). */
     public String display() {
         return display;
     }
