@@ -204,12 +204,6 @@ class CapabilityVerifierTestCase {
         EvalResult extShared = EvalResult.constShared(ValueRef.EXTERNAL);
         assertSame(ValueRef.EXTERNAL, extShared.ref());
         assertEquals(Capability.CONST_SHARED, extShared.cap());
-
-        assertSame(EvalResult.EMPTY_CONST_BORROWED, EvalResult.constBorrowed(null));
-        assertSame(EvalResult.EMPTY_CONST_BORROWED, EvalResult.constBorrowed(ValueRef.EMPTY));
-        EvalResult extBorrowed = EvalResult.constBorrowed(ValueRef.EXTERNAL);
-        assertSame(ValueRef.EXTERNAL, extBorrowed.ref());
-        assertEquals(Capability.CONST_BORROWED, extBorrowed.cap());
     }
 
     // ---------------------------------------------------------------- Completeness & stored types

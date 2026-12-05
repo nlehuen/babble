@@ -32,21 +32,7 @@ import org.babblelang.common.ClassShape;
  * <p>Runs automatically whenever {@code babble.verify=true} and analysis accepted the program with
  * zero diagnostics. Unlike {@link CoreEffectAnalyzer}, this checker performs no inference, alias
  * solving, or fixpoint iteration: it walks the final {@link TypedProgramTree} and cross-checks
- * {@link EffectChecker#nodeCapabilities} against ground-truth declared capabilities from the tree:
- *
- * <ol>
- *   <li>Every evaluated {@link TypedExpr} has a non-null capability and every function signature
- *       carries a non-null {@link Type.Function#returnCapability()}.
- *   <li>No {@code borrowed} or {@code unique} capability appears at any depth inside stored type
- *       positions (fields, static fields, and non-{@code const borrowed} locals, parameters, or
- *       returns, including inside {@link Type.Union} / {@link Type.Intersection} wrappers).
- *   <li>Every capability sink ({@link TypedExpr.LocalDecl}, {@link TypedExpr.Assign} including
- *       outer {@code var}s and compound assignments, {@link TypedExpr.FieldWrite}, {@link
- *       TypedExpr.Return} / function body tail, {@link TypedExpr.While}/{@link TypedExpr.For}
- *       {@link TypedExpr.Break}, {@link TypedExpr.FieldRead}, {@link TypedExpr.Try} {@code catch}
- *       bindings, and {@link TypedExpr.Match} {@code ...rest} bindings) satisfies the formal
- *       transfer, join, and viewpoint-adaptation laws of {@link Capability}.
- * </ol>
+ * {@link EffectChecker#nodeCapabilities} against ground-truth declared capabilities from the tree.
  */
 final class CapabilityVerifier {
     private final Predicate<Type> isDeeplyImmutable;
@@ -101,20 +87,12 @@ final class CapabilityVerifier {
     private void collectDeclaredBindingCapabilities() {
         declaredBindingCaps.putAll(tree.sessionBindingCapabilities());
         for (TypedTypeDecl td : tree.types()) {
-            for (TypedFieldDecl f : td.fields()) {
-                if (f.binding() != null && !f.isMethod() && !f.isOverload()) {
-                    declaredBindingCaps.put(f.binding(), f.capability());
-                }
-            }
-            for (TypedFieldDecl f : td.staticFields()) {
-                if (f.binding() != null && !f.isMethod() && !f.isOverload()) {
-                    declaredBindingCaps.put(f.binding(), f.capability());
-                }
-            }
+            collectFieldCaps(td.fields());
+            collectFieldCaps(td.staticFields());
         }
         for (TypedCallable c : tree.callables()) {
             for (TypedParam p : c.params()) {
-                if (p.binding() != null && p.capability() != null) {
+                if (p.binding() != null) {
                     declaredBindingCaps.put(p.binding(), p.capability());
                 }
             }
@@ -139,6 +117,18 @@ final class CapabilityVerifier {
         }
     }
 
+    private void collectFieldCaps(List<TypedFieldDecl> fields) {
+        for (TypedFieldDecl f : fields) {
+            if (isDataField(f) && f.binding() != null) {
+                declaredBindingCaps.put(f.binding(), f.capability());
+            }
+        }
+    }
+
+    private static boolean isDataField(TypedFieldDecl f) {
+        return !f.isMethod() && !f.isOverload();
+    }
+
     private void collectLocalDeclCaps(TypedExpr expr, Set<Integer> seen) {
         if (expr == null) {
             return;
@@ -161,16 +151,8 @@ final class CapabilityVerifier {
             if (!td.inFile()) {
                 continue;
             }
-            for (TypedFieldDecl f : td.fields()) {
-                if (!f.isMethod() && !f.isOverload()) {
-                    verifyStoredField(td.name(), f);
-                }
-            }
-            for (TypedFieldDecl f : td.staticFields()) {
-                if (!f.isMethod() && !f.isOverload()) {
-                    verifyStoredField(td.name() + " static", f);
-                }
-            }
+            verifyStoredFields(td.name(), td.fields());
+            verifyStoredFields(td.name() + " static", td.staticFields());
         }
         for (TypedCallable c : tree.callables()) {
             if (!c.inFile()) {
@@ -193,30 +175,33 @@ final class CapabilityVerifier {
                             p.span());
                 }
             }
-            if (c.isFunction()
-                    && c.declaredReturnType() != null
-                    && c.declaredReturnCapability() != null
-                    && c.declaredReturnCapability() != Capability.CONST_BORROWED) {
+            Capability retCap = c.declaredReturnCapability();
+            if (c.isFunction() && retCap != null && retCap != Capability.CONST_BORROWED) {
                 verifyNoBorrowedOrUniqueStoredArgs(
                         c.declaredReturnType(), "return type of " + callableLabel(c), c.span());
             }
         }
     }
 
-    private void verifyStoredField(String ownerLabel, TypedFieldDecl f) {
-        Capability cap = f.capability();
-        if (cap.isBorrowed() || cap.isUnique()) {
-            fail(
-                    "Stored field "
-                            + ownerLabel
-                            + "."
-                            + f.name()
-                            + " has illegal capability "
-                            + cap.display(),
-                    f.span());
+    private void verifyStoredFields(String ownerLabel, List<TypedFieldDecl> fields) {
+        for (TypedFieldDecl f : fields) {
+            if (!isDataField(f)) {
+                continue;
+            }
+            Capability cap = f.capability();
+            if (cap.isBorrowed() || cap.isUnique()) {
+                fail(
+                        "Stored field "
+                                + ownerLabel
+                                + "."
+                                + f.name()
+                                + " has illegal capability "
+                                + cap.display(),
+                        f.span());
+            }
+            verifyNoBorrowedOrUniqueStoredArgs(
+                    f.type(), "field " + ownerLabel + "." + f.name(), f.span());
         }
-        verifyNoBorrowedOrUniqueStoredArgs(
-                f.type(), "field " + ownerLabel + "." + f.name(), f.span());
     }
 
     private void verifyNoBorrowedOrUniqueStoredArgs(Type type, String context, SourceSpan span) {
@@ -225,57 +210,15 @@ final class CapabilityVerifier {
         }
         switch (type) {
             case Type.Array a -> {
-                Capability c = a.elementCapability();
-                if (c.isBorrowed() || c.isUnique()) {
-                    fail(
-                            "Stored type "
-                                    + type
-                                    + " in "
-                                    + context
-                                    + " has illegal element capability "
-                                    + c.display(),
-                            span);
-                }
+                checkStoredArgCap(a.elementCapability(), type, "element", context, span);
                 verifyNoBorrowedOrUniqueStoredArgs(a.element(), context, span);
             }
-            case Type.Instance inst -> {
-                List<Capability> caps = inst.typeArgCapabilities();
-                for (int i = 0; i < caps.size(); i++) {
-                    Capability c = caps.get(i);
-                    if (c.isBorrowed() || c.isUnique()) {
-                        fail(
-                                "Stored type "
-                                        + type
-                                        + " in "
-                                        + context
-                                        + " has illegal type-argument capability "
-                                        + c.display(),
-                                span);
-                    }
-                }
-                for (Type arg : inst.typeArguments()) {
-                    verifyNoBorrowedOrUniqueStoredArgs(arg, context, span);
-                }
-            }
-            case Type.JavaInstance ji -> {
-                List<Capability> caps = ji.typeArgCapabilities();
-                for (int i = 0; i < caps.size(); i++) {
-                    Capability c = caps.get(i);
-                    if (c.isBorrowed() || c.isUnique()) {
-                        fail(
-                                "Stored type "
-                                        + type
-                                        + " in "
-                                        + context
-                                        + " has illegal type-argument capability "
-                                        + c.display(),
-                                span);
-                    }
-                }
-                for (Type arg : ji.typeArguments()) {
-                    verifyNoBorrowedOrUniqueStoredArgs(arg, context, span);
-                }
-            }
+            case Type.Instance inst ->
+                    verifyStoredTypeArgs(
+                            type, inst.typeArguments(), inst.typeArgCapabilities(), context, span);
+            case Type.JavaInstance ji ->
+                    verifyStoredTypeArgs(
+                            type, ji.typeArguments(), ji.typeArgCapabilities(), context, span);
             case Type.Union u -> {
                 for (Type m : u.members()) {
                     verifyNoBorrowedOrUniqueStoredArgs(m, context, span);
@@ -288,17 +231,37 @@ final class CapabilityVerifier {
             }
             case Type.TypeAlias ta ->
                     verifyNoBorrowedOrUniqueStoredArgs(ta.aliased(), context, span);
-            case Type.Simple ignored -> {}
-            case Type.TypeVar ignored -> {}
-            case Type.Function ignored -> {}
-            case Type.Overloaded ignored -> {}
-            case Type.ClassValue ignored -> {}
-            case Type.CoreCollection ignored -> {}
-            case Type.ArrayOfFactory ignored -> {}
-            case Type.Module ignored -> {}
-            case Type.JavaPackage ignored -> {}
-            case Type.JavaClassValue ignored -> {}
-            case Type.JavaMethod ignored -> {}
+            default -> {}
+        }
+    }
+
+    private void verifyStoredTypeArgs(
+            Type ownerType,
+            List<Type> args,
+            List<Capability> caps,
+            String context,
+            SourceSpan span) {
+        for (Capability c : caps) {
+            checkStoredArgCap(c, ownerType, "type-argument", context, span);
+        }
+        for (Type arg : args) {
+            verifyNoBorrowedOrUniqueStoredArgs(arg, context, span);
+        }
+    }
+
+    private static void checkStoredArgCap(
+            Capability cap, Type ownerType, String kind, String context, SourceSpan span) {
+        if (cap.isBorrowed() || cap.isUnique()) {
+            fail(
+                    "Stored type "
+                            + ownerType
+                            + " in "
+                            + context
+                            + " has illegal "
+                            + kind
+                            + " capability "
+                            + cap.display(),
+                    span);
         }
     }
 
@@ -312,38 +275,31 @@ final class CapabilityVerifier {
 
     private void verifyCallables() {
         for (TypedCallable c : tree.callables()) {
-            if (!c.inFile()) {
-                continue;
-            }
-            if (c.kind() == TypedCallable.CallableKind.OBJECT_INIT) {
-                continue;
-            }
-            if (c.isInterfaceMember() && c.body() == null) {
+            if (!c.inFile()
+                    || c.kind() == TypedCallable.CallableKind.OBJECT_INIT
+                    || (c.isInterfaceMember() && c.body() == null)) {
                 continue;
             }
             boolean inCtor = c.isConstructor();
             for (TypedParam p : c.params()) {
-                if (p.defaultValue() != null) {
-                    verifyExpr(p.defaultValue(), c, inCtor, true);
-                }
+                verifyExpr(p.defaultValue(), c, inCtor, true);
             }
             if (c.body() != null) {
                 verifyExpr(c.body(), c, inCtor, true);
+                Capability retCap = c.declaredReturnCapability();
                 if (c.isFunction()
-                        && c.declaredReturnCapability() != null
+                        && retCap != null
                         && !c.declaredEffects().axiom()
                         && !InitEffectAnalyzer.endsWithReturn(c.body())) {
                     Capability bodyCap = nodeCaps.get(c.body().nodeId());
-                    if (bodyCap != null) {
-                        verifyTransfer(
-                                c.body(),
-                                bodyCap,
-                                c.declaredReturnCapability(),
-                                c.body().type(),
-                                c.declaredReturnType(),
-                                "return of " + callableLabel(c),
-                                c.body().span());
-                    }
+                    verifyTransfer(
+                            c.body(),
+                            bodyCap,
+                            retCap,
+                            c.body().type(),
+                            c.declaredReturnType(),
+                            "return of " + callableLabel(c),
+                            c.body().span());
                 }
             }
         }
@@ -354,9 +310,7 @@ final class CapabilityVerifier {
             if (!td.inFile()) {
                 continue;
             }
-            if (td.kind() == ClassShape.Kind.CLASS
-                    || td.kind() == ClassShape.Kind.VALUE_CLASS
-                    || td.kind() == ClassShape.Kind.OBJECT) {
+            if (td.kind() != ClassShape.Kind.INTERFACE) {
                 for (TypedExpr stmt : td.bodyStatements()) {
                     verifyClassBodyStatement(td, stmt);
                 }
@@ -370,12 +324,9 @@ final class CapabilityVerifier {
     }
 
     private void verifyClassBodyStatement(TypedTypeDecl td, TypedExpr stmt) {
-        if (stmt == null) {
-            return;
-        }
         if (stmt instanceof TypedExpr.NoOp noOp && noOp.initCallableId() > 0) {
             TypedCallable objInit = tree.callable(noOp.initCallableId());
-            if (objInit != null && objInit.body() != null) {
+            if (objInit != null) {
                 verifyExpr(objInit.body(), objInit, true, true);
             }
             return;
@@ -386,28 +337,7 @@ final class CapabilityVerifier {
             return;
         }
         if (td.isObject() && stmt instanceof TypedExpr.LocalDecl def) {
-            if (def.declaredType() != null
-                    && def.declaredCapability() != null
-                    && def.declaredCapability() != Capability.CONST_BORROWED) {
-                verifyNoBorrowedOrUniqueStoredArgs(
-                        def.declaredType(), "object field " + def.name(), def.span());
-            }
-            if (def.init() != null) {
-                verifyExpr(def.init(), null, true, true);
-                if (def.declaredCapability() != null) {
-                    Capability initCap = nodeCaps.get(def.init().nodeId());
-                    if (initCap != null) {
-                        verifyTransfer(
-                                def.init(),
-                                initCap,
-                                def.declaredCapability(),
-                                def.init().type(),
-                                def.declaredType() != null ? def.declaredType() : def.type(),
-                                "object field " + def.name(),
-                                def.span());
-                    }
-                }
-            }
+            verifyLocalDecl(def, null, true, true, "object field " + def.name());
             return;
         }
         verifyExpr(stmt, null, true, true);
@@ -421,15 +351,16 @@ final class CapabilityVerifier {
             return;
         }
         Capability selfCap = expr.nodeId() > 0 ? nodeCaps.get(expr.nodeId()) : null;
-        if (requireCap && expr.nodeId() > 0 && !(expr instanceof TypedExpr.NoOp)) {
-            if (selfCap == null) {
-                fail(
-                        "Missing capability for "
-                                + expr.getClass().getSimpleName()
-                                + " #"
-                                + expr.nodeId(),
-                        expr.span());
-            }
+        if (requireCap
+                && expr.nodeId() > 0
+                && !(expr instanceof TypedExpr.NoOp)
+                && selfCap == null) {
+            fail(
+                    "Missing capability for "
+                            + expr.getClass().getSimpleName()
+                            + " #"
+                            + expr.nodeId(),
+                    expr.span());
         }
         switch (expr) {
             case TypedExpr.Literal ignored -> {}
@@ -446,96 +377,61 @@ final class CapabilityVerifier {
                     verifyExpr(alt, owner, inCtor, false);
                 }
             }
-            case TypedExpr.LocalDecl def -> {
-                if (def.declaredType() != null
-                        && def.declaredCapability() != null
-                        && def.declaredCapability() != Capability.CONST_BORROWED) {
-                    verifyNoBorrowedOrUniqueStoredArgs(
-                            def.declaredType(), "declaration " + def.name(), def.span());
-                }
-                if (def.init() != null) {
-                    verifyExpr(def.init(), owner, inCtor, requireCap);
-                    if (def.declaredCapability() != null) {
-                        Capability initCap = nodeCaps.get(def.init().nodeId());
-                        if (initCap != null) {
-                            verifyTransfer(
-                                    def.init(),
-                                    initCap,
-                                    def.declaredCapability(),
-                                    def.init().type(),
-                                    def.declaredType() != null ? def.declaredType() : def.type(),
-                                    "declaration " + def.name(),
-                                    def.span());
-                        }
-                    }
-                }
-            }
+            case TypedExpr.LocalDecl def ->
+                    verifyLocalDecl(def, owner, inCtor, requireCap, "declaration " + def.name());
             case TypedExpr.Assign assign -> {
                 verifyExpr(assign.rhs(), owner, inCtor, requireCap);
-                if (assign.binding() != null && selfCap != null) {
-                    Capability dstCap = declaredBindingCaps.get(assign.binding());
-                    if (dstCap != null) {
-                        BindingInfo info = tree.bindingInfo(assign.binding());
-                        Type srcType =
-                                assign.compoundOp() != null
-                                        ? assign.type()
-                                        : (assign.rhs() != null
-                                                ? assign.rhs().type()
-                                                : assign.type());
-                        Type dstType =
-                                info != null && info.declaredType() != null
-                                        ? info.declaredType()
-                                        : (info != null ? info.type() : assign.type());
-                        TypedExpr srcExpr = assign.compoundOp() == null ? assign.rhs() : null;
-                        verifyTransfer(
-                                srcExpr,
-                                selfCap,
-                                dstCap,
-                                srcType,
-                                dstType,
-                                "assignment to " + assign.name(),
-                                assign.span());
-                    }
+                Capability dstCap =
+                        assign.binding() != null ? declaredBindingCaps.get(assign.binding()) : null;
+                if (dstCap != null && selfCap != null) {
+                    BindingInfo info = tree.bindingInfo(assign.binding());
+                    Type srcType =
+                            assign.compoundOp() != null ? assign.type() : assign.rhs().type();
+                    Type dstType =
+                            info != null && info.declaredType() != null
+                                    ? info.declaredType()
+                                    : assign.type();
+                    TypedExpr srcExpr = assign.compoundOp() == null ? assign.rhs() : null;
+                    verifyTransfer(
+                            srcExpr,
+                            selfCap,
+                            dstCap,
+                            srcType,
+                            dstType,
+                            "assignment to " + assign.name(),
+                            assign.span());
                 }
             }
             case TypedExpr.FieldWrite fw -> {
                 verifyExpr(fw.receiver(), owner, inCtor, requireCap);
                 verifyExpr(fw.rhs(), owner, inCtor, requireCap);
-                Capability recvCap =
-                        fw.receiver() != null ? nodeCaps.get(fw.receiver().nodeId()) : null;
+                Capability recvCap = nodeCaps.get(fw.receiver().nodeId());
                 boolean staticRecv =
-                        fw.receiver() != null
-                                && Type.withoutNull(fw.receiver().type())
-                                        instanceof Type.ClassValue;
-                if (!staticRecv && !(inCtor && fw.isThisReceiver())) {
-                    if (recvCap != null && !recvCap.isMut()) {
-                        fail(
-                                "FieldWrite to ."
-                                        + fw.fieldName()
-                                        + " through non-mut receiver ("
-                                        + recvCap.display()
-                                        + ")",
-                                fw.span());
-                    }
+                        Type.withoutNull(fw.receiver().type()) instanceof Type.ClassValue;
+                if (!staticRecv
+                        && !(inCtor && fw.isThisReceiver())
+                        && recvCap != null
+                        && !recvCap.isMut()) {
+                    fail(
+                            "FieldWrite to ."
+                                    + fw.fieldName()
+                                    + " through non-mut receiver ("
+                                    + recvCap.display()
+                                    + ")",
+                            fw.span());
                 }
-                if (selfCap != null && fw.receiver() != null) {
-                    Capability fieldCap =
-                            resolveFieldCapability(fw.receiver().type(), fw.fieldName());
-                    if (fieldCap != null) {
-                        Type srcType =
-                                fw.compoundOp() != null
-                                        ? fw.type()
-                                        : (fw.rhs() != null ? fw.rhs().type() : fw.type());
-                        TypedExpr srcExpr = fw.compoundOp() == null ? fw.rhs() : null;
-                        verifyTransfer(
-                                srcExpr,
-                                selfCap,
-                                fieldCap,
-                                srcType,
-                                fw.type(),
-                                "field write ." + fw.fieldName(),
-                                fw.span());
-                    }
+                Capability fieldCap = resolveFieldCapability(fw.receiver().type(), fw.fieldName());
+                if (selfCap != null && fieldCap != null) {
+                    Type srcType = fw.compoundOp() != null ? fw.type() : fw.rhs().type();
+                    TypedExpr srcExpr = fw.compoundOp() == null ? fw.rhs() : null;
+                    verifyTransfer(
+                            srcExpr,
+                            selfCap,
+                            fieldCap,
+                            srcType,
+                            fw.type(),
+                            "field write ." + fw.fieldName(),
+                            fw.span());
                 }
             }
             case TypedExpr.JavaFieldWrite jfw -> {
@@ -545,9 +441,9 @@ final class CapabilityVerifier {
             case TypedExpr.FieldRead fr -> {
                 boolean staticRecv = fr.isStatic() || isStaticNamespaceReceiver(fr.receiver());
                 verifyExpr(fr.receiver(), owner, inCtor, !staticRecv && requireCap);
-                if (!staticRecv && fr.receiver() != null && selfCap != null) {
+                if (!staticRecv && selfCap != null && !isImmOrNullOrNothing(fr.type())) {
                     Capability recvCap = nodeCaps.get(fr.receiver().nodeId());
-                    if (recvCap != null && !isImmOrNullOrNothing(fr.type())) {
+                    if (recvCap != null) {
                         if (recvCap.isConst() && selfCap.isMut()) {
                             fail(
                                     "FieldRead ."
@@ -592,50 +488,41 @@ final class CapabilityVerifier {
             }
             case TypedExpr.While w -> {
                 verifyExpr(w.condition(), owner, inCtor, requireCap);
-                TypedExpr prev = w.loopId() != null ? enclosingLoops.put(w.loopId(), w) : null;
+                enclosingLoops.put(w.loopId(), w);
                 try {
                     verifyExpr(w.body(), owner, inCtor, requireCap);
                 } finally {
-                    restoreLoop(w.loopId(), prev);
+                    enclosingLoops.remove(w.loopId());
                 }
             }
             case TypedExpr.For f -> {
-                if (f.countedRange() != null) {
-                    verifyExpr(f.countedRange().start(), owner, inCtor, requireCap);
-                    verifyExpr(f.countedRange().end(), owner, inCtor, requireCap);
-                    verifyExpr(f.countedRange().step(), owner, inCtor, requireCap);
-                } else {
-                    verifyExpr(f.iterable(), owner, inCtor, requireCap);
-                }
-                TypedExpr prev = f.loopId() != null ? enclosingLoops.put(f.loopId(), f) : null;
+                verifyExpr(f.iterable(), owner, inCtor, requireCap);
+                enclosingLoops.put(f.loopId(), f);
                 try {
                     verifyExpr(f.body(), owner, inCtor, requireCap);
                 } finally {
-                    restoreLoop(f.loopId(), prev);
+                    enclosingLoops.remove(f.loopId());
                 }
             }
             case TypedExpr.Break brk -> {
                 verifyExpr(brk.value(), owner, inCtor, requireCap);
-                if (brk.value() != null && brk.targetLoop() != null) {
-                    TypedExpr loop = enclosingLoops.get(brk.targetLoop());
-                    if (loop != null) {
-                        Capability loopCap = nodeCaps.get(loop.nodeId());
-                        Capability valCap = nodeCaps.get(brk.value().nodeId());
-                        if (loopCap != null
-                                && valCap != null
-                                && !isImmOrNullOrNothing(brk.value().type())
-                                && !isImmOrNullOrNothing(loop.type())) {
-                            Capability effectiveValCap =
-                                    EffectEscapeRules.adaptSamBranchCap(
-                                            valCap, brk.value().type(), loop.type());
-                            if (Capability.implicitTransfer(effectiveValCap, loopCap) == null) {
-                                fail(
-                                        "Loop capability "
-                                                + loopCap.display()
-                                                + " does not dominate break value capability "
-                                                + effectiveValCap.display(),
-                                        brk.span());
-                            }
+                TypedExpr loop = brk.value() != null ? enclosingLoops.get(brk.targetLoop()) : null;
+                if (loop != null
+                        && !isImmOrNullOrNothing(brk.value().type())
+                        && !isImmOrNullOrNothing(loop.type())) {
+                    Capability loopCap = nodeCaps.get(loop.nodeId());
+                    Capability valCap = nodeCaps.get(brk.value().nodeId());
+                    if (loopCap != null && valCap != null) {
+                        Capability effectiveValCap =
+                                EffectEscapeRules.adaptSamBranchCap(
+                                        valCap, brk.value().type(), loop.type());
+                        if (Capability.implicitTransfer(effectiveValCap, loopCap) == null) {
+                            fail(
+                                    "Loop capability "
+                                            + loopCap.display()
+                                            + " does not dominate break value capability "
+                                            + effectiveValCap.display(),
+                                    brk.span());
                         }
                     }
                 }
@@ -645,21 +532,16 @@ final class CapabilityVerifier {
                 verifyExpr(ret.value(), owner, inCtor, requireCap);
                 if (ret.value() != null
                         && owner != null
-                        && owner.isFunction()
-                        && owner.id() == ret.ownerCallableId()
                         && owner.declaredReturnCapability() != null
                         && !owner.declaredEffects().axiom()) {
-                    Capability valCap = nodeCaps.get(ret.value().nodeId());
-                    if (valCap != null) {
-                        verifyTransfer(
-                                ret.value(),
-                                valCap,
-                                owner.declaredReturnCapability(),
-                                ret.value().type(),
-                                owner.declaredReturnType(),
-                                "return of " + callableLabel(owner),
-                                ret.span());
-                    }
+                    verifyTransfer(
+                            ret.value(),
+                            nodeCaps.get(ret.value().nodeId()),
+                            owner.declaredReturnCapability(),
+                            ret.value().type(),
+                            owner.declaredReturnType(),
+                            "return of " + callableLabel(owner),
+                            ret.span());
                 }
             }
             case TypedExpr.Forever f -> verifyExpr(f.body(), owner, inCtor, requireCap);
@@ -669,7 +551,7 @@ final class CapabilityVerifier {
                 verifyExpr(t.tryBody(), owner, inCtor, requireCap);
                 for (TypedExpr.TypedCatch cc : t.catches()) {
                     verifyExpr(cc.body(), owner, inCtor, requireCap);
-                    if (cc.binding() != null && cc.body() != null) {
+                    if (cc.binding() != null) {
                         BindingInfo info = tree.bindingInfo(cc.binding());
                         Type boundType = info != null ? info.type() : cc.targetType();
                         if (!isImmOrNullOrNothing(boundType)) {
@@ -685,8 +567,7 @@ final class CapabilityVerifier {
             }
             case TypedExpr.Match m -> {
                 verifyExpr(m.scrutinee(), owner, inCtor, requireCap);
-                Capability scrutCap =
-                        m.scrutinee() != null ? nodeCaps.get(m.scrutinee().nodeId()) : null;
+                Capability scrutCap = nodeCaps.get(m.scrutinee().nodeId());
                 for (TypedExpr.TypedMatchArm arm : m.arms()) {
                     verifyPatternExprs(arm.pattern(), owner, inCtor, requireCap);
                     verifyExpr(arm.guard(), owner, inCtor, requireCap);
@@ -704,9 +585,7 @@ final class CapabilityVerifier {
                 verifyExpr(in.right(), owner, inCtor, requireCap);
             }
             case TypedExpr.CallBabble cb -> {
-                if (cb.calleeExpr() != null
-                        && cb.targetCallableId() <= 0
-                        && !cb.isDelegatingThis()) {
+                if (cb.targetCallableId() <= 0 && !cb.isDelegatingThis()) {
                     verifyExpr(cb.calleeExpr(), owner, inCtor, requireCap);
                 }
                 verifyCallArgs(cb.args(), owner, inCtor, requireCap);
@@ -718,8 +597,7 @@ final class CapabilityVerifier {
             }
             case TypedExpr.CallJava cj -> {
                 boolean evalRecv =
-                        cj.receiver() != null
-                                && cj.hasReceiverSelector()
+                        cj.hasReceiverSelector()
                                 && (cj.member() == null || !cj.member().isStatic())
                                 && !isStaticNamespaceReceiver(cj.receiver());
                 verifyExpr(cj.receiver(), owner, inCtor, evalRecv && requireCap);
@@ -731,17 +609,14 @@ final class CapabilityVerifier {
             }
             case TypedExpr.CallSuper cs -> verifyCallArgs(cs.args(), owner, inCtor, requireCap);
             case TypedExpr.InvokeValue iv -> {
-                Type calleeType = iv.calleeExpr() != null ? iv.calleeExpr().type() : null;
                 boolean skipCalleeCap =
-                        calleeType instanceof Type.CoreCollection
-                                || calleeType instanceof Type.ArrayOfFactory
-                                || isStaticNamespaceReceiver(iv.calleeExpr())
+                        isStaticNamespaceReceiver(iv.calleeExpr())
                                 || isSelectorExpr(iv.calleeExpr());
                 verifyExpr(iv.calleeExpr(), owner, inCtor, !skipCalleeCap && requireCap);
                 verifyCallArgs(iv.args(), owner, inCtor, requireCap);
             }
             case TypedExpr.NewBabble nb -> {
-                if (nb.classExpr() != null && nb.typeDeclId() <= 0) {
+                if (nb.typeDeclId() <= 0) {
                     verifyExpr(nb.classExpr(), owner, inCtor, false);
                 }
                 verifyCallArgs(nb.args(), owner, inCtor, requireCap);
@@ -766,6 +641,32 @@ final class CapabilityVerifier {
             case TypedExpr.NonNullAssert nn -> verifyExpr(nn.expr(), owner, inCtor, requireCap);
             case TypedExpr.TypeTest tt -> verifyExpr(tt.expr(), owner, inCtor, requireCap);
             case TypedExpr.TypeCast tc -> verifyExpr(tc.expr(), owner, inCtor, requireCap);
+        }
+    }
+
+    private void verifyLocalDecl(
+            TypedExpr.LocalDecl def,
+            TypedCallable owner,
+            boolean inCtor,
+            boolean requireCap,
+            String desc) {
+        if (def.declaredType() != null
+                && def.declaredCapability() != null
+                && def.declaredCapability() != Capability.CONST_BORROWED) {
+            verifyNoBorrowedOrUniqueStoredArgs(def.declaredType(), desc, def.span());
+        }
+        if (def.init() != null) {
+            verifyExpr(def.init(), owner, inCtor, requireCap);
+            if (def.declaredCapability() != null) {
+                verifyTransfer(
+                        def.init(),
+                        nodeCaps.get(def.init().nodeId()),
+                        def.declaredCapability(),
+                        def.init().type(),
+                        def.declaredType() != null ? def.declaredType() : def.type(),
+                        desc,
+                        def.span());
+            }
         }
     }
 
@@ -819,20 +720,9 @@ final class CapabilityVerifier {
         switch (pat) {
             case TypedPattern.SeqDestructure sd -> {
                 if (sd.restBinding() != null && !isImmOrNullOrNothing(sd.elementType())) {
-                    if (guard != null) {
-                        verifyBindingNotMutatedAsCap(
-                                guard,
-                                sd.restBinding(),
-                                "const sequence ...rest binding " + sd.restBinding().name(),
-                                sd.span());
-                    }
-                    if (body != null) {
-                        verifyBindingNotMutatedAsCap(
-                                body,
-                                sd.restBinding(),
-                                "const sequence ...rest binding " + sd.restBinding().name(),
-                                sd.span());
-                    }
+                    String desc = "const sequence ...rest binding " + sd.restBinding().name();
+                    verifyBindingNotMutatedAsCap(guard, sd.restBinding(), desc, sd.span());
+                    verifyBindingNotMutatedAsCap(body, sd.restBinding(), desc, sd.span());
                 }
             }
             case TypedPattern.Bind b -> verifyConstSeqRestBindings(b.nested(), guard, body);
@@ -848,10 +738,9 @@ final class CapabilityVerifier {
 
     private void verifyBindingNotMutatedAsCap(
             TypedExpr root, BindingId target, String desc, SourceSpan fallbackSpan) {
-        if (root == null || target == null) {
-            return;
-        }
-        if (root instanceof TypedExpr.Lambda || root instanceof TypedExpr.TypeDeclExpr) {
+        if (root == null
+                || root instanceof TypedExpr.Lambda
+                || root instanceof TypedExpr.TypeDeclExpr) {
             return;
         }
         if (root instanceof TypedExpr.VarRef vr && target.equals(vr.binding())) {
@@ -876,10 +765,7 @@ final class CapabilityVerifier {
             Type dstType,
             String targetDesc,
             SourceSpan span) {
-        if (srcCap == null
-                || dstCap == null
-                || isImmOrNullOrNothing(srcType)
-                || isImmOrNullOrNothing(dstType)) {
+        if (srcCap == null || isImmOrNullOrNothing(srcType) || isImmOrNullOrNothing(dstType)) {
             return;
         }
         Capability effectiveSrc = srcCap;
@@ -905,29 +791,16 @@ final class CapabilityVerifier {
     }
 
     private static boolean isNamedBindingExpr(TypedExpr expr) {
-        if (expr == null) {
-            return false;
-        }
-        if (expr instanceof TypedExpr.Literally lit) {
-            return isNamedBindingExpr(lit.body());
-        }
-        if (expr instanceof TypedExpr.Widen w) {
-            return isNamedBindingExpr(w.expr());
-        }
         if (expr instanceof TypedExpr.VarRef vr) {
             return vr.binding() != null
                     && (vr.refKind() == TypedExpr.VarRefKind.LOCAL
                             || vr.refKind() == TypedExpr.VarRefKind.PARAM
-                            || vr.refKind() == TypedExpr.VarRefKind.GLOBAL
-                            || vr.refKind() == TypedExpr.VarRefKind.IMPLICIT);
+                            || vr.refKind() == TypedExpr.VarRefKind.GLOBAL);
         }
         return false;
     }
 
     private Capability resolveFieldCapability(Type receiverType, String fieldName) {
-        if (receiverType == null || fieldName == null) {
-            return null;
-        }
         Type base = Type.withoutNull(receiverType);
         if (base instanceof Type.Instance inst) {
             TypeDescriptor.Member member = MemberTypes.findMember(inst.descriptor(), fieldName);
@@ -949,7 +822,7 @@ final class CapabilityVerifier {
     }
 
     private static boolean isStaticNamespaceReceiver(TypedExpr expr) {
-        if (expr == null || expr.type() == null) {
+        if (expr == null) {
             return false;
         }
         Type t = Type.withoutNull(expr.type());
@@ -979,25 +852,8 @@ final class CapabilityVerifier {
                 || isDeeplyImmutable.test(type);
     }
 
-    private void restoreLoop(LoopId loopId, TypedExpr prev) {
-        if (loopId == null) {
-            return;
-        }
-        if (prev == null) {
-            enclosingLoops.remove(loopId);
-        } else {
-            enclosingLoops.put(loopId, prev);
-        }
-    }
-
     private static String callableLabel(TypedCallable c) {
-        if (c.displayName() != null && !c.displayName().isEmpty()) {
-            return c.displayName();
-        }
-        if (c.memberName() != null && !c.memberName().isEmpty()) {
-            return c.memberName();
-        }
-        return "#" + c.id();
+        return c.displayName() != null ? c.displayName() : "#" + c.id();
     }
 
     private static void fail(String message, SourceSpan span) {

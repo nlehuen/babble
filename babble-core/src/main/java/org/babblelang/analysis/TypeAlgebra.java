@@ -518,27 +518,28 @@ final class TypeAlgebra {
             Type te = target.element();
             boolean solvingTarget = store != null && store.mentionsSolving(te);
             boolean solvingSource = store != null && store.mentionsSolving(se);
+            boolean solvingAny = solvingTarget || solvingSource;
             if (Type.isPrimitiveScalar(se) || Type.isPrimitiveScalar(te)) {
-                return !(solvingTarget || solvingSource) && se.equals(te);
+                return !solvingAny && se.equals(te);
             }
             if (!arrayClassDependsOnSolvingVar(se, store)
                     && !arrayClassDependsOnSolvingVar(te, store)
                     && !jvmArrayAssignable(se, te)) {
                 return false;
             }
+            boolean immElem =
+                    (env.isDeeplyImmutable(se) || solvingSource)
+                            && (env.isDeeplyImmutable(te) || solvingTarget)
+                            && !(solvingSource && solvingTarget);
             if (mode != RelateMode.RUNTIME_EXACT
                     && se != Type.ERROR
                     && te != Type.ERROR
                     && se != Type.NOTHING
-                    && !(env.isDeeplyImmutable(se) && env.isDeeplyImmutable(te))) {
-                boolean capOk =
-                        borrow
-                                ? Capability.view(
-                                        array.elementCapability(), target.elementCapability())
-                                : array.elementCapability() == target.elementCapability();
-                if (!capOk) {
-                    return false;
-                }
+                    && !immElem
+                    && !(borrow
+                            ? Capability.view(array.elementCapability(), target.elementCapability())
+                            : array.elementCapability() == target.elementCapability())) {
+                return false;
             }
             RelateMode elemMode =
                     mode == RelateMode.RUNTIME_EXACT
@@ -553,7 +554,7 @@ final class TypeAlgebra {
             if (!waive && !solvingSource && Type.containsNull(te) && !Type.containsNull(se)) {
                 return false;
             }
-            if (solvingTarget || solvingSource) {
+            if (solvingAny) {
                 return true;
             }
             if (!waive && Type.containsNull(se) != Type.containsNull(te)) {

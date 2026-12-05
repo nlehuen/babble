@@ -1654,8 +1654,9 @@ final class TypeChecker {
                 BabbleParser.ClassParamContext parameter = decls.get(i);
                 Type type;
                 org.babblelang.analysis.model.Capability cap;
+                boolean isFieldParam;
                 if (parameter.type() != null) {
-                    boolean isFieldParam =
+                    isFieldParam =
                             cls.RECORD() != null
                                     || parameter.DEF() != null
                                     || parameter.VAR() != null;
@@ -1672,7 +1673,7 @@ final class TypeChecker {
                     cap = qt.capability();
                 } else {
                     type = parameterType(parameter, scope);
-                    boolean isFieldParam =
+                    isFieldParam =
                             cls.RECORD() != null
                                     || parameter.DEF() != null
                                     || parameter.VAR() != null;
@@ -1683,7 +1684,7 @@ final class TypeChecker {
                 }
                 walk.declaredCapabilities.put(parameter, cap);
                 TypeDescriptor.Member memberDesc = node.members.get(parameter.ident().getText());
-                if (memberDesc != null) {
+                if (isFieldParam && memberDesc != null) {
                     memberDesc.capability = cap;
                 }
                 checkConstructorDefault(parameter.defaultValue, type);
