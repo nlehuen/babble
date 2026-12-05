@@ -260,6 +260,19 @@ final class InitEffectAnalyzer {
                                                 ec, w, ov, "object method " + def.name()));
                     } else if (def.init() != null) {
                         ValueRef init = w.eval(def.init());
+                        BindingInfo defInfo =
+                                def.binding() != null ? w.tree.bindingInfo(def.binding()) : null;
+                        Type defType = defInfo != null ? defInfo.type() : def.type();
+                        if (def.declaredCapability() != null) {
+                            w.checkTransfer(
+                                    init,
+                                    w.capOf(def.init()),
+                                    def.declaredCapability(),
+                                    w.effectiveType(def.init()),
+                                    defType,
+                                    "field " + def.name(),
+                                    def);
+                        }
                         if (!w.isUnattachedUniqueOrImmutable(
                                 init, w.effectiveType(def.init()), def.init())) {
                             capturedRef = ValueRef.join(capturedRef, init);
@@ -345,7 +358,7 @@ final class InitEffectAnalyzer {
                 if (bi != null && bi.isVar()) {
                     capturesMutOrVar = true;
                 }
-                Capability cap = w.flow.bindingCap(bid);
+                Capability cap = resolveBindingCap(w, bid);
                 if (cap != null) {
                     if (cap.isBorrowed()) {
                         capturesBorrowed = true;
@@ -616,6 +629,8 @@ final class InitEffectAnalyzer {
         }
         Set<Object> innerEscaped = ec.closureEscapedDecls.get(innerCid);
         boolean outerVarCaptured = false;
+        boolean outerMutCaptured = false;
+        boolean outerBorrowedCaptured = false;
         for (BindingId decl : inner.capturedBindings()) {
             if (decl == null) {
                 continue;
@@ -636,6 +651,15 @@ final class InitEffectAnalyzer {
             if (ref == null) {
                 if (isVar) {
                     outerVarCaptured = true;
+                }
+                Capability outerCap = resolveBindingCap(w, decl);
+                if (outerCap != null) {
+                    if (outerCap.isMut()) {
+                        outerMutCaptured = true;
+                    }
+                    if (outerCap.isBorrowed()) {
+                        outerBorrowedCaptured = true;
+                    }
                 }
                 if (innerEscaped != null && innerEscaped.contains(decl)) {
                     w.accum.escapedOuterDecls.add(decl);
@@ -716,8 +740,8 @@ final class InitEffectAnalyzer {
                         innerSum != null ? innerSum.frameReadOwners() : Set.of(),
                         innerSum != null ? innerSum.frameWriteOwners() : Set.of(),
                         assignedVars);
-        boolean capturesBorrowed = false;
-        boolean capturesMutOrVar = outerVarCaptured;
+        boolean capturesBorrowed = outerBorrowedCaptured;
+        boolean capturesMutOrVar = outerVarCaptured || outerMutCaptured;
         for (CaptureInfo.CapturedSlot slot : capturedSlots) {
             if (slot.varBinding() != null || slot.capability().isMut()) {
                 capturesMutOrVar = true;
@@ -889,12 +913,15 @@ final class InitEffectAnalyzer {
         boolean imm = w.ec.javaResolver.isDeeplyImmutable(pType);
         boolean unattachedUnique =
                 w.isUnattachedUniqueOrImmutable(defRef, w.effectiveType(defaultExpr), defaultExpr);
+        boolean reportedDefaultErr = false;
         if (w.accum.uniqueParams[index] && !imm) {
             if (w.isFrozenCap(defaultExpr) && param.isMut()) {
+                reportedDefaultErr = true;
                 w.reportOnce(
                         "Default value for mut unique parameter " + paramName + " cannot be const",
                         defaultExpr);
             } else if (!unattachedUnique) {
+                reportedDefaultErr = true;
                 w.reportOnce(
                         "Default value for unique parameter " + paramName + " must be unique",
                         defaultExpr);
@@ -906,6 +933,7 @@ final class InitEffectAnalyzer {
             if (!w.capOf(defaultExpr).isMut()
                     && !w.ec.javaResolver.isDeeplyImmutable(defExprType)
                     && !samAdapt) {
+                reportedDefaultErr = true;
                 w.reportOnce(
                         "Default value for mut parameter "
                                 + paramName
@@ -922,6 +950,7 @@ final class InitEffectAnalyzer {
                         false);
                 RootSummary exp = w.flow.heap.exposes(defRef);
                 if (!exp.isEmpty() || !unattachedUnique) {
+                    reportedDefaultErr = true;
                     w.reportOnce(
                             "Exclusivity error: default value for mut parameter "
                                     + paramName
@@ -931,6 +960,7 @@ final class InitEffectAnalyzer {
             }
         }
         if (!w.accum.borrowParams[index] && !imm) {
+            int beforeDiags = w.reportedMessages.size();
             EffectEscapeRules.markStoredRef(
                     w.state,
                     defRef,
@@ -940,6 +970,20 @@ final class InitEffectAnalyzer {
                     true,
                     false,
                     w);
+            if (!reportedDefaultErr
+                    && w.reportedMessages.size() == beforeDiags
+                    && param.capability() != null
+                    && !w.accum.mutParams[index]
+                    && !w.accum.uniqueParams[index]) {
+                w.checkTransfer(
+                        defRef,
+                        w.capOf(defaultExpr),
+                        param.capability(),
+                        w.effectiveType(defaultExpr),
+                        pType,
+                        "default value for parameter " + paramName,
+                        defaultExpr);
+            }
         }
         if (!imm && !defRef.isEmpty() && !w.accum.uniqueParams[index] && param.binding() != null) {
             ValueRef cur = w.flow.env.get(param.binding());
@@ -1133,6 +1177,7 @@ final class InitEffectAnalyzer {
                     if (!checkConstrainedBlock(
                             ec,
                             tree,
+                            td,
                             td.staticStatements(),
                             td.staticBlockSpan(),
                             activeEnclosingConstraints,
@@ -1224,6 +1269,7 @@ final class InitEffectAnalyzer {
     private static boolean checkConstrainedBlock(
             EffectChecker ec,
             TypedProgramTree tree,
+            TypedTypeDecl ownerTd,
             List<TypedExpr> stmts,
             SourceSpan blockSpan,
             Set<Effect> constraints,
@@ -1249,7 +1295,7 @@ final class InitEffectAnalyzer {
                         tree,
                         CoreEffectAnalyzer.OwnerKind.STATIC_BLOCK,
                         null,
-                        null,
+                        ownerTd,
                         blockSpan,
                         false,
                         List.of(),
@@ -1305,6 +1351,217 @@ final class InitEffectAnalyzer {
         Map<Object, Capability> saved = new HashMap<>();
         applyErasedNarrowCapsInto(w, expr, saved);
         return saved;
+    }
+
+    static boolean hasBorrowedCaptureOrOwner(CoreEffectAnalyzer w, ValueRef ref) {
+        if (ref.isEmpty()) {
+            return false;
+        }
+        CaptureInfo ci = w.flow.heap.captureOf(ref);
+        if (ci != null) {
+            for (CaptureInfo.CapturedSlot slot : ci.slots()) {
+                if (slot.capability().isBorrowed()) {
+                    return true;
+                }
+            }
+        }
+        RootSummary own = w.flow.heap.owners(ref.nodes(), true);
+        return own.hasThis() || !own.params().isEmpty();
+    }
+
+    static Capability resolveBindingCap(CoreEffectAnalyzer w, BindingId decl) {
+        Capability cap = w.flow.bindingCap(decl);
+        return cap != null ? cap : w.ec.bindingCapabilities.get(decl);
+    }
+
+    static void evalOuterDef(
+            CoreEffectAnalyzer w,
+            TypedExpr.LocalDecl def,
+            ValueRef init,
+            BindingId binding,
+            BindingInfo info,
+            Type defType,
+            org.babblelang.analysis.model.LoweringTargets.DefKind kind) {
+        Capability initCap = def.init() != null ? w.capOf(def.init()) : Capability.CONST_SHARED;
+        boolean mustShare =
+                kind == org.babblelang.analysis.model.LoweringTargets.DefKind.STATIC
+                        || (info != null && (info.isFileScope() || info.isStaticBodyScope()));
+        if (def.init() != null) {
+            Capability targetCap =
+                    def.declaredCapability() != null
+                            ? def.declaredCapability()
+                            : (mustShare && initCap.isBorrowed() && !w.isDeeplyImmutable(defType)
+                                    ? (initCap.isMut()
+                                            ? Capability.MUT_SHARED
+                                            : Capability.CONST_SHARED)
+                                    : null);
+            if (targetCap != null) {
+                w.checkTransfer(
+                        init,
+                        initCap,
+                        targetCap,
+                        w.effectiveType(def.init()),
+                        defType,
+                        def.name(),
+                        def);
+            }
+        }
+        Capability globalCap =
+                def.declaredCapability() != null
+                        ? def.declaredCapability()
+                        : (w.isDeeplyImmutable(defType)
+                                ? Capability.CONST_SHARED
+                                : (initCap.isBorrowed() && !mustShare
+                                        ? initCap
+                                        : (initCap.isMut()
+                                                ? Capability.MUT_SHARED
+                                                : Capability.CONST_SHARED)));
+        if (binding != null) {
+            w.flow.setBindingCap(binding, globalCap);
+            w.ec.recordBindingCap(binding, globalCap);
+        }
+        if (kind == org.babblelang.analysis.model.LoweringTargets.DefKind.STATIC
+                && w.ownerTypeDecl != null) {
+            w.ec.recordStaticFieldCap(w.ownerTypeDecl.typeDescriptor().id, def.name(), globalCap);
+        }
+        if (init.sourceBinding() != null && w.flow.heap.isOwnedShell(init)) {
+            EffectEscapeRules.demoteToShared(w.state, init);
+            if (initCap.isUnique()) {
+                w.flow.setBindingCap(
+                        init.sourceBinding(),
+                        initCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
+            }
+        }
+        w.markStoredRef(init, "outer binding " + def.name(), def);
+    }
+
+    static void checkOuterVarAssign(
+            CoreEffectAnalyzer w,
+            BindingId decl,
+            BindingInfo info,
+            ValueRef assignedVal,
+            Capability rhsCap,
+            Type rhsType,
+            Type dType,
+            String assignedName,
+            TypedExpr assign) {
+        if (w.isDeeplyImmutable(dType)) {
+            return;
+        }
+        Capability targetCap = resolveBindingCap(w, decl);
+        if (info != null && info.declaredType() != null && targetCap != null) {
+            w.checkTransfer(
+                    assignedVal,
+                    rhsCap,
+                    targetCap,
+                    rhsType,
+                    dType,
+                    "variable " + assignedName,
+                    assign);
+            return;
+        }
+        boolean mustShare =
+                info != null
+                        && (info.isFileScope()
+                                || info.isStaticBodyScope()
+                                || info.enclosingFunctionCallableId() == 0);
+        if (mustShare && rhsCap.isBorrowed()) {
+            w.checkTransfer(
+                    assignedVal,
+                    rhsCap,
+                    rhsCap.isMut() ? Capability.MUT_SHARED : Capability.CONST_SHARED,
+                    rhsType,
+                    dType,
+                    "variable " + assignedName,
+                    assign);
+        } else {
+            w.ec.recordBindingCap(decl, rhsCap);
+        }
+    }
+
+    static void seedTopLevelBindingCapabilities(EffectChecker ec, TypedProgramTree tree) {
+        if (!tree.sessionBindingCapabilities().isEmpty()) {
+            ec.bindingCapabilities.putAll(tree.sessionBindingCapabilities());
+        }
+        for (TypedExpr stmt : tree.topLevelStatements()) {
+            seedTopLevelBindingCapExpr(ec, stmt, null);
+        }
+        for (TypedTypeDecl td : tree.types()) {
+            String typeId = td.typeDescriptor() != null ? td.typeDescriptor().id : null;
+            for (TypedExpr stmt : td.staticStatements()) {
+                seedTopLevelBindingCapExpr(ec, stmt, typeId);
+            }
+        }
+    }
+
+    private static void seedTopLevelBindingCapExpr(
+            EffectChecker ec, TypedExpr expr, String staticOwnerTypeId) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.TypeDeclExpr) {
+            return;
+        }
+        if (expr instanceof TypedExpr.LocalDecl def && def.binding() != null) {
+            Capability cap;
+            if (def.declaredCapability() != null) {
+                cap = def.declaredCapability();
+            } else if (ec.javaResolver.isDeeplyImmutable(def.type())) {
+                cap = Capability.CONST_SHARED;
+            } else if (def.init() instanceof TypedExpr.VarRef vr && vr.binding() != null) {
+                Capability refCap = ec.bindingCapabilities.get(vr.binding());
+                cap = refCap != null ? refCap : Capability.CONST_SHARED;
+            } else if (def.init() instanceof TypedExpr.CallJava
+                    || def.init() instanceof TypedExpr.NewBabble
+                    || def.init() instanceof TypedExpr.CollectionNew
+                    || def.init() instanceof TypedExpr.ArrayNew
+                    || def.init() instanceof TypedExpr.TypeDeclExpr) {
+                cap = Capability.MUT_SHARED;
+            } else if (def.init() instanceof TypedExpr.CallCollection cc) {
+                cap =
+                        "iterator".equals(cc.methodName()) || "listIterator".equals(cc.methodName())
+                                ? Capability.MUT_BORROWED
+                                : Capability.MUT_SHARED;
+            } else if (def.init() instanceof TypedExpr.CallMethod cm) {
+                cap = topLevelCallReturnCap(cm.calleeType(), cm.methodName());
+            } else if (def.init() instanceof TypedExpr.CallBabble cb) {
+                Type ct = cb.calleeExpr() != null ? cb.calleeExpr().type() : null;
+                cap = topLevelCallReturnCap(ct, null);
+            } else if (def.init() instanceof TypedExpr.InvokeValue iv) {
+                Type ct = iv.calleeExpr() != null ? iv.calleeExpr().type() : null;
+                cap = topLevelCallReturnCap(ct, null);
+            } else {
+                cap = Capability.CONST_SHARED;
+            }
+            ec.bindingCapabilities.put(def.binding(), cap);
+            if (staticOwnerTypeId != null) {
+                ec.staticFieldCapabilities.put(staticOwnerTypeId + "#" + def.name(), cap);
+            }
+        }
+        TypedTreeWalk.forEachChild(
+                expr, child -> seedTopLevelBindingCapExpr(ec, child, staticOwnerTypeId));
+    }
+
+    private static Capability topLevelCallReturnCap(Type calleeType, String methodName) {
+        if (calleeType instanceof Type.Function tf && tf.returnCapability() != null) {
+            Capability rc = tf.returnCapability();
+            return rc.isUnique()
+                    ? (rc.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED)
+                    : rc;
+        }
+        if (calleeType instanceof Type.Overloaded ov && !ov.alternatives().isEmpty()) {
+            Capability joined = null;
+            for (Type.Function tf : ov.alternatives()) {
+                Capability c = topLevelCallReturnCap(tf, methodName);
+                joined = joined == null ? c : Capability.join(joined, c);
+            }
+            if (joined != null) {
+                return joined;
+            }
+        }
+        if ("iterator".equals(methodName) || "listIterator".equals(methodName)) {
+            return Capability.MUT_BORROWED;
+        }
+        return Capability.CONST_SHARED;
     }
 
     private static void applyErasedNarrowCapsInto(

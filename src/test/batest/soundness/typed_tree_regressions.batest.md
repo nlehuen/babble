@@ -270,8 +270,8 @@ println(ok())
 ```babble
 def Box = class (var v: int) ()
 def Holder = class () (
-    var saved: Box? = null
-    def plus = fn mut (b: shared Box): int -> (this.saved = b; b.v)
+    var saved: mut Box? = null
+    def plus = fn mut (b: mut shared Box): int -> (this.saved = b; b.v)
 )
 def h = Holder()
 def b = Box(11)

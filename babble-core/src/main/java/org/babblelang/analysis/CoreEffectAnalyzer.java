@@ -1041,6 +1041,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                         ? val
                                         : EffectEscapeRules.joinBranchValues(state, acc[0], val);
                     }
+                    if (brk.value() != null) {
+                        EffectEscapeRules.recordLoopBreakCap(
+                                state, capOf(brk.value()), effectiveType(brk.value()), this);
+                    }
                     flow.structured.recordBreak(brk.targetLoop(), flow.snapshot());
                     yield ValueRef.EMPTY;
                 }
@@ -1116,7 +1120,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         if (cast.samTarget() != null
                 && cast.explicitTargetCapability() == null
                 && !ec.javaResolver.isDeeplyImmutable(dst)) {
-            castCap = Capability.MUT_UNIQUE;
+            castCap =
+                    (srcCap.isBorrowed()
+                                    && InitEffectAnalyzer.hasBorrowedCaptureOrOwner(this, leftRef))
+                            ? Capability.MUT_BORROWED
+                            : Capability.MUT_UNIQUE;
         }
         setCap(cast, castCap);
         if (!isRedundantCast(src, dst)) {
@@ -1250,42 +1258,20 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                     : initCap;
                 }
             }
+            if (def.declaredCapability() == null
+                    && info != null
+                    && info.isVar()
+                    && info.isCaptured()) {
+                Capability outerCap = ec.bindingCapabilities.get(binding);
+                if (outerCap != null) {
+                    boundCap = Capability.join(boundCap, outerCap);
+                }
+            }
             flow.env.put(binding, bindLocalRef(binding, init, defType, boundCap));
             flow.setBindingCap(binding, boundCap);
             ec.recordBindingCap(binding, boundCap);
         } else {
-            Capability initCap = def.init() != null ? capOf(def.init()) : Capability.CONST_SHARED;
-            if (def.declaredCapability() != null && def.init() != null) {
-                checkTransfer(
-                        init,
-                        initCap,
-                        def.declaredCapability(),
-                        effectiveType(def.init()),
-                        defType,
-                        def.name(),
-                        def);
-            }
-            if (binding != null) {
-                Capability globalCap =
-                        def.declaredCapability() != null
-                                ? def.declaredCapability()
-                                : (isDeeplyImmutable(defType)
-                                        ? Capability.CONST_SHARED
-                                        : (initCap.isMut()
-                                                ? Capability.MUT_SHARED
-                                                : Capability.CONST_SHARED));
-                flow.setBindingCap(binding, globalCap);
-                ec.recordBindingCap(binding, globalCap);
-            }
-            if (init != null && init.sourceBinding() != null && flow.heap.isOwnedShell(init)) {
-                EffectEscapeRules.demoteToShared(state, init);
-                if (initCap.isUnique()) {
-                    flow.setBindingCap(
-                            init.sourceBinding(),
-                            initCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
-                }
-            }
-            markStoredRef(init, "outer binding " + def.name(), def);
+            InitEffectAnalyzer.evalOuterDef(this, def, init, binding, info, defType, kind);
         }
         return ValueRef.EMPTY;
     }
@@ -1347,8 +1333,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         if (rhsThrew) {
             flow.recordActiveTryUnwinds();
         }
-        Capability rhsCap = capOf(assign.rhs());
-        Type rhsType = effectiveType(assign.rhs());
+        Capability rhsCap = compoundOp != null ? capOf(assign) : capOf(assign.rhs());
+        Type rhsType = compoundOp != null ? assign.type() : effectiveType(assign.rhs());
         setCap(assign, rhsCap);
         if (decl != null) {
             if (compoundOp != null) {
@@ -1409,6 +1395,16 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && !ec.escapedCapturedLocals.contains(decl)) {
                 accum.frameWriteOwners.add(declFn);
                 Type dType = info != null ? info.type() : assign.type();
+                InitEffectAnalyzer.checkOuterVarAssign(
+                        this,
+                        decl,
+                        info,
+                        assignedVal,
+                        rhsCap,
+                        rhsType,
+                        dType,
+                        assignedName,
+                        assign);
                 accum.recordAssignedOuterVar(
                         decl,
                         flow.heap,
@@ -1433,6 +1429,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 return assignedVal;
             }
             accum.hermetic = false;
+            Type dType = info != null ? info.type() : assign.type();
+            InitEffectAnalyzer.checkOuterVarAssign(
+                    this, decl, info, assignedVal, rhsCap, rhsType, dType, assignedName, assign);
             if (assignedVal != null
                     && assignedVal.sourceBinding() != null
                     && flow.heap.isOwnedShell(assignedVal)) {
@@ -1504,18 +1503,21 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
             return rhs;
         }
+        Type rhsType = compoundOp != null ? assign.type() : effectiveType(rhsExpr);
+        Capability rhsCap = compoundOp != null ? capOf(assign) : capOf(rhsExpr);
         if (recvType instanceof Type.JavaClassValue
                 || recvType instanceof Type.ClassValue
                 || recvType instanceof Type.Module) {
             accum.hermetic = false;
+            MemberReadEffectAnalyzer.checkStaticMemberAssign(
+                    this, recvType, assignedName, rhs, rhsCap, rhsType, assign);
             if (rhs != null && rhs.sourceBinding() != null && flow.heap.isOwnedShell(rhs)) {
                 EffectEscapeRules.demoteToShared(state, rhs);
             }
             markStoredRef(rhs, "static member " + assignedName, assign);
+            setCap(assign, rhsCap);
             return rhs;
         }
-        Type rhsType = effectiveType(rhsExpr);
-        Capability rhsCap = capOf(rhsExpr);
         Capability fieldCap =
                 MemberReadEffectAnalyzer.resolveMemberFieldCapability(this, recvType, assignedName);
         boolean isDirectThis = InitEffectAnalyzer.isDirectThisExpr(recv);
@@ -1865,7 +1867,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         accum.terminating = false;
         accum.stmtHasSideEffect = true;
         ValueRef[] breakAcc = new ValueRef[1];
+        Capability[] breakCapAcc = new Capability[1];
         flow.loopBreakRefs.push(breakAcc);
+        flow.loopBreakCaps.push(breakCapAcc);
         ValueRef[] bodyRef = {ValueRef.EMPTY};
         Capability[] bodyCap = {null};
         boolean outerNothrow = accum.nothrow;
@@ -1893,10 +1897,15 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         } finally {
             flow.loopDepth--;
             flow.loopBreakRefs.pop();
+            flow.loopBreakCaps.pop();
             ec.loopNothrow.put(ctx.nodeId(), accum.nothrow);
             accum.nothrow = outerNothrow && accum.nothrow;
         }
-        setCap(ctx, bodyCap[0] != null ? bodyCap[0] : Capability.CONST_SHARED);
+        Capability loopCap = bodyCap[0];
+        if (breakCapAcc[0] != null) {
+            loopCap = loopCap == null ? breakCapAcc[0] : Capability.join(loopCap, breakCapAcc[0]);
+        }
+        setCap(ctx, loopCap != null ? loopCap : Capability.CONST_SHARED);
         return breakAcc[0] != null
                 ? EffectEscapeRules.joinBranchValues(state, bodyRef[0], breakAcc[0])
                 : bodyRef[0];

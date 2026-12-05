@@ -135,9 +135,9 @@ axiom java.util.HashSet of E: class (
 ;; compares keys and values by reference: strings, records, ranges and boxed scalars have no stable
 ;; identity (-O2 CSE merges equal value-type allocations), so every lookup and update is volatile (BIP032 round 23).
 axiom java.util.IdentityHashMap of (K, V): class notnull (
-    def compute: fn volatile mut shared shallow calling remappingFunction (key: shared K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
-    def computeIfAbsent: fn volatile mut shared shallow calling mappingFunction (key: shared K, mappingFunction: java.util.function.Function of (K, V)!): V?
-    def computeIfPresent: fn volatile mut shared shallow calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction of (K, V, V?)!): V?
+    def compute: fn volatile mut shared shallow storesCallback calling remappingFunction (key: shared K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
+    def computeIfAbsent: fn volatile mut shared shallow storesCallback calling mappingFunction (key: shared K, mappingFunction: java.util.function.Function of (K, V)!): V?
+    def computeIfPresent: fn volatile mut shared shallow storesCallback calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction of (K, V, V?)!): V?
     def containsKey: fn volatile (key: any?): bool
     def containsValue: fn volatile (value: any?): bool
     def entrySet: fn volatile view (): java.util.Set of (mut java.util.Map.Entry of (K, V)!)!
@@ -146,7 +146,7 @@ axiom java.util.IdentityHashMap of (K, V): class notnull (
     def getOrDefault: fn volatile (key: any?, defaultValue: V): V
     def hashCode: fn volatile (): int
     def keySet: fn volatile view (): (java.util.Set of K)!
-    def merge: fn volatile mut shared shallow calling remappingFunction (key: shared K, value: shared V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
+    def merge: fn volatile mut shared shallow storesCallback calling remappingFunction (key: shared K, value: shared V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
     def put: fn volatile mut shared shallow (key: shared K, value: shared V): V?
     def putAll: fn volatile mut shared shallow (m: shared java.util.Map of (K, V)!): void
     def putIfAbsent: fn volatile mut shared shallow (key: shared K, value: shared V): V?

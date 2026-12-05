@@ -302,6 +302,11 @@ public final class EffectSet {
         if (mutThis && !required.mutThis) {
             return false;
         }
+        // Contravariant receiver capability: const shared (fn shared) cannot satisfy mut shared
+        // (MUT_SHARED => CONST_SHARED is forbidden, BIP053-D2).
+        if (!borrowThis && !mutThis && required.mutThis) {
+            return false;
+        }
         return true;
     }
 

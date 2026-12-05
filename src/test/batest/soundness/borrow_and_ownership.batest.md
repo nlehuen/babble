@@ -658,7 +658,7 @@ def t = fn (): string -> (
 ```
 
 ```error
-Cannot move a: variable is not unique (reaches a shared mutable value)
+Argument for mut unique parameter xs must be unique, got mut shared
 ```
 
 ## Branch argument yielding a unique local aliases a later unique argument

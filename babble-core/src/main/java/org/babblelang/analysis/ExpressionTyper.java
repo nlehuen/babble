@@ -197,6 +197,21 @@ final class ExpressionTyper {
             BabbleParser.DefExpressionContext ctx, Type expected, TypeChecker.Role role) {
         LoweringTargets.DefKind kind = checker.pass.analysis.lowering().defTarget(ctx).kind();
         if (kind == LoweringTargets.DefKind.REQUIRED) {
+            if (ctx.type() != null) {
+                org.babblelang.analysis.model.QualType qt =
+                        checker.annotator.qualAnnotation(
+                                ctx.type(),
+                                checker.scopeOf(ctx),
+                                org.babblelang.analysis.model.Capability.Position.STORED);
+                checker.walk.declaredCapabilities.put(ctx, qt.capability());
+                ScopeNode bodyScope = checker.scopeOf(ctx);
+                if (bodyScope != null && bodyScope.type != null) {
+                    TypeNode.Member member = bodyScope.type.members.get(ctx.name.getText());
+                    if (member != null && member.descriptor != null) {
+                        member.descriptor.capability = qt.capability();
+                    }
+                }
+            }
             return Type.NULL;
         }
         Type declared = null;
@@ -204,6 +219,7 @@ final class ExpressionTyper {
         if (ctx.type() != null) {
             org.babblelang.analysis.model.Capability.Position pos =
                     (kind == LoweringTargets.DefKind.MEMBER
+                                    || kind == LoweringTargets.DefKind.REQUIRED
                                     || kind == LoweringTargets.DefKind.STATIC
                                     || ctx.EXPORT() != null)
                             ? org.babblelang.analysis.model.Capability.Position.STORED
@@ -213,7 +229,9 @@ final class ExpressionTyper {
             declared = qt.type();
             declaredCap = qt.capability();
             checker.walk.declaredCapabilities.put(ctx, declaredCap);
-            if (kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC) {
+            if (kind == LoweringTargets.DefKind.MEMBER
+                    || kind == LoweringTargets.DefKind.REQUIRED
+                    || kind == LoweringTargets.DefKind.STATIC) {
                 ScopeNode bodyScope = checker.scopeOf(ctx);
                 if (bodyScope != null && bodyScope.type != null) {
                     TypeNode.Member member =

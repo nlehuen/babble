@@ -1512,6 +1512,16 @@ final class TypeChecker {
         }
         Type declared = annotator.declaredType(member.declaration);
         if (declared != null) {
+            if (member.declaration instanceof BabbleParser.DefExpressionContext defCtx
+                    && defCtx.type() != null
+                    && member.descriptor != null) {
+                org.babblelang.analysis.model.QualType qt =
+                        annotator.qualAnnotation(
+                                defCtx.type(),
+                                scopeOf(defCtx),
+                                org.babblelang.analysis.model.Capability.Position.STORED);
+                member.descriptor.capability = qt.capability();
+            }
             return declared;
         }
         if (ScopeAnalysis.isParamDecl(member.declaration)) {

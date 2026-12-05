@@ -54,17 +54,30 @@ final class ModalKindTable {
      * The axes a type crosses, and the type variables that must cross them for it to: an instance's
      * kind substitutes its type arguments for its node's {@code deps}.
      */
-    record ModalKind(Set<Axis> crossed, Set<Type.TypeVar> deps) {
-        static final ModalKind NEVER = new ModalKind(Set.of(), Set.of());
+    record ModalKind(Set<Axis> crossed, Set<Type.TypeVar> deps, Set<Type.TypeVar> strictDeps) {
+        static final ModalKind NEVER = new ModalKind(Set.of(), Set.of(), Set.of());
         static final ModalKind ALWAYS =
-                new ModalKind(Collections.unmodifiableSet(EnumSet.allOf(Axis.class)), Set.of());
+                new ModalKind(
+                        Collections.unmodifiableSet(EnumSet.allOf(Axis.class)), Set.of(), Set.of());
+
+        ModalKind(Set<Axis> crossed, Set<Type.TypeVar> deps) {
+            this(crossed, deps, Set.of());
+        }
 
         static ModalKind dependingOn(Set<Type.TypeVar> deps) {
-            return deps.isEmpty() ? ALWAYS : new ModalKind(ALWAYS.crossed, Set.copyOf(deps));
+            return deps.isEmpty()
+                    ? ALWAYS
+                    : new ModalKind(ALWAYS.crossed, Set.copyOf(deps), Set.of());
+        }
+
+        static ModalKind dependingStrictlyOn(Set<Type.TypeVar> strictDeps) {
+            return strictDeps.isEmpty()
+                    ? ALWAYS
+                    : new ModalKind(ALWAYS.crossed, Set.of(), Set.copyOf(strictDeps));
         }
 
         boolean crossesUnconditionally(Axis axis) {
-            return crossed.contains(axis) && deps.isEmpty();
+            return crossed.contains(axis) && deps.isEmpty() && strictDeps.isEmpty();
         }
 
         boolean isNever() {
@@ -76,15 +89,17 @@ final class ModalKindTable {
             if (isNever() || other.isNever()) {
                 return NEVER;
             }
-            if (other.deps.isEmpty()) {
+            if (other.deps.isEmpty() && other.strictDeps.isEmpty()) {
                 return this;
             }
-            if (deps.isEmpty()) {
+            if (deps.isEmpty() && strictDeps.isEmpty()) {
                 return other;
             }
-            Set<Type.TypeVar> both = new LinkedHashSet<>(deps);
-            both.addAll(other.deps);
-            return dependingOn(both);
+            Set<Type.TypeVar> bothDeps = new LinkedHashSet<>(deps);
+            bothDeps.addAll(other.deps);
+            Set<Type.TypeVar> bothStrict = new LinkedHashSet<>(strictDeps);
+            bothStrict.addAll(other.strictDeps);
+            return new ModalKind(ALWAYS.crossed, Set.copyOf(bothDeps), Set.copyOf(bothStrict));
         }
     }
 
@@ -258,10 +273,19 @@ final class ModalKindTable {
      */
     private ModalKind instantiateWithCaps(
             ModalKind kind, Map<Type.TypeVar, Type> env, Type.Instance inst) {
-        if (kind.isNever() || kind.deps().isEmpty()) {
+        if (kind.isNever() || (kind.deps().isEmpty() && kind.strictDeps().isEmpty())) {
             return kind;
         }
         ModalKind result = ModalKind.ALWAYS;
+        for (Type.TypeVar dep : kind.strictDeps()) {
+            Type arg = env.get(dep);
+            result =
+                    result.meet(
+                            arg != null ? kindOf(arg) : ModalKind.dependingStrictlyOn(Set.of(dep)));
+            if (result.isNever()) {
+                return result;
+            }
+        }
         for (Type.TypeVar dep : kind.deps()) {
             int idx = dep.index();
             if (idx >= 0
@@ -324,12 +348,24 @@ final class ModalKindTable {
                 }
                 if (member.capability != null && member.capability.isMut()) {
                     // Explicit `mut` field: only deeply immutable if the field type itself crosses
-                    // modes unconditionally (e.g., redundant `mut` on scalar).
-                    kind = kind.meet(kindOf(mt));
-                } else if (mt instanceof Type.TypeVar tv) {
-                    // A generic `def f: T` field carries `cap(T)`: deeply immutable when `cap(T)`
-                    // is `const shared` or `T` instantiates to a deeply immutable type.
-                    kind = kind.meet(ModalKind.dependingOn(Set.of(tv)));
+                    // modes unconditionally regardless of `cap(T)` (e.g., redundant `mut` on
+                    // scalar).
+                    ModalKind mk = kindOf(mt);
+                    if (mk.isNever()) {
+                        kind = ModalKind.NEVER;
+                    } else if (!mk.deps().isEmpty() || !mk.strictDeps().isEmpty()) {
+                        Set<Type.TypeVar> strict = new LinkedHashSet<>(mk.deps());
+                        strict.addAll(mk.strictDeps());
+                        kind = kind.meet(ModalKind.dependingStrictlyOn(strict));
+                    }
+                } else {
+                    // Any direct TypeVar occurrence (bare `T`, nullable `T?`, or `T | int`) carries
+                    // `cap(T)` on instantiation; deeply immutable when `cap(T)` is `const shared`
+                    // or `T` instantiates to a deeply immutable type (BIP053 §4.9).
+                    Set<Type.TypeVar> directVars = collectDirectTypeVars(mt);
+                    if (!directVars.isEmpty()) {
+                        kind = kind.meet(ModalKind.dependingOn(directVars));
+                    }
                 }
                 // Otherwise: `def` field with stored `const shared` capability guarantees deep
                 // immutability of its referent under BIP053-D2/D3 (§4.9).
@@ -366,6 +402,42 @@ final class ModalKindTable {
             }
         }
         return false;
+    }
+
+    private static Set<Type.TypeVar> collectDirectTypeVars(Type t) {
+        if (t == null) {
+            return Set.of();
+        }
+        if (t instanceof Type.TypeVar tv) {
+            return Set.of(tv);
+        }
+        if (t instanceof Type.Union u) {
+            Set<Type.TypeVar> out = null;
+            for (Type m : u.members()) {
+                Set<Type.TypeVar> sub = collectDirectTypeVars(m);
+                if (!sub.isEmpty()) {
+                    if (out == null) {
+                        out = new LinkedHashSet<>();
+                    }
+                    out.addAll(sub);
+                }
+            }
+            return out != null ? out : Set.of();
+        }
+        if (t instanceof Type.Intersection inter) {
+            Set<Type.TypeVar> out = null;
+            for (Type m : inter.members()) {
+                Set<Type.TypeVar> sub = collectDirectTypeVars(m);
+                if (!sub.isEmpty()) {
+                    if (out == null) {
+                        out = new LinkedHashSet<>();
+                    }
+                    out.addAll(sub);
+                }
+            }
+            return out != null ? out : Set.of();
+        }
+        return Set.of();
     }
 
     private static boolean hasFields(TypeDescriptor node) {

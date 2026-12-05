@@ -270,24 +270,25 @@ final class CollectionCallChecker {
                         arg0.expression());
                 return Type.ERROR;
             }
+            if (dependsOnTypeVar(elem)) {
+                checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
+                return Type.ERROR;
+            }
             Capability srcElemCap = extractSourceElementCapability(srcType);
             if (elemCap != null
-                    && elemCap.isMut()
                     && srcElemCap != null
-                    && !srcElemCap.isMut()
+                    && elemCap != srcElemCap
                     && !checker.isDeeplyImmutable(elem)) {
                 checker.warn(
-                        "Type error: expected mut "
+                        "Type error: expected "
+                                + elemCap.display()
+                                + " "
                                 + elem
                                 + " elements, got "
                                 + srcElemCap.display()
                                 + " "
                                 + srcElem,
                         arg0.expression());
-                return Type.ERROR;
-            }
-            if (dependsOnTypeVar(elem)) {
-                checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
                 return Type.ERROR;
             }
             Capability outCap =

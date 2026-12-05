@@ -1051,6 +1051,23 @@ final class MemberTypes {
                 if (!TypeChecker.isUnresolved(actual)
                         && !checker.algebra.subtype(actual, required)) {
                     checker.reportTypeMismatch(actual, required, impl.declaration);
+                } else if (!req.isMethod()
+                        && !TypeChecker.isUnresolved(actual)
+                        && !checker.isDeeplyImmutable(required)
+                        && impl.descriptor != null
+                        && req.descriptor != null) {
+                    org.babblelang.analysis.model.Capability reqCap = req.descriptor.capability;
+                    org.babblelang.analysis.model.Capability implCap = impl.descriptor.capability;
+                    if (reqCap != null && implCap != null && reqCap != implCap) {
+                        checker.warn(
+                                "Type error: member "
+                                        + req.name
+                                        + " has capability "
+                                        + implCap.display()
+                                        + ", expected "
+                                        + reqCap.display(),
+                                impl.declaration);
+                    }
                 }
             } else {
                 TypeChecks.Provider provider = defaults.get(req.name);

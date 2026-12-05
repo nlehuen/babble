@@ -94,7 +94,7 @@ axiom java.util.Collections.singletonList: fn pure
 axiom java.lang.Iterable.forEach: fn pure
 axiom java.util.List.size: fn pure
 def okSam = fn (): int -> (
-    def item: java.lang.Object = 1
+    def item: shared java.lang.Object = 1
     def xs: java.util.List of java.lang.Object = java.util.Collections.singletonList(item)
     xs.forEach(fn (x) -> ( def y = x ))
     xs.size()
@@ -111,7 +111,7 @@ def GoodCons = class () implements java.util.function.Consumer of any (
     def accept = fn (x: any) -> ( () )
 )
 def okSam = fn (): int -> (
-    def item: any = 1
+    def item: shared any = 1
     java.util.Collections.singletonList(item).forEach(GoodCons())
     1
 )

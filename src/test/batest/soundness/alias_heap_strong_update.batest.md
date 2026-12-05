@@ -392,7 +392,7 @@ test(Box(1))
 ```
 
 ```error
-Cannot mutate parameter p (field assignment .x): mark parameter as mut p
+Cannot assign to field .x through const borrowed reference
 ```
 
 ## Constant-indexed array strong update clears null and keeps distinct indices disjoint
@@ -445,7 +445,7 @@ test(true, Box(2))
 ```
 
 ```error
-Cannot mutate parameter p (field assignment .x): mark parameter as mut p
+Cannot assign to field .x through const borrowed reference
 ```
 
 ## Loop-allocated object captured by closure variable remaps through loop recency

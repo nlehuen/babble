@@ -571,8 +571,25 @@ final class MatchEffectAnalyzer {
                                         restRef, null, elemRead.value(), restUnique, Set.of());
                     }
                     w.flow.env.put(rp, restRef);
-                    w.flow.setBindingCap(
-                            rp, restUnique ? Capability.MUT_UNIQUE : Capability.MUT_SHARED);
+                    BindingInfo restInfo = w.tree.bindingInfo(rp);
+                    Type restType = restInfo != null ? restInfo.type() : null;
+                    boolean restHasMutElem =
+                            !immElem
+                                    && resolveSeqElemCap(
+                                                    w, restType, Capability.MUT_SHARED, elemType)
+                                            .isMut();
+                    Capability restCap;
+                    if (immElem || (!restHasMutElem && elemCap == Capability.CONST_SHARED)) {
+                        restCap = restUnique ? Capability.MUT_UNIQUE : Capability.MUT_SHARED;
+                    } else if (!effScrutCap.isMut()) {
+                        restCap =
+                                effScrutCap.guaranteesDeepImmutability()
+                                        ? Capability.CONST_SHARED
+                                        : Capability.CONST_BORROWED;
+                    } else {
+                        restCap = restUnique ? Capability.MUT_UNIQUE : Capability.MUT_SHARED;
+                    }
+                    w.flow.setBindingCap(rp, restCap);
                 }
             }
         }

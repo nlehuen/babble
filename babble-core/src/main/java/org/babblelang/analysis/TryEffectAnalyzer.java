@@ -26,6 +26,7 @@ final class TryEffectAnalyzer {
         w.accum.stmtHasSideEffect = true;
         ValueRef ref = w.eval(ctx.value());
         Type exprType = w.effectiveType(ctx.value());
+        Capability thrownCap = w.capOf(ctx.value());
         boolean locallyCaught = false;
         if (exprType != null && exprType != Type.ERROR && exprType != Type.NOTHING) {
             for (EffectFlowState.TryFrame frame : w.flow.activeTryStack) {
@@ -47,6 +48,18 @@ final class TryEffectAnalyzer {
                         frame.hadLocalThrow = true;
                         w.flow.deepestThrowEscapeLevel =
                                 Math.min(w.flow.deepestThrowEscapeLevel, frame.level);
+                        Capability routedCap =
+                                w.ec.javaResolver.isDeeplyImmutable(exprType)
+                                        ? Capability.CONST_SHARED
+                                        : (thrownCap.isUnique()
+                                                ? (thrownCap.isConst()
+                                                        ? Capability.CONST_SHARED
+                                                        : Capability.MUT_SHARED)
+                                                : thrownCap);
+                        frame.caughtCaps[i] =
+                                frame.caughtCaps[i] == null
+                                        ? routedCap
+                                        : Capability.join(frame.caughtCaps[i], routedCap);
                         if (!ref.isEmpty()) {
                             if (ref.sourceBinding() != null && w.flow.heap.isOwnedShell(ref)) {
                                 EffectEscapeRules.demoteToShared(w.state, ref);
@@ -207,11 +220,17 @@ final class TryEffectAnalyzer {
                 }
             }
             w.flow.env.put(envKey, eRef);
-            w.flow.setBindingCap(
-                    envKey,
-                    boundType != null && w.ec.javaResolver.isDeeplyImmutable(boundType)
-                            ? Capability.CONST_SHARED
-                            : Capability.MUT_SHARED);
+            Capability catchCapBound;
+            if (boundType != null && w.ec.javaResolver.isDeeplyImmutable(boundType)) {
+                catchCapBound = Capability.CONST_SHARED;
+            } else if (!tryHadNonLocalThrow && frame.caughtCaps[i] != null) {
+                catchCapBound = frame.caughtCaps[i];
+            } else {
+                // Non-local throws may originate from either a const shared or mut shared
+                // exception: only const borrowed (read-only, non-storable) is sound.
+                catchCapBound = Capability.CONST_BORROWED;
+            }
+            w.flow.setBindingCap(envKey, catchCapBound);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;

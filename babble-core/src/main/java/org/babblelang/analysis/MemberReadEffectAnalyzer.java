@@ -52,7 +52,11 @@ final class MemberReadEffectAnalyzer {
                 w.setCap(sel, Capability.CONST_SHARED);
                 return ValueRef.EMPTY;
             }
-            w.setCap(sel, Capability.MUT_SHARED);
+            w.setCap(
+                    sel,
+                    JavaEffectResolver.isStaticField(jft)
+                            ? Capability.MUT_SHARED
+                            : Capability.adapt(w.capOf(recvExpr), Capability.MUT_SHARED));
             return JavaEffectResolver.isStaticField(jft)
                     ? ValueRef.EXTERNAL
                     : w.readFieldRef(recvRef, fieldName, false);
@@ -74,13 +78,14 @@ final class MemberReadEffectAnalyzer {
                     && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
                 w.accum.deterministic = false;
             }
-            w.setCap(
-                    sel,
-                    immRes
-                            ? Capability.CONST_SHARED
-                            : (sm != null && sm.capability != null
-                                    ? sm.capability
-                                    : Capability.CONST_SHARED));
+            Capability staticCap = ec.staticFieldCap(cv.descriptor().id, fieldName);
+            if (staticCap == null) {
+                staticCap =
+                        sm != null && sm.capability != null
+                                ? sm.capability
+                                : Capability.CONST_SHARED;
+            }
+            w.setCap(sel, immRes ? Capability.CONST_SHARED : staticCap);
             return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         if (recvType instanceof Type.Module mod) {
@@ -109,6 +114,21 @@ final class MemberReadEffectAnalyzer {
         }
         Capability recvCap = w.capOf(recvExpr);
         boolean isMutBound = isMutBoundMethodSelection(w, recvType, fieldName, resType);
+        boolean requiresSharedBound =
+                isBoundMethod
+                        && requiresSharedBoundMethodSelection(w, recvType, fieldName, resType);
+        if (requiresSharedBound && !ec.javaResolver.isDeeplyImmutable(recvType)) {
+            Capability requiredRecvCap =
+                    isMutBound ? Capability.MUT_SHARED : Capability.CONST_SHARED;
+            w.checkTransfer(
+                    recvRef,
+                    recvCap,
+                    requiredRecvCap,
+                    recvType,
+                    recvType,
+                    "bound method " + fieldName,
+                    sel);
+        }
         if (isMutBound) {
             if (!recvCap.isMut()) {
                 w.reportOnce("Cannot call mut method on " + recvCap.display() + " value", sel);
@@ -172,7 +192,9 @@ final class MemberReadEffectAnalyzer {
                             Map.of());
             Capability boundMethodCap =
                     Capability.of(
-                            isMutBound ? Capability.Mutability.MUT : Capability.Mutability.CONST,
+                            (isMutBound || recvCap.isMut())
+                                    ? Capability.Mutability.MUT
+                                    : Capability.Mutability.CONST,
                             recvCap.isBorrowed()
                                     ? Capability.Ownership.BORROWED
                                     : Capability.Ownership.SHARED);
@@ -212,7 +234,7 @@ final class MemberReadEffectAnalyzer {
                     if (!inst.typeArgCapabilities().isEmpty()) {
                         Type rawFieldType = w.ec.host.memberType(inst.descriptor(), member);
                         if (Type.withoutNull(rawFieldType) instanceof Type.TypeVar tv) {
-                            int idx = inst.descriptor().typeParameters.indexOf(tv);
+                            int idx = inst.descriptor().typeParameters.indexOf(tv.name());
                             if (idx >= 0 && idx < inst.typeArgCapabilities().size()) {
                                 fieldCap = inst.typeArgCapabilities().get(idx);
                             }
@@ -279,6 +301,74 @@ final class MemberReadEffectAnalyzer {
                             w.ec.host.findMember(inst.descriptor(), fieldName);
                     if (member != null && !member.isMethod() && !member.hasFunction) {
                         return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    static void checkStaticMemberAssign(
+            CoreEffectAnalyzer w,
+            Type recvType,
+            String fieldName,
+            ValueRef rhs,
+            Capability rhsCap,
+            Type rhsType,
+            TypedExpr assign) {
+        if (!(recvType instanceof Type.ClassValue cv)) {
+            return;
+        }
+        TypeDescriptor.Member sm = cv.descriptor().statics.get(fieldName);
+        Capability staticCap = w.ec.staticFieldCap(cv.descriptor().id, fieldName);
+        if (staticCap == null && sm != null) {
+            staticCap = sm.capability;
+        }
+        if (staticCap != null) {
+            w.checkTransfer(
+                    rhs,
+                    rhsCap,
+                    staticCap,
+                    rhsType,
+                    assign.type(),
+                    "static member " + fieldName,
+                    assign);
+        }
+    }
+
+    private static boolean requiresSharedBoundMethodSelection(
+            CoreEffectAnalyzer w, Type recvType, String fieldName, Type resType) {
+        if (resType instanceof Type.Function tf) {
+            if (!tf.effects().borrowThis()) {
+                return true;
+            }
+            int cid = w.tree.typingFacts().functionLiteralId(tf);
+            if (cid > 0) {
+                EffectChecker.CallableSummary sum = w.ec.summaries.get(cid);
+                if (sum != null && !sum.effects().borrowThis()) {
+                    return true;
+                }
+            }
+        } else if (resType instanceof Type.Overloaded ov) {
+            for (Type.Function alt : ov.alternatives()) {
+                if (requiresSharedBoundMethodSelection(w, recvType, fieldName, alt)) {
+                    return true;
+                }
+            }
+        }
+        if (recvType != null && fieldName != null) {
+            for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
+                if (m instanceof Type.Instance inst) {
+                    TypeDescriptor.Member member =
+                            w.ec.host.findMember(inst.descriptor(), fieldName);
+                    if (member != null) {
+                        int mcid = w.ec.host.memberCallableId(member);
+                        if (mcid > 0) {
+                            EffectChecker.CallableSummary sum = w.ec.summaries.get(mcid);
+                            if (sum != null && !sum.effects().borrowThis()) {
+                                return true;
+                            }
+                        }
                     }
                 }
             }

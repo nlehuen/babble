@@ -100,7 +100,7 @@ def test = fn io (): int -> (
 ```
 
 ```error
-Cannot move b: variable is not unique (reaches a shared mutable value)
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## List.replaceAll callback returning borrowed param must require shared (BIP032 round 21)
@@ -200,7 +200,7 @@ def exploit = fn io (): bool -> (
 ```
 
 ```error
-Exclusivity error: mut target x aliases argument e.b
+Cannot pass const borrowed value to mut borrowed parameter
 ```
 
 ## Freezing a Comparable range over aliased mutable endpoints must be rejected (BIP032 round 21)
