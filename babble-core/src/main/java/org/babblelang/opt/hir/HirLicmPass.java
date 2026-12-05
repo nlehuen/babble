@@ -963,6 +963,20 @@ public final class HirLicmPass implements HirPass {
                     boundsOut.add(vr.var().id());
                 }
             }
+            case HirExpr.CoreMethodCall cm -> {
+                if ("step".equals(cm.memberName())
+                        && cm.args().size() == 1
+                        && unwrapNarrow(cm.args().get(0)) instanceof HirExpr.VarRead vr) {
+                    boundsOut.add(vr.var().id());
+                }
+            }
+            case HirExpr.JavaMethodCall jm -> {
+                if ("step".equals(jm.target().method().getName())
+                        && jm.args().size() == 1
+                        && unwrapNarrow(jm.args().get(0)) instanceof HirExpr.VarRead vr) {
+                    boundsOut.add(vr.var().id());
+                }
+            }
             default -> {}
         }
         HirRewriter.rewriteChildren(

@@ -1034,7 +1034,9 @@ final class JavaCallLowering {
                 || ("<init>".equals(methodName) && profile.effects().isHermetic())) {
             return Capability.MUT_UNIQUE;
         }
-        return Capability.MUT_SHARED;
+        return hasReceiver && (recvType == null || !ec.javaResolver.isDeeplyImmutable(recvType))
+                ? Capability.adapt(recvCap, Capability.MUT_SHARED)
+                : Capability.MUT_SHARED;
     }
 
     private static boolean anyCandidateHasMutParam(

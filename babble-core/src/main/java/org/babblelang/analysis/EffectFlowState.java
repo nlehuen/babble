@@ -202,6 +202,7 @@ final class EffectFlowState {
         final Map<ValueRef, AliasHeap> uniqueBranchHeaps = new IdentityHashMap<>();
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();
         final Map<Object, Integer> syntheticSiteIds = new IdentityHashMap<>();
+        final Map<Integer, Capability> constBackedCursors = new HashMap<>();
         int loopDepth;
         int nextSyntheticSiteId = -2;
         int deepestThrowEscapeLevel = Integer.MAX_VALUE;
@@ -216,6 +217,21 @@ final class EffectFlowState {
             this.heap = saved.heap();
             this.env = new HashMap<>(saved.env());
             this.bindingCaps = new HashMap<>(saved.bindingCaps());
+        }
+
+        Capability constBackedCursorCap(ValueRef ref) {
+            if (ref == null || constBackedCursors.isEmpty()) {
+                return null;
+            }
+            for (NodeId id : ref.nodes()) {
+                if (id instanceof NodeId.AllocSite site) {
+                    Capability c = constBackedCursors.get(site.typedNodeId());
+                    if (c != null) {
+                        return c;
+                    }
+                }
+            }
+            return null;
         }
 
         Capability bindingCap(Object key) {
