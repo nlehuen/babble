@@ -93,8 +93,24 @@ public final class HirDcePass implements HirPass {
                             HirRewriter.rewriteParams(
                                     ctor.params(),
                                     ex -> dceExpr(ex, Set.of(), null, modFx, module, rewrites));
+                    Set<Integer> preUsedVars = new HashSet<>();
+                    for (HirExpr s : ctor.preDelegateBody()) {
+                        collectUsedVars(s, preUsedVars);
+                    }
+                    for (HirCallArg a : ctor.delegateArgs()) {
+                        collectUsedVars(a.value(), preUsedVars);
+                    }
+                    for (HirExpr s : ctor.body()) {
+                        collectUsedVars(s, preUsedVars);
+                    }
                     List<HirExpr> cnPre =
-                            dceBody(ctor.preDelegateBody(), null, modFx, module, rewrites);
+                            dceStatements(
+                                    ctor.preDelegateBody(),
+                                    preUsedVars,
+                                    null,
+                                    modFx,
+                                    module,
+                                    rewrites);
                     List<HirCallArg> cnArgs = ctor.delegateArgs();
                     boolean argsChanged = false;
                     if (!cnArgs.isEmpty()) {

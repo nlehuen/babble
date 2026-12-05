@@ -809,7 +809,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             return;
         }
         if (stmt instanceof TypedExpr.Block blk) {
-            var unusedBlk = evalStatements(blk.statements(), true);
+            var unusedBlk = recordCap(blk, evalStatements(blk.statements(), true));
             return;
         }
         boolean prevHermetic = accum.hermetic;
@@ -1358,7 +1358,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
             if (isOwnedScopeLocal(decl, info)) {
                 Type dType = info != null ? info.type() : assign.type();
-                Capability curCap = flow.bindingCap(decl);
+                Capability curCap = flow.bindingCaps.get(decl);
                 if (info != null && info.declaredType() != null && curCap != null) {
                     checkTransfer(
                             assignedVal,
@@ -1820,19 +1820,13 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     EvalResult evalIf(TypedExpr.If ctx) {
         evalIgnored(ctx.condition());
         EffectFlowState.FlowSnapshot snapshot = flow.snapshot();
-        Map<Object, Capability> savedNarrowCaps =
-                InitEffectAnalyzer.applyErasedNarrowCaps(this, ctx.condition());
+        Map<Object, Capability> savedNarrowCaps = flow.snapshotNarrowCaps();
+        InitEffectAnalyzer.applyErasedNarrowCaps(this, ctx.condition());
         EvalResult thenRes;
         try {
             thenRes = eval(ctx.thenBranch());
         } finally {
-            for (Map.Entry<Object, Capability> e : savedNarrowCaps.entrySet()) {
-                if (e.getValue() == null) {
-                    flow.bindingCaps.remove(e.getKey());
-                } else {
-                    flow.bindingCaps.put(e.getKey(), e.getValue());
-                }
-            }
+            flow.restoreNarrowCaps(savedNarrowCaps);
         }
         ValueRef thenRef = thenRes.ref();
         Capability thenCap =

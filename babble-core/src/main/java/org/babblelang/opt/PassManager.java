@@ -87,13 +87,14 @@ public final class PassManager {
         for (int iter = 0; iter < MAX_ITERATIONS && !passes.isEmpty(); iter++) {
             int roundRewrites = 0;
             for (HirPass pass : passes) {
+                HirModule prev = current;
                 HirPass.Result res = pass.run(current, context);
                 current = res.module();
                 if (res.rewrites() > 0) {
                     roundRewrites += res.rewrites();
-                    if (context.verify()) {
-                        HirVerifier.verify(current);
-                    }
+                }
+                if (context.verify() && (res.rewrites() > 0 || current != prev)) {
+                    HirVerifier.verify(current);
                 }
                 notifyObserver(
                         observer,

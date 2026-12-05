@@ -113,6 +113,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/EffectDiagnosticPort",
                     "org/babblelang/analysis/EffectFlowState",
                     "org/babblelang/analysis/EvalResult",
+                    "org/babblelang/analysis/CapabilityVerifier",
                     "org/babblelang/analysis/EffectEscapeRules",
                     "org/babblelang/analysis/CallContract",
                     "org/babblelang/analysis/CallTransfer",

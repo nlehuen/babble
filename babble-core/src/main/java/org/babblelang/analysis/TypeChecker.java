@@ -496,6 +496,9 @@ final class TypeChecker {
                     diagSink.publishTo(pass.analysis);
                     if (verify) {
                         verifyNoSilentErrors();
+                        if (pass.analysis.typeDiagnostics().isEmpty()) {
+                            CapabilityVerifier.verify(effectChecker, finalTree);
+                        }
                     }
                     if (pass.analysis.typeDiagnostics().isEmpty()) {
                         LoweringAnalyzer.publish(createLoweringContext(finalTree));

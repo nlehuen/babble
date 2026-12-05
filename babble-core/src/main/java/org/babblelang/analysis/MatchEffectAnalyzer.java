@@ -419,7 +419,7 @@ final class MatchEffectAnalyzer {
                 }
                 if (bp.nested() != null) {
                     ValueRef subScrut = !bound.isEmpty() ? bound : scrutRef;
-                    evalPatternEffects(w, bp.nested(), subScrut, scrutType, false);
+                    evalPatternEffects(w, bp.nested(), subScrut, scrutType, bindCap, false);
                 }
             }
             case TypedPattern.TypeTest tt -> {
@@ -432,7 +432,11 @@ final class MatchEffectAnalyzer {
                     w.flow.setBindingCap(scrutRef.sourceBinding(), Capability.CONST_BORROWED);
                 }
                 if (tt.nested() != null) {
-                    evalPatternEffects(w, tt.nested(), scrutRef, scrutType, false);
+                    Capability nestedCap =
+                            target != null
+                                    ? narrowedCapability(w, scrutType, target, scrutCap)
+                                    : scrutCap;
+                    evalPatternEffects(w, tt.nested(), scrutRef, scrutType, nestedCap, false);
                 }
             }
             case TypedPattern.RecordDestructure rd -> {
@@ -473,11 +477,30 @@ final class MatchEffectAnalyzer {
                     }
                     w.flow.recordActiveTryUnwinds();
                 }
+                Capability effRecCap =
+                        rd.targetType() != null
+                                ? narrowedCapability(w, scrutType, rd.targetType(), scrutCap)
+                                : scrutCap;
                 for (TypedPattern.FieldSubPattern f : rd.fields()) {
                     Type subType = f.fieldType() != null ? f.fieldType() : Type.NULLABLE_ANY;
                     ReadResult fr = w.flow.heap.readField(subScrut, f.fieldName(), false);
                     w.flow.heap = fr.heap();
-                    evalPatternEffects(w, f.pattern(), fr.value(), subType, false);
+                    Capability fieldCap;
+                    if (w.ec.javaResolver.isDeeplyImmutable(subType)) {
+                        fieldCap = Capability.CONST_SHARED;
+                    } else if (rd.isJavaRecord()) {
+                        fieldCap =
+                                effRecCap.guaranteesDeepImmutability()
+                                        ? Capability.CONST_SHARED
+                                        : Capability.CONST_BORROWED;
+                    } else {
+                        Type ownerType = rd.targetType() != null ? rd.targetType() : scrutType;
+                        Capability declCap =
+                                MemberReadEffectAnalyzer.resolveMemberFieldCapability(
+                                        w, ownerType, f.fieldName());
+                        fieldCap = Capability.adapt(effRecCap, declCap);
+                    }
+                    evalPatternEffects(w, f.pattern(), fr.value(), subType, fieldCap, false);
                 }
             }
             case TypedPattern.SeqDestructure sd -> {
@@ -555,7 +578,8 @@ final class MatchEffectAnalyzer {
                     boolean immElem = w.ec.javaResolver.isDeeplyImmutable(elemType);
                     boolean restUnique =
                             immElem
-                                    || (subScrut.sourceBinding() == null
+                                    || (!effScrutCap.isConst()
+                                            && subScrut.sourceBinding() == null
                                             && w.flow.heap.isDeeplyUnique(subScrut, Set.of()));
                     ValueRef restRef =
                             w.flow.allocate(

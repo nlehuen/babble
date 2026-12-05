@@ -194,6 +194,7 @@ final class EffectFlowState {
         AliasHeap heap = AliasHeap.EMPTY;
         Map<Object, ValueRef> env = new HashMap<>();
         Map<Object, Capability> bindingCaps = new HashMap<>();
+        Map<Object, Capability> narrowCaps = new HashMap<>();
         final StructuredFlow<FlowSnapshot> structured = new StructuredFlow<>(SNAPSHOT_DOMAIN);
         final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
@@ -218,12 +219,31 @@ final class EffectFlowState {
         }
 
         Capability bindingCap(Object key) {
-            return bindingCaps.get(key);
+            Capability narrowed = narrowCaps.get(key);
+            return narrowed != null ? narrowed : bindingCaps.get(key);
         }
 
         void setBindingCap(Object key, Capability cap) {
             if (key != null && cap != null) {
+                narrowCaps.remove(key);
                 bindingCaps.put(key, cap);
+            }
+        }
+
+        void putNarrowCap(Object key, Capability cap) {
+            if (key != null && cap != null) {
+                narrowCaps.put(key, cap);
+            }
+        }
+
+        Map<Object, Capability> snapshotNarrowCaps() {
+            return narrowCaps.isEmpty() ? Map.of() : new HashMap<>(narrowCaps);
+        }
+
+        void restoreNarrowCaps(Map<Object, Capability> saved) {
+            narrowCaps.clear();
+            if (saved != null && !saved.isEmpty()) {
+                narrowCaps.putAll(saved);
             }
         }
 

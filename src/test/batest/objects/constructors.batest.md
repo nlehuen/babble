@@ -306,3 +306,16 @@ println(C(4).x + C(4, 3).x)
 ```stdout
 16
 ```
+
+## Secondary constructor pre-delegate Def used in this(...) is kept by DCE
+
+```babble
+def Foo = class (def val: int) (
+    init(a: int, b: int) -> (
+        def x = a + 1
+        def y = b + 2
+        this(x + y)
+    )
+)
+assert(Foo(3, 4).val == 10)
+```
