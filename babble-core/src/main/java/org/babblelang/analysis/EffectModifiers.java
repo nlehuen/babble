@@ -85,7 +85,7 @@ final class EffectModifiers {
     // ================================================================ 1. Parsing Modifiers
 
     boolean isCompletelyUntyped(BabbleParser.FunctionLiteralContext fn) {
-        if (fn.effectPrefix() != null || fn.type() != null || fn.uniqueReturn != null) {
+        if (fn.effectPrefix() != null || fn.type() != null) {
             return false;
         }
         if (isExportOrInterfaceMethod(fn)) {
@@ -93,7 +93,7 @@ final class EffectModifiers {
         }
         List<BabbleParser.FnParamContext> params = fn.fnParameters().fnParam();
         for (BabbleParser.FnParamContext param : params) {
-            if (param.type() != null || !ScopeAnalysis.paramModifiers(param).isEmpty()) {
+            if (param.type() != null) {
                 return false;
             }
         }
@@ -182,7 +182,9 @@ final class EffectModifiers {
                         hasThis,
                         hasMutParam,
                         hasAnyParamMod,
-                        ctx.uniqueReturn != null,
+                        ctx.type() != null
+                                && ctx.type().capPrefix() != null
+                                && ctx.type().capPrefix().UNIQUE() != null,
                         ctx,
                         reportErrors);
         if (reportErrors) {
@@ -265,7 +267,9 @@ final class EffectModifiers {
                 interfaceMethod,
                 hasMutParam,
                 hasAnyParamMod,
-                ctx.uniqueReturn != null,
+                ctx.type() != null
+                        && ctx.type().capPrefix() != null
+                        && ctx.type().capPrefix().UNIQUE() != null,
                 ctx,
                 report);
     }
@@ -277,52 +281,10 @@ final class EffectModifiers {
                 return cached;
             }
         }
-        boolean mut = false;
-        boolean shared = false;
-        boolean unique = false;
-        for (BabbleParser.ParamModifierContext modCtx : ScopeAnalysis.paramModifiers(param)) {
-            Token tok = modCtx.getStart();
-            switch (tok.getText()) {
-                case "mut" -> {
-                    if (mut && reportErrors) {
-                        checker.effectDiagnostic("Duplicate parameter modifier: mut", modCtx);
-                    }
-                    mut = true;
-                }
-                case "shared" -> {
-                    if (shared && reportErrors) {
-                        checker.effectDiagnostic("Duplicate parameter modifier: shared", modCtx);
-                    }
-                    shared = true;
-                }
-                case "unique" -> {
-                    if (unique && reportErrors) {
-                        checker.effectDiagnostic("Duplicate parameter modifier: unique", modCtx);
-                    }
-                    unique = true;
-                }
-                default -> {
-                    if (reportErrors) {
-                        checker.effectDiagnostic(
-                                "Unknown parameter modifier: " + tok.getText(), modCtx);
-                    }
-                }
-            }
-        }
-        if (reportErrors) {
-            if (unique && shared) {
-                checker.effectDiagnostic("unique and shared are mutually exclusive", param);
-            }
-            if (unique && mut) {
-                checker.effectDiagnostic(
-                        "unique and mut are mutually exclusive: consuming unique parameters already allow private mutation",
-                        param);
-            }
-        }
-        if (unique) {
-            shared = false;
-            mut = false;
-        }
+        BabbleParser.CapPrefixContext cap = ScopeAnalysis.paramCapPrefix(param);
+        boolean mut = cap != null && cap.MUT() != null;
+        boolean shared = cap != null && cap.SHARED() != null;
+        boolean unique = cap != null && cap.UNIQUE() != null;
         EffectChecker.ParamMods mods =
                 (mut || shared || unique)
                         ? new EffectChecker.ParamMods(mut, shared, unique)

@@ -95,8 +95,8 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public boolean isUnsoundMutableNarrow(Type before, Type target) {
-        return checker.algebra.isUnsoundMutableNarrow(before, target);
+    public boolean isErasedOrCovariantNarrow(Type before, Type target) {
+        return checker.algebra.isErasedOrCovariantNarrow(before, target);
     }
 
     @Override

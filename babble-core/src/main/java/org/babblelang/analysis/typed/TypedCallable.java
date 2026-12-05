@@ -86,4 +86,10 @@ public record TypedCallable(
     public boolean isPrimaryConstructor() {
         return kind == CallableKind.PRIMARY_CTOR;
     }
+
+    public org.babblelang.analysis.model.Capability declaredReturnCapability() {
+        return declaredReturnType != null && signature != null
+                ? signature.returnCapability()
+                : null;
+    }
 }

@@ -13,7 +13,7 @@ axiom java.net.DatagramSocket: class (
     def close: fn io (): null
     def getLocalAddress: fn io (): java.net.InetAddress!
     def getLocalPort: fn io (): int
-    def receive: fn io (mut p: java.net.DatagramPacket!): null
+    def receive: fn io (p: mut java.net.DatagramPacket!): null
     def send: fn io (p: java.net.DatagramPacket!): null
 ) static (
     def new: fn io (bindaddr: java.net.SocketAddress?)

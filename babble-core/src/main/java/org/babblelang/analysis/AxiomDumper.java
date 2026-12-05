@@ -320,11 +320,11 @@ public final class AxiomDumper {
             if (i > 0) sb.append(", ");
             boolean pMut = i < mutParams.length && mutParams[i];
             boolean pBorrow = i < borrowParams.length && borrowParams[i];
+            sb.append("p").append(i).append(": ");
             if (pMut) sb.append("mut ");
             if (!eff.isIO() && !eff.isUnconstrained() && !pBorrow && !pTypes[i].isPrimitive()) {
                 sb.append("shared ");
             }
-            sb.append("p").append(i).append(": ");
             JavaNullability.Nullness pn =
                     (paramNulls != null && i < paramNulls.length) ? paramNulls[i] : null;
             sb.append(formatJavaType(pTypes[i], pn));

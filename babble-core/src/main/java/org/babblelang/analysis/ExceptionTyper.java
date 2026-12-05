@@ -235,9 +235,6 @@ final class ExceptionTyper {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return false;
         }
-        if (type instanceof Type.Frozen f) {
-            return isThrowableType(f.of());
-        }
         if (type instanceof Type.TypeVar tv) {
             return tv.bound() != null && isThrowableType(tv.bound());
         }
@@ -280,10 +277,6 @@ final class ExceptionTyper {
         }
         Type target = checker.annotator.annotation(clause.type(), scope, true);
         if (target == Type.ERROR) {
-            return Type.ERROR;
-        }
-        if (target.anyMatch(Type.Frozen.class::isInstance)) {
-            checker.warn("Cannot catch 'frozen' type: " + target, clause.type());
             return Type.ERROR;
         }
         if (target.hasTypeVar()) {
@@ -336,7 +329,11 @@ final class ExceptionTyper {
     }
 
     private boolean validateCatchTypeAst(BabbleParser.TypeContext typeCtx, ScopeNode scope) {
-        for (BabbleParser.NullableTypeContext nt : typeCtx.nullableType()) {
+        if (typeCtx.capPrefix() != null) {
+            checker.warn("Cannot catch capability-qualified type: " + typeCtx.getText(), typeCtx);
+            return false;
+        }
+        for (BabbleParser.NullableTypeContext nt : typeCtx.bareType().nullableType()) {
             if (!validateCatchNullableAst(nt, scope)) {
                 return false;
             }
@@ -346,15 +343,6 @@ final class ExceptionTyper {
 
     private boolean validateCatchNullableAst(BabbleParser.NullableTypeContext nt, ScopeNode scope) {
         if (nt instanceof BabbleParser.ParenTypeContext pt) {
-            if (pt.frozen != null) {
-                Type inner = checker.annotator.annotation(pt.type(), scope);
-                String label =
-                        inner != Type.ERROR
-                                ? Type.frozen(inner).toString()
-                                : "frozen (" + pt.type().getText() + ")";
-                checker.warn("Cannot catch 'frozen' type: " + label, pt);
-                return false;
-            }
             return validateCatchTypeAst(pt.type(), scope);
         }
         if (nt instanceof BabbleParser.NonParenTypeContext npt
@@ -363,15 +351,6 @@ final class ExceptionTyper {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
             if ("void".equals(simple.typeName().getText())) {
                 checker.warn("Cannot catch non-exception type: void", simple);
-                return false;
-            }
-            if (simple.frozen != null) {
-                Type resolved = checker.annotator.simpleAnnotation(simple, scope, false);
-                String label =
-                        resolved != Type.ERROR
-                                ? resolved.toString()
-                                : "frozen " + simple.typeName().getText();
-                checker.warn("Cannot catch 'frozen' type: " + label, simple);
                 return false;
             }
             if (simple.OF() != null
@@ -416,9 +395,6 @@ final class ExceptionTyper {
     }
 
     static boolean mayBeJavaError(Type type) {
-        if (type instanceof Type.Frozen f) {
-            return mayBeJavaError(f.of());
-        }
         if (type instanceof Type.TypeVar tv) {
             return mayBeJavaError(tv.effectiveBound());
         }
@@ -446,9 +422,6 @@ final class ExceptionTyper {
     boolean isCatchSubtype(Type a, Type b) {
         if (a == Type.ERROR || b == Type.ERROR || a == Type.NOTHING) {
             return false;
-        }
-        if (a instanceof Type.Frozen f) {
-            return isCatchSubtype(f.of(), b);
         }
         if (a instanceof Type.Union ua) {
             if (ua.members().isEmpty()) {

@@ -590,8 +590,6 @@ final class OverloadSolver {
     }
 
     private static boolean staticOverlaps(TypeAlgebra algebra, Type a, Type b, Set<String> active) {
-        a = TypeAlgebra.unwrapFrozen(a);
-        b = TypeAlgebra.unwrapFrozen(b);
         if (a == Type.ERROR
                 || b == Type.ERROR
                 || a == Type.NOTHING
@@ -645,8 +643,8 @@ final class OverloadSolver {
         }
         // Arrays: primitive elements must be equal; reference elements must statically overlap.
         if (a instanceof Type.Array aa && b instanceof Type.Array ba) {
-            Type ae = TypeAlgebra.unwrapFrozen(aa.element());
-            Type be = TypeAlgebra.unwrapFrozen(ba.element());
+            Type ae = aa.element();
+            Type be = ba.element();
             if (Type.isPrimitiveScalar(ae) || Type.isPrimitiveScalar(be)) {
                 return ae.equals(be);
             }
@@ -873,13 +871,8 @@ final class OverloadSolver {
         }
         // Two interfaces (or intersections of interfaces) meet at their intersection A & B
         // (BIP022).
-        Type baseA = TypeAlgebra.unwrapFrozen(a);
-        Type baseB = TypeAlgebra.unwrapFrozen(b);
-        if (isInterfaceLike(baseA) && isInterfaceLike(baseB)) {
-            Type inter = Type.intersection(baseA, baseB);
-            return (a instanceof Type.Frozen || b instanceof Type.Frozen)
-                    ? Type.frozen(inter)
-                    : inter;
+        if (isInterfaceLike(a) && isInterfaceLike(b)) {
+            return Type.intersection(a, b);
         }
         return a;
     }
@@ -899,14 +892,13 @@ final class OverloadSolver {
     }
 
     static boolean isInterfaceLike(Type t) {
-        Type u = TypeAlgebra.unwrapFrozen(t);
-        if (u instanceof Type.Instance i) {
+        if (t instanceof Type.Instance i) {
             return i.descriptor().isInterface();
         }
-        if (u instanceof Type.JavaInstance j) {
+        if (t instanceof Type.JavaInstance j) {
             return j.type().isInterface();
         }
-        return u instanceof Type.Intersection;
+        return t instanceof Type.Intersection;
     }
 
     // ---------------------------------------------------------------- target-type selection &
@@ -1156,7 +1148,7 @@ final class OverloadSolver {
         if (component == Type.NULL) {
             return List.of("null");
         }
-        Type base = TypeAlgebra.unwrapFrozen(component);
+        Type base = component;
         if (base instanceof Type.Intersection inter) {
             List<String> descs = new ArrayList<>(inter.members().size());
             for (Type m : inter.members()) {
@@ -1186,8 +1178,8 @@ final class OverloadSolver {
             return true;
         }
         // Two functions or any TypeVar are never distinguishable at runtime.
-        Type ua = TypeAlgebra.unwrapFrozen(ca);
-        Type ub = TypeAlgebra.unwrapFrozen(cb);
+        Type ua = ca;
+        Type ub = cb;
         if (ua instanceof Type.TypeVar
                 || ub instanceof Type.TypeVar
                 || ua instanceof Type.Function

@@ -215,10 +215,6 @@ final class TypeVariance {
         if (t.equals(tv)) {
             return polarity > 0;
         }
-        if (t instanceof Type.Frozen f) {
-            return polarity != 0
-                    && isBabbleTypeCovariantIn(f.of(), tv, polarity, true, active, hitCycle);
-        }
         if (t instanceof Type.Union u) {
             for (Type m : u.members()) {
                 if (!isBabbleTypeCovariantIn(m, tv, polarity, readOnly, active, hitCycle)) {

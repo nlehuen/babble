@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -74,8 +75,8 @@ final class TypeAlgebra {
         boolean callableSatisfies(Type from, Type.Function target);
 
         /**
-         * Whether a value of {@code type} is deeply immutable (scalars, null, frozen, deep record,
-         * deep entry).
+         * Whether a value of {@code type} is deeply immutable (scalars, null, deep record, {@code
+         * def}-only class, etc.; {@code BIP053} §4.9).
          */
         boolean isDeeplyImmutable(Type type);
 
@@ -87,8 +88,8 @@ final class TypeAlgebra {
 
         /**
          * Whether type parameter {@code paramIndex} of Babble type {@code node} is sound to treat
-         * covariantly in the given access mode ({@code readOnly = true} for {@code borrow} / {@code
-         * frozen}).
+         * covariantly in the given access mode ({@code readOnly = true} for {@code const @BORROWED}
+         * views).
          */
         default boolean isBabbleParamCovariant(
                 TypeDescriptor node, int paramIndex, boolean readOnly) {
@@ -105,8 +106,8 @@ final class TypeAlgebra {
 
         /**
          * Whether type parameter {@code paramIndex} of Java class/interface {@code raw} is sound to
-         * treat covariantly in the given access mode ({@code readOnly = true} for {@code borrow} /
-         * {@code frozen}).
+         * treat covariantly in the given access mode ({@code readOnly = true} for {@code
+         * const @BORROWED} views).
          */
         default boolean isJavaParamCovariant(Class<?> raw, int paramIndex, boolean readOnly) {
             return readOnly
@@ -132,6 +133,14 @@ final class TypeAlgebra {
 
     boolean isDeeplyImmutable(Type type) {
         return env.isDeeplyImmutable(type);
+    }
+
+    boolean isBabbleParamReadOnlyCovariant(TypeDescriptor node, int paramIndex) {
+        return env.isBabbleParamCovariant(node, paramIndex, true);
+    }
+
+    boolean isJavaParamReadOnlyCovariant(Class<?> raw, int paramIndex) {
+        return env.isJavaParamCovariant(raw, paramIndex, true);
     }
 
     /**
@@ -244,9 +253,6 @@ final class TypeAlgebra {
         }
         if (type instanceof Type.Union union) {
             return union.members().stream().anyMatch(TypeAlgebra::mayContainBabbleCallable);
-        }
-        if (type instanceof Type.Frozen frozen) {
-            return mayContainBabbleCallable(frozen.of());
         }
         return false;
     }
@@ -392,13 +398,12 @@ final class TypeAlgebra {
             // Right intersection: a value of every member (BIP022-D3), or a Babble callable -> SAM
             // + markers (BIP022-D7)
             if (sup instanceof Type.Intersection intersection) {
-                Type callableSub = sub instanceof Type.Frozen subf && borrow ? subf.of() : sub;
-                if (isCallable(callableSub)) {
+                if (isCallable(sub)) {
                     if (mode != RelateMode.RUNTIME_EXACT
                             && JavaTypeBridge.resolveJavaSam(intersection)
                                     instanceof JavaTypeBridge.JavaSamResolution.Valid valid) {
                         return toSam(
-                                rel(callableSub, valid.samType(), mode, borrow, waive) != null,
+                                rel(sub, valid.samType(), mode, borrow, waive) != null,
                                 intersection);
                     }
                     return null;
@@ -444,22 +449,6 @@ final class TypeAlgebra {
             if (sub == Type.NULL) {
                 return id(sup == Type.NULL);
             }
-            if (sup instanceof Type.Frozen sf) {
-                if (sub instanceof Type.Frozen subf) {
-                    return rel(subf.of(), sf.of(), mode, true, false);
-                }
-                if (sub != Type.ANY && env.isDeeplyImmutable(sub)) {
-                    return rel(sub, sf.of(), mode, true, false);
-                }
-                return null;
-            }
-            if (sub instanceof Type.Frozen subf) {
-                return mode != RelateMode.RUNTIME_EXACT
-                                && borrow
-                                && !hasMutableFunctionReturn(subf.of())
-                        ? rel(subf.of(), sup, mode, true, waive)
-                        : null;
-            }
             if (sup == Type.ANY) {
                 return ID;
             }
@@ -494,7 +483,9 @@ final class TypeAlgebra {
                 return id(
                         argumentsRelate(
                                 proj.typeArguments(),
+                                proj.typeArgCapabilities(),
                                 java.typeArguments(),
+                                java.typeArgCapabilities(),
                                 mode,
                                 borrow,
                                 i -> env.isJavaParamCovariant(java.type(), i, borrow)));
@@ -535,6 +526,20 @@ final class TypeAlgebra {
                     && !jvmArrayAssignable(se, te)) {
                 return false;
             }
+            if (mode != RelateMode.RUNTIME_EXACT
+                    && se != Type.ERROR
+                    && te != Type.ERROR
+                    && se != Type.NOTHING
+                    && !(env.isDeeplyImmutable(se) && env.isDeeplyImmutable(te))) {
+                boolean capOk =
+                        borrow
+                                ? Capability.view(
+                                        array.elementCapability(), target.elementCapability())
+                                : array.elementCapability() == target.elementCapability();
+                if (!capOk) {
+                    return false;
+                }
+            }
             RelateMode elemMode =
                     mode == RelateMode.RUNTIME_EXACT
                             ? RelateMode.RUNTIME_EXACT
@@ -561,9 +566,8 @@ final class TypeAlgebra {
                             || (teBase instanceof Type.Array
                                     && seBase instanceof Type.Array sa
                                     && Type.containsNull(sa.element())
-                                    && !(Type.withoutNull(sa.element()) instanceof Type.Frozen)
                                     && isReifiableArrayElement(Type.withoutNull(sa.element())));
-            if (isErasedToObjectArray(unwrapFrozen(seBase)) || !reifiableElem) {
+            if (isErasedToObjectArray(seBase) || !reifiableElem) {
                 // An array whose JVM class does not check every store is invariant
                 Type srcCheck = waive ? Type.withoutNull(se) : se;
                 Type tgtCheck = waive ? Type.withoutNull(te) : te;
@@ -584,7 +588,9 @@ final class TypeAlgebra {
             return proj.typeArguments().size() != target.typeArguments().size()
                     || argumentsRelate(
                             proj.typeArguments(),
+                            proj.typeArgCapabilities(),
                             target.typeArguments(),
+                            target.typeArgCapabilities(),
                             mode,
                             borrow,
                             i -> env.isBabbleParamCovariant(target.descriptor(), i, borrow));
@@ -627,19 +633,40 @@ final class TypeAlgebra {
 
         /**
          * Generic arguments: covariant where {@code covariant} allows it (always for runtime
-         * representations), invariant otherwise; covariance carries a read-only borrow inwards.
+         * representations), invariant otherwise; under a {@code const @BORROWED} outer reference,
+         * read-only covariant arguments compare capabilities by {@link Capability#view} ({@code
+         * BIP053-D11}, §4.3.2), while invariant arguments require exact capability equality.
          */
         private boolean argumentsRelate(
                 List<Type> subArgs,
+                List<Capability> subCaps,
                 List<Type> supArgs,
+                List<Capability> supCaps,
                 RelateMode outerMode,
                 boolean borrow,
                 IntPredicate covariant) {
             for (int i = 0; i < supArgs.size(); i++) {
                 boolean cov = outerMode == RelateMode.RUNTIME_EXACT || covariant.test(i);
+                Type subArg = subArgs.get(i);
+                Type supArg = supArgs.get(i);
+                if (outerMode != RelateMode.RUNTIME_EXACT
+                        && subArg != Type.ERROR
+                        && supArg != Type.ERROR
+                        && subArg != Type.NOTHING
+                        && !(env.isDeeplyImmutable(subArg) && env.isDeeplyImmutable(supArg))) {
+                    Capability subCap =
+                            i < subCaps.size() ? subCaps.get(i) : Capability.CONST_SHARED;
+                    Capability supCap =
+                            i < supCaps.size() ? supCaps.get(i) : Capability.CONST_SHARED;
+                    boolean capOk =
+                            (cov && borrow) ? Capability.view(subCap, supCap) : subCap == supCap;
+                    if (!capOk) {
+                        return false;
+                    }
+                }
                 RelateMode argMode = cov ? RelateMode.SUBTYPE : RelateMode.INVARIANT_ARG;
                 boolean nestedBorrow = cov && borrow && outerMode != RelateMode.RUNTIME_EXACT;
-                if (rel(subArgs.get(i), supArgs.get(i), argMode, nestedBorrow, false) == null) {
+                if (rel(subArg, supArg, argMode, nestedBorrow, false) == null) {
                     return false;
                 }
             }
@@ -777,8 +804,6 @@ final class TypeAlgebra {
                 Type.Function from, Type.Function to, boolean withEffects) {
             int fromRest = from.restIndex();
             int toRest = to.restIndex();
-            boolean frozenBorrowSafe =
-                    from.effects().uniqueResult() || env.isDeeplyImmutable(from.result());
             if (toRest >= 0) {
                 if (fromRest < 0 || fromRest > toRest) {
                     return false;
@@ -797,7 +822,7 @@ final class TypeAlgebra {
                                     || !tp.keywordOnly() && fp.keywordOnly())) {
                         return false;
                     }
-                    if (!paramRelates(from, fi, fp, to, i, tp, frozenBorrowSafe, withEffects)) {
+                    if (!paramRelates(from, fi, fp, to, i, tp, withEffects)) {
                         return false;
                     }
                 }
@@ -808,8 +833,7 @@ final class TypeAlgebra {
                         int ti = toRest + 1 + k;
                         Type.Parameter tp = to.parameters().get(ti);
                         if (tp.optional() && !fp.optional()
-                                || !paramRelates(
-                                        from, fi, fp, to, ti, tp, frozenBorrowSafe, withEffects)) {
+                                || !paramRelates(from, fi, fp, to, ti, tp, withEffects)) {
                             return false;
                         }
                     } else if (!fp.optional()) {
@@ -832,7 +856,7 @@ final class TypeAlgebra {
                     if (i < fromRest && tp.optional() && !fp.optional()) {
                         return false;
                     }
-                    if (!paramRelates(from, fi, fp, to, i, tp, frozenBorrowSafe, withEffects)) {
+                    if (!paramRelates(from, fi, fp, to, i, tp, withEffects)) {
                         return false;
                     }
                 }
@@ -860,13 +884,19 @@ final class TypeAlgebra {
                     // keyword-only parameter cannot satisfy a positional one.
                     if (tp.optional() && !fp.optional()
                             || !tp.keywordOnly() && fp.keywordOnly()
-                            || !paramRelates(
-                                    from, i, fp, to, i, tp, frozenBorrowSafe, withEffects)) {
+                            || !paramRelates(from, i, fp, to, i, tp, withEffects)) {
                         return false;
                     }
                 }
             }
-            if (rel(from.result(), to.result(), RelateMode.SUBTYPE, false, false) == null) {
+            boolean retBorrow = to.returnCapability() == Capability.CONST_BORROWED;
+            if (rel(from.result(), to.result(), RelateMode.SUBTYPE, retBorrow, false) == null) {
+                return false;
+            }
+            if (withEffects
+                    && !(env.isDeeplyImmutable(from.result()) && env.isDeeplyImmutable(to.result()))
+                    && Capability.implicitTransfer(from.returnCapability(), to.returnCapability())
+                            == null) {
                 return false;
             }
             return !withEffects || effectsRelate(from, to);
@@ -911,9 +941,8 @@ final class TypeAlgebra {
                 Type.Function to,
                 int ti,
                 Type.Parameter tp,
-                boolean frozenBorrowSafe,
                 boolean withEffects) {
-            boolean borrowReadOnly = frozenBorrowSafe && fp.borrow() && !fp.mut();
+            boolean borrowReadOnly = fp.capability() == Capability.CONST_BORROWED;
             Type toParamType = tp.type();
             Type fromParamType = fp.type();
             if (withEffects) {
@@ -930,10 +959,13 @@ final class TypeAlgebra {
                     == null) {
                 return false;
             }
-            return !(withEffects
-                    && (fp.mut() && !tp.mut()
-                            || tp.borrow() && !fp.borrow()
-                            || fp.unique() && !tp.unique()));
+            if (!withEffects) {
+                return true;
+            }
+            if (env.isDeeplyImmutable(toParamType) && env.isDeeplyImmutable(fromParamType)) {
+                return true;
+            }
+            return Capability.implicitTransfer(tp.capability(), fp.capability()) != null;
         }
     }
 
@@ -951,6 +983,7 @@ final class TypeAlgebra {
                 List.of(),
                 params,
                 res,
+                fn.returnCapability(),
                 fn.effects(),
                 fn.forwardedEffectParams(),
                 fn.capturedCallings());
@@ -1010,13 +1043,6 @@ final class TypeAlgebra {
                 || type instanceof Type.JavaInstance java && java.type().isInterface();
     }
 
-    static Type unwrapFrozen(Type t) {
-        while (t instanceof Type.Frozen f) {
-            t = f.of();
-        }
-        return t;
-    }
-
     static boolean isErasedToObjectArray(Type base) {
         if (base instanceof Type.Simple s) {
             return s == Type.ANY || s == Type.NULL || s == Type.NOTHING || s == Type.ERROR;
@@ -1057,13 +1083,11 @@ final class TypeAlgebra {
     }
 
     static boolean jvmArrayAssignable(Type srcElem, Type tgtElem) {
-        Type s = unwrapFrozen(srcElem);
-        Type t = unwrapFrozen(tgtElem);
-        if (Type.isPrimitiveScalar(s) || Type.isPrimitiveScalar(t)) {
-            return s.equals(t);
+        if (Type.isPrimitiveScalar(srcElem) || Type.isPrimitiveScalar(tgtElem)) {
+            return srcElem.equals(tgtElem);
         }
-        Type sBase = unwrapFrozen(Type.withoutNull(s));
-        Type tBase = unwrapFrozen(Type.withoutNull(t));
+        Type sBase = Type.withoutNull(srcElem);
+        Type tBase = Type.withoutNull(tgtElem);
         if (sBase == Type.NOTHING || isErasedToObjectArray(tBase)) {
             return true;
         }
@@ -1100,7 +1124,7 @@ final class TypeAlgebra {
 
     private boolean isErasedSubtype(Type from, Type to) {
         if (to == Type.ANY) {
-            return !(from instanceof Type.Frozen);
+            return true;
         }
         if (from instanceof Type.Instance f && to instanceof Type.Instance t) {
             return isSubtype(f.descriptor(), t.descriptor());
@@ -1130,12 +1154,6 @@ final class TypeAlgebra {
         if (a == Type.NULL || b == Type.NULL) {
             return a == b;
         }
-        if (a instanceof Type.Frozen af) {
-            return overlapsErased(af.of(), b);
-        }
-        if (b instanceof Type.Frozen bf) {
-            return overlapsErased(a, bf.of());
-        }
         if ((a instanceof Type.Function || a instanceof Type.Overloaded)
                 && (b instanceof Type.Function || b instanceof Type.Overloaded)) {
             return true;
@@ -1159,13 +1177,13 @@ final class TypeAlgebra {
             return i.members().stream().allMatch(m -> overlapsErased(a, m));
         }
         if (a instanceof Type.Array aa && b instanceof Type.Array ba) {
-            Type ae = unwrapFrozen(aa.element());
-            Type be = unwrapFrozen(ba.element());
+            Type ae = aa.element();
+            Type be = ba.element();
             if (Type.isPrimitiveScalar(ae) || Type.isPrimitiveScalar(be)) {
                 return ae.equals(be);
             }
-            Type aBase = unwrapFrozen(Type.withoutNull(ae));
-            Type bBase = unwrapFrozen(Type.withoutNull(be));
+            Type aBase = Type.withoutNull(ae);
+            Type bBase = Type.withoutNull(be);
             if (aBase == Type.NOTHING || bBase == Type.NOTHING) {
                 return true;
             }
@@ -1221,18 +1239,6 @@ final class TypeAlgebra {
         if (from == Type.NULL || to == Type.NULL) {
             return from == to;
         }
-        if (from instanceof Type.Frozen ff) {
-            if (to instanceof Type.Frozen tf) {
-                return canCast(ff.of(), tf.of());
-            }
-            if (Type.isCoreScalar(to)) {
-                return canCast(ff.of(), to);
-            }
-            return false;
-        }
-        if (to instanceof Type.Frozen tf) {
-            return env.isDeeplyImmutable(from) && canCast(from, tf.of());
-        }
         if (from instanceof Type.TypeVar
                 || to instanceof Type.TypeVar
                 || from == Type.ANY
@@ -1250,29 +1256,20 @@ final class TypeAlgebra {
         return assignable(from, to) || assignable(to, from) || overlapsErased(from, to);
     }
 
-    private boolean hasMutableFunctionReturn(Type t) {
-        if (t instanceof Type.Function fn) {
-            return !env.isDeeplyImmutable(fn.result());
-        }
-        if (t instanceof Type.Overloaded ov) {
-            for (Type.Function alt : ov.alternatives()) {
-                if (!env.isDeeplyImmutable(alt.result())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    boolean isUnsoundMutableNarrow(Type current, Type target) {
-        if (current == null || target == null || current instanceof Type.Frozen) {
+    /**
+     * Whether narrowing {@code current} to {@code target} cannot verify all type arguments at
+     * runtime (erased generics or JVM-covariant reference arrays), so the narrowed binding must
+     * receive capability {@link Capability#CONST_BORROWED} ({@code BIP053-D5}).
+     */
+    boolean isErasedOrCovariantNarrow(Type current, Type target) {
+        if (current == null || target == null) {
             return false;
         }
-        if (!isUnsoundMutableNarrowTarget(target)) {
+        if (!isErasedOrCovariantNarrowTarget(target)) {
             return false;
         }
         for (Type member : alternatives(current)) {
-            if (member == Type.NULL || member instanceof Type.Frozen) {
+            if (member == Type.NULL) {
                 continue;
             }
             if (!runtimeSubtype(member, target) && overlapsErased(member, target)) {
@@ -1282,14 +1279,14 @@ final class TypeAlgebra {
         return false;
     }
 
-    private boolean isUnsoundMutableNarrowTarget(Type target) {
-        if (target == null || target instanceof Type.Frozen) {
+    private boolean isErasedOrCovariantNarrowTarget(Type target) {
+        if (target == null) {
             return false;
         }
         Type base = Type.withoutNull(target);
         if (base instanceof Type.Union u) {
             for (Type m : u.members()) {
-                if (isUnsoundMutableNarrowTarget(m)) {
+                if (isErasedOrCovariantNarrowTarget(m)) {
                     return true;
                 }
             }
@@ -1297,7 +1294,7 @@ final class TypeAlgebra {
         }
         if (base instanceof Type.Intersection inter) {
             for (Type m : inter.members()) {
-                if (isUnsoundMutableNarrowTarget(m)) {
+                if (isErasedOrCovariantNarrowTarget(m)) {
                     return true;
                 }
             }
@@ -1312,16 +1309,16 @@ final class TypeAlgebra {
             return !(Type.containsNull(elem) && Type.isPrimitiveScalar(elemBase));
         }
         if (base instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
-            for (int i = 0; i < inst.typeArguments().size(); i++) {
-                if (!env.isBabbleParamCovariant(inst.descriptor(), i, false)) {
+            for (Type arg : inst.typeArguments()) {
+                if (!arg.equals(Type.NULLABLE_ANY)) {
                     return true;
                 }
             }
             return false;
         }
         if (base instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
-            for (int i = 0; i < ji.typeArguments().size(); i++) {
-                if (!env.isJavaParamCovariant(ji.type(), i, false)) {
+            for (Type arg : ji.typeArguments()) {
+                if (!arg.equals(Type.NULLABLE_ANY)) {
                     return true;
                 }
             }
@@ -1330,10 +1327,7 @@ final class TypeAlgebra {
         return false;
     }
 
-    /**
-     * What {@code x is target} narrows {@code current} to (preserving {@code frozen} per
-     * BIP007-D7).
-     */
+    /** What {@code x is target} narrows {@code current} to ({@code BIP053-D5}). */
     Type narrowTarget(Type current, Type target) {
         List<Type> narrowed = new ArrayList<>();
         for (Type member : alternatives(current)) {
@@ -1343,13 +1337,7 @@ final class TypeAlgebra {
                 }
                 continue;
             }
-            if (member instanceof Type.Frozen mf) {
-                if (runtimeSubtype(mf.of(), target)) {
-                    narrowed.add(member);
-                } else if (overlapsErased(mf.of(), target)) {
-                    narrowed.add(Type.frozen(target));
-                }
-            } else if (runtimeSubtype(member, target)) {
+            if (runtimeSubtype(member, target)) {
                 narrowed.add(member);
             } else if (overlapsErased(member, target)) {
                 // An interface tested against an interface keeps what it was: Shape is Named gives
@@ -1367,11 +1355,7 @@ final class TypeAlgebra {
     Type subtractType(Type current, Type target) {
         List<Type> remaining = new ArrayList<>();
         for (Type member : alternatives(current)) {
-            if (member instanceof Type.Frozen mf) {
-                if (!runtimeSubtype(mf.of(), target)) {
-                    remaining.add(member);
-                }
-            } else if (!runtimeSubtype(member, target)) {
+            if (!runtimeSubtype(member, target)) {
                 remaining.add(member);
             }
         }
@@ -1465,7 +1449,8 @@ final class TypeAlgebra {
             if (!pa.name().equals(pb.name())
                     || !pa.type().equals(pb.type())
                     || pa.optional() != pb.optional()
-                    || pa.keywordOnly() != pb.keywordOnly()) {
+                    || pa.keywordOnly() != pb.keywordOnly()
+                    || paramCapabilityMeet(pa.capability(), pb.capability()) == null) {
                 return false;
             }
         }
@@ -1473,10 +1458,37 @@ final class TypeAlgebra {
     }
 
     /**
+     * Greatest lower bound (contravariant meet) of two parameter capabilities in the implicit
+     * transfer order: the weakest capability {@code c} such that {@code c => a} and {@code c => b},
+     * or {@code null} when none exists (e.g. {@code mut @BORROWED} vs {@code const shared}).
+     */
+    private static Capability paramCapabilityMeet(Capability a, Capability b) {
+        if (a == b) {
+            return a;
+        }
+        if (Capability.implicitTransfer(a, b) != null) {
+            return a;
+        }
+        if (Capability.implicitTransfer(b, a) != null) {
+            return b;
+        }
+        Capability best = null;
+        for (Capability c : Capability.values()) {
+            if (Capability.implicitTransfer(c, a) != null
+                    && Capability.implicitTransfer(c, b) != null) {
+                if (best == null || Capability.implicitTransfer(best, c) != null) {
+                    best = c;
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
      * The function type both {@code first} and {@code second} can stand for: the first's signature,
-     * a parameter {@code rest} only if both are (a variadic function also accepts a single
-     * argument, not the other way round), {@code mut} if either mutates it and borrowed if both
-     * borrow it, and the effects both guarantee (not {@code pure} once a parameter is mutated).
+     * a parameter {@code rest} only if both are, parameter capabilities met contravariantly, return
+     * capability joined covariantly, and the effects both guarantee (not {@code pure} once a
+     * parameter is mutated).
      */
     private static Type.Function mergeFunctions(Type.Function first, Type.Function second) {
         List<Type.Parameter> params = new ArrayList<>(first.parameters().size());
@@ -1484,8 +1496,11 @@ final class TypeAlgebra {
         for (int i = 0; i < first.parameters().size(); i++) {
             Type.Parameter a = first.parameters().get(i);
             Type.Parameter b = second.parameters().get(i);
-            boolean mut = a.mut() || b.mut();
-            anyMutParam |= mut;
+            Capability cap = paramCapabilityMeet(a.capability(), b.capability());
+            if (cap == null) {
+                cap = Capability.MUT_UNIQUE;
+            }
+            anyMutParam |= cap.isMut();
             params.add(
                     new Type.Parameter(
                             a.name(),
@@ -1493,11 +1508,9 @@ final class TypeAlgebra {
                             a.optional() && b.optional(),
                             a.keywordOnly() || b.keywordOnly(),
                             a.rest() && b.rest(),
-                            mut,
-                            a.borrow() && b.borrow(),
-                            a.explicitShared() || b.explicitShared(),
-                            a.unique() || b.unique()));
+                            cap));
         }
+        Capability retCap = Capability.join(first.returnCapability(), second.returnCapability());
         // A callback only one side forwards stays a plain parameter of the join, of its declared
         // type, so that side's effects absorb the callback's declared effects, as functionRelates
         // does for a target that does not forward it: each side is then a value of the join.
@@ -1532,6 +1545,7 @@ final class TypeAlgebra {
                 first.typeParameters(),
                 params,
                 first.result(),
+                retCap,
                 common,
                 Set.copyOf(commonForwarded),
                 captured);
@@ -1597,6 +1611,7 @@ final class TypeAlgebra {
                                 fn.typeParameters(),
                                 params,
                                 substitute(fn.result(), active),
+                                fn.returnCapability(),
                                 fn.effects(),
                                 fn.forwardedEffectParams(),
                                 fn.capturedCallings());
@@ -1613,9 +1628,13 @@ final class TypeAlgebra {
             return source;
         }
         Map<Type.TypeVar, Type> bindings = instanceEnv(source);
+        Map<Type.TypeVar, Capability> capBindings = instanceCapEnv(source);
         for (int i = 0; i < source.descriptor().parents.size(); i++) {
-            if (substitute(env.parentType(source.descriptor(), i), bindings)
-                    instanceof Type.Instance parent) {
+            Type rawParent = env.parentType(source.descriptor(), i);
+            if (substitute(rawParent, bindings) instanceof Type.Instance parent) {
+                if (rawParent instanceof Type.Instance rawInst && !capBindings.isEmpty()) {
+                    parent = propagateInstanceCaps(rawInst, parent, capBindings);
+                }
                 Type projected = projectToBabble(parent, targetNode);
                 if (projected != null) {
                     return projected;
@@ -1625,13 +1644,42 @@ final class TypeAlgebra {
         return null;
     }
 
+    private Map<Type.TypeVar, Capability> instanceCapEnv(Type.Instance instance) {
+        List<Type.TypeVar> params = env.typeParameters(instance.descriptor());
+        List<Capability> caps = instance.typeArgCapabilities();
+        if (params.isEmpty() || caps.isEmpty()) {
+            return Map.of();
+        }
+        Map<Type.TypeVar, Capability> bindings = new HashMap<>(params.size());
+        for (int i = 0; i < Math.min(params.size(), caps.size()); i++) {
+            bindings.put(params.get(i), caps.get(i));
+        }
+        return bindings;
+    }
+
+    private static Type.Instance propagateInstanceCaps(
+            Type.Instance rawParent,
+            Type.Instance substitutedParent,
+            Map<Type.TypeVar, Capability> capBindings) {
+        List<Type> rawArgs = rawParent.typeArguments();
+        List<Capability> caps = new ArrayList<>(substitutedParent.typeArgCapabilities());
+        boolean changed = false;
+        for (int i = 0; i < Math.min(rawArgs.size(), caps.size()); i++) {
+            if (rawArgs.get(i) instanceof Type.TypeVar tv && capBindings.containsKey(tv)) {
+                Capability c = capBindings.get(tv);
+                if (caps.get(i) == Capability.CONST_SHARED && c != Capability.CONST_SHARED) {
+                    caps.set(i, c);
+                    changed = true;
+                }
+            }
+        }
+        return changed ? substitutedParent.withCapabilities(caps) : substitutedParent;
+    }
+
     /** {@code source} seen as an instance of the Java type {@code targetClass}, or null. */
     Type projectToJava(Type source, Class<?> targetClass) {
         if (targetClass == Object.class) {
             return Type.ANY;
-        }
-        if (source instanceof Type.Frozen) {
-            return projectToJava(unwrapFrozen(source), targetClass);
         }
         if (source instanceof Type.Intersection inter) {
             for (Type member : inter.members()) {
@@ -1650,7 +1698,10 @@ final class TypeAlgebra {
                     && targetClass == Iterable.class
                     && !ji.typeArguments().isEmpty()
                     && Type.isDiscreteRangeElement(ji.typeArguments().get(0))) {
-                return new Type.JavaInstance(Iterable.class, List.of(ji.typeArguments().get(0)));
+                return new Type.JavaInstance(
+                        Iterable.class,
+                        List.of(ji.typeArguments().get(0)),
+                        List.of(ji.typeArgCapabilities().get(0)));
             }
             if (!targetClass.isAssignableFrom(ji.type())) {
                 return null;
@@ -1661,19 +1712,45 @@ final class TypeAlgebra {
             }
             Map<TypeVariable<?>, Type> javaEnv =
                     JavaTypeBridge.javaTypeEnv(ji.type(), ji.typeArguments());
+            Map<TypeVariable<?>, Capability> capEnv =
+                    javaCapEnv(ji.type(), ji.typeArgCapabilities());
             List<Type> args = new ArrayList<>(targetParams.length);
+            List<Capability> caps = new ArrayList<>(targetParams.length);
             for (TypeVariable<?> tp : targetParams) {
                 args.add(javaEnv.getOrDefault(tp, Type.NULLABLE_ANY));
+                caps.add(capEnv.getOrDefault(tp, Capability.CONST_SHARED));
             }
-            return new Type.JavaInstance(targetClass, args);
+            return new Type.JavaInstance(targetClass, args, caps);
         }
         if (source instanceof Type.Instance inst) {
             Map<Type.TypeVar, Type> bindings = instanceEnv(inst);
+            Map<Type.TypeVar, Capability> capBindings = instanceCapEnv(inst);
             for (int i = 0; i < inst.descriptor().parents.size(); i++) {
-                Type projected =
-                        projectToJava(
-                                substitute(env.parentType(inst.descriptor(), i), bindings),
-                                targetClass);
+                Type rawParent = env.parentType(inst.descriptor(), i);
+                Type substituted = substitute(rawParent, bindings);
+                if (substituted instanceof Type.JavaInstance subJava
+                        && rawParent instanceof Type.JavaInstance rawJava
+                        && !capBindings.isEmpty()) {
+                    List<Type> rawArgs = rawJava.typeArguments();
+                    List<Capability> caps = new ArrayList<>(subJava.typeArgCapabilities());
+                    boolean changed = false;
+                    for (int j = 0; j < Math.min(rawArgs.size(), caps.size()); j++) {
+                        if (rawArgs.get(j) instanceof Type.TypeVar tv
+                                && capBindings.containsKey(tv)
+                                && caps.get(j) == Capability.CONST_SHARED) {
+                            caps.set(j, capBindings.get(tv));
+                            changed = true;
+                        }
+                    }
+                    if (changed) {
+                        substituted = subJava.withCapabilities(caps);
+                    }
+                } else if (substituted instanceof Type.Instance subInst
+                        && rawParent instanceof Type.Instance rawInst
+                        && !capBindings.isEmpty()) {
+                    substituted = propagateInstanceCaps(rawInst, subInst, capBindings);
+                }
+                Type projected = projectToJava(substituted, targetClass);
                 if (projected != null) {
                     return projected;
                 }
@@ -1691,6 +1768,48 @@ final class TypeAlgebra {
                     : null;
         }
         return null;
+    }
+
+    private static Map<TypeVariable<?>, Capability> javaCapEnv(
+            Class<?> cls, List<Capability> argCaps) {
+        Map<TypeVariable<?>, Capability> env = new HashMap<>();
+        if (cls == null || argCaps.isEmpty()) {
+            return env;
+        }
+        TypeVariable<?>[] ownParams = cls.getTypeParameters();
+        for (int i = 0; i < Math.min(ownParams.length, argCaps.size()); i++) {
+            env.put(ownParams[i], argCaps.get(i));
+        }
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        Set<Class<?>> visited = new HashSet<>();
+        queue.add(cls);
+        visited.add(cls);
+        while (!queue.isEmpty()) {
+            Class<?> current = queue.poll();
+            List<java.lang.reflect.Type> supers = new ArrayList<>();
+            if (current.getGenericSuperclass() != null) {
+                supers.add(current.getGenericSuperclass());
+            }
+            java.util.Collections.addAll(supers, current.getGenericInterfaces());
+            for (java.lang.reflect.Type sup : supers) {
+                if (sup instanceof java.lang.reflect.ParameterizedType pt
+                        && pt.getRawType() instanceof Class<?> raw) {
+                    TypeVariable<?>[] rawParams = raw.getTypeParameters();
+                    java.lang.reflect.Type[] rawArgs = pt.getActualTypeArguments();
+                    for (int i = 0; i < Math.min(rawParams.length, rawArgs.length); i++) {
+                        if (rawArgs[i] instanceof TypeVariable<?> tv && env.containsKey(tv)) {
+                            env.putIfAbsent(rawParams[i], env.get(tv));
+                        }
+                    }
+                    if (visited.add(raw)) {
+                        queue.add(raw);
+                    }
+                } else if (sup instanceof Class<?> raw && visited.add(raw)) {
+                    queue.add(raw);
+                }
+            }
+        }
+        return env;
     }
 
     // ---------------------------------------------------------------- structural predicates
@@ -1760,7 +1879,6 @@ final class TypeAlgebra {
         }
         return switch (elem) {
             case Type.TypeVar tv -> store.solving().contains(tv);
-            case Type.Frozen f -> arrayClassDependsOnSolvingVar(f.of(), store);
             case Type.Array a -> arrayClassDependsOnSolvingVar(a.element(), store);
             case Type.Union u ->
                     u.members().stream().anyMatch(m -> arrayClassDependsOnSolvingVar(m, store));

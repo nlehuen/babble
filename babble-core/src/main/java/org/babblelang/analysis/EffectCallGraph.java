@@ -264,7 +264,7 @@ final class EffectCallGraph {
             return;
         }
         TypedProgramTree tree = ctx.tree();
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
             if (m instanceof Type.Instance inst) {
                 TypedTypeDecl decl = tree.typeDeclByNodeId(inst.descriptor().id());
                 if (decl != null) {
@@ -310,7 +310,7 @@ final class EffectCallGraph {
         if (type == null || methodName == null) {
             return;
         }
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(type))) {
+        for (Type m : Type.membersOf(type)) {
             if (m instanceof Type.Instance inst) {
                 TypeDescriptor.Member mem = ctx.findMember(inst.descriptor(), methodName);
                 if (mem == null) {
@@ -342,7 +342,7 @@ final class EffectCallGraph {
     }
 
     static Type compoundFieldWriteLhsType(TypedEffectContext ctx, TypedExpr.FieldWrite fw) {
-        Type recvType = TypeAlgebra.unwrapFrozen(fw.receiver().type());
+        Type recvType = fw.receiver().type();
         List<Type> memberTypes = new ArrayList<>();
         for (Type m : Type.membersOf(recvType)) {
             if (m instanceof Type.Instance inst) {
@@ -370,10 +370,6 @@ final class EffectCallGraph {
             Set<Integer> out,
             Set<Type> visited) {
         if (type == null || !visited.add(type)) {
-            return;
-        }
-        if (type instanceof Type.Frozen f) {
-            addToStringTargets(ctx, f.of(), callableSet, out, visited);
             return;
         }
         if (type instanceof Type.Array arr) {

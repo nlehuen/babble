@@ -322,7 +322,7 @@ final class JavaCallLowering {
                                 false,
                                 false,
                                 false,
-                                true,
+                                w.capOf(argExprs[0]),
                                 false,
                                 -1,
                                 candidates);
@@ -404,16 +404,13 @@ final class JavaCallLowering {
                                 || java.util.Map.class.isAssignableFrom(owner)
                                 || owner == java.util.Optional.class);
 
-        boolean frozenBorrowRecv = profile.borrowReceiver() || profile.effects().isPure();
+        boolean borrowRecv = profile.borrowReceiver() || profile.effects().isPure();
         boolean recvCanEscape =
-                !frozenBorrowRecv
+                !borrowRecv
                         && !(profile.purity().mutatesNothing()
                                 && ec.javaResolver.isDeeplyImmutable(resType)
                                 && (owner == null || !Throwable.class.isAssignableFrom(owner)));
-        boolean effectiveBorrowRecv =
-                (recvType != null && EffectEscapeRules.containsFrozen(recvType))
-                        ? frozenBorrowRecv
-                        : !recvCanEscape;
+        boolean effectiveBorrowRecv = !recvCanEscape;
         CallContract.SlotMode recvMode =
                 new CallContract.SlotMode(
                         profile.mutReceiver(),
@@ -506,7 +503,7 @@ final class JavaCallLowering {
                             false,
                             false,
                             false,
-                            false,
+                            w.capOf(argExprs[i]),
                             false,
                             -1,
                             candidates));
@@ -583,7 +580,7 @@ final class JavaCallLowering {
         EffectSet out = base;
         for (TypedExpr argExpr : argExprs) {
             Type argType = w.effectiveType(argExpr);
-            Type baseType = Type.withoutNull(TypeAlgebra.unwrapFrozen(argType));
+            Type baseType = Type.withoutNull(argType);
             if (baseType == Type.STRING || Type.isCoreScalar(baseType)) {
                 continue;
             }
@@ -669,8 +666,8 @@ final class JavaCallLowering {
     static CallContract.RetainedContract resolveRetainedContract(
             EffectChecker ec, Class<?> owner, String methodName, Type resType) {
         AxiomData.MemberAxiom contract = null;
-        for (Type r : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(resType)))) {
-            Class<?> rc = JavaTypeBridge.javaClassOf(TypeAlgebra.unwrapFrozen(r));
+        for (Type r : Type.membersOf(Type.withoutNull(resType))) {
+            Class<?> rc = JavaTypeBridge.javaClassOf(r);
             AxiomData.MemberAxiom c = BuiltinAxioms.current().retainedCallbackContract(rc);
             if (contract == null
                     || (c != null
@@ -721,9 +718,7 @@ final class JavaCallLowering {
             if (m == Type.ERROR || m == Type.NULL) {
                 continue;
             }
-            Type unwrapped = TypeAlgebra.unwrapFrozen(m);
-            CallTransfer.CallbackCandidate cand =
-                    buildSingleSamCandidate(ec, w, unwrapped, argRef, sam);
+            CallTransfer.CallbackCandidate cand = buildSingleSamCandidate(ec, w, m, argRef, sam);
             out.add(cand);
         }
         return out;
@@ -739,7 +734,7 @@ final class JavaCallLowering {
         if (unwrapped instanceof Type.Intersection inter) {
             for (Type part : inter.members()) {
                 CallTransfer.CallbackCandidate c =
-                        buildSingleSamCandidate(ec, w, TypeAlgebra.unwrapFrozen(part), argRef, sam);
+                        buildSingleSamCandidate(ec, w, part, argRef, sam);
                 if (!c.unknown()) {
                     return c;
                 }

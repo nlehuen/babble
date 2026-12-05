@@ -26,6 +26,8 @@ import org.babblelang.parser.BabbleParser;
 final class TypingPass {
     final Map<ParserRuleContext, Type> types = new HashMap<>();
     final Map<ParserRuleContext, Type> declarationTypes = new HashMap<>();
+    final Map<ParserRuleContext, org.babblelang.analysis.model.Capability> declaredCapabilities =
+            new IdentityHashMap<>();
     final Map<ParserRuleContext, Integer> widened = new IdentityHashMap<>();
     final Map<ParserRuleContext, Object> resolvedLiterals = new IdentityHashMap<>();
     final Map<ParserRuleContext, String> callChecks = new IdentityHashMap<>();

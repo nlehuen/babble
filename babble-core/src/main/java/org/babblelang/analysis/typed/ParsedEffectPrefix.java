@@ -41,6 +41,18 @@ public record ParsedEffectPrefix(
         forwardedParamIndices = TypedTreeWalk.copySet(forwardedParamIndices);
     }
 
+    public org.babblelang.analysis.model.Capability receiverCapability() {
+        org.babblelang.analysis.model.Capability.Mutability mut =
+                mutThis
+                        ? org.babblelang.analysis.model.Capability.Mutability.MUT
+                        : org.babblelang.analysis.model.Capability.Mutability.CONST;
+        org.babblelang.analysis.model.Capability.Ownership own =
+                explicitSharedThis || !borrowThis
+                        ? org.babblelang.analysis.model.Capability.Ownership.SHARED
+                        : org.babblelang.analysis.model.Capability.Ownership.BORROWED;
+        return org.babblelang.analysis.model.Capability.of(mut, own);
+    }
+
     public org.babblelang.analysis.model.EffectSet toEffectSet() {
         return org.babblelang.analysis.model.EffectSet.ofDeclared(
                 effects,

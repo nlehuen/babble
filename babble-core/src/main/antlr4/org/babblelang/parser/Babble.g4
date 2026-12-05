@@ -23,7 +23,7 @@ ident: ID | IO;
 effectModifier: PURE | VOLATILE | IO | MUT | SHARED | NOTHROW
               | IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | OF | UNIQUE | FROZEN | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
 
 effectPrefix: effectWord+ callingClause?
             | callingClause;
@@ -39,14 +39,14 @@ axiomEffectWord: effectModifier | UNIQUE | ELLIPSIS | ID;
 axiomEffectPrefix: axiomEffectWord+ callingClause?
                  | callingClause;
 
-axiomType: FN (OF typeParameters)? axiomEffectPrefix? fnTypeParameters? (':' uniqueReturn=UNIQUE? type)?
+axiomType: FN (OF typeParameters)? axiomEffectPrefix? fnTypeParameters? (':' type)?
          | CLASS classWords+=ID* NL* '(' axiomMembers ')' (NL* STATIC NL* '(' axiomMembers ')')?
          | axiomValueType;
 
-axiomValueType: axiomValueHead (('|' | '&') NL* nullableType)*;
+axiomValueType: capPrefix? axiomValueHead (('|' | '&') NL* capPrefix? nullableType)*;
 
 axiomValueHead: simpleType
-              | frozen=FROZEN? '(' NL* type NL* ')' nullMod=('?' | '!')?
+              | '(' NL* type NL* ')' nullMod=('?' | '!')?
               | OVERLOAD '(' NL* type (NL* ',' NL* type)* NL* ')'
               | NULL
               ;
@@ -103,7 +103,7 @@ nonOrExpr:
           | INTERFACE (EXTENDS typeList)? NL* interfaceBlock=block
                 (NL* STATIC NL* staticBlock=block)?           # interfaceExpression
           | OBJECT (IMPLEMENTS typeList)? NL* createBlock=block   # objectExpression
-          | FN (OF typeParameters)? effectPrefix? fnParameters (':' uniqueReturn=UNIQUE? type)? '->' NL* functionBlock=block  # functionLiteral
+          | FN (OF typeParameters)? effectPrefix? fnParameters (':' type)? '->' NL* functionBlock=block  # functionLiteral
           | OVERLOAD '(' NL* expression (NL* ',' NL* expression)* NL* ')'   # overloadExpression
           | THIS                                              # thisExpression
           | SUPER ('(' NL* qualifier=type NL* ')')?           # superExpression
@@ -162,7 +162,7 @@ atomicPattern
     | expr=nonOrExpr                                            # valuePattern
     ;
 
-patternType: nullableType ('&' NL* nullableType)*;
+patternType: capPrefix? nullableType ('&' NL* capPrefix? nullableType)*;
 
 patternBindingType: type;
 
@@ -186,21 +186,24 @@ classParameters: '(' NL* classParam (NL* ',' NL* classParam)* (NL* ',' NL* kwSep
                | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=classParam)* NL* ')'
                | '(' NL* ')';
 
-classParam: PRIVATE? (DEF | VAR)? paramModifier* ident (':' type)? ('=' NL* defaultValue=expression)?;
+classParam: PRIVATE? (DEF | VAR)? ident (':' type)? ('=' NL* defaultValue=expression)?;
 
 fnParameters: '(' NL* fnParam (NL* ',' NL* fnParam)* (NL* ',' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnParam)*)? NL* ')'
             | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnParam)* NL* ')'
             | '(' NL* ')';
 
-fnParam: VAR? paramModifier* ident (':' type rest=(ELLIPSIS | Q_ELLIPSIS)?)? ('=' NL* defaultValue=expression)?;
+fnParam: VAR? ident (':' type rest=(ELLIPSIS | Q_ELLIPSIS)?)? ('=' NL* defaultValue=expression)?;
 
 fnTypeParameters: '(' NL* fnTypeParam (NL* ',' NL* fnTypeParam)* (NL* ',' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnTypeParam)*)? NL* ')'
                 | '(' NL* kwSep=ELLIPSIS (NL* ',' NL* kwParam+=fnTypeParam)* NL* ')'
                 | '(' NL* ')';
 
-fnTypeParam: paramModifier* (ident ':')? type rest=(ELLIPSIS | Q_ELLIPSIS)? ('=' NL* optional=ELLIPSIS)?;
+fnTypeParam: (ident ':')? type rest=(ELLIPSIS | Q_ELLIPSIS)? ('=' NL* optional=ELLIPSIS)?;
 
-paramModifier: MUT | SHARED | UNIQUE;
+capPrefix: MUT (UNIQUE | SHARED)?
+         | UNIQUE
+         | SHARED
+         ;
 
 typeParameters: ID
               | '(' NL* typeParam (NL* ',' NL* typeParam)* NL* ')';
@@ -208,7 +211,7 @@ typeParameters: ID
 typeParam: ID (':' type)?;
 
 typeArguments: '(' NL* type (NL* ',' NL* type)* NL* ')'
-             | nonParenNullableType;
+             | capPrefix? nonParenNullableType;
 
 callParameters: '(' NL* callParameter (NL* ',' NL* callParameter)* NL* ')'
               | '(' NL* ')';
@@ -218,21 +221,23 @@ callParameter: (memberName ':')? spread=ELLIPSIS? expression;
 typeList: type (NL* ',' NL* type)*;
 
 // '&' (intersection, BIP022) binds tighter than '|' (union): TypeAnnotations groups the operands.
-type: nullableType (('|' | '&') NL* nullableType)*;
+type: capPrefix? bareType;
+
+bareType: nullableType (('|' | '&') NL* capPrefix? nullableType)*;
 
 nullableType: nonParenNullableType                                                    # nonParenType
-            | frozen=FROZEN? '(' NL* type NL* ')' nullMod=('?' | '!')?                # parenType
+            | '(' NL* type NL* ')' nullMod=('?' | '!')?                               # parenType
             ;
 
 nonParenNullableType: simpleType                                                      # nonParenSimple
-                    | FN (OF typeParameters)? effectPrefix? fnTypeParameters (':' uniqueReturn=UNIQUE? type)? # functionType
+                    | FN (OF typeParameters)? effectPrefix? fnTypeParameters (':' type)? # functionType
                     | OVERLOAD '(' NL* type (NL* ',' NL* type)* NL* ')'               # overloadType
                     | NULL                                                            # nullType
                     ;
 
-simpleType: frozen=FROZEN? typeName ( OF ( '(' NL* type (NL* ',' NL* type)* NL* ')' nullMod=('?' | '!')?
-                                         | nonParenNullableType )
-                                    | nullMod=('?' | '!')? );
+simpleType: typeName ( OF ( '(' NL* type (NL* ',' NL* type)* NL* ')' nullMod=('?' | '!')?
+                          | capPrefix? nonParenNullableType )
+                     | nullMod=('?' | '!')? );
 
 typeName: coreTypeKeyword
         | ident ('.' memberName)*
@@ -379,7 +384,6 @@ IO: 'io';
 MUT: 'mut';
 SHARED: 'shared';
 UNIQUE: 'unique';
-FROZEN: 'frozen';
 NOTHROW: 'nothrow';
 IDEMPOTENT: 'idempotent';
 COMMUTATIVE: 'commutative';

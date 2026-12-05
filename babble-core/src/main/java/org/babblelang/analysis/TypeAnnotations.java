@@ -274,10 +274,11 @@ final class TypeAnnotations {
         }
         // '&' binds tighter than '|': the operands between two '|' form one intersection
         // (BIP022-D2).
+        BabbleParser.BareTypeContext bare = type.bareType();
         List<Type> members = new ArrayList<>();
         List<BabbleParser.NullableTypeContext> group = new ArrayList<>();
-        for (int i = 0; i < type.getChildCount(); i++) {
-            ParseTree child = type.getChild(i);
+        for (int i = 0; i < bare.getChildCount(); i++) {
+            ParseTree child = bare.getChild(i);
             if (child instanceof BabbleParser.NullableTypeContext part) {
                 group.add(part);
             } else if (child instanceof TerminalNode terminal
@@ -298,6 +299,191 @@ final class TypeAnnotations {
             annotations.put(type, result);
         }
         return result;
+    }
+
+    /**
+     * Resolves a type annotation together with its 2×3 {@link
+     * org.babblelang.analysis.model.Capability} in {@code pos} ({@code BIP053-D4}, {@code
+     * BIP053-D14}, {@code BIP053-D15}).
+     */
+    org.babblelang.analysis.model.QualType qualAnnotation(
+            BabbleParser.TypeContext type,
+            ScopeNode scope,
+            org.babblelang.analysis.model.Capability.Position pos) {
+        Type data = annotation(type, scope, false);
+        if (data == Type.ERROR) {
+            return new org.babblelang.analysis.model.QualType(
+                    Type.ERROR, org.babblelang.analysis.model.Capability.CONST_BORROWED);
+        }
+        org.babblelang.analysis.model.Capability cap =
+                resolveTypeCapability(type, data, scope, pos);
+        if (cap == org.babblelang.analysis.model.Capability.CONST_BORROWED
+                && (data instanceof Type.Array
+                        || data instanceof Type.Instance
+                        || data instanceof Type.JavaInstance)) {
+            data = applyBorrowedViewArgDefaults(type, data, scope);
+        }
+        return new org.babblelang.analysis.model.QualType(data, cap);
+    }
+
+    /**
+     * Resolves the capability of {@code type} in {@code pos}, enforcing {@code BIP053-D15}: arm
+     * prefixes after {@code |} are allowed when all non-deeply-immutable arms agree (e.g. {@code
+     * int | mut Box}, {@code null | mut Box}), while conflicting explicit capabilities on
+     * non-immutable arms ({@code mut Box | shared Other}) are diagnosed.
+     */
+    org.babblelang.analysis.model.Capability resolveTypeCapability(
+            BabbleParser.TypeContext type,
+            Type resolvedData,
+            ScopeNode scope,
+            org.babblelang.analysis.model.Capability.Position pos) {
+        if (type == null) {
+            return ScopeAnalysis.resolveCapPrefix(null, pos);
+        }
+        BabbleParser.CapPrefixContext outerPrefix = type.capPrefix();
+        org.babblelang.analysis.model.Capability outerCap =
+                resolveCapOrReport(outerPrefix, pos, type);
+        BabbleParser.BareTypeContext bare = type.bareType();
+        if (bare == null || bare.capPrefix().isEmpty()) {
+            return outerCap;
+        }
+        // Check per-arm prefixes after '|' / '&' (BIP053-D15).
+        org.babblelang.analysis.model.Capability agreedNonImm = null;
+        boolean sawExplicitArm = false;
+        BabbleParser.CapPrefixContext pendingPrefix = outerPrefix;
+        for (int i = 0; i < bare.getChildCount(); i++) {
+            ParseTree child = bare.getChild(i);
+            if (child instanceof BabbleParser.CapPrefixContext cp) {
+                pendingPrefix = cp;
+                sawExplicitArm = true;
+            } else if (child instanceof BabbleParser.NullableTypeContext nt) {
+                Type armType = nullableAnnotation(nt, scope, false);
+                org.babblelang.analysis.model.Capability armCap =
+                        resolveCapOrReport(pendingPrefix, pos, nt);
+                pendingPrefix = outerPrefix;
+                if (armType != Type.ERROR && !checker.isDeeplyImmutable(armType)) {
+                    if (agreedNonImm == null) {
+                        agreedNonImm = armCap;
+                    } else if (agreedNonImm != armCap) {
+                        checker.warn(
+                                "Conflicting capabilities in union type: "
+                                        + agreedNonImm.display()
+                                        + " and "
+                                        + armCap.display()
+                                        + " (write a single capability prefix on the whole union)",
+                                type);
+                        return org.babblelang.analysis.model.Capability.CONST_BORROWED;
+                    }
+                }
+            }
+        }
+        return (sawExplicitArm && agreedNonImm != null) ? agreedNonImm : outerCap;
+    }
+
+    private org.babblelang.analysis.model.Capability resolveCapOrReport(
+            BabbleParser.CapPrefixContext prefix,
+            org.babblelang.analysis.model.Capability.Position pos,
+            ParserRuleContext at) {
+        org.babblelang.analysis.model.Capability cap = ScopeAnalysis.resolveCapPrefix(prefix, pos);
+        if (cap == null) {
+            checker.warn("Stored position cannot be unique: " + sourceText(at), at);
+            return org.babblelang.analysis.model.Capability.CONST_SHARED;
+        }
+        return cap;
+    }
+
+    /**
+     * Adjusts bare type arguments of a {@code const @BORROWED} outer view ({@code xs: list of Box},
+     * {@code xs: array of Box}, {@code xs: Iterable of T}) from stored {@code CONST_SHARED} to
+     * {@code CONST_BORROWED} when {@link TypeVariance} proves the parameter read-only covariant
+     * ({@code BIP053-D11}, §4.3.2, §4.7).
+     */
+    private Type applyBorrowedViewArgDefaults(
+            BabbleParser.TypeContext type, Type data, ScopeNode scope) {
+        BabbleParser.SimpleTypeContext simple = singleSimpleType(type);
+        if (simple == null || simple.OF() == null) {
+            return data;
+        }
+        if (data instanceof Type.Array arr) {
+            BabbleParser.CapPrefixContext argCap = simpleTypeArgCapPrefix(simple, 0);
+            if (argCap == null && !checker.isDeeplyImmutable(arr.element())) {
+                return arr.withCapability(org.babblelang.analysis.model.Capability.CONST_BORROWED);
+            }
+            return arr;
+        }
+        if (data instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
+            List<org.babblelang.analysis.model.Capability> updated =
+                    new ArrayList<>(ji.typeArgCapabilities());
+            boolean changed = false;
+            for (int i = 0; i < ji.typeArguments().size(); i++) {
+                if (simpleTypeArgCapPrefix(simple, i) == null
+                        && !checker.isDeeplyImmutable(ji.typeArguments().get(i))
+                        && checker.algebra.isJavaParamReadOnlyCovariant(ji.type(), i)) {
+                    updated.set(i, org.babblelang.analysis.model.Capability.CONST_BORROWED);
+                    changed = true;
+                }
+            }
+            return changed ? ji.withCapabilities(updated) : ji;
+        }
+        if (data instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
+            List<org.babblelang.analysis.model.Capability> updated =
+                    new ArrayList<>(inst.typeArgCapabilities());
+            boolean changed = false;
+            for (int i = 0; i < inst.typeArguments().size(); i++) {
+                if (simpleTypeArgCapPrefix(simple, i) == null
+                        && !checker.isDeeplyImmutable(inst.typeArguments().get(i))
+                        && checker.algebra.isBabbleParamReadOnlyCovariant(inst.descriptor(), i)) {
+                    updated.set(i, org.babblelang.analysis.model.Capability.CONST_BORROWED);
+                    changed = true;
+                }
+            }
+            return changed ? inst.withCapabilities(updated) : inst;
+        }
+        return data;
+    }
+
+    private static BabbleParser.SimpleTypeContext singleSimpleType(BabbleParser.TypeContext type) {
+        if (type == null || type.bareType() == null) {
+            return null;
+        }
+        List<BabbleParser.NullableTypeContext> parts = type.bareType().nullableType();
+        if (parts.size() != 1) {
+            return null;
+        }
+        BabbleParser.NullableTypeContext only = parts.get(0);
+        if (only instanceof BabbleParser.NonParenTypeContext npt
+                && npt.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps) {
+            return nps.simpleType();
+        }
+        return null;
+    }
+
+    static BabbleParser.CapPrefixContext simpleTypeArgCapPrefix(
+            BabbleParser.SimpleTypeContext simple, int index) {
+        if (simple.OF() == null) {
+            return null;
+        }
+        if (simple.nonParenNullableType() != null) {
+            return index == 0 ? simple.capPrefix() : null;
+        }
+        return index >= 0 && index < simple.type().size() ? simple.type(index).capPrefix() : null;
+    }
+
+    private List<org.babblelang.analysis.model.Capability> resolveStoredTypeArgCaps(
+            BabbleParser.SimpleTypeContext simple, List<Type> args) {
+        List<org.babblelang.analysis.model.Capability> caps = new ArrayList<>(args.size());
+        for (int i = 0; i < args.size(); i++) {
+            BabbleParser.CapPrefixContext cp = simpleTypeArgCapPrefix(simple, i);
+            ParserRuleContext at = simpleTypeArgNode(simple, i);
+            org.babblelang.analysis.model.Capability cap =
+                    resolveCapOrReport(
+                            cp, org.babblelang.analysis.model.Capability.Position.STORED, at);
+            if (checker.isDeeplyImmutable(args.get(i))) {
+                cap = org.babblelang.analysis.model.Capability.CONST_SHARED;
+            }
+            caps.add(cap);
+        }
+        return caps;
     }
 
     /** Resolves the type of a Babble value axiom ({@code axiom name: T}). */
@@ -353,9 +539,6 @@ final class TypeAnnotations {
         Type base = annotation(head.type(0), scope, false);
         if (base == Type.ERROR) {
             return Type.ERROR;
-        }
-        if (head.frozen != null) {
-            base = Type.frozen(base);
         }
         return applyNullMod(base, head.nullMod, head);
     }
@@ -476,9 +659,6 @@ final class TypeAnnotations {
         if (base == Type.ERROR) {
             return Type.ERROR;
         }
-        if (paren.frozen != null) {
-            base = Type.frozen(base);
-        }
         return applyNullMod(base, paren.nullMod, paren);
     }
 
@@ -513,12 +693,20 @@ final class TypeAnnotations {
                     functionTypeParameters(function.fnTypeParameters(), scope);
             java.util.Set<Integer> forwarded =
                     resolveForwardedParams(function.effectPrefix(), fnParams);
+            org.babblelang.analysis.model.QualType retQt =
+                    function.type() != null
+                            ? qualAnnotation(
+                                    function.type(),
+                                    scope,
+                                    org.babblelang.analysis.model.Capability.Position.RETURN)
+                            : new org.babblelang.analysis.model.QualType(
+                                    Type.NULLABLE_ANY,
+                                    org.babblelang.analysis.model.Capability.CONST_BORROWED);
             return new Type.Function(
                     tparams,
                     fnParams,
-                    function.type() != null
-                            ? annotation(function.type(), scope)
-                            : Type.NULLABLE_ANY,
+                    retQt.type(),
+                    retQt.capability(),
                     effs,
                     forwarded,
                     resolveCapturedCallings(function.effectPrefix(), fnParams).keySet());
@@ -576,9 +764,6 @@ final class TypeAnnotations {
         }
         if (result == Type.ERROR) {
             return Type.ERROR;
-        }
-        if (simple.frozen != null) {
-            result = Type.frozen(result);
         }
         return applyNullMod(result, simple.nullMod, simple);
     }
@@ -714,12 +899,18 @@ final class TypeAnnotations {
         if (p instanceof BabbleParser.NonParenTypeContext) {
             p = p.getParent();
         }
+        if (p instanceof BabbleParser.BareTypeContext) {
+            p = p.getParent();
+        }
         if (p instanceof BabbleParser.TypeContext) {
             p = p.getParent();
         }
         if (p instanceof BabbleParser.OverloadTypeContext) {
             p = p.getParent();
             if (p instanceof BabbleParser.NonParenTypeContext) {
+                p = p.getParent();
+            }
+            if (p instanceof BabbleParser.BareTypeContext) {
                 p = p.getParent();
             }
             if (p instanceof BabbleParser.TypeContext) {
@@ -732,6 +923,9 @@ final class TypeAnnotations {
     private static String overloadTypeOwnerName(BabbleParser.OverloadTypeContext overload) {
         ParserRuleContext p = overload.getParent();
         if (p instanceof BabbleParser.NonParenTypeContext) {
+            p = p.getParent();
+        }
+        if (p instanceof BabbleParser.BareTypeContext) {
             p = p.getParent();
         }
         if (p instanceof BabbleParser.TypeContext) {
@@ -758,31 +952,24 @@ final class TypeAnnotations {
         int kwStart = ScopeAnalysis.keywordOnlyStart(declaration);
         int index = 0;
         for (BabbleParser.FnTypeParamContext parameter : declaration.fnTypeParam()) {
-            Type type = annotation(parameter.type(), scope);
+            org.babblelang.analysis.model.QualType qt =
+                    qualAnnotation(
+                            parameter.type(),
+                            scope,
+                            org.babblelang.analysis.model.Capability.Position.PARAM);
+            Type type = qt.type();
             boolean rest = parameter.rest != null;
             if (rest && ScopeAnalysis.isParamRestNullable(parameter) && type != Type.ERROR) {
                 type = Type.nullable(type);
             }
-            EffectChecker.ParamMods pm =
-                    checker.effectModifiers != null
-                            ? checker.effectModifiers.parseParamMods(
-                                    parameter, checker.checkingEffects)
-                            : EffectChecker.ParamMods.NONE;
+            if (checker.effectModifiers != null) {
+                checker.effectModifiers.parseParamMods(parameter, checker.checkingEffects);
+            }
             String name = parameter.ident() != null ? parameter.ident().getText() : "p" + index;
             boolean optional = parameter.optional != null;
             boolean keywordOnly = index >= kwStart;
-            boolean borrow = checker.effectModifiers != null && !pm.shared() && !pm.unique();
             result.add(
-                    new Type.Parameter(
-                            name,
-                            type,
-                            optional,
-                            keywordOnly,
-                            rest,
-                            pm.mut(),
-                            borrow,
-                            pm.shared(),
-                            pm.unique()));
+                    new Type.Parameter(name, type, optional, keywordOnly, rest, qt.capability()));
             index++;
         }
         return result;
@@ -966,7 +1153,9 @@ final class TypeAnnotations {
             checker.warn("Wrong number of type arguments: expected 1, got " + args.size(), simple);
             return Type.ERROR;
         }
-        return new Type.Array(args.get(0));
+        List<org.babblelang.analysis.model.Capability> caps =
+                resolveStoredTypeArgCaps(simple, args);
+        return new Type.Array(args.get(0), caps.get(0));
     }
 
     /**
@@ -1048,7 +1237,9 @@ final class TypeAnnotations {
             checker.warn(badArr.message(), simpleTypeArgNode(simple, badArr.index()));
             return Type.ERROR;
         }
-        return new Type.Instance(node, args);
+        List<org.babblelang.analysis.model.Capability> caps =
+                resolveStoredTypeArgCaps(simple, args);
+        return new Type.Instance(node, args, caps);
     }
 
     /** Verifies every upper bound on {@code vars} against {@code args} (BIP021-D19). */
@@ -1287,7 +1478,9 @@ final class TypeAnnotations {
             checker.warn(badArr.message(), simpleTypeArgNode(simple, badArr.index()));
             return Type.ERROR;
         }
-        return new Type.JavaInstance(java, args);
+        List<org.babblelang.analysis.model.Capability> caps =
+                resolveStoredTypeArgCaps(simple, args);
+        return new Type.JavaInstance(java, args, caps);
     }
 
     static Type.Instance rawInstance(TypeDescriptor node) {

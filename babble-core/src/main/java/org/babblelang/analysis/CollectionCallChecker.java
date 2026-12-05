@@ -138,7 +138,7 @@ final class CollectionCallChecker {
         if (expected == null || expected == Type.ERROR || expected == Type.NOTHING) {
             return null;
         }
-        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(expected));
+        Type base = Type.withoutNull(expected);
         if (base instanceof Type.Array arr && !arr.element().hasSyntheticTypeVar()) {
             return arr.element();
         }
@@ -148,7 +148,6 @@ final class CollectionCallChecker {
     private static boolean dependsOnTypeVar(Type t) {
         return switch (t) {
             case Type.TypeVar ignored -> true;
-            case Type.Frozen f -> dependsOnTypeVar(f.of());
             case Type.Array a -> dependsOnTypeVar(a.element());
             case Type.Union u ->
                     u.members().stream().anyMatch(CollectionCallChecker::dependsOnTypeVar);
@@ -191,10 +190,9 @@ final class CollectionCallChecker {
             if (TypeChecker.isUnresolved(srcType)) {
                 return hintElem != null ? new Type.Array(hintElem) : Type.ERROR;
             }
-            Type unwrappedSrc = TypeAlgebra.unwrapFrozen(srcType);
             Type srcElem =
-                    unwrappedSrc instanceof Type.Array sa
-                            ? frozenElement(srcType, sa.element())
+                    srcType instanceof Type.Array sa
+                            ? sa.element()
                             : extractIterableElement(srcType);
             if (srcElem == null) {
                 checker.warn(
@@ -425,18 +423,10 @@ final class CollectionCallChecker {
                 }
                 return Type.ERROR;
             }
-            // A frozen source is borrowed read-only: check it against its unfrozen element types
-            boolean frozenSource = fromType instanceof Type.Frozen;
-            Type borrowPrimary = frozenSource ? TypeAlgebra.unwrapFrozen(primaryType) : primaryType;
-            Type borrowSecondary =
-                    frozenSource && secondaryType != null
-                            ? TypeAlgebra.unwrapFrozen(secondaryType)
-                            : secondaryType;
             Type borrowTarget =
                     isMap
-                            ? new Type.JavaInstance(
-                                    Map.class, List.of(borrowPrimary, borrowSecondary))
-                            : new Type.JavaInstance(Iterable.class, List.of(borrowPrimary));
+                            ? new Type.JavaInstance(Map.class, List.of(primaryType, secondaryType))
+                            : new Type.JavaInstance(Iterable.class, List.of(primaryType));
             checker.callableTyper.subsumesBorrow(
                     args.get(fromIdx).expression(), fromType, borrowTarget);
             if (count == 2) {
@@ -549,8 +539,8 @@ final class CollectionCallChecker {
                 checker.warn("Type error: expected entry, got " + argType, exprs.get(i));
                 return null;
             }
-            Type k = frozenElement(argType, entryInst.typeArguments().get(0));
-            Type v = frozenElement(argType, entryInst.typeArguments().get(1));
+            Type k = entryInst.typeArguments().get(0);
+            Type v = entryInst.typeArguments().get(1);
             if (keyType == null) {
                 keyType = k;
                 valType = v;
@@ -603,10 +593,9 @@ final class CollectionCallChecker {
         if (TypeChecker.isUnresolved(type)) {
             return null;
         }
-        Type projected =
-                checker.algebra.projectToJava(TypeAlgebra.unwrapFrozen(type), Iterable.class);
+        Type projected = checker.algebra.projectToJava(type, Iterable.class);
         if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 1) {
-            return frozenElement(type, ji.typeArguments().get(0));
+            return ji.typeArguments().get(0);
         }
         return null;
     }
@@ -615,21 +604,11 @@ final class CollectionCallChecker {
         if (TypeChecker.isUnresolved(type)) {
             return null;
         }
-        Type projected = checker.algebra.projectToJava(TypeAlgebra.unwrapFrozen(type), Map.class);
+        Type projected = checker.algebra.projectToJava(type, Map.class);
         if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 2) {
-            return List.of(
-                    frozenElement(type, ji.typeArguments().get(0)),
-                    frozenElement(type, ji.typeArguments().get(1)));
+            return List.of(ji.typeArguments().get(0), ji.typeArguments().get(1));
         }
         return null;
-    }
-
-    private Type frozenElement(Type source, Type element) {
-        return source instanceof Type.Frozen
-                        && element != null
-                        && !checker.algebra.isDeeplyImmutable(element)
-                ? Type.frozen(element)
-                : element;
     }
 
     private boolean checkFromElements(

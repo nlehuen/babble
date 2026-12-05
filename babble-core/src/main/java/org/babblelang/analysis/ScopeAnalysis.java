@@ -449,18 +449,25 @@ public final class ScopeAnalysis {
         return null;
     }
 
-    /** Effect/ownership modifiers on a class, function, or function-type parameter. */
-    public static List<BabbleParser.ParamModifierContext> paramModifiers(ParserRuleContext param) {
-        if (param instanceof BabbleParser.ClassParamContext cp) {
-            return cp.paramModifier();
-        }
-        if (param instanceof BabbleParser.FnParamContext fp) {
-            return fp.paramModifier();
-        }
-        if (param instanceof BabbleParser.FnTypeParamContext ftp) {
-            return ftp.paramModifier();
-        }
-        throw new IllegalArgumentException("Not a parameter context: " + param);
+    /**
+     * Capability prefix on the type annotation of a class, function, or function-type parameter, or
+     * {@code null} if unannotated or bare ({@code BIP053-D10}).
+     */
+    public static BabbleParser.CapPrefixContext paramCapPrefix(ParserRuleContext param) {
+        BabbleParser.TypeContext tc = paramType(param);
+        return tc != null ? tc.capPrefix() : null;
+    }
+
+    /**
+     * Returns the resolved capability from a {@link BabbleParser.CapPrefixContext} in {@code pos}.
+     */
+    public static org.babblelang.analysis.model.Capability resolveCapPrefix(
+            BabbleParser.CapPrefixContext cap,
+            org.babblelang.analysis.model.Capability.Position pos) {
+        boolean mut = cap != null && cap.MUT() != null;
+        boolean shared = cap != null && cap.SHARED() != null;
+        boolean unique = cap != null && cap.UNIQUE() != null;
+        return org.babblelang.analysis.model.Capability.resolve(pos, mut, shared, unique);
     }
 
     /** True when a class parameter declares a member field ({@code def} or {@code var}). */
@@ -534,10 +541,10 @@ public final class ScopeAnalysis {
      */
     public static BabbleParser.SimpleTypeContext simpleType(BabbleParser.TypeContext type) {
         while (type != null) {
-            if (type.nullableType().size() != 1) {
+            if (type.bareType().nullableType().size() != 1) {
                 return null;
             }
-            BabbleParser.NullableTypeContext nullable = type.nullableType(0);
+            BabbleParser.NullableTypeContext nullable = type.bareType().nullableType(0);
             if (nullable instanceof BabbleParser.NonParenTypeContext nonParen) {
                 if (nonParen.nonParenNullableType()
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {

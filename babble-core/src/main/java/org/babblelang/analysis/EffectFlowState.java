@@ -17,6 +17,7 @@ import org.babblelang.analysis.AliasHeap.NodeId;
 import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.RootSummary;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.typed.StructuredFlow;
 
@@ -66,19 +67,37 @@ final class EffectFlowState {
 
     /** Immutable snapshot of the flow-sensitive heap + environment for {@link StructuredFlow}. */
     record FlowSnapshot(
-            AliasHeap heap, Map<Object, ValueRef> env, Set<NodeId> readOnlyNarrowedNodes) {
+            AliasHeap heap, Map<Object, ValueRef> env, Map<Object, Capability> bindingCaps) {
 
         FlowSnapshot copy() {
-            return new FlowSnapshot(heap, new HashMap<>(env), new HashSet<>(readOnlyNarrowedNodes));
+            return new FlowSnapshot(heap, new HashMap<>(env), new HashMap<>(bindingCaps));
         }
 
         static FlowSnapshot join(FlowSnapshot a, FlowSnapshot b, boolean widen) {
             AliasHeap mergedHeap =
                     widen ? AliasHeap.widen(a.heap, b.heap) : AliasHeap.join(a.heap, b.heap);
             Map<Object, ValueRef> mergedEnv = mergeEnvs(a.env, b.env);
-            Set<NodeId> mergedRo = new HashSet<>(a.readOnlyNarrowedNodes);
-            mergedRo.addAll(b.readOnlyNarrowedNodes);
-            return new FlowSnapshot(mergedHeap, mergedEnv, mergedRo);
+            Map<Object, Capability> mergedCaps = mergeCaps(a.bindingCaps, b.bindingCaps);
+            return new FlowSnapshot(mergedHeap, mergedEnv, mergedCaps);
+        }
+
+        static Map<Object, Capability> mergeCaps(
+                Map<Object, Capability> a, Map<Object, Capability> b) {
+            Map<Object, Capability> out = new HashMap<>(Math.max(a.size(), b.size()));
+            Set<Object> keys = new HashSet<>(a.keySet());
+            keys.addAll(b.keySet());
+            for (Object k : keys) {
+                Capability ca = a.get(k);
+                Capability cb = b.get(k);
+                if (ca == null) {
+                    out.put(k, cb);
+                } else if (cb == null) {
+                    out.put(k, ca);
+                } else {
+                    out.put(k, Capability.join(ca, cb));
+                }
+            }
+            return out;
         }
 
         static Map<Object, ValueRef> mergeEnvs(Map<Object, ValueRef> a, Map<Object, ValueRef> b) {
@@ -102,7 +121,7 @@ final class EffectFlowState {
         static boolean same(FlowSnapshot a, FlowSnapshot b) {
             return a.heap.equals(b.heap)
                     && a.env.equals(b.env)
-                    && a.readOnlyNarrowedNodes.equals(b.readOnlyNarrowedNodes);
+                    && a.bindingCaps.equals(b.bindingCaps);
         }
     }
 
@@ -164,7 +183,7 @@ final class EffectFlowState {
 
         AliasHeap heap = AliasHeap.EMPTY;
         Map<Object, ValueRef> env = new HashMap<>();
-        Set<NodeId> readOnlyNarrowedNodes = new HashSet<>();
+        Map<Object, Capability> bindingCaps = new HashMap<>();
         final StructuredFlow<FlowSnapshot> structured = new StructuredFlow<>(SNAPSHOT_DOMAIN);
         final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
@@ -179,13 +198,23 @@ final class EffectFlowState {
         Object discardedExprKey;
 
         FlowSnapshot snapshot() {
-            return new FlowSnapshot(heap, new HashMap<>(env), new HashSet<>(readOnlyNarrowedNodes));
+            return new FlowSnapshot(heap, new HashMap<>(env), new HashMap<>(bindingCaps));
         }
 
         void restore(FlowSnapshot saved) {
             this.heap = saved.heap();
             this.env = new HashMap<>(saved.env());
-            this.readOnlyNarrowedNodes = new HashSet<>(saved.readOnlyNarrowedNodes());
+            this.bindingCaps = new HashMap<>(saved.bindingCaps());
+        }
+
+        Capability bindingCap(Object key) {
+            return bindingCaps.get(key);
+        }
+
+        void setBindingCap(Object key, Capability cap) {
+            if (key != null && cap != null) {
+                bindingCaps.put(key, cap);
+            }
         }
 
         int syntheticSiteId(Object key) {
@@ -227,9 +256,6 @@ final class EffectFlowState {
                 }
                 inFlightOperands.clear();
                 inFlightOperands.addAll(updated);
-            }
-            if (readOnlyNarrowedNodes.remove(from)) {
-                readOnlyNarrowedNodes.add(to);
             }
             for (ActiveForLoop loop : activeForIterables) {
                 if (loop.iterableRef != null) {

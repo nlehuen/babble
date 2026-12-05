@@ -8,6 +8,7 @@ import org.babblelang.analysis.AliasHeap.NodeId;
 import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.RootSummary;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 
 /**
@@ -16,23 +17,6 @@ import org.babblelang.analysis.model.Type;
  */
 final class EffectEscapeRules {
     private EffectEscapeRules() {}
-
-    static boolean containsFrozen(Type type) {
-        if (type == null) {
-            return false;
-        }
-        if (type instanceof Type.Frozen) {
-            return true;
-        }
-        if (type instanceof Type.Union u) {
-            for (Type m : u.members()) {
-                if (m instanceof Type.Frozen) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
 
     static boolean isUnattachedUniqueOrImmutable(
             EffectFlowState state,
@@ -54,10 +38,20 @@ final class EffectEscapeRules {
      */
     static void recordTargetRead(
             EffectFlowState state, ValueRef ref, Type targetType, EffectDiagnosticPort port) {
+        recordTargetRead(state, ref, targetType, null, port);
+    }
+
+    static void recordTargetRead(
+            EffectFlowState state,
+            ValueRef ref,
+            Type targetType,
+            Capability targetCap,
+            EffectDiagnosticPort port) {
         if (targetType == Type.ERROR || targetType == Type.NOTHING || targetType == Type.NULL) {
             return;
         }
-        if (containsFrozen(targetType) || port.isDeeplyImmutable(targetType)) {
+        if ((targetCap != null && targetCap.guaranteesDeepImmutability())
+                || port.isDeeplyImmutable(targetType)) {
             return;
         }
         if (ref == null || ref.isEmpty()) {
@@ -120,18 +114,6 @@ final class EffectEscapeRules {
         return rhs.withoutSourceBinding();
     }
 
-    static boolean touchesReadOnlyNarrowed(EffectFlowState state, ValueRef ref) {
-        if (ref == null || ref.isEmpty() || state.flow.readOnlyNarrowedNodes.isEmpty()) {
-            return false;
-        }
-        for (NodeId n : ref.nodes()) {
-            if (state.flow.readOnlyNarrowedNodes.contains(n)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     static void recordTargetMutation(
             EffectFlowState state,
             ValueRef target,
@@ -154,10 +136,6 @@ final class EffectEscapeRules {
             EffectDiagnosticPort port) {
         state.accum.stmtHasSideEffect = true;
         if (targetIsErrorType || target == null || target.moved()) {
-            return;
-        }
-        if (touchesReadOnlyNarrowed(state, target)) {
-            port.report("Type error: cannot mutate erased narrowed value (" + reason + ")", atKey);
             return;
         }
         port.checkCaseTargetMutation(target, reason, atKey, shallow);
@@ -275,11 +253,6 @@ final class EffectEscapeRules {
                                 port.pinnedNodesAt(atKey));
             }
             return;
-        }
-        if (touchesReadOnlyNarrowed(state, value)) {
-            port.report(
-                    "Type error: cannot escape erased narrowed value via field ." + fieldName,
-                    atKey);
         }
         Set<NodeId> pinned = port.pinnedNodesAt(atKey);
         boolean rhsDeeplyUniqueOrImm =
@@ -418,10 +391,6 @@ final class EffectEscapeRules {
             EffectDiagnosticPort port) {
         if (value == null || value.isEmpty()) {
             return;
-        }
-        if (touchesReadOnlyNarrowed(state, value)) {
-            port.report(
-                    "Type error: cannot escape erased narrowed value via " + destination, atKey);
         }
         if (recordPrivateEscape) {
             port.recordPrivateFieldEscape(value);
@@ -562,9 +531,6 @@ final class EffectEscapeRules {
             return;
         }
         AliasHeap checkHeap = state.flow.uniqueBranchHeaps.getOrDefault(value, state.flow.heap);
-        if (touchesReadOnlyNarrowed(state, value)) {
-            port.report("Type error: cannot escape erased narrowed value via return", atKey);
-        }
         port.recordPrivateFieldEscape(value);
         state.symbolic.recordRefSink(checkHeap, value, CallContract.CallbackReturnSink.RETURNED);
         RootSummary exp = checkHeap.exposes(value);

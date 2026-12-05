@@ -85,8 +85,7 @@ public sealed interface Type {
     }
 
     static Type rangeElement(Type type) {
-        Type unwrapped = type instanceof Frozen f ? f.of() : type;
-        if (unwrapped instanceof JavaInstance ji
+        if (type instanceof JavaInstance ji
                 && ji.type() == org.babblelang.runtime.jvm.Range.class) {
             return ji.typeArguments().isEmpty() ? ANY : ji.typeArguments().get(0);
         }
@@ -202,11 +201,71 @@ public sealed interface Type {
         return false;
     }
 
-    /** A JVM array {@code array of T} (BIP020-D1). */
-    record Array(Type element) implements Type {
+    /** Default stored capability list ({@code CONST_SHARED}) for {@code size} type arguments. */
+    static List<Capability> defaultStoredCaps(int size) {
+        return size == 0 ? List.of() : java.util.Collections.nCopies(size, Capability.CONST_SHARED);
+    }
+
+    /** Normalizes a type-argument capability list to match {@code args.size()}. */
+    static List<Capability> normalizeCaps(List<Type> args, List<Capability> caps) {
+        int n = args.size();
+        if (n == 0) {
+            return List.of();
+        }
+        if (caps == null || caps.isEmpty()) {
+            return defaultStoredCaps(n);
+        }
+        if (caps.size() == n) {
+            return List.copyOf(caps);
+        }
+        List<Capability> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            out.add(i < caps.size() && caps.get(i) != null ? caps.get(i) : Capability.CONST_SHARED);
+        }
+        return List.copyOf(out);
+    }
+
+    private static String formatTypeArg(Type t, Capability cap) {
+        String prefix =
+                cap == null || cap == Capability.CONST_SHARED ? "" : cap.surfacePrefixStored();
+        return prefix + t;
+    }
+
+    private static String formatTypeArgs(List<Type> args, List<Capability> caps) {
+        StringBuilder sb = new StringBuilder("(");
+        for (int i = 0; i < args.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            Capability cap = i < caps.size() ? caps.get(i) : Capability.CONST_SHARED;
+            sb.append(formatTypeArg(args.get(i), cap));
+        }
+        sb.append(")");
+        return sb.toString();
+    }
+
+    /** A JVM array {@code array of T} (BIP020-D1) with stored/view element capability (BIP053). */
+    record Array(Type element, Capability elementCapability) implements Type {
+        public Array {
+            elementCapability =
+                    elementCapability != null ? elementCapability : Capability.CONST_SHARED;
+        }
+
+        public Array(Type element) {
+            this(element, Capability.CONST_SHARED);
+        }
+
+        public Array withCapability(Capability cap) {
+            return cap == elementCapability ? this : new Array(element, cap);
+        }
+
         @Override
         public String toString() {
-            return "array of " + formatElement(element);
+            String prefix =
+                    elementCapability == Capability.CONST_SHARED
+                            ? ""
+                            : elementCapability.surfacePrefixStored();
+            return "array of " + prefix + formatElement(element);
         }
 
         private static String formatElement(Type t) {
@@ -311,61 +370,42 @@ public sealed interface Type {
         }
     }
 
-    /** A deeply immutable frozen view of a nominal/reference type (BIP007-I2, BIP007-D7). */
-    record Frozen(Type of) implements Type {
-        @Override
-        public String toString() {
-            return "frozen "
-                    + (of instanceof Union || of instanceof Function || of instanceof Intersection
-                            ? "(" + of + ")"
-                            : of);
-        }
-    }
-
     /**
-     * Wraps {@code type} in {@link Frozen} per BIP007-D7: simplifies only on the 9 core scalars and
-     * {@code null}, distributes over {@link Union} ({@code frozen T?} becomes {@code (frozen T)?}),
-     * and never unwraps nominal/reference types.
+     * A parameter of a function type: its name and 2×3 {@link Capability} are part of the type
+     * ({@code BIP053-D10}, {@code BIP053-D14}).
      */
-    static Type frozen(Type type) {
-        if (type == null
-                || type == ERROR
-                || type == NOTHING
-                || type == NULL
-                || isCoreScalar(type)) {
-            return type;
-        }
-        if (type instanceof Frozen) {
-            return type;
-        }
-        if (type instanceof Union u) {
-            List<Type> out = new ArrayList<>(u.members().size());
-            for (Type m : u.members()) {
-                out.add(frozen(m));
-            }
-            return union(out);
-        }
-        return new Frozen(type);
-    }
-
-    /** The universal nullable frozen top type {@code frozen any?}. */
-    Type FROZEN_ANY = new Frozen(ANY);
-
-    Type NULLABLE_FROZEN_ANY = new Union(List.of(FROZEN_ANY, NULL));
-
-    /** A parameter of a function type: its name is part of the type, since calls bind by name. */
     record Parameter(
             String name,
             Type type,
             boolean optional,
             boolean keywordOnly,
             boolean rest,
-            boolean mut,
-            boolean borrow,
-            boolean explicitShared,
-            boolean unique) {
+            Capability capability) {
+        public Parameter {
+            capability = capability != null ? capability : Capability.CONST_BORROWED;
+        }
+
         public Parameter(String name, Type type, boolean optional) {
-            this(name, type, optional, false, false, false, false, false, false);
+            this(name, type, optional, false, false, Capability.CONST_BORROWED);
+        }
+
+        public Parameter(
+                String name,
+                Type type,
+                boolean optional,
+                boolean keywordOnly,
+                boolean rest,
+                boolean mut,
+                boolean borrow,
+                boolean explicitShared,
+                boolean unique) {
+            this(
+                    name,
+                    type,
+                    optional,
+                    keywordOnly,
+                    rest,
+                    capabilityFromLegacyFlags(mut, borrow, explicitShared, unique));
         }
 
         public Parameter(
@@ -401,30 +441,54 @@ public sealed interface Type {
             this(name, type, optional, keywordOnly, false, mut, borrow, explicitShared, unique);
         }
 
+        private static Capability capabilityFromLegacyFlags(
+                boolean mut, boolean borrow, boolean explicitShared, boolean unique) {
+            Capability.Mutability m = mut ? Capability.Mutability.MUT : Capability.Mutability.CONST;
+            Capability.Ownership o =
+                    unique
+                            ? Capability.Ownership.UNIQUE
+                            : ((explicitShared || !borrow)
+                                    ? Capability.Ownership.SHARED
+                                    : Capability.Ownership.BORROWED);
+            return Capability.of(m, o);
+        }
+
+        public boolean mut() {
+            return capability.isMut();
+        }
+
+        public boolean borrow() {
+            return capability.isBorrowed();
+        }
+
+        public boolean explicitShared() {
+            return capability.isShared();
+        }
+
+        public boolean unique() {
+            return capability.isUnique();
+        }
+
         public Parameter withType(Type newType) {
-            return new Parameter(
-                    name,
-                    newType,
-                    optional,
-                    keywordOnly,
-                    rest,
-                    mut,
-                    borrow,
-                    explicitShared,
-                    unique);
+            return new Parameter(name, newType, optional, keywordOnly, rest, capability);
+        }
+
+        public Parameter withCapability(Capability newCapability) {
+            return newCapability == capability
+                    ? this
+                    : new Parameter(name, type, optional, keywordOnly, rest, newCapability);
         }
 
         public Parameter withModifiers(boolean newMut, boolean newBorrow) {
-            return new Parameter(
-                    name,
-                    type,
-                    optional,
-                    keywordOnly,
-                    rest,
-                    newMut,
-                    newBorrow && !explicitShared && !unique,
-                    explicitShared,
-                    unique);
+            Capability.Mutability m =
+                    newMut ? Capability.Mutability.MUT : Capability.Mutability.CONST;
+            Capability.Ownership o =
+                    capability.isUnique()
+                            ? Capability.Ownership.UNIQUE
+                            : (capability.isShared() || !newBorrow
+                                    ? Capability.Ownership.SHARED
+                                    : Capability.Ownership.BORROWED);
+            return withCapability(Capability.of(m, o));
         }
 
         /**
@@ -433,16 +497,8 @@ public sealed interface Type {
          */
         public Parameter withModes(
                 boolean newMut, boolean newBorrow, boolean newExplicitShared, boolean newUnique) {
-            return new Parameter(
-                    name,
-                    type,
-                    optional,
-                    keywordOnly,
-                    rest,
-                    newMut,
-                    newBorrow,
-                    newExplicitShared,
-                    newUnique);
+            return withCapability(
+                    capabilityFromLegacyFlags(newMut, newBorrow, newExplicitShared, newUnique));
         }
 
         private static String formatRestType(Type t) {
@@ -452,19 +508,21 @@ public sealed interface Type {
                 }
                 return "(" + t + ")";
             }
-            if (t instanceof Intersection || t instanceof Function || t instanceof Frozen) {
+            if (t instanceof Intersection || t instanceof Function) {
                 return "(" + t + ")";
             }
             return t.toString();
         }
 
         public String format(boolean showInferredShared) {
-            boolean showShared = !unique && (explicitShared || (showInferredShared && !borrow));
-            return (unique ? "unique " : "")
-                    + (mut ? "mut " : "")
-                    + (showShared ? "shared " : "")
-                    + name
-                    + (type == ERROR ? "" : ": " + (rest ? formatRestType(type) + "..." : type))
+            String capPrefix =
+                    (showInferredShared || !capability.isShared() || capability.isShared())
+                            ? capability.surfacePrefixNonStored()
+                            : "";
+            return name
+                    + (type == ERROR
+                            ? ""
+                            : ": " + capPrefix + (rest ? formatRestType(type) + "..." : type))
                     + (optional ? " = ..." : "");
         }
 
@@ -485,12 +543,15 @@ public sealed interface Type {
             List<TypeVar> typeParameters,
             List<Parameter> parameters,
             Type result,
+            Capability returnCapability,
             EffectSet effects,
             Set<Integer> forwardedEffectParams,
             Set<String> capturedCallings)
             implements Type {
         public Function {
             effects = effects != null ? effects : EffectSet.EMPTY;
+            returnCapability =
+                    returnCapability != null ? returnCapability : Capability.CONST_BORROWED;
             forwardedEffectParams =
                     forwardedEffectParams == null || forwardedEffectParams.isEmpty()
                             ? Set.of()
@@ -507,8 +568,31 @@ public sealed interface Type {
                 List<Parameter> parameters,
                 Type result,
                 EffectSet effects,
+                Set<Integer> forwardedEffectParams,
+                Set<String> capturedCallings) {
+            this(
+                    typeParameters,
+                    parameters,
+                    result,
+                    effects != null && effects.explicitUniqueResult()
+                            ? Capability.CONST_UNIQUE
+                            : Capability.CONST_BORROWED,
+                    effects,
+                    forwardedEffectParams,
+                    capturedCallings);
+        }
+
+        public Function(
+                List<TypeVar> typeParameters,
+                List<Parameter> parameters,
+                Type result,
+                EffectSet effects,
                 Set<Integer> forwardedEffectParams) {
             this(typeParameters, parameters, result, effects, forwardedEffectParams, Set.of());
+        }
+
+        public Capability receiverCapability() {
+            return effects.receiverCapability();
         }
 
         /** Index of the single rest parameter ({@code xs: T...}), or {@code -1} if none. */
@@ -527,9 +611,35 @@ public sealed interface Type {
                     typeParameters,
                     parameters,
                     newResult,
+                    returnCapability,
                     effects,
                     forwardedEffectParams,
                     capturedCallings);
+        }
+
+        /** This type with a different return type and return capability. */
+        public Function withResult(Type newResult, Capability newReturnCapability) {
+            return new Function(
+                    typeParameters,
+                    parameters,
+                    newResult,
+                    newReturnCapability,
+                    effects,
+                    forwardedEffectParams,
+                    capturedCallings);
+        }
+
+        public Function withReturnCapability(Capability newReturnCapability) {
+            return newReturnCapability == returnCapability
+                    ? this
+                    : new Function(
+                            typeParameters,
+                            parameters,
+                            result,
+                            newReturnCapability,
+                            effects,
+                            forwardedEffectParams,
+                            capturedCallings);
         }
 
         /**
@@ -571,6 +681,7 @@ public sealed interface Type {
                     typeParameters,
                     parameters,
                     result,
+                    returnCapability,
                     newEffects,
                     forwardedEffectParams,
                     capturedCallings);
@@ -581,6 +692,7 @@ public sealed interface Type {
                     typeParameters,
                     newParameters,
                     result,
+                    returnCapability,
                     newEffects,
                     forwardedEffectParams,
                     capturedCallings);
@@ -682,11 +794,12 @@ public sealed interface Type {
                 params.append(p.format(showShared));
             }
             params.append(")");
+            String retPrefix = returnCapability.surfacePrefixNonStored();
             return (showFn ? "fn " : "")
                     + tp
                     + prefix
                     + params
-                    + (result == ERROR ? "" : ": " + (showUniqueReturn ? "unique " : "") + result);
+                    + (result == ERROR ? "" : ": " + retPrefix + result);
         }
 
         @Override
@@ -717,7 +830,7 @@ public sealed interface Type {
                     + params
                     + (result == ERROR
                             ? ""
-                            : ": " + (effects.explicitUniqueResult() ? "unique " : "") + result);
+                            : ": " + returnCapability.surfacePrefixNonStored() + result);
         }
     }
 
@@ -742,19 +855,39 @@ public sealed interface Type {
     }
 
     /** An instance of a class, object literal or interface: nominal. */
-    record Instance(TypeDescriptor descriptor, List<Type> typeArguments) implements Type {
+    record Instance(
+            TypeDescriptor descriptor,
+            List<Type> typeArguments,
+            List<Capability> typeArgCapabilities)
+            implements Type {
+        public Instance {
+            typeArguments = typeArguments != null ? List.copyOf(typeArguments) : List.of();
+            typeArgCapabilities = normalizeCaps(typeArguments, typeArgCapabilities);
+        }
+
         public Instance(TypeDescriptor descriptor) {
-            this(descriptor, List.of());
+            this(descriptor, List.of(), List.of());
+        }
+
+        public Instance(TypeDescriptor descriptor, List<Type> typeArguments) {
+            this(descriptor, typeArguments, List.of());
+        }
+
+        public Capability typeArgCapability(int index) {
+            return index >= 0 && index < typeArgCapabilities.size()
+                    ? typeArgCapabilities.get(index)
+                    : Capability.CONST_SHARED;
+        }
+
+        public Instance withCapabilities(List<Capability> caps) {
+            return new Instance(descriptor, typeArguments, caps);
         }
 
         @Override
         public String toString() {
             return typeArguments.isEmpty()
                     ? descriptor.name
-                    : descriptor.name
-                            + typeArguments.stream()
-                                    .map(Type::toString)
-                                    .collect(Collectors.joining(", ", "(", ")"));
+                    : descriptor.name + formatTypeArgs(typeArguments, typeArgCapabilities);
         }
     }
 
@@ -762,10 +895,17 @@ public sealed interface Type {
      * The value of {@code def name = type T} (a type alias, BIP023): what annotations naming it
      * stand for, generic over {@code typeParameters}. Not a value programs can use.
      */
-    record TypeAlias(String name, List<TypeVar> typeParameters, Type aliased) implements Type {
+    record TypeAlias(String name, List<TypeVar> typeParameters, Type aliased, Capability capability)
+            implements Type {
+        public TypeAlias(String name, List<TypeVar> typeParameters, Type aliased) {
+            this(name, typeParameters, aliased, null);
+        }
+
         @Override
         public String toString() {
-            return "type " + aliased;
+            return "type "
+                    + (capability != null ? capability.surfacePrefixNonStored() : "")
+                    + aliased;
         }
     }
 
@@ -773,9 +913,22 @@ public sealed interface Type {
      * The value of a class or interface expression: its constructor and statics, optionally
      * specialized via {@code of}.
      */
-    record ClassValue(TypeDescriptor descriptor, List<Type> typeArguments) implements Type {
+    record ClassValue(
+            TypeDescriptor descriptor,
+            List<Type> typeArguments,
+            List<Capability> typeArgCapabilities)
+            implements Type {
+        public ClassValue {
+            typeArguments = typeArguments != null ? List.copyOf(typeArguments) : List.of();
+            typeArgCapabilities = normalizeCaps(typeArguments, typeArgCapabilities);
+        }
+
         public ClassValue(TypeDescriptor descriptor) {
-            this(descriptor, List.of());
+            this(descriptor, List.of(), List.of());
+        }
+
+        public ClassValue(TypeDescriptor descriptor, List<Type> typeArguments) {
+            this(descriptor, typeArguments, List.of());
         }
 
         @Override
@@ -783,10 +936,7 @@ public sealed interface Type {
             String base = (descriptor.isInterface() ? "interface " : "class ") + descriptor.name;
             return typeArguments.isEmpty()
                     ? base
-                    : base
-                            + typeArguments.stream()
-                                    .map(Type::toString)
-                                    .collect(Collectors.joining(", ", "(", ")"));
+                    : base + formatTypeArgs(typeArguments, typeArgCapabilities);
         }
     }
 
@@ -794,19 +944,27 @@ public sealed interface Type {
      * A core collection constructor value ({@code list}, {@code list of int}, {@code map of
      * (string, int)}, etc.).
      */
-    record CoreCollection(String kind, List<Type> typeArguments) implements Type {
+    record CoreCollection(
+            String kind, List<Type> typeArguments, List<Capability> typeArgCapabilities)
+            implements Type {
+        public CoreCollection {
+            typeArguments = typeArguments != null ? List.copyOf(typeArguments) : List.of();
+            typeArgCapabilities = normalizeCaps(typeArguments, typeArgCapabilities);
+        }
+
         public CoreCollection(String kind) {
-            this(kind, List.of());
+            this(kind, List.of(), List.of());
+        }
+
+        public CoreCollection(String kind, List<Type> typeArguments) {
+            this(kind, typeArguments, List.of());
         }
 
         @Override
         public String toString() {
             return typeArguments.isEmpty()
                     ? kind
-                    : kind
-                            + typeArguments.stream()
-                                    .map(Type::toString)
-                                    .collect(Collectors.joining(", ", "(", ")"));
+                    : kind + formatTypeArgs(typeArguments, typeArgCapabilities);
         }
     }
 
@@ -814,10 +972,21 @@ public sealed interface Type {
      * The {@code of} factory of an array type ({@code array.of} or {@code (array of T).of}, BIP020
      * §2.3).
      */
-    record ArrayOfFactory(Type element) implements Type {
+    record ArrayOfFactory(Type element, Capability elementCapability) implements Type {
+        public ArrayOfFactory {
+            elementCapability =
+                    elementCapability != null ? elementCapability : Capability.CONST_SHARED;
+        }
+
+        public ArrayOfFactory(Type element) {
+            this(element, Capability.CONST_SHARED);
+        }
+
         @Override
         public String toString() {
-            return element == null ? "array.of" : "(" + new Array(element) + ").of";
+            return element == null
+                    ? "array.of"
+                    : "(" + new Array(element, elementCapability) + ").of";
         }
     }
 
@@ -843,9 +1012,20 @@ public sealed interface Type {
      * A Java class as a value: its constructors, static methods and member classes, optionally
      * specialized via {@code of}.
      */
-    record JavaClassValue(Class<?> type, List<Type> typeArguments) implements Type {
+    record JavaClassValue(
+            Class<?> type, List<Type> typeArguments, List<Capability> typeArgCapabilities)
+            implements Type {
+        public JavaClassValue {
+            typeArguments = typeArguments != null ? List.copyOf(typeArguments) : List.of();
+            typeArgCapabilities = normalizeCaps(typeArguments, typeArgCapabilities);
+        }
+
         public JavaClassValue(Class<?> type) {
-            this(type, List.of());
+            this(type, List.of(), List.of());
+        }
+
+        public JavaClassValue(Class<?> type, List<Type> typeArguments) {
+            this(type, typeArguments, List.of());
         }
 
         @Override
@@ -853,17 +1033,35 @@ public sealed interface Type {
             String base = "class " + type.getName();
             return typeArguments.isEmpty()
                     ? base
-                    : base
-                            + typeArguments.stream()
-                                    .map(Type::toString)
-                                    .collect(Collectors.joining(", ", "(", ")"));
+                    : base + formatTypeArgs(typeArguments, typeArgCapabilities);
         }
     }
 
     /** An instance of a Java class, as a constructor returns it. */
-    record JavaInstance(Class<?> type, List<Type> typeArguments) implements Type {
+    record JavaInstance(
+            Class<?> type, List<Type> typeArguments, List<Capability> typeArgCapabilities)
+            implements Type {
+        public JavaInstance {
+            typeArguments = typeArguments != null ? List.copyOf(typeArguments) : List.of();
+            typeArgCapabilities = normalizeCaps(typeArguments, typeArgCapabilities);
+        }
+
         public JavaInstance(Class<?> type) {
-            this(type, List.of());
+            this(type, List.of(), List.of());
+        }
+
+        public JavaInstance(Class<?> type, List<Type> typeArguments) {
+            this(type, typeArguments, List.of());
+        }
+
+        public Capability typeArgCapability(int index) {
+            return index >= 0 && index < typeArgCapabilities.size()
+                    ? typeArgCapabilities.get(index)
+                    : Capability.CONST_SHARED;
+        }
+
+        public JavaInstance withCapabilities(List<Capability> caps) {
+            return new JavaInstance(type, typeArguments, caps);
         }
 
         @Override
@@ -871,10 +1069,7 @@ public sealed interface Type {
             String name = coreCollectionDisplayName(type);
             return typeArguments.isEmpty()
                     ? name
-                    : name
-                            + typeArguments.stream()
-                                    .map(Type::toString)
-                                    .collect(Collectors.joining(", ", "(", ")"));
+                    : name + formatTypeArgs(typeArguments, typeArgCapabilities);
         }
 
         private static String coreCollectionDisplayName(Class<?> type) {
@@ -910,13 +1105,19 @@ public sealed interface Type {
     record JavaMethod(
             Class<?> owner,
             List<Type> typeArguments,
+            List<Capability> typeArgCapabilities,
             String name,
-            List<Type> methodTypeArguments,
-            boolean frozenReceiver)
+            List<Type> methodTypeArguments)
             implements Type {
+        public JavaMethod {
+            typeArguments = typeArguments != null ? List.copyOf(typeArguments) : List.of();
+            typeArgCapabilities = normalizeCaps(typeArguments, typeArgCapabilities);
+            methodTypeArguments =
+                    methodTypeArguments != null ? List.copyOf(methodTypeArguments) : List.of();
+        }
 
         public JavaMethod(Class<?> owner, List<Type> typeArguments, String name) {
-            this(owner, typeArguments, name, List.of(), false);
+            this(owner, typeArguments, List.of(), name, List.of());
         }
 
         public JavaMethod(
@@ -924,13 +1125,7 @@ public sealed interface Type {
                 List<Type> typeArguments,
                 String name,
                 List<Type> methodTypeArguments) {
-            this(owner, typeArguments, name, methodTypeArguments, false);
-        }
-
-        public JavaMethod withFrozenReceiver() {
-            return frozenReceiver
-                    ? this
-                    : new JavaMethod(owner, typeArguments, name, methodTypeArguments, true);
+            this(owner, typeArguments, List.of(), name, methodTypeArguments);
         }
 
         @Override
@@ -951,7 +1146,6 @@ public sealed interface Type {
         Set<Type> nonNull = new LinkedHashSet<>();
         boolean hasNull = false;
         boolean hasAny = false;
-        boolean hasFrozenAny = false;
         for (Type t : types) {
             if (t == ERROR) {
                 return ERROR;
@@ -965,8 +1159,6 @@ public sealed interface Type {
                         hasNull = true;
                     } else if (member == ANY) {
                         hasAny = true;
-                    } else if (member instanceof Frozen f && f.of() == ANY) {
-                        hasFrozenAny = true;
                     } else if (member != NOTHING) {
                         nonNull.add(member);
                     }
@@ -975,28 +1167,12 @@ public sealed interface Type {
                 hasNull = true;
             } else if (t == ANY) {
                 hasAny = true;
-            } else if (t instanceof Frozen f && f.of() == ANY) {
-                hasFrozenAny = true;
             } else if (t != NOTHING) {
                 nonNull.add(t);
             }
         }
         if (hasAny) {
-            nonNull.removeIf(m -> !(m instanceof Frozen));
-            if (nonNull.isEmpty() && !hasFrozenAny) {
-                return hasNull ? NULLABLE_ANY : ANY;
-            }
-            Set<Type> combined = new LinkedHashSet<>();
-            combined.add(ANY);
-            if (hasFrozenAny) {
-                combined.add(FROZEN_ANY);
-            } else {
-                combined.addAll(nonNull);
-            }
-            nonNull = combined;
-        } else if (hasFrozenAny) {
-            nonNull.removeIf(m -> m instanceof Frozen);
-            nonNull.add(FROZEN_ANY);
+            return hasNull ? NULLABLE_ANY : ANY;
         }
         if (nonNull.isEmpty()) {
             return hasNull ? NULL : NOTHING;
@@ -1057,7 +1233,6 @@ public sealed interface Type {
         return switch (this) {
             case Union u -> anyMatchList(u.members(), predicate);
             case Intersection i -> anyMatchList(i.members(), predicate);
-            case Frozen f -> f.of().anyMatch(predicate);
             case Array a -> a.element().anyMatch(predicate);
             case Function fn -> {
                 for (Parameter p : fn.parameters()) {
@@ -1111,13 +1286,9 @@ public sealed interface Type {
                 List<Type> mapped = mapList(i.members(), mapper);
                 yield mapped != i.members() ? intersection(mapped) : i;
             }
-            case Frozen f -> {
-                Type inner = f.of().mapTypes(mapper);
-                yield inner != f.of() ? frozen(inner) : f;
-            }
             case Array a -> {
                 Type elem = a.element().mapTypes(mapper);
-                yield elem != a.element() ? new Array(elem) : a;
+                yield elem != a.element() ? new Array(elem, a.elementCapability()) : a;
             }
             case Function fn -> {
                 List<Parameter> mappedParams =
@@ -1135,6 +1306,7 @@ public sealed interface Type {
                                 fn.typeParameters(),
                                 mappedParams,
                                 res,
+                                fn.returnCapability(),
                                 fn.effects(),
                                 fn.forwardedEffectParams(),
                                 fn.capturedCallings())
@@ -1153,17 +1325,24 @@ public sealed interface Type {
             case Instance inst -> {
                 List<Type> mapped = mapList(inst.typeArguments(), mapper);
                 yield mapped != inst.typeArguments()
-                        ? new Instance(inst.descriptor(), mapped)
+                        ? new Instance(inst.descriptor(), mapped, inst.typeArgCapabilities())
                         : inst;
             }
             case JavaInstance ji -> {
                 List<Type> mapped = mapList(ji.typeArguments(), mapper);
-                yield mapped != ji.typeArguments() ? new JavaInstance(ji.type(), mapped) : ji;
+                yield mapped != ji.typeArguments()
+                        ? new JavaInstance(ji.type(), mapped, ji.typeArgCapabilities())
+                        : ji;
             }
             case JavaMethod jm -> {
                 List<Type> mapped = mapList(jm.typeArguments(), mapper);
                 yield mapped != jm.typeArguments()
-                        ? new JavaMethod(jm.owner(), mapped, jm.name())
+                        ? new JavaMethod(
+                                jm.owner(),
+                                mapped,
+                                jm.typeArgCapabilities(),
+                                jm.name(),
+                                jm.methodTypeArguments())
                         : jm;
             }
             case ArrayOfFactory af -> {
@@ -1171,23 +1350,20 @@ public sealed interface Type {
                     yield af;
                 }
                 Type mapped = af.element().mapTypes(mapper);
-                yield mapped != af.element() ? new ArrayOfFactory(mapped) : af;
+                yield mapped != af.element()
+                        ? new ArrayOfFactory(mapped, af.elementCapability())
+                        : af;
             }
             default -> this;
         };
     }
 
-    /**
-     * Whether {@code type} (unwrapping {@code frozen} and nullability) is a Babble {@code record}.
-     */
+    /** Whether {@code type} (unwrapping nullability) is a Babble {@code record}. */
     public static boolean isRecord(Type type) {
         if (type == null) {
             return false;
         }
         Type u = withoutNull(type);
-        while (u instanceof Frozen f) {
-            u = withoutNull(f.of());
-        }
         return u instanceof Instance inst && inst.descriptor().isRecord();
     }
 

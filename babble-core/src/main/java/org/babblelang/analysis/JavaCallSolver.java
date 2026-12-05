@@ -619,7 +619,7 @@ final class JavaCallSolver {
                     continue;
                 }
                 if (TypeAlgebra.isCallable(argType)) {
-                    Type unwrappedParam = TypeAlgebra.unwrapFrozen(Type.withoutNull(solvedParam));
+                    Type unwrappedParam = Type.withoutNull(solvedParam);
                     if (unwrappedParam instanceof Type.JavaInstance ji
                             && org.babblelang.runtime.jvm.JavaTypes.isFunctionalInterface(
                                     ji.type())) {
@@ -942,7 +942,7 @@ final class JavaCallSolver {
             if (sourceElem == null) {
                 return null;
             }
-            Type baseParam = TypeAlgebra.unwrapFrozen(Type.withoutNull(paramType));
+            Type baseParam = Type.withoutNull(paramType);
             Type targetElem =
                     baseParam instanceof Type.Array arr
                             ? arr.element()
@@ -991,9 +991,7 @@ final class JavaCallSolver {
             }
             boolean needsSamAdapt =
                     elemSam != null && TypeAlgebra.mayContainBabbleCallable(sourceElem);
-            if (!needsSamAdapt
-                    && !(sourceType instanceof Type.Frozen)
-                    && sourceType instanceof Type.Array srcArr) {
+            if (!needsSamAdapt && sourceType instanceof Type.Array srcArr) {
                 Class<?> srcCls = JavaTypeBridge.checkedArrayClass(srcArr);
                 if (srcCls != null && rawParam.isAssignableFrom(srcCls)) {
                     return LoweringTargets.SpreadAdapt.AS_IS;

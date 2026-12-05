@@ -324,9 +324,6 @@ final class JavaEffectResolver {
     }
 
     private EffectSet toStringProfile(Type type, Set<TypeDescriptor> visiting) {
-        if (type instanceof Type.Frozen f) {
-            return toStringProfile(f.of(), visiting);
-        }
         if (type == null || type == Type.ERROR) {
             return EffectSet.ofInferred(
                     EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
@@ -454,7 +451,7 @@ final class JavaEffectResolver {
     EffectSet containerElementsProfile(Type type, String method) {
         EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
         for (Type element : delegatedElementTypes(type)) {
-            Type base = Type.withoutNull(TypeAlgebra.unwrapFrozen(element));
+            Type base = Type.withoutNull(element);
             EffectSet elementProfile =
                     base == Type.ANY
                             ? objectMethodProfile(method)
@@ -476,7 +473,7 @@ final class JavaEffectResolver {
     }
 
     static Type unorderedHashKeyType(Type type) {
-        if (Type.withoutNull(TypeAlgebra.unwrapFrozen(type)) instanceof Type.JavaInstance ji
+        if (Type.withoutNull(type) instanceof Type.JavaInstance ji
                 && !ji.typeArguments().isEmpty()) {
             Class<?> cls = ji.type();
             if (cls == java.util.HashSet.class
@@ -493,7 +490,7 @@ final class JavaEffectResolver {
     }
 
     private static List<Type> delegatedElementTypes(Type type) {
-        if (Type.withoutNull(TypeAlgebra.unwrapFrozen(type)) instanceof Type.JavaInstance ji) {
+        if (Type.withoutNull(type) instanceof Type.JavaInstance ji) {
             Class<?> cls = ji.type();
             if (java.util.Collection.class.isAssignableFrom(cls)
                     || java.util.Map.class.isAssignableFrom(cls)
@@ -512,9 +509,6 @@ final class JavaEffectResolver {
     }
 
     private EffectSet hashCodeProfile(Type type, Set<TypeDescriptor> visiting) {
-        if (type instanceof Type.Frozen f) {
-            return hashCodeProfile(f.of(), visiting);
-        }
         if (type == null || type == Type.ERROR || Type.isCoreScalar(type) || type == Type.NULL) {
             return PURE_DETERMINISTIC_NOTHROW;
         }
@@ -581,9 +575,6 @@ final class JavaEffectResolver {
     }
 
     private EffectSet singleEqualityProfile(Type type, Set<TypeDescriptor> visiting) {
-        if (type instanceof Type.Frozen f) {
-            return singleEqualityProfile(f.of(), visiting);
-        }
         if (type == null
                 || type == Type.ERROR
                 || Type.isCoreScalar(type)

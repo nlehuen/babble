@@ -197,8 +197,7 @@ final class ModalKindTable {
                 || type == Type.ERROR
                 || type == Type.NOTHING
                 || Type.isCoreScalar(type)
-                || type == Type.NULL
-                || type instanceof Type.Frozen) {
+                || type == Type.NULL) {
             return ModalKind.ALWAYS;
         }
         if (type instanceof Type.TypeVar tv) {
@@ -220,34 +219,47 @@ final class ModalKindTable {
                 return ModalKind.NEVER;
             }
             ModalKind kind = ModalKind.ALWAYS;
-            for (Type arg : ji.typeArguments()) {
-                kind = kind.meet(kindOf(arg));
+            for (int i = 0; i < ji.typeArguments().size(); i++) {
+                org.babblelang.analysis.model.Capability argCap = ji.typeArgCapability(i);
+                if (argCap.guaranteesDeepImmutability()) {
+                    continue;
+                }
+                kind = kind.meet(kindOf(ji.typeArguments().get(i)));
             }
             return kind;
         }
         if (type instanceof Type.Instance inst) {
-            if (inst.descriptor().kind == ClassShape.Kind.OBJECT) {
+            ClassShape.Kind kind = inst.descriptor().kind;
+            if (kind == ClassShape.Kind.OBJECT) {
                 return (hasFields(inst.descriptor()) || types.capturesEnclosing(inst.descriptor()))
                         ? ModalKind.NEVER
                         : ModalKind.ALWAYS;
             }
-            if (inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
-                return instantiate(nodeKind(inst.descriptor()), types.instanceEnv(inst));
+            if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
+                return instantiateWithCaps(
+                        nodeKind(inst.descriptor()), types.instanceEnv(inst), inst);
             }
         }
         return ModalKind.NEVER;
     }
 
     /**
-     * {@code kind} with the type arguments of an instance substituted for its node's type
-     * parameters.
+     * {@code kind} with the type arguments and their stored capabilities of {@code inst}
+     * substituted for its node's type parameters ({@code BIP053} §4.9).
      */
-    private ModalKind instantiate(ModalKind kind, Map<Type.TypeVar, Type> env) {
+    private ModalKind instantiateWithCaps(
+            ModalKind kind, Map<Type.TypeVar, Type> env, Type.Instance inst) {
         if (kind.isNever() || kind.deps().isEmpty()) {
             return kind;
         }
         ModalKind result = ModalKind.ALWAYS;
         for (Type.TypeVar dep : kind.deps()) {
+            int idx = dep.index();
+            if (idx >= 0
+                    && idx < inst.typeArgCapabilities().size()
+                    && inst.typeArgCapability(idx).guaranteesDeepImmutability()) {
+                continue;
+            }
             Type arg = env.get(dep);
             result = result.meet(arg != null ? kindOf(arg) : ModalKind.dependingOn(Set.of(dep)));
             if (result.isNever()) {
@@ -257,7 +269,11 @@ final class ModalKindTable {
         return result;
     }
 
-    /** The kind of a record's instances, in terms of its own type parameters. */
+    /**
+     * The kind of a record or class's instances, in terms of its own type parameters ({@code
+     * BIP053} §4.9): deeply immutable iff it has no {@code var} fields, no {@code mut} fields, and
+     * no enclosing mutable/borrowed captures.
+     */
     private ModalKind nodeKind(TypeDescriptor node) {
         ModalKind cached = nodeKinds.get(node);
         if (cached != null) {
@@ -282,8 +298,26 @@ final class ModalKindTable {
                 if (member.isMethod() || member.hasFunction) {
                     continue;
                 }
+                if (member.isMutable()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
                 Type mt = types.memberType(node, member);
-                kind = mt == Type.ERROR ? ModalKind.NEVER : kind.meet(kindOf(mt));
+                if (mt == Type.ERROR) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+                if (member.capability != null && member.capability.isMut()) {
+                    // Explicit `mut` field: only deeply immutable if the field type itself crosses
+                    // modes unconditionally (e.g., redundant `mut` on scalar).
+                    kind = kind.meet(kindOf(mt));
+                } else if (mt instanceof Type.TypeVar tv) {
+                    // A generic `def f: T` field carries `cap(T)`: deeply immutable when `cap(T)`
+                    // is `const shared` or `T` instantiates to a deeply immutable type.
+                    kind = kind.meet(ModalKind.dependingOn(Set.of(tv)));
+                }
+                // Otherwise: `def` field with stored `const shared` capability guarantees deep
+                // immutability of its referent under BIP053-D2/D3 (§4.9).
                 if (kind.isNever()) {
                     break;
                 }
@@ -315,9 +349,6 @@ final class ModalKindTable {
         }
         if (Type.isCoreScalar(type) || type == Type.NULL) {
             return ModalKind.ALWAYS;
-        }
-        if (type instanceof Type.Frozen f) {
-            return valueKindOf(f.of());
         }
         if (type instanceof Type.TypeVar tv) {
             return ModalKind.dependingOn(Set.of(tv));

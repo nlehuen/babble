@@ -148,7 +148,7 @@ final class CollectionEffectAnalyzer {
             Type rawType = w.effectiveType(argExprs[i]);
             if ("from".equals(name)) {
                 modes[i] = CallContract.SlotMode.CONST_BORROW;
-                Type fromType = rawType instanceof Type.Frozen f ? f.of() : rawType;
+                Type fromType = rawType;
                 boolean staysUnique = true;
                 if (fromType instanceof Type.Array arr) {
                     staysUnique = ec.javaResolver.isDeeplyImmutable(arr.element());
@@ -268,7 +268,7 @@ final class CollectionEffectAnalyzer {
             } else if ("from".equals(name)) {
                 hasFrom = true;
                 modes[i] = CallContract.SlotMode.CONST_BORROW;
-                Type fromType = rawType instanceof Type.Frozen f ? f.of() : rawType;
+                Type fromType = rawType;
                 if (fromType instanceof Type.JavaInstance ji) {
                     if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
                         EffectChecker.JavaCallProfile iterProf =
@@ -279,9 +279,13 @@ final class CollectionEffectAnalyzer {
                                                 ji.type(), "iterator"));
                         eff = CallContract.joinEffects(eff, iterProf.effects());
                         if (iterProf.mutReceiver()) {
-                            if (CoreEffectAnalyzer.containsFrozen(rawType)) {
+                            if (!w.capOf(argExprs[i]).isMut()) {
                                 w.reportOnce(
-                                        "Cannot mutate frozen value via " + spec.kind, argExprs[i]);
+                                        "Cannot mutate "
+                                                + w.capOf(argExprs[i]).display()
+                                                + " value via "
+                                                + spec.kind,
+                                        argExprs[i]);
                             }
                             w.recordTargetMutation(
                                     argRefs[i], argExprs[i], "iterator", argExprs[i], false);
@@ -446,10 +450,9 @@ final class CollectionEffectAnalyzer {
 
     private static EffectSet applyMapEntryAccessEffects(
             EffectChecker ec, Type rawType, EffectSet eff) {
-        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(rawType));
+        Type unwrapped = Type.withoutNull(rawType);
         for (Type m : Type.membersOf(unwrapped)) {
-            Type um = TypeAlgebra.unwrapFrozen(m);
-            if (um instanceof Type.Instance inst) {
+            if (m instanceof Type.Instance inst) {
                 for (String method : new String[] {"getKey", "getValue"}) {
                     TypeDescriptor.Member mem = ec.host.findMember(inst.descriptor(), method);
                     if (mem != null && mem.hasFunction) {
@@ -498,7 +501,7 @@ final class CollectionEffectAnalyzer {
         if (!spec.isMap) {
             return rawType;
         }
-        Type unwrapped = rawType instanceof Type.Frozen f ? f.of() : rawType;
+        Type unwrapped = rawType;
         if (unwrapped instanceof Type.JavaInstance ji
                 && java.util.Map.Entry.class.isAssignableFrom(ji.type())
                 && !ji.typeArguments().isEmpty()) {
@@ -566,7 +569,7 @@ final class CollectionEffectAnalyzer {
                 false,
                 false,
                 false,
-                true,
+                w.capOf(expr),
                 false,
                 -1,
                 candidates);
@@ -610,7 +613,7 @@ final class CollectionEffectAnalyzer {
         }
         boolean mutReceiver = iterEff.mutThis();
         boolean sharedIter = false;
-        Type retType = TypeAlgebra.unwrapFrozen(Type.withoutNull(tf.result()));
+        Type retType = Type.withoutNull(tf.result());
         if (retType instanceof Type.Instance retInst) {
             boolean[] flags = applyBabbleIteratorStep(ec, w, retInst);
             if (iterReturnsAlias) {
@@ -629,8 +632,10 @@ final class CollectionEffectAnalyzer {
             w.markStoredRef(fromRef, "collection from iterator", fromExpr);
         }
         if (mutReceiver) {
-            if (CoreEffectAnalyzer.containsFrozen(rawFrom)) {
-                w.reportOnce("Cannot mutate frozen value via iterator", fromExpr);
+            if (!w.capOf(fromExpr).isMut()) {
+                w.reportOnce(
+                        "Cannot mutate " + w.capOf(fromExpr).display() + " value via iterator",
+                        fromExpr);
             }
             w.recordTargetMutation(fromRef, fromExpr, "iterator", fromExpr, false);
         }

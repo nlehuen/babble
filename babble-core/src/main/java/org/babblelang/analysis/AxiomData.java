@@ -927,7 +927,10 @@ final class AxiomData {
         boolean mutReceiver = false;
         boolean sharedReceiver = false;
         boolean nothrow = false;
-        boolean uniqueReturn = typeCtx.uniqueReturn != null;
+        boolean uniqueReturn =
+                retTypeCtx != null
+                        && retTypeCtx.capPrefix() != null
+                        && retTypeCtx.capPrefix().UNIQUE() != null;
         boolean view = false;
         boolean shallow = false;
         boolean storesCallback = false;
@@ -1076,17 +1079,10 @@ final class AxiomData {
             sharedParams = new boolean[n];
             for (int i = 0; i < n; i++) {
                 BabbleParser.FnTypeParamContext p = params.get(i);
-                boolean pMut = false;
-                boolean pShared = false;
-                boolean pUnique = false;
-                for (BabbleParser.ParamModifierContext pm : p.paramModifier()) {
-                    if (pm.MUT() != null) pMut = true;
-                    else if (pm.SHARED() != null) pShared = true;
-                    else if (pm.UNIQUE() != null) pUnique = true;
-                }
-                if (pShared && pUnique) {
-                    errors.report("Parameter cannot be both shared and unique", p);
-                }
+                BabbleParser.CapPrefixContext cap = p.type() != null ? p.type().capPrefix() : null;
+                boolean pMut = cap != null && cap.MUT() != null;
+                boolean pShared = cap != null && cap.SHARED() != null;
+                boolean pUnique = cap != null && cap.UNIQUE() != null;
                 mutParams[i] = pMut;
                 sharedParams[i] = pShared;
                 uniqueParams[i] = pUnique;
@@ -1287,10 +1283,11 @@ final class AxiomData {
             ErrorSink errors,
             boolean outerNullSpecified) {
         // Group operands split by '|' (union) vs '&' (intersection).
+        BabbleParser.BareTypeContext bare = typeCtx.bareType();
         List<List<BabbleParser.NullableTypeContext>> unionMembers = new ArrayList<>();
         List<BabbleParser.NullableTypeContext> currentGroup = new ArrayList<>();
-        for (int i = 0; i < typeCtx.getChildCount(); i++) {
-            ParseTree child = typeCtx.getChild(i);
+        for (int i = 0; i < bare.getChildCount(); i++) {
+            ParseTree child = bare.getChild(i);
             if (child instanceof BabbleParser.NullableTypeContext nt) {
                 currentGroup.add(nt);
             } else if (child instanceof TerminalNode tn

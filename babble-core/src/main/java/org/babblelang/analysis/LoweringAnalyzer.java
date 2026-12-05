@@ -245,7 +245,8 @@ final class LoweringAnalyzer {
                 lowering.markExprString(nid);
                 sink.onExpressionString(origin);
             }
-            if (type instanceof Type.Frozen) {
+            org.babblelang.analysis.model.Capability cap = ctx.exprCapability(nid);
+            if (cap != null && cap.guaranteesDeepImmutability()) {
                 lowering.markExprFrozen(nid);
                 sink.onExpressionFrozen(origin);
             }
@@ -476,7 +477,7 @@ final class LoweringAnalyzer {
                 TypedParam p = params.get(i);
                 Type.Parameter tp = tParams.get(i);
                 String recTypeId = null;
-                Type unwrapped = TypeAlgebra.unwrapFrozen(tp.type());
+                Type unwrapped = tp.type();
                 if (unwrapped instanceof Type.Instance inst
                         && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS
                         && (inst.descriptor().isStaticTopLevel()
@@ -652,10 +653,7 @@ final class LoweringAnalyzer {
                     && cj.hasReceiverSelector()
                     && !cj.safeNull()
                     && cj.receiver() != null
-                    && Type.rangeElement(
-                                    TypeAlgebra.unwrapFrozen(
-                                            Type.withoutNull(cj.receiver().type())))
-                            != null) {
+                    && Type.rangeElement(Type.withoutNull(cj.receiver().type())) != null) {
                 String name = cj.member().name();
                 List<TypedExpr.CallArg> args = cj.args();
                 if ("reversed".equals(name) && args.isEmpty()) {
@@ -862,9 +860,6 @@ final class LoweringAnalyzer {
         if (type == Type.NULLABLE_ANY || type instanceof Type.TypeVar) {
             return null;
         }
-        if (type instanceof Type.Frozen frozen) {
-            return descriptor(frozen.of());
-        }
         if (type instanceof Type.Union union) {
             return encodeCompositeDescriptor("union", union, union.members());
         }
@@ -909,9 +904,6 @@ final class LoweringAnalyzer {
     private static boolean isGuaranteedJavaThrowable(Type type) {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return false;
-        }
-        if (type instanceof Type.Frozen f) {
-            return isGuaranteedJavaThrowable(f.of());
         }
         if (type instanceof Type.TypeVar tv) {
             return tv.bound() != null && isGuaranteedJavaThrowable(tv.bound());

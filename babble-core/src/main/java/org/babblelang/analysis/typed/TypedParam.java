@@ -1,5 +1,6 @@
 package org.babblelang.analysis.typed;
 
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
 
@@ -17,9 +18,7 @@ public record TypedParam(
         boolean isRest,
         boolean isNullableRest,
         boolean isKeywordOnly,
-        boolean isMut,
-        boolean isShared,
-        boolean isUnique,
+        Capability capability,
         boolean inCallingClause,
         TypedExpr defaultValue,
         int widenRank,
@@ -27,6 +26,22 @@ public record TypedParam(
         String checkedType,
         SourceSpan span,
         Object astOrigin) {
+
+    public TypedParam {
+        capability = capability != null ? capability : Capability.CONST_BORROWED;
+    }
+
+    public boolean isMut() {
+        return capability.isMut();
+    }
+
+    public boolean isShared() {
+        return capability.isShared();
+    }
+
+    public boolean isUnique() {
+        return capability.isUnique();
+    }
 
     public boolean hasDefault() {
         return defaultValue != null;

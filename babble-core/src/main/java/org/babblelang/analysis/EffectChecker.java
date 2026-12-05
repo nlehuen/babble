@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -75,6 +76,11 @@ final class EffectChecker {
 
     record ParamMods(boolean mut, boolean shared, boolean unique) {
         static final ParamMods NONE = new ParamMods(false, false, false);
+
+        Capability toCapability(Capability.Position pos) {
+            Capability cap = Capability.resolve(pos, mut, shared, unique);
+            return cap != null ? cap : Capability.CONST_SHARED;
+        }
     }
 
     static final BitSet EMPTY_SUMMARY_BITS = new BitSet(0);
@@ -90,7 +96,46 @@ final class EffectChecker {
             boolean returnExternal,
             boolean returnKnown,
             BitSet ctorStoredParams,
-            boolean throwsJavaError) {
+            boolean throwsJavaError,
+            Capability returnCapability) {
+
+        CallableSummary {
+            returnCapability =
+                    returnCapability != null
+                            ? returnCapability
+                            : (effects != null && effects.uniqueResult()
+                                    ? Capability.MUT_UNIQUE
+                                    : Capability.CONST_BORROWED);
+        }
+
+        CallableSummary(
+                EffectSet effects,
+                CallContract.SlotMode receiverMode,
+                CallContract.SlotMode[] paramModes,
+                Set<Object> frameReadOwners,
+                Set<Object> frameWriteOwners,
+                BitSet returnParams,
+                boolean returnThis,
+                boolean returnExternal,
+                boolean returnKnown,
+                BitSet ctorStoredParams,
+                boolean throwsJavaError) {
+            this(
+                    effects,
+                    receiverMode,
+                    paramModes,
+                    frameReadOwners,
+                    frameWriteOwners,
+                    returnParams,
+                    returnThis,
+                    returnExternal,
+                    returnKnown,
+                    ctorStoredParams,
+                    throwsJavaError,
+                    effects != null && effects.uniqueResult()
+                            ? Capability.MUT_UNIQUE
+                            : Capability.CONST_BORROWED);
+        }
 
         CallableSummary(
                 EffectSet effects,
@@ -279,7 +324,8 @@ final class EffectChecker {
                     && Objects.equals(frameReadOwners, that.frameReadOwners)
                     && Objects.equals(frameWriteOwners, that.frameWriteOwners)
                     && Objects.equals(returnParams, that.returnParams)
-                    && Objects.equals(ctorStoredParams, that.ctorStoredParams);
+                    && Objects.equals(ctorStoredParams, that.ctorStoredParams)
+                    && returnCapability == that.returnCapability;
         }
 
         @Override
@@ -295,7 +341,8 @@ final class EffectChecker {
                             returnExternal,
                             returnKnown,
                             ctorStoredParams,
-                            throwsJavaError);
+                            throwsJavaError,
+                            returnCapability);
             return 31 * result + Arrays.hashCode(paramModes);
         }
     }
@@ -572,6 +619,13 @@ final class EffectChecker {
     /** Whether each {@code while} loop (by {@code TypedExpr.While.nodeId()}) cannot throw. */
     final Map<Integer, Boolean> loopNothrow = new HashMap<>();
 
+    /** Resolved expression capabilities keyed by {@code TypedExpr.nodeId()} ({@code BIP053-P3}). */
+    final Map<Integer, Capability> nodeCapabilities = new HashMap<>();
+
+    Capability capabilityOf(int nodeId) {
+        return nodeCapabilities.get(nodeId);
+    }
+
     /** Caller-visible summaries keyed by callableId. */
     final Map<Integer, CallableSummary> visibleSummaries = new HashMap<>();
 
@@ -609,6 +663,7 @@ final class EffectChecker {
         summaries.clear();
         symbolicSummaries.clear();
         loopNothrow.clear();
+        nodeCapabilities.clear();
         cyclicCallables.clear();
         scpTerminatingCallables.clear();
         visibleSummaries.clear();
@@ -1171,7 +1226,19 @@ final class EffectChecker {
             }
         }
         AliasHeap.ValueRef bodyResult = analyzer.evalBlockExpr(fn.body(), false);
-        analyzer.recordReturnRef(bodyResult, false, fn.body() != null ? fn.body() : fn.span());
+        analyzer.recordReturnRef(
+                bodyResult,
+                fn.body() != null ? analyzer.capOf(fn.body()) : Capability.CONST_SHARED,
+                fn.body(),
+                false,
+                fn.body() != null ? fn.body() : fn.span());
+        if (emitDiagnostics) {
+            nodeCapabilities.putAll(analyzer.exprCaps);
+        }
+        Capability inferredRetCap =
+                fn.declaredReturnCapability() != null
+                        ? fn.declaredReturnCapability()
+                        : analyzer.resolvedReturnCapability();
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
         if (analyzer.accum.hermetic) {
@@ -1234,7 +1301,8 @@ final class EffectChecker {
                         analyzer.accum.returnExternal,
                         true,
                         EMPTY_SUMMARY_BITS,
-                        analyzer.accum.throwsJavaError);
+                        analyzer.accum.throwsJavaError,
+                        inferredRetCap);
 
         if (analyzer.config.trackSymbolic() && !analyzer.symbolic.calledCallbacks.isEmpty()) {
             int n = params.size();
@@ -1536,7 +1604,10 @@ final class EffectChecker {
                 internal.returnExternal(),
                 internal.returnKnown(),
                 internal.ctorStoredParams(),
-                internal.throwsJavaError());
+                internal.throwsJavaError(),
+                callable.declaredReturnCapability() != null
+                        ? callable.declaredReturnCapability()
+                        : internal.returnCapability());
     }
 
     // ================================================================ 6. Verification Pass

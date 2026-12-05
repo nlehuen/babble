@@ -159,28 +159,18 @@ final class MatchExhaustiveness {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return List.of();
         }
-        boolean isFrozen = type instanceof Type.Frozen;
-        Type base = TypeAlgebra.unwrapFrozen(type);
-        if (base instanceof Type.Union || base instanceof Type.Intersection) {
-            List<Type> alts = TypeAlgebra.alternatives(base);
+        if (type instanceof Type.Union || type instanceof Type.Intersection) {
+            List<Type> alts = TypeAlgebra.alternatives(type);
             if (alts.size() > 1) {
-                if (!isFrozen) {
-                    return alts;
-                }
-                List<Type> out = new ArrayList<>(alts.size());
-                for (Type a : alts) {
-                    out.add(Type.frozen(a));
-                }
-                return out;
+                return alts;
             }
         }
-        if (base instanceof Type.JavaInstance ji && ji.type().isSealed()) {
+        if (type instanceof Type.JavaInstance ji && ji.type().isSealed()) {
             Class<?>[] permitted = ji.type().getPermittedSubclasses();
             if (permitted != null && permitted.length > 0) {
                 List<Type> out = new ArrayList<>(permitted.length);
                 for (Class<?> sub : permitted) {
-                    Type subType = new Type.JavaInstance(sub, List.of());
-                    out.add(isFrozen ? Type.frozen(subType) : subType);
+                    out.add(new Type.JavaInstance(sub, List.of()));
                 }
                 return out;
             }
@@ -198,8 +188,7 @@ final class MatchExhaustiveness {
             return List.of();
         }
         Set<Class<?>> seenSealed = new HashSet<>();
-        Type base = TypeAlgebra.unwrapFrozen(type);
-        if (base instanceof Type.JavaInstance ji && ji.type().isSealed()) {
+        if (type instanceof Type.JavaInstance ji && ji.type().isSealed()) {
             seenSealed.add(ji.type());
         }
         Set<Type> leaves = new LinkedHashSet<>();
@@ -210,8 +199,7 @@ final class MatchExhaustiveness {
     private static void collectSumLeaves(
             List<Type> members, Set<Class<?>> seenSealed, Set<Type> out) {
         for (Type m : members) {
-            Type base = TypeAlgebra.unwrapFrozen(m);
-            if (base instanceof Type.JavaInstance ji && ji.type().isSealed()) {
+            if (m instanceof Type.JavaInstance ji && ji.type().isSealed()) {
                 if (!seenSealed.add(ji.type())) {
                     out.add(m);
                     continue;
@@ -234,10 +222,8 @@ final class MatchExhaustiveness {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return false;
         }
-        for (Type m : TypeAlgebra.alternatives(TypeAlgebra.unwrapFrozen(type))) {
-            Type base = TypeAlgebra.unwrapFrozen(m);
-            if (base instanceof Type.JavaInstance ji
-                    && (ji.type().isEnum() || ji.type().isSealed())) {
+        for (Type m : TypeAlgebra.alternatives(type)) {
+            if (m instanceof Type.JavaInstance ji && (ji.type().isEnum() || ji.type().isSealed())) {
                 return true;
             }
         }
@@ -266,7 +252,7 @@ final class MatchExhaustiveness {
 
         List<List<Pat>> expandedP = expandOrInCol0(matrix);
         Type col0 = types.get(0);
-        Type base0 = TypeAlgebra.unwrapFrozen(col0);
+        Type base0 = col0;
         List<Type> restTypes = types.subList(1, types.size());
         List<Pat> restQ = q.subList(1, q.size());
 
@@ -494,7 +480,7 @@ final class MatchExhaustiveness {
             return matrix.isEmpty() ? List.of() : null;
         }
         Type col0 = types.get(0);
-        Type base0 = TypeAlgebra.unwrapFrozen(col0);
+        Type base0 = col0;
         List<Type> restTypes = types.subList(1, types.size());
         List<List<Pat>> expandedP = expandOrInCol0(matrix);
 
@@ -636,7 +622,7 @@ final class MatchExhaustiveness {
      * sum.
      */
     private Pat adaptPatForSubtype(Pat pat, Type leaf) {
-        Type leafBase = TypeAlgebra.unwrapFrozen(leaf);
+        Type leafBase = leaf;
         return switch (pat) {
             case Pat.Wildcard w -> w;
             case Pat.Opaque o -> o;
@@ -1115,8 +1101,8 @@ final class MatchExhaustiveness {
         if (target == null || sub == null || target == Type.ERROR || sub == Type.ERROR) {
             return false;
         }
-        Type subBase = TypeAlgebra.unwrapFrozen(sub);
-        Type tgtBase = TypeAlgebra.unwrapFrozen(target);
+        Type subBase = sub;
+        Type tgtBase = target;
         if (subBase == Type.NULL) {
             return Type.containsNull(tgtBase);
         }
@@ -1153,7 +1139,7 @@ final class MatchExhaustiveness {
         if (b == Type.NULL) {
             return Type.containsNull(a);
         }
-        return algebra.overlapsErased(TypeAlgebra.unwrapFrozen(a), TypeAlgebra.unwrapFrozen(b));
+        return algebra.overlapsErased(a, b);
     }
 
     private Type narrowColType(Type current, Type target) {
@@ -1206,18 +1192,16 @@ final class MatchExhaustiveness {
     }
 
     private Type sequenceElementType(Type seqType) {
-        boolean isFrozen = seqType instanceof Type.Frozen;
-        Type base = TypeAlgebra.unwrapFrozen(seqType);
         Type elem = Type.NULLABLE_ANY;
-        if (base instanceof Type.Array arr) {
+        if (seqType instanceof Type.Array arr) {
             elem = arr.element();
         } else {
-            Type projected = algebra.projectToJava(base, List.class);
+            Type projected = algebra.projectToJava(seqType, List.class);
             if (projected instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
                 elem = ji.typeArguments().get(0);
             }
         }
-        return isFrozen ? Type.frozen(elem) : elem;
+        return elem;
     }
 
     private boolean seqMatchesType(Pat.SeqPat sp, Type base) {
@@ -1280,10 +1264,10 @@ final class MatchExhaustiveness {
     }
 
     private static String formatTypeWitness(Type type) {
-        Type base = TypeAlgebra.unwrapFrozen(type);
-        if (base == Type.NULL) {
+        if (type == Type.NULL) {
             return "null";
         }
+        Type base = type;
         if (base instanceof Type.Instance inst) {
             return inst.descriptor().name;
         }

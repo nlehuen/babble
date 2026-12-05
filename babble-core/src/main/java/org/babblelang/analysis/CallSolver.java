@@ -117,37 +117,12 @@ final class CallSolver {
             // An argument never yields a value: the call is never made.
             return Type.NOTHING;
         }
-        if (result != Type.ERROR && result != Type.NOTHING) {
-            if (hasFrozenJavaMethod(callee)) {
-                return Type.frozen(result);
-            }
-            ParserRuleContext unwrapped = ScopeAnalysis.unwrap(ctx.nonOrExpr());
-            while (unwrapped instanceof BabbleParser.BlockExpressionContext b
-                    && b.block().expression().size() == 1) {
-                unwrapped = ScopeAnalysis.unwrap(b.block().expression(0));
-            }
-            if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() != null) {
-                Type recv = checker.walk.types.get(sel.nonOrExpr());
-                if (recv != null && Type.withoutNull(recv) instanceof Type.Frozen) {
-                    return Type.frozen(result);
-                }
-            }
-        }
         return result;
     }
 
     private boolean hasNothingArgument(BabbleParser.CallContext ctx) {
         for (BabbleParser.CallParameterContext argument : ctx.callParameters().callParameter()) {
             if (checker.walk.types.get(argument.expression()) == Type.NOTHING) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasFrozenJavaMethod(Type callee) {
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(callee))) {
-            if (m instanceof Type.JavaMethod jm && jm.frozenReceiver()) {
                 return true;
             }
         }
@@ -755,13 +730,9 @@ final class CallSolver {
         if (type == null || TypeChecker.isUnresolved(type) || Type.containsNull(type)) {
             return null;
         }
-        boolean frozen = type instanceof Type.Frozen;
-        Type unwrapped = TypeAlgebra.unwrapFrozen(type);
-        Type elem =
-                unwrapped instanceof Type.Array arr
-                        ? arr.element()
-                        : collections.extractIterableElement(unwrapped);
-        return frozen && elem != null ? Type.frozen(elem) : elem;
+        return type instanceof Type.Array arr
+                ? arr.element()
+                : collections.extractIterableElement(type);
     }
 
     /** Whether a parameter of type {@code target} accepts a spread argument ({@code BIP021-D7}). */
@@ -769,7 +740,7 @@ final class CallSolver {
         if (target == null || TypeChecker.isUnresolved(target)) {
             return false;
         }
-        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(target));
+        Type base = Type.withoutNull(target);
         if (base instanceof Type.Array) {
             return true;
         }
@@ -784,7 +755,7 @@ final class CallSolver {
         if (target == null || TypeChecker.isUnresolved(target)) {
             return null;
         }
-        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(target));
+        Type base = Type.withoutNull(target);
         if (base instanceof Type.Array arr) {
             return arr.element();
         }
@@ -838,7 +809,7 @@ final class CallSolver {
                         targetBorrowed && !targetMut)) {
             return LoweringTargets.SpreadAdapt.AS_IS;
         }
-        Type baseTarget = TypeAlgebra.unwrapFrozen(Type.withoutNull(targetParamType));
+        Type baseTarget = Type.withoutNull(targetParamType);
         if (baseTarget instanceof Type.JavaInstance ji
                 && ji.type() == Iterable.class
                 && ji.typeArguments().size() == 1) {
@@ -849,12 +820,6 @@ final class CallSolver {
                     null,
                     borrowReadOnly,
                     false)) {
-                if (sourceType instanceof Type.Frozen
-                        && !borrowReadOnly
-                        && !(Type.withoutNull(targetParamType) instanceof Type.Frozen)) {
-                    return LoweringTargets.SpreadAdapt.toList(
-                            false, needsSamAdapt ? elemSam : null);
-                }
                 return LoweringTargets.SpreadAdapt.toIterable(needsSamAdapt ? elemSam : null);
             }
             return null;
@@ -869,9 +834,7 @@ final class CallSolver {
                     null,
                     borrowReadOnly,
                     false)) {
-                if (!needsSamAdapt
-                        && TypeAlgebra.unwrapFrozen(sourceType) instanceof Type.Array
-                        && borrowReadOnly) {
+                if (!needsSamAdapt && sourceType instanceof Type.Array && borrowReadOnly) {
                     return LoweringTargets.SpreadAdapt.TO_LIST_BORROWED;
                 }
                 return LoweringTargets.SpreadAdapt.toList(false, needsSamAdapt ? elemSam : null);
@@ -1300,7 +1263,7 @@ final class CallSolver {
         }
         Type targetElem = sequenceTargetElement(paramPattern);
         if (targetElem != null) {
-            Type baseTarget = TypeAlgebra.unwrapFrozen(Type.withoutNull(paramPattern));
+            Type baseTarget = Type.withoutNull(paramPattern);
             TypeAlgebra.RelateMode mode =
                     baseTarget instanceof Type.Array
                             ? TypeAlgebra.RelateMode.ASSIGNABLE

@@ -25,16 +25,14 @@ final class TypeDisplay {
                                             ? "(" + display(m) + ")"
                                             : display(m))
                             .collect(Collectors.joining(" & "));
-            case Type.Frozen frozen ->
-                    "frozen "
-                            + (simpleOrGeneric(frozen.of())
-                                    ? display(frozen.of())
-                                    : "(" + display(frozen.of()) + ")");
-            case Type.Array array -> "array" + of(List.of(array.element()));
+            case Type.Array array ->
+                    "array" + of(List.of(array.element()), List.of(array.elementCapability()));
             case Type.ArrayOfFactory af ->
                     af.element() == null
                             ? "array.of"
-                            : "(array" + of(List.of(af.element())) + ").of";
+                            : "(array"
+                                    + of(List.of(af.element()), List.of(af.elementCapability()))
+                                    + ").of";
             case Type.Function function -> function(function);
             case Type.Overloaded overloaded ->
                     "overload ("
@@ -43,16 +41,22 @@ final class TypeDisplay {
                                     .collect(Collectors.joining(", "))
                             + ")";
             case Type.Instance instance ->
-                    instance.descriptor().name + of(instance.typeArguments());
+                    instance.descriptor().name
+                            + of(instance.typeArguments(), instance.typeArgCapabilities());
             case Type.ClassValue value ->
                     (value.descriptor().isInterface() ? "interface " : "class ")
                             + value.descriptor().name
-                            + of(value.typeArguments());
+                            + of(value.typeArguments(), value.typeArgCapabilities());
             case Type.CoreCollection collection ->
-                    collection.kind() + of(collection.typeArguments());
-            case Type.JavaInstance instance -> javaName(instance) + of(instance.typeArguments());
+                    collection.kind()
+                            + of(collection.typeArguments(), collection.typeArgCapabilities());
+            case Type.JavaInstance instance ->
+                    javaName(instance)
+                            + of(instance.typeArguments(), instance.typeArgCapabilities());
             case Type.JavaClassValue value ->
-                    "class " + value.type().getName() + of(value.typeArguments());
+                    "class "
+                            + value.type().getName()
+                            + of(value.typeArguments(), value.typeArgCapabilities());
             default -> type.toString();
         };
     }
@@ -130,7 +134,7 @@ final class TypeDisplay {
         text.append(')');
         if (function.result() != Type.ERROR) {
             text.append(": ")
-                    .append(function.effects().explicitUniqueResult() ? "unique " : "")
+                    .append(function.returnCapability().surfacePrefixNonStored())
                     .append(display(function.result()));
         }
         return text.toString();
@@ -139,6 +143,7 @@ final class TypeDisplay {
     private static String parameter(Type.Parameter parameter) {
         String typeStr = "";
         if (parameter.type() != Type.ERROR) {
+            String capPrefix = parameter.capability().surfacePrefixNonStored();
             if (parameter.rest()) {
                 Type t = parameter.type();
                 String rendered = display(t);
@@ -147,33 +152,50 @@ final class TypeDisplay {
                                         && !(u.members().size() == 2
                                                 && u.members().get(1) == Type.NULL))
                                 || t instanceof Type.Intersection
-                                || t instanceof Type.Function
-                                || t instanceof Type.Frozen;
-                typeStr = ": " + (needsParens ? "(" + rendered + ")" : rendered) + "...";
+                                || t instanceof Type.Function;
+                typeStr =
+                        ": " + capPrefix + (needsParens ? "(" + rendered + ")" : rendered) + "...";
             } else {
-                typeStr = ": " + display(parameter.type());
+                typeStr = ": " + capPrefix + display(parameter.type());
             }
         }
-        return (parameter.unique() ? "unique " : "")
-                + (parameter.mut() ? "mut " : "")
-                + (!parameter.unique() && parameter.explicitShared() ? "shared " : "")
-                + parameter.name()
-                + typeStr
-                + (parameter.optional() ? " = ..." : "");
+        return parameter.name() + typeStr + (parameter.optional() ? " = ..." : "");
     }
 
     /** {@code of int}, {@code of (string, int)}, or nothing without type arguments. */
-    private static String of(List<Type> arguments) {
+    private static String of(
+            List<Type> arguments, List<org.babblelang.analysis.model.Capability> caps) {
         if (arguments.isEmpty()) {
             return "";
         }
         if (arguments.size() == 1 && simple(arguments.get(0))) {
-            return " of " + display(arguments.get(0));
+            org.babblelang.analysis.model.Capability cap =
+                    !caps.isEmpty()
+                            ? caps.get(0)
+                            : org.babblelang.analysis.model.Capability.CONST_SHARED;
+            String prefix =
+                    cap == org.babblelang.analysis.model.Capability.CONST_SHARED
+                            ? ""
+                            : cap.surfacePrefixStored();
+            return " of " + prefix + display(arguments.get(0));
         }
-        return " of "
-                + arguments.stream()
-                        .map(TypeDisplay::display)
-                        .collect(Collectors.joining(", ", "(", ")"));
+        StringBuilder sb = new StringBuilder(" of (");
+        for (int i = 0; i < arguments.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            org.babblelang.analysis.model.Capability cap =
+                    i < caps.size()
+                            ? caps.get(i)
+                            : org.babblelang.analysis.model.Capability.CONST_SHARED;
+            String prefix =
+                    cap == org.babblelang.analysis.model.Capability.CONST_SHARED
+                            ? ""
+                            : cap.surfacePrefixStored();
+            sb.append(prefix).append(display(arguments.get(i)));
+        }
+        sb.append(')');
+        return sb.toString();
     }
 
     /** A type that reads as one word, or one word and a {@code ?}: it needs no parentheses. */
@@ -190,18 +212,6 @@ final class TypeDisplay {
                             && simple(u.members().get(0));
             default -> false;
         };
-    }
-
-    /**
-     * What {@code frozen} applies to without parentheses: a type name, with or without {@code of}.
-     */
-    private static boolean simpleOrGeneric(Type type) {
-        return type instanceof Type.Instance
-                || type instanceof Type.CoreCollection
-                || type instanceof Type.JavaInstance
-                || type instanceof Type.Array
-                || type instanceof Type.Simple
-                || type instanceof Type.TypeVar;
     }
 
     private static String javaName(Type.JavaInstance instance) {

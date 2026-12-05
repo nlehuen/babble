@@ -45,8 +45,8 @@ axiom java.lang.Double: class notnull (
 axiom java.lang.Error: class (
 ) static (
     def new: fn nothrow fresh ()
-    def new: fn nothrow (shared message: string?)
-    def new: fn nothrow (shared message: string?, shared cause: java.lang.Throwable?)
+    def new: fn nothrow (message: shared string?)
+    def new: fn nothrow (message: shared string?, cause: shared java.lang.Throwable?)
 )
 
 axiom java.lang.Float: class notnull (
@@ -67,7 +67,7 @@ axiom java.lang.Integer: class notnull (
 ;; iterator is not nothrow: a stale subList view throws ConcurrentModificationException (BIP032 J2)
 axiom java.lang.Iterable of T: class notnull (
     def forEach: fn calling action (action: (java.util.function.Consumer of T)!): void
-    def iterator: fn shared view (): (java.util.Iterator of T)!
+    def iterator: fn view (): mut (java.util.Iterator of T)!
 )
 
 axiom java.lang.Long: class notnull (
@@ -178,8 +178,8 @@ axiom java.lang.String: class notnull (
     def equals: fn nothrow (anObject: any?): bool
     def equalsIgnoreCase: fn nothrow (anotherString: string?): bool
     def formatted: fn volatile (args: (array of any?)!): string!
-    def getBytes: fn (srcBegin: int, srcEnd: int, mut dst: (array of byte)!, dstBegin: int): void
-    def getChars: fn (srcBegin: int, srcEnd: int, mut dst: (array of char)!, dstBegin: int): void
+    def getBytes: fn (srcBegin: int, srcEnd: int, dst: mut (array of byte)!, dstBegin: int): void
+    def getChars: fn (srcBegin: int, srcEnd: int, dst: mut (array of char)!, dstBegin: int): void
     def hashCode: fn nothrow
     def indexOf: fn nothrow (ch: int): int
     def indexOf: fn nothrow (ch: int, fromIndex: int): int
@@ -246,6 +246,6 @@ axiom java.lang.Throwable: class (
     def getSuppressed: fn nothrow (): (array of java.lang.Throwable!)!
 ) static (
     def new: fn nothrow fresh ()
-    def new: fn nothrow (shared message: string?)
-    def new: fn nothrow (shared message: string?, shared cause: java.lang.Throwable?)
+    def new: fn nothrow (message: shared string?)
+    def new: fn nothrow (message: shared string?, cause: shared java.lang.Throwable?)
 )

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 
 /**
  * AST-free, reflection-free capture provenance carried on closure and bound-method {@link
@@ -51,7 +52,7 @@ record CaptureInfo(
             Object varBinding,
             boolean mut,
             boolean shallow,
-            boolean frozen,
+            Capability capability,
             String label) {
 
         CapturedSlot {
@@ -62,20 +63,32 @@ record CaptureInfo(
             if (!mut) {
                 shallow = false;
             }
+            capability = capability != null ? capability : Capability.CONST_BORROWED;
         }
 
         CapturedSlot(
                 Set<AliasHeap.NodeId> targetNodes,
                 boolean mut,
                 boolean shallow,
-                boolean frozen,
+                Capability capability,
                 String label) {
-            this(targetNodes, null, mut, shallow, frozen, label);
+            this(targetNodes, null, mut, shallow, capability, label);
         }
 
         CapturedSlot(
-                Set<AliasHeap.NodeId> targetNodes, boolean mut, boolean shallow, boolean frozen) {
-            this(targetNodes, null, mut, shallow, frozen, null);
+                Set<AliasHeap.NodeId> targetNodes,
+                boolean mut,
+                boolean shallow,
+                Capability capability) {
+            this(targetNodes, null, mut, shallow, capability, null);
+        }
+
+        boolean guaranteesDeepImmutability() {
+            return capability.guaranteesDeepImmutability();
+        }
+
+        boolean isBorrowed() {
+            return capability.isBorrowed();
         }
 
         int modeRank() {
@@ -102,7 +115,7 @@ record CaptureInfo(
                     this.varBinding,
                     rank > 0,
                     rank == 1,
-                    this.frozen || other.frozen,
+                    Capability.join(this.capability, other.capability),
                     mergedLabel);
         }
 
@@ -114,7 +127,7 @@ record CaptureInfo(
             for (AliasHeap.NodeId n : targetNodes) {
                 updated.add(n.equals(from) ? to : n);
             }
-            return new CapturedSlot(updated, varBinding, mut, shallow, frozen, label);
+            return new CapturedSlot(updated, varBinding, mut, shallow, capability, label);
         }
 
         @Override
@@ -122,14 +135,14 @@ record CaptureInfo(
             return o instanceof CapturedSlot that
                     && mut == that.mut
                     && shallow == that.shallow
-                    && frozen == that.frozen
+                    && capability == that.capability
                     && Objects.equals(varBinding, that.varBinding)
                     && targetNodes.equals(that.targetNodes);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(targetNodes, varBinding, mut, shallow, frozen);
+            return Objects.hash(targetNodes, varBinding, mut, shallow, capability);
         }
     }
 
@@ -253,7 +266,7 @@ record CaptureInfo(
         }
         @SuppressWarnings("unchecked")
         Set<AliasHeap.NodeId>[] bucketNodes = new Set[3];
-        boolean[] bucketFrozen = new boolean[3];
+        Capability[] bucketCap = new Capability[3];
         String[] bucketLabel = new String[3];
         Map<Object, CapturedSlot> varSlots = new HashMap<>();
         for (CaptureInfo ci : new CaptureInfo[] {a, b}) {
@@ -266,7 +279,10 @@ record CaptureInfo(
                             bucketNodes[r] == null
                                     ? new HashSet<>(s.targetNodes())
                                     : unionMutable(bucketNodes[r], s.targetNodes());
-                    bucketFrozen[r] |= s.frozen();
+                    bucketCap[r] =
+                            bucketCap[r] == null
+                                    ? s.capability()
+                                    : Capability.join(bucketCap[r], s.capability());
                     if (bucketLabel[r] == null && s.label() != null) {
                         bucketLabel[r] = s.label();
                     }
@@ -278,7 +294,7 @@ record CaptureInfo(
             if (bucketNodes[r] != null) {
                 CapturedSlot cs =
                         new CapturedSlot(
-                                bucketNodes[r], r > 0, r == 1, bucketFrozen[r], bucketLabel[r]);
+                                bucketNodes[r], r > 0, r == 1, bucketCap[r], bucketLabel[r]);
                 out.merge(cs.mergeKey(), cs, CapturedSlot::mergeSameKey);
             }
         }

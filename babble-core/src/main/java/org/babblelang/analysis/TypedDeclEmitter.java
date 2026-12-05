@@ -236,6 +236,7 @@ final class TypedDeclEmitter {
                             m.name,
                             fb,
                             ft,
+                            m.descriptor.capability,
                             m.isMutable(),
                             m.isPrivate(),
                             isStatic,
@@ -285,10 +286,14 @@ final class TypedDeclEmitter {
             BindingId pb = b.bindings.registerBinding(p, pName, BindingId.BindingKind.PARAM);
             Type pt = b.declTypeOf(p);
             Type declaredPt = b.declaredAnnotationType(p);
-            EffectChecker.ParamMods pm =
-                    b.checker.effectChecker != null
-                            ? b.checker.effectModifiers.parseParamMods(p, false)
-                            : new EffectChecker.ParamMods(false, false, false);
+            org.babblelang.analysis.model.Capability cap = b.results.declaredCapabilities.get(p);
+            if (cap == null) {
+                EffectChecker.ParamMods pm =
+                        b.checker.effectChecker != null
+                                ? b.checker.effectModifiers.parseParamMods(p, false)
+                                : new EffectChecker.ParamMods(false, false, false);
+                cap = pm.toCapability(org.babblelang.analysis.model.Capability.Position.PARAM);
+            }
             TypedExpr defVal = p.defaultValue != null ? b.buildExpr(p.defaultValue) : null;
             params.add(
                     new TypedParam(
@@ -304,9 +309,7 @@ final class TypedDeclEmitter {
                             p.rest != null,
                             p.rest != null && p.rest.getText().equals("?..."),
                             i >= kwStart,
-                            pm.mut(),
-                            pm.shared(),
-                            pm.unique(),
+                            cap,
                             EffectModifiers.inCallingClause(fn, pName),
                             defVal,
                             b.results.widened.getOrDefault(p, 0),
@@ -450,6 +453,14 @@ final class TypedDeclEmitter {
                             && EffectModifiers.inCallingClause(ctor.initBlock, pName);
             boolean isPrivate =
                     p instanceof BabbleParser.ClassParamContext cp && cp.PRIVATE() != null;
+            org.babblelang.analysis.model.Capability cap = b.results.declaredCapabilities.get(p);
+            if (cap == null) {
+                org.babblelang.analysis.model.Capability.Position pos =
+                        memberIdx >= 0
+                                ? org.babblelang.analysis.model.Capability.Position.STORED
+                                : org.babblelang.analysis.model.Capability.Position.PARAM;
+                cap = pm.toCapability(pos);
+            }
             params.add(
                     new TypedParam(
                             i,
@@ -464,9 +475,7 @@ final class TypedDeclEmitter {
                             i == ctor.restIndex,
                             false,
                             ctor.keywordOnlyStart >= 0 && i >= ctor.keywordOnlyStart,
-                            pm.mut(),
-                            pm.shared(),
-                            pm.unique(),
+                            cap,
                             inCalling,
                             defVal,
                             b.results.widened.getOrDefault(p, 0),
