@@ -85,11 +85,6 @@ final class BorrowLiveness {
                         || inflight.nodes().isEmpty()) {
                     continue;
                 }
-                // Skip an in-flight ref that is literally the target binding itself.
-                if (targetBinding != null
-                        && Objects.equals(inflight.sourceBinding(), targetBinding)) {
-                    continue;
-                }
                 Set<NodeId> overlap = intersectReachable(heap, inflight.nodes(), targetReach);
                 if (!overlap.isEmpty()) {
                     return new BorrowConflict(null, true, overlap);

@@ -252,7 +252,7 @@ discard(run)
 ```
 
 ```error
-Cannot freeze: value is borrowed by an in-flight expression operand
+Cannot move b: value is borrowed by an in-flight expression operand
 ```
 
 ## Stored field rejects borrowed capability
@@ -881,5 +881,5 @@ discard(bad)
 ```
 
 ```error
-Cannot move slot: variable is not unique (reaches a shared mutable value)
+Cannot freeze mut shared value: value must be mut unique
 ```

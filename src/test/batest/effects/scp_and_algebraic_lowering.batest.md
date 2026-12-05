@@ -18,7 +18,7 @@ def Tree = record (v: int, left: Tree?, right: Tree?) (
     def getVal = fn (): int -> ( this.v )
 )
 def Vec = class (var v: int) (
-    def div = fn (o: Vec): Vec -> ( Vec(int(this.v / o.v)) )
+    def div = fn (o: Vec): shared Vec -> ( Vec(int(this.v / o.v)) )
 )
 def id of T = fn (x: T): T -> ( x )
 def failInt = fn (x: int) -> ( throw java.lang.RuntimeException("e" + x) )

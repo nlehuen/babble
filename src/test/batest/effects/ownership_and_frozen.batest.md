@@ -181,7 +181,7 @@ def bad = fn (): shared B -> (
 ```
 
 ```error
-Cannot move x: variable is not unique (reaches a shared mutable value)
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Interface and overloaded operator methods

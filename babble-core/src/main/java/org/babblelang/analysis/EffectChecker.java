@@ -655,6 +655,32 @@ final class EffectChecker {
     /** Resolved capabilities for module globals and outer bindings captured by nested scopes. */
     final Map<BindingId, Capability> bindingCapabilities = new HashMap<>();
 
+    /** Resolved capabilities for class/interface static fields keyed by {@code typeId#name}. */
+    final Map<String, Capability> staticFieldCapabilities = new HashMap<>();
+
+    void recordStaticFieldCap(String typeId, String fieldName, Capability cap) {
+        if (typeId == null || typeId.isEmpty() || fieldName == null || cap == null) {
+            return;
+        }
+        Capability shared =
+                cap.isUnique()
+                        ? (cap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED)
+                        : cap;
+        String key = typeId + "#" + fieldName;
+        Capability prev = staticFieldCapabilities.get(key);
+        Capability next = prev == null ? shared : Capability.join(prev, shared);
+        if (next != prev) {
+            staticFieldCapabilities.put(key, next);
+            encapsulatedFieldsChanged = true;
+        }
+    }
+
+    Capability staticFieldCap(String typeId, String fieldName) {
+        return typeId != null && !typeId.isEmpty() && fieldName != null
+                ? staticFieldCapabilities.get(typeId + "#" + fieldName)
+                : null;
+    }
+
     void recordBindingCap(BindingId binding, Capability cap) {
         if (binding == null || cap == null) {
             return;
@@ -672,75 +698,7 @@ final class EffectChecker {
     }
 
     private void seedTopLevelBindingCapabilities(TypedProgramTree tree) {
-        if (!tree.sessionBindingCapabilities().isEmpty()) {
-            bindingCapabilities.putAll(tree.sessionBindingCapabilities());
-        }
-        for (TypedExpr stmt : tree.topLevelStatements()) {
-            seedTopLevelBindingCapExpr(stmt);
-        }
-    }
-
-    private void seedTopLevelBindingCapExpr(TypedExpr expr) {
-        if (expr == null
-                || expr instanceof TypedExpr.Lambda
-                || expr instanceof TypedExpr.TypeDeclExpr) {
-            return;
-        }
-        if (expr instanceof TypedExpr.LocalDecl def && def.binding() != null) {
-            Capability cap;
-            if (def.declaredCapability() != null) {
-                cap = def.declaredCapability();
-            } else if (javaResolver.isDeeplyImmutable(def.type())) {
-                cap = Capability.CONST_SHARED;
-            } else if (def.init() instanceof TypedExpr.CallJava
-                    || def.init() instanceof TypedExpr.NewBabble
-                    || def.init() instanceof TypedExpr.CollectionNew
-                    || def.init() instanceof TypedExpr.ArrayNew
-                    || def.init() instanceof TypedExpr.TypeDeclExpr) {
-                cap = Capability.MUT_SHARED;
-            } else if (def.init() instanceof TypedExpr.CallCollection cc) {
-                cap =
-                        "iterator".equals(cc.methodName()) || "listIterator".equals(cc.methodName())
-                                ? Capability.MUT_BORROWED
-                                : Capability.MUT_SHARED;
-            } else if (def.init() instanceof TypedExpr.CallMethod cm) {
-                cap = topLevelCallReturnCap(cm.calleeType(), cm.methodName());
-            } else if (def.init() instanceof TypedExpr.CallBabble cb) {
-                Type ct = cb.calleeExpr() != null ? cb.calleeExpr().type() : null;
-                cap = topLevelCallReturnCap(ct, null);
-            } else if (def.init() instanceof TypedExpr.InvokeValue iv) {
-                Type ct = iv.calleeExpr() != null ? iv.calleeExpr().type() : null;
-                cap = topLevelCallReturnCap(ct, null);
-            } else {
-                cap = Capability.CONST_SHARED;
-            }
-            bindingCapabilities.put(def.binding(), cap);
-        }
-        org.babblelang.analysis.typed.TypedTreeWalk.forEachChild(
-                expr, this::seedTopLevelBindingCapExpr);
-    }
-
-    private static Capability topLevelCallReturnCap(Type calleeType, String methodName) {
-        if (calleeType instanceof Type.Function tf && tf.returnCapability() != null) {
-            Capability rc = tf.returnCapability();
-            return rc.isUnique()
-                    ? (rc.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED)
-                    : rc;
-        }
-        if (calleeType instanceof Type.Overloaded ov && !ov.alternatives().isEmpty()) {
-            Capability joined = null;
-            for (Type.Function tf : ov.alternatives()) {
-                Capability c = topLevelCallReturnCap(tf, methodName);
-                joined = joined == null ? c : Capability.join(joined, c);
-            }
-            if (joined != null) {
-                return joined;
-            }
-        }
-        if ("iterator".equals(methodName) || "listIterator".equals(methodName)) {
-            return Capability.MUT_BORROWED;
-        }
-        return Capability.CONST_SHARED;
+        InitEffectAnalyzer.seedTopLevelBindingCapabilities(this, tree);
     }
 
     private void resetInference() {
@@ -760,6 +718,7 @@ final class EffectChecker {
         loopNothrow.clear();
         nodeCapabilities.clear();
         bindingCapabilities.clear();
+        staticFieldCapabilities.clear();
         cyclicCallables.clear();
         scpTerminatingCallables.clear();
         visibleSummaries.clear();

@@ -138,6 +138,7 @@ final class EffectFlowState {
         final int level;
         final Object catchClauses;
         final ValueRef[] caughtRefs;
+        final Capability[] caughtCaps;
         final StructuredFlow.TryScope<FlowSnapshot> scope;
         ValueRef nonLocalStoredRefs;
         boolean hadLocalThrow;
@@ -152,6 +153,7 @@ final class EffectFlowState {
             this.level = level;
             this.catchClauses = catchClauses;
             this.caughtRefs = new ValueRef[catchCount];
+            this.caughtCaps = new Capability[catchCount];
             this.scope = scope;
         }
     }
@@ -188,6 +190,7 @@ final class EffectFlowState {
         final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
         final Deque<ValueRef[]> loopBreakRefs = new ArrayDeque<>();
+        final Deque<Capability[]> loopBreakCaps = new ArrayDeque<>();
         final Map<ValueRef, AliasHeap> uniqueBranchHeaps = new IdentityHashMap<>();
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();
         final Map<Object, Integer> syntheticSiteIds = new IdentityHashMap<>();

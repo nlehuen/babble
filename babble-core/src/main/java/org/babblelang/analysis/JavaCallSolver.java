@@ -546,7 +546,10 @@ final class JavaCallSolver {
             for (int i = 0; i < checkLimit; i++) {
                 Type rawPt = JavaTypeBridge.javaExecutableParamType(best, i, env);
                 Type cappedPt = JavaCapabilityEnv.applyCaps(rawPt, genParams[i], receiverCapEnv);
-                if (cappedPt != rawPt && i < argumentTypes.size()) {
+                if ((cappedPt != rawPt
+                                || JavaCapabilityEnv.mentionsAny(
+                                        genParams[i], receiverCapEnv.keySet()))
+                        && i < argumentTypes.size()) {
                     Type actual = argumentTypes.get(i);
                     if (!TypeChecker.isUnresolved(actual)
                             && !checker.algebra.assignable(actual, cappedPt)) {
@@ -554,12 +557,57 @@ final class JavaCallSolver {
                     }
                 }
             }
+            if (java.util.Collection.class.isAssignableFrom(best.getDeclaringClass())
+                    && "toArray".equals(best.getName())
+                    && arguments.size() == 1
+                    && !argumentTypes.isEmpty()) {
+                Type actual = Type.withoutNull(argumentTypes.get(0));
+                if (actual instanceof Type.Array arr) {
+                    TypeVariable<?>[] colParams = java.util.Collection.class.getTypeParameters();
+                    org.babblelang.analysis.model.Capability recvElemCap =
+                            colParams.length > 0 ? receiverCapEnv.get(colParams[0]) : null;
+                    if (recvElemCap != null
+                            && recvElemCap != arr.elementCapability()
+                            && !checker.isDeeplyImmutable(arr.element())) {
+                        Type expectedArr = new Type.Array(arr.element(), recvElemCap);
+                        checker.reportTypeMismatch(
+                                actual, expectedArr, arguments.get(0).expression());
+                    }
+                }
+            }
+        }
+        Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> resultCapEnv =
+                receiverCapEnv;
+        if (best.getTypeParameters().length > 0) {
+            List<Integer> conflicts = new ArrayList<>();
+            Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> methodCapEnv =
+                    JavaCapabilityEnv.inferMethodCaps(best, argumentTypes, varArgs, conflicts);
+            for (int conflictIdx : conflicts) {
+                if (conflictIdx < arguments.size() && conflictIdx < argumentTypes.size()) {
+                    Type expectedPt =
+                            JavaCapabilityEnv.applyCaps(
+                                    JavaTypeBridge.javaExecutableParamType(best, conflictIdx, env),
+                                    best.getGenericParameterTypes()[
+                                            Math.min(
+                                                    conflictIdx,
+                                                    best.getGenericParameterTypes().length - 1)],
+                                    methodCapEnv);
+                    checker.reportTypeMismatch(
+                            argumentTypes.get(conflictIdx),
+                            expectedPt,
+                            arguments.get(conflictIdx).expression());
+                }
+            }
+            if (!methodCapEnv.isEmpty()) {
+                resultCapEnv = new HashMap<>(receiverCapEnv);
+                resultCapEnv.putAll(methodCapEnv);
+            }
         }
         Type result =
                 JavaCapabilityEnv.applyCaps(
                         JavaTypeBridge.javaMethodResult(best, env, checker.algebra),
                         best.getGenericReturnType(),
-                        receiverCapEnv);
+                        resultCapEnv);
         if (java.util.Map.class.isAssignableFrom(best.getDeclaringClass())
                 && "entrySet".equals(best.getName())
                 && result instanceof Type.JavaInstance ji

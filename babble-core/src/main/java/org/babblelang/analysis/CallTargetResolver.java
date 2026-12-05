@@ -1552,7 +1552,8 @@ final class CallTargetResolver {
                 }
                 Type rawMemberType = ec.host.memberType(inst.descriptor(), mem);
                 if (rawMemberType instanceof Type.Function rawFn
-                        && rawFn.returnCapability() == Capability.CONST_BORROWED) {
+                        && (rawFn.returnCapability() == Capability.CONST_BORROWED
+                                || rawFn.returnCapability() == Capability.CONST_SHARED)) {
                     Type baseRet = Type.withoutNull(rawFn.result());
                     if (baseRet instanceof Type.TypeVar tv) {
                         int idx = inst.descriptor().typeParameters.indexOf(tv.name());
@@ -1579,13 +1580,17 @@ final class CallTargetResolver {
         }
         boolean capturesBorrowed = false;
         boolean capturesMutOrVar = false;
-        if (clsDecl != null && !clsDecl.capturedBindings().isEmpty()) {
-            for (BindingId bid : clsDecl.capturedBindings()) {
+        if (clsDecl != null) {
+            List<BindingId> allCaps = new ArrayList<>(clsDecl.capturedBindings());
+            for (TypedCallable m : clsDecl.methods()) {
+                allCaps.addAll(m.capturedBindings());
+            }
+            for (BindingId bid : allCaps) {
                 org.babblelang.analysis.typed.BindingInfo bi = w.tree.bindingInfo(bid);
                 if (bi != null && bi.isVar()) {
                     capturesMutOrVar = true;
                 }
-                Capability cap = w.flow.bindingCap(bid);
+                Capability cap = InitEffectAnalyzer.resolveBindingCap(w, bid);
                 if (cap != null) {
                     if (cap.isBorrowed()) {
                         capturesBorrowed = true;
@@ -1597,7 +1602,15 @@ final class CallTargetResolver {
             }
         }
         boolean hasMutField = false;
-        if (node != null) {
+        if (resType instanceof Type.Instance resInst) {
+            for (Capability c : resInst.typeArgCapabilities()) {
+                if (c.isMut()) {
+                    hasMutField = true;
+                    break;
+                }
+            }
+        }
+        if (node != null && !hasMutField) {
             for (TypeDescriptor.Member mem : node.members.values()) {
                 if (!mem.isMethod() && (mem.isMutable() || mem.capability.isMut())) {
                     hasMutField = true;

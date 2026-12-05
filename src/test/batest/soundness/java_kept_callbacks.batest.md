@@ -314,7 +314,7 @@ println(test())
 ```
 
 ```error
-Cannot freeze mut shared value: value must be mut unique
+Cannot implicitly freeze named binding u; use freeze(move(u))
 ```
 
 ## Objects.requireNonNull must not duplicate a unique value and allow mutation after freeze (BIP032 round 22)

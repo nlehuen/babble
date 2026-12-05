@@ -410,16 +410,20 @@ def bad = fn (c: bool, xs: mut list of Box, b: Box): shared Box -> (
 Borrowed parameter b escapes via callback return: mark parameter as shared b
 ```
 
-## Callback returning borrowed param into fresh local list via List.replaceAll stays borrowed (BIP052-D14)
+## Callback returning borrowed param into const list via List.replaceAll is rejected (BIP052-D14)
 
 ```babble
 def Box = class (var x: int) ()
-def ok = fn volatile (b: Box): int -> (
+def bad = fn volatile (b: Box): int -> (
     def xs = list of Box(Box(1))
     xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
     xs.get(0).x
 )
-assert(ok(Box(42)) == 42)
+assert(bad(Box(42)) == 42)
+```
+
+```error
+Cannot store const borrowed callback return value into const shared element
 ```
 
 ## Callback returning unique local into container demotes unique owner (BIP052-D13)

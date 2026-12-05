@@ -128,7 +128,7 @@ java.lang.ArrayStoreException: array of array of Box
 
 ```babble
 def a = (array of int).of(1)
-coerce of (fn (): any?)(a.get)()
+coerceM of (fn (): any?)(a.get)()
 ```
 
 ```error
@@ -161,7 +161,7 @@ Missing parameter: value
 
 ```babble
 def a = (array of int).of(1)
-coerce of (fn (): any?)(a.equals)()
+coerceM of (fn (): any?)(a.equals)()
 ```
 
 ```error
@@ -172,7 +172,7 @@ Missing parameter: other
 
 ```babble
 def a = (array of int).of(1)
-coerce of (fn (x: int): any?)(a.size)(1)
+coerceM of (fn (x: int): any?)(a.size)(1)
 ```
 
 ```error

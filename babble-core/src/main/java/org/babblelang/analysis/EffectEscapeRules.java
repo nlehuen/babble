@@ -878,6 +878,14 @@ final class EffectEscapeRules {
         return false;
     }
 
+    static void recordLoopBreakCap(
+            EffectFlowState state, Capability valCap, Type valType, EffectDiagnosticPort port) {
+        Capability[] capAcc = state.flow.loopBreakCaps.peek();
+        if (capAcc != null) {
+            capAcc[0] = joinBranchCap(capAcc[0], valCap, valType, port);
+        }
+    }
+
     static Capability adaptSamBranchCap(Capability branchCap, Type branchType, Type targetType) {
         if (branchCap != null && isImplicitSamAdaptation(branchType, targetType)) {
             return branchCap.isBorrowed() ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE;

@@ -501,7 +501,7 @@ def f = fn (): shared Box -> ( def u = Box(1); def o = object ( def b: mut Box =
 ```
 
 ```error
-Cannot move u: variable is not unique (reaches a shared mutable value)
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Frame-local closure assigning unique local to outer local demotes uniqueness
@@ -515,7 +515,7 @@ def f = fn (): shared Box -> (
 ```
 
 ```error
-Cannot move u: variable is not unique (reaches a shared mutable value)
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Assigning unique local to global variable demotes uniqueness
@@ -539,7 +539,7 @@ def Cache = class () () static (
 ```
 
 ```error
-Cannot move u: variable is not unique (reaches a shared mutable value)
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Escaped closure capturing unique local demotes uniqueness
