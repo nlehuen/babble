@@ -1,0 +1,307 @@
+package org.babblelang.analysis;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.RootSummary;
+import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.common.ClassShape;
+
+/**
+ * Member-read and bound-method effect analysis. Extracted from {@link CoreEffectAnalyzer} for
+ * file-size headroom ahead of {@code BIP053-P3} (viewpoint-adapted field reads and {@code mut
+ * unique} base demotion). AST-free and reflection-free.
+ */
+final class MemberReadEffectAnalyzer {
+    private MemberReadEffectAnalyzer() {}
+
+    static ValueRef evalMemberRead(
+            CoreEffectAnalyzer w,
+            TypedExpr sel,
+            TypedExpr recvExpr,
+            String fieldName,
+            String receiverText) {
+        EffectChecker ec = w.ec;
+        ValueRef recvRef = w.eval(recvExpr);
+        Type recvType = w.effectiveType(recvExpr);
+        Type resType = sel.type();
+        boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
+
+        LoweringTargets.JavaFieldTarget jft =
+                w.tree.typingFacts().exprJavaFieldTarget(sel.nodeId());
+        if (jft != null) {
+            if (JavaEffectResolver.isStaticField(jft)) {
+                if (!JavaEffectResolver.isFinalField(jft)) {
+                    w.accum.deterministic = false;
+                }
+            } else if (!JavaEffectResolver.isFinalField(jft)) {
+                w.recordTargetRead(recvRef, recvType);
+            }
+            if (w.tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
+                w.accum.nothrow = false;
+                w.flow.recordActiveTryUnwinds();
+            }
+            if (immRes) {
+                return ValueRef.EMPTY;
+            }
+            return JavaEffectResolver.isStaticField(jft)
+                    ? ValueRef.EXTERNAL
+                    : w.readFieldRef(recvRef, fieldName, false);
+        }
+        if (recvType instanceof Type.JavaClassValue jcv) {
+            if (JavaEffectResolver.isMutableStaticJavaField(jcv.type(), fieldName)) {
+                w.accum.deterministic = false;
+            }
+            if (w.tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
+                w.accum.nothrow = false;
+                w.flow.recordActiveTryUnwinds();
+            }
+            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+        }
+        if (recvType instanceof Type.ClassValue cv) {
+            TypeDescriptor.Member sm = cv.descriptor().statics.get(fieldName);
+            if (sm != null
+                    && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
+                w.accum.deterministic = false;
+            }
+            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+        }
+        if (recvType instanceof Type.Module mod) {
+            if (!ec.host.isModuleExportImmutable(mod.module(), fieldName, resType)) {
+                w.accum.deterministic = false;
+            }
+            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+        }
+        if (w.tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
+            w.accum.nothrow = false;
+            w.flow.recordActiveTryUnwinds();
+        }
+        boolean isFunctionType = resType instanceof Type.Function;
+        boolean isBoundMethod =
+                sel instanceof TypedExpr.BoundMethod
+                        || resType instanceof Type.Overloaded
+                        || resType instanceof Type.JavaMethod
+                        || (isFunctionType
+                                && !(sel instanceof TypedExpr.FieldRead fr
+                                        && fr.fieldIndex() >= 0));
+        if (!isFunctionType && mayThrowFieldTdz(w, recvType, fieldName)) {
+            w.accum.nothrow = false;
+            w.flow.recordActiveTryUnwinds();
+        }
+        boolean isMutBound = isMutBoundMethodSelection(w, recvType, fieldName, resType);
+        if (isMutBound) {
+            if (CoreEffectAnalyzer.containsFrozen(recvType)) {
+                w.reportOnce("Cannot call mut method on frozen value", sel);
+            } else {
+                RootSummary recvOwn = w.flow.heap.owners(recvRef.nodes(), false);
+                if (recvOwn.hasThis()) {
+                    w.recordTargetMutation(
+                            recvRef, sel, "bound mut method " + fieldName, sel, false);
+                }
+                if (!recvOwn.params().isEmpty()) {
+                    for (int p = recvOwn.params().nextSetBit(0);
+                            p >= 0;
+                            p = recvOwn.params().nextSetBit(p + 1)) {
+                        if (p < w.config.paramCount()
+                                && p < w.accum.mutParams.length
+                                && !w.accum.mutParams[p]) {
+                            if (w.config.inferMut()) {
+                                w.accum.mutParams[p] = true;
+                            } else {
+                                String pName = w.config.paramName(p);
+                                w.reportOnce(
+                                        "Cannot mutate parameter "
+                                                + pName
+                                                + " (bound mut method "
+                                                + fieldName
+                                                + "): mark parameter as mut "
+                                                + pName,
+                                        sel);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        boolean readsMutableMember =
+                (sel instanceof TypedExpr.FieldRead fr
+                                && fr.ownerType() != null
+                                && fr.fieldIndex() >= 0
+                                && !fr.isStatic())
+                        ? (!isFunctionType && fr.isMutable())
+                        : readsMutableBabbleMember(w, recvType, fieldName, isFunctionType);
+        if (readsMutableMember) {
+            w.recordTargetRead(recvRef, recvType);
+        }
+        if (isBoundMethod && (isMutBound || !recvRef.isEmpty())) {
+            boolean shallowMut =
+                    isMutBound && isShallowBoundMethodSelection(w, recvType, fieldName, resType);
+            boolean frozenRecv = CoreEffectAnalyzer.containsFrozen(recvType);
+            String label = receiverText != null ? receiverText : w.tree.exprLabel(recvExpr);
+            CaptureInfo cap =
+                    CaptureInfo.of(
+                            List.of(
+                                    new CaptureInfo.CapturedSlot(
+                                            recvRef.nodes(),
+                                            null,
+                                            isMutBound,
+                                            shallowMut,
+                                            frozenRecv,
+                                            label)),
+                            Set.of(),
+                            Set.of(),
+                            Map.of());
+            return w.flow.allocate(sel.nodeId(), Ownership.LOCAL_FRESH, cap);
+        }
+        if (immRes) {
+            return ValueRef.EMPTY;
+        }
+        boolean encapThis =
+                InitEffectAnalyzer.isDirectThisExpr(recvExpr)
+                        && w.isEncapsulatedPrivateField(fieldName);
+        return w.readFieldRef(recvRef, fieldName, encapThis);
+    }
+
+    private static boolean isShallowBoundMethodSelection(
+            CoreEffectAnalyzer w, Type recvType, String fieldName, Type resType) {
+        if (resType instanceof Type.Function tf) {
+            int cid = w.tree.typingFacts().functionLiteralId(tf);
+            if (cid > 0) {
+                EffectChecker.CallableSummary sum = w.ec.summaries.get(cid);
+                if (sum != null) {
+                    return !sum.deepMutThis();
+                }
+            }
+            return false;
+        }
+        if (resType instanceof Type.Overloaded ov) {
+            boolean allShallow = !ov.alternatives().isEmpty();
+            for (Type.Function alt : ov.alternatives()) {
+                allShallow &= isShallowBoundMethodSelection(w, recvType, fieldName, alt);
+            }
+            return allShallow;
+        }
+        if (resType instanceof Type.JavaMethod jm) {
+            EffectChecker.JavaCallProfile prof =
+                    w.ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
+            return prof.shallow();
+        }
+        return false;
+    }
+
+    private static boolean mayThrowFieldTdz(CoreEffectAnalyzer w, Type recvType, String fieldName) {
+        if (recvType == null || fieldName == null) {
+            return false;
+        }
+        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+            if (m instanceof Type.Instance inst) {
+                TypedTypeDecl td = w.tree.typeDeclByNodeId(inst.descriptor().id);
+                if (td != null
+                        && td.inFile()
+                        && (td.kind() == ClassShape.Kind.CLASS
+                                || td.kind() == ClassShape.Kind.VALUE_CLASS)
+                        && FieldInitAnalysis.classMayThrowFieldTdz(w.tree, td)) {
+                    TypeDescriptor.Member member = inst.descriptor().members.get(fieldName);
+                    if (member != null
+                            && !member.isMethod()
+                            && !member.hasFunction
+                            && !inst.descriptor().parameterMembers.contains(member.index)) {
+                        return true;
+                    }
+                } else if (inst.descriptor().kind == ClassShape.Kind.OBJECT
+                        || inst.descriptor().isInterface()) {
+                    TypeDescriptor.Member member =
+                            w.ec.host.findMember(inst.descriptor(), fieldName);
+                    if (member != null && !member.isMethod() && !member.hasFunction) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isMutBoundMethodSelection(
+            CoreEffectAnalyzer w, Type recvType, String fieldName, Type resType) {
+        if (resType instanceof Type.Function tf) {
+            if (tf.effects().mutThis()) {
+                return true;
+            }
+            int cid = w.tree.typingFacts().functionLiteralId(tf);
+            if (cid > 0) {
+                EffectChecker.CallableSummary sum = w.ec.summaries.get(cid);
+                if (sum != null && sum.effects().mutThis()) {
+                    return true;
+                }
+            }
+        } else if (resType instanceof Type.Overloaded ov) {
+            for (Type.Function alt : ov.alternatives()) {
+                if (isMutBoundMethodSelection(w, recvType, fieldName, alt)) {
+                    return true;
+                }
+            }
+        } else if (resType instanceof Type.JavaMethod jm) {
+            EffectChecker.JavaCallProfile prof =
+                    w.ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
+            return prof.mutReceiver();
+        }
+        if (recvType != null && fieldName != null) {
+            for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+                if (m instanceof Type.Instance inst) {
+                    TypeDescriptor.Member member =
+                            w.ec.host.findMember(inst.descriptor(), fieldName);
+                    if (member != null) {
+                        int mcid = w.ec.host.memberCallableId(member);
+                        if (mcid > 0) {
+                            EffectChecker.CallableSummary sum = w.ec.summaries.get(mcid);
+                            if (sum != null && sum.effects().mutThis()) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean readsMutableBabbleMember(
+            CoreEffectAnalyzer w, Type recvType, String fieldName, boolean isFunctionType) {
+        if (recvType == null
+                || CoreEffectAnalyzer.containsFrozen(recvType)
+                || w.ec.javaResolver.isDeeplyImmutable(recvType)) {
+            return false;
+        }
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
+            if (m instanceof Type.Instance inst) {
+                ClassShape.Kind kind = inst.descriptor().kind;
+                if (kind == ClassShape.Kind.VALUE_CLASS) {
+                    continue;
+                }
+                if (kind == ClassShape.Kind.INTERFACE) {
+                    if (!isFunctionType) {
+                        return true;
+                    }
+                    continue;
+                }
+                TypeDescriptor.Member member = inst.descriptor().members.get(fieldName);
+                if (member == null || member.isMutable()) {
+                    return true;
+                }
+            } else if (m instanceof Type.Intersection inter) {
+                for (Type part : inter.members()) {
+                    if (readsMutableBabbleMember(w, part, fieldName, isFunctionType)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+}
