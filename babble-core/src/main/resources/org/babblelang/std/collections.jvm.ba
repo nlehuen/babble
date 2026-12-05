@@ -4,6 +4,7 @@
 
 def colList = import("./internal/col_list.ba")
 def colExtra = import("./internal/col_extra.ba")
+def colTrie = import("./internal/col_trie.ba")
 def colAlgos = import("./internal/col_algos.ba")
 
 ;; Core collection type aliases matching list()..sortedmap() (zero-wrapper BIP011 identity)
@@ -30,6 +31,11 @@ export def Deque = colExtra.Deque
 export def PriorityQueue = colExtra.PriorityQueue
 export def BitSet = colExtra.BitSet
 export def LruCache = colExtra.LruCache
+export def Trie = colTrie.Trie
+export def MutableTrie = colTrie.MutableTrie
+export def DaTrie = colTrie.DaTrie
+export def trie = colTrie.trie
+export def trieFrom = colTrie.trieFrom
 
 ;; Collection & array algorithms (shared with portable std/collections.ba)
 export def sort = colAlgos.sort

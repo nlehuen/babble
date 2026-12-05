@@ -1,0 +1,824 @@
+;; Internal Layer 1: Pure portable Trie, MutableTrie, and Double-Array DaTrie (BIP051-D10).
+;; Statically acyclic Aoe (1989) / libdatrie reduced double-array (BASE/CHECK + flat TAIL pool)
+;; over byte-encoded UTF-16 (CESU-8, codes 1..256 + terminal code 0) for exact string.compareTo
+;; and string.startsWith parity with zero host dependencies.
+
+def colList = import("./col_list.ba")
+def tc = import("./col_trie_core.ba")
+
+export def Trie of V = interface extends Iterable of (colList.MapEntry of (string, V)) (
+    def size: fn (): int
+    def isEmpty: fn (): bool
+    def containsKey: fn (key: string): bool
+    def get: fn (key: string): V?
+    def getOrDefault: fn (key: string, defaultValue: V): V
+    def firstKey: fn (): string?
+    def lastKey: fn (): string?
+    def hasPrefix: fn (prefix: string): bool
+    def entriesWithPrefix: fn shared (prefix: string): Iterable of (colList.MapEntry of (string, V))
+    def keysWithPrefix: fn shared (prefix: string): Iterable of string
+    def longestPrefixOf: fn (text: string): (colList.MapEntry of (string, V))?
+    def commonPrefixesOf: fn shared (text: string): Iterable of (colList.MapEntry of (string, V))
+)
+
+export def MutableTrie of V = interface extends Trie of V (
+    def put: fn mut (shared key: string, shared value: V): V?
+    def remove: fn mut (key: string): V?
+    def clear: fn mut (): null
+)
+
+;; Scratch state for walkPrefix: state >= 0 if found, usedLen = prefix bytes consumed before state
+def WalkResult = record (
+    state: int,
+    usedLen: int
+) ()
+
+export def DaTrie of V = class (
+    shared entries: (Iterable of (colList.MapEntry of (string, V)))? = null
+) implements MutableTrie of V (
+    ;; Double-array tables: slot 0 = free-list header, slot 1 = ROOT (check[1]=1, base[1]>=2)
+    private var base: array of int = array of int (16)
+    private var check: array of int = array of int (16)
+    private var bounds: array of int = array of int (16)
+    ;; Flat TAIL suffix pool + parallel per-tail-ID metadata
+    private var tailData: array of byte = array of byte (64)
+    private var tailDataLen: int = 0
+    private var tailDeadBytes: int = 0
+    private var tailOff: array of int = array of int (16)
+    private var tailLen: array of int = array of int (16)
+    private var tailVals: array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(16)
+    private var tailNextFree: array of int = array of int (16)
+    private var tailCount: int = 0
+    private var tailFreeHead: int = -1
+    private var entryCount: int = 0
+    private def modCnt: colList.ModCounter = colList.ModCounter()
+
+    private def initArrays = fn mut (daCap: int, tailCap: int, dataCap: int): null -> (
+        this.base = array of int (daCap)
+        this.check = array of int (daCap)
+        this.bounds = array of int (daCap)
+        this.base.set(0, 0)
+        this.check.set(0, 0)
+        this.bounds.set(0, -1)
+        this.base.set(tc.ROOT, 2)
+        this.check.set(tc.ROOT, tc.ROOT)
+        this.bounds.set(tc.ROOT, -1)
+        var i = 2
+        while i < daCap then (
+            this.bounds.set(i, -1)
+            i += 1
+        )
+        this.appendFreeRange(2, daCap)
+        this.tailData = array of byte (dataCap)
+        this.tailDataLen = 0
+        this.tailDeadBytes = 0
+        this.tailOff = array of int (tailCap)
+        this.tailLen = array of int (tailCap)
+        this.tailVals = (array of ((colList.Box of V)?))(tailCap)
+        this.tailNextFree = array of int (tailCap)
+        this.tailCount = 0
+        this.tailFreeHead = -1
+        null
+    )
+
+    private def unlinkFree = fn mut (s: int): null -> (
+        def prev = -this.base.get(s)
+        def next = -this.check.get(s)
+        this.check.set(prev, -next)
+        this.base.set(next, -prev)
+        null
+    )
+
+    private def prependFree = fn mut (s: int): null -> (
+        def first = -this.check.get(0)
+        this.base.set(s, 0)
+        this.check.set(s, -first)
+        this.check.set(0, -s)
+        this.base.set(first, -s)
+        null
+    )
+
+    private def appendFreeRange = fn mut (oldCap: int, newCap: int): null -> (
+        def last = -this.base.get(0)
+        var i = oldCap
+        while i < newCap then (
+            def prev = if i == oldCap then (last) else (i - 1)
+            def next = if i + 1 < newCap then (i + 1) else (0)
+            this.base.set(i, -prev)
+            this.check.set(i, -next)
+            this.bounds.set(i, -1)
+            i += 1
+        )
+        this.check.set(last, -oldCap)
+        this.base.set(0, -(newCap - 1))
+        null
+    )
+
+    private def ensureDaSize = fn mut (needed: int): null -> (
+        def oldCap = this.base.size()
+        if needed <= oldCap then (return null)
+        var newCap = oldCap * 2
+        while newCap < needed then (newCap *= 2)
+        this.base = tc.growIntArray(this.base, newCap)
+        this.check = tc.growIntArray(this.check, newCap)
+        this.bounds = tc.growIntArray(this.bounds, newCap)
+        this.appendFreeRange(oldCap, newCap)
+        null
+    )
+
+    private def addChildBound = fn mut (s: int, code: int): null -> (
+        def b = this.bounds.get(s)
+        if b < 0 then (
+            this.bounds.set(s, (code << 9) | code)
+        ) else (
+            var minC = b >>> 9
+            var maxC = b & 511
+            if code < minC then (minC = code)
+            if code > maxC then (maxC = code)
+            this.bounds.set(s, (minC << 9) | maxC)
+        )
+        null
+    )
+
+    private def removeChildBound = fn mut (s: int, code: int): null -> (
+        def b = this.bounds.get(s)
+        var minC = b >>> 9
+        var maxC = b & 511
+        if minC == maxC then (
+            this.bounds.set(s, -1)
+            return null
+        )
+        def sb = this.base.get(s)
+        def cap = this.base.size()
+        if code == minC then (
+            var k = minC + 1
+            while k <= maxC then (
+                def t = sb + k
+                if t < cap and this.check.get(t) == s then (
+                    minC = k
+                    break
+                )
+                k += 1
+            )
+        ) else if code == maxC then (
+            var k = maxC - 1
+            while k >= minC then (
+                def t = sb + k
+                if t < cap and this.check.get(t) == s then (
+                    maxC = k
+                    break
+                )
+                k -= 1
+            )
+        )
+        this.bounds.set(s, (minC << 9) | maxC)
+        null
+    )
+
+    private def collectChildren = fn (s: int, mut out: array of int): int -> (
+        def b = this.bounds.get(s)
+        if b < 0 then (return 0)
+        def minC = b >>> 9
+        def maxC = b & 511
+        def sb = this.base.get(s)
+        def cap = this.base.size()
+        var cnt = 0
+        var c = minC
+        while c <= maxC then (
+            def t = sb + c
+            if t < cap and this.check.get(t) == s then (
+                out.set(cnt, c)
+                cnt += 1
+            )
+            c += 1
+        )
+        cnt
+    )
+
+    private def findFreeBase = fn mut (codes: array of int, cnt: int): int -> (
+        def c0 = codes.get(0)
+        def cLast = codes.get(cnt - 1)
+        def minSlot = c0 + 2
+        def cap = this.base.size()
+        var s = -this.check.get(0)
+        var probes = 0
+        while s != 0 and probes < tc.MAX_FREE_PROBES then (
+            if s >= minSlot then (
+                def candBase = s - c0
+                var ok = true
+                var j = 1
+                while j < cnt then (
+                    def tj = candBase + codes.get(j)
+                    if tj < cap and this.check.get(tj) > 0 then (
+                        ok = false
+                        break
+                    )
+                    j += 1
+                )
+                if ok then (
+                    this.ensureDaSize(candBase + cLast + 1)
+                    return candBase
+                )
+            )
+            s = -this.check.get(s)
+            probes += 1
+        )
+        def candBase = if cap > minSlot then (cap - c0) else (2)
+        this.ensureDaSize(candBase + cLast + 1)
+        candBase
+    )
+
+    private def findFreeBase1 = fn mut (c0: int): int -> (
+        def a = array of int (1)
+        a.set(0, c0)
+        this.findFreeBase(a, 1)
+    )
+
+    private def findFreeBase2 = fn mut (c0: int, c1: int): int -> (
+        def a = array of int (2)
+        a.set(0, c0)
+        a.set(1, c1)
+        this.findFreeBase(a, 2)
+    )
+
+    private def relocate = fn mut (s: int, newBase: int, childCodes: array of int, cnt: int): null -> (
+        def oldBase = this.base.get(s)
+        def cap = this.base.size()
+        var i = 0
+        while i < cnt then (
+            def c = childCodes.get(i)
+            def oldChild = oldBase + c
+            def newChild = newBase + c
+            this.unlinkFree(newChild)
+            def childBase = this.base.get(oldChild)
+            def childBounds = this.bounds.get(oldChild)
+            this.base.set(newChild, childBase)
+            this.check.set(newChild, s)
+            this.bounds.set(newChild, childBounds)
+            if childBase >= 2 and childBounds >= 0 then (
+                def gMin = childBounds >>> 9
+                def gMax = childBounds & 511
+                var gc = gMin
+                while gc <= gMax then (
+                    def grand = childBase + gc
+                    if grand < cap and this.check.get(grand) == oldChild then (
+                        this.check.set(grand, newChild)
+                    )
+                    gc += 1
+                )
+            )
+            this.bounds.set(oldChild, -1)
+            this.prependFree(oldChild)
+            i += 1
+        )
+        this.base.set(s, newBase)
+        null
+    )
+
+    private def insertBranch = fn mut (s: int, code: int): int -> (
+        var t = this.base.get(s) + code
+        this.ensureDaSize(t + 1)
+        if this.check.get(t) > 0 then (
+            def other = this.check.get(t)
+            def sCodes = array of int (tc.MAX_CODE + 1)
+            def sCnt = this.collectChildren(s, sCodes)
+            var relocatedOther = false
+            if this.check.get(s) != other then (
+                def oCodes = array of int (tc.MAX_CODE + 1)
+                def oCnt = this.collectChildren(other, oCodes)
+                if oCnt < sCnt + 1 then (
+                    def newOtherBase = this.findFreeBase(oCodes, oCnt)
+                    this.relocate(other, newOtherBase, oCodes, oCnt)
+                    relocatedOther = true
+                )
+            )
+            if not relocatedOther then (
+                var ins = sCnt
+                while ins > 0 and sCodes.get(ins - 1) > code then (
+                    sCodes.set(ins, sCodes.get(ins - 1))
+                    ins -= 1
+                )
+                sCodes.set(ins, code)
+                def newBase = this.findFreeBase(sCodes, sCnt + 1)
+                var k = ins
+                while k < sCnt then (
+                    sCodes.set(k, sCodes.get(k + 1))
+                    k += 1
+                )
+                this.relocate(s, newBase, sCodes, sCnt)
+                t = newBase + code
+            )
+        )
+        this.unlinkFree(t)
+        this.check.set(t, s)
+        this.bounds.set(t, -1)
+        this.addChildBound(s, code)
+        t
+    )
+
+    private def compactTailPool = fn mut (extraNeeded: int): null -> (
+        def liveBytes = this.tailDataLen - this.tailDeadBytes
+        var newCap = this.tailData.size()
+        while newCap < liveBytes + extraNeeded then (newCap *= 2)
+        def newData = array of byte (newCap)
+        var pos = 0
+        var i = 0
+        while i < this.tailCount then (
+            def off = this.tailOff.get(i)
+            def tLen = this.tailLen.get(i)
+            if off >= 0 and tLen > 0 then (
+                var k = 0
+                while k < tLen then (
+                    newData.set(pos + k, this.tailData.get(off + k))
+                    k += 1
+                )
+                this.tailOff.set(i, pos)
+                pos += tLen
+            )
+            i += 1
+        )
+        this.tailData = newData
+        this.tailDataLen = pos
+        this.tailDeadBytes = 0
+        null
+    )
+
+    private def allocTailBox = fn mut (
+        src: array of byte,
+        srcOff: int,
+        len: int,
+        shared box: colList.Box of V
+    ): int -> (
+        var tid = -1
+        if this.tailFreeHead >= 0 then (
+            tid = this.tailFreeHead
+            this.tailFreeHead = this.tailNextFree.get(tid)
+        ) else (
+            if this.tailCount >= this.tailOff.size() then (
+                def newCap = this.tailOff.size() * 2
+                this.tailOff = tc.growIntArray(this.tailOff, newCap)
+                this.tailLen = tc.growIntArray(this.tailLen, newCap)
+                this.tailNextFree = tc.growIntArray(this.tailNextFree, newCap)
+                def nextVals = (array of ((colList.Box of V)?))(newCap)
+                var i = 0
+                while i < this.tailCount then (
+                    nextVals.set(i, this.tailVals.get(i))
+                    i += 1
+                )
+                this.tailVals = nextVals
+            )
+            tid = this.tailCount
+            this.tailCount += 1
+        )
+        var off = 0
+        if len > 0 then (
+            if this.tailDataLen + len > this.tailData.size() then (
+                this.compactTailPool(len)
+            )
+            off = this.tailDataLen
+            var k = 0
+            while k < len then (
+                this.tailData.set(off + k, src.get(srcOff + k))
+                k += 1
+            )
+            this.tailDataLen += len
+        )
+        this.tailOff.set(tid, off)
+        this.tailLen.set(tid, len)
+        this.tailVals.set(tid, box)
+        tid
+    )
+
+    private def freeTailId = fn mut (tid: int): null -> (
+        this.tailDeadBytes += this.tailLen.get(tid)
+        this.tailOff.set(tid, -1)
+        this.tailLen.set(tid, 0)
+        this.tailVals.set(tid, null)
+        this.tailNextFree.set(tid, this.tailFreeHead)
+        this.tailFreeHead = tid
+        null
+    )
+
+    private def initFromIterable = fn mut (
+        shared src: Iterable of (colList.MapEntry of (string, V))
+    ): null -> (
+        def sorted = tc.collectSortAndDedup(src)
+        def built = tc.buildDenseDoubleArray(sorted.keys, sorted.vals, sorted.count)
+        this.base = built.base
+        this.check = built.check
+        this.bounds = built.bounds
+        this.tailData = built.tailData
+        this.tailDataLen = built.tailDataLen
+        this.tailDeadBytes = 0
+        this.tailOff = built.tailOff
+        this.tailLen = built.tailLen
+        this.tailVals = built.tailVals
+        this.tailNextFree = built.tailNextFree
+        this.tailCount = built.tailCount
+        this.tailFreeHead = -1
+        this.entryCount = built.entryCount
+        null
+    )
+
+    init (
+        if entries == null then (
+            this.initArrays(16, 16, 64)
+        ) else (
+            this.initFromIterable(entries)
+        )
+    )
+
+    private def findLeafState = fn (key: string): int -> (
+        def n = key.length()
+        var s = tc.ROOT
+        var ci = 0
+        while ci < n then (
+            def u = int(key.charAt(ci))
+            ci += 1
+            def step = tc.stepChar(this.base, this.check, s, u)
+            if step.state == -1 then (return -1)
+            if step.state < -1 then (
+                def leaf = -step.state - 2
+                def tid = -this.base.get(leaf) - 1
+                def endChar = tc.matchTailText(
+                    this.tailData,
+                    this.tailOff.get(tid),
+                    this.tailLen.get(tid),
+                    key,
+                    ci,
+                    step.rem1,
+                    step.rem2,
+                    step.remCount
+                )
+                return if endChar == n then (leaf) else (-1)
+            )
+            s = step.state
+        )
+        def t0 = this.base.get(s) + tc.TERM_CODE
+        if t0 < this.base.size() and this.check.get(t0) == s then (t0) else (-1)
+    )
+
+    private def walkPrefixBytes = fn (pBytes: array of byte): WalkResult -> (
+        if this.entryCount == 0 then (return WalkResult(-1, 0))
+        def pLen = pBytes.size()
+        def cap = this.base.size()
+        var s = tc.ROOT
+        var i = 0
+        while i < pLen then (
+            def c = (int(pBytes.get(i)) & 255) + 1
+            def t = this.base.get(s) + c
+            if t >= cap or this.check.get(t) != s then (return WalkResult(-1, 0))
+            if this.base.get(t) >= 2 then (
+                s = t
+                i += 1
+            ) else (
+                def tid = -this.base.get(t) - 1
+                def tOff = this.tailOff.get(tid)
+                def tLen = this.tailLen.get(tid)
+                def rem = pLen - (i + 1)
+                if rem > tLen then (return WalkResult(-1, 0))
+                var k = 0
+                while k < rem then (
+                    if pBytes.get(i + 1 + k) != this.tailData.get(tOff + k) then (
+                        return WalkResult(-1, 0)
+                    )
+                    k += 1
+                )
+                return WalkResult(t, i + 1)
+            )
+        )
+        WalkResult(s, pLen)
+    )
+
+    private def newEntryIter = fn shared (prefix: string): Iterator of (colList.MapEntry of (string, V)) -> (
+        def pBytes = tc.encodeCesu8(prefix)
+        def wr = this.walkPrefixBytes(pBytes)
+        tc.DaTrieEntryIterator(
+            this.base,
+            this.check,
+            this.bounds,
+            this.tailData,
+            this.tailOff,
+            this.tailLen,
+            this.tailVals,
+            wr.state,
+            pBytes,
+            wr.usedLen,
+            this.modCnt,
+            this.modCnt.value
+        )
+    )
+
+    private def boundaryKey = fn (pickMax: bool): string? -> (
+        if this.entryCount == 0 then (return null)
+        var buf = array of byte (32)
+        var len = 0
+        var s = tc.ROOT
+        while true then (
+            def b = this.bounds.get(s)
+            def c = if pickMax then (b & 511) else (b >>> 9)
+            def t = this.base.get(s) + c
+            if c == tc.TERM_CODE then (return tc.decodeCesu8(buf, len))
+            if len + 1 > buf.size() then (buf = tc.growByteArray(buf, len, buf.size() * 2))
+            buf.set(len, tc.u8(c - 1))
+            len += 1
+            if this.base.get(t) < 0 then (
+                def tid = -this.base.get(t) - 1
+                def tOff = this.tailOff.get(tid)
+                def tLen = this.tailLen.get(tid)
+                if len + tLen > buf.size() then (
+                    var newCap = buf.size() * 2
+                    while newCap < len + tLen then (newCap *= 2)
+                    buf = tc.growByteArray(buf, len, newCap)
+                )
+                var k = 0
+                while k < tLen then (
+                    buf.set(len + k, this.tailData.get(tOff + k))
+                    k += 1
+                )
+                return tc.decodeCesu8(buf, len + tLen)
+            )
+            s = t
+        )
+        null
+    )
+
+    def size = fn (): int -> (this.entryCount)
+    def isEmpty = fn (): bool -> (this.entryCount == 0)
+    def containsKey = fn (key: string): bool -> (this.findLeafState(key) >= 0)
+
+    def get = fn (key: string): V? -> (
+        def leaf = this.findLeafState(key)
+        if leaf < 0 then (return null)
+        def tid = -this.base.get(leaf) - 1
+        this.tailVals.get(tid)!.value
+    )
+
+    def getOrDefault = fn (key: string, defaultValue: V): V -> (
+        def leaf = this.findLeafState(key)
+        if leaf < 0 then (return defaultValue)
+        def tid = -this.base.get(leaf) - 1
+        this.tailVals.get(tid)!.value
+    )
+
+    def firstKey = fn (): string? -> (this.boundaryKey(false))
+    def lastKey = fn (): string? -> (this.boundaryKey(true))
+
+    def hasPrefix = fn (prefix: string): bool -> (
+        if this.entryCount == 0 then (return false)
+        this.walkPrefixBytes(tc.encodeCesu8(prefix)).state >= 0
+    )
+
+    def entriesWithPrefix = fn shared (prefix: string): Iterable of (colList.MapEntry of (string, V)) -> (
+        def pBytes = tc.encodeCesu8(prefix)
+        def wr = this.walkPrefixBytes(pBytes)
+        tc.DaTriePrefixEntriesIterable(
+            this.base,
+            this.check,
+            this.bounds,
+            this.tailData,
+            this.tailOff,
+            this.tailLen,
+            this.tailVals,
+            wr.state,
+            pBytes,
+            wr.usedLen,
+            this.modCnt,
+            this.modCnt.value
+        )
+    )
+
+    def keysWithPrefix = fn shared (prefix: string): Iterable of string -> (
+        tc.DaTrieKeyIterable(this.entriesWithPrefix(prefix))
+    )
+
+    def longestPrefixOf = fn (text: string): (colList.MapEntry of (string, V))? -> (
+        if this.entryCount == 0 then (return null)
+        def cap = this.base.size()
+        var bestEnd = -1
+        var bestTid = -1
+        def rootTerm = this.base.get(tc.ROOT) + tc.TERM_CODE
+        if rootTerm < cap and this.check.get(rootTerm) == tc.ROOT then (
+            bestEnd = 0
+            bestTid = -this.base.get(rootTerm) - 1
+        )
+        var s = tc.ROOT
+        var ci = 0
+        def n = text.length()
+        while ci < n then (
+            def u = int(text.charAt(ci))
+            ci += 1
+            def step = tc.stepChar(this.base, this.check, s, u)
+            if step.state == -1 then (break)
+            if step.state < -1 then (
+                def leaf = -step.state - 2
+                def tid = -this.base.get(leaf) - 1
+                def endChar = tc.matchTailText(
+                    this.tailData,
+                    this.tailOff.get(tid),
+                    this.tailLen.get(tid),
+                    text,
+                    ci,
+                    step.rem1,
+                    step.rem2,
+                    step.remCount
+                )
+                if endChar >= 0 then (
+                    bestEnd = endChar
+                    bestTid = tid
+                )
+                break
+            )
+            s = step.state
+            def t0 = this.base.get(s) + tc.TERM_CODE
+            if t0 < cap and this.check.get(t0) == s then (
+                bestEnd = ci
+                bestTid = -this.base.get(t0) - 1
+            )
+        )
+        if bestEnd < 0 then (null) else (
+            colList.MapEntry(text.substring(0, bestEnd), this.tailVals.get(bestTid)!.value)
+        )
+    )
+
+    def commonPrefixesOf = fn shared (text: string): Iterable of (colList.MapEntry of (string, V)) -> (
+        tc.DaTrieCommonPrefixIterable(
+            this.base,
+            this.check,
+            this.tailData,
+            this.tailOff,
+            this.tailLen,
+            this.tailVals,
+            text,
+            this.modCnt,
+            this.modCnt.value
+        )
+    )
+
+    def put = fn mut (shared key: string, shared value: V): V? -> (
+        def bytes = tc.encodeCesu8(key)
+        def n = bytes.size()
+        var s = tc.ROOT
+        var idx = 0
+        while true then (
+            def c = tc.codeAt(bytes, idx)
+            def t = this.base.get(s) + c
+            if t >= this.base.size() or this.check.get(t) != s then (
+                def child = this.insertBranch(s, c)
+                def remStart = idx + 1
+                def remLen = if idx < n then (n - remStart) else (0)
+                def tid = this.allocTailBox(bytes, remStart, remLen, colList.Box(value))
+                this.base.set(child, -(tid + 1))
+                this.entryCount += 1
+                this.modCnt.value += 1
+                return null
+            )
+            if this.base.get(t) >= 2 then (
+                s = t
+                idx += 1
+            ) else (
+                def oldTid = -this.base.get(t) - 1
+                if idx == n then (
+                    def prev = this.tailVals.get(oldTid)!.value
+                    this.tailVals.set(oldTid, colList.Box(value))
+                    return prev
+                )
+                def oldOff = this.tailOff.get(oldTid)
+                def oldLen = this.tailLen.get(oldTid)
+                def remStart = idx + 1
+                def remLen = n - remStart
+                def minLen = if oldLen < remLen then (oldLen) else (remLen)
+                var common = 0
+                while common < minLen and this.tailData.get(oldOff + common) == bytes.get(remStart + common) then (
+                    common += 1
+                )
+                if common == oldLen and common == remLen then (
+                    def prev = this.tailVals.get(oldTid)!.value
+                    this.tailVals.set(oldTid, colList.Box(value))
+                    return prev
+                )
+                var cur = t
+                var k = 0
+                while k < common then (
+                    def mc = (int(this.tailData.get(oldOff + k)) & 255) + 1
+                    def nextBase = this.findFreeBase1(mc)
+                    this.base.set(cur, nextBase)
+                    this.bounds.set(cur, (mc << 9) | mc)
+                    def next = nextBase + mc
+                    this.unlinkFree(next)
+                    this.check.set(next, cur)
+                    this.bounds.set(next, -1)
+                    cur = next
+                    k += 1
+                )
+                def oldCode = if common < oldLen then ((int(this.tailData.get(oldOff + common)) & 255) + 1) else (tc.TERM_CODE)
+                def newCode = if common < remLen then ((int(bytes.get(remStart + common)) & 255) + 1) else (tc.TERM_CODE)
+                def minC = if oldCode < newCode then (oldCode) else (newCode)
+                def maxC = if oldCode < newCode then (newCode) else (oldCode)
+                def divBase = this.findFreeBase2(minC, maxC)
+                this.base.set(cur, divBase)
+                this.bounds.set(cur, (minC << 9) | maxC)
+                def oldBranch = divBase + oldCode
+                this.unlinkFree(oldBranch)
+                this.check.set(oldBranch, cur)
+                this.bounds.set(oldBranch, -1)
+                if oldCode != tc.TERM_CODE then (
+                    def advance = common + 1
+                    this.tailOff.set(oldTid, oldOff + advance)
+                    this.tailLen.set(oldTid, oldLen - advance)
+                    this.tailDeadBytes += advance
+                ) else (
+                    this.tailDeadBytes += oldLen
+                    this.tailOff.set(oldTid, 0)
+                    this.tailLen.set(oldTid, 0)
+                )
+                this.base.set(oldBranch, -(oldTid + 1))
+                def newBranch = divBase + newCode
+                this.unlinkFree(newBranch)
+                this.check.set(newBranch, cur)
+                this.bounds.set(newBranch, -1)
+                def newTailStart = if newCode != tc.TERM_CODE then (remStart + common + 1) else (0)
+                def newTailLen = if newCode != tc.TERM_CODE then (remLen - common - 1) else (0)
+                def newTid = this.allocTailBox(bytes, newTailStart, newTailLen, colList.Box(value))
+                this.base.set(newBranch, -(newTid + 1))
+                this.entryCount += 1
+                this.modCnt.value += 1
+                return null
+            )
+        )
+        null
+    )
+
+    def remove = fn mut (key: string): V? -> (
+        def leaf = this.findLeafState(key)
+        if leaf < 0 then (return null)
+        def tid = -this.base.get(leaf) - 1
+        def prev = this.tailVals.get(tid)!.value
+        this.freeTailId(tid)
+        var cur = leaf
+        while cur != tc.ROOT then (
+            def parent = this.check.get(cur)
+            def code = cur - this.base.get(parent)
+            this.bounds.set(cur, -1)
+            this.prependFree(cur)
+            this.removeChildBound(parent, code)
+            if this.bounds.get(parent) >= 0 then (break)
+            cur = parent
+        )
+        this.entryCount -= 1
+        this.modCnt.value += 1
+        prev
+    )
+
+    def clear = fn mut (): null -> (
+        this.initArrays(16, 16, 64)
+        this.entryCount = 0
+        this.modCnt.value += 1
+        null
+    )
+
+    def compact = fn mut shared (): null -> (
+        if this.entryCount == 0 then (
+            this.initArrays(16, 16, 64)
+            this.modCnt.value += 1
+            return null
+        )
+        def n = this.entryCount
+        def keys = (array of ((array of byte)?))(n)
+        def vals = (array of ((colList.Box of V)?))(n)
+        var outIdx = 0
+        def it = this.newEntryIter("")
+        while it.hasNext() then (
+            def e = it.next()
+            keys.set(outIdx, tc.encodeCesu8(e.key))
+            vals.set(outIdx, colList.Box(e.value))
+            outIdx += 1
+        )
+        def built = tc.buildDenseDoubleArray(keys, vals, outIdx)
+        this.base = built.base
+        this.check = built.check
+        this.bounds = built.bounds
+        this.tailData = built.tailData
+        this.tailDataLen = built.tailDataLen
+        this.tailDeadBytes = 0
+        this.tailOff = built.tailOff
+        this.tailLen = built.tailLen
+        this.tailVals = built.tailVals
+        this.tailNextFree = built.tailNextFree
+        this.tailCount = built.tailCount
+        this.tailFreeHead = -1
+        this.entryCount = built.entryCount
+        this.modCnt.value += 1
+        null
+    )
+
+    def iterator = fn shared (): Iterator of (colList.MapEntry of (string, V)) -> (
+        this.newEntryIter("")
+    )
+)
+
+export def trie = fn of V (): DaTrie of V -> (DaTrie())
+
+export def trieFrom = fn of V (shared entries: Iterable of (colList.MapEntry of (string, V))): DaTrie of V -> (
+    DaTrie(entries)
+)

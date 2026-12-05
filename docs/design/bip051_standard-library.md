@@ -485,6 +485,7 @@ Pure string building, Unicode encoding, and `nothrow` parsing needed by `std/ffi
   - `PriorityQueue of T` — binary min-heap (`push`, `pop(): T?`, `peek(): T?`, optional `comparator:`).
   - `BitSet` — compact `array of long`-backed bit vector (`get`, `set`, `clear`, `flip`, `cardinality`, `and`, `or`, `xor`).
   - `LruCache of (K, V)` — bounded-capacity least-recently-used cache.
+  - `Trie of V` / `MutableTrie of V` & `DaTrie of V` (plus `trie()` / `trieFrom(entries)` factories) — read-only and mutable string-keyed trie interfaces backed by a statically acyclic Aoe/`libdatrie`-style reduced double-array (`BASE`/`CHECK` + O(1) free list + auto-compacting flat `TAIL` pool + explicit `compact()`) over CESU-8 byte transitions for exact `string.compareTo` / `string.startsWith` parity (`firstKey`, `lastKey`, `hasPrefix`, lazy `entriesWithPrefix` / `keysWithPrefix`, `longestPrefixOf`, lazy `commonPrefixesOf`).
 - **Portable collection & array algorithms:**
   - `sort(mut xs: list of T)` / `sortBy(mut xs: list of T, cmp: Comparator of T)` (stable merge/Timsort, `fn calling cmp`), `sortArray`, `binarySearch(xs, key): int`, `reverse(mut xs)`, `swap(mut xs, i, j)`, `fill(mut xs, v)`, `copyOf(xs)`.
 
