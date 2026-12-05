@@ -1,4 +1,4 @@
-# Unified 2×3 capability matrix and surface keywords (`BIP053-P3`)
+# Unified 2×3 capability matrix and surface keywords (`BIP053-I3`)
 
 Tests the `{const, mut} × {unique, borrowed, shared}` capability lattice, explicit optional
 `borrowed` and `const` keywords, `borrowed K` generic parameter overrides (`BIP053-D11`),

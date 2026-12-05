@@ -36,7 +36,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Exhaustive Tier-3 algebraic property suite for {@link Capability} and {@link QualType} ({@code
- * BIP053-P3}, §4.2–§4.7). Checks every cell of the 6×6 transfer matrix, the closed-form implicit
+ * BIP053-I3}, §4.2–§4.7). Checks every cell of the 6×6 transfer matrix, the closed-form implicit
  * transfer formula, the {@code ≤:} view partial order, the {@code ⊔} join semilattice, the 6×3
  * viewpoint adaptation table, and all 40 position-default combinations.
  */

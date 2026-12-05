@@ -21,7 +21,7 @@ At the same time, recent milestones gave Babble an unusually strong compiler fou
 
 1. **Unified, target-neutral structured `HIR` (`BIP025-I0`, `BIP039`):** [`HirModule`](../../src/main/java/org/babblelang/ir/hir/HirModule.java) and sealed [`HirExpr`](../../src/main/java/org/babblelang/ir/hir/HirExpr.java) are detached from both ANTLR4 and JVM class metadata, and already feed a shared `-O0`/`-O1`/`-O2` Nanopass optimizer (`PassManager`, `HirSccpPass` with `BIP047` disjoint-interval `IntBounds` & BCE, `HirAeGraphPass`, `ScalarReplacePass` `O9`, `FbipReusePass` `O10`, `PipelineRewritePass` `BIP042` `O12`).
 2. **Existing Portable Core boundary (`BIP025-D6`, `BIP025-D12`):** [`WasmPortabilityChecker`](../../src/main/java/org/babblelang/wasm/WasmPortabilityChecker.java) and [`src/main/java/org/babblelang/axioms/builtins.ba`](../../src/main/java/org/babblelang/axioms/builtins.ba) (indexed in [`src/main/java/org/babblelang/axioms/README.md`](../../src/main/java/org/babblelang/axioms/README.md)) already separate portable Babble (including [`examples/raytracer/raytracer_ppm.ba`](../../examples/raytracer/raytracer_ppm.ba) and all portable `.batest.md` specs) from JVM-only `java.*` interop.
-3. **Rich static proof metadata (`BIP044`, `BIP047`):** Every `HIR` expression and function already carries inferred `pure`, `nothrow`, `@TERMINATING`, `unique`, `@BORROWED`, `frozen`, `ModalKindTable` deep immutability/acyclicity, and `IntBounds` ranges — the exact facts native optimizers and ownership-aware memory managers crave.
+3. **Rich static proof metadata (`BIP044`, `BIP047`):** Every `HIR` expression and function already carries inferred `pure`, `nothrow`, `@TERMINATING`, `unique`, `borrowed`, `frozen`, `ModalKindTable` deep immutability/acyclicity, and `IntBounds` ranges — the exact facts native optimizers and ownership-aware memory managers crave.
 
 ```mermaid
 flowchart LR
@@ -47,7 +47,7 @@ This proposal evaluates all five options neutrally against the concrete prioriti
 2. **Peak compute throughput** — matching or beating HotSpot C2 `-O2` on floating-point and object-heavy workloads (`examples/raytracer/raytracer_ppm.ba` and future `BIP033` tensor kernels).
 3. **First-class `x86-64` and `ARM64` (`AArch64`) support** across Linux, macOS, and Windows.
 4. **SIMD support** — unlocking hardware vector instructions (`SSE`/`AVX2`/`AVX-512` on `x86-64`, `NEON`/`SVE` on `ARM64`) via implicit auto-vectorization in `BIP050` (deferring explicit SIMD types/hooks cleanly to `BIP033`).
-5. **Stretch goal — tiny footprints (`ESP32` RISC-V / Xtensa, ~320–512 KB SRAM) with or without a GC:** exploring a future static **GC-free Babble subset** powered by `BIP044`'s `unique`, `@BORROWED`, `ScalarReplacePass`, and stack/static allocation.
+5. **Stretch goal — tiny footprints (`ESP32` RISC-V / Xtensa, ~320–512 KB SRAM) with or without a GC:** exploring a future static **GC-free Babble subset** powered by `BIP044`'s `unique`, `borrowed`, `ScalarReplacePass`, and stack/static allocation.
 
 ### Recommended Direction (Subject to `BIP050-Q1`–`Q7`)
 
@@ -55,7 +55,7 @@ While Options 1 (GraalVM) and 2 (Wasmtime AOT) offer fast near-term packaging wi
 
 * Zero Maven/JNI dependencies (matching `BIP025-D2`'s pure-Java `WasmWriter`/`WatPrinter` discipline), with human-readable `.ll` goldens directly testable under `BIP029` `.batest.md`.
 * Full `x86-64`, `ARM64`, `RISC-V`, and Espressif `Xtensa` backend reach plus world-class LLVM auto-vectorization (`AVX2`/`AVX-512`/`NEON`/`SVE`) directly fed by `BIP044`/`BIP047` metadata (`noalias`, `nounwind`, `!invariant.load`, `!range`).
-* **Phased pluggable memory management** behind one allocator/ownership ABI: **Boehm GC** for rapid MVP bring-up → **Perceus RC + ORC trial-deletion cycle collector** exploiting `unique`/`@BORROWED`/`ModalKindTable`/`FbipReusePass` → **static `-gc none` subset** for `ESP32`.
+* **Phased pluggable memory management** behind one allocator/ownership ABI: **Boehm GC** for rapid MVP bring-up → **Perceus RC + ORC trial-deletion cycle collector** exploiting `unique`/`borrowed`/`ModalKindTable`/`FbipReusePass` → **static `-gc none` subset** for `ESP32`.
 * **Compact Strings** (Latin-1 / UTF-16) and a **uniform explicit error-return ABI** (`{ T, ptr }` only on throwing functions, bare `T` on `BIP016`-proven `nothrow` functions) that work identically across Linux, macOS, Windows, and `ESP32` with zero `libunwind`/`.eh_frame` bloat.
 
 ---
@@ -273,10 +273,10 @@ Memory management is the sharpest dividing line between managed-VM backends (Opt
 ```mermaid
 flowchart LR
     S1["Stage 1 (MVP): Boehm GC\n(-gc boehm)\nlibgc drop-in GC_malloc;\nhandles cycles automatically;\nzero RC codegen; fast Argon bring-up"]
-    S2["Stage 2 (Production): Perceus RC + ORC\n(-gc perceus)\nExact dup/drop at last use;\nzero-RC @BORROWED;\nzero-atomic unique + FBIP reuse;\nModalKindTable skips cycle collector\non acyclic types"]
+    S2["Stage 2 (Production): Perceus RC + ORC\n(-gc perceus)\nExact dup/drop at last use;\nzero-RC borrowed;\nzero-atomic unique + FBIP reuse;\nModalKindTable skips cycle collector\non acyclic types"]
     S3["Stage 3 (Stretch ESP32): Static No-GC\n(-gc none)\nCompile-time NoGcChecker rejects\nshared/cyclic heap escapes;\nunique deterministic free or\nstack/static buffers in ~320 KB SRAM"]
 
-    S1 -->|"same HIR ownership hooks\n(Move / Freeze / RecordReuse /\nunique / @BORROWED)"| S2
+    S1 -->|"same HIR ownership hooks\n(Move / Freeze / RecordReuse /\nunique / borrowed)"| S2
     S2 -->|"disable shared/cyclic heap\n& drop cycle collector"| S3
 ```
 
@@ -287,13 +287,13 @@ flowchart LR
 2. **Stage 2 — Perceus Reference Counting + ORC Cycle Collector (`-gc perceus`, `[PERCEUS]`, `[LEAN-RC]`, `[NIM-MM]`, `[BACON-RAJAN]`):**
    * **Perceus** (Reinking et al., PLDI 2021, powering Koka and Lean 4) turns reference counting from a slow, leaky fallback into a competitive, pause-free memory manager — and **Babble already computes almost every static analysis Perceus relies on**:
      * **Exact last-use drops:** The emitter inserts `dup` only when a value remains live after a use, and `drop` at the exact last use (not lexical scope end), minimizing peak live RAM.
-     * **Zero-RC `@BORROWED` paths:** Parameters and locals inferred as `@BORROWED` (`BIP016`) pass raw pointers with **zero `inc` and zero `dec`** — eliminating RC traffic across helper calls and tight loops.
+     * **Zero-RC `borrowed` paths:** Parameters and locals inferred as `borrowed` (`BIP016`) pass raw pointers with **zero `inc` and zero `dec`** — eliminating RC traffic across helper calls and tight loops.
      * **`unique` fast-path & `FbipReusePass` (`O10`):** Statically `unique` values (`BIP007`/`BIP016`) have refcount `1` by invariant — freeing is a direct `free()` with zero atomic check, and `HirExpr.RecordReuse` reuses dead slots in place with zero allocator traffic (plus dynamic `if (rc == 1) reuse` fallback where helpful).
      * **Non-atomic RC by default, atomics only on `Send`/`Sync` (`BIP043`):** Thread-local objects use plain non-atomic `rc++`/`rc--`; only objects statically crossing threads require atomic RC.
      * **Targeted cycle collection (`ModalKindTable` + Bacon–Rajan / Nim ORC `[NIM-ORC]`):** Pure `record`s, `string`s, primitive arrays, and all `ModalKindTable`-certified acyclic types **never enter the cycle collector** (zero cycle-collector overhead!). Only potentially-cyclic mutable `class`/`list`/`map`/`any` containers register potential roots in a lightweight trial-deletion cycle collector.
 3. **Stage 3 (Stretch) — Static No-GC Subset for `ESP32` (`-gc none`):**
-   * Because Stage 2 already lowers `unique` values to deterministic last-use drops and `@BORROWED` values to zero-RC borrows, adding a compile-time **`NoGcChecker`** (mirroring `WasmPortabilityChecker`) creates a clean **GC-free Babble dialect** along a continuous spectrum:
-     * **Level A (Deterministic Heap — `unique` + acyclic only):** Allows `unique` heap allocations (freed deterministically at last use with zero RC header and zero cycle collector) + `@BORROWED` views + unboxed stack scalars and SROA-eliminated `record`s (`ScalarReplacePass`).
+   * Because Stage 2 already lowers `unique` values to deterministic last-use drops and `borrowed` values to zero-RC borrows, adding a compile-time **`NoGcChecker`** (mirroring `WasmPortabilityChecker`) creates a clean **GC-free Babble dialect** along a continuous spectrum:
+     * **Level A (Deterministic Heap — `unique` + acyclic only):** Allows `unique` heap allocations (freed deterministically at last use with zero RC header and zero cycle collector) + `borrowed` views + unboxed stack scalars and SROA-eliminated `record`s (`ScalarReplacePass`).
      * **Level B (Strict Zero-Heap — `ESP32` Real-Time / ISR-safe):** Also forbids dynamic `malloc`/`free`, allowing only unboxed scalars, stack/SROA `record`s, fixed-size static buffers, `range` counted loops, `match`, and `nothrow` functions — fitting comfortably inside an `ESP32-C3`/`C6`/`S3`'s ~320–512 KB SRAM (`[ESP-IDF]`, `[ESP-IDF-C3]`).
 
 *(Alternative considered: **Precise moving/nursery GC via LLVM `gc.statepoint` + MMTk** (`[LLVM-GC]`, `[MMTK]`). Offers HotSpot-like bump-pointer nursery allocation throughput, but adds substantial LLVM `gc.statepoint` / safepoint lowering complexity and shares zero runtime machinery with a deterministic zero-GC `ESP32` subset. Because `ScalarReplacePass` (`O9`), `FbipReusePass` (`O10`), and `PipelineRewritePass` (`O12`) already eliminate the vast majority of short-lived allocations in `HIR`, Perceus RC + ORC delivers a dramatically better simplicity-to-performance-to-footprint ratio for Babble.)*
@@ -408,7 +408,7 @@ Exact scope and ordering follow settlement of `BIP050-Q1`–`Q7`:
 * **`BIP050-P3` — `BIP044`/`BIP047` Auto-Vectorization Tuning, C FFI Axioms & CI Parity:**
   Emit `memory(none)`/`nounwind`/`willreturn`/`noalias`/`!invariant.load`/`!range`/`llvm.assume` attributes to unlock LLVM Loop & SLP auto-vectorization (`AVX2`/`AVX-512`, `NEON`/`SVE`), implement zero-grammar-change `axiom native.c.<sym>` C FFI with `BIP016`/`BIP030` checking, wire native execution into `.batest.md`, `-crib`, and `Containerfile.ci` CI parity, and add canonical `ll` goldens.
 * **`BIP050-P4` — Perceus Reference Counting + ORC Cycle Collector (`-gc perceus`):**
-  Replace Boehm GC as the default native memory manager with an ownership-driven Perceus `dup`/`drop`/in-place-reuse pass exploiting `unique`, `@BORROWED`, `frozen`, and `FbipReusePass`, paired with a Bacon–Rajan / Nim-ORC trial-deletion cycle collector restricted strictly to potentially-cyclic types (`ModalKindTable` skips acyclic types). Verify zero leaks and measure latency/RSS/throughput gains.
+  Replace Boehm GC as the default native memory manager with an ownership-driven Perceus `dup`/`drop`/in-place-reuse pass exploiting `unique`, `borrowed`, `frozen`, and `FbipReusePass`, paired with a Bacon–Rajan / Nim-ORC trial-deletion cycle collector restricted strictly to potentially-cyclic types (`ModalKindTable` skips acyclic types). Verify zero leaks and measure latency/RSS/throughput gains.
 * **`BIP050-P5` *(Stretch)* — Static No-GC Subset (`-gc none`) & `ESP32` Proof of Concept:**
   Implement compile-time `NoGcChecker` (`-gc none`) enforcing deterministic `unique`/stack-only ownership with zero GC and zero cycle collector, add an ASCII-only tiny-footprint runtime build flag, and compile + run a pure-Babble demo on `ESP32-C3`/`C6` (`riscv32-esp-elf`) and/or `ESP32`/`S3` (Espressif LLVM `Xtensa` + ESP-IDF) within kilobyte-scale SRAM.
 

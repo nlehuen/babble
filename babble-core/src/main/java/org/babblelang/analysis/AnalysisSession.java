@@ -46,7 +46,7 @@ public final class AnalysisSession {
     /** Frozen inferred declaration types from earlier inputs (§6, Q5). */
     final Map<ParserRuleContext, Type> declarationTypes = new HashMap<>();
 
-    /** Frozen inferred declaration capabilities from earlier inputs (BIP053-P3). */
+    /** Frozen inferred declaration capabilities from earlier inputs (BIP053-I3). */
     final Map<ParserRuleContext, Capability> declarationCapabilities = new HashMap<>();
 
     /** Frozen inferred member and static types from earlier inputs (§6, Q5). */

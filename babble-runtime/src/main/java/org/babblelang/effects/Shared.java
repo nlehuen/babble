@@ -7,7 +7,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Declares {@link Effect#SHARED} ({@code !@BORROWED}) on a Java type, method receiver, constructor,
+ * Declares {@link Effect#SHARED} ({@code !borrowed}) on a Java type, method receiver, constructor,
  * or parameter (BIP016-D4, D8).
  */
 @Documented

@@ -278,7 +278,7 @@ export def BufferedWriter = class (
     )
 )
 
-;; Deterministic resource disposal with @BORROWED callback enforcement (BIP051-D7).
+;; Deterministic resource disposal with borrowed callback enforcement (BIP051-D7).
 ;; Requiring a unique (or deeply immutable) return from f statically prevents returning res.
 export def using = fn of (R: Closer, T) io calling f (res: mut unique R, f: fn (mut R): mut unique T): mut unique T -> (
     try (

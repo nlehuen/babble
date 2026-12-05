@@ -17,7 +17,7 @@ import org.babblelang.analysis.model.Type;
 
 /**
  * Propagates {@link Capability} bindings for Java class type parameters across superinterfaces,
- * superclasses, method parameter types, and method return types ({@code BIP053-P3}).
+ * superclasses, method parameter types, and method return types ({@code BIP053-I3}).
  */
 final class JavaCapabilityEnv {
     private JavaCapabilityEnv() {}

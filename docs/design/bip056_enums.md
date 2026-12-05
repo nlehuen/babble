@@ -220,7 +220,7 @@ Key subtyping rules:
 
 When `of T` is specified:
 
-1. **Allowed backing types:** `T` may be **any deeply immutable, non-function data type**, as judged by `ModalKindTable.isDeeplyImmutable(T)` (and in the future `BIP053-P3` capability model, deeply immutable `const` types):
+1. **Allowed backing types:** `T` may be **any deeply immutable, non-function data type**, as judged by `ModalKindTable.isDeeplyImmutable(T)` (and in the future `BIP053-I3` capability model, deeply immutable `const` types):
    - All nine core scalars (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`, `string`) and `null` (so nullable unions like `int?` or `int | string?` work!).
    - Unions of deeply immutable types (e.g., `int | string`, `int | long | string`).
    - Babble `record`s whose fields are all deeply immutable (e.g., `record Rgb(r: int, g: int, b: int)`).
@@ -285,7 +285,7 @@ When `of T` is specified:
 | `E.valueOf(name: string)` | `E?`               | All enums        | `pure nothrow @TERMINATING`                     | Returns the canonical constant matching `name` (canonical **or alias** name), or `null` if none exists (`BIP051-D8` Tier 1 nullable absence). |
 | `E.fromValue(v: T)`       | `E?`               | `enum of T` only | `pure` (`nothrow` when `T`'s `==` is `nothrow`) | Returns the **unique** canonical constant with `c.value == v`, or `null` if none matches (`E.fromValue(e.value) == e` always holds).          |
 
-**Note on `E.values()` and `BIP053-P3`:** Under today's implemented type system (`BIP007`/`BIP044`), `E.values()` returns `frozen list of E` (matching `std/sys.args: frozen list of string` in `BIP051`). When `BIP053-P3` retires `frozen` in favor of the 2×3 `{const, mut} × {unique, @BORROWED, shared}` grid, `E.values()` migrates uniformly with `sys.args` to the `const shared` capability cell (written `shared list of E` in surface syntax per `BIP053-D4`, since `const` is unmarked).
+**Note on `E.values()` and `BIP053-I3`:** Under today's implemented type system (`BIP007`/`BIP044`), `E.values()` returns `frozen list of E` (matching `std/sys.args: frozen list of string` in `BIP051`). When `BIP053-I3` retires `frozen` in favor of the 2×3 `{const, mut} × {unique, borrowed, shared}` grid, `E.values()` migrates uniformly with `sys.args` to the `const shared` capability cell (written `shared list of E` in surface syntax per `BIP053-D4`, since `const` is unmarked).
 
 ---
 
@@ -355,7 +355,7 @@ Following Babble's 3-axis coordinate system ([BIP044](bip044_babble-hierarchies.
 2. **Deep immutability (`ModalKindTable`):** Every Babble `enum` returns `ModalKind.ALWAYS` from `ModalKindTable.isDeeplyImmutable` (and `ModalKind.ALWAYS` for value-like immutability), because `of T` is deeply immutable, `var` fields are forbidden, and captures are forbidden. Consequently:
    - Enum values are freely `@SHARED`, never need `frozen`, and satisfy `BIP016-D10` return-through-borrow unconditionally.
    - `freeze(e)` is accepted and preserves `E` (just like scalars and stateless objects).
-   - Enums are automatically `Send & Sync` for `BIP043` structured parallelism and pure `const` value types in `BIP053-P3`'s 2×3 capability grid.
+   - Enums are automatically `Send & Sync` for `BIP043` structured parallelism and pure `const` value types in `BIP053-I3`'s 2×3 capability grid.
 3. **Function effects (`BIP016` / `BIP017` / `BIP052`):**
    - Constant reads (`E.CANCELLED`), built-in field reads (`e.name`, `e.ordinal`, `e.value`), comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `compareTo`), `E.values()`, and `E.valueOf(s)` are **`pure nothrow @TERMINATING`**.
    - `E.fromValue(v)` is **`pure @TERMINATING`** (and `nothrow` whenever `T`'s `==` is `nothrow`, which includes all scalars, scalar unions, enums, and pure records).

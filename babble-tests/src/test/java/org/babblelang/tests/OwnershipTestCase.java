@@ -139,7 +139,7 @@ public class OwnershipTestCase {
                 """,
                 "Cannot transfer const shared to mut borrowed");
 
-        // `is <cap> T` is rejected statically (BIP053-P3)
+        // `is <cap> T` is rejected statically (BIP053-I3)
         assertHasError(
                 """
                 def Box = class (var x: int) ()
@@ -547,7 +547,7 @@ public class OwnershipTestCase {
                 """,
                 "Borrowed parameter b escapes");
 
-        // Stored positions reject `unique` and `borrowed` capabilities (BIP053-P3)
+        // Stored positions reject `unique` and `borrowed` capabilities (BIP053-I3)
         assertHasError(
                 """
                 def Box = class (var x: int) ()

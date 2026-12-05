@@ -622,7 +622,7 @@ final class EffectChecker {
     /** Whether each {@code while} loop (by {@code TypedExpr.While.nodeId()}) cannot throw. */
     final Map<Integer, Boolean> loopNothrow = new HashMap<>();
 
-    /** Resolved expression capabilities keyed by {@code TypedExpr.nodeId()} ({@code BIP053-P3}). */
+    /** Resolved expression capabilities keyed by {@code TypedExpr.nodeId()} ({@code BIP053-I3}). */
     final Map<Integer, Capability> nodeCapabilities = new HashMap<>();
 
     Capability capabilityOf(int nodeId) {

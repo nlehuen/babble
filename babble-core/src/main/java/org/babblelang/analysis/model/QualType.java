@@ -28,7 +28,7 @@ public record QualType(Type type, Capability capability) {
         return withCapability(Capability.adapt(base, capability));
     }
 
-    /** Formats as a diagnostic label ({@code const @BORROWED Box}, {@code mut unique Box}, ...). */
+    /** Formats as a diagnostic label ({@code const borrowed Box}, {@code mut unique Box}, ...). */
     public String display() {
         return capability.display() + " " + type;
     }

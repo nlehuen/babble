@@ -2,7 +2,7 @@ package org.babblelang.effects;
 
 /** Compile-time effect, aliasing, and algebraic property guarantees (BIP007, BIP016). */
 public enum Effect {
-    /** Pure and deterministic: {@code {@HERMETIC, @CONST, @DETERMINISTIC}} (BIP016-D2, D8). */
+    /** Pure and deterministic: {@code {@HERMETIC, const, @DETERMINISTIC}} (BIP016-D2, D8). */
     PURE,
     /** Internal Layer 1 trait: no I/O or global/outer writes; may mutate {@code mut} slots. */
     HERMETIC,
@@ -13,12 +13,12 @@ public enum Effect {
     /** Mutates its receiver ({@code this}) or an annotated parameter ({@code @MUTABLE}). */
     MUT,
     /**
-     * Internal Layer 1 trait: does not retain a reference past the call's return
-     * ({@code @BORROWED}).
+     * Internal Layer 1 trait: does not retain a reference past the call's return ({@code
+     * borrowed}).
      */
     BORROW,
     /**
-     * Reference may outlive the call ({@code @SHARED}, opting out of {@code @BORROWED} default;
+     * Reference may outlive the call ({@code @SHARED}, opting out of {@code borrowed} default;
      * BIP016-D4).
      */
     SHARED,
