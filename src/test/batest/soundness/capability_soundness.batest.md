@@ -777,3 +777,72 @@ discard(bad)
 ```error
 Cannot assign to field .v through const borrowed reference
 ```
+
+## While loop break must not launder mut shared into shared
+
+```babble
+def f = fn (b: mut shared Box, flag: bool): shared Box? -> (
+    def res: shared Box? = while true then (
+        if flag then (break b)
+        null
+    )
+    res
+)
+def m = Box(1)
+discard(f(m, true))
+```
+
+```error
+Cannot transfer mut shared to const shared (local res)
+```
+
+## For loop break must not launder mut shared into shared
+
+```babble
+def f = fn (b: mut shared Box, flag: bool): shared Box? -> (
+    def res: shared Box? = for i in 0..2 then (
+        if flag then (break b)
+        null
+    )
+    res
+)
+def m = Box(1)
+discard(f(m, true))
+```
+
+```error
+Cannot transfer mut shared to const shared (local res)
+```
+
+## Compound assignment checks operator return capability instead of rhs
+
+```babble
+def AddBox = class (var v: int) (
+    def plus = fn io (n: int): mut shared AddBox -> (sharedMut)
+)
+def sharedMut: mut shared AddBox = AddBox(1)
+def f = fn io (): shared AddBox -> (
+    var cur: shared AddBox = freeze(AddBox(0))
+    cur += 1
+    cur
+)
+discard(f())
+```
+
+```error
+Cannot transfer mut shared to const shared (variable cur)
+```
+
+## Binary operator method preserves mut unique return capability
+
+```babble
+def AddBox = class (var v: int) (
+    def plus = fn (d: int): mut unique AddBox -> (AddBox(this.v + d))
+)
+def f = fn (): shared AddBox -> (
+    def a = AddBox(1)
+    def b = a + 2
+    freeze(move(b))
+)
+assert(f().v == 3)
+```

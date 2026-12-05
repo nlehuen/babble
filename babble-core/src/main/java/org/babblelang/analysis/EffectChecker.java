@@ -1285,10 +1285,10 @@ final class EffectChecker {
                 InitEffectAnalyzer.bindDefaultParam(analyzer, p, i, p.defaultValue(), p.name());
             }
         }
-        AliasHeap.ValueRef bodyResult = analyzer.evalBlockExpr(fn.body(), false);
+        EvalResult bodyResult = analyzer.evalBlockExpr(fn.body(), false);
         analyzer.recordReturnRef(
-                bodyResult,
-                fn.body() != null ? analyzer.capOf(fn.body()) : Capability.CONST_SHARED,
+                bodyResult.ref(),
+                fn.body() != null ? bodyResult.cap() : Capability.CONST_SHARED,
                 fn.body(),
                 false,
                 fn.body() != null ? fn.body() : fn.span());
@@ -1463,7 +1463,10 @@ final class EffectChecker {
             analyzer.evalClassBody(ownerTd.bodyStatements());
         }
         if (hasPrimaryInit) {
-            analyzer.evalBlockExpr(ctor.body(), true);
+            var unusedPrimaryInit = analyzer.evalBlockExpr(ctor.body(), true);
+        }
+        if (emitDiagnostics) {
+            nodeCapabilities.putAll(analyzer.exprCaps);
         }
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
@@ -1870,7 +1873,7 @@ final class EffectChecker {
                             ParsedEffectPrefix.EMPTY,
                             Set.of(),
                             false);
-            probe.eval(expr);
+            probe.evalIgnored(expr);
             boolean mutates =
                     probe.accum.mutThis
                             || probe.accum.deepMutThis

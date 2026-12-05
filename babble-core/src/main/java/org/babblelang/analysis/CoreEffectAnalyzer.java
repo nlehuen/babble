@@ -524,20 +524,17 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return EffectEscapeRules.isUnattachedUniqueOrImmutable(state, ref, type, siteKey, this);
     }
 
-    Capability setCap(TypedExpr expr, Capability cap) {
+    private EvalResult recordCap(TypedExpr expr, EvalResult raw) {
+        Capability cap = raw.cap();
         if (expr == null) {
-            return cap != null ? cap : Capability.CONST_BORROWED;
+            return raw;
         }
         Capability normalized =
-                cap == null
-                        ? Capability.CONST_BORROWED
-                        : (isDeeplyImmutable(expr.type()) && !cap.isUnique()
-                                ? Capability.CONST_SHARED
-                                : cap);
+                (isDeeplyImmutable(expr.type()) && !cap.isUnique()) ? Capability.CONST_SHARED : cap;
         if (expr.nodeId() > 0) {
             exprCaps.put(expr.nodeId(), normalized);
         }
-        return normalized;
+        return normalized == cap ? raw : EvalResult.of(raw.ref(), normalized);
     }
 
     Capability capOf(TypedExpr expr) {
@@ -754,46 +751,44 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
     // ---------------------------------------------------------------- Body walking
 
-    ValueRef evalBlockExpr(TypedExpr expr, boolean discardLast) {
+    EvalResult evalBlockExpr(TypedExpr expr, boolean discardLast) {
         if (expr == null) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         if (expr instanceof TypedExpr.Block blk) {
-            ValueRef out = evalStatements(blk.statements(), discardLast);
-            List<TypedExpr> stmts = blk.statements();
-            setCap(
-                    blk,
-                    !discardLast && !stmts.isEmpty()
-                            ? capOf(stmts.get(stmts.size() - 1))
-                            : Capability.CONST_SHARED);
-            return out;
+            EvalResult out = evalStatements(blk.statements(), discardLast);
+            return recordCap(blk, discardLast ? EvalResult.EMPTY_CONST_SHARED : out);
         }
         if (discardLast) {
             evalDiscarded(expr);
             flow.recordActiveTryUnwinds();
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
-        ValueRef last = eval(expr);
+        EvalResult last = eval(expr);
         flow.recordActiveTryUnwinds();
         return last;
     }
 
-    ValueRef evalStatements(List<TypedExpr> stmts, boolean discardLast) {
+    EvalResult evalStatements(List<TypedExpr> stmts, boolean discardLast) {
         if (stmts == null || stmts.isEmpty()) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
-        ValueRef last = ValueRef.EMPTY;
+        EvalResult last = EvalResult.EMPTY_CONST_SHARED;
         for (int i = 0; i < stmts.size(); i++) {
             TypedExpr stmt = stmts.get(i);
             if (i < stmts.size() - 1 || discardLast) {
                 evalDiscarded(stmt);
-                last = ValueRef.EMPTY;
+                last = EvalResult.EMPTY_CONST_SHARED;
             } else {
                 last = eval(stmt);
             }
             flow.recordActiveTryUnwinds();
         }
         return last;
+    }
+
+    void evalIgnored(TypedExpr expr) {
+        var unused = eval(expr);
     }
 
     void evalDiscarded(TypedExpr stmt) {
@@ -810,11 +805,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 || stmt instanceof TypedExpr.Break
                 || stmt instanceof TypedExpr.Continue
                 || stmt instanceof TypedExpr.Throw) {
-            eval(stmt);
+            evalIgnored(stmt);
             return;
         }
         if (stmt instanceof TypedExpr.Block blk) {
-            evalStatements(blk.statements(), true);
+            var unusedBlk = evalStatements(blk.statements(), true);
             return;
         }
         boolean prevHermetic = accum.hermetic;
@@ -831,7 +826,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         TypedExpr unwrapped = unwrapParens(stmt);
         flow.discardedExprKey = unwrapped;
         try {
-            eval(stmt);
+            evalIgnored(stmt);
         } finally {
             flow.discardedExprKey = prevDiscarded;
         }
@@ -882,9 +877,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
     }
 
-    ValueRef eval(TypedExpr expr) {
+    EvalResult eval(TypedExpr expr) {
         if (expr == null) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         if (expr.type() == Type.ERROR) {
             accum.stmtHasError = true;
@@ -895,176 +890,152 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         int prevNodeId = currentExprNodeId;
         currentExprNodeId = expr.nodeId();
         try {
-            return switch (expr) {
-                case TypedExpr.Block b -> evalBlockExpr(b, b == flow.discardedExprKey);
-                case TypedExpr.Forever f -> eval(f.body());
-                case TypedExpr.Literally lit -> {
-                    ValueRef r = eval(lit.body());
-                    setCap(lit, capOf(lit.body()));
-                    yield r;
-                }
-                case TypedExpr.Literal lit -> {
-                    setCap(lit, Capability.CONST_SHARED);
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.CoreTypeRef ctr -> {
-                    setCap(ctr, Capability.CONST_SHARED);
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.NoOp nop -> {
-                    setCap(nop, Capability.CONST_SHARED);
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.ThisRef t -> {
-                    Type thisType =
-                            t.type() != null && t.type() != Type.ERROR ? t.type() : Type.ANY;
-                    setCap(t, thisCap);
-                    if (!flow.constructingSelf && ec.javaResolver.isDeeplyImmutable(thisType)) {
-                        yield ValueRef.EMPTY;
-                    }
-                    flow.heap = flow.heap.seedThis();
-                    yield ValueRef.THIS;
-                }
-                case TypedExpr.SuperRef s -> {
-                    setCap(s, thisCap);
-                    flow.heap = flow.heap.seedThis();
-                    yield ValueRef.THIS;
-                }
-                case TypedExpr.RecurseRef rec -> {
-                    setCap(rec, Capability.CONST_SHARED);
-                    if (ownerCallableId > 0
-                            && !ec.scpTerminatingCallables.contains(ownerCallableId)) {
-                        accum.terminating = false;
-                    }
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.Lambda lam -> checkClosureCaptureEscape(lam);
-                case TypedExpr.TypeDeclExpr tdExpr -> evalTypeDeclExpr(tdExpr);
-                case TypedExpr.LocalDecl def -> evalDef(def);
-                case TypedExpr.Assign assign -> evalVarAssign(assign);
-                case TypedExpr.FieldWrite fw ->
-                        evalMemberAssign(
-                                fw, fw.receiver(), fw.fieldName(), fw.compoundOp(), fw.rhs());
-                case TypedExpr.JavaFieldWrite jfw ->
-                        evalMemberAssign(
-                                jfw, jfw.receiver(), jfw.fieldName(), jfw.compoundOp(), jfw.rhs());
-                case TypedExpr.VarRef ref -> evalVarRef(ref);
-                case TypedExpr.FieldRead fr ->
-                        evalMemberRead(
-                                fr, fr.receiver(), fr.fieldName(), tree.textOf(fr.receiverSpan()));
-                case TypedExpr.JavaFieldRead jfr ->
-                        evalMemberRead(
-                                jfr,
-                                jfr.receiver(),
-                                jfr.fieldName(),
-                                tree.textOf(jfr.receiverSpan()));
-                case TypedExpr.BoundMethod bm ->
-                        evalMemberRead(
-                                bm, bm.receiver(), bm.methodName(), tree.textOf(bm.receiverSpan()));
-                case TypedExpr.CallBabble cb -> calls.evalCall(cb);
-                case TypedExpr.CallMethod cm -> calls.evalCall(cm);
-                case TypedExpr.CallJava cj -> calls.evalCall(cj);
-                case TypedExpr.CallCollection cc -> calls.evalCall(cc);
-                case TypedExpr.CallSuper cs -> calls.evalCall(cs);
-                case TypedExpr.InvokeValue iv -> calls.evalCall(iv);
-                case TypedExpr.NewBabble nb -> calls.evalCall(nb);
-                case TypedExpr.ArrayNew an -> calls.evalCall(an);
-                case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
-                case TypedExpr.If ifExpr -> evalIf(ifExpr);
-                case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
-                case TypedExpr.While whileExpr -> evalWhile(whileExpr);
-                case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
-                case TypedExpr.Try tryExpr -> TryEffectAnalyzer.evalTry(this, tryExpr);
-                case TypedExpr.BooleanOp boolOp -> evalBooleanOp(boolOp);
-                case TypedExpr.UnaryOp un -> evalUnaryOp(un);
-                case TypedExpr.BinaryOp bin ->
-                        OperatorAndLoopEffectAnalyzer.evalBinaryOp(this, bin);
-                case TypedExpr.RangeExpr range ->
-                        OperatorAndLoopEffectAnalyzer.evalRange(this, range);
-                case TypedExpr.TypeTest tt -> {
-                    eval(tt.expr());
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.In inExpr -> MatchEffectAnalyzer.evalIn(this, inExpr);
-                case TypedExpr.NonNullAssert nna -> {
-                    ValueRef ref = eval(nna.expr());
-                    setCap(nna, capOf(nna.expr()));
-                    if (nna.expectedDescriptor() != null) {
-                        accum.nothrow = false;
-                        flow.recordActiveTryUnwinds();
-                    }
-                    Type dst = nna.type();
-                    yield ec.javaResolver.isDeeplyImmutable(dst) ? ValueRef.EMPTY : ref;
-                }
-                case TypedExpr.OverloadLiteral ov -> {
-                    ValueRef joined = ValueRef.EMPTY;
-                    Capability joinedCap = null;
-                    for (TypedExpr alt : ov.alternatives()) {
-                        ValueRef arm = eval(alt);
-                        Capability ac = capOf(alt);
-                        joinedCap = joinedCap == null ? ac : Capability.join(joinedCap, ac);
-                        if (!arm.isEmpty()) {
-                            joined = joined.isEmpty() ? arm : ValueRef.join(joined, arm);
-                        }
-                    }
-                    setCap(ov, joinedCap != null ? joinedCap : Capability.CONST_SHARED);
-                    yield joined;
-                }
-                case TypedExpr.TypeApplyExpr ta -> {
-                    ValueRef r = eval(ta.target());
-                    setCap(ta, capOf(ta.target()));
-                    yield r;
-                }
-                case TypedExpr.Widen w -> {
-                    ValueRef r = eval(w.expr());
-                    setCap(w, capOf(w.expr()));
-                    yield r;
-                }
-                case TypedExpr.TypeCast cast -> evalTypeCast(cast);
-                case TypedExpr.Return ret -> {
-                    accum.stmtHasSideEffect = true;
-                    MatchEffectAnalyzer.checkCaseControlFlow(this, ret, "return");
-                    ValueRef val = ret.value() != null ? eval(ret.value()) : ValueRef.EMPTY;
-                    Capability valCap =
-                            ret.value() != null ? capOf(ret.value()) : Capability.CONST_SHARED;
-                    recordReturnRef(val, valCap, ret.value(), true, ret);
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.Break brk -> {
-                    accum.stmtHasSideEffect = true;
-                    MatchEffectAnalyzer.checkCaseControlFlow(this, brk, "break");
-                    ValueRef val = brk.value() != null ? eval(brk.value()) : ValueRef.EMPTY;
-                    ValueRef[] acc = flow.loopBreakRefs.peek();
-                    if (acc != null) {
-                        acc[0] =
-                                acc[0] == null
-                                        ? val
-                                        : EffectEscapeRules.joinBranchValues(state, acc[0], val);
-                    }
-                    if (brk.value() != null) {
-                        EffectEscapeRules.recordLoopBreakCap(
-                                state, capOf(brk.value()), effectiveType(brk.value()), this);
-                    }
-                    flow.structured.recordBreak(brk.targetLoop(), flow.snapshot());
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.Continue cont -> {
-                    accum.stmtHasSideEffect = true;
-                    MatchEffectAnalyzer.checkCaseControlFlow(this, cont, "continue");
-                    flow.structured.recordContinue(cont.targetLoop(), flow.snapshot());
-                    yield ValueRef.EMPTY;
-                }
-                case TypedExpr.Throw throwExpr -> TryEffectAnalyzer.evalThrow(this, throwExpr);
-            };
+            return recordCap(expr, evalImpl(expr));
         } finally {
             currentExprNodeId = prevNodeId;
         }
     }
 
-    private ValueRef evalTypeDeclExpr(TypedExpr.TypeDeclExpr tdExpr) {
+    private EvalResult evalImpl(TypedExpr expr) {
+        return switch (expr) {
+            case TypedExpr.Block b -> evalBlockExpr(b, b == flow.discardedExprKey);
+            case TypedExpr.Forever f -> eval(f.body());
+            case TypedExpr.Literally lit -> eval(lit.body());
+            case TypedExpr.Literal lit -> EvalResult.EMPTY_CONST_SHARED;
+            case TypedExpr.CoreTypeRef ctr -> EvalResult.EMPTY_CONST_SHARED;
+            case TypedExpr.NoOp nop -> EvalResult.EMPTY_CONST_SHARED;
+            case TypedExpr.ThisRef t -> {
+                Type thisType = t.type() != null && t.type() != Type.ERROR ? t.type() : Type.ANY;
+                if (!flow.constructingSelf && ec.javaResolver.isDeeplyImmutable(thisType)) {
+                    yield EvalResult.of(ValueRef.EMPTY, thisCap);
+                }
+                flow.heap = flow.heap.seedThis();
+                yield EvalResult.of(ValueRef.THIS, thisCap);
+            }
+            case TypedExpr.SuperRef s -> {
+                flow.heap = flow.heap.seedThis();
+                yield EvalResult.of(ValueRef.THIS, thisCap);
+            }
+            case TypedExpr.RecurseRef rec -> {
+                if (ownerCallableId > 0 && !ec.scpTerminatingCallables.contains(ownerCallableId)) {
+                    accum.terminating = false;
+                }
+                yield EvalResult.EMPTY_CONST_SHARED;
+            }
+            case TypedExpr.Lambda lam -> checkClosureCaptureEscape(lam);
+            case TypedExpr.TypeDeclExpr tdExpr -> evalTypeDeclExpr(tdExpr);
+            case TypedExpr.LocalDecl def -> evalDef(def);
+            case TypedExpr.Assign assign -> evalVarAssign(assign);
+            case TypedExpr.FieldWrite fw ->
+                    evalMemberAssign(fw, fw.receiver(), fw.fieldName(), fw.compoundOp(), fw.rhs());
+            case TypedExpr.JavaFieldWrite jfw ->
+                    evalMemberAssign(
+                            jfw, jfw.receiver(), jfw.fieldName(), jfw.compoundOp(), jfw.rhs());
+            case TypedExpr.VarRef ref -> evalVarRef(ref);
+            case TypedExpr.FieldRead fr ->
+                    evalMemberRead(
+                            fr, fr.receiver(), fr.fieldName(), tree.textOf(fr.receiverSpan()));
+            case TypedExpr.JavaFieldRead jfr ->
+                    evalMemberRead(
+                            jfr, jfr.receiver(), jfr.fieldName(), tree.textOf(jfr.receiverSpan()));
+            case TypedExpr.BoundMethod bm ->
+                    evalMemberRead(
+                            bm, bm.receiver(), bm.methodName(), tree.textOf(bm.receiverSpan()));
+            case TypedExpr.CallBabble cb -> calls.evalCall(cb);
+            case TypedExpr.CallMethod cm -> calls.evalCall(cm);
+            case TypedExpr.CallJava cj -> calls.evalCall(cj);
+            case TypedExpr.CallCollection cc -> calls.evalCall(cc);
+            case TypedExpr.CallSuper cs -> calls.evalCall(cs);
+            case TypedExpr.InvokeValue iv -> calls.evalCall(iv);
+            case TypedExpr.NewBabble nb -> calls.evalCall(nb);
+            case TypedExpr.ArrayNew an -> calls.evalCall(an);
+            case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
+            case TypedExpr.If ifExpr -> evalIf(ifExpr);
+            case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
+            case TypedExpr.While whileExpr -> evalWhile(whileExpr);
+            case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
+            case TypedExpr.Try tryExpr -> TryEffectAnalyzer.evalTry(this, tryExpr);
+            case TypedExpr.BooleanOp boolOp -> evalBooleanOp(boolOp);
+            case TypedExpr.UnaryOp un -> evalUnaryOp(un);
+            case TypedExpr.BinaryOp bin -> OperatorAndLoopEffectAnalyzer.evalBinaryOp(this, bin);
+            case TypedExpr.RangeExpr range -> OperatorAndLoopEffectAnalyzer.evalRange(this, range);
+            case TypedExpr.TypeTest tt -> {
+                evalIgnored(tt.expr());
+                yield EvalResult.EMPTY_CONST_SHARED;
+            }
+            case TypedExpr.In inExpr -> MatchEffectAnalyzer.evalIn(this, inExpr);
+            case TypedExpr.NonNullAssert nna -> {
+                EvalResult inner = eval(nna.expr());
+                if (nna.expectedDescriptor() != null) {
+                    accum.nothrow = false;
+                    flow.recordActiveTryUnwinds();
+                }
+                Type dst = nna.type();
+                ValueRef ref =
+                        ec.javaResolver.isDeeplyImmutable(dst) ? ValueRef.EMPTY : inner.ref();
+                yield EvalResult.of(ref, inner.cap());
+            }
+            case TypedExpr.OverloadLiteral ov -> {
+                ValueRef joined = ValueRef.EMPTY;
+                Capability joinedCap = null;
+                for (TypedExpr alt : ov.alternatives()) {
+                    EvalResult armRes = eval(alt);
+                    ValueRef arm = armRes.ref();
+                    Capability ac = armRes.cap();
+                    joinedCap = joinedCap == null ? ac : Capability.join(joinedCap, ac);
+                    if (!arm.isEmpty()) {
+                        joined = joined.isEmpty() ? arm : ValueRef.join(joined, arm);
+                    }
+                }
+                yield EvalResult.of(
+                        joined, joinedCap != null ? joinedCap : Capability.CONST_SHARED);
+            }
+            case TypedExpr.TypeApplyExpr ta -> eval(ta.target());
+            case TypedExpr.Widen w -> eval(w.expr());
+            case TypedExpr.TypeCast cast -> evalTypeCast(cast);
+            case TypedExpr.Return ret -> {
+                accum.stmtHasSideEffect = true;
+                MatchEffectAnalyzer.checkCaseControlFlow(this, ret, "return");
+                EvalResult retRes =
+                        ret.value() != null ? eval(ret.value()) : EvalResult.EMPTY_CONST_SHARED;
+                recordReturnRef(retRes.ref(), retRes.cap(), ret.value(), true, ret);
+                yield EvalResult.EMPTY_CONST_SHARED;
+            }
+            case TypedExpr.Break brk -> {
+                accum.stmtHasSideEffect = true;
+                MatchEffectAnalyzer.checkCaseControlFlow(this, brk, "break");
+                EvalResult brkRes =
+                        brk.value() != null ? eval(brk.value()) : EvalResult.EMPTY_CONST_SHARED;
+                EffectFlowState.LoopBreakAcc acc = flow.loopBreaks.peek();
+                if (acc != null) {
+                    acc.ref =
+                            acc.ref == null
+                                    ? brkRes.ref()
+                                    : EffectEscapeRules.joinBranchValues(
+                                            state, acc.ref, brkRes.ref());
+                    if (brk.value() != null) {
+                        acc.cap =
+                                EffectEscapeRules.joinBranchCap(
+                                        acc.cap, brkRes.cap(), effectiveType(brk.value()), this);
+                    }
+                }
+                flow.structured.recordBreak(brk.targetLoop(), flow.snapshot());
+                yield EvalResult.EMPTY_CONST_SHARED;
+            }
+            case TypedExpr.Continue cont -> {
+                accum.stmtHasSideEffect = true;
+                MatchEffectAnalyzer.checkCaseControlFlow(this, cont, "continue");
+                flow.structured.recordContinue(cont.targetLoop(), flow.snapshot());
+                yield EvalResult.EMPTY_CONST_SHARED;
+            }
+            case TypedExpr.Throw throwExpr -> TryEffectAnalyzer.evalThrow(this, throwExpr);
+        };
+    }
+
+    private EvalResult evalTypeDeclExpr(TypedExpr.TypeDeclExpr tdExpr) {
         TypedTypeDecl td = tree.typeDecl(tdExpr.typeDeclId());
         if (td == null) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         return switch (td.kind()) {
             case OBJECT -> InitEffectAnalyzer.evalObjectExpression(ec, this, tdExpr, td);
@@ -1073,31 +1044,41 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         };
     }
 
-    private ValueRef evalUnaryOp(TypedExpr.UnaryOp un) {
+    private EvalResult evalUnaryOp(TypedExpr.UnaryOp un) {
         if (un.op() == TypedExpr.UnaryKind.NOT) {
-            eval(un.operand());
-            return ValueRef.EMPTY;
+            evalIgnored(un.operand());
+            return EvalResult.EMPTY_CONST_SHARED;
         }
-        ValueRef opRef = eval(un.operand());
+        EvalResult opEval = eval(un.operand());
         Type opType = effectiveType(un.operand());
         if (opType != Type.ERROR && !hasPriorDiagnostic(un)) {
             String opMethod =
                     un.op() == TypedExpr.UnaryKind.BIT_NOT ? Operators.BIT_NOT : Operators.NEGATE;
-            ValueRef opRes =
+            EvalResult opRes =
                     OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
-                            this, un, opMethod, un.operand(), opRef, opType, null, null);
+                            this,
+                            un,
+                            opMethod,
+                            un.operand(),
+                            opEval.ref(),
+                            opEval.cap(),
+                            opType,
+                            null,
+                            null,
+                            null);
             if (opRes != null) {
                 return opRes;
             }
         }
-        return ValueRef.EMPTY;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
-    private ValueRef evalTypeCast(TypedExpr.TypeCast cast) {
-        ValueRef leftRef = eval(cast.expr());
+    private EvalResult evalTypeCast(TypedExpr.TypeCast cast) {
+        EvalResult leftEval = eval(cast.expr());
+        ValueRef leftRef = leftEval.ref();
         Type src = effectiveType(cast.expr());
         Type dst = cast.type();
-        Capability srcCap = capOf(cast.expr());
+        Capability srcCap = leftEval.cap();
         Capability castCap =
                 ec.javaResolver.isDeeplyImmutable(dst)
                         ? Capability.CONST_SHARED
@@ -1126,7 +1107,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             ? Capability.MUT_BORROWED
                             : Capability.MUT_UNIQUE;
         }
-        setCap(cast, castCap);
         if (!isRedundantCast(src, dst)) {
             accum.nothrow = false;
             flow.recordActiveTryUnwinds();
@@ -1168,24 +1148,27 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 }
             }
             if (ec.javaResolver.isDeeplyImmutable(dst)) {
-                return ValueRef.EMPTY;
+                return EvalResult.of(ValueRef.EMPTY, castCap);
             }
             ValueRef fresh = flow.allocate(cast.nodeId(), Ownership.UNIQUE, null);
             if (!leftRef.isEmpty()) {
                 flow.heap = flow.heap.writeField(fresh, "$sam", leftRef, false, false, Set.of());
             }
-            return fresh;
+            return EvalResult.of(fresh, castCap);
         }
-        return ec.javaResolver.isDeeplyImmutable(dst) ? ValueRef.EMPTY : leftRef;
+        return EvalResult.of(
+                ec.javaResolver.isDeeplyImmutable(dst) ? ValueRef.EMPTY : leftRef, castCap);
     }
 
-    ValueRef evalDef(TypedExpr.LocalDecl def) {
+    EvalResult evalDef(TypedExpr.LocalDecl def) {
         accum.stmtHasSideEffect = true;
         LoweringTargets.DefKind kind = def.defKind();
         if (kind == LoweringTargets.DefKind.REQUIRED) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
-        ValueRef init = def.init() != null ? eval(def.init()) : ValueRef.EMPTY;
+        EvalResult initEval = def.init() != null ? eval(def.init()) : EvalResult.EMPTY_CONST_SHARED;
+        ValueRef init = initEval.ref();
+        Capability initCap = initEval.cap();
         BindingId binding = def.binding();
         BindingInfo info = binding != null ? tree.bindingInfo(binding) : null;
         Type defType = info != null ? info.type() : def.type();
@@ -1197,7 +1180,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             if (def.declaredCapability() != null && def.init() != null) {
                 checkTransfer(
                         init,
-                        capOf(def.init()),
+                        initCap,
                         def.declaredCapability(),
                         effectiveType(def.init()),
                         defType,
@@ -1226,7 +1209,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                 pinnedNodesAt(def));
             }
         } else if (binding != null && isOwnedScopeLocal(binding, info, kind)) {
-            Capability initCap = def.init() != null ? capOf(def.init()) : Capability.CONST_SHARED;
             Capability boundCap;
             if (def.declaredCapability() != null) {
                 boundCap = def.declaredCapability();
@@ -1273,7 +1255,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         } else {
             InitEffectAnalyzer.evalOuterDef(this, def, init, binding, info, defType, kind);
         }
-        return ValueRef.EMPTY;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
     boolean isOwnedScopeLocal(BindingId decl, BindingInfo info) {
@@ -1309,33 +1291,46 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return InitEffectAnalyzer.isInitOwnedLocal(ownerKind, ownerSpan, info);
     }
 
-    ValueRef evalVarAssign(TypedExpr.Assign assign) {
+    EvalResult evalVarAssign(TypedExpr.Assign assign) {
         accum.stmtHasSideEffect = true;
         String compoundOp = assign.compoundOp();
         String assignedName = assign.name();
         BindingId decl = assign.binding();
         boolean prevNothrow = accum.nothrow;
         accum.nothrow = true;
-        ValueRef rhs = eval(assign.rhs());
+        EvalResult rhsEval = eval(assign.rhs());
         MatchEffectAnalyzer.checkCaseVarAssign(this, decl, assignedName, assign);
-        ValueRef assignedVal = rhs;
+        EvalResult assignedEval = rhsEval;
         BindingInfo info = decl != null ? tree.bindingInfo(decl) : null;
         if (compoundOp != null) {
             ValueRef lhsRef =
                     decl != null ? flow.env.getOrDefault(decl, ValueRef.EMPTY) : ValueRef.EMPTY;
+            Capability lhsCap =
+                    decl != null
+                            ? (flow.bindingCap(decl) != null
+                                    ? flow.bindingCap(decl)
+                                    : ec.bindingCapabilities.get(decl))
+                            : null;
             Type lhsType = info != null ? info.type() : assign.type();
-            assignedVal =
+            assignedEval =
                     checkCompoundAssignEffects(
-                            compoundOp, lhsType, lhsRef, rhs, assign, null, assign.rhs());
+                            compoundOp,
+                            lhsType,
+                            lhsRef,
+                            lhsCap,
+                            rhsEval,
+                            assign,
+                            null,
+                            assign.rhs());
         }
+        ValueRef assignedVal = assignedEval.ref();
+        Capability rhsCap = assignedEval.cap();
         boolean rhsThrew = !accum.nothrow;
         accum.nothrow = prevNothrow && accum.nothrow;
         if (rhsThrew) {
             flow.recordActiveTryUnwinds();
         }
-        Capability rhsCap = compoundOp != null ? capOf(assign) : capOf(assign.rhs());
         Type rhsType = compoundOp != null ? assign.type() : effectiveType(assign.rhs());
-        setCap(assign, rhsCap);
         if (decl != null) {
             if (compoundOp != null) {
                 ValueRef cur = flow.env.get(decl);
@@ -1358,7 +1353,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 }
                 ValueRef merged = bindLocalRef(decl, assignedVal, pType, pCap);
                 flow.env.put(decl, merged);
-                return merged;
+                return EvalResult.of(merged, rhsCap);
             }
             int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
             if (isOwnedScopeLocal(decl, info)) {
@@ -1388,7 +1383,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 Capability finalCap = flow.bindingCap(decl);
                 ValueRef next = bindLocalRef(decl, assignedVal, dType, finalCap);
                 flow.env.put(decl, next);
-                return next;
+                return EvalResult.of(next, rhsCap);
             }
             if (declFn > 0
                     && frameChain.contains(declFn)
@@ -1412,7 +1407,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                         ec.javaResolver.isDeeplyImmutable(dType),
                         config.paramCount());
                 recordFrameOuterVarAssign(declFn, assignedName, assignedVal, assign);
-                return assignedVal;
+                return EvalResult.of(assignedVal, rhsCap);
             }
             if (isCapturedClassDef(decl)) {
                 Type dType = info != null ? info.type() : assign.type();
@@ -1426,7 +1421,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                         assignedName,
                         assign,
                         this);
-                return assignedVal;
+                return EvalResult.of(assignedVal, rhsCap);
             }
             accum.hermetic = false;
             Type dType = info != null ? info.type() : assign.type();
@@ -1438,10 +1433,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 EffectEscapeRules.demoteToShared(state, assignedVal);
             }
             markStoredRef(assignedVal, "outer variable " + assignedName, assign);
-            return assignedVal;
+            return EvalResult.of(assignedVal, rhsCap);
         }
         accum.hermetic = false;
-        return assignedVal;
+        return EvalResult.of(assignedVal, rhsCap);
     }
 
     private void recordFrameOuterVarAssign(
@@ -1456,22 +1451,26 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 ob -> ob instanceof BindingId b ? enclosingFunctionOfDecl(b) : 0);
     }
 
-    ValueRef evalMemberAssign(
+    EvalResult evalMemberAssign(
             TypedExpr assign,
             TypedExpr recv,
             String assignedName,
             String compoundOp,
             TypedExpr rhsExpr) {
         accum.stmtHasSideEffect = true;
-        ValueRef recvRef = eval(recv);
+        EvalResult recvEval = eval(recv);
+        ValueRef recvRef = recvEval.ref();
+        Capability recvCap = recvEval.cap();
         Type recvType = effectiveType(recv);
-        ValueRef rhs;
+        Capability fieldCap =
+                MemberReadEffectAnalyzer.resolveMemberFieldCapability(this, recvType, assignedName);
+        EvalResult rhsEval;
         boolean rhsThrew;
         flow.pushOperand(recvRef);
         try {
             boolean prevNothrow = accum.nothrow;
             accum.nothrow = true;
-            rhs = eval(rhsExpr);
+            rhsEval = eval(rhsExpr);
             if (compoundOp != null) {
                 Type lhsType = memberTypeForCompoundAssign(recvType, assignedName, assign);
                 boolean encapThis =
@@ -1481,15 +1480,25 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                         ec.javaResolver.isDeeplyImmutable(lhsType)
                                 ? ValueRef.EMPTY
                                 : readFieldRef(recvRef, assignedName, encapThis);
-                rhs =
+                Capability lhsCap = Capability.adapt(recvCap, fieldCap);
+                rhsEval =
                         checkCompoundAssignEffects(
-                                compoundOp, lhsType, lhsRef, rhs, assign, recv, rhsExpr);
+                                compoundOp,
+                                lhsType,
+                                lhsRef,
+                                lhsCap,
+                                rhsEval,
+                                assign,
+                                recv,
+                                rhsExpr);
             }
             rhsThrew = !accum.nothrow;
             accum.nothrow = prevNothrow && accum.nothrow;
         } finally {
             flow.popOperand();
         }
+        ValueRef rhs = rhsEval.ref();
+        Capability rhsCap = rhsEval.cap();
         if (rhsThrew) {
             flow.recordActiveTryUnwinds();
         }
@@ -1501,10 +1510,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             if (recvType != Type.ERROR) {
                 MatchEffectAnalyzer.checkCaseFieldAssign(this, assignedName, assign);
             }
-            return rhs;
+            return EvalResult.of(rhs, rhsCap);
         }
         Type rhsType = compoundOp != null ? assign.type() : effectiveType(rhsExpr);
-        Capability rhsCap = compoundOp != null ? capOf(assign) : capOf(rhsExpr);
         if (recvType instanceof Type.JavaClassValue
                 || recvType instanceof Type.ClassValue
                 || recvType instanceof Type.Module) {
@@ -1515,11 +1523,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 EffectEscapeRules.demoteToShared(state, rhs);
             }
             markStoredRef(rhs, "static member " + assignedName, assign);
-            setCap(assign, rhsCap);
-            return rhs;
+            return EvalResult.of(rhs, rhsCap);
         }
-        Capability fieldCap =
-                MemberReadEffectAnalyzer.resolveMemberFieldCapability(this, recvType, assignedName);
         boolean isDirectThis = InitEffectAnalyzer.isDirectThisExpr(recv);
         if (flow.constructingSelf && isDirectThis) {
             MatchEffectAnalyzer.checkCaseConstructingFieldAssign(this, recv, assignedName, assign);
@@ -1533,9 +1538,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     assign);
             TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
             recordPrivateFieldWrite(tn, assignedName, rhs);
-            setCap(assign, rhsCap);
-            return InitEffectAnalyzer.recordConstructingFieldStore(
-                    this, rhs, rhsType, assignedName, assign);
+            ValueRef stored =
+                    InitEffectAnalyzer.recordConstructingFieldStore(
+                            this, rhs, rhsType, assignedName, assign);
+            return EvalResult.of(stored, rhsCap);
         }
         if (isDirectThis) {
             TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
@@ -1547,7 +1553,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 }
             }
         }
-        Capability recvCap = capOf(recv);
         if (!recvCap.isMut()
                 && !flow.constructingSelf
                 && assign.type() != Type.ERROR
@@ -1577,8 +1582,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         recordTargetMutation(
                 recvRef, recv, "field assignment ." + assignedName, assign, true, writesRef);
         markStoredIntoField(recvRef, rhs, rhsType, assignedName, encapThis, assign);
-        setCap(assign, rhsCap);
-        return rhs;
+        return EvalResult.of(rhs, rhsCap);
     }
 
     private Type memberTypeForCompoundAssign(Type recvType, String fieldName, TypedExpr assign) {
@@ -1597,19 +1601,20 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return assign.type();
     }
 
-    ValueRef checkCompoundAssignEffects(
+    EvalResult checkCompoundAssignEffects(
             String op,
             Type lhsType,
             ValueRef lhsRef,
-            ValueRef rhsRef,
+            Capability lhsCap,
+            EvalResult rhsEval,
             TypedExpr assign,
             TypedExpr recv,
             TypedExpr rhsExpr) {
         return OperatorAndLoopEffectAnalyzer.checkCompoundAssignEffects(
-                this, op, lhsType, lhsRef, rhsRef, assign, recv, rhsExpr);
+                this, op, lhsType, lhsRef, lhsCap, rhsEval, assign, recv, rhsExpr);
     }
 
-    ValueRef evalVarRef(TypedExpr.VarRef ref) {
+    EvalResult evalVarRef(TypedExpr.VarRef ref) {
         BindingId decl = ref.binding();
         if (decl != null) {
             Type declType = ref.type();
@@ -1620,18 +1625,16 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             if (boundCap == null) {
                 boundCap = ec.bindingCapabilities.get(decl);
             }
+            Capability refCap;
             if (boundCap != null) {
-                setCap(
-                        ref,
-                        (narrowedImm && !boundCap.isUnique()) ? Capability.CONST_SHARED : boundCap);
+                refCap = (narrowedImm && !boundCap.isUnique()) ? Capability.CONST_SHARED : boundCap;
             } else {
-                setCap(
-                        ref,
+                refCap =
                         narrowedImm
                                 ? Capability.CONST_SHARED
                                 : (ref.name().equals("STDOUT") || ref.name().equals("STDERR")
                                         ? Capability.MUT_SHARED
-                                        : Capability.CONST_SHARED));
+                                        : Capability.CONST_SHARED);
             }
             if (config.paramIndex().containsKey(decl)) {
                 int pIdx = config.paramIndex().get(decl);
@@ -1641,12 +1644,16 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 if (val.moved()) {
                     reportOnce("Use of moved variable " + ref.name(), ref);
                 }
-                return (!val.moved() && narrowedImm) ? ValueRef.EMPTY : val.withSourceBinding(decl);
+                ValueRef out =
+                        (!val.moved() && narrowedImm)
+                                ? ValueRef.EMPTY
+                                : val.withSourceBinding(decl);
+                return EvalResult.of(out, refCap);
             }
             if (config.pseudoForwarded().containsKey(decl)) {
                 int pIdx = config.pseudoForwarded().get(decl);
                 flow.heap = flow.heap.seedParam(pIdx, false);
-                return ValueRef.of(new NodeId.Param(pIdx));
+                return EvalResult.of(ValueRef.of(new NodeId.Param(pIdx)), refCap);
             }
             BindingInfo info = tree.bindingInfo(decl);
             int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
@@ -1654,31 +1661,35 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 ValueRef val = flow.env.get(decl);
                 if (val == null) {
                     if (imm) {
-                        return ValueRef.EMPTY;
+                        return EvalResult.of(ValueRef.EMPTY, refCap);
                     }
                     flow.heap = flow.heap.ensureOuterBinding(decl);
-                    return ValueRef.of(new NodeId.OuterBinding(decl));
+                    return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), refCap);
                 }
                 if (val.moved()) {
                     reportOnce("Use of moved variable " + ref.name(), ref);
                 }
-                return (!val.moved() && narrowedImm) ? ValueRef.EMPTY : val.withSourceBinding(decl);
+                ValueRef out =
+                        (!val.moved() && narrowedImm)
+                                ? ValueRef.EMPTY
+                                : val.withSourceBinding(decl);
+                return EvalResult.of(out, refCap);
             }
             if (declFn > 0
                     && frameChain.contains(declFn)
                     && !ec.escapedCapturedLocals.contains(decl)) {
                 accum.frameReadOwners.add(declFn);
                 if (imm) {
-                    return ValueRef.EMPTY;
+                    return EvalResult.of(ValueRef.EMPTY, refCap);
                 }
                 flow.heap = flow.heap.ensureOuterBinding(decl);
-                return ValueRef.of(new NodeId.OuterBinding(decl));
+                return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), refCap);
             }
             if (isCapturedClassDef(decl)) {
                 accum.readsThis = true;
             } else if ((info != null && info.isReassigned())
                     || (!isImmutableOuterBinding(info, declType)
-                            && !capOf(ref).guaranteesDeepImmutability())) {
+                            && !refCap.guaranteesDeepImmutability())) {
                 accum.deterministic = false;
             }
             if (info != null
@@ -1693,44 +1704,46 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 flow.recordActiveTryUnwinds();
             }
             if (imm) {
-                return ValueRef.EMPTY;
+                return EvalResult.of(ValueRef.EMPTY, refCap);
             }
             flow.heap = flow.heap.ensureOuterBinding(decl);
-            return ValueRef.of(new NodeId.OuterBinding(decl));
+            return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), refCap);
         }
         Type selType = ref.type();
+        Capability refCap;
         if (ref.name().equals("STDOUT") || ref.name().equals("STDERR")) {
-            setCap(ref, Capability.MUT_SHARED);
+            refCap = Capability.MUT_SHARED;
         } else if (selType != null && ec.javaResolver.isDeeplyImmutable(selType)) {
-            setCap(ref, Capability.CONST_SHARED);
+            refCap = Capability.CONST_SHARED;
         } else if (ref.refKind() == TypedExpr.VarRefKind.BABBLE_AXIOM) {
-            Capability axCap =
+            refCap =
                     ref.axiomCapability() != null
                             ? ref.axiomCapability()
                             : (selType instanceof Type.Function
                                     ? Capability.CONST_SHARED
                                     : Capability.MUT_SHARED);
-            setCap(ref, axCap);
         } else {
-            setCap(ref, Capability.CONST_SHARED);
+            refCap = Capability.CONST_SHARED;
         }
         if (selType == Type.ANY || selType == Type.NULLABLE_ANY || selType == Type.ERROR) {
             accum.deterministic = false;
             accum.nothrow = false;
             flow.recordActiveTryUnwinds();
-            return ValueRef.EXTERNAL;
+            return EvalResult.of(ValueRef.EXTERNAL, refCap);
         }
         if (tree.typingFacts().exprCallChecks().containsKey(ref.nodeId())) {
             accum.nothrow = false;
             flow.recordActiveTryUnwinds();
         }
         if (ref.refKind() == TypedExpr.VarRefKind.BABBLE_AXIOM) {
-            return (ec.javaResolver.isDeeplyImmutable(selType)
-                            || capOf(ref).guaranteesDeepImmutability())
-                    ? ValueRef.EMPTY
-                    : ValueRef.EXTERNAL;
+            ValueRef axRef =
+                    (ec.javaResolver.isDeeplyImmutable(selType)
+                                    || refCap.guaranteesDeepImmutability())
+                            ? ValueRef.EMPTY
+                            : ValueRef.EXTERNAL;
+            return EvalResult.of(axRef, refCap);
         }
-        return ValueRef.EMPTY;
+        return EvalResult.of(ValueRef.EMPTY, refCap);
     }
 
     private static boolean isDefBindingKind(BindingId.BindingKind kind) {
@@ -1742,7 +1755,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 || kind == BindingId.BindingKind.STATIC_FIELD;
     }
 
-    ValueRef evalMemberRead(
+    EvalResult evalMemberRead(
             TypedExpr sel, TypedExpr recvExpr, String fieldName, String receiverText) {
         return MemberReadEffectAnalyzer.evalMemberRead(
                 this, sel, recvExpr, fieldName, receiverText);
@@ -1760,7 +1773,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return ec.javaResolver.isImmutableConstantValue(type);
     }
 
-    ValueRef checkClosureCaptureEscape(TypedExpr.Lambda lam) {
+    EvalResult checkClosureCaptureEscape(TypedExpr.Lambda lam) {
         return InitEffectAnalyzer.checkClosureCaptureEscape(ec, this, lam);
     }
 
@@ -1804,14 +1817,14 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         TypedTreeWalk.forEachChild(root, child -> scanThisWithoutNestedTypes(child, found));
     }
 
-    ValueRef evalIf(TypedExpr.If ctx) {
-        eval(ctx.condition());
+    EvalResult evalIf(TypedExpr.If ctx) {
+        evalIgnored(ctx.condition());
         EffectFlowState.FlowSnapshot snapshot = flow.snapshot();
         Map<Object, Capability> savedNarrowCaps =
                 InitEffectAnalyzer.applyErasedNarrowCaps(this, ctx.condition());
-        ValueRef thenRef;
+        EvalResult thenRes;
         try {
-            thenRef = eval(ctx.thenBranch());
+            thenRes = eval(ctx.thenBranch());
         } finally {
             for (Map.Entry<Object, Capability> e : savedNarrowCaps.entrySet()) {
                 if (e.getValue() == null) {
@@ -1821,20 +1834,21 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 }
             }
         }
+        ValueRef thenRef = thenRes.ref();
         Capability thenCap =
                 EffectEscapeRules.adaptSamBranchCap(
-                        capOf(ctx.thenBranch()), effectiveType(ctx.thenBranch()), ctx.type());
+                        thenRes.cap(), effectiveType(ctx.thenBranch()), ctx.type());
         boolean thenDead = InitEffectAnalyzer.endsWithReturn(ctx.thenBranch());
         EffectFlowState.FlowSnapshot afterThen = flow.snapshot();
 
         flow.restore(snapshot);
-        ValueRef elseRef = ctx.elseBranch() != null ? eval(ctx.elseBranch()) : ValueRef.EMPTY;
+        EvalResult elseRes =
+                ctx.elseBranch() != null ? eval(ctx.elseBranch()) : EvalResult.EMPTY_CONST_SHARED;
+        ValueRef elseRef = elseRes.ref();
         Capability elseCap =
                 ctx.elseBranch() != null
                         ? EffectEscapeRules.adaptSamBranchCap(
-                                capOf(ctx.elseBranch()),
-                                effectiveType(ctx.elseBranch()),
-                                ctx.type())
+                                elseRes.cap(), effectiveType(ctx.elseBranch()), ctx.type())
                         : Capability.CONST_SHARED;
         boolean elseDead =
                 ctx.elseBranch() != null && InitEffectAnalyzer.endsWithReturn(ctx.elseBranch());
@@ -1842,13 +1856,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
         if (thenDead && !elseDead) {
             flow.restore(afterElse);
-            setCap(ctx, elseCap);
-            return elseRef;
+            return EvalResult.of(elseRef, elseCap);
         }
         if (elseDead && !thenDead) {
             flow.restore(afterThen);
-            setCap(ctx, thenCap);
-            return thenRef;
+            return EvalResult.of(thenRef, thenCap);
         }
         flow.restore(EffectFlowState.FlowSnapshot.join(afterThen, afterElse, false));
         Capability joined =
@@ -1859,17 +1871,16 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     EffectEscapeRules.joinBranchCap(
                             joined, elseCap, effectiveType(ctx.elseBranch()), this);
         }
-        setCap(ctx, joined != null ? joined : Capability.CONST_SHARED);
-        return EffectEscapeRules.joinBranchValues(state, thenRef, elseRef);
+        return EvalResult.of(
+                EffectEscapeRules.joinBranchValues(state, thenRef, elseRef),
+                joined != null ? joined : Capability.CONST_SHARED);
     }
 
-    ValueRef evalWhile(TypedExpr.While ctx) {
+    EvalResult evalWhile(TypedExpr.While ctx) {
         accum.terminating = false;
         accum.stmtHasSideEffect = true;
-        ValueRef[] breakAcc = new ValueRef[1];
-        Capability[] breakCapAcc = new Capability[1];
-        flow.loopBreakRefs.push(breakAcc);
-        flow.loopBreakCaps.push(breakCapAcc);
+        EffectFlowState.LoopBreakAcc breakAcc = new EffectFlowState.LoopBreakAcc();
+        flow.loopBreaks.push(breakAcc);
         ValueRef[] bodyRef = {ValueRef.EMPTY};
         Capability[] bodyCap = {null};
         boolean outerNothrow = accum.nothrow;
@@ -1883,12 +1894,13 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             null,
                             cur -> {
                                 flow.restore(cur);
-                                eval(ctx.condition());
-                                bodyRef[0] = eval(ctx.body());
+                                evalIgnored(ctx.condition());
+                                EvalResult bodyRes = eval(ctx.body());
+                                bodyRef[0] = bodyRes.ref();
                                 bodyCap[0] =
                                         EffectEscapeRules.joinBranchCap(
                                                 bodyCap[0],
-                                                capOf(ctx.body()),
+                                                bodyRes.cap(),
                                                 effectiveType(ctx.body()),
                                                 this);
                                 return flow.snapshot();
@@ -1896,61 +1908,27 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             flow.restore(postLoop);
         } finally {
             flow.loopDepth--;
-            flow.loopBreakRefs.pop();
-            flow.loopBreakCaps.pop();
+            flow.loopBreaks.pop();
             ec.loopNothrow.put(ctx.nodeId(), accum.nothrow);
             accum.nothrow = outerNothrow && accum.nothrow;
         }
-        Capability loopCap = bodyCap[0];
-        if (breakCapAcc[0] != null) {
-            loopCap = loopCap == null ? breakCapAcc[0] : Capability.join(loopCap, breakCapAcc[0]);
+        Capability finalCap = bodyCap[0];
+        if (breakAcc.cap != null) {
+            finalCap = finalCap == null ? breakAcc.cap : Capability.join(finalCap, breakAcc.cap);
         }
-        setCap(ctx, loopCap != null ? loopCap : Capability.CONST_SHARED);
-        return breakAcc[0] != null
-                ? EffectEscapeRules.joinBranchValues(state, bodyRef[0], breakAcc[0])
-                : bodyRef[0];
+        ValueRef finalRef =
+                breakAcc.ref != null
+                        ? EffectEscapeRules.joinBranchValues(state, bodyRef[0], breakAcc.ref)
+                        : bodyRef[0];
+        return EvalResult.of(finalRef, finalCap != null ? finalCap : Capability.CONST_SHARED);
     }
 
-    ValueRef evalBooleanOp(TypedExpr.BooleanOp ctx) {
-        eval(ctx.left());
+    EvalResult evalBooleanOp(TypedExpr.BooleanOp ctx) {
+        evalIgnored(ctx.left());
         EffectFlowState.FlowSnapshot before = flow.snapshot();
-        eval(ctx.right());
+        evalIgnored(ctx.right());
         flow.restore(EffectFlowState.FlowSnapshot.join(before, flow.snapshot(), false));
-        return ValueRef.EMPTY;
-    }
-
-    static Long tryEvalIntegerConstant(TypedExpr expr) {
-        TypedExpr cur = unwrapParens(expr);
-        if (cur instanceof TypedExpr.Literal lit) {
-            if (lit.kind() == TypedExpr.LiteralKind.INT
-                    || lit.kind() == TypedExpr.LiteralKind.LONG
-                    || lit.kind() == TypedExpr.LiteralKind.BYTE
-                    || lit.kind() == TypedExpr.LiteralKind.SHORT) {
-                if (lit.value() instanceof Number num) {
-                    return num.longValue();
-                }
-            }
-            return null;
-        }
-        if (cur instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.NEGATE) {
-            Long inner = tryEvalIntegerConstant(un.operand());
-            return inner != null && inner != Long.MIN_VALUE ? -inner : null;
-        }
-        if (cur instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.BIT_NOT) {
-            Long inner = tryEvalIntegerConstant(un.operand());
-            return inner != null ? ~inner : null;
-        }
-        return null;
-    }
-
-    static boolean isNonZeroIntegerConstant(TypedExpr expr) {
-        Long v = tryEvalIntegerConstant(expr);
-        return v != null && v != 0L;
-    }
-
-    static boolean isPositiveIntegerConstant(TypedExpr expr) {
-        Long v = tryEvalIntegerConstant(expr);
-        return v != null && v > 0L;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
     int resolveParamCallbackIndex(TypedExpr expr) {

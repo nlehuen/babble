@@ -878,14 +878,6 @@ final class EffectEscapeRules {
         return false;
     }
 
-    static void recordLoopBreakCap(
-            EffectFlowState state, Capability valCap, Type valType, EffectDiagnosticPort port) {
-        Capability[] capAcc = state.flow.loopBreakCaps.peek();
-        if (capAcc != null) {
-            capAcc[0] = joinBranchCap(capAcc[0], valCap, valType, port);
-        }
-    }
-
     static Capability adaptSamBranchCap(Capability branchCap, Type branchType, Type targetType) {
         if (branchCap != null && isImplicitSamAdaptation(branchType, targetType)) {
             return branchCap.isBorrowed() ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE;
@@ -911,5 +903,41 @@ final class EffectEscapeRules {
             }
         }
         return false;
+    }
+
+    static Long tryEvalIntegerConstant(org.babblelang.analysis.typed.TypedExpr expr) {
+        org.babblelang.analysis.typed.TypedExpr cur = CoreEffectAnalyzer.unwrapParens(expr);
+        if (cur instanceof org.babblelang.analysis.typed.TypedExpr.Literal lit) {
+            if (lit.kind() == org.babblelang.analysis.typed.TypedExpr.LiteralKind.INT
+                    || lit.kind() == org.babblelang.analysis.typed.TypedExpr.LiteralKind.LONG
+                    || lit.kind() == org.babblelang.analysis.typed.TypedExpr.LiteralKind.BYTE
+                    || lit.kind() == org.babblelang.analysis.typed.TypedExpr.LiteralKind.SHORT) {
+                if (lit.value() instanceof Number num) {
+                    return num.longValue();
+                }
+            }
+            return null;
+        }
+        if (cur instanceof org.babblelang.analysis.typed.TypedExpr.UnaryOp un
+                && un.op() == org.babblelang.analysis.typed.TypedExpr.UnaryKind.NEGATE) {
+            Long inner = tryEvalIntegerConstant(un.operand());
+            return inner != null && inner != Long.MIN_VALUE ? -inner : null;
+        }
+        if (cur instanceof org.babblelang.analysis.typed.TypedExpr.UnaryOp un
+                && un.op() == org.babblelang.analysis.typed.TypedExpr.UnaryKind.BIT_NOT) {
+            Long inner = tryEvalIntegerConstant(un.operand());
+            return inner != null ? ~inner : null;
+        }
+        return null;
+    }
+
+    static boolean isNonZeroIntegerConstant(org.babblelang.analysis.typed.TypedExpr expr) {
+        Long v = tryEvalIntegerConstant(expr);
+        return v != null && v != 0L;
+    }
+
+    static boolean isPositiveIntegerConstant(org.babblelang.analysis.typed.TypedExpr expr) {
+        Long v = tryEvalIntegerConstant(expr);
+        return v != null && v > 0L;
     }
 }

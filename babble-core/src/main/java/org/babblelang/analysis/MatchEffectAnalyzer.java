@@ -43,8 +43,9 @@ final class MatchEffectAnalyzer {
 
     private MatchEffectAnalyzer() {}
 
-    static ValueRef evalMatch(CoreEffectAnalyzer w, TypedExpr.Match ctx) {
-        ValueRef scrutRef = w.eval(ctx.scrutinee());
+    static EvalResult evalMatch(CoreEffectAnalyzer w, TypedExpr.Match ctx) {
+        EvalResult scrutRes = w.eval(ctx.scrutinee());
+        ValueRef scrutRef = scrutRes.ref();
         Type scrutType = w.effectiveType(ctx.scrutinee());
         if (ctx.elseArm() == null
                 && MatchExhaustiveness.containsExternalClosedJavaType(scrutType)) {
@@ -56,7 +57,7 @@ final class MatchEffectAnalyzer {
         ValueRef resultRef = null;
         List<ValueRef> armRefs = new ArrayList<>();
 
-        Capability scrutCap = w.capOf(ctx.scrutinee());
+        Capability scrutCap = scrutRes.cap();
         Capability joinedArmCap = null;
         for (TypedExpr.TypedMatchArm arm : ctx.arms()) {
             w.flow.restore(fallthroughSnap);
@@ -80,7 +81,7 @@ final class MatchEffectAnalyzer {
                             arm.guard().span(),
                             guardLoops,
                             () -> {
-                                w.eval(arm.guard());
+                                w.evalIgnored(arm.guard());
                                 return null;
                             });
                     w.flow.restore(postPatternSnap);
@@ -88,10 +89,11 @@ final class MatchEffectAnalyzer {
             } finally {
                 w.flow.popOperand();
             }
-            ValueRef armRef = w.eval(arm.body());
+            EvalResult armRes = w.eval(arm.body());
+            ValueRef armRef = armRes.ref();
             joinedArmCap =
                     EffectEscapeRules.joinBranchCap(
-                            joinedArmCap, w.capOf(arm.body()), w.effectiveType(arm.body()), w);
+                            joinedArmCap, armRes.cap(), w.effectiveType(arm.body()), w);
             armSnaps.add(w.flow.snapshot());
             armRefs.add(armRef);
             resultRef = resultRef == null ? armRef : ValueRef.join(resultRef, armRef);
@@ -105,28 +107,28 @@ final class MatchEffectAnalyzer {
                         bindPatternRef(w, elseArm.binding(), scrutRef, true, true));
                 w.flow.setBindingCap(elseArm.binding(), scrutCap);
             }
-            ValueRef elseRef = w.eval(elseArm.body());
+            EvalResult elseRes = w.eval(elseArm.body());
+            ValueRef elseRef = elseRes.ref();
             joinedArmCap =
                     EffectEscapeRules.joinBranchCap(
-                            joinedArmCap,
-                            w.capOf(elseArm.body()),
-                            w.effectiveType(elseArm.body()),
-                            w);
+                            joinedArmCap, elseRes.cap(), w.effectiveType(elseArm.body()), w);
             armSnaps.add(w.flow.snapshot());
             armRefs.add(elseRef);
             resultRef = resultRef == null ? elseRef : ValueRef.join(resultRef, elseRef);
         } else {
             armSnaps.add(fallthroughSnap);
         }
-        w.setCap(ctx, joinedArmCap != null ? joinedArmCap : Capability.CONST_SHARED);
         FlowSnapshot merged = armSnaps.get(0);
         for (int i = 1; i < armSnaps.size(); i++) {
             merged = FlowSnapshot.join(merged, armSnaps.get(i), false);
         }
         w.flow.restore(merged);
-        return resultRef != null
-                ? EffectEscapeRules.settleBranchValues(w.state, armRefs, resultRef)
-                : ValueRef.EMPTY;
+        ValueRef settled =
+                resultRef != null
+                        ? EffectEscapeRules.settleBranchValues(w.state, armRefs, resultRef)
+                        : ValueRef.EMPTY;
+        return EvalResult.of(
+                settled, joinedArmCap != null ? joinedArmCap : Capability.CONST_SHARED);
     }
 
     private static Set<LoopId> collectLoopsInExpr(TypedExpr root) {
@@ -345,11 +347,11 @@ final class MatchEffectAnalyzer {
                 }
             }
             case TypedPattern.Range r -> {
-                w.eval(r.low());
-                w.eval(r.high());
+                w.evalIgnored(r.low());
+                w.evalIgnored(r.high());
                 if (r.step() != null) {
-                    w.eval(r.step());
-                    if (!CoreEffectAnalyzer.isPositiveIntegerConstant(r.step())) {
+                    w.evalIgnored(r.step());
+                    if (!EffectEscapeRules.isPositiveIntegerConstant(r.step())) {
                         w.accum.nothrow = false;
                         w.flow.recordActiveTryUnwinds();
                     }
@@ -362,7 +364,7 @@ final class MatchEffectAnalyzer {
             }
             case TypedPattern.Value v -> {
                 if (v.expr() != null) {
-                    w.eval(v.expr());
+                    w.evalIgnored(v.expr());
                     w.applyEffects(
                             w.ec.javaResolver.equalityProfile(
                                     scrutType, w.effectiveType(v.expr())));
@@ -370,7 +372,7 @@ final class MatchEffectAnalyzer {
                 }
             }
             case TypedPattern.Relational rp -> {
-                w.eval(rp.rhs());
+                w.evalIgnored(rp.rhs());
                 Type rhsType = w.effectiveType(rp.rhs());
                 String op = rp.op();
                 if ("==".equals(op) || "!=".equals(op) || "<>".equals(op)) {
@@ -388,7 +390,7 @@ final class MatchEffectAnalyzer {
                             mp.membershipTarget(),
                             mp.span(),
                             mp.container(),
-                            w.eval(mp.container()),
+                            w.eval(mp.container()).ref(),
                             null,
                             scrutRef);
             case TypedPattern.Bind bp -> {
@@ -596,8 +598,8 @@ final class MatchEffectAnalyzer {
     }
 
     /** Effects of {@code x in c} and {@code x not in c}, the same as {@code case in c}. */
-    static ValueRef evalIn(CoreEffectAnalyzer w, TypedExpr.In in) {
-        ValueRef valueRef = w.eval(in.left());
+    static EvalResult evalIn(CoreEffectAnalyzer w, TypedExpr.In in) {
+        ValueRef valueRef = w.eval(in.left()).ref();
         w.flow.pushOperand(valueRef);
         try {
             applyMembershipEffects(
@@ -605,13 +607,13 @@ final class MatchEffectAnalyzer {
                     in.membershipTarget(),
                     in,
                     in.right(),
-                    w.eval(in.right()),
+                    w.eval(in.right()).ref(),
                     in.left(),
                     valueRef);
         } finally {
             w.flow.popOperand();
         }
-        return ValueRef.EMPTY;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
     private static void applyMembershipEffects(
@@ -638,7 +640,16 @@ final class MatchEffectAnalyzer {
                 boolean map = mt.kind() == LoweringTargets.MembershipKind.MAP;
                 String method = map ? "containsKey" : "contains";
                 if (OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
-                                w, siteKey, method, container, contRef, contType, value, valueRef)
+                                w,
+                                siteKey,
+                                method,
+                                container,
+                                contRef,
+                                w.capOf(container),
+                                contType,
+                                value,
+                                valueRef,
+                                value != null ? w.capOf(value) : null)
                         == null) {
                     applyJavaMembership(
                             w,

@@ -28,9 +28,10 @@ import org.babblelang.runtime.jvm.Operators;
 final class OperatorAndLoopEffectAnalyzer {
     private OperatorAndLoopEffectAnalyzer() {}
 
-    static ValueRef evalFor(CoreEffectAnalyzer w, TypedExpr.For ctx) {
+    static EvalResult evalFor(CoreEffectAnalyzer w, TypedExpr.For ctx) {
         EffectChecker ec = w.ec;
-        ValueRef iterRef = w.eval(ctx.iterable());
+        EvalResult iterEval = w.eval(ctx.iterable());
+        ValueRef iterRef = iterEval.ref();
         Type iterType = w.effectiveType(ctx.iterable());
         TypedExpr.ForInfo info = ctx.forInfo();
         boolean trackConcurrentMut = false;
@@ -58,14 +59,12 @@ final class OperatorAndLoopEffectAnalyzer {
         final boolean loopDiscarded = ctx == w.flow.discardedExprKey;
         final ValueRef loopElemRef = elemRef;
         Capability rawElemCap =
-                resolveForElementCapability(ec, iterType, w.capOf(ctx.iterable()), loopVarType);
+                resolveForElementCapability(ec, iterType, iterEval.cap(), loopVarType);
         Type seqElemType = ec.host.extractSequenceElement(iterType);
         final Capability loopElemCap =
                 EffectEscapeRules.adaptSamBranchCap(rawElemCap, seqElemType, loopVarType);
-        ValueRef[] breakAcc = new ValueRef[1];
-        Capability[] breakCapAcc = new Capability[1];
-        w.flow.loopBreakRefs.push(breakAcc);
-        w.flow.loopBreakCaps.push(breakCapAcc);
+        EffectFlowState.LoopBreakAcc breakAcc = new EffectFlowState.LoopBreakAcc();
+        w.flow.loopBreaks.push(breakAcc);
         EffectFlowState.ActiveForLoop activeLoop =
                 trackConcurrentMut ? new EffectFlowState.ActiveForLoop(iterRef) : null;
         if (activeLoop != null) {
@@ -95,10 +94,11 @@ final class OperatorAndLoopEffectAnalyzer {
                                 if (loopKey != null) {
                                     w.flow.setBindingCap(loopKey, loopElemCap);
                                 }
-                                bodyRef[0] = w.evalBlockExpr(ctx.body(), loopDiscarded);
+                                EvalResult iterBodyRes = w.evalBlockExpr(ctx.body(), loopDiscarded);
+                                bodyRef[0] = iterBodyRes.ref();
                                 Capability iterBodyCap =
                                         EffectEscapeRules.adaptSamBranchCap(
-                                                w.capOf(ctx.body()),
+                                                iterBodyRes.cap(),
                                                 w.effectiveType(ctx.body()),
                                                 ctx.type());
                                 bodyCap[0] =
@@ -143,17 +143,17 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.tree.lowering().setForEffects(ctx.nodeId(), loopEff);
                 ec.host.loweringSink().onForEffects(ctx.astOrigin(), loopEff);
             }
-            w.flow.loopBreakRefs.pop();
-            w.flow.loopBreakCaps.pop();
+            w.flow.loopBreaks.pop();
         }
-        Capability loopCap = bodyCap[0];
-        if (breakCapAcc[0] != null) {
-            loopCap = loopCap == null ? breakCapAcc[0] : Capability.join(loopCap, breakCapAcc[0]);
+        Capability finalCap = bodyCap[0];
+        if (breakAcc.cap != null) {
+            finalCap = finalCap == null ? breakAcc.cap : Capability.join(finalCap, breakAcc.cap);
         }
-        w.setCap(ctx, loopCap != null ? loopCap : Capability.CONST_SHARED);
-        return breakAcc[0] != null
-                ? EffectEscapeRules.joinBranchValues(w.state, bodyRef[0], breakAcc[0])
-                : bodyRef[0];
+        ValueRef finalRef =
+                breakAcc.ref != null
+                        ? EffectEscapeRules.joinBranchValues(w.state, bodyRef[0], breakAcc.ref)
+                        : bodyRef[0];
+        return EvalResult.of(finalRef, finalCap != null ? finalCap : Capability.CONST_SHARED);
     }
 
     private static boolean isSelfJavaIterator(Type iterType) {
@@ -211,60 +211,64 @@ final class OperatorAndLoopEffectAnalyzer {
         return joined != null ? joined : Capability.CONST_BORROWED;
     }
 
-    static ValueRef checkCompoundAssignEffects(
+    static EvalResult checkCompoundAssignEffects(
             CoreEffectAnalyzer w,
             String op,
             Type lhsType,
             ValueRef lhsRef,
-            ValueRef rhsRef,
+            Capability lhsCap,
+            EvalResult rhsEval,
             TypedExpr assign,
             TypedExpr recv,
             TypedExpr rhsExpr) {
         Type resType = assign.type();
         if (resType == Type.ERROR || lhsType == Type.ERROR || w.hasPriorDiagnostic(assign)) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         String opMethod = Operators.method(op);
         if (opMethod != null && lhsType != null) {
-            ValueRef opRef =
+            EvalResult opRes =
                     applyOperatorMethodEffects(
                             w,
                             assign,
                             opMethod,
                             recv != null ? recv : assign,
                             lhsRef,
+                            lhsCap != null ? lhsCap : Capability.CONST_BORROWED,
                             lhsType,
                             rhsExpr,
-                            rhsRef);
-            if (opRef != null) {
-                return opRef;
+                            rhsEval.ref(),
+                            rhsEval.cap());
+            if (opRes != null) {
+                return opRes;
             }
         }
         if ("+".equals(op) && resType == Type.STRING) {
             Type rhsType = w.effectiveType(rhsExpr);
             w.applyEffects(w.ec.javaResolver.toStringProfile(rhsType));
             if (rhsType instanceof Type.Array) {
-                w.recordTargetRead(rhsRef, rhsType);
+                w.recordTargetRead(rhsEval.ref(), rhsType);
             }
         } else if (("//".equals(op) || "mod".equals(op) || "%".equals(op))
                 && !(resType instanceof Type.Instance)
-                && !w.isNonZeroIntegerConstant(rhsExpr)) {
+                && !EffectEscapeRules.isNonZeroIntegerConstant(rhsExpr)) {
             w.accum.nothrow = false;
             w.flow.recordActiveTryUnwinds();
         }
-        w.setCap(assign, Capability.CONST_SHARED);
-        return ValueRef.EMPTY;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
-    static ValueRef evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {
-        ValueRef leftRef = w.eval(bin.left());
+    static EvalResult evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {
+        EvalResult leftEval = w.eval(bin.left());
+        ValueRef leftRef = leftEval.ref();
         w.flow.pushOperand(leftRef);
-        ValueRef rightRef;
+        EvalResult rightEval;
         try {
-            rightRef = w.eval(bin.right());
+            rightEval = w.eval(bin.right());
         } finally {
             w.flow.popOperand();
         }
+        ValueRef rightRef = rightEval.ref();
         String op = bin.op();
         Type lt = w.effectiveType(bin.left());
         Type rt = w.effectiveType(bin.right());
@@ -273,14 +277,23 @@ final class OperatorAndLoopEffectAnalyzer {
                 || lt == Type.ERROR
                 || rt == Type.ERROR
                 || w.hasPriorDiagnostic(bin)) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         String opMethod = Operators.method(op);
         if (opMethod != null) {
-            ValueRef opRef =
+            EvalResult opRes =
                     applyOperatorMethodEffects(
-                            w, bin, opMethod, bin.left(), leftRef, lt, bin.right(), rightRef);
-            if (opRef != null) {
+                            w,
+                            bin,
+                            opMethod,
+                            bin.left(),
+                            leftRef,
+                            leftEval.cap(),
+                            lt,
+                            bin.right(),
+                            rightRef,
+                            rightEval.cap());
+            if (opRes != null) {
                 boolean allInstances = true;
                 for (Type m : Type.membersOf(lt)) {
                     if (!(m instanceof Type.Instance)) {
@@ -289,14 +302,14 @@ final class OperatorAndLoopEffectAnalyzer {
                     }
                 }
                 if (allInstances) {
-                    return opRef;
+                    return opRes;
                 }
                 applyBuiltinBinaryEffects(w, bin, op, lt, rt, res, leftRef, rightRef);
-                return opRef;
+                return opRes;
             }
         }
         applyBuiltinBinaryEffects(w, bin, op, lt, rt, res, leftRef, rightRef);
-        return ValueRef.EMPTY;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
     private static void applyBuiltinBinaryEffects(
@@ -346,7 +359,7 @@ final class OperatorAndLoopEffectAnalyzer {
             }
             case "mod", "//" -> {
                 if (!(lt instanceof Type.Instance)
-                        && !CoreEffectAnalyzer.isNonZeroIntegerConstant(bin.right())) {
+                        && !EffectEscapeRules.isNonZeroIntegerConstant(bin.right())) {
                     w.accum.nothrow = false;
                     w.flow.recordActiveTryUnwinds();
                 }
@@ -355,15 +368,17 @@ final class OperatorAndLoopEffectAnalyzer {
         }
     }
 
-    static ValueRef applyOperatorMethodEffects(
+    static EvalResult applyOperatorMethodEffects(
             CoreEffectAnalyzer w,
             Object at,
             String methodName,
             TypedExpr recvExpr,
             ValueRef recvRef,
+            Capability recvCap,
             Type recvType,
             TypedExpr argExpr,
-            ValueRef argRef) {
+            ValueRef argRef,
+            Capability argCap) {
         EffectChecker ec = w.ec;
         Type unwrapped = recvType;
         List<Type.Instance> insts = new ArrayList<>();
@@ -390,13 +405,15 @@ final class OperatorAndLoopEffectAnalyzer {
                     iface ? -1 : roc.directCallableId(),
                     recvExpr,
                     recvRef,
+                    recvCap,
                     recvType,
                     argExpr,
                     argRef,
+                    argCap,
                     resType);
         }
-        ValueRef joined = null;
-        Capability joinedRetCap = null;
+        ValueRef joinedRef = null;
+        Capability joinedCap = null;
         for (Type.Instance inst : insts) {
             TypeDescriptor.Member member = ec.host.findMember(inst.descriptor(), methodName);
             if (member == null) {
@@ -412,7 +429,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         cid = w.tree.typingFacts().functionLiteralId(tf);
                     }
                 }
-                ValueRef o =
+                EvalResult o =
                         applyOperatorFnEffects(
                                 w,
                                 at,
@@ -421,19 +438,18 @@ final class OperatorAndLoopEffectAnalyzer {
                                 cid,
                                 recvExpr,
                                 recvRef,
+                                recvCap,
                                 recvType,
                                 argExpr,
                                 argRef,
+                                argCap,
                                 resType);
-                joined = joined == null ? o : ValueRef.join(joined, o);
-                if (at instanceof TypedExpr te) {
-                    Capability rc = w.capOf(te);
-                    joinedRetCap = joinedRetCap == null ? rc : Capability.join(joinedRetCap, rc);
-                }
+                joinedRef = joinedRef == null ? o.ref() : ValueRef.join(joinedRef, o.ref());
+                joinedCap = joinedCap == null ? o.cap() : Capability.join(joinedCap, o.cap());
             } else if (mt instanceof Type.Overloaded ov) {
                 for (Type.Function tf : ov.alternatives()) {
                     int cid = iface ? -1 : w.tree.typingFacts().functionLiteralId(tf);
-                    ValueRef o =
+                    EvalResult o =
                             applyOperatorFnEffects(
                                     w,
                                     at,
@@ -442,26 +458,21 @@ final class OperatorAndLoopEffectAnalyzer {
                                     cid,
                                     recvExpr,
                                     recvRef,
+                                    recvCap,
                                     recvType,
                                     argExpr,
                                     argRef,
+                                    argCap,
                                     resType);
-                    joined = joined == null ? o : ValueRef.join(joined, o);
-                    if (at instanceof TypedExpr te) {
-                        Capability rc = w.capOf(te);
-                        joinedRetCap =
-                                joinedRetCap == null ? rc : Capability.join(joinedRetCap, rc);
-                    }
+                    joinedRef = joinedRef == null ? o.ref() : ValueRef.join(joinedRef, o.ref());
+                    joinedCap = joinedCap == null ? o.cap() : Capability.join(joinedCap, o.cap());
                 }
             }
         }
-        if (at instanceof TypedExpr te && joinedRetCap != null) {
-            w.setCap(te, joinedRetCap);
-        }
-        return joined;
+        return joinedRef == null ? null : EvalResult.of(joinedRef, joinedCap);
     }
 
-    private static ValueRef applyOperatorFnEffects(
+    private static EvalResult applyOperatorFnEffects(
             CoreEffectAnalyzer w,
             Object at,
             String methodName,
@@ -469,9 +480,11 @@ final class OperatorAndLoopEffectAnalyzer {
             int targetCid,
             TypedExpr recvExpr,
             ValueRef recvRef,
+            Capability recvCap,
             Type recvType,
             TypedExpr argExpr,
             ValueRef argRef,
+            Capability rawArgCap,
             Type resType) {
         EffectChecker ec = w.ec;
         EffectChecker.CallableSummary sum = targetCid > 0 ? ec.summaries.get(targetCid) : null;
@@ -519,12 +532,12 @@ final class OperatorAndLoopEffectAnalyzer {
         boolean recvShallow = sum == null || !sum.deepMutThis();
         boolean recvWritesRef = sum == null || sum.receiverMode().mayWriteRef();
         if (eff.mutThis()) {
-            if (!w.capOf(recvExpr).isMut()) {
+            if (!recvCap.isMut()) {
                 w.reportOnce(
                         "Cannot call mut method "
                                 + methodName
                                 + " on "
-                                + w.capOf(recvExpr).display()
+                                + recvCap.display()
                                 + " value",
                         at);
             }
@@ -626,7 +639,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 Type paramType = tf.parameters().get(0).type();
                 Capability argCap =
                         EffectEscapeRules.adaptSamBranchCap(
-                                w.capOf(argExpr), w.effectiveType(argExpr), paramType);
+                                rawArgCap != null ? rawArgCap : w.capOf(argExpr),
+                                w.effectiveType(argExpr),
+                                paramType);
                 if (!argCap.isMut()) {
                     reportedParamCapError = true;
                     w.reportOnce(
@@ -725,37 +740,24 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
         boolean fnRes = resType instanceof Type.Function || resType instanceof Type.Overloaded;
-        if (at instanceof TypedExpr te) {
-            Capability retCap;
-            if (immRes && !fnRes) {
-                retCap = Capability.CONST_SHARED;
-            } else {
-                org.babblelang.analysis.typed.TypedCallable tc =
-                        targetCid > 0 ? w.tree.callable(targetCid) : null;
-                if (tc != null
-                        && tc.declaredReturnType() == null
-                        && sum != null
-                        && sum.returnCapability() != null) {
-                    retCap = sum.returnCapability();
-                } else if (tf.returnCapability() != null) {
-                    retCap = tf.returnCapability();
-                } else if (sum != null && sum.returnCapability() != null) {
-                    retCap = sum.returnCapability();
-                } else {
-                    retCap = eff.uniqueResult() ? Capability.MUT_UNIQUE : Capability.CONST_BORROWED;
-                }
-            }
-            w.setCap(te, retCap);
-        }
+        Capability retCap =
+                w.calls.resolveBabbleReturnCap(
+                        at instanceof TypedExpr te ? te : null,
+                        tf,
+                        sum,
+                        resType,
+                        true,
+                        recvCap,
+                        recvType);
         if (immRes && !fnRes) {
-            return ValueRef.EMPTY;
+            return EvalResult.of(ValueRef.EMPTY, retCap);
         }
         int siteId =
                 at instanceof TypedExpr te && te.nodeId() > 0
                         ? te.nodeId()
                         : w.flow.syntheticSiteId(at);
         if (eff.uniqueResult()) {
-            return w.flow.allocate(siteId, Ownership.UNIQUE, null);
+            return EvalResult.of(w.flow.allocate(siteId, Ownership.UNIQUE, null), retCap);
         }
         boolean known = sum != null && sum.returnKnown();
         boolean resultDiscarded = at != null && at == w.flow.discardedExprKey;
@@ -784,12 +786,14 @@ final class OperatorAndLoopEffectAnalyzer {
             }
         }
         if (out.isEmpty()) {
-            return fnRes ? ValueRef.EMPTY : w.flow.allocate(siteId, Ownership.UNIQUE, null);
+            return EvalResult.of(
+                    fnRes ? ValueRef.EMPTY : w.flow.allocate(siteId, Ownership.UNIQUE, null),
+                    retCap);
         }
         if (!resultDiscarded && w.flow.heap.isOwnedShell(out)) {
             EffectEscapeRules.demoteKeepLocalFresh(w.state, out);
         }
-        return out.withoutSourceBinding();
+        return EvalResult.of(out.withoutSourceBinding(), retCap);
     }
 
     private static boolean isRestParamExpr(TypedExpr expr, CoreEffectAnalyzer w) {
@@ -1200,18 +1204,20 @@ final class OperatorAndLoopEffectAnalyzer {
         }
     }
 
-    static ValueRef evalRange(CoreEffectAnalyzer w, TypedExpr.RangeExpr range) {
-        ValueRef leftRef = w.eval(range.start());
+    static EvalResult evalRange(CoreEffectAnalyzer w, TypedExpr.RangeExpr range) {
+        EvalResult leftEval = w.eval(range.start());
+        ValueRef leftRef = leftEval.ref();
         w.flow.pushOperand(leftRef);
-        ValueRef rightRef;
+        EvalResult rightEval;
         try {
-            rightRef = w.eval(range.end());
+            rightEval = w.eval(range.end());
         } finally {
             w.flow.popOperand();
         }
+        ValueRef rightRef = rightEval.ref();
         Type res = range.type();
         if (res == Type.ERROR || w.hasPriorDiagnostic(range)) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         Type elem = Type.rangeElement(res);
         if (elem != null
@@ -1222,7 +1228,7 @@ final class OperatorAndLoopEffectAnalyzer {
             w.flow.recordActiveTryUnwinds();
         }
         if (w.ec.javaResolver.isDeeplyImmutable(res)) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         ValueRef rangeRef = w.flow.allocate(range.nodeId(), Ownership.UNIQUE, null);
         Type leftType = w.effectiveType(range.start());
@@ -1251,6 +1257,13 @@ final class OperatorAndLoopEffectAnalyzer {
             }
             w.markStoredRef(rightRef, "range", range.end());
         }
-        return rangeRef;
+        Capability rangeCap =
+                (leftEval.cap().isBorrowed() || rightEval.cap().isBorrowed())
+                        ? Capability.CONST_BORROWED
+                        : (leftEval.cap().guaranteesDeepImmutability()
+                                        && rightEval.cap().guaranteesDeepImmutability()
+                                ? Capability.CONST_SHARED
+                                : Capability.MUT_UNIQUE);
+        return EvalResult.of(rangeRef, rangeCap);
     }
 }
