@@ -450,7 +450,7 @@ jobs:
   trigger-blog-deploy:
     name: Trigger blog-2018 deploy
     needs: [changes, ci]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.changes.outputs.docs_only != 'true'
+    if: always() && needs.ci.result == 'success' && needs.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
     - name: Check GitHub App configuration
