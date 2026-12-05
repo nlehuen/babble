@@ -204,8 +204,8 @@ log.size()`
 
     async function init() {
       const candidates = [
-        { mjs: './target/babblebabble-playground.mjs', wasm: './target/babblebabble-playground.wasm' },
-        { mjs: './babblebabble.mjs', wasm: './babblebabble.wasm' }
+        { mjs: './babblebabble.mjs', wasm: './babblebabble.wasm' },
+        { mjs: './target/babblebabble-playground.mjs', wasm: './target/babblebabble-playground.wasm' }
       ];
       let lastErr = null;
       for (const candidate of candidates) {

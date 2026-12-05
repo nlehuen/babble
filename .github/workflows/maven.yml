@@ -446,3 +446,43 @@ jobs:
           echo "::error::One or more CI jobs failed."
           exit 1
         fi
+
+  trigger-blog-deploy:
+    name: Trigger blog-2018 deploy
+    needs: [changes, ci]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check GitHub App configuration
+      id: app-check
+      env:
+        APP_ID: ${{ vars.BLOG_DEPLOYER_CLIENT_ID }}
+        APP_KEY: ${{ secrets.BLOG_DEPLOYER_PRIVATE_KEY }}
+      run: |
+        if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+          echo "::notice::Skipping blog-2018 deploy trigger until BLOG_DEPLOYER_CLIENT_ID and BLOG_DEPLOYER_PRIVATE_KEY are configured."
+          echo "configured=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Mint dispatch token for blog-2018
+      id: app-token
+      if: steps.app-check.outputs.configured == 'true'
+      uses: actions/create-github-app-token@v3
+      with:
+        client-id: ${{ vars.BLOG_DEPLOYER_CLIENT_ID }}
+        private-key: ${{ secrets.BLOG_DEPLOYER_PRIVATE_KEY }}
+        owner: nlehuen
+        repositories: blog-2018
+        permission-actions: write
+
+    - name: Dispatch blog-2018 deploy workflow
+      if: steps.app-check.outputs.configured == 'true'
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+      run: |
+        gh workflow run deploy.yml \
+          --repo nlehuen/blog-2018 \
+          --ref master \
+          -f babble_ref="${{ github.sha }}"
