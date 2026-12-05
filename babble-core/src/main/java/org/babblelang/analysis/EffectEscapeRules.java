@@ -177,23 +177,16 @@ final class EffectEscapeRules {
             }
         }
         if (target.nodes().isEmpty()) {
-            // Mutating an unknown/empty target without nodes defaults to non-hermetic external.
-            state.accum.hermetic = false;
-            if (state.config.constrainedPureOrHermetic()) {
-                port.report(
-                        "Cannot mutate external object in "
-                                + (state.config.explicitVolatile() ? "volatile" : "pure")
-                                + " function ("
-                                + reason
-                                + "): mark function as io",
-                        atKey);
-            }
+            // Empty target (null literal, unreachable code, or pre-assignment loop iteration):
+            // dereferencing null throws at runtime and cannot mutate external state.
             return;
         }
         RootSummary own = state.flow.heap.owners(target.nodes(), shallow);
         // Confined mutation of an unrooted owned local (or consumed unique param) stays
         // pure/hermetic.
-        if (onlyConsumedUniqueParams(state, own) && state.flow.heap.isOwnedShell(target)) {
+        if (onlyConsumedUniqueParams(state, own)
+                && own.callbackReturns().isEmpty()
+                && state.flow.heap.isOwnedShell(target)) {
             return;
         }
         recordMutatedOuterDecls(state, own, shallow);
@@ -302,8 +295,9 @@ final class EffectEscapeRules {
         RootSummary targetOwners =
                 target != null ? state.flow.heap.owners(target.nodes(), true) : RootSummary.EMPTY;
         boolean confinedToLocal =
-                onlyConsumedUniqueParams(state, targetOwners)
-                        && target != null
+                target != null
+                        && !target.nodes().isEmpty()
+                        && onlyConsumedUniqueParams(state, targetOwners)
                         && state.flow.heap.isOwnedShell(target);
         boolean storingIntoConstructingThis =
                 state.flow.constructingSelf
@@ -350,7 +344,10 @@ final class EffectEscapeRules {
         }
         RootSummary targetOwners =
                 target != null ? state.flow.heap.owners(target.nodes(), true) : RootSummary.EMPTY;
-        if (targetOwners.isEmpty() && target != null && state.flow.heap.isOwnedShell(target)) {
+        if (target != null
+                && !target.nodes().isEmpty()
+                && onlyConsumedUniqueParams(state, targetOwners)
+                && state.flow.heap.isOwnedShell(target)) {
             return false;
         }
         CallContract.CallbackReturnSink sink = null;

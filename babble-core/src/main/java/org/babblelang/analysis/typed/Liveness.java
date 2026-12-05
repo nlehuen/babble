@@ -10,7 +10,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 import org.babblelang.analysis.model.Type;
 
 /**
@@ -50,48 +49,25 @@ public final class Liveness {
 
         /** Returns {@code true} iff {@code binding} may be read after {@code exprNodeId}. */
         public boolean isLiveAfter(int exprNodeId, BindingId binding) {
-            if (binding == null) {
-                return false;
-            }
-            Integer slot = slots.get(binding);
-            if (slot == null) {
-                return false;
-            }
-            BitSet bits = liveAfterExpr.get(exprNodeId);
-            return bits != null && bits.get(slot);
+            return binding != null && liveBindingsAfter(exprNodeId).contains(binding);
         }
 
         /** Returns all bindings live after {@code exprNodeId}. */
         public Set<BindingId> liveBindingsAfter(int exprNodeId) {
-            BitSet bits = liveAfterExpr.get(exprNodeId);
-            if (bits == null || bits.isEmpty()) {
-                return Set.of();
-            }
-            Set<BindingId> out = new LinkedHashSet<>();
-            for (int i = bits.nextSetBit(0); i >= 0; i = bits.nextSetBit(i + 1)) {
-                out.add(bindings.get(i));
-            }
-            return Collections.unmodifiableSet(out);
-        }
-
-        /** Invokes {@code action} for each binding live after {@code exprNodeId} without copies. */
-        public void forEachLiveAfter(int exprNodeId, Consumer<BindingId> action) {
-            BitSet bits = liveAfterExpr.get(exprNodeId);
-            if (bits == null || bits.isEmpty()) {
-                return;
-            }
-            for (int i = bits.nextSetBit(0); i >= 0; i = bits.nextSetBit(i + 1)) {
-                action.accept(bindings.get(i));
-            }
+            return decodeBindings(liveAfterExpr.get(exprNodeId));
         }
 
         /** Returns the bindings live at entry to the analyzed body. */
         public Set<BindingId> entryLiveBindings() {
-            if (entryLive.isEmpty()) {
+            return decodeBindings(entryLive);
+        }
+
+        private Set<BindingId> decodeBindings(BitSet bits) {
+            if (bits == null || bits.isEmpty()) {
                 return Set.of();
             }
             Set<BindingId> out = new LinkedHashSet<>();
-            for (int i = entryLive.nextSetBit(0); i >= 0; i = entryLive.nextSetBit(i + 1)) {
+            for (int i = bits.nextSetBit(0); i >= 0; i = bits.nextSetBit(i + 1)) {
                 out.add(bindings.get(i));
             }
             return Collections.unmodifiableSet(out);
@@ -263,29 +239,27 @@ public final class Liveness {
 
     private static boolean canThrow(TypedExpr expr) {
         return switch (expr) {
-            case TypedExpr.Literal ignored -> false;
-            case TypedExpr.ThisRef ignored -> false;
-            case TypedExpr.SuperRef ignored -> false;
-            case TypedExpr.RecurseRef ignored -> false;
-            case TypedExpr.CoreTypeRef ignored -> false;
-            case TypedExpr.NoOp ignored -> false;
-            case TypedExpr.Lambda ignored -> false;
-            case TypedExpr.TypeDeclExpr ignored -> false;
-            case TypedExpr.Break ignored -> false;
-            case TypedExpr.Continue ignored -> false;
-            case TypedExpr.Return ignored -> false;
-            case TypedExpr.LocalDecl ignored -> false;
-            case TypedExpr.Block ignored -> false;
-            case TypedExpr.If ignored -> false;
-            case TypedExpr.While ignored -> false;
-            case TypedExpr.Forever ignored -> false;
-            case TypedExpr.Literally ignored -> false;
-            case TypedExpr.Try ignored -> false;
-            case TypedExpr.BooleanOp ignored -> false;
-            case TypedExpr.Widen ignored -> false;
-            case TypedExpr.TypeTest ignored -> false;
-            case TypedExpr.TypeApplyExpr ignored -> false;
-            case TypedExpr.OverloadLiteral ignored -> false;
+            case TypedExpr.Throw ignored -> true;
+            case TypedExpr.CallBabble ignored -> true;
+            case TypedExpr.CallMethod ignored -> true;
+            case TypedExpr.CallJava ignored -> true;
+            case TypedExpr.CallSuper ignored -> true;
+            case TypedExpr.CallCollection ignored -> true;
+            case TypedExpr.InvokeValue ignored -> true;
+            case TypedExpr.NewBabble ignored -> true;
+            case TypedExpr.ArrayNew ignored -> true;
+            case TypedExpr.CollectionNew ignored -> true;
+            case TypedExpr.FieldRead ignored -> true;
+            case TypedExpr.JavaFieldRead ignored -> true;
+            case TypedExpr.BoundMethod ignored -> true;
+            case TypedExpr.UnaryOp ignored -> true;
+            case TypedExpr.BinaryOp ignored -> true;
+            case TypedExpr.RangeExpr ignored -> true;
+            case TypedExpr.NonNullAssert ignored -> true;
+            case TypedExpr.TypeCast ignored -> true;
+            case TypedExpr.In ignored -> true;
+            case TypedExpr.For ignored -> true;
+            case TypedExpr.Match ignored -> true;
             case TypedExpr.Assign a -> a.compoundOp() != null;
             case TypedExpr.FieldWrite fw ->
                     fw.compoundOp() != null
@@ -298,7 +272,7 @@ public final class Liveness {
             case TypedExpr.VarRef v ->
                     v.refKind() == TypedExpr.VarRefKind.LOCAL
                             || v.refKind() == TypedExpr.VarRefKind.GLOBAL;
-            default -> true;
+            default -> false;
         };
     }
 

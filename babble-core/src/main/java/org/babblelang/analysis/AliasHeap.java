@@ -162,37 +162,6 @@ final class AliasHeap {
                     captures);
         }
 
-        HeapNode withClearedIndexed() {
-            if (indexedElements.isEmpty()) {
-                return this;
-            }
-            return new HeapNode(
-                    id,
-                    ownership,
-                    summary,
-                    fields,
-                    wildcardFields,
-                    flushIndexedInto(elements, indexedElements),
-                    Map.of(),
-                    captures);
-        }
-
-        HeapNode withCaptures(CaptureInfo nextCaptures) {
-            CaptureInfo norm = nextCaptures != null && nextCaptures.isEmpty() ? null : nextCaptures;
-            if (Objects.equals(captures, norm)) {
-                return this;
-            }
-            return new HeapNode(
-                    id,
-                    ownership,
-                    summary,
-                    fields,
-                    wildcardFields,
-                    elements,
-                    indexedElements,
-                    norm);
-        }
-
         HeapNode asSummary(NodeId targetId) {
             Set<NodeId> mergedElems = flushIndexedInto(elements, indexedElements);
             return new HeapNode(
@@ -442,6 +411,9 @@ final class AliasHeap {
      */
     AliasHeap seedParam(int index, boolean uniqueParam) {
         NodeId.Param p = new NodeId.Param(index);
+        if (nodes.containsKey(p)) {
+            return this;
+        }
         if (uniqueParam) {
             return withNode(
                     new HeapNode(
@@ -477,6 +449,9 @@ final class AliasHeap {
      */
     AliasHeap seedThis() {
         NodeId.This t = NodeId.This.INSTANCE;
+        if (nodes.containsKey(t)) {
+            return this;
+        }
         NodeId.Region reg = new NodeId.Region(t);
         Map<NodeId, HeapNode> next = new LinkedHashMap<>(nodes);
         next.put(reg, selfLoopingRegion(reg, Ownership.SHARED));
@@ -587,27 +562,6 @@ final class AliasHeap {
             return withNode(freshSum);
         }
         return withNode(HeapNode.join(existing, freshSum, false));
-    }
-
-    /** Attaches or merges {@link CaptureInfo} onto every node in {@code ref}. */
-    AliasHeap attachCaptures(ValueRef ref, CaptureInfo captures) {
-        if (ref == null || ref.nodes().isEmpty() || captures == null || captures.isEmpty()) {
-            return this;
-        }
-        Map<NodeId, HeapNode> next = new LinkedHashMap<>(nodes);
-        boolean changed = false;
-        for (NodeId id : ref.nodes()) {
-            HeapNode cur = next.get(id);
-            if (cur != null) {
-                CaptureInfo merged = CaptureInfo.join(cur.captures(), captures);
-                HeapNode updated = cur.withCaptures(merged);
-                if (updated != cur) {
-                    next.put(id, updated);
-                    changed = true;
-                }
-            }
-        }
-        return changed ? new AliasHeap(next) : this;
     }
 
     // ---------------------------------------------------------------- field read & write (§5.3
@@ -1197,26 +1151,6 @@ final class AliasHeap {
     }
 
     /**
-     * Evicts {@code indexedElements} (flushing into {@code elements}) on all {@code pinnedNodes}.
-     */
-    AliasHeap evictIndexedOnPinned(Set<NodeId> pinnedNodes) {
-        if (pinnedNodes == null || pinnedNodes.isEmpty()) {
-            return this;
-        }
-        Map<NodeId, HeapNode> next = null;
-        for (NodeId id : pinnedNodes) {
-            HeapNode cur = nodes.get(id);
-            if (cur != null && !cur.indexedElements().isEmpty()) {
-                if (next == null) {
-                    next = new LinkedHashMap<>(nodes);
-                }
-                next.put(id, cur.withClearedIndexed());
-            }
-        }
-        return next != null ? new AliasHeap(next) : this;
-    }
-
-    /**
      * Havocs every node reachable from a {@code mut} call argument (§5.3 rule 10, Law 11).
      *
      * <p>Adds weak {@code wildcardFields} and {@code elements} edges to {@code C = storedTargets ∪
@@ -1225,23 +1159,6 @@ final class AliasHeap {
      * external, non-unique, or internal aliasing demotes {@code UNIQUE} nodes in {@code G} to
      * {@code LOCAL_FRESH} (and evicts {@code indexedElements}).
      */
-    AliasHeap havocMutGraph(
-            ValueRef argRef,
-            Set<NodeId> storedTargets,
-            boolean mayInternalAlias,
-            boolean isHermetic) {
-        return havocMutGraph(argRef, storedTargets, false, mayInternalAlias, isHermetic);
-    }
-
-    AliasHeap havocMutGraph(
-            ValueRef argRef,
-            Set<NodeId> storedTargets,
-            boolean shallow,
-            boolean mayInternalAlias,
-            boolean isHermetic) {
-        return havocMutGraph(this, argRef, storedTargets, shallow, mayInternalAlias, isHermetic);
-    }
-
     AliasHeap havocMutGraph(
             AliasHeap preCallHeap,
             ValueRef argRef,
@@ -1773,6 +1690,12 @@ final class AliasHeap {
                         outers = new LinkedHashSet<>();
                     }
                     outers.add(ob.binding());
+                }
+                case NodeId.CallbackReturn cr -> {
+                    if (cbReturns == null) {
+                        cbReturns = new LinkedHashSet<>();
+                    }
+                    cbReturns.add(cr.cbParamIndex());
                 }
                 default -> {}
             }

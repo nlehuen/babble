@@ -208,6 +208,9 @@ axiom java.util.ListIterator of E: class notnull (
     def set: fn mut shared (shared e: E): void
 )
 
+axiom java.util.Locale: class immutable (
+)
+
 ;; QUESTIONABLE: enforced on Babble classes (and overridden for WeakHashMap, IdentityHashMap), but assumes every other Java Map implementation obeys core map effects (note access-order LinkedHashMap.get mutates order and TreeMap subMap.size invokes the comparator)
 axiom java.util.Map of (K, V): class notnull (
     def clear: fn mut shared shallow (): void
