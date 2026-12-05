@@ -502,19 +502,10 @@ final class MatchTyper {
             checker.warn("Impossible pattern: " + active + " cannot match " + vp.getText(), vp);
             return new PatternTyping(Type.ERROR, remaining);
         }
-        if (extracted.step() != null) {
-            if (!OperatorTypes.isIntegral(stepType)) {
-                checker.warn("Not an integer: " + extracted.step().getText(), extracted.step());
-                return new PatternTyping(Type.ERROR, remaining);
-            }
-            if (!Type.isDiscreteRangeElement(nonNullRem)) {
-                checker.warn("Cannot step non-discrete range pattern: " + nonNullRem, vp);
-                return new PatternTyping(Type.ERROR, remaining);
-            }
-        }
         boolean inclusive = r.op.getType() == BabbleLexer.RANGE;
         PrimitiveKind elemKind = PrimitiveKind.NONE;
         boolean stringElem = false;
+        Type effectiveElem = nonNullRem;
         if (Type.isNumericScalar(nonNullRem)
                 && Type.isNumericScalar(loType)
                 && Type.isNumericScalar(hiType)) {
@@ -523,6 +514,7 @@ final class MatchTyper {
                             Type.numericRank(nonNullRem),
                             Math.max(Type.numericRank(loType), Type.numericRank(hiType)));
             Type promoted = Type.numericOfRank(maxRank);
+            effectiveElem = promoted;
             checker.coerce(r.left, loType, promoted);
             checker.coerce(r.right, hiType, promoted);
             elemKind = PrimitiveKind.of(promoted);
@@ -530,6 +522,16 @@ final class MatchTyper {
             elemKind = PrimitiveKind.CHAR;
         } else if (nonNullRem == Type.STRING) {
             stringElem = true;
+        }
+        if (extracted.step() != null) {
+            if (!OperatorTypes.isIntegral(stepType)) {
+                checker.warn("Not an integer: " + extracted.step().getText(), extracted.step());
+                return new PatternTyping(Type.ERROR, remaining);
+            }
+            if (!Type.isDiscreteRangeElement(effectiveElem)) {
+                checker.warn("Cannot step non-discrete range pattern: " + effectiveElem, vp);
+                return new PatternTyping(Type.ERROR, remaining);
+            }
         }
         rangePatterns.put(
                 vp,

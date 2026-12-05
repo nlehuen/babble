@@ -445,6 +445,19 @@ final class CallTransfer {
                             srcCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
                 }
             }
+            if (effectiveMutRecv && !recvMutCapError && !rm.shallow()) {
+                Capability backedCap = state.flow.constBackedCursorCap(recvRef);
+                if (backedCap != null) {
+                    port.report(
+                            "Cannot call mut method "
+                                    + input.callLabel()
+                                    + " on iterator over "
+                                    + backedCap.display()
+                                    + " value",
+                            input.callKey());
+                    recvMutCapError = true;
+                }
+            }
             if (effectiveMutRecv && !recvMutCapError) {
                 String reason =
                         (contract.isJavaCall() ? "mut Java method " : "mut method ")
@@ -639,6 +652,17 @@ final class CallTransfer {
                 applyUniqueParamCheck(contract, arg, pm, reportedCapError, state, port);
             }
             boolean argShallow = pm.shallow() || isImmutableElementArray(arg.type(), port);
+            if (effectiveMutP && !uniqueP && !reportedCapError && !argShallow) {
+                Capability backedCap = state.flow.constBackedCursorCap(arg.effectiveRef());
+                if (backedCap != null) {
+                    port.report(
+                            "Cannot pass iterator over "
+                                    + backedCap.display()
+                                    + " value to mut parameter",
+                            arg.siteKey());
+                    reportedCapError = true;
+                }
+            }
             if (effectiveMutP && !uniqueP && !reportedCapError) {
                 String reason =
                         contract.isJavaCall()
@@ -805,6 +829,15 @@ final class CallTransfer {
                                         + slot.capability().display()
                                         + " value",
                                 input.callKey());
+                    } else if (!slot.shallow()) {
+                        Capability backedCap = state.flow.constBackedCursorCap(slotRef);
+                        if (backedCap != null) {
+                            port.report(
+                                    "Cannot call mut method on iterator over "
+                                            + backedCap.display()
+                                            + " value",
+                                    input.callKey());
+                        }
                     }
                     EffectEscapeRules.recordTargetMutation(
                             state,
@@ -1181,7 +1214,7 @@ final class CallTransfer {
                     case CallContract.ReturnRecipe.Fresh f ->
                             evaluateFresh(contract, input, siteId, recvRef, f, state, port);
                     case CallContract.ReturnRecipe.CursorView ignored ->
-                            evaluateCursorView(siteId, recvRef, state);
+                            evaluateCursorView(siteId, recvRef, input.receiverCap(), state);
                     case CallContract.ReturnRecipe.Projection p ->
                             evaluateProjection(
                                     input, siteId, recvRef, p, resultDiscarded, state, port);
@@ -1329,7 +1362,10 @@ final class CallTransfer {
     }
 
     private static ValueRef evaluateCursorView(
-            int siteId, ValueRef recvRef, EffectFlowState state) {
+            int siteId, ValueRef recvRef, Capability recvCap, EffectFlowState state) {
+        if (recvCap != null && !recvCap.isMut()) {
+            state.flow.constBackedCursors.merge(siteId, recvCap, Capability::join);
+        }
         if (!recvRef.isEmpty() && state.flow.heap.isOwnedShell(recvRef)) {
             EffectEscapeRules.demoteKeepLocalFresh(state, recvRef);
         }

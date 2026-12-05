@@ -597,7 +597,7 @@ leak(...fl)
 Cannot pass const shared value to mut shared parameter
 ```
 
-## Spread const shared list into shared T... rest view is unmodifiable
+## Spread const shared list into shared T... rest view rejects iterator remove
 
 ```babble
 def leakRest = fn (xs: shared int...): java.lang.Iterable of int -> ( xs )
@@ -606,10 +606,10 @@ def it = leakRest(...fl).iterator(); it.next(); it.remove()
 ```
 
 ```error
-java.lang.UnsupportedOperationException
+Cannot call mut method it.remove on iterator over const borrowed value
 ```
 
-## First-class Callable#call rest spread from const shared list is unmodifiable
+## First-class Callable#call rest spread from const shared list rejects iterator remove
 
 ```babble
 def leakRest = fn (xs: shared int...): java.lang.Iterable of int -> ( xs )
@@ -619,7 +619,7 @@ def it = g(...fl).iterator(); it.next(); it.remove()
 ```
 
 ```error
-java.lang.UnsupportedOperationException
+Cannot call mut method it.remove on iterator over const borrowed value
 ```
 
 ## Spread Babble callable list into array of Runnable propagates ScriptRuntime
