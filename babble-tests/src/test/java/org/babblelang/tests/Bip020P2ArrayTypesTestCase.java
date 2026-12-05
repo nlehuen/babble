@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
@@ -11,6 +12,9 @@ import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.TypeCheckException;
+import org.babblelang.runtime.jvm.ArraySupport;
+import org.babblelang.runtime.jvm.BabbleTypeId;
+import org.babblelang.runtime.jvm.Types;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
@@ -323,6 +327,7 @@ public class Bip020P2ArrayTypesTestCase {
                 def parts: any? = java.util.regex.Pattern.compile(",").split("a,b")
                 def chars: any? = "abc".toCharArray()
                 def raw: any? = java.util.List.of(Point(1), Point(2)).toArray()
+                def pts: any? = (array of Point)(from: java.util.List.of(Point(1), Point(2)))
                 def grid: any? = import("org.babblelang.tests").JavaClassDemo.jaggedIntArray()
                 def maybeNull: (array of string)? = null
 
@@ -333,9 +338,11 @@ public class Bip020P2ArrayTypesTestCase {
                 assert(not (chars is array of int))
                 assert(parts is array of string?)
                 assert((parts as array of string).size() == 2)
-                assert(raw is array of Point)
+                assert(not (raw is array of Point))
                 assert(raw is array of any?)
-                assert((raw as array of Point).size() == 2)
+                assert((raw as array of any?).size() == 2)
+                assert(pts is array of Point)
+                assert((pts as array of Point).size() == 2)
                 assert(grid is Matrix of int)
                 assert(null is Ints?)
                 assert(not (null is Ints))
@@ -416,5 +423,61 @@ public class Bip020P2ArrayTypesTestCase {
                         .contains("Type error: expected (array of int)?, got array of string"),
                 interpErr.getMessage());
         Assertions.assertEquals(interpErr.getMessage(), compErr.getMessage());
+    }
+
+    @BabbleTypeId("test.Iface")
+    private interface TaggedIface {}
+
+    @BabbleTypeId("test.Impl")
+    private static final class TaggedImpl implements TaggedIface {}
+
+    @Test
+    void testBabbleArrayRuntimeHelpers() {
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(null, "test.Impl", 1));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray("not-array", "test.Impl", 1));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(new Object[0], "test.Impl", 0));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(new Object[0], null, 1));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(new Object[0], "test.Impl", 1));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(new int[0], "test.Impl", 1));
+
+        TaggedImpl[] arr1 = new TaggedImpl[1];
+        TaggedImpl[][] arr2 = new TaggedImpl[1][1];
+        Assertions.assertTrue(ArraySupport.matchesBabbleArray(arr1, "test.Impl", 1));
+        Assertions.assertTrue(ArraySupport.matchesBabbleArray(arr1, "test.Iface", 1));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(arr1, "test.Other", 1));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(arr1, "test.Impl", 2));
+        Assertions.assertTrue(ArraySupport.matchesBabbleArray(arr2, "test.Impl", 2));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(arr2, "test.Impl", 1));
+
+        Object interp1 =
+                ArraySupport.newBabbleArray(
+                        "test.Impl", "Impl", Set.of("test.Impl", "test.Iface"), 0, 1);
+        Assertions.assertTrue(ArraySupport.matchesBabbleArray(interp1, "test.Impl", 1));
+        Assertions.assertTrue(ArraySupport.matchesBabbleArray(interp1, "test.Iface", 1));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(interp1, "test.Impl", 2));
+        Assertions.assertFalse(ArraySupport.matchesBabbleArray(interp1, "test.Other", 1));
+
+        String desc = "babble_array|array of Impl|1:test.Impl";
+        Assertions.assertTrue(Types.matches(arr1, desc));
+        Assertions.assertFalse(Types.matches(new Object[0], desc));
+        Assertions.assertTrue(Types.canAcceptJavaParamClass(desc, Object[].class));
+        Assertions.assertTrue(Types.canAcceptJavaParamClass(desc, String[].class));
+        Assertions.assertTrue(Types.canAcceptJavaParamClass(desc, java.io.Serializable.class));
+        Assertions.assertFalse(Types.canAcceptJavaParamClass(desc, String.class));
+        Assertions.assertFalse(Types.canAcceptJavaParamClass(desc, int.class));
+
+        // Ephemeral nominal array descriptors bypass the global cache (BIP041-D7).
+        Assertions.assertFalse(
+                Types.matches(new Object[0], "babble_array|array of Ephem|1:T999999"));
+        Assertions.assertFalse(
+                Types.matches(
+                        new Object[0],
+                        "union|array of Ephem | int|"
+                                + Types.encodeComponent("babble_array|array of Ephem|1:T999999")
+                                + ","
+                                + Types.encodeComponent("int|int|")));
+        Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> Types.matches(arr1, "babble_array|array of Bad|no-colon"));
     }
 }
