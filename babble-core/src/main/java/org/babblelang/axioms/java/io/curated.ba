@@ -23,6 +23,11 @@ axiom java.io.OutputStream: class (
     def write: fn io (b: (array of byte)!, off: int, len: int): null
 )
 
+axiom java.io.PrintStream: class (
+    def print: fn io (x: any?): null
+    def println: fn io (x: any?): null
+)
+
 axiom java.io.StringWriter: class (
     def getBuffer: fn ...: java.lang.StringBuffer!
 )

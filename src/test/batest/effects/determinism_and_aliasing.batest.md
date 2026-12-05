@@ -10,8 +10,8 @@ def Box = class (var v: int) (
     def bump = fn mut (): int -> (this.v += 1; this.v)
 )
 
-def Holder = class (var child: Box?) (
-    def link = fn mut (shared n: Box): int -> (
+def Holder = class (var child: mut Box?) (
+    def link = fn mut (n: mut shared Box): int -> (
         this.child = n
         n.v
     )
@@ -47,7 +47,7 @@ Function badRead violates deterministic guarantee: mark function as volatile (or
 ## Case 3
 
 ```babble
-def readFrozen = fn (f: frozen Box): int -> (f.v)
+def readFrozen = fn (f: shared Box): int -> (f.v)
 def readLocal = fn (): int -> (
     def loc = Box(7)
     loc.v
@@ -59,7 +59,7 @@ assert(readLocal() == 7)
 ## Case 4
 
 ```babble
-def aliasIntoParam = fn (mut h: Holder): int -> (
+def aliasIntoParam = fn (h: mut Holder): int -> (
     def loc = Box(9)
     h.link(loc)
     loc.v
@@ -118,15 +118,15 @@ Function leakInVolatile declared volatile violates hermetic guarantee: mark func
 
 ```babble
 def gSlot = Holder(null)
-def leakAndFreeze = fn io (): frozen Box -> (
+def leakAndFreeze = fn io (): shared Box -> (
     def loc = Box(4)
     gSlot.child = loc
-    freeze(loc)
+    freeze(move(loc))
 )
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Storing a local fresh object into an external holder in fn io aliases it externally

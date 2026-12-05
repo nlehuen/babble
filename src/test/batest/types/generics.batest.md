@@ -8,7 +8,7 @@ Note: type inference, widening hints, Java bounds, and polymorphic values are in
 def id of T = fn (x: T): T -> ( x )
 
 def Box of T = class (def value: T) (
-    def mapBox of U = fn (func: fn (x: T): U): Box of U -> ( Box(func(this.value)) )
+    def mapBox of U = fn (func: fn (x: T): shared U): Box of U -> ( Box(func(this.value)) )
 )
 
 def ValBox of T = record (value: T) ()
@@ -186,7 +186,7 @@ def bad = firstOf of int
 ```
 
 ```error
-Type error: type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of borrowed T
 ```
 
 ## Error: (Boxofint) is not generic
@@ -248,7 +248,7 @@ assert(pd == Pair(1.0, 2.0))
 ```babble
 def Pair of (A, B) = record (a: A, b: B) ()
 def Mapper = class () (
-    def mapPair of (A, B) = fn (p: Pair of (A, B), f: fn (a: A): B): Pair of (B, B) -> ( Pair(f(p.a), p.b) )
+    def mapPair of (A, B) = fn (p: shared Pair of (A, B), f: fn (a: A): shared B): Pair of (B, B) -> ( Pair(f(p.a), p.b) )
 )
 assert(Mapper().mapPair(Pair(4, "4"), fn (n) -> ( "" + n )) == Pair("4", "4"))
 ```

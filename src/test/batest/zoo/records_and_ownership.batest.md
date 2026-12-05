@@ -196,7 +196,7 @@ def caller = fn (t: double): double -> (
 Exhibit [Z6.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.5) of BIP045.
 
 ```babble
-def pushItem = fn (unique xs: list of int, v: int): list of int -> (
+def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -> (
     def res = list(from: move(xs))
     res.add(v)
     res
@@ -205,7 +205,7 @@ def pushItem = fn (unique xs: list of int, v: int): list of int -> (
 
 ```hir
 ;; hir -O0 fn=pushItem
-fn pushItem (xs:obj, v:int) -> obj {pure unique}
+fn pushItem (xs:obj, v:int) -> obj {unique}
   (def res (core-new list from=(move var(xs))))
   (jcall List.add var(res) var(v))
   var(res)
@@ -213,7 +213,7 @@ fn pushItem (xs:obj, v:int) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=pushItem
-fn pushItem (xs:obj, v:int) -> obj {pure unique}
+fn pushItem (xs:obj, v:int) -> obj {unique}
   (def res (core-new list$reuse from=(move var(xs))))
   (jcall List.add var(res) var(v))
   var(res)
@@ -226,7 +226,7 @@ fn pushItem (xs:obj, v:int) -> obj {pure unique}
 The After program of exhibit [Z6.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.5), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
-def pushItem = fn (unique xs: list of int, v: int): list of int -> (
+def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -> (
     ;; `xs` is proven unaliased and dead after `move(xs)`:
     ;; reuses `xs` directly in place (falling back to copy only for non-ArrayList inputs)
     xs.add(v)
@@ -243,21 +243,21 @@ Exhibit [Z6.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z6.6) of B
 ```babble
 def Bucket = record (items: list of int, count: int) ()
 
-def bump = fn (unique b: Bucket): Bucket -> (
+def bump = fn (b: unique Bucket): Bucket -> (
     Bucket(b.items, b.count + 1)
 )
 ```
 
 ```hir
 ;; hir -O0 fn=bump
-fn bump (b:obj) -> obj {nothrow}
+fn bump (b:obj) -> obj {nothrow unique}
   (record-new Bucket (get-field var(b).items) (+:int (get-field var(b).count) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=bump
-fn bump (b:obj) -> obj {nothrow}
-  (record-reuse var(b) Bucket (get-field var(b).items) (+:int (get-field var(b).count) 1:int))
+fn bump (b:obj) -> obj {nothrow unique}
+  (record-new Bucket (get-field var(b).items) (+:int (get-field var(b).count) 1:int))
 ```
 
 <a id="Z6.6-After"></a>
@@ -269,7 +269,7 @@ The After program of exhibit [Z6.6](../../../../docs/design/bip045_the-optimizat
 ```babble
 def Bucket = record (items: list of int, count: int) ()
 
-def bump = fn (unique b: Bucket): Bucket -> (
+def bump = fn (b: unique Bucket): Bucket -> (
     ;; All new field values are computed first, then written into `b`'s fields in place:
     def newItems = b.items
     def newCount = b.count + 1

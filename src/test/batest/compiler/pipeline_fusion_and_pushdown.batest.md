@@ -383,7 +383,7 @@ fn distinctBailout (xs:obj) -> int {pure unique}
 ## Fusion soundness bailouts: escaping list and mutated iterable
 
 ```babble
-def fusionEscAndMut = fn (mut xs: list of int): int -> (
+def fusionEscAndMut = fn (xs: mut list of int): int -> (
     def esc = list of int ()
     for x in xs then ( esc.add(x + 1) )
     var s1 = 0
@@ -719,7 +719,7 @@ fn listFuse (xs:obj) -> int {pure unique}
 ## List-source alias conflict and stepped range bailout
 
 ```babble
-def listAliasBail = fn (mut xs: list of int): int -> (
+def listAliasBail = fn (xs: mut list of int): int -> (
     def tmp = list of int ()
     for x in xs then ( tmp.add(x) )
     for y in tmp then ( xs.add(y) )

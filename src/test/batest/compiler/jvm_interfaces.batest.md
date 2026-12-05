@@ -643,7 +643,7 @@ assert(castBox(v).s == "hi" and castNamed(v).label() == "hi")
 
 ```hir
 ;; hir -O0,-O1 fn=castBox
-fn castBox (x:obj) -> obj {pure}
+fn castBox (x:obj) -> obj {pure unique}
   (as var(x) babble|Holder)
 ```
 
@@ -655,7 +655,7 @@ fn castNamed (x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O2 fn=castBox
-fn castBox (x:obj) -> obj {pure}
+fn castBox (x:obj) -> obj {pure unique}
   (as var(x) babble|Holder)
 ```
 

@@ -207,8 +207,8 @@ fn run (xs:obj, p:int) -> int {pure unique}
 
 ```babble
 def Box = class (var v: int) ()
-def touch = fn (mut b: Box): int -> (b.v += 1; b.v)
-def run = fn (mut b: Box, xs: list of int): int -> (
+def touch = fn (b: mut Box): int -> (b.v += 1; b.v)
+def run = fn (b: mut Box, xs: list of int): int -> (
   def d1 = touch(b)
   def d2 = for x in xs then (assert(x > 0); x)
   b.v
@@ -393,7 +393,7 @@ A `fn mut nothrow` method called on `this.field` mutates receiver state and must
 ```babble
 def text = import("std/text")
 def Accum = class () (
-  private def sb: text.StringBuilder = text.StringBuilder()
+  private def sb: mut shared text.StringBuilder = text.StringBuilder()
 
   def flush = fn mut (part: string): string -> (
     this.sb.append(part)

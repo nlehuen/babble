@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
@@ -35,6 +36,7 @@ final class TypedModuleSummary {
      */
     record Session(
             Map<ParserRuleContext, Type> declarationTypes,
+            Map<ParserRuleContext, Capability> declarationCapabilities,
             Map<ParserRuleContext, Type> memberTypes,
             Map<ParserRuleContext, Object> staticSingletons,
             AxiomData.AxiomTable axioms,
@@ -233,6 +235,7 @@ final class TypedModuleSummary {
                         ? null
                         : new Session(
                                 frozenDeclarations(checker),
+                                checker.committedDeclarationCapabilities(),
                                 frozenMembers(pass, checker),
                                 refs.frozenSingletons(),
                                 checker.effectModifiers != null

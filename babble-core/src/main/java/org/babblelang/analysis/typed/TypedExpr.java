@@ -3,6 +3,7 @@ package org.babblelang.analysis.typed;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.List;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -200,10 +201,36 @@ public sealed interface TypedExpr {
             boolean isFinalName,
             boolean isDefinitelyDefinedExternal,
             boolean resolvesToFileScope,
+            Capability axiomCapability,
             Type type,
             SourceSpan span,
             Object astOrigin)
-            implements TypedExpr {}
+            implements TypedExpr {
+        public VarRef(
+                int nodeId,
+                BindingId binding,
+                String name,
+                VarRefKind refKind,
+                boolean isFinalName,
+                boolean isDefinitelyDefinedExternal,
+                boolean resolvesToFileScope,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    binding,
+                    name,
+                    refKind,
+                    isFinalName,
+                    isDefinitelyDefinedExternal,
+                    resolvesToFileScope,
+                    null,
+                    type,
+                    span,
+                    astOrigin);
+        }
+    }
 
     record ThisRef(
             int nodeId,

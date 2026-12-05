@@ -26,8 +26,8 @@ assert(sb.toString() == "hi!")
 def rawList = java.util.List.of("a", "b", "c")
 def rawGet = rawList.get
 assert(rawGet(1) == "b")
-def xs: java.util.List of any = java.util.ArrayList()
-def add = xs.add
+def xs: mut java.util.List of (mut shared any) = java.util.ArrayList()
+def add: fn io (v: mut shared any): bool = xs.add
 add(sb)
 assert(xs.size() == 1)
 ```
@@ -46,7 +46,7 @@ assert(boolVal(true))
 ## Case 4
 
 ```babble
-def sb: java.lang.StringBuilder? = java.lang.StringBuilder("ab")
+def sb: mut shared java.lang.StringBuilder? = java.lang.StringBuilder("ab")
 def noneSb: java.lang.StringBuilder? = null
 def raw: (java.util.List of int)? = java.util.List.of(10, 20)
 def noneRaw: (java.util.List of int)? = null
@@ -60,7 +60,7 @@ assert(noneRaw?.size() == null)
 
 ```babble
 def Box = class (def n: int) ()
-def xs: java.util.List of any = java.util.ArrayList()
+def xs: mut java.util.List of any = java.util.ArrayList()
 def add = xs.add
 add(Box(1))
 assert(xs.size() == 1)
@@ -70,7 +70,7 @@ assert(xs.size() == 1)
 
 ```babble
 def L = type java.util.List of int
-def cols: list of L = list.of(
+def cols: list of (mut shared L) = list(
     (java.util.ArrayList of int)(), (java.util.LinkedList of int)(),
     (java.util.Vector of int)(), (java.util.Stack of int)(),
     java.util.List.of(1, 2), java.util.Collections.singletonList(9)
@@ -120,7 +120,7 @@ assert(java.lang.Float.parseFloat("2.5") == 2.5f)
 ## Case 10
 
 ```babble
-def arr: java.util.List of int = java.util.ArrayList()
+def arr: mut java.util.List of int = java.util.ArrayList()
 arr.add(1)
 arr.clear()
 assert(arr.isEmpty())
@@ -192,7 +192,7 @@ def C = class (def x: int) (
 def c = C(5)
 def m1 = c.m
 def m2 = c.m
-def uniq: java.util.Set of any = java.util.HashSet()
+def uniq: mut java.util.Set of any = java.util.HashSet()
 uniq.add(m1)
 assert(m1 == m2 and uniq.contains(m2))
 assert(string(m1) == "bound function m")

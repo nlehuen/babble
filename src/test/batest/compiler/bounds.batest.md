@@ -815,7 +815,7 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 ## An array rebuilt at its own size keeps indexing by its new length
 
 ```babble
-def regrow = fn (a: array of int): int -> (
+def regrow = fn (a: mut array of int): int -> (
     var d = a
     d = (array of int)(d.size())
     for i in 0..<d.size() then ( d.set(i, i) )
@@ -826,7 +826,7 @@ assert(regrow((array of int).of(5, 6, 7)) == 2)
 
 ```hir
 ;; hir -O0 fn=regrow
-fn regrow (a:obj) -> int {pure unique}
+fn regrow (a:obj) -> int {unique}
   (def d var(a))
   (set d (array-new SIZE (array-op SIZE var(d))))
   (for-range i ..< 0:int (array-op SIZE var(d))
@@ -837,7 +837,7 @@ fn regrow (a:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=regrow
-fn regrow (a:obj) -> int {pure unique}
+fn regrow (a:obj) -> int {unique}
   (def d var(a))
   (set d (array-new SIZE (array-op SIZE var(d))))
   (for-range i ..< 0:int (array-op SIZE var(d))
@@ -848,7 +848,7 @@ fn regrow (a:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=regrow
-fn regrow (a:obj) -> int {pure unique}
+fn regrow (a:obj) -> int {unique}
   (set d (array-new SIZE (array-op SIZE var(a))))
   (block
     (def $cse0 (array-op SIZE var(d)))

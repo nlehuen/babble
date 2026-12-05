@@ -67,7 +67,7 @@ associative requires a pure binary (T, T): T signature
 ## Error: associative requires a pure binary (T, T): T signature (2)
 
 ```babble
-def f = fn (g: fn associative (mut a: Box, b: Box): Box): int -> ( 1 )
+def f = fn (g: fn associative (a: mut Box, b: Box): Box): int -> ( 1 )
 ```
 
 ```error
@@ -374,8 +374,8 @@ assert(m.v == 9)
 ## Case 33
 
 ```babble
-def setParam = fn idempotent (mut b: Box, x: int) -> ( b.v = x )
-def ms: fn idempotent (mut b: Box, x: int) = setParam
+def setParam = fn idempotent (b: mut Box, x: int) -> ( b.v = x )
+def ms: fn idempotent (b: mut Box, x: int) = setParam
 def b = Box(0)
 ms(b, 4)
 assert(b.v == 4)
@@ -414,7 +414,8 @@ assert(m.v == 5)
 ## Error: value class constructor parameter cannot be mut: x
 
 ```babble
-def BadV1 = record (mut x: int) ()
+def MutBox = class (var v: int) ()
+def BadV1 = record (n: int) ( init (x: mut MutBox) -> ( this(x.v) ) )
 ```
 
 ```error
@@ -545,7 +546,7 @@ def C = class (var v: int) (
     def reader = fn (): fn (): int -> ( fn () -> ( this.v ) )
 )
 def Holder = class () ( def ref: any? = null )
-def stash = fn (mut h: Holder, b: C) -> ( h.ref = b.reader() )
+def stash = fn (h: mut Holder, b: C) -> ( h.ref = b.reader() )
 ```
 
 ```error
@@ -564,7 +565,7 @@ def C = class (var v: int) (
 ```
 
 ```error
-Cannot mutate this (field assignment .v): function is not declared mut
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## Case 48

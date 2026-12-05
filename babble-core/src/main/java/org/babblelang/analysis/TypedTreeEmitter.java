@@ -206,6 +206,23 @@ final class TypedTreeEmitter {
                         boundCallableIds,
                         typingFacts);
         tree.lowering().setWasmImports(pass.analysis.lowering().wasmImports());
+        if (session != null && !session.declarationCapabilities.isEmpty()) {
+            Map<BindingId, org.babblelang.analysis.model.Capability> sessionCaps =
+                    new java.util.HashMap<>();
+            for (Map.Entry<ParserRuleContext, BindingId> e : declBindings.entrySet()) {
+                BindingInfo info = bindingInfos.get(e.getValue());
+                if (info != null && !info.inFile()) {
+                    org.babblelang.analysis.model.Capability cap =
+                            session.declarationCapabilities.get(e.getKey());
+                    if (cap != null) {
+                        sessionCaps.put(e.getValue(), cap);
+                    }
+                }
+            }
+            if (!sessionCaps.isEmpty()) {
+                tree.setSessionBindingCapabilities(sessionCaps);
+            }
+        }
         LoweringMetadata astLowering = pass.analysis.lowering();
         for (Map.Entry<ParserRuleContext, TypedExpr> e : exprByCtx.entrySet()) {
             if (e.getKey() instanceof BabbleParser.BooleanOpContext bo
@@ -217,6 +234,7 @@ final class TypedTreeEmitter {
         }
         results.typedTree = tree;
         results.callableIds = callableIds;
+        results.declBindings = declBindings;
         return tree;
     }
 
@@ -998,14 +1016,25 @@ final class TypedTreeEmitter {
         if (ctx.nonOrExpr() == null) {
             BindingId binding = bindings.resolveRefBinding(ctx, name);
             boolean isFrame = binding != null && bindings.isFrameBinding(binding);
+            TypedExpr.VarRefKind refKind = bindings.classifyVarRef(ctx, name, binding);
+            org.babblelang.analysis.model.Capability axiomCap = null;
+            if (refKind == TypedExpr.VarRefKind.BABBLE_AXIOM) {
+                ScopeNode scope = checker.occurrenceScopeOf(ctx);
+                BabbleParser.AxiomExpressionContext axNode =
+                        scope != null ? checker.resolveBabbleAxiomNode(name, scope) : null;
+                if (axNode != null) {
+                    axiomCap = results.declaredCapabilities.get(axNode);
+                }
+            }
             return new TypedExpr.VarRef(
                     nextNodeId++,
                     binding,
                     name,
-                    bindings.classifyVarRef(ctx, name, binding),
+                    refKind,
                     !isFrame && pass.analysis.isFinalName(ctx, name),
                     !isFrame && pass.analysis.isDefinitelyDefinedFromSessionOrPrelude(ctx, name),
                     !isFrame && pass.analysis.resolvesToFileScope(ctx, name),
+                    axiomCap,
                     typeOf(ctx),
                     spanOf(ctx),
                     origin(ctx));

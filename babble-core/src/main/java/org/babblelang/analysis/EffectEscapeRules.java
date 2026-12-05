@@ -116,6 +116,7 @@ final class EffectEscapeRules {
             Object declKey,
             ValueRef rhs,
             Type localType,
+            boolean isBorrowedTarget,
             EffectDiagnosticPort port) {
         if (rhs == null || rhs.isEmpty()) {
             return ValueRef.EMPTY;
@@ -126,8 +127,11 @@ final class EffectEscapeRules {
         if (rhs.moved()) {
             return ValueRef.MOVED;
         }
-        if (rhs.sourceBinding() != null && !Objects.equals(rhs.sourceBinding(), declKey)) {
-            // Local aliasing without move(...) demotes UNIQUE -> SHARED (§5.3 rule 11).
+        if (!isBorrowedTarget
+                && rhs.sourceBinding() != null
+                && !Objects.equals(rhs.sourceBinding(), declKey)) {
+            // Local aliasing without move(...) demotes UNIQUE -> SHARED (§5.3 rule 11);
+            // a borrowed local keeps the source UNIQUE while BorrowLiveness guards it.
             if (state.flow.heap.isOwnedShell(rhs)) {
                 state.flow.heap = state.flow.heap.demoteReachable(rhs.nodes(), Ownership.SHARED);
             }
@@ -716,6 +720,10 @@ final class EffectEscapeRules {
             return true;
         }
         boolean isTemporary = srcRef == null || srcRef.sourceBinding() == null;
+        if (isImplicitSamAdaptation(srcType, dstType)) {
+            srcCap = srcCap.isBorrowed() ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE;
+            isTemporary = true;
+        }
         Capability.TransferKind kind =
                 isTemporary
                         ? Capability.transfer(srcCap, dstCap)
@@ -812,5 +820,78 @@ final class EffectEscapeRules {
             }
         }
         return true;
+    }
+
+    /**
+     * Whether transferring {@code srcType} to {@code dstType} performs an implicit Java SAM
+     * adaptation (allocating a fresh SAM wrapper around a Babble callable).
+     */
+    static boolean isImplicitSamAdaptation(Type srcType, Type dstType) {
+        if (srcType == null || dstType == null) {
+            return false;
+        }
+        Type s = Type.withoutNull(srcType);
+        Type d = Type.withoutNull(dstType);
+        if (!TypeAlgebra.mayContainBabbleCallable(s) || TypeAlgebra.mayContainBabbleCallable(d)) {
+            return false;
+        }
+        return containsNonObjectJavaTarget(d);
+    }
+
+    private static boolean containsNonObjectJavaTarget(Type t) {
+        if (t == null) {
+            return false;
+        }
+        Type base = Type.withoutNull(t);
+        if (base instanceof Type.JavaInstance ji) {
+            return ji.type() != Object.class;
+        }
+        if (base instanceof Type.TypeVar tv) {
+            return containsNonObjectJavaTarget(tv.bound());
+        }
+        if (base instanceof Type.Intersection inter) {
+            for (Type m : inter.members()) {
+                if (containsNonObjectJavaTarget(m)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (base instanceof Type.Union u) {
+            for (Type m : u.members()) {
+                if (containsNonObjectJavaTarget(m)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return false;
+    }
+
+    static Capability adaptSamBranchCap(Capability branchCap, Type branchType, Type targetType) {
+        if (branchCap != null && isImplicitSamAdaptation(branchType, targetType)) {
+            return branchCap.isBorrowed() ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE;
+        }
+        return branchCap;
+    }
+
+    static boolean canInferMutMemberAssign(EffectFlowState state, ValueRef recvRef) {
+        if (!state.config.inferMut() || recvRef == null || recvRef.nodes().isEmpty()) {
+            return false;
+        }
+        RootSummary own = state.flow.heap.owners(recvRef.nodes(), true);
+        if (own.hasExternalOrOuter() || !own.callbackReturns().isEmpty()) {
+            return false;
+        }
+        if (own.hasThis()) {
+            return true;
+        }
+        int pCount = state.config.paramCount();
+        for (int p = own.params().nextSetBit(0); p >= 0; p = own.params().nextSetBit(p + 1)) {
+            if (p < pCount) {
+                return true;
+            }
+        }
+        return false;
     }
 }

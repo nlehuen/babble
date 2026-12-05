@@ -69,7 +69,7 @@ axiom java.util.Collection of E: class notnull (
     ;; element when the argument array is longer)
     def toArray: fn ... (): (array of any?)!
     def toArray: fn of T ... (generator: (java.util.function.IntFunction of ((array of T?)!))!): (array of T?)!
-    def toArray: fn of T shared (a: mut (array of T?)!): (array of T?)!
+    def toArray: fn of T (a: mut (array of T?)!): (array of T?)!
     def toString: fn (): string!
 )
 
@@ -140,7 +140,7 @@ axiom java.util.IdentityHashMap of (K, V): class notnull (
     def computeIfPresent: fn volatile mut shared shallow calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction of (K, V, V?)!): V?
     def containsKey: fn volatile (key: any?): bool
     def containsValue: fn volatile (value: any?): bool
-    def entrySet: fn volatile view (): java.util.Set of (java.util.Map.Entry of (K, V)!)!
+    def entrySet: fn volatile view (): java.util.Set of (mut java.util.Map.Entry of (K, V)!)!
     def equals: fn volatile (o: any?): bool
     def get: fn volatile (key: any?): V?
     def getOrDefault: fn volatile (key: any?, defaultValue: V): V
@@ -219,7 +219,7 @@ axiom java.util.Map of (K, V): class notnull (
     def computeIfPresent: fn ... (key: K, remappingFunction: java.util.function.BiFunction of (K, V, V?)!): V?
     def containsKey: fn (key: any?): bool
     def containsValue: fn (value: any?): bool
-    def entrySet: fn nothrow view (): java.util.Set of (java.util.Map.Entry of (K, V)!)!
+    def entrySet: fn nothrow view (): java.util.Set of (mut java.util.Map.Entry of (K, V)!)!
     def equals: fn (o: any?): bool
     def forEach: fn calling action (action: java.util.function.BiConsumer of (K, V)!): void
     def get: fn (key: any?): V?
@@ -383,7 +383,7 @@ axiom java.util.WeakHashMap of (K, V): class notnull (
     def clear: fn volatile mut shared shallow (): void
     def containsKey: fn volatile mut (key: any?): bool
     def containsValue: fn volatile mut (value: any?): bool
-    def entrySet: fn volatile view (): java.util.Set of (java.util.Map.Entry of (K, V)!)!
+    def entrySet: fn volatile view (): java.util.Set of (mut java.util.Map.Entry of (K, V)!)!
     def equals: fn volatile mut (o: any?): bool
     def get: fn volatile mut (key: any?): V?
     def getOrDefault: fn volatile mut (key: any?, defaultValue: V): V

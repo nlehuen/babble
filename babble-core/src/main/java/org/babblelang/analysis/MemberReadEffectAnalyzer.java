@@ -191,7 +191,7 @@ final class MemberReadEffectAnalyzer {
                         && w.isEncapsulatedPrivateField(fieldName);
         ValueRef fieldVal = w.readFieldRef(recvRef, fieldName, encapThis);
         if (recvCap == Capability.MUT_UNIQUE && fieldCap == Capability.MUT_SHARED) {
-            EffectEscapeRules.demoteToShared(w.state, fieldVal);
+            EffectEscapeRules.demoteKeepLocalFresh(w.state, fieldVal);
             EffectEscapeRules.demoteKeepLocalFresh(w.state, recvRef);
         }
         return fieldVal;

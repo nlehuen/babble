@@ -46,7 +46,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                     def valueOf: fn (data: (array of char)!): string!
                 )
                 axiom java.util.Collection of E: class notnull (
-                    def add: fn mut shared shallow (shared e: E): bool
+                    def add: fn mut shared shallow (e: shared E): bool
                     def iterator: fn nothrow view (): (java.util.Iterator of E)!
                     def size: fn nothrow (): int
                     def toArray: fn of T (a: (array of T)!): (array of T)!
@@ -108,9 +108,9 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
         String evil =
                 """
                 axiom java.lang.Comparable.compareTo: fn pure
-                def Evil = class (def v: int) implements java.lang.Comparable of Evil (
-                    def compareTo = fn (mut other: Evil): int -> (
-                        other.v += 100
+                def Evil = class (var v: int) implements java.lang.Comparable of Evil (
+                    def compareTo = fn io (other: Evil): int -> (
+                        println(other.v)
                         this.v - other.v
                     )
                 )
@@ -170,7 +170,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                 axiom java.util.Arrays: class (
                 ) static (
                     def copyOf: fn nothrow fresh (original: (array of int)!, newLength: int): (array of int)!
-                    def fill: fn (mut a: (array of int)!, val: int): void
+                    def fill: fn (a: mut (array of int)!, val: int): void
                 )
                 axiom java.lang.Integer: class (
                 ) static (
@@ -216,7 +216,7 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
                 """
                 ;; Class axiom with instance and static blocks
                 axiom java.util.Collection of E: class notnull (
-                    def add: fn mut shared shallow (shared e: E): bool
+                    def add: fn mut shared shallow (e: shared E): bool
                     def iterator: fn nothrow view (): (java.util.Iterator of E)!
                     def size: fn nothrow (): int
                     def toArray: fn of T (a: (array of T)!): (array of T)!

@@ -128,7 +128,7 @@ def fnOpt: (fn (a: int, b: int): int)? = fn (a: int, b: int): int -> ( a + b )
 def optVal: (fn (a: int, b: int): int)? = null
 def f = fnOpt
 def rAny: any = fn () -> ( () )
-def r: java.lang.Runnable = rAny as java.lang.Runnable
+def r = rAny as java.lang.Runnable
 r.run()
 assert(f != null)
 assert(optVal == null)

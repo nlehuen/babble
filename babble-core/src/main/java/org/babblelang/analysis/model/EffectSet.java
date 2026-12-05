@@ -233,6 +233,23 @@ public final class EffectSet {
         return uniqueResult;
     }
 
+    public EffectSet withoutUniqueResult() {
+        return !uniqueResult && !explicitUniqueResult
+                ? this
+                : new EffectSet(
+                        effects,
+                        declared,
+                        mutThis,
+                        borrowThis,
+                        explicitSharedThis,
+                        false,
+                        false,
+                        terminating,
+                        io,
+                        explicitVolatile,
+                        axiomatic);
+    }
+
     public boolean explicitUniqueResult() {
         return explicitUniqueResult;
     }

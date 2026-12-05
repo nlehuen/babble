@@ -46,7 +46,7 @@ java.lang.IllegalArgumentException: Illegal Capacity: -1
 ## Case 5
 
 ```babble
-def m: java.util.Map of (string, int) = java.util.HashMap()
+def m: mut java.util.Map of (string, int) = java.util.HashMap()
 m.put("a", 10)
 def v1: int? = m.get("a")
 def v2: int? = m.get("missing")

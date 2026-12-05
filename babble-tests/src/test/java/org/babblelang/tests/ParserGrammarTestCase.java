@@ -202,8 +202,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         assertTypeCheckFails(
                 "def x: any = 1; x is fn (): int", "Cannot test a function type with 'is'");
         assertTypeCheckFails(
-                "def Box = class (def x: int) (); def f = fn (x: any) -> ( x is frozen Box )",
-                "frozen");
+                "def Box = class (var x: int) (); def f = fn (x: any) -> ( x is shared Box )",
+                "Cannot test capability with 'is'");
     }
 
     @Test
@@ -213,18 +213,19 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 axiom java.util.ArrayList: class () static (def new: fn pure unique)
                 axiom java.nio.file.Files.readString: fn volatile
                 axiom java.net.URL.equals: fn io
-                def f = fn (unique a: Box, shared b: Box, mut c: Box): unique Box -> (
-                    def x: frozen list of int = freeze(list(1, 2))
-                    def y: frozen (Box | int)? = null
-                    def z = a.unique + a.frozen + a.io + a.volatile + a.shared + java.io.File
+                def f = fn (a: unique Box, b: shared Box, c: mut Box): unique Box -> (
+                    def x: shared list of int = freeze(list(1, 2))
+                    def y: shared (Box | int)? = null
+                    def z = a.unique + a.const + a.borrowed + a.io + a.volatile + a.shared + java.io.File
                     discard(x)
                     discard(y)
                     discard(z)
                     move(a)
                 )
-                def g = fn volatile mut (mut shared b: Box): Box -> ( b )
+                def g = fn volatile mut (b: mut shared Box): Box -> ( b )
                 def h = fn io (cb: fn io (x: int): int): int -> ( cb(1) )
                 def ft: fn (unique Box): unique Box = f
+                def ft2: fn (a: mut unique Box, b: const shared Box, c: borrowed Box): mut unique Box = f
                 """);
     }
 
@@ -274,7 +275,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 def m: java.util.Map of (string!, int!)! = java.util.HashMap()
                 def f: fn (a: int!): string! = fn (a: int!): string! -> ("ok")
                 def varargs: fn (xs: string!...): void = fn (xs: string!...): void -> (null)
-                def fr: frozen (Box?)! = box
+                def fr: shared (Box?)! = box
                 def J = interface extends I! ()
                 def Impl = class () implements I! (
                     def m = fn (): int -> (super(I!).m())
@@ -765,7 +766,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         axiom b: string?
                         axiom c: list of int
                         axiom d: map of (string, any)
-                        axiom e: frozen list of int
+                        axiom e: shared list of int
                         axiom f: int | string
                         axiom g: A & B
                         axiom h: (fn (int): int)?

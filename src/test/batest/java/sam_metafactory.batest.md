@@ -90,10 +90,10 @@ assert(boundOp.applyAsInt(23) == 123)
 
 ```babble
 def Pair = record (a: int, b: int) ()
-def mk: java.util.function.BiFunction of (int, int, Pair) = java.util.function.BiFunction(Pair)
+def mk: mut shared java.util.function.BiFunction of (int, int, Pair) = java.util.function.BiFunction(Pair)
 assert(not Demo.isProxy(mk))
 assert(mk.apply(3, 4) == Pair(3, 4))
-def nested = java.util.function.Supplier(fn (): java.lang.Runnable -> ( fn () -> () ))
+def nested = java.util.function.Supplier(fn (): mut shared java.lang.Runnable -> ( java.lang.Runnable(fn () -> ()) ))
 assert(not Demo.isProxy(nested.get()))
 ```
 
@@ -242,7 +242,7 @@ StringCriterion.test takes 1 arguments, function takes 2
 def mapped = java.util.Optional.of(6).map(fn (x: int): int -> ( x * x )).get()
 assert(mapped == 36)
 
-def xs: java.util.List of int = java.util.ArrayList()
+def xs: mut java.util.List of int = java.util.ArrayList()
 xs.add(3)
 xs.add(1)
 xs.add(4)
@@ -258,14 +258,14 @@ assert(xs.toString() == "[1, 2]")
 def Greeter = class (def tag: string) implements java.util.function.Supplier of string (
     def get = fn (): string -> ( "sup:" + this.tag )
 )
-def sup: java.util.function.Supplier of string = Greeter("ok")
+def sup: mut shared java.util.function.Supplier of string = Greeter("ok")
 assert(sup.get() == "sup:ok")
 ```
 
 ## IO SAM Comparator lambda passed to Collections.sort
 
 ```babble
-def names: java.util.List of string = java.util.ArrayList()
+def names: mut java.util.List of string = java.util.ArrayList()
 names.add("pear")
 names.add("fig")
 names.add("apple")

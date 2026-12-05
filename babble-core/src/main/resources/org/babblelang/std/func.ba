@@ -280,7 +280,7 @@ def FilterSource of T = class (
 
 def FlatMapSource of (T, R) = class (
     private def upstream: Iterable of T,
-    private def f: fn (borrowed T): Iterable of R
+    private def f: fn (borrowed T): Iterable of shared R
 ) implements Iterable of R (
     def iterator = fn (): mut borrowed Iterator of R -> (
         def src = this.upstream.iterator()
@@ -785,7 +785,7 @@ export def Seq of T = class (
         Seq(FilterSource(this.src, pred))
     )
 
-    def flatMap = fn of R (f: shared fn (borrowed T): Iterable of R): shared Seq of R -> (
+    def flatMap = fn of R (f: shared fn (borrowed T): Iterable of shared R): shared Seq of R -> (
         Seq(FlatMapSource(this.src, f))
     )
 

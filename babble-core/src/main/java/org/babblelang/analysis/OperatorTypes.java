@@ -456,7 +456,7 @@ final class OperatorTypes {
                                     Type.NULLABLE_ANY,
                                     false,
                                     false,
-                                    true,
+                                    false,
                                     org.babblelang.analysis.model.Capability.CONST_BORROWED)),
                     Type.NULL,
                     org.babblelang.analysis.model.Capability.CONST_SHARED,

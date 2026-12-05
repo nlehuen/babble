@@ -733,7 +733,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
                 "export def Container of T = interface ( def get: fn (): T )\n"
                         + "export def Box of T = class (def value: T) implements Container of T (\n"
                         + "  def get = fn (): T -> ( this.value )\n"
-                        + "  def mapBox of U = fn (f: fn (x: T): U): Box of U -> ( Box(f(this.value)) )\n"
+                        + "  def mapBox of U = fn (f: fn (x: T): shared U): Box of U -> ( Box(f(this.value)) )\n"
                         + ")\n"
                         + "export def id of T = fn (x: T): T -> ( x )");
         Assertions.assertEquals(
@@ -808,7 +808,8 @@ public class BabbleModulesTestCase extends BabbleTestBase {
                         """);
         Assertions.assertEquals(1, mutErrs.size(), mutErrs.toString());
         Assertions.assertTrue(
-                mutErrs.get(0).contains("Cannot mutate parameter c"), mutErrs.toString());
+                mutErrs.get(0).contains("Cannot call mut method on const borrowed value"),
+                mutErrs.toString());
     }
 
     @Test

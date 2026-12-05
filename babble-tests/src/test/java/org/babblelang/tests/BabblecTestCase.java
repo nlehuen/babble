@@ -175,7 +175,7 @@ public class BabblecTestCase {
     public void dynamicImportsFindOnlyWhatTheJarHolds() throws Exception {
         file(
                 "lib/a.ba",
-                "export def loaded: java.util.Map of (string, string) = java.util.HashMap()\nloaded.put(\"a\", \"a\")");
+                "export def loaded: mut java.util.Map of (string, string) = java.util.HashMap()\nloaded.put(\"a\", \"a\")");
         file("lib/b.ba", "import(\"a.ba\").loaded.put(\"b\", \"b\")");
         file(
                 "main.ba",
@@ -236,7 +236,7 @@ public class BabblecTestCase {
     private void dynamicProgram() throws IOException {
         file(
                 "lib/a.ba",
-                "println(\"loading a\")\nvar n = 0\nexport def next = fn io (): int -> ( n = n + 1 )\nexport def names: java.util.Map of (string, string) = java.util.HashMap()\nexport def actions: java.util.Map of (string, java.lang.Runnable) = java.util.HashMap()");
+                "println(\"loading a\")\nvar n = 0\nexport def next = fn io (): int -> ( n = n + 1 )\nexport def names: mut java.util.Map of (string, string) = java.util.HashMap()\nexport def actions: mut java.util.Map of (string, mut java.lang.Runnable) = java.util.HashMap()");
         file(
                 "lib/b.ba",
                 "def a = import(\"a.ba\")\nimport(\"c.ba\")\nexport def name = \"b, \" + (a.names.get(\"c\") as string) + \", a at \" + a.next()\na.names.put(\"b\", name)");

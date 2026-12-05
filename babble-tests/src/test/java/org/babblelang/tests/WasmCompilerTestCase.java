@@ -485,7 +485,7 @@ public class WasmCompilerTestCase {
                 def makeBox = fn io (base: int): int -> (
                     var acc = base
                     def Adder = class (def step: int) (
-                        def run = fn io (): int -> (acc += this.step; acc)
+                        def run = fn mut io (): int -> (acc += this.step; acc)
                     )
                     def a = Adder(3)
                     assert(a.run() == base + 3)
@@ -868,7 +868,7 @@ public class WasmCompilerTestCase {
                 assert(rSum == 15)
 
                 ;; Closure capturing loop variable gets a fresh cell per iteration
-                def fns: list of (fn (): int) = list()
+                def fns: mut list of (fn (): int) = list()
                 for i in Range(0, 3) then (
                     fns.add(fn (): int -> (i * 10))
                 )
@@ -1319,7 +1319,7 @@ public class WasmCompilerTestCase {
     public void finallyTwoCopyWithLocalCaptureOnUnwind() throws Exception {
         String code =
                 """
-                def log: list of int = list()
+                def log: mut list of int = list()
                 def run = fn io (boom: bool): int -> (
                     try (
                         if boom then (throw exception("kaboom"))
@@ -1375,14 +1375,14 @@ public class WasmCompilerTestCase {
                 assert(not (nia is (array of int)))
                 assert(nia.get(0) == 7 and nia.get(1) == null)
 
-                def nested = (array of (array of int)).of(ia)
+                def nested = (array of (array of int)).of(freeze(move(ia)))
                 assert(nested is (array of (array of int)))
                 assert(nested.get(0).get(1) == 99)
 
                 ;; Covariant RefArray store check rejects wrong runtime element type
                 var badStoreFailed = false
                 try (
-                    def cov: array of any = sa
+                    def cov: mut array of any = sa
                     cov.set(0, 123)
                 ) catch e then (
                     badStoreFailed = true
@@ -1403,7 +1403,7 @@ public class WasmCompilerTestCase {
                     def replace = fn mut (a: int, b: int): int -> (this.v = a + b; this.v)
                     def combine = fn (a: int, b: int): int -> (a * 10 + b)
                 )
-                def b: Box? = Box(1)
+                def b: mut Box? = Box(1)
                 assert(b?.replace(3, 4) == 7)
                 assert(b?.combine(b: 2, a: 5) == 52)
                 def nb: Box? = null
@@ -1505,14 +1505,14 @@ public class WasmCompilerTestCase {
                 assert("".split(",") == (array of string).of(""))
 
                 ;; Self-referential collection cycle formatting (2-node cycle respects mut exclusivity)
-                def cyc: list of any = list()
-                def cyc2: list of any = list()
+                def cyc: mut shared list of mut any = list()
+                def cyc2: mut shared list of mut any = list()
                 cyc.add(cyc2)
                 cyc2.add(cyc)
                 assert(string(cyc) == "[[(this Collection)]]")
 
-                def cm: map of (string, any) = map()
-                def cm2: map of (string, any) = map()
+                def cm: mut shared map of (string, mut any) = map()
+                def cm2: mut shared map of (string, mut any) = map()
                 cm.put("next", cm2)
                 cm2.put("self", cm)
                 assert(string(cm) == "{next={self=(this Map)}}")

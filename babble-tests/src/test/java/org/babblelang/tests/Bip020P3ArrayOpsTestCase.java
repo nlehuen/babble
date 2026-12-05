@@ -230,7 +230,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def fromBoxedWiden = (array of double?)(from: list(1, 2))
                 def frz = freeze(array.of(5, 6))
                 def fromFrz = array(from: frz)
-                def nested = (array of (array of Point)).of(fromList)
+                def nested = (array of (mut array of Point)).of(fromList)
                 def mkLocal = fn (): int -> (
                     def LocalBox = class (def v: int) ()
                     def la = (array of LocalBox).of(LocalBox(9))
@@ -313,11 +313,11 @@ public class Bip020P3ArrayOpsTestCase {
         assertDiagnostics(
                 """
                 def bad1 of T = fn (x: T) -> ( (array of T)(2) )
-                def bad2 of T = fn (shared x: T) -> ( (array of T).of(x) )
+                def bad2 of T = fn (x: shared T) -> ( (array of T).of(x) )
                 def bad3 of T = fn () -> ( (array of T?)(2) )
                 def bad4 of T = fn () -> ( (array of (array of T?))(2) )
                 def bad5 of T = fn (xs: list of T) -> ( (array of T)(from: xs) )
-                def bad6 of T = fn (shared x: T) -> ( (array of (T | string)).of(x) )
+                def bad6 of T = fn (x: shared T) -> ( (array of (T | string)).of(x) )
                 """,
                 "Generic array creation: array of T",
                 "Generic array creation: array of T",
@@ -335,7 +335,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def Task = class (def label: string) implements java.lang.Runnable (
                     def run = fn io () -> ( log.add(this.label); () )
                 )
-                def tasks = (array of java.lang.Runnable).of(Task("one"), fn io () -> ( log.add("two"); () ))
+                def tasks = (array of (mut java.lang.Runnable)).of(Task("one"), fn io () -> ( log.add("two"); () ))
                 def res: null = tasks.set(1, fn io () -> ( log.add("replaced"); () ))
                 assert(res == null)
                 tasks.get(index: 0).run()
@@ -354,7 +354,7 @@ public class Bip020P3ArrayOpsTestCase {
                 ;; Nested covariant Babble array store that succeeds (Circle[] into Shape[][])
                 def Shape = interface ( def area: fn (): int )
                 def Circle = class (def r: int) implements Shape ( def area = fn (): int -> ( this.r ) )
-                def outer: array of (array of Shape) = (array of (array of Shape)).of((array of Shape).of(Circle(1)))
+                def outer: mut array of (array of Shape) = (array of (array of Shape)).of((array of Shape).of(Circle(1)))
                 outer.set(0, (array of Circle).of(Circle(5)))
                 "" + log + ":" + outer.get(0).get(0).area()
                 """;
@@ -372,7 +372,7 @@ public class Bip020P3ArrayOpsTestCase {
         assertAllModesThrow(
                 """
                 def s = array.of("a", "b")
-                def anyArr: array of any = s
+                def anyArr: mut array of any = s
                 anyArr.set(0, 123)
                 """,
                 "java.lang.ArrayStoreException: java.lang.Integer");
@@ -383,7 +383,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def Circle = class () implements Shape ( def m = fn (): int -> ( 1 ) )
                 def Square = class () implements Shape ( def m = fn (): int -> ( 2 ) )
                 def cs = (array of Circle).of(Circle())
-                def sh: array of Shape = cs
+                def sh: mut array of Shape = cs
                 sh.set(0, Square())
                 """,
                 "java.lang.ArrayStoreException: Square");
@@ -394,7 +394,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def Circle = class () implements Shape ( def m = fn (): int -> ( 1 ) )
                 def Square = class () implements Shape ( def m = fn (): int -> ( 2 ) )
                 def grid = (array of (array of Circle?)).of((array of Circle?).of(Circle()))
-                def anyGrid: array of (array of any?) = grid
+                def anyGrid: mut array of (array of any?) = grid
                 anyGrid.set(0, (array of Square?).of())
                 """,
                 "java.lang.ArrayStoreException: array of Square");
@@ -432,13 +432,13 @@ public class Bip020P3ArrayOpsTestCase {
 
                 ;; Printing, string +, nested arrays, and cycle guard [...]
                 def nested = array.of(array.of(1, 2), array.of(3))
-                def cyc = (array of any?)(1)
+                def cyc = (array of (mut any?))(1)
                 cyc.set(0, cyc)
                 println(a, "|", nested.toString(), "|", "cyc=" + cyc, "|", string(b))
 
                 ;; Java identity preserved in Java sets/maps and String.valueOf
-                def s = set(a, b)
                 def jStr = java.lang.String.valueOf(a as java.lang.Object)
+                def s = set(freeze(move(a)), freeze(move(b)))
                 assert(s.size() == 2 and jStr.startsWith("[I@"))
                 "done"
                 """;
@@ -460,7 +460,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def outerSize: fn nothrow (): int = fn nothrow (): int -> ( outer.size() )
                 def paramGet: fn (a: array of int): int = fn (a: array of int): int -> ( a.get(0) )
                 def frzGet: fn (): int = fn (): int -> ( frzOuter.get(0) )
-                def mutSet: fn (mut a: array of int) = fn (mut a: array of int) -> ( a.set(0, 99); () )
+                def mutSet: fn (a: mut array of int) = fn (a: mut array of int) -> ( a.set(0, 99); () )
                 def outerReadVol: fn volatile (): int = fn volatile (): int -> ( outer.get(0) )
                 def outerEqVol: fn volatile (): bool = fn volatile (): bool -> ( outer == frzOuter )
                 def outerLoopVol: fn volatile (): int = fn volatile (): int -> (
@@ -468,9 +468,9 @@ public class Bip020P3ArrayOpsTestCase {
                     for x in outer then ( sum += x )
                     sum
                 )
-                def mkUnique: fn (): unique array of Box = fn (): unique array of Box -> ( array.of(Box(1)) )
+                def mkUnique: fn (): mut unique array of Box = fn (): mut unique array of Box -> ( array.of(Box(1)) )
                 def frzBoxes = freeze(mkUnique())
-                def b: frozen Box = frzBoxes.get(0)
+                def b: shared Box = frzBoxes.get(0)
                 outerSize() + paramGet(outer) + frzGet() + b.v
                 """;
         assertNoErrors(validEffects);
@@ -491,12 +491,12 @@ public class Bip020P3ArrayOpsTestCase {
         assertRejected("def badMutParam = fn (a: array of int) -> ( a.set(0, 5) )", "mut");
         assertRejected(
                 "def frz = freeze(array.of(1, 2))\ndef badFrzSet = fn () -> ( frz.set(0, 5) )",
-                "Cannot call mut method set on frozen value");
+                "Cannot call mut method set on const shared value");
         assertRejected(
-                "def Box = class (def v: int) ()\ndef sharedBox = Box(1)\ndef badUnique: fn (): unique array of Box = fn (): unique array of Box -> ( array.of(sharedBox) )",
+                "def Box = class (var v: int) ()\ndef sharedBox = Box(1)\ndef badUnique: fn (): mut unique array of (mut Box) = fn (): mut unique array of (mut Box) -> ( (array of (mut Box)).of(sharedBox) )",
                 "unique");
         assertRejected(
-                "def Box = class (def v: int) ()\ndef badEscape = fn (b: Box) -> ( array.of(b) )",
-                "Borrowed parameter b escapes");
+                "def Box = class (var v: int) ()\ndef badEscape = fn (b: Box) -> ( array.of(b) )",
+                "Cannot pass const borrowed value to const shared parameter");
     }
 }

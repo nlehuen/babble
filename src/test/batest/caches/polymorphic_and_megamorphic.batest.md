@@ -72,7 +72,7 @@ assert(s == 21)
 ## Megamorphic Java method dispatch on 5 distinct Collection receiver classes
 
 ```babble
-def items = (list of (java.util.Collection of int)).of(
+def items: list of (mut shared java.util.Collection of int) = list(
     java.util.ArrayList(), java.util.LinkedList(), java.util.Vector(),
     java.util.Stack(), java.util.ArrayDeque()
 )

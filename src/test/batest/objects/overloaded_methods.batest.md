@@ -7,11 +7,11 @@ References: BIP021-I6 (BIP021-D16..D20), BIP002 §9.5, OverloadSet, CallSolver, 
 def App = type java.lang.Appendable
 def CS = type java.lang.CharSequence?
 def Log = class () implements java.lang.Appendable (
-    private def b = java.lang.StringBuilder()
+    private def b: mut shared java.lang.StringBuilder = java.lang.StringBuilder()
     def append = overload (
         fn io mut shared (c: char): App -> ( this.b.append(c); this ),
-        fn io mut shared (shared s: CS): App -> ( this.b.append("" + s); this ),
-        fn io mut shared (shared s: CS, i: int, j: int): App -> ( this.b.append("" + s, i, j); this )
+        fn io mut shared (s: shared CS): App -> ( this.b.append("" + s); this ),
+        fn io mut shared (s: shared CS, i: int, j: int): App -> ( this.b.append("" + s, i, j); this )
     )
     def text = fn (): string -> ( this.b.toString() )
 )
@@ -137,7 +137,7 @@ assert(p.emit(1) == "[C#1]" and p.emit("a") == "{C:a}")
 
 ```babble
 def log = Log()
-def app: App = log
+def app: mut shared App = log
 app.append('A')
 app.append("bcde", 1, 3)
 app.append("!")

@@ -253,7 +253,7 @@ public class EffectsTestCase {
                 """
                 def Box = class (var x: int) ()
                 def untypedSet = fn (b) -> (b.x = 1)
-                def caller = fn (mut b: Box) -> (untypedSet(b))
+                def caller = fn (b: mut Box) -> (untypedSet(b))
                 caller(Box(0))
                 """);
         assertClean(
@@ -275,7 +275,7 @@ public class EffectsTestCase {
                 def badCaller = fn (b: Box) -> (untypedSet(b))
                 badCaller(Box(0))
                 """,
-                "Cannot mutate parameter b");
+                "Cannot pass const borrowed value to mut borrowed parameter");
         assertHasError(
                 """
                 def Box = class (var x: int) ()
@@ -302,7 +302,7 @@ public class EffectsTestCase {
                 def Box = class (var x: int) (
                     def bump = fn mut (): int -> (this.x = this.x + 1; this.x)
                 )
-                def setBox = fn (mut b: Box): int -> (b.x = 1; b.bump())
+                def setBox = fn (b: mut Box): int -> (b.x = 1; b.bump())
                 """);
 
         // Pure-by-default allows local `var` reassignments and fresh-local object mutation, while
@@ -464,7 +464,7 @@ public class EffectsTestCase {
         assertHasError(
                 """
                 def Leaf = class (var x: int) ()
-                def Node = class (def child: Leaf) ()
+                def Node = class (def child: mut Leaf) ()
                 def f = fn (n: Node): int -> (
                     n.child.x = 9
                     n.child.x
@@ -485,7 +485,7 @@ public class EffectsTestCase {
         assertHasError(
                 """
                 def Box = class (var x: int) ()
-                def f = fn (c: bool, mut a: Box, b: Box): int -> (
+                def f = fn (c: bool, a: mut Box, b: Box): int -> (
                     def pick = if c then (a) else (b)
                     pick.x = 1
                     pick.x
@@ -507,51 +507,51 @@ public class EffectsTestCase {
                 """);
         assertHasError(
                 """
-                def Box = class (def x: int) ()
-                var sink: Box? = null
+                def Box = class (var x: int) ()
+                var sink: shared Box? = null
                 def escGlobal = fn io (b: Box): int -> (sink = b; 1)
                 """,
                 "Borrowed parameter b escapes");
         assertHasError(
                 """
-                def Box = class (def x: int) ()
+                def Box = class (var x: int) ()
                 def Holder = class (var ref: Box?) ()
-                def escField = fn (mut h: Holder, b: Box): int -> (h.ref = b; 1)
+                def escField = fn (h: mut Holder, b: Box): int -> (h.ref = b; 1)
                 """,
                 "Borrowed parameter b escapes via field .ref");
         assertClean(
                 """
-                def Box = class (def x: int) ()
+                def Box = class (var x: int) ()
                 def Holder = class (var ref: Box?) ()
-                def storeField = fn (mut h: Holder, shared b: Box): int -> (h.ref = b; 1)
+                def storeField = fn (h: mut Holder, b: shared Box): int -> (h.ref = b; 1)
                 """);
         // A closure capturing b aliases it: returning it is return-through-borrow, storing it
         // escapes (BIP017-D6).
         assertClean(
                 """
-                def Box = class (def x: int) ()
+                def Box = class (var x: int) ()
                 def escClosure = fn (b: Box): fn volatile (): Box -> (fn () -> (b))
                 """);
         assertHasError(
                 """
-                def Box = class (def x: int) ()
+                def Box = class (var x: int) ()
                 def Holder = class (var ref: any?) ()
-                def stashClosure = fn (mut h: Holder, b: Box): int -> (h.ref = fn () -> (b); 1)
+                def stashClosure = fn (h: mut Holder, b: Box): int -> (h.ref = fn () -> (b); 1)
                 """,
                 "Borrowed parameter b escapes via field .ref");
         assertHasError(
                 """
                 def Holder = class (var ref: any?) ()
-                def Box = class (def x: int) (
-                    def leakThis = fn (mut h: Holder) -> (h.ref = this)
+                def Box = class (var x: int) (
+                    def leakThis = fn (h: mut Holder) -> (h.ref = this)
                 )
                 """,
                 "Borrowed this escapes via field .ref");
         assertClean(
                 """
                 def Holder = class (var ref: any?) ()
-                def Box = class (def x: int) (
-                    def storeThis = fn shared (mut h: Holder) -> (h.ref = this)
+                def Box = class (var x: int) (
+                    def storeThis = fn shared (h: mut Holder) -> (h.ref = this)
                 )
                 """);
 
@@ -568,7 +568,7 @@ public class EffectsTestCase {
         assertHasError(
                 """
                 def Box = class (var x: int) ()
-                def swap = fn (mut a: Box, mut b: Box) -> (
+                def swap = fn (a: mut Box, b: mut Box) -> (
                     def t = a.x
                     a.x = b.x
                     b.x = t
@@ -580,7 +580,7 @@ public class EffectsTestCase {
         assertHasError(
                 """
                 def Box = class (var x: int) ()
-                def rw = fn (mut a: Box, b: Box): int -> (a.x = b.x + 1; a.x)
+                def rw = fn (a: mut Box, b: Box): int -> (a.x = b.x + 1; a.x)
                 def x = Box(1)
                 def y = x
                 rw(x, y)
@@ -591,7 +591,7 @@ public class EffectsTestCase {
                 def Box = class (var x: int) (
                     def addFrom = fn mut (other: Box) -> (this.x += other.x)
                 )
-                def Wrap = class (def b: Box) ()
+                def Wrap = class (def b: mut Box) ()
                 def w = Wrap(Box(3))
                 w.b.addFrom(w.b)
                 """,
@@ -602,12 +602,12 @@ public class EffectsTestCase {
         assertClean(
                 """
                 def Box = class (var x: int) ()
-                def swap = fn (mut a: Box, mut b: Box) -> (
+                def swap = fn (a: mut Box, b: mut Box) -> (
                     def t = a.x
                     a.x = b.x
                     b.x = t
                 )
-                def xs: java.util.List of Box = java.util.ArrayList()
+                def xs: mut java.util.List of mut Box = java.util.ArrayList()
                 xs.add(Box(1))
                 xs.add(Box(2))
                 def a = xs.get(0)
@@ -758,13 +758,13 @@ public class EffectsTestCase {
         // mut`, `@BORROWED <: shared`:
         assertClean(
                 """
-                def Box = class (def x: int) ()
+                def Box = class (var x: int) ()
                 def pFn = fn nothrow (b: Box): int -> (b.x)
                 def asPure: fn (b: Box): int = pFn
                 def asVolatile: fn volatile (b: Box): int = pFn
                 def asIo: fn io (b: Box): int = pFn
-                def asMutPermitted: fn (mut b: Box): int = pFn
-                def asSharedPermitted: fn (shared b: Box): int = pFn
+                def asMutPermitted: fn (b: mut Box): int = pFn
+                def asSharedPermitted: fn (b: shared Box): int = pFn
                 """);
         assertHasError(
                 """
@@ -783,15 +783,15 @@ public class EffectsTestCase {
         assertHasError(
                 """
                 def Box = class (var x: int) ()
-                def mutFn = fn (mut b: Box): int -> (b.x = 1; 1)
+                def mutFn = fn (b: mut Box): int -> (b.x = 1; 1)
                 def noMutAllowed: fn (b: Box): int = mutFn
                 """,
                 "Type error");
         assertHasError(
                 """
-                def Box = class (def x: int) ()
-                var sink: Box? = null
-                def escaping = fn io (shared b: Box): int -> (sink = b; 1)
+                def Box = class (var x: int) ()
+                var sink: shared Box? = null
+                def escaping = fn io (b: shared Box): int -> (sink = b; 1)
                 def needBorrow: fn io (b: Box): int = escaping
                 """,
                 "Type error");
@@ -946,11 +946,11 @@ public class EffectsTestCase {
                 )
                 def v = fn volatile nothrow (x: int): int -> (HF.volatileRead(x))
                 def g = fn (x: int): int -> (APC.helper(x))
-                def m = fn nothrow (mut dst: tests.EffectsTestCase.MutableHolder, src: tests.EffectsTestCase.MutableHolder) -> (
+                def m = fn nothrow (dst: mut tests.EffectsTestCase.MutableHolder, src: tests.EffectsTestCase.MutableHolder) -> (
                     HF.mutateParam(dst, src)
                     dst.bump(1)
                 )
-                def e = fn nothrow (shared h: tests.EffectsTestCase.MutableHolder): tests.EffectsTestCase.MutableHolder -> (
+                def e = fn nothrow (h: shared tests.EffectsTestCase.MutableHolder): tests.EffectsTestCase.MutableHolder -> (
                     HF.echoShared(h)
                 )
                 """);
@@ -1211,7 +1211,7 @@ public class EffectsTestCase {
                         f(x)
                     )
                 )
-                export def mapList of (T, R) = fn calling f (shared xs: list of T, f: fn (x: T): R): list of R -> (
+                export def mapList of (T, R) = fn calling f (xs: shared list of T, f: fn (x: T): shared R): mut unique list of R -> (
                     def out = list of R ()
                     for x in xs then (
                         out.add(f(x))
@@ -1238,7 +1238,7 @@ public class EffectsTestCase {
                         engine,
                         """
                         def lib = import("hof_lib.ba")
-                        def runPure = fn (shared xs: list of int): int -> (
+                        def runPure = fn (xs: shared list of int): int -> (
                             var sum: int = 0
                             lib.forEachInt(xs, fn (x: int) -> (
                                 sum += x
@@ -1362,7 +1362,7 @@ public class EffectsTestCase {
         // @UNIQUE
         assertClean(
                 """
-                def take = fn (unique xs: list of int): int -> ( xs.size() )
+                def take = fn (xs: mut unique list of int): int -> ( xs.size() )
                 def okBorrow = fn (): int -> (
                     def xs = list(1, 2)
                     def h = match xs case is list(def a, ...) then (a) else (0)
@@ -1378,7 +1378,7 @@ public class EffectsTestCase {
                 """);
         assertHasError(
                 """
-                def take = fn (unique xs: list of int): int -> ( xs.size() )
+                def take = fn (xs: mut unique list of int): int -> ( xs.size() )
                 def badAfterMove = fn (): int -> (
                     def xs = list(1, 2)
                     def n = match move(xs) case def ys if true then (ys.size()) else (0)
@@ -1406,12 +1406,12 @@ public class EffectsTestCase {
     public void testSoundForLoopMayAliasTerminationCertification() {
         String src =
                 """
-                def ListPair = class (def a: list of int, def b: list of int) ()
-                var leaked: (list of int)? = null
-                def loopAppend = fn (xs: list of int, mut ys: list of int) -> (
+                def ListPair = class (def a: mut list of int, def b: mut list of int) ()
+                var leaked: mut shared (list of int)? = null
+                def loopAppend = fn (xs: list of int, ys: mut list of int) -> (
                     for x in xs then (ys.add(x))
                 )
-                def loopPair = fn (mut p: ListPair) -> (
+                def loopPair = fn (p: mut ListPair) -> (
                     for x in p.a then (p.b.add(x))
                 )
                 def loopLeaked = fn io () -> (

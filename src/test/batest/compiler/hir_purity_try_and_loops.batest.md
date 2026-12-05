@@ -313,7 +313,7 @@ fn run (n:int) -> int {volatile nothrow unique}
 ## HirPurity: volatile and impure For loops inside blocks
 
 ```babble
-def run = fn io (n: int, xs: frozen array of int): int -> (
+def run = fn io (n: int, xs: shared array of int): int -> (
     var a = 0; var i = 0
     while i < n then (
         a += bigInt((for e in xs then (discard(volLen())); 1))

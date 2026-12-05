@@ -7,11 +7,11 @@ def io = import("std/io")
 def Res = class () implements Closer (
     def close = fn io mut (): null -> (null)
 )
-def leak = io.using(Res(), fn (mut r: Res): Res -> (r))
+def leak = io.using(Res(), fn (r: mut Res): Res -> (r))
 ```
 
 ```error
-Type error: expected io mut (mut p0: Res): unique Res, got (mut r: Res): Res
+Type error: expected io mut (p0: mut Res): mut unique Res, got (r: mut Res): Res
 ```
 
 ## io.using rejects returning @BORROWED resource handle (unique lambda)
@@ -21,7 +21,7 @@ def io = import("std/io")
 def Res = class () implements Closer (
     def close = fn io mut (): null -> (null)
 )
-def leak = io.using(Res(), fn (mut r: Res): unique Res -> (r))
+def leak = io.using(Res(), fn (r: mut Res): unique Res -> (r))
 ```
 
 ```error
@@ -35,12 +35,12 @@ def io = import("std/io")
 def Res = class () implements Closer (
     def close = fn io mut (): null -> (null)
 )
-def stolen: list of Res = list()
-def x: int = io.using(Res(), fn io (mut r: Res): unique int -> (stolen.add(r); 0))
+def stolen: mut list of mut Res = list of mut Res ()
+def x: int = io.using(Res(), fn io (r: mut Res): int -> (stolen.add(r); 0))
 ```
 
 ```error
-Type error: expected io mut (mut p0: Res): unique int, got io (mut shared r: Res): unique int
+Borrowed parameter r escapes via Java call argument: mark parameter as shared r
 ```
 
 ## Use-after-move rejected after transferring unique resource to io.using
@@ -53,7 +53,7 @@ def Res = class () implements Closer (
 )
 def f = fn io (): int -> (
     def r = Res()
-    io.using(move(r), fn (mut h: Res): int -> (h.ping()))
+    io.using(move(r), fn (h: mut Res): int -> (h.ping()))
     r.ping()
 )
 ```

@@ -672,6 +672,9 @@ final class EffectChecker {
     }
 
     private void seedTopLevelBindingCapabilities(TypedProgramTree tree) {
+        if (!tree.sessionBindingCapabilities().isEmpty()) {
+            bindingCapabilities.putAll(tree.sessionBindingCapabilities());
+        }
         for (TypedExpr stmt : tree.topLevelStatements()) {
             seedTopLevelBindingCapExpr(stmt);
         }
@@ -692,7 +695,8 @@ final class EffectChecker {
             } else if (def.init() instanceof TypedExpr.CallJava
                     || def.init() instanceof TypedExpr.NewBabble
                     || def.init() instanceof TypedExpr.CollectionNew
-                    || def.init() instanceof TypedExpr.ArrayNew) {
+                    || def.init() instanceof TypedExpr.ArrayNew
+                    || def.init() instanceof TypedExpr.TypeDeclExpr) {
                 cap = Capability.MUT_SHARED;
             } else if (def.init() instanceof TypedExpr.CallCollection cc) {
                 cap =
@@ -1174,17 +1178,17 @@ final class EffectChecker {
         BitSet ctorStored = new BitSet();
         for (int i = 0; i < n; i++) {
             TypedParam p = params.get(i);
-            if (isValue && p.isMut()) {
+            boolean storedAsField = isValue || p.isFieldParam();
+            if (isValue && !storedAsField && p.isMut()) {
                 host.effectDiagnostic(
                         "value class constructor parameter cannot be mut: " + p.name(), p.span());
             }
-            mutParams[i] = !isValue && p.isMut();
+            mutParams[i] = !storedAsField && !isValue && p.isMut();
             uniqueParams[i] = p.isUnique();
-            boolean storedAsField = isValue || p.isFieldParam();
             if (storedAsField && !uniqueParams[i] && !javaResolver.isDeeplyImmutable(p.type())) {
                 ctorStored.set(i);
             }
-            borrowParams[i] = !p.isShared() && !uniqueParams[i];
+            borrowParams[i] = !storedAsField && !p.isShared() && !uniqueParams[i];
         }
         EnumSet<Effect> opt = EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW);
         return new CallableSummary(
@@ -1836,27 +1840,32 @@ final class EffectChecker {
     private void recordAllCallEffects(TypedProgramTree tree) {
         Set<Integer> visitedCalls = new HashSet<>();
         for (TypedExpr stmt : tree.topLevelStatements()) {
-            recordCallEffectsInExpr(tree, stmt, visitedCalls);
+            recordCallEffectsInExpr(tree, stmt, visitedCalls, false);
         }
         for (TypedTypeDecl td : tree.types()) {
             for (TypedExpr stmt : td.bodyStatements()) {
-                recordCallEffectsInExpr(tree, stmt, visitedCalls);
+                recordCallEffectsInExpr(tree, stmt, visitedCalls, true);
             }
             for (TypedExpr stmt : td.staticStatements()) {
-                recordCallEffectsInExpr(tree, stmt, visitedCalls);
+                recordCallEffectsInExpr(tree, stmt, visitedCalls, false);
             }
         }
         for (TypedCallable c : tree.callables()) {
             if (!c.inFile()) {
                 continue;
             }
+            CallableSummary s = visibleSummaries.get(c.id());
+            boolean ownerMutThis =
+                    c.isConstructor()
+                            || (s != null && s.effects().mutThis())
+                            || c.declaredEffects().mutThis();
             for (TypedParam p : c.params()) {
                 if (p.defaultValue() != null) {
-                    recordCallEffectsInExpr(tree, p.defaultValue(), visitedCalls);
+                    recordCallEffectsInExpr(tree, p.defaultValue(), visitedCalls, ownerMutThis);
                 }
             }
             if (c.body() != null) {
-                recordCallEffectsInExpr(tree, c.body(), visitedCalls);
+                recordCallEffectsInExpr(tree, c.body(), visitedCalls, ownerMutThis);
             }
         }
     }
@@ -1874,7 +1883,10 @@ final class EffectChecker {
     }
 
     private void recordCallEffectsInExpr(
-            TypedProgramTree tree, TypedExpr expr, Set<Integer> visitedCalls) {
+            TypedProgramTree tree,
+            TypedExpr expr,
+            Set<Integer> visitedCalls,
+            boolean ownerMutThis) {
         if (expr == null) {
             return;
         }
@@ -1889,7 +1901,7 @@ final class EffectChecker {
                             expr.span(),
                             true,
                             List.of(),
-                            false,
+                            ownerMutThis,
                             new boolean[0],
                             new boolean[0],
                             new boolean[0],
@@ -1937,7 +1949,7 @@ final class EffectChecker {
             host.loweringSink().onCallEffects(expr.astOrigin(), callFx);
         }
         TypedTreeWalk.forEachChild(
-                expr, child -> recordCallEffectsInExpr(tree, child, visitedCalls));
+                expr, child -> recordCallEffectsInExpr(tree, child, visitedCalls, ownerMutThis));
     }
 
     static boolean[] allTrue(int n) {

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.function.Function;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 
@@ -40,6 +41,7 @@ public final class TypedProgramTree {
     private final Map<BindingId, Integer> boundCallableIds;
     private final TypedTypingFacts typingFacts;
     private final TypedLoweringData lowering;
+    private Map<BindingId, Capability> sessionBindingCapabilities = Map.of();
 
     public TypedProgramTree(
             List<TypedTypeDecl> types,
@@ -269,5 +271,13 @@ public final class TypedProgramTree {
 
     public TypedLoweringData lowering() {
         return lowering;
+    }
+
+    public Map<BindingId, Capability> sessionBindingCapabilities() {
+        return sessionBindingCapabilities;
+    }
+
+    public void setSessionBindingCapabilities(Map<BindingId, Capability> caps) {
+        this.sessionBindingCapabilities = caps != null ? Map.copyOf(caps) : Map.of();
     }
 }

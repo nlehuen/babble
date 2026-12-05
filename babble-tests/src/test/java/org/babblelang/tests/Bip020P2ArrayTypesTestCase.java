@@ -92,7 +92,7 @@ public class Bip020P2ArrayTypesTestCase {
     public void testSyntaxNullnessAliasesAndByteBufferArrayMemberName() throws Exception {
         String valid =
                 """
-                def parts: array of string = java.util.regex.Pattern.compile(",").split("a,b")
+                def parts: mut shared array of string = java.util.regex.Pattern.compile(",").split("a,b")
                 def chars: array of char = "abc".toCharArray()
                 def ints: array of int? = import("org.babblelang.tests").JavaClassDemo.boxedIntArray()
                 def maybeInts: (array of int)? = null
@@ -130,11 +130,11 @@ public class Bip020P2ArrayTypesTestCase {
                     def area = fn (): int -> ( 1 )
                     def name = fn (): string -> ( "c" )
                 )
-                def parts: array of string = java.util.regex.Pattern.compile(",").split("a,b")
+                def parts: mut shared array of string = java.util.regex.Pattern.compile(",").split("a,b")
                 def chars: array of char = "abc".toCharArray()
                 def both: java.lang.Cloneable & java.io.Serializable = parts
                 def bothPrim: java.lang.Cloneable & java.io.Serializable = chars
-                def acceptShapeNamed = fn (mut xs: array of (Shape & Named)): int -> ( xs.size() )
+                def acceptShapeNamed = fn (xs: mut array of (Shape & Named)): int -> ( xs.size() )
                 def acceptAnyBorrow = fn (xs: array of any?): int -> ( xs.size() )
                 def takeAny = fn (x: any): bool -> ( x is java.lang.Cloneable & java.io.Serializable )
                 def testAlias = fn (xs: array of Circle, sn: array of (Shape & Named)): int -> (
@@ -166,13 +166,13 @@ public class Bip020P2ArrayTypesTestCase {
                 def Shape = interface ( def area: fn (): int )
                 def Circle = class () implements Shape ( def area = fn (): int -> ( 1 ) )
                 def Demo = import("org.babblelang.tests").JavaClassDemo
-                def parts: array of string = java.util.regex.Pattern.compile(",").split("a,b")
-                def boxed: array of int? = Demo.boxedIntArray()
+                def parts: mut shared array of string = java.util.regex.Pattern.compile(",").split("a,b")
+                def boxed: mut array of int? = Demo.boxedIntArray()
 
                 def readStrings = fn (xs: array of string?): int -> ( xs.size() )
                 def readAnys = fn (xs: array of any?): int -> ( xs.size() )
-                def writeAnyNullable = fn (mut xs: array of any?): int -> ( xs.size() )
-                def writeStringsNullable = fn (mut xs: array of string?): int -> ( xs.size() )
+                def writeAnyNullable = fn (xs: mut array of any?): int -> ( xs.size() )
+                def writeStringsNullable = fn (xs: mut array of string?): int -> ( xs.size() )
                 def toStringOut = java.util.Arrays.toString(parts)
 
                 readStrings(parts) + readAnys(parts) + writeAnyNullable(boxed) + Demo.readObjectArray(parts) + toStringOut.length()
@@ -188,16 +188,16 @@ public class Bip020P2ArrayTypesTestCase {
                 def Square = class () implements Shape ( def area = fn (): int -> ( 2 ) )
                 def Demo = import("org.babblelang.tests").JavaClassDemo
                 def chars: array of char = "abc".toCharArray()
-                def parts: array of string = java.util.regex.Pattern.compile(",").split("a,b")
-                def boxed: array of int? = Demo.boxedIntArray()
+                def parts: mut array of string = java.util.regex.Pattern.compile(",").split("a,b")
+                def boxed: mut array of int? = Demo.boxedIntArray()
 
                 def borrowLongs = fn (xs: array of long) -> ( xs.size() )
                 def borrowBoxedChars = fn (xs: array of char?) -> ( xs.size() )
                 def borrowAnys = fn (xs: array of any) -> ( xs.size() )
-                def writeStringsNull = fn (mut xs: array of string?) -> ( xs.size() )
-                def writeAnyNull = fn (mut xs: array of any?) -> ( xs.size() )
+                def writeStringsNull = fn (xs: mut array of string?) -> ( xs.size() )
+                def writeAnyNull = fn (xs: mut array of any?) -> ( xs.size() )
                 def borrowShapes = fn (xs: array of Shape) -> ( xs.size() )
-                def writeAny = fn (mut xs: array of any) -> ( xs.size() )
+                def writeAny = fn (xs: mut array of any) -> ( xs.size() )
 
                 borrowLongs(chars)
                 borrowBoxedChars(chars)
@@ -206,17 +206,17 @@ public class Bip020P2ArrayTypesTestCase {
                 writeAnyNull(parts)
                 def takeUnion = fn (xs: array of (Square | Shape)) -> ( borrowShapes(xs) )
                 def takeInter = fn (xs: array of (Shape & Named)) -> ( borrowShapes(xs) )
-                def copyAny = fn (mut src: array of any) -> ( writeAnyNull(src) )
+                def copyAny = fn (src: mut array of any) -> ( writeAnyNull(src) )
                 Demo.mutateObjectArray(parts)
                 writeAny(boxed)
                 """,
                 "Type error: expected array of long, got array of char",
                 "Type error: expected array of char?, got array of char",
-                "Type error: expected array of any, got array of char",
+                "Type error: expected array of borrowed any, got array of char",
                 "Type error: expected array of string?, got array of string",
                 "Type error: expected array of any?, got array of string",
-                "Type error: expected array of Shape, got array of (Square | Shape)",
-                "Type error: expected array of Shape, got array of (Shape & Named)",
+                "Type error: expected array of borrowed Shape, got array of borrowed (Square | Shape)",
+                "Type error: expected array of borrowed Shape, got array of borrowed (Shape & Named)",
                 "Type error: expected array of any?, got array of any",
                 "No applicable overload of org.babblelang.tests.JavaClassDemo.mutateObjectArray",
                 "Type error: expected array of any, got array of int?");
@@ -242,15 +242,15 @@ public class Bip020P2ArrayTypesTestCase {
                     def area = fn (): int -> ( 1 )
                     def name = fn (): string -> ( "c" )
                 )
-                def takeInter = fn (mut xs: array of (Shape & Named)) -> ( xs.size() )
-                def checkCircle = fn (mut cs: array of Circle) -> ( takeInter(cs) )
+                def takeInter = fn (xs: mut array of (Shape & Named)) -> ( xs.size() )
+                def checkCircle = fn (cs: mut array of Circle) -> ( takeInter(cs) )
                 """);
 
         // @Mut Object[] allows string?[] (nullness matches) even though Object[] is Java
         assertNoErrors(
                 """
                 def Demo = import("org.babblelang.tests").JavaClassDemo
-                def test = fn (mut xs: array of string?) -> ( Demo.mutateObjectArray(xs) )
+                def test = fn (xs: mut array of string?) -> ( Demo.mutateObjectArray(xs) )
                 """);
     }
 

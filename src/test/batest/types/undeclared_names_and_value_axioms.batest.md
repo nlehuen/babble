@@ -145,7 +145,7 @@ def r: any? = axiom n: int
 assert(r == null)
 axiom label: string?
 axiom xs: list of int
-axiom fxs: frozen list of int
+axiom fxs: shared list of int
 axiom m: map of (string, int)
 def check = fn volatile (): int -> (
     if false then (
@@ -288,7 +288,7 @@ Unknown type: NoSuchType
 ## Mutable value axiom cannot be read in a pure function
 
 ```babble
-axiom xs: list of int
+axiom xs: mut list of int
 def readFirst = fn (): int -> ( xs.get(0) )
 discard(readFirst)
 ```
@@ -300,7 +300,7 @@ Function readFirst violates deterministic guarantee: mark function as volatile (
 ## Mutable value axiom cannot be mutated in a pure function
 
 ```babble
-axiom xs: list of int
+axiom xs: mut list of int
 def push = fn (): bool -> ( xs.add(1) )
 discard(push)
 ```
@@ -312,20 +312,20 @@ Function push violates pure guarantee (performs I/O or external mutation): mark 
 ## Mutable value axiom cannot be frozen
 
 ```babble
-axiom xs: list of int
+axiom xs: mut list of int
 def f = fn io () -> ( freeze(xs) )
 discard(f)
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze mut shared value: value must be mut unique
 ```
 
-## Deeply immutable and frozen value axioms are deterministic in pure functions
+## Deeply immutable and const shared value axioms are deterministic in pure functions
 
 ```babble
 axiom n: int
-axiom frozenXs: frozen list of int
+axiom frozenXs: shared list of int
 def pureRead = fn (): int -> ( n + frozenXs.get(0) )
 if false then (
     discard(pureRead())

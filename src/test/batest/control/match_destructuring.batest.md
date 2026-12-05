@@ -164,7 +164,7 @@ assert(h(array of int.of(1, 2, 3)) == "3+1" and h(array of int.of(1)) == "short"
 
 ```babble
 def Holder = record (items: list of int) ()
-def h: frozen Holder = freeze(Holder(list(1, 2, 3)))
+def h: shared Holder = freeze(Holder(list(1, 2, 3)))
 def n = match h
 case is Holder(is list(def first, ...def rest)) then (first + rest.size())
 else (0)

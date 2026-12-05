@@ -35,11 +35,8 @@ assert(same(p1, p1))
 
 ```babble
 def Holder = record (xs: list of int) ()
-def Wrap = record (xs: frozen list of int) ()
-def a = list(1, 2); def b = list(1, 2)
-assert(same(Holder(a), Holder(a)) and not same(Holder(a), Holder(b)))
 def fa = freeze(list(1, 2)); def fb = freeze(list(1, 2))
-assert(same(Wrap(fa), Wrap(fa)) and not same(Wrap(fa), Wrap(fb)))
+assert(same(Holder(fa), Holder(fa)) and not same(Holder(fa), Holder(fb)))
 assert(same(fa, fa) and not same(fa, fb))
 ```
 
@@ -75,11 +72,11 @@ assert(not same(A(1), 1) and not same(null, A(1)) and not same(A(1), null) and n
 ## Case 1f: nested and generic records wrapping frozen collections keep reference identity
 
 ```babble
-def Leaf = record (xs: frozen list of int) ()
+def Leaf = record (xs: list of int) ()
 def Top = record (l: Leaf) ()
 def Box of T = record (v: T) ()
 def mkT = fn (): Top -> ( Top(Leaf(freeze(list(1)))) )
-def mkB = fn (): Box of (frozen list of int) -> ( Box(freeze(list(1))) )
+def mkB = fn (): Box of (list of int) -> ( Box(freeze(list(1))) )
 def mkI = fn (): Box of int -> ( Box(1) )
 assert(not same(mkT(), mkT()) and not same(mkB(), mkB()) and same(mkI(), mkI()))
 ```

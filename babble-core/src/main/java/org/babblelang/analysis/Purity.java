@@ -68,7 +68,7 @@ enum Purity {
         boolean anyMut = false;
         if (paramModes != null) {
             for (CallContract.SlotMode m : paramModes) {
-                if (m.mut()) {
+                if (m.mut() && !m.unique()) {
                     anyMut = true;
                     break;
                 }

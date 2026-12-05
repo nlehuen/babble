@@ -244,8 +244,8 @@ var n = 0; var p = P(0)
 def sv = fn idempotent mut (v: int) -> (this.n = v)
 def sp = fn idempotent mut (q: P) -> (this.p = q)
 )
-def w1 = fn idempotent (mut c: C, v: int) -> (c.sv(if v > 0 then (-v) else (v)))
-def w2 = fn idempotent (mut c: C, v: int) -> (c.sp(P(v)))
+def w1 = fn idempotent (c: mut C, v: int) -> (c.sv(if v > 0 then (-v) else (v)))
+def w2 = fn idempotent (c: mut C, v: int) -> (c.sp(P(v)))
 def c = C(); w1(c, 7); w2(c, 9); println(c.n + c.p.x)
 ```
 

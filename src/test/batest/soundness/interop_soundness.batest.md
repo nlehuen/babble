@@ -8,7 +8,7 @@ Promoted from `BIP032` quarantine (`interop_j2_container_element_tostring_hashco
 def Vol = class () (
     def toString = fn volatile (): string -> ("" + java.lang.Object().hashCode())
 )
-def pureDet = fn (shared x: any): string -> (
+def pureDet = fn (x: shared any): string -> (
     java.lang.String.format("%s", x)
 )
 pureDet(Vol())
@@ -24,7 +24,7 @@ Function pureDet violates deterministic guarantee: mark function as volatile (or
 def Vol = class () (
     def toString = fn volatile (): string -> ("" + java.lang.Object().hashCode())
 )
-def pureDet = fn (shared x: any): string -> (
+def pureDet = fn (x: shared any): string -> (
     "%s".formatted(x)
 )
 pureDet(Vol())
@@ -37,7 +37,7 @@ Function pureDet violates deterministic guarantee: mark function as volatile (or
 ## String.format and String.formatted remain allowed inside volatile functions
 
 ```babble
-def fmt = fn volatile (shared x: any): string -> (
+def fmt = fn volatile (x: shared any): string -> (
     java.lang.String.format("%s", x) + "|" + "%s".formatted(x)
 )
 assert(fmt("ok") == "ok|ok")
@@ -100,7 +100,7 @@ Type error: expected string, got string?
 ## List.toArray of nullable elements must not yield non-null elements
 
 ```babble
-def l = list of string? (null)
+def l = freeze(list of string? (null))
 def a = l.toArray((array of string?).of("z"))
 def s: string = a.get(0)
 println(s.length())
@@ -159,13 +159,13 @@ Type error: expected int, got int?
 ```babble
 def m = map of (string, int) (entry("a", 1))
 def e = m.entrySet().iterator().next()
-def fr = freeze(e)
+def fr = freeze(move(e))
 m.put("a", 99)
 println(fr.getValue())
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## Java Iterator implementation with io next() is rejected by Iterator.next axiom
@@ -185,8 +185,7 @@ Function next violates hermetic guarantee of axiom java.util.Iterator.next
 
 ```babble
 def m = java.util.HashMap of (string, string) ()
-def f: java.util.function.BiFunction of (string, string, string) = fn (k: string, v: string): string -> ("" + v.length())
-println(m.compute("missing", f))
+println(m.compute("missing", fn (k: string, v: string): string -> ("" + v.length())))
 ```
 
 ```error
@@ -256,11 +255,11 @@ assert(f(list(1, 2)) == f(list(1, 2)) and string(java.util.Map.entry("a", 2)) ==
 ## A live iterator over a unique list keeps it from being consumed
 
 ```babble
-def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
+def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1, 2)
     def it = a.iterator()
-    def b = take(a)
+    def b = take(move(a))
     var s = ""
     while it.hasNext() then (s = s + string(it.next()))
     s + string(b)
@@ -268,92 +267,92 @@ def t = fn (): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Cannot move a: value is borrowed by it
 ```
 
 ## A live listIterator over a unique list keeps it from being consumed
 
 ```babble
-def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
+def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1)
     def it = a.listIterator()
-    string(take(a)) + string(it.next())
+    string(take(move(a))) + string(it.next())
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Cannot move a: value is borrowed by it
 ```
 
 ## A live entry set iterator over a unique map keeps it from being consumed
 
 ```babble
-def take = fn (unique m: map of (string, int)): int -> (def r = map(from: move(m)); r.size())
+def take = fn (m: mut unique map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
     m.put("a", 1)
     def it = m.entrySet().iterator()
-    string(take(m)) + string(it.next())
+    string(take(move(m))) + string(it.next())
 )
 ```
 
 ```error
-Argument for unique parameter m must be unique
+Cannot move m: value is borrowed by it
 ```
 
 ## Live iterators over a view, a key set or a set keep their unique owner from being consumed
 
 ```babble
-def takeL = fn (unique xs: list of int): int -> (def r = list(from: move(xs)); r.size())
-def takeS = fn (unique s: set of int): int -> (def r = set(from: move(s)); r.size())
+def takeL = fn (xs: mut unique list of int): int -> (def r = list(from: move(xs)); r.size())
+def takeS = fn (s: mut unique set of int): int -> (def r = set(from: move(s)); r.size())
 def t = fn (): int -> (
     def a = list(1, 2)
     def s = set(1)
     def i1 = a.subList(0, 2).iterator()
     def i2 = s.iterator()
-    takeL(a) + takeS(s) + i1.next() + i2.next()
+    takeL(move(a)) + takeS(move(s)) + i1.next() + i2.next()
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Cannot move a: value is borrowed by i1
 ```
 
 ## A live key set iterator over a unique map keeps it from being consumed
 
 ```babble
-def take = fn (unique m: map of (string, int)): int -> (def r = map(from: move(m)); r.size())
+def take = fn (m: mut unique map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
     m.put("a", 1)
     def it = m.keySet().iterator()
-    string(take(m)) + it.next()
+    string(take(move(m))) + it.next()
 )
 ```
 
 ```error
-Argument for unique parameter m must be unique
+Cannot move m: value is borrowed by it
 ```
 
 ## A list whose iterator escaped into a mut sink is not a unique result
 
 ```babble
-def take = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
-def mk = fn (mut sink: list of (java.util.Iterator of int)): list of int -> (
+def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); move(r))
+def mk = fn (s: mut list of (mut Iterator of int)): mut unique list of int -> (
     def a = list(1, 2)
-    sink.add(a.iterator())
-    a
+    s.add(a.iterator())
+    move(a)
 )
 def t = fn io (): string -> (
-    def its = list of (java.util.Iterator of int) ()
-    def b = take(mk(its))
-    string(its.get(0).next()) + string(b)
+    def s = list of (mut Iterator of int) ()
+    def b = take(mk(s))
+    string(s.get(0).next()) + string(b)
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Function mk declared unique return violates unique guarantee
 ```
 
 ## Iterating a unique local or a parameter through an iterator stays pure
@@ -383,36 +382,36 @@ println(sumIt(list(4, 5)) + local())
 
 ```babble
 def C = class () implements java.util.function.Consumer of (list of int) (
-    def accept = fn (unique xs: list of int) -> (def r = list(from: move(xs)); r.add(9); discard(r))
+    def accept = fn (xs: mut unique list of int) -> (def r = list(from: move(xs)); r.add(9); discard(r))
 )
 ```
 
 ```error
-Type error: expected (p0: list(int)): null, got (unique xs: list(int)): null
+Type error: expected (p0: list(int)): null, got (xs: mut unique list(int)): null
 ```
 
 ## A Java Predicate implementation cannot take a unique parameter
 
 ```babble
 def C = class () implements java.util.function.Predicate of (list of int) (
-    def test = fn (unique xs: list of int): bool -> (def r = list(from: move(xs)); r.add(9); r.size() > 0)
+    def test = fn (xs: mut unique list of int): bool -> (def r = list(from: move(xs)); r.add(9); r.size() > 0)
 )
 ```
 
 ```error
-Type error: expected (p0: list(int)): bool, got (unique xs: list(int)): bool
+Type error: expected (p0: list(int)): bool, got (xs: mut unique list(int)): bool
 ```
 
 ## A Java BiConsumer implementation cannot take a unique parameter
 
 ```babble
 def o = object implements java.util.function.BiConsumer of (int, list of int) (
-    def accept = fn (k: int, unique xs: list of int) -> (def r = list(from: move(xs)); r.add(k); discard(r))
+    def accept = fn (k: int, xs: mut unique list of int) -> (def r = list(from: move(xs)); r.add(k); discard(r))
 )
 ```
 
 ```error
-Type error: expected (p0: int, p1: list(int)): null, got (k: int, unique xs: list(int)): null
+Type error: expected (p0: int, p1: list(int)): null, got (k: int, xs: mut unique list(int)): null
 ```
 
 ## Java interface implementations with plain parameters still run through Java
@@ -421,7 +420,7 @@ Type error: expected (p0: int, p1: list(int)): null, got (k: int, unique xs: lis
 def C = class () implements java.util.function.Consumer of (list of int) (
     def accept = fn io (xs: list of int) -> (println(string(xs.size())))
 )
-def t = fn io (): string -> (def inner = list(1); list(inner).forEach(C()); string(inner))
+def t = fn io (): string -> (def inner = freeze(list(1)); list(inner).forEach(C()); string(inner))
 println(t())
 ```
 
@@ -449,7 +448,7 @@ Function length violates pure guarantee of axiom java.lang.CharSequence.length
 ## String.getChars must not mutate frozen char array inside pure function
 
 ```babble
-def f = fn (arr: frozen (array of char)): char -> (
+def f = fn (arr: shared array of char): char -> (
     "Z".getChars(0, 1, arr, 0)
     arr.get(0)
 )
@@ -458,7 +457,7 @@ println(f(fr))
 ```
 
 ```error
-No applicable overload of java.lang.String.getChars for (int, int, frozen array of char, int)
+Cannot pass const shared value to mut borrowed parameter
 ```
 
 ## Character.getName must be typed nullable string?
@@ -514,7 +513,7 @@ No applicable overload of java.util.List.toArray for (array of string)
 def MutOp = class (var v: int) implements java.util.function.UnaryOperator of int (
     def apply = fn mut (x: int): int -> (this.v = 99; x)
 )
-def corruptFrozen = fn io (op: frozen MutOp): int -> (
+def corruptFrozen = fn io (op: shared MutOp): int -> (
     def xs = list of int (1)
     xs.replaceAll(op)
     op.v
@@ -523,7 +522,7 @@ def _ = corruptFrozen(freeze(MutOp(1)))
 ```
 
 ```error
-Cannot call mut method on frozen value
+Cannot call mut method on const shared value
 ```
 
 ## Inherited Babble interface default method implementing Java generic interface must check inbound null
@@ -545,8 +544,8 @@ Type error: expected string, got null
 
 ```babble
 def Box = class (var v: int) ()
-def bad = fn io (fr: frozen (list of Box)): int -> (
-    def dst = list of Box ()
+def bad = fn io (fr: shared list of Box): int -> (
+    def dst = list of mut Box ()
     dst.addAll(fr)
     dst.get(0).v = 99
     fr.get(0).v
@@ -554,15 +553,15 @@ def bad = fn io (fr: frozen (list of Box)): int -> (
 ```
 
 ```error
-Cannot pass frozen value to non-borrow Java parameter
+Type error: expected java.util.Collection(mut Box), got list(Box)
 ```
 
 ## List.addAll at index must reject frozen list argument
 
 ```babble
 def Box = class (var v: int) ()
-def bad = fn io (fr: frozen (list of Box)): int -> (
-    def dst = list of Box ()
+def bad = fn io (fr: shared list of Box): int -> (
+    def dst = list of mut Box ()
     dst.addAll(0, fr)
     dst.get(0).v = 99
     fr.get(0).v
@@ -570,37 +569,37 @@ def bad = fn io (fr: frozen (list of Box)): int -> (
 ```
 
 ```error
-Cannot pass frozen value to non-borrow Java parameter
+Type error: expected java.util.Collection(mut Box), got list(Box)
 ```
 
 ## Map.putAll must reject frozen map argument so frozen values cannot be mutated
 
 ```babble
 def Box = class (var v: int) ()
-def bad = fn io (fr: frozen (map of (string, Box))): int -> (
-    def dst = map of (string, Box) ()
+def bad = fn io (fr: shared map of (string, Box)): int -> (
+    def dst = map of (string, mut Box) ()
     dst.putAll(fr)
     0
 )
 ```
 
 ```error
-Cannot pass frozen value to non-borrow Java parameter
+Type error: expected map(string, mut Box), got map(string, Box)
 ```
 
 ## Collection.toArray(array) must reject frozen receiver so frozen elements cannot be copied out
 
 ```babble
 def Box = class (var v: int) ()
-def bad = fn io (fr: frozen (list of Box)): int -> (
-    def arr = (array of Box?)(1)
+def bad = fn io (fr: shared list of Box): int -> (
+    def arr = (array of mut Box?)(1)
     fr.toArray(arr)
     0
 )
 ```
 
 ```error
-Cannot call non-borrow method toArray on frozen value
+No applicable overload of java.util.List.toArray for (array of mut Box?)
 ```
 
 ## java.net.URL equals and hashCode are io and rejected in pure functions
@@ -636,7 +635,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## java.util.Scanner next is io and rejected in mut functions
 
 ```babble
-def bad = fn (mut s: java.util.Scanner): string -> (s.next())
+def bad = fn (s: mut java.util.Scanner): string -> (s.next())
 ```
 
 ```error
@@ -696,7 +695,7 @@ Function bad violates deterministic guarantee: mark function as volatile (or io)
 ## Stale subList size, isEmpty, iterator and reversed size are not nothrow
 
 ```babble
-def l: java.util.List of int = java.util.ArrayList()
+def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
 def v = l.subList(0, 1)
 l.add(2)
@@ -743,7 +742,7 @@ Function f declared nothrow violates nothrow guarantee
 ## A stale subList view throws through size, iteration and entries in every JVM mode
 
 ```babble
-def l: java.util.List of int = java.util.ArrayList()
+def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
 def v = l.subList(0, 1)
 l.add(2)
@@ -824,17 +823,17 @@ Function f declared nothrow violates nothrow guarantee
 ## Access-order LinkedHashMap.get must not mutate frozen map in pure function (BIP032 round 14)
 
 ```babble
-def observe = fn (fr: frozen (java.util.LinkedHashMap of (string, int))): int? -> (fr.get("a"))
-def mk = fn (): frozen (java.util.LinkedHashMap of (string, int)) -> (
+def observe = fn (fr: shared java.util.LinkedHashMap of (string, int)): int? -> (fr.get("a"))
+def mk = fn (): shared java.util.LinkedHashMap of (string, int) -> (
     def m = java.util.LinkedHashMap of (string, int) (16, 0.75f, true)
     m.put("a", 1)
-    freeze(m)
+    freeze(move(m))
 )
 println(observe(mk()))
 ```
 
 ```error
-Function observe violates pure guarantee (performs I/O or external mutation): mark function as io
+Cannot call mut method get on const shared value
 ```
 
 ## Upcasting IdentityHashMap to Map must not bypass volatile hashCode (BIP032 round 14)
@@ -902,7 +901,7 @@ Type error: expected string, got int
 ```babble
 def P = record (v: int) ()
 def x: any = P
-def f: java.util.function.Function of (any?, any?) = java.util.function.Function(x)
+def f = java.util.function.Function(x)
 print(f.apply("s"))
 ```
 
@@ -916,15 +915,15 @@ Type error: expected int, got string
 def k = 3
 def x: any = fn (a: int, b: int = 10): int -> ( a + b + k )
 def y: any = fn (a: double): double -> ( a * 2.0 )
-def f: java.util.function.Function of (any?, any?) = java.util.function.Function(y)
+def f = java.util.function.Function(y)
 assert(java.util.function.IntUnaryOperator(x).applyAsInt(1) == 14 and f.apply(2.5) == 5.0)
 ```
 
 ## String.getBytes(int, int, byte[], int) requires mut dst and rejects frozen array of byte (BIP032 round 20)
 
 ```babble
-def fr: frozen array of byte = freeze((array of byte).of(byte(0), byte(0), byte(0)))
-def bad = fn (b: frozen array of byte): byte -> (
+def fr: shared array of byte = freeze((array of byte).of(byte(0), byte(0), byte(0)))
+def bad = fn (b: shared array of byte): byte -> (
     "ABC".getBytes(0, 3, b, 0)
     b.get(0)
 )
@@ -932,7 +931,7 @@ println(bad(fr))
 ```
 
 ```error
-No applicable overload of java.lang.String.getBytes for (int, int, frozen array of byte, int)
+Cannot pass const shared value to mut borrowed parameter
 ```
 
 ## IdentityHashMap lookups on record keys are volatile because -O2 merges equal records (BIP032 round 23)

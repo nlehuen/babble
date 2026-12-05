@@ -71,7 +71,7 @@ def Box = class (v0: int) (
     )
 )
 
-def disjoint = fn (unique a: Box, unique b: Box): int -> (
+def disjoint = fn (a: mut unique Box, b: mut unique Box): int -> (
     def x = a.v
     b.v = 20  ;; disjoint unique param: cannot alias `a`!
     x + a.v
@@ -88,7 +88,7 @@ def Box = class (v0: int) (
     )
 )
 
-def disjoint = fn (unique a: Box, unique b: Box): int -> (
+def disjoint = fn (a: mut unique Box, b: mut unique Box): int -> (
     def x = a.v
     b.v = 20
     x + x

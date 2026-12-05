@@ -156,7 +156,7 @@ final class AxiomBuiltinParser {
             if (!mutThis && !anyMutParam) {
                 effs.add(Effect.PURE);
             }
-            effectSet = EffectSet.ofInferred(effs, mutThis, false, uniqueRet, true);
+            effectSet = EffectSet.ofInferred(effs, mutThis, !sharedThis, uniqueRet, true);
             if (sharedThis) {
                 effectSet =
                         new EffectSet(

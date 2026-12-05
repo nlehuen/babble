@@ -13,7 +13,7 @@ def Sink of T = class (var seen: int = 0) (
 )
 def RoBox of T = class (var v: T) (
     def get = fn (): T -> (this.v)
-    def put = fn mut (shared x: T) -> (this.v = x)
+    def put = fn mut (x: shared T) -> (this.v = x)
 )
 def Consumer of T = interface (
     def take: fn (x: T): int
@@ -30,19 +30,20 @@ w.xs.add(42)
 ```
 
 ```error
-Type error: expected Box(any), got Box(string)
+Cannot call mut method add on const shared value
 ```
 
 ## Generic record holding mutable generic class field must not be covariant
 
 ```babble
-def widen = fn (r: CellRec of any): CellRec of any -> (r)
-def r = CellRec of string (Cell of string ("ok"))
+def MutCellRec of T = class (def c: mut Cell of T) ()
+def widen = fn (r: mut MutCellRec of any): mut MutCellRec of any -> (r)
+def r = MutCellRec of string (Cell of string ("ok"))
 widen(r)
 ```
 
 ```error
-Type error: expected CellRec(any), got CellRec(string)
+Type error: expected MutCellRec(any), got MutCellRec(string)
 ```
 
 ## Generic record holding contravariant callback field must not be covariant
@@ -72,13 +73,13 @@ Type error: expected Sink(any), got Sink(string)
 ## Frozen generic class with contravariant method parameter must not be covariant
 
 ```babble
-def feed = fn (s: frozen (Sink of any)): int -> (s.accept(42))
+def feed = fn (s: shared Sink of any): int -> (s.accept(42))
 def f = freeze(Sink of string ())
 feed(f)
 ```
 
 ```error
-Type error: expected frozen Sink(any), got frozen Sink(string)
+Type error: expected Sink(any), got Sink(string)
 ```
 
 ## Borrowed generic interface with contravariant method parameter must not be covariant
@@ -230,7 +231,7 @@ assert(f("hello") == 5 and f(1) == 0 and g(99) == 2)
 
 ```babble
 def a = array.of(list of string ("x"))
-def b: array of any = a
+def b: mut array of any = a
 b.set(0, list of int (42))
 def s: string = a.get(0).get(0)
 println(s.length())
@@ -244,7 +245,7 @@ Type error: expected array of any, got array of (list(string))
 
 ```babble
 def a = array.of(Cell of string ("x"))
-def b: array of any = a
+def b: mut array of any = a
 ```
 
 ```error
@@ -383,7 +384,7 @@ Cannot catch erased type arguments: use Cell
 ```babble
 def m = map of (string, string) (entry("a", "hi"))
 def e = m.entrySet().iterator().next()
-def e2: java.util.Map.Entry of (string, any) = e
+def e2: mut java.util.Map.Entry of (string, any) = e
 e2.setValue(42)
 def s: string = m.get("a")!
 println(s.length())
@@ -397,7 +398,7 @@ Type error: expected entry(string, any), got entry(string, string)
 
 ```babble
 def a = array.of(array.of("hi"))
-def b: array of any = a
+def b: mut array of any = a
 def evil = (array of string?).of(null)
 b.set(0, evil)
 def s: string = a.get(0).get(0)
@@ -412,7 +413,7 @@ Type error: expected array of any, got array of (array of string)
 
 ```babble
 def a = array.of((array of (string | int)).of("x"))
-def b: array of any = a
+def b: mut array of any = a
 b.set(0, (array of any).of(true))
 def v: string | int = a.get(0).get(0)
 if v is string then (println(v.length())) else (println(v + 1))
@@ -462,7 +463,7 @@ Type error: expected java.util.function.Supplier(string), got java.lang.String.l
 ```babble
 def C = class () (
     def s: string
-    init (mut sink: list of C, fail: bool) -> (
+    init (sink: mut list of C, fail: bool) -> (
         try (
             if fail then (throw exception("boom"))
             this.s = "ok"
@@ -527,7 +528,7 @@ xy
 ## Value pattern must not narrow union scrutinee to open Java pattern type (BIP032 round 14)
 
 ```babble
-def bad = fn io (shared x: java.util.ArrayList of int | java.util.LinkedList of int) -> (
+def bad = fn io (x: shared java.util.ArrayList of int | java.util.LinkedList of int) -> (
     def al = java.util.ArrayList of int()
     match x
     case al then (x.trimToSize())
@@ -745,7 +746,7 @@ Not a scope: recurse(n-1)
 
 ```babble
 def a = array.of((array of string?).of("ok"))
-def b: array of any = a
+def b: mut array of any = a
 def nonNull = array.of("hi")
 b.set(0, nonNull)
 a.get(0).set(0, null)
@@ -800,13 +801,13 @@ Cannot cast to parameterized type: list(string)
 ## Borrowed generic interface with mut callback parameter must not be covariant (BIP032 round 22)
 
 ```babble
-def S of T = interface (def run: fn (f: fn (mut shared xs: list of T): int): int)
+def S of T = interface (def run: fn (f: fn (xs: mut shared list of T): int): int)
 def I = class () implements S of string (
-    def run = fn (f: fn (mut shared xs: list of string): int): int -> (
+    def run = fn (f: fn (xs: mut shared list of string): int): int -> (
         def xs = list of string ("ok"); f(xs); xs.get(0).length()
     )
 )
-def p = fn (s: S of any): int -> (s.run(fn (mut shared a: list of any): int -> (a.set(0, 42); 0)))
+def p = fn (s: S of any): int -> (s.run(fn (a: mut shared list of any): int -> (a.set(0, 42); 0)))
 discard(p(I()))
 ```
 
@@ -834,7 +835,7 @@ Not a scope: x
 
 ```babble
 def Wrap of T = record (xs: list of T) ()
-def s = list of string ("hi")
+def s = freeze(list of string ("hi"))
 def x: Wrap of string | Wrap of int = Wrap of string (s)
 match x
 case is Wrap (def xs) then (xs.add(42))

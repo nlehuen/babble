@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -44,6 +45,9 @@ public final class AnalysisSession {
 
     /** Frozen inferred declaration types from earlier inputs (§6, Q5). */
     final Map<ParserRuleContext, Type> declarationTypes = new HashMap<>();
+
+    /** Frozen inferred declaration capabilities from earlier inputs (BIP053-P3). */
+    final Map<ParserRuleContext, Capability> declarationCapabilities = new HashMap<>();
 
     /** Frozen inferred member and static types from earlier inputs (§6, Q5). */
     final Map<ParserRuleContext, Type> memberTypes = new HashMap<>();
@@ -108,6 +112,7 @@ public final class AnalysisSession {
             if (input != null) {
                 staticSingletons.putAll(input.staticSingletons());
                 declarationTypes.putAll(input.declarationTypes());
+                declarationCapabilities.putAll(input.declarationCapabilities());
                 memberTypes.putAll(input.memberTypes());
                 if (input.axioms() != null && !input.axioms().isEmpty()) {
                     axioms = axioms.mergeOver(input.axioms());

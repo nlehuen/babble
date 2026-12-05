@@ -228,7 +228,7 @@ def Ctr = class () (
 def Aud = class () (
     def id: int
     init nothrow (v: int) -> (this.id = v)
-    init (mut c: Ctr) -> (this.id = c.bump())
+    init (c: mut Ctr) -> (this.id = c.bump())
     init calling f (f: fn (): int) -> (this.id = f())
 )
 def ctr = Ctr()
@@ -241,7 +241,7 @@ assert(Aud(7).id == 7 and Aud(ctr).id == 1 and Aud(fn (): int -> (99)).id == 99)
 def Box = class (var v: int) (
     init (this.v = this.v + 1)
 )
-def takeUnique = fn (unique b: Box): int -> (b.v)
+def takeUnique = fn (b: mut unique Box): int -> (b.v)
 assert(takeUnique(Box(4)) == 5)
 ```
 
@@ -249,10 +249,10 @@ assert(takeUnique(Box(4)) == 5)
 
 ```babble
 def Reg = class () (
-    var items: list of any = list()
-    def add = fn mut (shared x: any) -> (this.items.add(x))
+    var items: mut list of any = list()
+    def add = fn mut (x: shared any) -> (this.items.add(x))
 )
-def Tracked = class (def id: int, mut reg: Reg) (
+def Tracked = class (def id: int, reg: mut Reg) (
     init (reg.add(this))
 )
 def r = Reg()
@@ -283,8 +283,8 @@ assert(a.n == 1 and b.n == 2 and Log.total() == 2)
 ```babble
 def Cell = class (var v: int) ()
 def Keep = class () (
-    def c: Cell
-    init (shared c: Cell) -> ( this.c = c )
+    def c: mut shared Cell
+    init (c: mut shared Cell) -> ( this.c = c )
 )
 def cell = Cell(1)
 def k = Keep(cell)

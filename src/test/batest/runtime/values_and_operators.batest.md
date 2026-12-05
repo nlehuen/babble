@@ -13,8 +13,8 @@ def VBox = record (x: any?) ()
 ## JavaLinker fast-path caches via loop calls (BoundJavaMethod with String/null/StringBuilder, static JavaMethod)
 
 ```babble
-def xs: ju.ArrayList of any? = ju.ArrayList()
-def addFn: fn io (shared v: any?): bool = xs.add
+def xs: mut ju.ArrayList of (mut shared any?) = ju.ArrayList()
+def addFn: fn io (v: mut shared any?): bool = xs.add
 var i = 0
 while i < 2 then ( addFn("x"); i += 1 )
 addFn(null)
@@ -28,7 +28,7 @@ assert(valOf(1) + ":" + valOf(2) == "1:2")
 
 ```babble
 def sb = java.lang.StringBuilder()
-def addFn: fn io (shared v: any?): java.lang.StringBuilder = sb.append
+def addFn: fn io (v: shared any?): java.lang.StringBuilder = sb.append
 addFn(null)
 ```
 
@@ -40,12 +40,12 @@ Ambiguous call to java.lang.StringBuilder.append for (null): candidates are (jav
 
 ```babble
 def sb = java.lang.StringBuilder()
-def appFn: fn io (shared a: any?, shared b: any?, shared c: any?): any? = sb.append
+def appFn: fn io (a: shared any?, b: shared any?, c: shared any?): any? = sb.append
 appFn(null, "bad", 1)
 ```
 
 ```error
-Type error: expected io (shared a: any?, shared b: any?, shared c: any?): any?, got java.lang.StringBuilder.append
+Type error: expected io (a: shared any?, b: shared any?, c: shared any?): any?, got java.lang.StringBuilder.append
 ```
 
 ## JavaLinker.fail on fast-path exception (parseInt fails on 3rd call)
@@ -105,8 +105,8 @@ assert(total == 6)
 ## JavaLinker.call with non-primitive Map.put bound method in loop
 
 ```babble
-def tbl: ju.Map of (any?, any?) = ju.HashMap()
-def putFn: fn io (shared k: any?, shared v: any?): any? = tbl.put
+def tbl: mut ju.Map of (any?, mut shared any?) = ju.HashMap()
+def putFn: fn io (k: shared any?, v: mut shared any?): any? = tbl.put
 var i = 0
 while i < 3 then ( putFn("k" + i, "v" + i); i += 1 )
 putFn(null, java.lang.StringBuilder("sb"))
@@ -116,7 +116,7 @@ assert(tbl.get("k1") == "v1" and string(tbl.get(null)) == "sb")
 ## JavaLinker.call with non-primitive Objects.toString static method in loop
 
 ```babble
-def toStrFn: fn io (shared o: any?): string = ju.Objects.toString
+def toStrFn: fn io (o: any?): string = ju.Objects.toString
 var s = ""
 var i = 0
 while i < 3 then ( s += toStrFn("x"); i += 1 )
@@ -139,7 +139,7 @@ assert(total == 5)
 ## JavaLinker.select raw BigInteger method reference in loop
 
 ```babble
-def pickBig = fn io (k: int): java.math.BigInteger -> (
+def pickBig = fn io (k: int): mut shared java.math.BigInteger -> (
     if k == 0 then ( java.math.BigInteger.valueOf(1) ) else ( java.math.BigInteger.valueOf(2) )
 )
 var bigSum = java.math.BigInteger.ZERO
@@ -152,10 +152,9 @@ assert(bigSum.toString() == "3")
 
 ```babble
 def K = class (def v: int) ( def toString = fn (): string -> ( "K" ) )
-def xs: ju.List of any? = ju.ArrayList()
-def add: fn io (shared v: any?): bool = xs.add
-def src: ju.List of any? = ju.ArrayList()
-src.add("s"); src.add(null); src.add(java.lang.StringBuilder("sb")); src.add(K(1)); src.add(K)
+def xs: mut ju.List of any? = ju.ArrayList()
+def add: fn io (v: shared any?): bool = xs.add
+def src = list of any?("s", null, java.lang.StringBuilder("sb"), K(1), K)
 var p = 0
 while p < 2 then ( for e in src then ( add(e) ); p += 1 )
 assert(xs.size() == 10)
@@ -165,8 +164,8 @@ assert(xs.size() == 10)
 
 ```babble
 def K = class (def v: int) ( def toString = fn (): string -> ( "K" ) )
-def toStr: fn io (shared o: any?): string = ju.Objects.toString
-def items: ju.List of any? = ju.ArrayList()
+def toStr: fn io (o: any?): string = ju.Objects.toString
+def items: mut ju.List of any? = ju.ArrayList()
 items.add("s"); items.add(null); items.add(java.lang.StringBuilder("sb")); items.add(K(1)); items.add(K)
 var out = ""
 for x in items then ( out = out + toStr(x) + ";" )
@@ -176,7 +175,7 @@ assert(out == "s;null;sb;K;class K;")
 ## JavaLinker isWrappedOf / isWrappedKind across 2 passes & Overloads accessible interface
 
 ```babble
-def arr: ju.List of any? = ju.ArrayList()
+def arr: mut ju.List of (mut shared any?) = ju.ArrayList()
 arr.add(java.lang.StringBuilder("a"))
 arr.add((ju.ArrayList of any?)())
 var k = 0
@@ -192,7 +191,7 @@ assert(empty.isEmpty() and not ju.List.of(1, 2).isEmpty())
 
 ```babble
 def B = class (def x: int) ()
-def items: ju.List of any? = ju.ArrayList()
+def items: mut ju.List of any? = ju.ArrayList()
 items.add("hi"); items.add(B(1)); items.add(B); items.add(fn (x: int): int -> ( x + 1 ))
 var lastStr: string? = ""
 var p = 0
@@ -214,13 +213,10 @@ assert(nums.toString() == "[1, 2, 3]")
 ## Case 17
 
 ```babble
-def R = class () implements java.lang.Runnable (
-    def run = fn () -> ()
-    def toString = fn () -> ( "R" )
-)
-def xs: ju.List of any? = ju.ArrayList()
+def R = class () implements java.lang.Runnable ( def run = fn () -> (); def toString = fn () -> ( "R" ) )
+def xs: mut ju.List of (mut shared any?) = ju.ArrayList()
 xs.add("a"); xs.add(null); xs.add(java.lang.StringBuilder("z")); xs.add(R())
-def ts: fn io (shared o: any?, d: string): string? = ju.Objects.toString
+def ts: fn io (o: any?, d: string): string? = ju.Objects.toString
 var a = ""
 for x in xs then ( a += "" + ts(x, "nil") + ";" )
 assert(a == "a;nil;z;R;")
@@ -232,7 +228,7 @@ assert(a == "a;nil;z;R;")
 def V = record (a: any?, b: double, c: double) ()
 def v1 = V(null, 2.0, java.lang.Double.MAX_VALUE)
 def v2 = V(2, 2.0, java.lang.Double.MAX_VALUE)
-def tbl: ju.Map of (V, string) = ju.HashMap()
+def tbl: mut ju.Map of (V, string) = ju.HashMap()
 tbl.put(v1, "one"); tbl.put(v2, "two")
 assert(v1 == V(null, 2.0, java.lang.Double.MAX_VALUE))
 assert(tbl.get(V(null, 2.0, java.lang.Double.MAX_VALUE)) == "one" and tbl.get(v2) == "two")
@@ -259,7 +255,7 @@ assert((dyn(fn () -> ()) as java.lang.Runnable) != null)
 ## Error: Type error: expected (x: int): int, got string
 
 ```babble
-def fns: ju.List of fn (x: int): int = ju.ArrayList()
+def fns: mut ju.List of fn (x: int): int = ju.ArrayList()
 def rawList = fns as ju.List
 rawList.add("notfn")
 fns.get(0)
@@ -324,7 +320,7 @@ def IA = interface ()
 def IB = interface extends IA, java.lang.Runnable ()
 def Impl = class () implements IB ( def run = fn () -> () )
 def im = Impl()
-def jlist: ju.List of java.lang.Runnable = ju.ArrayList()
+def jlist: mut ju.List of java.lang.Runnable = ju.ArrayList()
 jlist.add(im)
 assert(same(jlist.get(0), im))
 ```
@@ -546,7 +542,7 @@ assert(string(java.awt.Point(3, 4)) == "java.awt.Point[x=3,y=4]")
 ```babble
 def o = java.lang.Object()
 def pt = java.awt.Point(1, 2)
-def tbl: ju.Map of (any, string) = ju.HashMap()
+def tbl: mut ju.Map of (mut shared any, string) = ju.HashMap()
 tbl.put(1.0, "one"); tbl.put(0.0 / 0.0, "nan"); tbl.put(pt, "pt"); tbl.put(o, "obj")
 assert(tbl.get(1.0) == "one" and tbl.get(pt) == "pt" and tbl.get(o) == "obj")
 ```
@@ -651,8 +647,8 @@ assert(string((array of float).of(float(1.5))) == "[1.5]")
 
 ```babble
 def ca = (array of char).of(char("a"), char("b"))
-def tbl: ju.Map of (VBox, string) = ju.HashMap()
-tbl.put(VBox(ca), "ok")
+def tbl: mut ju.Map of (VBox, string) = ju.HashMap()
+tbl.put(VBox(freeze(move(ca))), "ok")
 assert(tbl.get(VBox((array of char).of(char("a"), char("b")))) == "ok")
 ```
 
@@ -683,7 +679,7 @@ assert(op(float(2.0), short(4)) == 10.0 and op(float(2.0), 4.0) == 10.0)
 ## CoreCollections empty sortedset, set(from: ...), and sortedset(from: ...)
 
 ```babble
-def ss: sortedset of int = sortedset()
+def ss: mut sortedset of int = sortedset()
 ss.add(3); ss.add(1)
 assert(ss.size() == 2 and ss.first() == 1)
 def s: set of int = set(from: list.of(2, 1, 2))

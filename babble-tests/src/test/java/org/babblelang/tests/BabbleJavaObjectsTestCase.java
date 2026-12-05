@@ -41,7 +41,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
     @Test
     public void testFunctionsConvertToFunctionalInterfaces() throws Exception {
         String list =
-                "def l: java.util.List of int = java.util.ArrayList(); l.add(3); l.add(1); l.add(2)\n";
+                "def l: mut java.util.List of int = java.util.ArrayList(); l.add(3); l.add(1); l.add(2)\n";
         Assertions.assertEquals(
                 "[1, 2, 3]",
                 interpret(
@@ -83,7 +83,8 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
 
     @Test
     public void testConversionChecksResultAndArity() {
-        String list = "def l: java.util.List of int = java.util.ArrayList(); l.add(3); l.add(1)\n";
+        String list =
+                "def l: mut java.util.List of int = java.util.ArrayList(); l.add(3); l.add(1)\n";
         ScriptException e1 =
                 Assertions.assertThrows(
                         ScriptException.class,
@@ -125,7 +126,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
             "def Money = record (cents: any) implements java.lang.Comparable of Money (\n"
                     + "    def compareTo = fn (o: Money): int -> ( int(double(this.cents) - double(o.cents)) )\n"
                     + ")\n"
-                    + "def wallet: java.util.List of Money = java.util.ArrayList(); wallet.add(Money(500)); wallet.add(Money(20))\n";
+                    + "def wallet: mut shared java.util.List of Money = java.util.ArrayList(); wallet.add(Money(500)); wallet.add(Money(20))\n";
 
     @Test
     public void testComparableUsedByJava() throws Exception {
@@ -150,7 +151,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 true,
                 interpret(
                         MONEY
-                                + "def s: java.util.Set of Money = java.util.HashSet(); s.add(Money(5)); s.contains(Money(5.0))"));
+                                + "def s: mut java.util.Set of Money = java.util.HashSet(); s.add(Money(5)); s.contains(Money(5.0))"));
     }
 
     @Test
@@ -160,14 +161,14 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                         + "def Noisy = class (def v: int) implements java.lang.Comparable of Noisy (\n"
                         + "    def compareTo = fn io (o: Noisy): int -> ( print(\"<\"); this.v - o.v )\n"
                         + ")\n"
-                        + "def l: java.util.List of Noisy = java.util.ArrayList(); l.add(Noisy(2)); l.add(Noisy(1)); java.util.Collections.sort(l)";
+                        + "def l: mut java.util.List of Noisy = java.util.ArrayList(); l.add(Noisy(2)); l.add(Noisy(1)); java.util.Collections.sort(l)";
         Assertions.assertTrue(output(noisy).startsWith("<"));
         String broken =
                 "axiom java.lang.Comparable.compareTo: fn io\n"
                         + "def Broken = class () implements java.lang.Comparable of Broken (\n"
                         + "    def compareTo = fn io (o: Broken): int -> ( nosuchname; 0 )\n"
                         + ")\n"
-                        + "def l: java.util.List of Broken = java.util.ArrayList(); l.add(Broken()); l.add(Broken()); java.util.Collections.sort(l)";
+                        + "def l: mut java.util.List of Broken = java.util.ArrayList(); l.add(Broken()); l.add(Broken()); java.util.Collections.sort(l)";
         ScriptException e = Assertions.assertThrows(ScriptException.class, () -> interpret(broken));
         Assertions.assertTrue(
                 e.getMessage()
@@ -178,8 +179,8 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
 
     private static final String LOG =
             "def Log = class () implements java.lang.Appendable (\n"
-                    + "    private def sb = java.lang.StringBuilder()\n"
-                    + "    def append = fn io mut shared (shared s: any?, start: any? = null, end: any? = null): java.lang.Appendable -> (\n"
+                    + "    private def sb: mut java.lang.StringBuilder = java.lang.StringBuilder()\n"
+                    + "    def append = fn io mut shared (s: mut shared any?, start: any? = null, end: any? = null): mut shared java.lang.Appendable -> (\n"
                     + "        if s is java.lang.Character then ( this.sb.append(\"'\" + s + \"'\") )\n"
                     + "        else ( if start == null then ( this.sb.append(s as java.lang.CharSequence) ) else ( this.sb.append(s as java.lang.CharSequence, start as int, end as int) ) )\n"
                     + "        this\n"
@@ -241,7 +242,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                         "def Countdown = class (private var n: int) implements java.util.Iterator of int (\n"
                                 + "    def hasNext = fn (): bool -> ( this.n > 0 )\n"
                                 + "    def next = fn mut (): int -> ( this.n = this.n - 1; this.n + 1 )\n"
-                                + "    def forEachRemaining = fn io shared (shared f: java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
+                                + "    def forEachRemaining = fn io mut shared (f: mut shared java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
                                 + ")\n"
                                 + "Countdown(3).forEachRemaining(java.util.function.Consumer(fn io (v: any?) -> ( print(v) )))"));
     }
@@ -264,7 +265,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 "plan",
                 interpret(
                         ORDERED
-                                + "def tasks: java.util.List of Task = java.util.ArrayList(); tasks.add(Task(\"write\", 2)); tasks.add(Task(\"plan\", 1))\n"
+                                + "def tasks: mut java.util.List of Task = java.util.ArrayList(); tasks.add(Task(\"write\", 2)); tasks.add(Task(\"plan\", 1))\n"
                                 + "java.util.Collections.sort(tasks); (tasks.get(0) as Task).name"));
         Assertions.assertEquals(
                 true, interpret(ORDERED + "Task(\"x\", 1) is java.lang.Comparable"));
@@ -297,7 +298,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
                 "[1]",
                 output(
                         "def Loud = interface extends java.util.Iterator of int (\n"
-                                + "    def forEachRemaining = fn io shared (shared f: java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
+                                + "    def forEachRemaining = fn io mut shared (f: mut shared java.util.function.Consumer of any?): any? -> ( print(\"[\"); super(java.util.Iterator).forEachRemaining(f); print(\"]\") )\n"
                                 + ")\n"
                                 + "def One = class () implements Loud ( var done = false; def hasNext = fn (): bool -> ( not this.done ); def next = fn mut (): int -> ( this.done = true; 1 ) )\n"
                                 + "One().forEachRemaining(java.util.function.Consumer(fn io (v: any?) -> ( print(v) )))"));
@@ -319,6 +320,7 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
         String cb =
                 "def tests = import(\"org.babblelang.tests\")\n"
                         + "def Demo = tests.JavaClassDemo\n"
+                        + "axiom org.babblelang.tests.JavaClassDemo.invokeAcceptRunnableRaw: fn io (cb: org.babblelang.tests.JavaClassDemo.TypedCallback!, rawValue: any?): int\n"
                         + "def Cb = class () implements tests.JavaClassDemo.TypedCallback (\n"
                         + "    def acceptInt = fn (v: int): int -> ( v + 1 )\n"
                         + "    def acceptDouble = fn (v: double): double -> ( v + 0.5 )\n"
@@ -380,7 +382,10 @@ public class BabbleJavaObjectsTestCase extends BabbleTestBase {
 
     @Test
     public void testSetMemberFromJavaStillChecksDeclaredTypes() throws Exception {
-        String cls = DEMO + "def C = class (var x: double = 0.0) () static ( def s: int = 1 )\n";
+        String cls =
+                DEMO
+                        + "axiom org.babblelang.tests.JavaClassDemo.setMemberRaw: fn io (target: any?, name: string!, value: any?): null; "
+                        + "def C = class (var x: double = 0.0) () static ( def s: int = 1 )\n";
         Assertions.assertEquals(
                 2.0, interpret(cls + "def c = C(); Demo.setMemberRaw(c, \"x\", 2); c.x"));
         assertFails(

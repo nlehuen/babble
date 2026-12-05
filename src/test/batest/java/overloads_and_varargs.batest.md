@@ -91,11 +91,11 @@ assert(days.contains(Day.SATURDAY))
 
 ```babble
 def ints = array.of(1, 2, 3)
-def wrapped: java.util.List of array of int = java.util.Arrays.asList(ints)
+def wrapped: java.util.List of array of int = java.util.Arrays.asList(freeze(move(ints)))
 assert(wrapped.size() == 1)
 assert(wrapped.get(0).size() == 3)
 def strs = array.of("p", "q")
-def direct: java.util.List of string = java.util.Arrays.asList(strs)
+def direct: java.util.List of string = java.util.Arrays.asList(freeze(move(strs)))
 assert(direct.size() == 2)
 assert(direct.get(1) == "q")
 ```
@@ -202,7 +202,7 @@ assert(sum0() == 0.0)
 
 ```babble
 def xs = list of string ()
-def addAll: fn io (shared c: list of string, a: string, b: string): bool = java.util.Collections.addAll
+def addAll: fn io (c: mut shared list of string, a: string, b: string): bool = java.util.Collections.addAll
 addAll(xs, "x", "y")
 assert(xs.size() == 2)
 assert(xs.get(0) == "x")

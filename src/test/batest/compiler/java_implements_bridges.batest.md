@@ -4,17 +4,18 @@ References: BIP002, RM003-P3 (Java interface bridges & super default dispatch)
 
 ```babble
 ;; babble preamble
-def CS = type java.lang.CharSequence
+def jl = import("java.lang")
+def CS = type jl.CharSequence
 def C = type java.util.function.Consumer of any?
-def Buf = class () implements java.lang.Appendable, java.lang.CharSequence (
-def b = java.lang.StringBuilder()
-def append = fn io shared (shared v: any?, s: int = -1, e: int = -1): java.lang.Appendable -> (
-  if v is java.lang.Character then (this.b.append("[" + v + "]"))
+def Buf = class () implements jl.Appendable, jl.CharSequence (
+def b: mut jl.StringBuilder = jl.StringBuilder()
+def append = fn io mut shared (v: mut shared any?, s: int = -1, e: int = -1): mut shared jl.Appendable -> (
+  if v is jl.Character then (this.b.append("[" + v + "]"))
   else if s < 0 then (this.b.append(v as CS)) else (this.b.append(v as CS, s, e)); this
 )
-def length = fn shared (): int -> (this.b.length())
-def charAt = fn shared (i: int): any -> (this.b.charAt(i))
-def subSequence = fn shared (s: int, e: int): CS -> (this.b.subSequence(s, e))
+def length = fn (): int -> (this.b.length())
+def charAt = fn (i: int): any -> (this.b.charAt(i))
+def subSequence = fn (s: int, e: int): CS -> (this.b.subSequence(s, e))
 def toString = fn (): string -> (this.b.toString())
 )
 def mkC = fn io () -> (java.util.function.Consumer(fn io (x: any?) -> (print(x))))
@@ -28,9 +29,9 @@ def Counter = class (private var n: int) implements java.util.function.IntSuppli
     def getAsInt = fn (): int -> (this.n)
 )
 var c = Counter(5)
-def r: java.lang.Runnable = c
+def r: mut shared java.lang.Runnable = c
 r.run()
-def sup: java.util.function.IntSupplier = c
+def sup: mut shared java.util.function.IntSupplier = c
 assert(sup.getAsInt() == 15)
 ```
 
@@ -64,11 +65,11 @@ class Counter (n:int)
 def W = record (g: int) implements java.lang.Comparable of W (
   def compareTo = fn (o: W): int -> (this.g - o.g)
 )
-def xs: java.util.List of W = java.util.ArrayList()
+def xs: mut shared java.util.List of W = java.util.ArrayList()
 xs.add(W(30)); xs.add(W(10)); xs.add(W(20))
 java.util.Collections.sort(xs)
 assert(xs.get(0).g == 10)
-def u: java.util.Set of W = java.util.HashSet()
+def u: mut shared java.util.Set of W = java.util.HashSet()
 u.add(W(10))
 assert(u.contains(W(10)))
 ```
@@ -101,6 +102,7 @@ assert(mulObj.applyAsDouble(2.0, 3.0) == 6.5)
 ```hir
 ;; hir -O0 top-level
 top-level:
+  (def jl (call name(import) "java.lang"))
   (def CS null)
   (def C null)
   (def Buf (class-ref Buf))
@@ -112,6 +114,7 @@ top-level:
 ```hir
 ;; hir -O1 top-level
 top-level:
+  (def jl (call name(import) "java.lang"))
   (def CS null)
   (def C null)
   (def Buf (class-ref Buf))
@@ -123,6 +126,7 @@ top-level:
 ```hir
 ;; hir -O2 top-level
 top-level:
+  (def jl (call name(import) "java.lang"))
   (def CS null)
   (def C null)
   (def Buf (class-ref Buf))
@@ -134,15 +138,15 @@ top-level:
 ## Case 4
 
 ```babble
-def R = interface extends java.lang.Comparable of R (
+def R = interface extends jl.Comparable of R (
   def rk: fn (): int
   def compareTo = fn (o: R): int -> (this.rk() - o.rk())
 )
 def I = class (def r: int) implements R (def rk = fn (): int -> (this.r))
-def xs: list of I = java.util.ArrayList()
+def xs: mut shared list of I = java.util.ArrayList()
 xs.add(I(2)); xs.add(I(1))
 java.util.Collections.sort(xs)
-assert(xs.get(0).r == 1 and (xs.get(0) is java.lang.Comparable) and (xs.get(0) is R))
+assert(xs.get(0).r == 1 and (xs.get(0) is jl.Comparable) and (xs.get(0) is R))
 ```
 
 ```hir
@@ -178,6 +182,7 @@ assert(java.lang.String.valueOf(cs) == "ok-7bcd")
 ```hir
 ;; hir -O0,-O1 top-level
 top-level:
+  (def jl (call name(import) "java.lang"))
   (def CS null)
   (def C null)
   (def Buf (class-ref Buf))
@@ -194,6 +199,7 @@ top-level:
 ```hir
 ;; hir -O2 top-level
 top-level:
+  (def jl (call name(import) "java.lang"))
   (def CS null)
   (def C null)
   (def Buf (class-ref Buf))
@@ -211,7 +217,7 @@ top-level:
 
 ```babble
 def W = interface extends java.util.Iterator of int (
-  def forEachRemaining = fn io shared (shared a: C): any? -> (
+  def forEachRemaining = fn io shared (a: shared C): any? -> (
     print("<"); super(java.util.Iterator).forEachRemaining(a); print(">")
   )
 )
@@ -342,7 +348,7 @@ def SingleIter = class () implements java.util.Iterator of int (
     def hasNext = fn (): bool -> (false)
     def next = fn (): int -> (0)
 )
-def asJava: java.util.Iterator of int = SingleIter()
+def asJava: mut shared java.util.Iterator of int = SingleIter()
 asJava.remove()
 ```
 
@@ -365,6 +371,7 @@ class SingleIter
 ```hir
 ;; hir -O0,-O1 top-level
 top-level:
+  (def jl (call name(import) "java.lang"))
   (def CS null)
   (def C null)
   (def Buf (class-ref Buf))

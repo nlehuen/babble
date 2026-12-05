@@ -490,7 +490,7 @@ def m = import("ext_rec.ba")
 def p = m.Pt(3, 4)
 assert(p.x == 3 and p.y == 4)
 assert((array of int).of(1, 2, 3).toString() == "[1, 2, 3]")
-def ops = (array of java.util.function.IntUnaryOperator).of(fn (x: int): int -> ( x + 1 ))
+def ops = (array of mut java.util.function.IntUnaryOperator).of(fn (x: int): int -> ( x + 1 ))
 ops.set(0, fn (x: int): int -> ( x * 2 ))
 assert(ops.get(0).applyAsInt(5) == 10)
 ```

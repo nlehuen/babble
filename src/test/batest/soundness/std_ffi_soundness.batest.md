@@ -4,18 +4,18 @@
 
 ```babble
 def ffi = import("std/ffi")
-def leak = ffi.withArena(fn (mut a: ffi.Arena): ffi.Arena -> (a))
+def leak = ffi.withArena(fn (a: mut ffi.Arena): ffi.Arena -> (a))
 ```
 
 ```error
-Type error: expected io mut (mut p0: Arena): unique Arena, got (mut a: Arena): Arena
+Type error: expected io mut (p0: mut Arena): mut unique Arena, got (a: mut Arena): Arena
 ```
 
 ## withArena rejects returning @BORROWED Arena handle (unique lambda)
 
 ```babble
 def ffi = import("std/ffi")
-def leak = ffi.withArena(fn (mut a: ffi.Arena): unique ffi.Arena -> (a))
+def leak = ffi.withArena(fn (a: mut ffi.Arena): unique ffi.Arena -> (a))
 ```
 
 ```error
@@ -26,21 +26,21 @@ Function declared unique return violates unique guarantee
 
 ```babble
 def ffi = import("std/ffi")
-def leak = ffi.withArena(fn (mut a: ffi.Arena): ffi.ByteSlice -> (a.alloc(16)))
+def leak = ffi.withArena(fn (a: mut ffi.Arena): ffi.ByteSlice -> (a.alloc(16)))
 ```
 
 ```error
-Type error: expected io mut (mut p0: Arena): unique ByteSlice, got (mut a: Arena): ByteSlice
+Type error: expected io mut (p0: mut Arena): mut unique ByteSlice, got (a: mut Arena): ByteSlice
 ```
 
 ## withArena rejects storing @BORROWED Arena into external list
 
 ```babble
 def ffi = import("std/ffi")
-def stolen: list of ffi.Arena = list()
-def x: int = ffi.withArena(fn io (mut a: ffi.Arena): unique int -> (stolen.add(a); 0))
+def stolen: mut list of mut ffi.Arena = list of mut ffi.Arena ()
+def x: int = ffi.withArena(fn io (a: mut ffi.Arena): int -> (stolen.add(a); 0))
 ```
 
 ```error
-Type error: expected io mut (mut p0: Arena): unique int, got io (mut shared a: Arena): unique int
+Borrowed parameter a escapes via Java call argument: mark parameter as shared a
 ```

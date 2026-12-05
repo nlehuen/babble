@@ -13,7 +13,7 @@ def run = fn calling f (b: Box, f: fn (): int): int -> (
     def after = f()
     before + after
 )
-def bad = fn (mut b: Box): int -> (
+def bad = fn (b: mut Box): int -> (
     def f = b.inc
     run(b, f)
 )
@@ -30,7 +30,7 @@ def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
 def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
-def bad = fn (c: bool, mut a: Box, mut b: Box): int -> (
+def bad = fn (c: bool, a: mut Box, b: mut Box): int -> (
     def f = if c then ( a.inc ) else ( b.inc )
     run(a, f)
 )
@@ -50,7 +50,7 @@ def Box = class (var x: int) (
 ```
 
 ```error
-Cannot mutate this (bound mut method inc): function is not declared mut
+Cannot call mut method on const shared value
 ```
 
 ## Direct call to bound mut method aliasing an argument is rejected (BIP052-D2)
@@ -59,7 +59,7 @@ Cannot mutate this (bound mut method inc): function is not declared mut
 def Box = class (var x: int) (
     def incWith = fn mut (other: Box): int -> ( this.x += other.x; this.x )
 )
-def bad = fn (mut b: Box): int -> (
+def bad = fn (b: mut Box): int -> (
     def f = b.incWith
     f(b)
 )
@@ -93,7 +93,7 @@ def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
 def apply = fn (b, f) -> ( def before = b.x; def after = f(); before + after )
-def bad = fn (mut b: Box): int -> (
+def bad = fn (b: mut Box): int -> (
     def f = b.inc
     apply(b, f)
 )
@@ -107,7 +107,7 @@ Exclusivity error: mut target b aliases argument b
 
 ```babble
 def Box = class (var x: int) ()
-def bad = fn volatile (mut xs: list of Box, b: Box): void -> (
+def bad = fn volatile (xs: mut list of Box, b: Box): void -> (
     xs.replaceAll(fn volatile (e: Box): Box -> ( b ))
 )
 ```
@@ -120,7 +120,7 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 
 ```babble
 def Box = class (var x: int) ()
-def ok = fn (mut xs: list of Box): int -> (
+def ok = fn (xs: mut list of Box): int -> (
     xs.replaceAll(fn (e: Box): Box -> ( e ))
     xs.size()
 )
@@ -131,17 +131,17 @@ assert(ok(list of Box(Box(1))) == 1)
 
 ```babble
 def Box = class (var x: int) ()
-def fill = fn calling f (mut xs: list of Box, f: fn (): Box): void -> (
+def fill = fn calling f (xs: mut list of Box, f: fn (): shared Box): void -> (
     xs.add(f())
     ()
 )
-def bad = fn (mut xs: list of Box, b: Box): void -> (
-    fill(xs, fn (): Box -> ( b ))
+def bad = fn (xs: mut list of Box, b: Box): void -> (
+    fill(xs, fn (): shared Box -> ( b ))
 )
 ```
 
 ```error
-Borrowed parameter b escapes via callback return: mark parameter as shared b
+Cannot transfer const borrowed to const shared (return)
 ```
 
 ## List.forEach rejects escaping element from borrowed collection (BIP052-D14)
@@ -150,12 +150,12 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 def Box = class (var x: int) ()
 var leaked: Box? = null
 def bad = fn io (xs: list of Box): void -> (
-    xs.forEach(fn io (shared e: Box): void -> ( leaked = e ))
+    xs.forEach(fn io (e: shared Box): void -> ( leaked = e ))
 )
 ```
 
 ```error
-Borrowed parameter xs escapes via callback argument: mark parameter as shared xs
+No applicable overload of java.util.List.forEach for (io (e: shared Box): null)
 ```
 
 ## Loop-widened bound mut method preserves capture exclusivity (BIP052-D12)
@@ -165,7 +165,7 @@ def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
 def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
-def bad = fn (mut a: Box, mut b: Box): int -> (
+def bad = fn (a: mut Box, b: mut Box): int -> (
     var f = a.inc
     var i = 0
     while i < 3 then (
@@ -187,7 +187,7 @@ def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
 )
 def run = fn calling f (b: Box, f: fn (): int): int -> ( f(); b.x )
-def bad = fn io (mut b: Box): int -> (
+def bad = fn io (b: mut Box): int -> (
     def f = fn io (): int -> ( b.inc() )
     run(b, f)
 )
@@ -201,7 +201,7 @@ Exclusivity error: mut target b aliases argument b
 
 ```babble
 def run = fn calling f (xs: java.util.ArrayList of int, f: fn (int): bool): int -> ( f(1); xs.size() )
-def ok = fn (mut a: java.util.ArrayList of int, b: java.util.ArrayList of int): int -> (
+def ok = fn (a: mut java.util.ArrayList of int, b: java.util.ArrayList of int): int -> (
     def addFn = a.add
     run(b, addFn)
 )
@@ -216,7 +216,7 @@ assert(ok(a, b) == 2)
 
 ```babble
 def run = fn calling f (xs: java.util.ArrayList of int, f: fn (int): bool): int -> ( f(1); xs.size() )
-def bad = fn io (mut xs: java.util.ArrayList of int): int -> (
+def bad = fn io (xs: mut java.util.ArrayList of int): int -> (
     def addFn = xs.add
     run(xs, addFn)
 )
@@ -247,26 +247,26 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 ```babble
 def Box = class (var x: int) ()
 def apply = fn (x, f) -> ( f(x) )
-def takeU = fn (unique b: Box): int -> ( b.x )
+def takeU = fn (b: mut unique Box): int -> ( b.x )
 def bad = fn (): int -> (
     def b = Box(1)
     def alias = apply(b, fn (a: Box): Box -> ( a ))
-    takeU(b) + alias.x
+    takeU(move(b)) + alias.x
 )
 ```
 
 ```error
-Argument for unique parameter b must be unique
+Cannot move b: value is borrowed by alias
 ```
 
 ## Throwing unique-consuming call propagates MOVED to catch handler (BIP052-L8)
 
 ```babble
 def Box = class (var x: int) ()
-def takeAndThrow = fn (unique b: Box): int -> ( throw java.lang.RuntimeException("boom") )
+def takeAndThrow = fn (b: mut unique Box): int -> ( throw java.lang.RuntimeException("boom") )
 def bad = fn (): int -> (
     def b = Box(1)
-    try ( takeAndThrow(b) ) catch e then ( b.x )
+    try ( takeAndThrow(move(b)) ) catch e then ( b.x )
 )
 ```
 
@@ -278,7 +278,7 @@ Use of moved variable b
 
 ```babble
 def Box = class (var x: int) ()
-def bad = fn volatile (mut m: map of (string, Box), b: Box): void -> (
+def bad = fn volatile (m: mut map of (string, Box), b: Box): void -> (
     m.replaceAll(fn (k: string, v: Box): Box -> ( b ))
 )
 ```
@@ -293,12 +293,12 @@ Borrowed parameter b escapes via callback return: mark parameter as shared b
 def Box = class (var x: int) ()
 var leaked: Box? = null
 def bad = fn io (m: map of (string, Box)): void -> (
-    m.forEach(fn io (k: string, shared v: Box): void -> ( leaked = v ))
+    m.forEach(fn io (k: string, v: shared Box): void -> ( leaked = v ))
 )
 ```
 
 ```error
-Borrowed parameter m escapes via callback argument: mark parameter as shared m
+No applicable overload of java.util.Map.forEach for (io (k: string, v: shared Box): null)
 ```
 
 ## Closure capturing mut binding cannot mutate const parameter in io function (BIP052-D2)
@@ -314,7 +314,7 @@ def bad = fn io (b: Box): int -> (
 ```
 
 ```error
-Cannot mutate parameter b (captured closure): mark parameter as mut b
+Cannot call mut method on const borrowed value
 ```
 
 ## Union callable joins mut and const contracts via CallContract.join (BIP052-D1)
@@ -322,8 +322,8 @@ Cannot mutate parameter b (captured closure): mark parameter as mut b
 ```babble
 def Box = class (var x: int) ()
 def readBox = fn (b: Box): int -> ( b.x )
-def bumpBox = fn (mut b: Box): int -> ( b.x += 1; b.x )
-def run = fn (c: bool, mut b: Box): int -> (
+def bumpBox = fn (b: mut Box): int -> ( b.x += 1; b.x )
+def run = fn (c: bool, b: mut Box): int -> (
     def f = if c then ( readBox ) else ( bumpBox )
     f(b)
 )
@@ -336,7 +336,7 @@ assert(run(false, Box(5)) == 6)
 ```babble
 def Box = class (var x: int) ()
 def readBox = fn (b: Box): int -> ( b.x )
-def bumpBox = fn (mut b: Box): int -> ( b.x += 1; b.x )
+def bumpBox = fn (b: mut Box): int -> ( b.x += 1; b.x )
 def bad = fn (c: bool, b: Box): int -> (
     def f = if c then ( readBox ) else ( bumpBox )
     f(b)
@@ -344,7 +344,7 @@ def bad = fn (c: bool, b: Box): int -> (
 ```
 
 ```error
-Cannot mutate parameter b (mut parameter b): mark parameter as mut b
+Cannot pass const borrowed value to mut borrowed parameter
 ```
 
 ## Union callable with frame-local closures joins frame read and write owners (BIP052-D1)
@@ -367,12 +367,12 @@ assert(run(false) == 7)
 
 ```babble
 def Box = class (var x: int) ()
-def takeU = fn (unique b: Box): int -> ( b.x )
+def takeU = fn (b: mut unique Box): int -> ( b.x )
 def readB = fn (b: Box): int -> ( b.x )
 def ok = fn (c: bool): int -> (
     def b = Box(7)
     def f = if c then ( takeU ) else ( readB )
-    f(b)
+    f(move(b))
 )
 assert(ok(true) == 7)
 assert(ok(false) == 7)
@@ -398,11 +398,11 @@ assert(ok(false) == 9)
 
 ```babble
 def Box = class (var x: int) ()
-def storeRet = fn calling f (mut xs: list of Box, f: fn (): Box): Box -> ( def v = f(); xs.add(v); v )
-def dropRet = fn calling f (mut xs: list of Box, f: fn (): Box): Box -> ( f(); Box(0) )
-def bad = fn (c: bool, mut xs: list of Box, b: Box): Box -> (
-    def h = if c then ( storeRet ) else ( dropRet )
-    h(xs, fn (): Box -> ( b ))
+def sRet = fn calling f (xs: mut list of Box, f: fn (): shared Box): shared Box -> ( def v = f(); xs.add(v); v )
+def dRet = fn calling f (xs: mut list of Box, f: fn (): shared Box): shared Box -> ( f(); Box(0) )
+def bad = fn (c: bool, xs: mut list of Box, b: Box): shared Box -> (
+    def h = if c then ( sRet ) else ( dRet )
+    h(xs, fn (): shared Box -> ( b ))
 )
 ```
 
@@ -426,20 +426,20 @@ assert(ok(Box(42)) == 42)
 
 ```babble
 def Box = class (var x: int) ()
-def fill = fn calling f (mut xs: list of Box, f: fn (): Box): void -> (
+def fill = fn calling f (xs: mut list of mut Box, f: fn (): mut shared Box): void -> (
     xs.add(f())
     ()
 )
-def takeU = fn (unique b: Box): int -> ( b.x )
-def bad = fn (mut xs: list of Box): int -> (
+def takeU = fn (b: mut unique Box): int -> ( b.x )
+def bad = fn (xs: mut list of mut Box): int -> (
     def u = Box(3)
-    fill(xs, fn (): Box -> ( u ))
-    takeU(u)
+    fill(xs, fn (): mut shared Box -> ( u ))
+    takeU(move(u))
 )
 ```
 
 ```error
-Argument for unique parameter b must be unique
+Argument for unique parameter b must be unique: reaches a shared mutable value
 ```
 
 ## Callback returning unique local into Escaped sink demotes unique owner (BIP052-D13)
@@ -447,18 +447,18 @@ Argument for unique parameter b must be unique
 ```babble
 def Box = class (var x: int) ()
 def Runner = interface (
-    def run: fn calling f (f: fn (): Box): void
+    def run: fn calling f (f: fn (): mut shared Box): void
 )
-def takeU = fn (unique b: Box): int -> ( b.x )
+def takeU = fn (b: mut unique Box): int -> ( b.x )
 def bad = fn volatile (r: Runner): int -> (
     def u = Box(3)
-    r.run(fn (): Box -> ( u ))
-    takeU(u)
+    r.run(fn (): mut shared Box -> ( u ))
+    takeU(move(u))
 )
 ```
 
 ```error
-Argument for unique parameter b must be unique
+Argument for unique parameter b must be unique: reaches a shared mutable value
 ```
 
 ## Collection.removeIf with pure predicate stays pure on local list (BIP052-D14)
@@ -479,12 +479,12 @@ def Box = class (var x: int) ()
 def apply = fn (x, f) -> ( f(x) )
 def badMut = fn (): int -> (
     def fb = freeze(Box(1))
-    apply(fb, fn (mut b: Box): int -> ( b.x += 1; b.x ))
+    apply(fb, fn (b: mut Box): int -> ( b.x += 1; b.x ))
 )
 ```
 
 ```error
-Cannot pass frozen value to mut parameter
+Cannot pass const unique value to mut borrowed parameter
 ```
 
 ## Symbolic HOF rejects passing frozen value to unique callback param (BIP052-D3)
@@ -494,12 +494,12 @@ def Box = class (var x: int) ()
 def apply = fn (x, f) -> ( f(x) )
 def badUnique = fn (): int -> (
     def fb = freeze(Box(1))
-    apply(fb, fn (unique b: Box): int -> ( b.x ))
+    apply(fb, fn (b: mut unique Box): int -> ( b.x ))
 )
 ```
 
 ```error
-Argument for unique parameter b cannot be frozen
+Cannot pass mut borrowed value to mut unique parameter
 ```
 
 ## Java retained callback comparator rejects impure comparator on TreeSet (BIP052-D3)
@@ -551,8 +551,8 @@ assert(pick(map of (string, Box)(), Box(5)).x == 5)
 ## Direct call to detached bound mut Java method marks enclosing function io (BIP052-I3)
 
 ```babble
-def makeAdder = fn (mut shared xs: java.util.ArrayList of int): fn io (int): bool -> ( xs.add )
-def ok = fn io (mut shared xs: java.util.ArrayList of int): bool -> (
+def makeAdder = fn (xs: mut shared java.util.ArrayList of int): fn io (int): bool -> ( xs.add )
+def ok = fn io (xs: mut shared java.util.ArrayList of int): bool -> (
     def addFn = makeAdder(xs)
     addFn(1)
 )
@@ -593,8 +593,8 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## sortedset with pure comparator after from: skips impure compareTo
 
 ```babble
-def ok = fn (xs: list of java.lang.StringBuilder): int -> (
-    sortedset(from: xs, comparator: fn (a: java.lang.StringBuilder, b: java.lang.StringBuilder): int -> ( 0 )).size()
+def ok = fn (xs: list of mut java.lang.StringBuilder): int -> (
+    (sortedset of mut java.lang.StringBuilder)(from: xs, comparator: fn (a: java.lang.StringBuilder, b: java.lang.StringBuilder): int -> ( 0 )).size()
 )
-assert(ok(list of java.lang.StringBuilder(java.lang.StringBuilder("b"), java.lang.StringBuilder("a"))) == 1)
+assert(ok(list of mut java.lang.StringBuilder(java.lang.StringBuilder("b"), java.lang.StringBuilder("a"))) == 1)
 ```

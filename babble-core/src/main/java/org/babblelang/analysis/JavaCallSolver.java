@@ -111,10 +111,75 @@ final class JavaCallSolver {
             checker.warn(badArrSam.message(), argExpr);
             return Type.ERROR;
         }
-        Type.JavaInstance result = new Type.JavaInstance(java, solvedArgs);
+        List<org.babblelang.analysis.model.Capability> solvedCaps =
+                inferGenericSamTypeArgCaps(
+                        java, solvingList, samFn, actualArg, solvedArgs, expected);
+        Type.JavaInstance result =
+                solvedCaps != null
+                        ? new Type.JavaInstance(java, solvedArgs, solvedCaps)
+                        : new Type.JavaInstance(java, solvedArgs);
         checkJavaSamCallable(argExpr, actualArg, result);
         checker.callableTyper.coerceSam(argExpr, actualArg, result);
         return result;
+    }
+
+    private List<org.babblelang.analysis.model.Capability> inferGenericSamTypeArgCaps(
+            Class<?> java,
+            List<Type.TypeVar> solvingList,
+            Type.Function samFn,
+            Type actualArg,
+            List<Type> solvedArgs,
+            Type expected) {
+        if (expected != null
+                && Type.withoutNull(expected) instanceof Type.JavaInstance expJi
+                && expJi.type().isAssignableFrom(java)
+                && expJi.typeArgCapabilities().size() == solvedArgs.size()) {
+            return expJi.typeArgCapabilities();
+        }
+        if (!(actualArg instanceof Type.Function actualFn) || samFn == null) {
+            return null;
+        }
+        org.babblelang.analysis.model.Capability[] caps =
+                new org.babblelang.analysis.model.Capability[solvingList.size()];
+        boolean anyNonDefault = false;
+        if (Type.withoutNull(samFn.result()) instanceof Type.TypeVar rtv) {
+            int idx = solvingList.indexOf(rtv);
+            if (idx >= 0 && actualFn.returnCapability() != null) {
+                org.babblelang.analysis.model.Capability c =
+                        actualFn.returnCapability().isMut()
+                                ? org.babblelang.analysis.model.Capability.MUT_SHARED
+                                : org.babblelang.analysis.model.Capability.CONST_SHARED;
+                caps[idx] = c;
+                if (c != org.babblelang.analysis.model.Capability.CONST_SHARED) {
+                    anyNonDefault = true;
+                }
+            }
+        }
+        int n = Math.min(samFn.parameters().size(), actualFn.parameters().size());
+        for (int i = 0; i < n; i++) {
+            if (Type.withoutNull(samFn.parameters().get(i).type()) instanceof Type.TypeVar ptv) {
+                int idx = solvingList.indexOf(ptv);
+                if (idx >= 0 && caps[idx] == null) {
+                    org.babblelang.analysis.model.Capability pc =
+                            actualFn.parameters().get(i).capability();
+                    if (pc != null && pc.isMut()) {
+                        caps[idx] = org.babblelang.analysis.model.Capability.MUT_SHARED;
+                        anyNonDefault = true;
+                    }
+                }
+            }
+        }
+        if (!anyNonDefault) {
+            return null;
+        }
+        List<org.babblelang.analysis.model.Capability> out = new ArrayList<>(caps.length);
+        for (int i = 0; i < caps.length; i++) {
+            out.add(
+                    caps[i] != null && !checker.isDeeplyImmutable(solvedArgs.get(i))
+                            ? caps[i]
+                            : org.babblelang.analysis.model.Capability.CONST_SHARED);
+        }
+        return out;
     }
 
     private void checkJavaSamCallable(
@@ -391,6 +456,26 @@ final class JavaCallSolver {
             BabbleParser.CallContext ctx,
             Type expected,
             boolean recordTarget) {
+        return javaMethodCall(
+                candidates,
+                description,
+                receiverEnv,
+                Map.of(),
+                arguments,
+                ctx,
+                expected,
+                recordTarget);
+    }
+
+    Type javaMethodCall(
+            List<Method> candidates,
+            String description,
+            Map<TypeVariable<?>, Type> receiverEnv,
+            Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> receiverCapEnv,
+            List<BabbleParser.CallParameterContext> arguments,
+            BabbleParser.CallContext ctx,
+            Type expected,
+            boolean recordTarget) {
         List<Type> argumentTypes = new ArrayList<>();
         JavaCallMatch<Method> match =
                 javaCall(
@@ -415,8 +500,11 @@ final class JavaCallSolver {
                     applicable.stream().map(Method::getReturnType).collect(Collectors.toSet());
             if (results.size() == 1
                     && applicable.stream().allMatch(m -> m.getTypeParameters().length == 0)) {
-                return JavaTypeBridge.javaMethodResult(
-                        applicable.get(0), receiverEnv, checker.algebra);
+                Type r =
+                        JavaTypeBridge.javaMethodResult(
+                                applicable.get(0), receiverEnv, checker.algebra);
+                return JavaCapabilityEnv.applyCaps(
+                        r, applicable.get(0).getGenericReturnType(), receiverCapEnv);
             }
             return Type.ERROR;
         }
@@ -452,7 +540,34 @@ final class JavaCallSolver {
                 return Type.ERROR;
             }
         }
-        Type result = JavaTypeBridge.javaMethodResult(best, env, checker.algebra);
+        if (!receiverCapEnv.isEmpty()) {
+            java.lang.reflect.Type[] genParams = best.getGenericParameterTypes();
+            int checkLimit = Math.min(arguments.size(), genParams.length);
+            for (int i = 0; i < checkLimit; i++) {
+                Type rawPt = JavaTypeBridge.javaExecutableParamType(best, i, env);
+                Type cappedPt = JavaCapabilityEnv.applyCaps(rawPt, genParams[i], receiverCapEnv);
+                if (cappedPt != rawPt && i < argumentTypes.size()) {
+                    Type actual = argumentTypes.get(i);
+                    if (!TypeChecker.isUnresolved(actual)
+                            && !checker.algebra.assignable(actual, cappedPt)) {
+                        checker.reportTypeMismatch(actual, cappedPt, arguments.get(i).expression());
+                    }
+                }
+            }
+        }
+        Type result =
+                JavaCapabilityEnv.applyCaps(
+                        JavaTypeBridge.javaMethodResult(best, env, checker.algebra),
+                        best.getGenericReturnType(),
+                        receiverCapEnv);
+        if (java.util.Map.class.isAssignableFrom(best.getDeclaringClass())
+                && "entrySet".equals(best.getName())
+                && result instanceof Type.JavaInstance ji
+                && ji.typeArguments().size() == 1) {
+            result =
+                    ji.withCapabilities(
+                            List.of(org.babblelang.analysis.model.Capability.MUT_SHARED));
+        }
         if (!best.getReturnType().isPrimitive() && !Type.containsNull(result)) {
             String desc = LoweringAnalyzer.descriptor(result);
             if (desc != null) {

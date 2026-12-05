@@ -229,7 +229,7 @@ assert(f(8) == 8)
 
 ```babble
 def lang = import("java.lang")
-def MyRun = class (var mut ran: bool) implements lang.Runnable (
+def MyRun = class (var ran: bool) implements lang.Runnable (
     def run = fn mut () -> ( this.ran = true )
 )
 def r = MyRun(false)

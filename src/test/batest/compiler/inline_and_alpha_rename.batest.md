@@ -42,7 +42,7 @@ fn make (k:int) -> int {nothrow unique}
 ## InlinePass.checkParamsAndBody: Java SAM parameter disqualifies inlining
 
 ```babble
-def applyOp = fn io (x: int, shared op: java.util.function.IntUnaryOperator): int -> (op.applyAsInt(x))
+def applyOp = fn io (x: int, op: mut shared java.util.function.IntUnaryOperator): int -> (op.applyAsInt(x))
 def run = fn io (n: int): int -> (applyOp(n, fn (v: int): int -> (v * 2)))
 assert(run(6) == 12)
 ```
@@ -371,8 +371,8 @@ fn run (p:int, fl:bool) -> double {pure unique}
 ## InlinePass.alphaRename: Move with unique parameter substitution
 
 ```babble
-def mvUniq = fn (unique xs: list of int): list of int -> (move(xs))
-def mvOpt = fn (unique xs: (list of int)?): (list of int)? -> (move(xs))
+def mvUniq = fn (xs: mut unique list of int): list of int -> (move(xs))
+def mvOpt = fn (xs: mut unique (list of int)?): (list of int)? -> (move(xs))
 def run = fn (n: int): int -> (
     def xs = mvUniq(list(n, n + 1))
     def nl = mvOpt(null)
@@ -476,7 +476,7 @@ def Tag = interface (def tag = fn (): int -> (7))
 def Good = class (p: Pair) implements Tag (
     def y = p.x + 1; init ( assert(p.x > 0) ); def get = fn (): int -> (this.y)
 )
-def Leak2 = class (var x: int) (
+def Leak2 = class (def x: int) (
     def box = list(this, 1); def get = fn (): int -> (this.x)
 )
 assert(Good(Pair(3, 0)).get() + Good(Pair(3, 0)).tag() + Leak2(3).get() == 14)
@@ -565,8 +565,8 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
 ## Zero-cost HIR wrappers (`Block`, `Narrow`, `Move`, `Freeze`, `TypeApply`) do not consume inline budget
 
 ```babble
-def boxWrap = fn (x: int?, unique a: list of int, unique b: list of int): int -> (
-    def f = freeze(b); def m = move(a)
+def boxWrap = fn (x: int?, a: mut unique list of int, b: mut unique list of int): int -> (
+    def f = freeze(move(b)); def m = move(a)
     def v = if x != null then (((((x + 1))))) else (0)
     def t = (idG of int)(v)
     def s = ((t + 1) + (v + 2)) + (v + 3) + (m.size() + f.size())
@@ -589,7 +589,7 @@ fn run (x:obj) -> int {pure unique}
     (def x#2 var(x#1))
     (def a (core-new list 1:int))
     (def b (core-new list 2:int 3:int))
-    (def f (freeze var(b)))
+    (def f (freeze (move var(b))))
     (def m (move var(a)))
     (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))
@@ -604,7 +604,7 @@ fn run (x:obj) -> int {pure unique}
     (def x#2 var(x#1))
     (def a (core-new list 1:int))
     (def b (core-new list 2:int 3:int))
-    (def f (freeze var(b)))
+    (def f (freeze (move var(b))))
     (def m (move var(a)))
     (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))

@@ -244,7 +244,7 @@ final class ExpressionTyper {
                             "An interface default must have a function type: " + ctx.name.getText(),
                             ctx.type());
                 } else {
-                    if (declaredCap == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                    if (declaredCap != null && declaredCap.isConst()) {
                         checker.subsumesBorrow(errorSite, ctx, value, declared);
                     } else {
                         checker.subsumes(errorSite, ctx, value, declared);
@@ -253,7 +253,7 @@ final class ExpressionTyper {
                 checker.walk.samTargets.remove(ctx);
                 return Type.ERROR;
             }
-            if (declaredCap == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+            if (declaredCap != null && declaredCap.isConst()) {
                 checker.subsumesBorrow(errorSite, ctx, value, declared);
             } else {
                 checker.subsumes(errorSite, ctx, value, declared);
@@ -1094,7 +1094,7 @@ final class ExpressionTyper {
         if (!checker.algebra.canCast(source, target)) {
             checker.reportTypeMismatch(source, target, ctx.left);
         } else {
-            if (checker.algebra.alwaysIs(source, target)) {
+            if (checker.algebra.alwaysIs(source, target) && ctx.right.capPrefix() == null) {
                 checker.analysisWarn("Redundant cast: " + target, ctx);
             } else if (checker.diag.isUncheckedArrayCheck(source, target)) {
                 checker.analysisWarn("Unchecked cast: " + target, ctx);
@@ -1341,8 +1341,9 @@ final class ExpressionTyper {
             }
             case LValue.Local local -> {
                 if (local.declaredType() != null) {
-                    if (checker.walk.declaredCapabilities.get(local.declaration())
-                            == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                    org.babblelang.analysis.model.Capability localCap =
+                            checker.walk.declaredCapabilities.get(local.declaration());
+                    if (localCap != null && localCap.isConst()) {
                         checker.subsumesBorrow(errorSite, ctx, value, local.declaredType());
                     } else {
                         checker.subsumes(errorSite, ctx, value, local.declaredType());

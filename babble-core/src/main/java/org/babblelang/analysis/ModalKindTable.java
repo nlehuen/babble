@@ -102,6 +102,11 @@ final class ModalKindTable {
          */
         Type memberType(TypeDescriptor node, TypeDescriptor.Member member);
 
+        /** Non-reentrant probe of a member's type (returns {@code null} when still in progress). */
+        default Type probeMemberType(TypeDescriptor node, TypeDescriptor.Member member) {
+            return memberType(node, member);
+        }
+
         /** The bindings of an instance's node's type parameters to its type arguments. */
         Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance);
 
@@ -149,6 +154,11 @@ final class ModalKindTable {
                     @Override
                     public Type memberType(TypeDescriptor node, TypeDescriptor.Member member) {
                         return checker.memberType(node, member);
+                    }
+
+                    @Override
+                    public Type probeMemberType(TypeDescriptor node, TypeDescriptor.Member member) {
+                        return checker.memberType(node, member, true);
                     }
 
                     @Override
@@ -295,7 +305,9 @@ final class ModalKindTable {
         try {
             for (TypeDescriptor.Member member : node.members.values()) {
                 if (member.isMethod() || member.hasFunction) {
-                    if (member.isMethod() && hasMutMethod(node, member)) {
+                    if (member.isMethod()
+                            && node.kind != ClassShape.Kind.VALUE_CLASS
+                            && hasMutMethod(node, member)) {
                         kind = ModalKind.NEVER;
                         break;
                     }
@@ -338,7 +350,11 @@ final class ModalKindTable {
     }
 
     private boolean hasMutMethod(TypeDescriptor node, TypeDescriptor.Member member) {
-        Type mt = types.memberType(node, member);
+        Type mt = types.probeMemberType(node, member);
+        if (mt == null) {
+            assumed = true;
+            return false;
+        }
         if (mt instanceof Type.Function tf) {
             return tf.effects().mutThis();
         }
@@ -450,7 +466,9 @@ final class ModalKindTable {
         try {
             for (TypeDescriptor.Member member : node.members.values()) {
                 if (member.isMethod() || member.hasFunction) {
-                    if (member.isMethod() && hasMutMethod(node, member)) {
+                    if (member.isMethod()
+                            && node.kind != ClassShape.Kind.VALUE_CLASS
+                            && hasMutMethod(node, member)) {
                         kind = ModalKind.NEVER;
                         break;
                     }

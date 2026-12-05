@@ -6,7 +6,7 @@ References: BIP017 (BIP017-D1..D6), BIP016
 ;; babble preamble
 def apply = fn calling f (f: fn (x: int): int, v: int): int -> (f(v))
 def pipe2 = fn calling (f, g) (v: int, f: fn (x: int): int, g: fn (x: int): int): int -> (g(f(v)))
-def mapList of (T, R) = fn calling f (shared xs: list of T, f: fn (x: T): R): list of R -> (
+def mapList of (T, R) = fn calling f (xs: list of T, f: fn (x: T): shared R): mut unique list of R -> (
     def out = list of R ()
     for x in xs then ( out.add(f(x)) )
     out
@@ -102,7 +102,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Case 8
 
 ```babble
-def doubled = fn (shared xs: list of int): list of int -> (
+def doubled = fn (xs: shared list of int): list of int -> (
     mapList(xs, fn (x: int): int -> (x * 2))
 )
 def res = doubled((list of int).of(1, 2, 3))
@@ -112,7 +112,7 @@ assert(res.get(0) == 2 and res.get(1) == 4 and res.get(2) == 6)
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati... (3)
 
 ```babble
-def bad = fn (shared xs: list of int): list of int -> (
+def bad = fn (xs: shared list of int): list of int -> (
     mapList(xs, fn io (x: int): int -> (println(x); x))
 )
 ```
@@ -140,7 +140,7 @@ def collect = fn (seq: IntSeq): int -> (
     seq.forEach(buf.append)
     buf.total
 )
-def collectInto = fn (seq: IntSeq, mut out: IntBuf) -> ( seq.forEach(out.append) )
+def collectInto = fn (seq: IntSeq, out: mut IntBuf) -> ( seq.forEach(out.append) )
 def b = IntBuf()
 collectInto(RangeSeq(4), b)
 assert(collect(RangeSeq(5)) == 10)
@@ -155,7 +155,7 @@ def bad = fn (out: IntBuf) -> ( applyToOne(out.append) )
 ```
 
 ```error
-Cannot mutate parameter out (forwarded mut callback out.append): mark parameter as mut out
+Cannot call mut method on const borrowed value
 ```
 
 ## Bound mutating method enforces static exclusivity with receiver
@@ -166,7 +166,7 @@ def SelfSeq = class () (
     def append = fn mut (x: int) -> ( this.total += x )
     def forEach = fn calling f (f: fn (x: int): any?) -> ( f(1) )
 )
-def bad = fn (mut s: SelfSeq) -> ( s.forEach(s.append) )
+def bad = fn (s: mut SelfSeq) -> ( s.forEach(s.append) )
 ```
 
 ```error
@@ -272,7 +272,7 @@ Parameter in calling clause must be a function: n
 ## Error: Parameter in calling clause must be borrowed: f
 
 ```babble
-def bad = fn calling f (shared f: fn (x: int): int): int -> (f(1))
+def bad = fn calling f (f: shared fn (x: int): int): int -> (f(1))
 ```
 
 ```error
@@ -282,7 +282,7 @@ Parameter in calling clause must be borrowed: f
 ## Error: Parameter in calling clause must be borrowed: f (2)
 
 ```babble
-def bad = fn calling f (unique f: fn (x: int): int): int -> (f(1))
+def bad = fn calling f (f: unique fn (x: int): int): int -> (f(1))
 ```
 
 ```error
@@ -312,7 +312,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## compose capturing its callbacks without calling uses shared
 
 ```babble
-def compose of (A, B, C) = fn (shared f: fn (A): B, shared g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
+def compose of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
 assert(compose(fn (x: int): int -> (x + 1), fn (x: int): string -> ("v" + x))(41) == "v42")
 ```
 
@@ -335,7 +335,7 @@ def Cell = class (var v: int) (
 )
 def g = Cell(1)
 def applyGlobal = fn io calling f (f: fn (mut Cell): int): int -> (f(g))
-def inc = fn (mut c: Cell): int -> (c.v += 1; c.v)
+def inc = fn (c: mut Cell): int -> (c.v += 1; c.v)
 def c = Cell(10)
 assert(c.applySelf(inc) == 11 and applyGlobal(inc) == 2)
 ```
@@ -343,9 +343,9 @@ assert(c.applySelf(inc) == 11 and applyGlobal(inc) == 2)
 ## SymbolicEffectSummary: non-borrowed (`shared`) callback parameter propagates shared to HOF arg
 
 ```babble
-def sink = (list of (java.lang.StringBuilder))()
-def passTo = fn calling f (shared b: java.lang.StringBuilder, f: fn io (shared java.lang.StringBuilder)) -> (f(b))
-def keep = fn io (shared b: java.lang.StringBuilder) -> (sink.add(b); null)
+def sink: mut list of mut java.lang.StringBuilder = (list of mut java.lang.StringBuilder)()
+def passTo = fn calling f (b: mut shared java.lang.StringBuilder, f: fn io (mut shared java.lang.StringBuilder)) -> (f(b))
+def keep = fn io (b: mut shared java.lang.StringBuilder) -> (sink.add(b); null)
 passTo(java.lang.StringBuilder("hi"), keep)
 assert(sink.size() == 1)
 ```

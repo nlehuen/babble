@@ -28,7 +28,7 @@ export def calc = fn (a: int, b: int): int -> ( w.sumAndMul(a, b) )
 export def Box = class (var x: int) ()
 export def apply = fn io (n: int, f: fn io (v: int): int): int -> ( f(n) )
 export def applyOpt = fn io (n: int, f: fn io (v: int): int = fn (v: int): int -> ( v + 1 )): int -> ( f(n) )
-export def mutateWith = fn (mut b: Box, f: fn (mut m: Box): int): int -> ( f(b) )
+export def mutateWith = fn (b: mut Box, f: fn (m: mut Box): int): int -> ( f(b) )
 export def pureWrap = fn (n: int, f: fn (v: int): int): int -> ( f(n) )
 ```
 
@@ -122,7 +122,7 @@ def pureCaller = fn (x: int): int -> (
 )
 def callMutate = fn (x: int): int -> (
     def box = h.Box(x)
-    h.mutateWith(box, fn (mut m: h.Box): int -> ( m.x += 1; m.x ))
+    h.mutateWith(box, fn (m: mut h.Box): int -> ( m.x += 1; m.x ))
 )
 assert(pureCaller(5) + h.applyOpt(5) == 16)
 assert(callMutate(16) == 17)

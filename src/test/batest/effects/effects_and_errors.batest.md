@@ -91,21 +91,21 @@ Duplicate effect modifier: nothrow
 ## Error: Duplicate parameter modifier: mut
 
 ```babble
-def f = fn (mut mut x: int): int -> ( x )
+def f = fn (x: mut mut Box): int -> ( x.v )
 ```
 
 ```error
-Duplicate parameter modifier: mut
+Syntax error: unexpected 'mut'
 ```
 
 ## Error: Duplicate parameter modifier: shared
 
 ```babble
-def f = fn (shared shared x: int): int -> ( 0 )
+def f = fn (x: shared shared Box): int -> ( 0 )
 ```
 
 ```error
-Duplicate parameter modifier: shared
+Syntax error: unexpected 'shared'
 ```
 
 ## Error: mut on a function requires a receiver (this): mark mutated parameter...
@@ -152,7 +152,7 @@ ok
 ## pure + mut on parameter
 
 ```babble
-def f = fn axiom pure (mut x: int): int -> ( 1 )
+def f = fn axiom pure (x: mut int): int -> ( 1 )
 ```
 
 ```error
@@ -247,7 +247,7 @@ Function badInj declared injective violates injective guarantee
 ## SAM callback propagation: io lambda inside pure-by-default function violates pure
 
 ```babble
-def l: java.util.List of int = java.util.ArrayList()
+def l: mut java.util.List of int = java.util.ArrayList()
 l.add(1)
 def p = fn (xs: java.util.List of int) -> (
     xs.forEach(fn (x) -> ( println(x) ))
@@ -300,5 +300,5 @@ def g = fn (b: Box) -> ( b.mutThis() )
 ```
 
 ```error
-Cannot mutate parameter b (mut method b.mutThis): mark parameter as mut b
+Cannot call mut method on const borrowed value
 ```

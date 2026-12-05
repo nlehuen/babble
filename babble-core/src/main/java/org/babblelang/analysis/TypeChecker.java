@@ -149,6 +149,8 @@ final class TypeChecker {
     BabbleParser.FileContext file;
     private TypedModuleSummary builtSummary;
     private Map<ParserRuleContext, Integer> emittedCallableIds = Map.of();
+    private Map<ParserRuleContext, org.babblelang.analysis.typed.BindingId> emittedDeclBindings =
+            Map.of();
     final TypeVariance variance =
             new TypeVariance(
                     new TypeVariance.Lookup() {
@@ -238,6 +240,8 @@ final class TypeChecker {
         if (from instanceof Type.JavaMethod jm) {
             Map<java.lang.reflect.TypeVariable<?>, Type> ownerEnv =
                     JavaTypeBridge.javaTypeEnv(jm.owner(), jm.typeArguments());
+            Map<java.lang.reflect.TypeVariable<?>, org.babblelang.analysis.model.Capability>
+                    ownerCapEnv = JavaCapabilityEnv.build(jm.owner(), jm.typeArgCapabilities());
             List<java.lang.reflect.Method> methods =
                     org.babblelang.runtime.jvm.JavaTypes.methods(jm.owner(), jm.name());
             List<Type.Function> sigs = new ArrayList<>(methods.size());
@@ -261,10 +265,23 @@ final class TypeChecker {
                     }
                 }
                 Type.Function raw = JavaTypeBridge.javaMethodFunctionType(m, mEnv);
+                org.babblelang.analysis.model.Capability retCap =
+                        JavaCapabilityEnv.capOf(m.getGenericReturnType(), ownerCapEnv);
+                if (retCap == null) {
+                    retCap = raw.returnCapability();
+                }
+                Type cappedRet =
+                        JavaCapabilityEnv.applyCaps(
+                                raw.result(), m.getGenericReturnType(), ownerCapEnv);
                 sigs.add(
-                        tvList.isEmpty()
-                                ? raw
-                                : new Type.Function(tvList, raw.parameters(), raw.result()));
+                        new Type.Function(
+                                tvList,
+                                raw.parameters(),
+                                cappedRet,
+                                retCap,
+                                raw.effects(),
+                                raw.forwardedEffectParams(),
+                                Set.of()));
                 if (m.isVarArgs() && !raw.parameters().isEmpty()) {
                     int last = raw.parameters().size() - 1;
                     List<Type.Parameter> vaParams = new ArrayList<>(raw.parameters());
@@ -494,6 +511,7 @@ final class TypeChecker {
         org.babblelang.analysis.typed.TypedProgramTree tree =
                 walk.emitTree(pass, this, file, captureAstOrigins);
         this.emittedCallableIds = walk.callableIds;
+        this.emittedDeclBindings = walk.declBindings;
         pass.analysis.setTypedTree(tree);
         return tree;
     }
@@ -841,10 +859,19 @@ final class TypeChecker {
                 walk.babbleAxiomTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
-            Type valType = annotator.axiomValueAnnotation(ctx.axiomType().axiomValueType(), scope);
+            BabbleParser.AxiomValueTypeContext avt = ctx.axiomType().axiomValueType();
+            Type valType = annotator.axiomValueAnnotation(avt, scope);
             if (valType == null) {
                 valType = Type.ERROR;
             }
+            org.babblelang.analysis.model.Capability valCap =
+                    valType == Type.ERROR || isDeeplyImmutable(valType)
+                            ? org.babblelang.analysis.model.Capability.CONST_SHARED
+                            : annotator.resolveCapOrReport(
+                                    avt.capPrefix().isEmpty() ? null : avt.capPrefix(0),
+                                    org.babblelang.analysis.model.Capability.Position.STORED,
+                                    avt);
+            walk.declaredCapabilities.put(ctx, valCap);
             walk.babbleAxiomTypes.put(ctx, valType);
             return valType;
         }
@@ -974,16 +1001,28 @@ final class TypeChecker {
         }
         if (ScopeAnalysis.isParamDecl(declaration)
                 && ScopeAnalysis.paramType(declaration) != null) {
-            Type declared =
-                    ScopeAnalysis.isParamRest(declaration)
-                            ? annotator.annotation(
-                                    ScopeAnalysis.paramType(declaration), scopeOf(declaration))
-                            : annotator.declaredType(declaration);
-            if (ScopeAnalysis.isParamRest(declaration) && declared != Type.ERROR) {
-                if (ScopeAnalysis.isParamRestNullable(declaration)) {
-                    declared = Type.nullable(declared);
+            Type declared;
+            if (ScopeAnalysis.isParamRest(declaration)) {
+                org.babblelang.analysis.model.QualType qt =
+                        annotator.qualAnnotation(
+                                ScopeAnalysis.paramType(declaration),
+                                scopeOf(declaration),
+                                org.babblelang.analysis.model.Capability.Position.PARAM);
+                declared = qt.type();
+                if (declared != Type.ERROR) {
+                    if (ScopeAnalysis.isParamRestNullable(declaration)) {
+                        declared = Type.nullable(declared);
+                    }
+                    org.babblelang.analysis.model.Capability storedElemCap =
+                            qt.capability().isMut()
+                                    ? org.babblelang.analysis.model.Capability.MUT_SHARED
+                                    : org.babblelang.analysis.model.Capability.CONST_SHARED;
+                    declared =
+                            new Type.JavaInstance(
+                                    Iterable.class, List.of(declared), List.of(storedElemCap));
                 }
-                declared = new Type.JavaInstance(Iterable.class, List.of(declared));
+            } else {
+                declared = annotator.declaredType(declaration);
             }
             walk.declarationTypes.put(declaration, declared);
             return declared;
@@ -1346,6 +1385,31 @@ final class TypeChecker {
         return out;
     }
 
+    Map<ParserRuleContext, org.babblelang.analysis.model.Capability>
+            committedDeclarationCapabilities() {
+        Map<ParserRuleContext, org.babblelang.analysis.model.Capability> out = new HashMap<>();
+        if (pass.session != null) {
+            out.putAll(pass.session.declarationCapabilities);
+        }
+        if (effectChecker != null) {
+            for (Map.Entry<ParserRuleContext, org.babblelang.analysis.typed.BindingId> e :
+                    emittedDeclBindings.entrySet()) {
+                org.babblelang.analysis.model.Capability c =
+                        effectChecker.bindingCapabilities.get(e.getValue());
+                if (c != null) {
+                    out.put(
+                            e.getKey(),
+                            c.isUnique()
+                                    ? (c.isConst()
+                                            ? org.babblelang.analysis.model.Capability.CONST_SHARED
+                                            : org.babblelang.analysis.model.Capability.MUT_SHARED)
+                                    : c);
+                }
+            }
+        }
+        return out;
+    }
+
     private EffectSet literalEffectSet(BabbleParser.FunctionLiteralContext literal) {
         if (effectModifiers == null) {
             return EffectSet.EMPTY;
@@ -1422,7 +1486,7 @@ final class TypeChecker {
      * inferred member's slot without registering a dependency on it; a method or overload set not
      * typed yet is still typed, as when it is used.
      */
-    private Type memberType(TypeDescriptor owner, TypeDescriptor.Member memberDesc, boolean probe) {
+    Type memberType(TypeDescriptor owner, TypeDescriptor.Member memberDesc, boolean probe) {
         TypeNode ownerNode = pass.typeNode(owner);
         TypeNode.Member member = null;
         if (ownerNode != null) {
@@ -1578,16 +1642,31 @@ final class TypeChecker {
                 Type type;
                 org.babblelang.analysis.model.Capability cap;
                 if (parameter.type() != null) {
+                    boolean isFieldParam =
+                            cls.RECORD() != null
+                                    || parameter.DEF() != null
+                                    || parameter.VAR() != null;
                     org.babblelang.analysis.model.QualType qt =
                             annotator.qualAnnotation(
                                     parameter.type(),
                                     scope,
-                                    org.babblelang.analysis.model.Capability.Position.STORED);
+                                    isFieldParam
+                                            ? org.babblelang.analysis.model.Capability.Position
+                                                    .STORED
+                                            : org.babblelang.analysis.model.Capability.Position
+                                                    .PARAM);
                     type = qt.type();
                     cap = qt.capability();
                 } else {
                     type = parameterType(parameter, scope);
-                    cap = org.babblelang.analysis.model.Capability.CONST_SHARED;
+                    boolean isFieldParam =
+                            cls.RECORD() != null
+                                    || parameter.DEF() != null
+                                    || parameter.VAR() != null;
+                    cap =
+                            isFieldParam
+                                    ? org.babblelang.analysis.model.Capability.CONST_SHARED
+                                    : org.babblelang.analysis.model.Capability.CONST_BORROWED;
                 }
                 walk.declaredCapabilities.put(parameter, cap);
                 TypeDescriptor.Member memberDesc = node.members.get(parameter.ident().getText());
@@ -1764,8 +1843,18 @@ final class TypeChecker {
     Type parameterType(ParserRuleContext parameter, ScopeNode scope) {
         BabbleParser.TypeContext paramType = ScopeAnalysis.paramType(parameter);
         if (paramType != null) {
+            boolean storedParam = false;
+            if (parameter instanceof BabbleParser.ClassParamContext cp) {
+                storedParam =
+                        cp.DEF() != null
+                                || cp.VAR() != null
+                                || (cp.getParent() != null
+                                        && cp.getParent().getParent()
+                                                instanceof BabbleParser.ClassExpressionContext cls
+                                        && cls.RECORD() != null);
+            }
             org.babblelang.analysis.model.Capability.Position pos =
-                    parameter instanceof BabbleParser.ClassParamContext
+                    storedParam
                             ? org.babblelang.analysis.model.Capability.Position.STORED
                             : org.babblelang.analysis.model.Capability.Position.PARAM;
             return annotator.qualAnnotation(paramType, scope, pos).type();

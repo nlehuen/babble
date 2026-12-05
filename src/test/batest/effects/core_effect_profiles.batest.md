@@ -116,10 +116,10 @@ assert(readMap(m, "a") == 9 and readMap(m, "b") == 0)
 ## Case 11
 
 ```babble
-def appendAndSet = fn (mut xs: list of int, v: int): int -> (
+def appendAndSet = fn (xs: mut list of int, v: int): int -> (
     xs.add(v); xs.set(0, 99); xs.size()
 )
-def putEntry = fn (mut m: map of (string, int), k: string, v: int): int? -> ( m.put(k, v) )
+def putEntry = fn (m: mut map of (string, int), k: string, v: int): int? -> ( m.put(k, v) )
 def xs = list(1, 2)
 def m = map of (string, int) ()
 assert(appendAndSet(xs, 3) == 3 and xs == list(99, 2, 3))
@@ -147,17 +147,17 @@ def badMut = fn (xs: list of int) -> ( xs.add(1) )
 ```
 
 ```error
-Cannot mutate parameter xs (mut Java method xs.add): mark parameter as mut xs
+Cannot call mut method add on const borrowed value
 ```
 
 ## Case 14
 
 ```babble
-def mutSub = fn (mut xs: list of int) -> (
+def mutSub = fn (xs: mut list of int) -> (
     def sub = xs.subList(0, 1)
     sub.add(99)
 )
-def mutKeySet = fn (mut m: map of (string, int)) -> (
+def mutKeySet = fn (m: mut map of (string, int)) -> (
     def ks = m.keySet()
     ks.remove("a")
 )
@@ -176,7 +176,7 @@ def badSubMut = fn (xs: list of int) -> (
 ```
 
 ```error
-Cannot mutate parameter xs (mut Java method sub.add): mark parameter as mut xs
+Cannot call mut method add on const borrowed value
 ```
 
 ## Error: Borrowed parameter xs escapes via outer variable sink: mark paramete...
@@ -202,7 +202,7 @@ def badKeySetMut = fn (m: map of (string, int)) -> (
 ```
 
 ```error
-Cannot mutate parameter m (mut Java method ks.remove): mark parameter as mut m
+Cannot call mut method remove on const borrowed value
 ```
 
 ## Error: Function badGet declared nothrow violates nothrow guarantee
@@ -229,7 +229,7 @@ Function badCap declared nothrow violates nothrow guarantee
 
 ```babble
 def Box = class (def v: int) ()
-def mkEntry = fn (shared b: Box): entry of (string, Box) -> (
+def mkEntry = fn (b: shared Box): entry of (string, Box) -> (
     def e1 = entry("a", Box(1))
     def e2 = entry("b", b)
     discard(e1)
@@ -241,21 +241,21 @@ assert(mkEntry(Box(7)).getValue().v == 7)
 ## array(from:) across list of Box and frozen array of Box (whose copied elements stay frozen)
 
 ```babble
-def Box = class (def v: int) ()
-def copyArr = fn (xs: list of Box, fa: frozen array of Box): int -> (
-    def a1 = (array of Box)(from: xs)
-    def a2 = (array of (frozen Box))(from: fa)
+def Box = class (var v: int) ()
+def copyArr = fn (xs: list of mut Box, fa: shared array of Box): int -> (
+    def a1 = (array of mut Box)(from: xs)
+    def a2 = (array of Box)(from: fa)
     a1.size() + a2.size()
 )
 def b = Box(7)
-assert(copyArr(list(b), freeze((array of Box).of(Box(7)))) == 2)
+assert(copyArr(list of mut Box (b), freeze((array of Box).of(Box(7)))) == 2)
 ```
 
 ## list(from:) with frozen and mutable sources, plus sortedset(comparator:)
 
 ```babble
-def Box = class (def v: int) ()
-def run = fn (xs: list of Box, fxs: frozen list of int): int -> (
+def Box = class (var v: int) ()
+def run = fn (xs: list of shared Box, fxs: shared list of int): int -> (
     def c1 = (list of Box)(from: xs)
     def c2 = (list of int)(from: fxs)
     def s = (sortedset of int)(comparator: fn (a: int, b: int): int -> ( a - b ), from: fxs)

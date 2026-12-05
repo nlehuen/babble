@@ -45,14 +45,14 @@ def empty of T = fn (): array of T -> ( array.of() )
 Generic array creation: array of T
 ```
 
-## array.of on frozen type variable fails generic array creation
+## array.of on shared type variable fails generic array creation
 
 ```babble
-def wrap of T = fn (x: frozen T) -> ( array.of(x) )
+def wrap of T = fn (x: shared T) -> ( array.of(x) )
 ```
 
 ```error
-Generic array creation: array of (frozen T)
+Generic array creation: array of T
 ```
 
 ## array.of falls back to join when expected element is incompatible
@@ -286,7 +286,7 @@ assert(sb.first() == byte(1) and ss.first() == short(1) and sl.first() == 1L and
 ```babble
 def sbo = sortedset(true, false)
 def sc = sortedset('b', 'a')
-def sbi = sortedset(java.math.BigInteger.TEN, java.math.BigInteger.ONE)
+def sbi = (sortedset of mut java.math.BigInteger)(java.math.BigInteger.TEN, java.math.BigInteger.ONE)
 assert(not sbo.first() and sc.first() == 'a' and sbi.first() == java.math.BigInteger.ONE)
 ```
 

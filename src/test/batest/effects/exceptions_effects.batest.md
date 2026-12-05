@@ -4,7 +4,7 @@ References: BIP028 §6 (D6-D8), EffectBodyWalker.evalTry/evalThrow, curated.ba
 
 ```babble
 ;; babble preamble
-def Box = class (def value: int) ()
+def Box = class (var value: int) ()
 def Leak = record (box: Box) ()
 def Err = record (msg: string) ()
 
@@ -166,7 +166,7 @@ Unused pure expression
 
 ```babble
 def bad = fn (b: Box): int -> (
-    throw Leak(b)
+    throw b
 )
 ```
 
@@ -177,10 +177,10 @@ Borrowed parameter b escapes via throw: mark parameter as shared b
 ## Escaping throw succeeds when parameter is marked shared
 
 ```babble
-def ok = fn (shared b: Box): int -> (
-    throw Leak(b)
+def ok = fn (b: shared Box): int -> (
+    throw b
 )
-def v = try (ok(Box(7))) catch e: Leak then (e.box.value)
+def v = try (ok(Box(7))) catch e: Box then (e.value)
 assert(v == 7)
 ```
 
@@ -189,9 +189,9 @@ assert(v == 7)
 ```babble
 def localOk = fn (b: Box): int -> (
     try (
-        throw Leak(b)
-    ) catch e: Leak then (
-        e.box.value
+        throw b
+    ) catch e: Box then (
+        e.value
     )
 )
 assert(localOk(Box(42)) == 42)
@@ -200,13 +200,13 @@ assert(localOk(Box(42)) == 42)
 ## Local-catch provenance still rejects escaping the caught variable out of catch
 
 ```babble
-var leaked: Leak? = null
+var leaked: Box? = null
 def bad = fn io (b: Box): int -> (
     try (
-        throw Leak(b)
-    ) catch e: Leak then (
+        throw b
+    ) catch e: Box then (
         leaked = e
-        e.box.value
+        e.value
     )
 )
 ```
@@ -220,8 +220,8 @@ Borrowed parameter b escapes via outer variable leaked: mark parameter as shared
 ```babble
 def bad = fn (b: Box): int -> (
     try (
-        throw Leak(b)
-    ) catch e: Leak then (
+        throw b
+    ) catch e: Box then (
         throw e
     )
 )
@@ -234,7 +234,7 @@ Borrowed parameter b escapes via throw: mark parameter as shared b
 ## Conservative @MOVED join: moving a unique local in try makes it @MOVED in catch
 
 ```babble
-def sink = fn (unique b: Box): int -> (b.value)
+def sink = fn (b: mut unique Box): int -> (b.value)
 def bad = fn (s: string): int -> (
     def b = Box(1)
     try (
@@ -253,7 +253,7 @@ Use of moved variable b
 ## Conservative @MOVED join: even if try reassigns after move, catch may observe the moved state
 
 ```babble
-def sink = fn (unique b: Box): int -> (b.value)
+def sink = fn (b: mut unique Box): int -> (b.value)
 def bad = fn (s: string): int -> (
     var b = Box(1)
     try (

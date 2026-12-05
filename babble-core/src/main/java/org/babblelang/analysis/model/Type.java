@@ -794,7 +794,10 @@ public sealed interface Type {
                 params.append(p.format(showShared));
             }
             params.append(")");
-            String retPrefix = returnCapability.surfacePrefixNonStored();
+            String retPrefix =
+                    suppressReturnCapPrefix(result)
+                            ? ""
+                            : returnCapability.surfacePrefixNonStored();
             return (showFn ? "fn " : "")
                     + tp
                     + prefix
@@ -830,7 +833,16 @@ public sealed interface Type {
                     + params
                     + (result == ERROR
                             ? ""
-                            : ": " + returnCapability.surfacePrefixNonStored() + result);
+                            : ": "
+                                    + (suppressReturnCapPrefix(result)
+                                            ? ""
+                                            : returnCapability.surfacePrefixNonStored())
+                                    + result);
+        }
+
+        private static boolean suppressReturnCapPrefix(Type t) {
+            Type base = Type.withoutNull(t);
+            return Type.isCoreScalar(base) || base == STRING || base == NULL || base == NOTHING;
         }
     }
 
@@ -1177,6 +1189,9 @@ public sealed interface Type {
         if (nonNull.isEmpty()) {
             return hasNull ? NULL : NOTHING;
         }
+        if (nonNull.size() > 1) {
+            nonNull = mergeSameShapeCapabilities(nonNull);
+        }
         if (!hasNull && nonNull.size() == 1) {
             return nonNull.iterator().next();
         }
@@ -1186,6 +1201,72 @@ public sealed interface Type {
             members.add(NULL);
         }
         return new Union(List.copyOf(members));
+    }
+
+    private static Set<Type> mergeSameShapeCapabilities(Set<Type> input) {
+        List<Type> out = new ArrayList<>(input.size());
+        for (Type t : input) {
+            boolean merged = false;
+            for (int i = 0; i < out.size(); i++) {
+                Type existing = out.get(i);
+                Type combined = tryMergeSameShapeCap(existing, t);
+                if (combined != null) {
+                    out.set(i, combined);
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) {
+                out.add(t);
+            }
+        }
+        return new LinkedHashSet<>(out);
+    }
+
+    private static Type tryMergeSameShapeCap(Type a, Type b) {
+        if (a instanceof JavaInstance ja
+                && b instanceof JavaInstance jb
+                && ja.type() == jb.type()
+                && ja.typeArguments().equals(jb.typeArguments())) {
+            return new JavaInstance(
+                    ja.type(),
+                    ja.typeArguments(),
+                    joinCapLists(ja.typeArgCapabilities(), jb.typeArgCapabilities()));
+        }
+        if (a instanceof Array aa && b instanceof Array ab && aa.element().equals(ab.element())) {
+            return new Array(
+                    aa.element(), Capability.join(aa.elementCapability(), ab.elementCapability()));
+        }
+        if (a instanceof Instance ia
+                && b instanceof Instance ib
+                && ia.descriptor().equals(ib.descriptor())
+                && ia.typeArguments().equals(ib.typeArguments())) {
+            return new Instance(
+                    ia.descriptor(),
+                    ia.typeArguments(),
+                    joinCapLists(ia.typeArgCapabilities(), ib.typeArgCapabilities()));
+        }
+        if (a instanceof CoreCollection ca
+                && b instanceof CoreCollection cb
+                && ca.kind().equals(cb.kind())
+                && ca.typeArguments().equals(cb.typeArguments())) {
+            return new CoreCollection(
+                    ca.kind(),
+                    ca.typeArguments(),
+                    joinCapLists(ca.typeArgCapabilities(), cb.typeArgCapabilities()));
+        }
+        return null;
+    }
+
+    private static List<Capability> joinCapLists(List<Capability> a, List<Capability> b) {
+        int n = Math.max(a.size(), b.size());
+        List<Capability> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Capability ca = i < a.size() ? a.get(i) : Capability.CONST_SHARED;
+            Capability cb = i < b.size() ? b.get(i) : Capability.CONST_SHARED;
+            out.add(Capability.join(ca, cb));
+        }
+        return out;
     }
 
     static boolean containsNull(Type type) {

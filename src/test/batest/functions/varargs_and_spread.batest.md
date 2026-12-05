@@ -7,7 +7,7 @@ References: BIP021-I4 (BIP021-D7, D8, D19, D21), ArgumentsView, Spreads, CallSol
 ;; babble preamble
 def sumInts = fn (xs: int...): int -> ( var s = 0; for x in xs then ( s += x ); s )
 def listOf of T = fn (xs: T...): list of T -> ( list(from: xs) )
-def Counter = class (var mut n: int) ( def inc = fn mut () -> ( this.n += 1 ) )
+def Counter = class (var n: int) ( def inc = fn mut () -> ( this.n += 1 ) )
 ```
 
 ## Case 1
@@ -121,7 +121,7 @@ assert(listSum(...arr) == 6 and listSum(...list(4, 5)) == 9 and listSum(...set(6
 ## Spreading an array or set into mut list copies into a fresh ArrayList
 
 ```babble
-def mutAppend = fn (mut xs: list of int, v: int): int -> ( xs.add(v); xs.size() )
+def mutAppend = fn (xs: mut list of int, v: int): int -> ( xs.add(v); xs.size() )
 def arr = array.of(1, 2, 3); def st = set(6, 7)
 assert(mutAppend(...arr, 99) == 4 and arr.size() == 3)
 assert(mutAppend(...st, 88) == 3 and st.size() == 2)
@@ -137,18 +137,18 @@ assert(arrDblSum(...array.of(1, 2, 3)) == 6.0 and arrDblSum(...list(4, 5)) == 9.
 ## Case 15
 
 ```babble
-def keepL = fn (shared xs: list of int): list of int -> ( xs )
-def keepA = fn (shared xs: array of int): array of int -> ( xs )
+def keepL = fn (xs: shared list of int): list of int -> ( xs )
+def keepA = fn (xs: shared array of int): array of int -> ( xs )
 def readA = fn (xs: array of int): int -> ( xs.size() )
 def l = list(1, 2); def a = array.of(3, 4, 5)
-assert(keepL(...l).size() == 2 and keepA(...a).size() == 3 and readA(...a) == 3)
+assert(keepL(...freeze(move(l))).size() == 2 and readA(...a) == 3 and keepA(...freeze(move(a))).size() == 3)
 ```
 
 ## Case 16
 
 ```babble
-def keepL = fn (shared xs: list of int): list of int -> ( xs )
-def keepA = fn (shared xs: array of int): array of int -> ( xs )
+def keepL = fn (xs: shared list of int): list of int -> ( xs )
+def keepA = fn (xs: shared array of int): array of int -> ( xs )
 def readL = fn (xs: list of int): int -> ( xs.size() )
 def readA = fn (xs: array of int): int -> ( xs.size() )
 def fwd = fn (xs: int...): int -> ( keepL(...xs).size() + keepA(...xs).size() + readL(...xs) + readA(...xs) )
@@ -218,7 +218,7 @@ assert(countNulls("a", null, "b", null) == 2)
 ## Case 24
 
 ```babble
-def bumpAll = fn (mut cs: Counter...) -> ( for c in cs then ( c.inc() ) )
+def bumpAll = fn (cs: mut Counter...) -> ( for c in cs then ( c.inc() ) )
 def asIter = fn (xs: int...): java.lang.Iterable of int -> ( xs )
 def c1 = Counter(1); def c2 = Counter(10)
 bumpAll(c1, c2)
@@ -350,7 +350,7 @@ def bad = fn (cs: Counter...) -> ( for c in cs then ( c.inc() ) )
 ```
 
 ```error
-Cannot mutate parameter cs (mut method c.inc): mark parameter as mut cs
+Cannot call mut method on const shared value
 ```
 
 ## Spread into builtin print with named to Appendable
@@ -364,7 +364,7 @@ assert(sw.toString() == "v=123")
 ## Spreading Babble functions into a Java functional rest parameter
 
 ```babble
-def run = fn io (shared ops: java.util.function.IntUnaryOperator...): int -> (
+def run = fn io (ops: mut shared java.util.function.IntUnaryOperator...): int -> (
     var v = 1
     for op in ops then ( v = op.applyAsInt(v) )
     v

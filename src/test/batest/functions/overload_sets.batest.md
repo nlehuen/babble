@@ -145,7 +145,7 @@ assert(nums == list(3, 2, 1) and words == list("apple", "fig", "pear"))
 
 ```babble
 def fnOv = overload ( fn (s: string): int -> ( s.length() ), fn (n: int): int -> ( n * 10 ) )
-def mapper: java.util.function.Function of (string, int) = fnOv
+def mapper: mut shared java.util.function.Function of (string, int) = fnOv
 assert(mapper.apply("hello") == 5)
 ```
 
@@ -273,7 +273,7 @@ assert(ovLists(list(1, 2)) == "li:2" and ovLists(list("a")) == "ls:1")
 ## Case 27
 
 ```babble
-def ovFrozen = overload ( fn (xs: frozen list of int): string -> ( "fl:" + xs.size() ), fn (n: int): string -> ( "i:" + n ) )
+def ovFrozen = overload ( fn (xs: shared list of int): string -> ( "fl:" + xs.size() ), fn (n: int): string -> ( "i:" + n ) )
 assert(ovFrozen(freeze(list(1, 2, 3))) == "fl:3" and ovFrozen(9) == "i:9")
 ```
 
@@ -290,7 +290,7 @@ assert(ovEntry(entry(7, "k")) == "ei:7" and ovEntry(entry("k", 7)) == "es:k")
 ## Case 29
 
 ```babble
-def ovJava = overload ( fn io (shared c: java.lang.CharSequence): string -> ( "cs:" + c.length() ), fn (s: string): string -> ( "s:" + s ) )
+def ovJava = overload ( fn io (c: java.lang.CharSequence): string -> ( "cs:" + c.length() ), fn (s: string): string -> ( "s:" + s ) )
 def ovRest = overload ( fn (h: int, xs: int...): string -> ( "ri" ), fn (h: string, xs: string...): string -> ( "rs" ) )
 assert(ovJava(java.lang.StringBuilder("abc")) == "cs:3" and ovJava("ok") == "s:ok" and ovRest(1, 2) == "ri" and ovRest("a", "b") == "rs")
 ```
@@ -364,7 +364,7 @@ assert(ovComp(CompCls(7)) == "cls:7")
 ```babble
 def AL = type java.util.ArrayList of int
 def ov = overload ( fn (xs: AL): string -> ( "al:" + xs.size() ), fn (xs: list of int): string -> ( "l:" + xs.size() ), fn (xs: java.lang.Iterable of int): string -> ( "it" ) )
-def al: AL = java.util.ArrayList(); al.add(1); def li: list of int = al; def it: java.lang.Iterable of int = al
+def al: mut AL = java.util.ArrayList(); al.add(1); def li: list of int = al; def it: java.lang.Iterable of int = al
 assert(ov(al) == "al:1" and ov(li) == "l:1" and ov(it) == "it")
 ```
 
@@ -375,7 +375,7 @@ def ovArrCov = overload (
     fn (xs: array of string): string -> ( "as:" + xs.size() ),
     fn (xs: array of java.lang.CharSequence): string -> ( "acs:" + xs.size() )
 )
-def csArr: array of java.lang.CharSequence = (array of java.lang.CharSequence).of(java.lang.StringBuilder("a"))
+def csArr: array of mut java.lang.CharSequence = (array of mut java.lang.CharSequence).of(java.lang.StringBuilder("a"))
 assert(ovArrCov(array.of("a", "b")) == "as:2" and ovArrCov(csArr) == "acs:1")
 ```
 
@@ -713,12 +713,12 @@ println(g(5) + g("ab"))
 ## Overload dispatched at run time, spreading functions into a Java functional rest parameter
 
 ```babble
-def run = fn io (a: int, shared ops: java.util.function.IntUnaryOperator...): int -> (
+def run = fn io (a: int, ops: mut shared java.util.function.IntUnaryOperator...): int -> (
     var v = a
     for op in ops then ( v = op.applyAsInt(v) )
     v
 )
-def f = overload(run, fn io (a: string, shared ops: java.util.function.IntUnaryOperator...): int -> ( a.length() ))
+def f = overload(run, fn io (a: string, ops: mut shared java.util.function.IntUnaryOperator...): int -> ( a.length() ))
 def g = fn io (u: int | string): int -> ( f(u, ...list(fn (x: int): int -> ( x * 2 ))) )
 println(g(5) + g("abc"))
 ```

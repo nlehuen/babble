@@ -201,7 +201,7 @@ fn sumScaled (n:int, angle:double) -> double {nothrow unique}
 
 ```babble
 def FC = class (def v: int) ()
-def run = fn (n: int, fc: frozen FC): int -> (
+def run = fn (n: int, fc: shared FC): int -> (
     var a = 0; var i = 0
     while i < n then (
         a += fc.v + (-fc.v) + 1

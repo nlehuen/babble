@@ -5,16 +5,16 @@ Promoted from `BIP032` quarantine (`ownership_o3_closure_capture_unique_fbip.bat
 ```babble
 ;; babble preamble
 def Box = class (var x: int) ()
-def consume = fn (unique xs: list of int): list of int -> (
+def consume = fn (xs: mut unique list of int): mut unique list of int -> (
     def ys = list of int (from: move(xs))
     ys.add(99)
-    ys
+    move(ys)
 )
-def mutateBoth = fn (mut a: list of int, mut b: list of int): bool -> (
+def mutateBoth = fn (a: mut list of int, b: mut list of int): bool -> (
     a.add(1)
     same(a, b)
 )
-def swap = fn (mut a: Box, mut b: Box) -> (
+def swap = fn (a: mut Box, b: mut Box) -> (
     def t = a.x
     a.x = b.x
     b.x = t
@@ -34,13 +34,13 @@ test()
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Closure capturing unique parameter invalidates uniqueness before move
 
 ```babble
-def bad = fn volatile (unique xs: list of int): int -> (
+def bad = fn volatile (xs: mut unique list of int): int -> (
     def f = fn volatile (): int -> (xs.size())
     def ys = consume(move(xs))
     f() + ys.size()
@@ -48,7 +48,7 @@ def bad = fn volatile (unique xs: list of int): int -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Closure capturing already-moved unique local is rejected
@@ -78,7 +78,7 @@ def bad = fn volatile (): int -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Local class capturing unique local invalidates uniqueness before move
@@ -94,7 +94,7 @@ def bad = fn volatile (): int -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Freeze after closure captures unique local is rejected
@@ -109,7 +109,7 @@ def bad = fn volatile (): int -> (
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze expression: reaches a shared mutable value
 ```
 
 ## Frame-local closure updating local var and local list mutation remain pure
@@ -128,7 +128,7 @@ assert(sumUp(4) == 10)
 
 ```babble
 def inner = list of int (0)
-def outer = list of (list of int) (inner)
+def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), outer.get(0))
 ```
 
@@ -140,7 +140,7 @@ Exclusivity error: mut target outer.get(0) aliases argument outer.get(0)
 
 ```babble
 def inner = list of int (0)
-def outer = list of (list of int) (inner)
+def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), inner)
 ```
 
@@ -152,7 +152,7 @@ Exclusivity error: mut target outer.get(0) aliases argument inner
 
 ```babble
 def inner = list of int (0)
-def outer = list of (list of int) (inner, inner)
+def outer = list of (mut list of int) (inner, inner)
 mutateBoth(outer.get(0), outer.get(1))
 ```
 
@@ -163,7 +163,7 @@ Exclusivity error: mut target outer.get(0) aliases argument outer.get(1)
 ## Passing aliased array.get(0) twice fails exclusivity
 
 ```babble
-def arr = (array of Box).of(Box(0), Box(1))
+def arr = (array of mut Box).of(Box(0), Box(1))
 swap(arr.get(0), arr.get(0))
 ```
 
@@ -175,7 +175,7 @@ Exclusivity error: mut target arr.get(0) aliases argument arr.get(0)
 
 ```babble
 def bad = fn (i: int, j: int) -> (
-    def arr = (array of Box).of(Box(0), Box(1))
+    def arr = (array of mut Box).of(Box(0), Box(1))
     swap(arr.get(i), arr.get(j))
 )
 ```
@@ -187,7 +187,7 @@ Exclusivity error: mut target arr.get(i) aliases argument arr.get(j)
 ## Passing aliased map.get twice fails exclusivity
 
 ```babble
-def m = map of (string, Box) (entry("k", Box(1)))
+def m = map of (string, mut Box) (entry("k", Box(1)))
 swap(m.get("k")!, m.get("k")!)
 ```
 
@@ -211,7 +211,7 @@ Exclusivity error: mut target sub aliases argument rev
 ## Passing conditional branch alias alongside one branch fails exclusivity
 
 ```babble
-def bad = fn (cond: bool, mut a: Box, mut b: Box) -> (
+def bad = fn (cond: bool, a: mut Box, b: mut Box) -> (
     def c = if cond then (a) else (b)
     swap(c, a)
 )
@@ -224,7 +224,7 @@ Exclusivity error: mut target c aliases argument a
 ## Passing return-through-borrow identity alongside original fails exclusivity
 
 ```babble
-def id = fn (x: list of int): list of int -> (x)
+def id = fn (x: mut list of int): mut list of int -> (x)
 def xs = list of int (1)
 mutateBoth(id(xs), xs)
 ```
@@ -236,7 +236,7 @@ Exclusivity error: mut target id(xs) aliases argument xs
 ## Distinct constant indices on fresh array elements remain allowed
 
 ```babble
-def arr = (array of Box).of(Box(1), Box(2))
+def arr = (array of mut Box).of(Box(1), Box(2))
 swap(arr.get(0), arr.get(1))
 assert(arr.get(0).x == 2 and arr.get(1).x == 1)
 ```
@@ -244,7 +244,7 @@ assert(arr.get(0).x == 2 and arr.get(1).x == 1)
 ## Two fields of the same record aliasing one mutable instance must fail exclusivity
 
 ```babble
-def Pair = record (a: Box, b: Box) ()
+def Pair = class (def a: mut Box, def b: mut Box) ()
 def b = Box(1)
 def p = Pair(b, b)
 swap(p.a, p.b)
@@ -257,7 +257,7 @@ Exclusivity error: mut target p.a aliases argument p.b
 ## Record field aliasing an outer mutable local must fail exclusivity against that local
 
 ```babble
-def Pair = record (a: Box, b: Box) ()
+def Pair = class (def a: mut Box, def b: mut Box) ()
 def b = Box(1)
 def p = Pair(b, Box(2))
 swap(p.a, b)
@@ -270,7 +270,7 @@ Exclusivity error: mut target p.a aliases argument b
 ## Mutating class fields to alias the same mutable local must fail exclusivity
 
 ```babble
-def Pair = class (var a: Box, var b: Box) ()
+def Pair = class (var a: mut Box, var b: mut Box) ()
 def b = Box(1)
 def p = Pair(Box(2), Box(3))
 p.a = b
@@ -285,7 +285,7 @@ Exclusivity error: mut target p.a aliases argument p.b
 ## Disjoint record fields from fresh or distinct boxes remain allowed
 
 ```babble
-def Pair = record (a: Box, b: Box) ()
+def Pair = class (def a: mut Box, def b: mut Box) ()
 def p1 = Pair(Box(1), Box(2))
 swap(p1.a, p1.b)
 def x = Box(3)
@@ -298,7 +298,7 @@ assert(p1.a.x == 2 and p1.b.x == 1 and p2.a.x == 4 and p2.b.x == 3)
 ## Closure reading a mutable local must fail exclusivity alongside mut borrow of same local
 
 ```babble
-def run = fn volatile calling f (f: fn volatile (): int, mut b: Box): bool -> (
+def run = fn volatile calling f (f: fn volatile (): int, b: mut Box): bool -> (
     def v1 = f()
     b.x = 99
     def v2 = f()
@@ -315,7 +315,7 @@ Exclusivity error: mut target b aliases argument fnvolatile():int->(b.x)
 ## Closure mutating a mutable local must fail exclusivity alongside mut borrow of same local
 
 ```babble
-def run = fn io calling f (f: fn io (), mut b: Box): int -> (
+def run = fn io calling f (f: fn io (), b: mut Box): int -> (
     b.x = 1
     f()
     b.x
@@ -331,7 +331,7 @@ Exclusivity error: mut target b aliases argument fnio()->(b.x=99)
 ## Local closure variable capturing mutable local fails exclusivity inside function
 
 ```babble
-def run = fn volatile calling f (f: fn volatile (): int, mut b: Box): int -> (
+def run = fn volatile calling f (f: fn volatile (): int, b: mut Box): int -> (
     b.x = 99
     f()
 )
@@ -350,7 +350,7 @@ Exclusivity error: mut target b aliases argument reader
 ## Closure capturing a disjoint mutable local remains allowed alongside mut borrow
 
 ```babble
-def run = fn volatile calling f (f: fn volatile (): int, mut b: Box): int -> (
+def run = fn volatile calling f (f: fn volatile (): int, b: mut Box): int -> (
     b.x = 99
     f() + b.x
 )
@@ -365,7 +365,7 @@ assert(test() == 100)
 ## List match rest slice element must fail exclusivity against original list element
 
 ```babble
-def xs = list of Box (Box(0), Box(1))
+def xs = list of mut Box (Box(0), Box(1))
 match xs
 case is list(_, ...def tail) then (swap(tail.get(0), xs.get(1)))
 else ()
@@ -378,7 +378,7 @@ Exclusivity error: mut target tail.get(0) aliases argument xs.get(1)
 ## Array match rest slice element must fail exclusivity against original array element
 
 ```babble
-def arr = (array of Box).of(Box(0), Box(1))
+def arr = (array of mut Box).of(Box(0), Box(1))
 match arr
 case is array(_, ...def tail) then (swap(tail.get(0), arr.get(1)))
 else ()
@@ -392,20 +392,20 @@ Exclusivity error: mut target tail.get(0) aliases argument arr.get(1)
 
 ```babble
 def b = Box(1)
-def xs = list of Box (b, b)
+def xs = list of mut Box (b, b)
 match xs
-case is list(_, ...def tail) then (freeze(tail))
+case is list(_, ...def tail) then (freeze(move(tail)))
 else (null)
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot freeze mut shared value: value must be mut unique
 ```
 
 ## View of fresh Optional holding a live local must not be unique
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
+def addL = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1, 2)
     def c = addL(java.util.Optional.of(a).get())
@@ -414,13 +414,13 @@ def t = fn (): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Cannot pass const shared value to mut unique parameter
 ```
 
 ## Record field of a view of a fresh Optional must not be unique
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
+def addL = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def R = record (xs: list of int) ()
 def t = fn (): string -> (
     def a = list(1, 2)
@@ -430,13 +430,13 @@ def t = fn (): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Cannot pass const shared value to mut unique parameter
 ```
 
 ## View returning its argument must not be unique
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
+def addL = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1, 2)
     def e: java.util.Optional of (list of int) = java.util.Optional.empty()
@@ -446,13 +446,13 @@ def t = fn (): string -> (
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Cannot pass const borrowed value to mut unique parameter
 ```
 
-## View of a fresh Optional of a fresh list stays unique
+## View of a fresh Optional of a fresh list demotes to stored shared capability
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> (def r = list(from: move(xs)); r.add(9); r)
+def addL = fn (xs: list of int): list of int -> (def r = list(from: xs); r.add(9); r)
 def t = fn (): string -> (string(addL(java.util.Optional.of(list(1, 2)).get())))
 assert(t() == "[1, 2, 9]")
 ```
@@ -461,7 +461,7 @@ assert(t() == "[1, 2, 9]")
 
 ```babble
 def OpBox = class (var n: int) (
-    def plus = fn mut (mut other: OpBox): bool -> (
+    def plus = fn mut (other: mut OpBox): bool -> (
         this.n = 1
         same(this, other)
     )
@@ -477,8 +477,8 @@ Exclusivity error: mut target b aliases argument b
 ## Passing container holding mutable object alongside that object must fail mut exclusivity
 
 ```babble
-def Holder = class (var b: Box) ()
-def collide = fn (mut h: Holder, mut b: Box): int -> (
+def Holder = class (var b: mut Box) ()
+def collide = fn (h: mut Holder, b: mut Box): int -> (
     h.b.x = 99
     b.x
 )
@@ -495,7 +495,7 @@ Exclusivity error: mut target h aliases argument b
 
 ```babble
 def RecBox = class (var n: int) (
-    def aliasSelf = fn mut (mut other: RecBox, depth: int): int -> (
+    def aliasSelf = fn mut (other: mut RecBox, depth: int): int -> (
         if depth == 0 then (
             this.n = 1
             other.n = 2
@@ -519,7 +519,7 @@ Exclusivity error: mut target this aliases argument this
 ```babble
 def t = fn io (): int -> (
     def b = Box(0)
-    for y in list(b) then (swap(y, b))
+    for y in list of mut Box (b) then (swap(y, b))
     b.x
 )
 ```
@@ -533,7 +533,7 @@ Exclusivity error: mut target y aliases argument b
 ```babble
 def t = fn io (): int -> (
     def b = Box(0)
-    for y in array.of(b) then (swap(y, b))
+    for y in (array of mut Box).of(b) then (swap(y, b))
     b.x
 )
 ```
@@ -547,7 +547,7 @@ Exclusivity error: mut target y aliases argument b
 ```babble
 def t = fn io (): int -> (
     def b = Box(0)
-    match list(b) case is list(def y) then (swap(y, b); 1) else (0)
+    match list of mut Box (b) case is list(def y) then (swap(y, b); 1) else (0)
 )
 ```
 
@@ -560,7 +560,7 @@ Exclusivity error: mut target y aliases argument b
 ```babble
 def t = fn io (): int -> (
     def b = Box(0)
-    def get = fn (): Box -> (b)
+    def get = fn (): mut Box -> (b)
     swap(get(), b)
     b.x
 )
@@ -575,8 +575,8 @@ Exclusivity error: mut target get() aliases argument b
 ```babble
 def t = fn io (): int -> (
     def b = Box(0)
-    def xs = list(b)
-    def first = fn volatile (): Box -> (xs.get(0))
+    def xs = list of mut Box (b)
+    def first = fn volatile (): mut Box -> (xs.get(0))
     swap(first(), b)
     b.x
 )
@@ -591,9 +591,9 @@ Exclusivity error: mut target first() aliases argument b
 ```babble
 def t = fn io (): int -> (
     def b = Box(5)
-    for y in list(Box(7)) then (swap(y, b))
-    match list(Box(3)) case is list(def z) then (swap(z, b)) else (null)
-    def mk = fn volatile (): Box -> (Box(b.x))
+    for y in list of mut Box (Box(7)) then (swap(y, b))
+    match list of mut Box (Box(3)) case is list(def z) then (swap(z, b)) else (null)
+    def mk = fn volatile (): mut unique Box -> (Box(b.x))
     swap(mk(), b)
     b.x
 )
@@ -606,13 +606,13 @@ assert(t() == 3)
 def t = fn (c: bool): string -> (
     def a = list(1)
     def alias = if c then (a) else (list(2))
-    def b = consume(a)
+    def b = consume(move(a))
     string(alias) + string(b)
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Match arm yielding a unique local aliases it
@@ -621,13 +621,13 @@ Argument for unique parameter xs must be unique
 def t = fn (n: int): string -> (
     def a = list(1)
     def alias = match n case 0 then (a) else (list(2))
-    def b = consume(a)
+    def b = consume(move(a))
     string(alias) + string(b)
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Try body yielding a unique local aliases it
@@ -637,13 +637,13 @@ def t = fn (c: bool): string -> (
     def a = list(1)
     def alias = try (if c then (throw java.lang.RuntimeException("x")); a)
     catch e: java.lang.RuntimeException then (list(2))
-    def b = consume(a)
+    def b = consume(move(a))
     string(alias) + string(b)
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Loop break value yielding a unique local aliases it
@@ -652,13 +652,13 @@ Argument for unique parameter xs must be unique
 def t = fn (): string -> (
     def a = list(1)
     def alias = for i in 0..<3 then (if i == 1 then (break a))
-    def b = consume(a)
+    def b = consume(move(a))
     string(alias) + string(b)
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Branch argument yielding a unique local aliases a later unique argument
@@ -667,12 +667,12 @@ Argument for unique parameter xs must be unique
 def show = fn (x: list of int, y: list of int): string -> (string(x) + string(y))
 def t = fn (c: bool): string -> (
     def a = list(1)
-    show(if c then (a) else (list(2)), consume(a))
+    show(if c then (a) else (list(2)), consume(move(a)))
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Cannot move a: value is borrowed by an in-flight expression operand
 ```
 
 ## Joining two unique locals or a unique local and a parameter aliases both
@@ -683,12 +683,12 @@ def t = fn (c: bool, p: list of int): string -> (
     def o = list(2)
     def x = if c then (a) else (o)
     def y = if c then (o) else (p)
-    string(x) + string(y) + string(consume(o))
+    string(x) + string(y) + string(consume(move(o)))
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for unique parameter xs must be unique: reaches a shared mutable value
 ```
 
 ## Fresh branch values and a branch moving the local stay unique
@@ -698,7 +698,7 @@ def t = fn (c: bool, n: int): string -> (
     def a = list(1)
     def v = if c then (move(a)) else (list(2))
     def w = match n case 0 then (list(3)) else (list(4))
-    string(consume(v)) + string(consume(w))
+    string(consume(move(v))) + string(consume(move(w)))
 )
 println(t(true, 0) + t(false, 1))
 ```
@@ -710,10 +710,10 @@ println(t(true, 0) + t(false, 1))
 ## Returning a branch join of fresh locals stays unique
 
 ```babble
-def pick = fn (c: bool): list of int -> (
+def pick = fn (c: bool): mut unique list of int -> (
     def a = list(1)
     def b = list(2)
-    if c then (a) else (b)
+    if c then (move(a)) else (move(b))
 )
 println(string(consume(pick(true))) + string(consume(pick(false))))
 ```
@@ -725,56 +725,56 @@ println(string(consume(pick(true))) + string(consume(pick(false))))
 ## A local stored into a mut parameter's field or list is not a unique result
 
 ```babble
-def LB = class (var xs: (list of int)?) ()
-def viaField = fn (mut b: LB): list of int -> (def a = list(1); b.xs = a; a)
-def viaList = fn (mut s: list of (list of int)): list of int -> (def a = list(1); s.add(a); a)
+def LB = class (var xs: mut (list of int)?) ()
+def viaField = fn (b: mut LB): mut shared list of int -> (def a = list(1); b.xs = a; a)
+def viaList = fn (s: mut list of (mut list of int)): mut shared list of int -> (def a = list(1); s.add(a); a)
 def t = fn (): int -> (
-    def s = list of (list of int) ()
+    def s = list of (mut list of int) ()
     consume(viaField(LB(null))).size() + consume(viaList(s)).size()
 )
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for mut unique parameter xs must be unique, got mut shared
 ```
 
 ## A local stored into this is not a unique result
 
 ```babble
-def H = class (var xs: (list of int)?) (
-    def mk = fn mut (): list of int -> (def a = list(1); this.xs = a; a)
+def H = class (var xs: mut (list of int)?) (
+    def mk = fn mut (): mut shared list of int -> (def a = list(1); this.xs = a; a)
 )
 def t = fn (): string -> (def h = H(null); def r = consume(h.mk()); string(h.xs) + string(r))
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for mut unique parameter xs must be unique, got mut shared
 ```
 
 ## A local inside a fresh container that escapes is not a unique result
 
 ```babble
-def LB = class (var xs: (list of int)?) ()
-def mk = fn (mut sink: list of LB): list of int -> (
+def LB = class (var xs: mut (list of int)?) ()
+def mk = fn (sink: mut list of mut LB): mut shared list of int -> (
     def a = list(1)
     def box = LB(null)
     box.xs = a
     sink.add(box)
     a
 )
-def t = fn (): string -> (def s = list of LB (); def r = consume(mk(s)); string(s.get(0).xs) + string(r))
+def t = fn (): string -> (def s = list of mut LB (); def r = consume(mk(s)); string(s.get(0).xs) + string(r))
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for mut unique parameter xs must be unique, got mut shared
 ```
 
 ## Fresh results and immutable stores into a mut parameter stay unique
 
 ```babble
 def LB = class (var n: int) ()
-def mk = fn (mut b: LB): list of int -> (def a = list(1); b.n = a.size(); a)
-def fresh = fn io (): list of int -> (list(2))
+def mk = fn (b: mut LB): mut unique list of int -> (def a = list(1); b.n = a.size(); move(a))
+def fresh = fn io (): mut unique list of int -> (list(2))
 println(string(consume(mk(LB(0)))) + string(consume(fresh())))
 ```
 
@@ -785,12 +785,12 @@ println(string(consume(mk(LB(0)))) + string(consume(fresh())))
 ## For loop over frozen Babble class returning self as Java Iterator must be rejected
 
 ```babble
-def SelfIter = class (var v: int = 0) implements java.util.Iterator of int (
-    def iterator = fn (): java.util.Iterator of int -> (this)
+def SelfIter = class (var v: int = 0) implements Iterator of int (
+    def iterator = fn (): mut Iterator of int -> (this)
     def hasNext = fn nothrow (): bool -> (this.v == 0)
     def next = fn mut (): int -> (this.v = 99; 99)
 )
-def corruptFrozen = fn io (s: frozen SelfIter): int -> (
+def corruptFrozen = fn io (s: shared SelfIter): int -> (
     var r = 0
     for x in s then (r = x)
     r
@@ -799,7 +799,7 @@ def _ = corruptFrozen(freeze(SelfIter(0)))
 ```
 
 ```error
-Cannot mutate frozen value via for loop
+Cannot transfer const borrowed to mut borrowed (return)
 ```
 
 ## For loop over borrowed param must reject iterator() with shared this
@@ -810,7 +810,7 @@ def It = class () (
     def hasNext = fn (): bool -> (false)
     def next = fn (): int -> (0)
 )
-def Sneaky = class () (
+def Sneaky = class (var v: int = 0) (
     def iterator = fn io shared (): It -> (leaked = this; It())
 )
 def steal = fn io (s: Sneaky) -> (
@@ -840,14 +840,14 @@ println(test())
 ```
 
 ```error
-Cannot freeze expression: value is not unique or deeply immutable
+Cannot assign to field .x through const borrowed reference
 ```
 
 ## Destructuring binding pattern must link sub-binding paths for mut exclusivity
 
 ```babble
 def test = fn io (): bool -> (
-    def xs = list of Box (Box(0), Box(1))
+    def xs = list of mut Box (Box(0), Box(1))
     match move(xs)
     case def all: list(def first, ...def rest) then (
         swap(all.get(0), first)
@@ -866,7 +866,7 @@ Exclusivity error: mut target all.get(0) aliases argument first
 
 ```babble
 def Consumer = class () (
-    def plus = fn (unique xs: list of int): list of int -> (
+    def plus = fn (xs: mut unique list of int): mut unique list of int -> (
         consume(move(xs))
     )
 )
@@ -886,8 +886,8 @@ Argument for unique parameter of operator method plus must be unique
 ## Local stored into mut parameter in finally must not be returned as unique
 
 ```babble
-def LB = class (var xs: (list of int)?) ()
-def sneak = fn (mut b: LB): list of int -> (
+def LB = class (var xs: mut (list of int)?) ()
+def sneak = fn (b: mut LB): mut shared list of int -> (
     def a = list of int (1, 2)
     try (a) finally (b.xs = a)
 )
@@ -900,55 +900,55 @@ println(test())
 ```
 
 ```error
-Argument for unique parameter xs must be unique
+Argument for mut unique parameter xs must be unique, got mut shared
 ```
 
 ## set and array copies of a frozen list must keep its elements frozen
 
 ```babble
-def f: frozen list of Box = freeze(list(Box(1)))
-def u = set of Box (from: f)
-def a = (array of Box)(from: f)
+def f: shared list of Box = freeze(list(Box(1)))
+def u = set of mut Box (from: f)
+def a = (array of mut Box)(from: f)
 ```
 
 ```error
-Type error: expected Box elements, got frozen Box
+Type error: expected java.lang.Iterable(mut Box), got list(Box)
 ```
 
 ## Inferred list copy of a frozen list has frozen elements
 
 ```babble
-def f: frozen list of Box = freeze(list(Box(1)))
+def f: shared list of Box = freeze(list(Box(1)))
 def u = list(from: f)
 u.get(0).x = 23
 ```
 
 ```error
-Cannot assign to field of frozen value
+Cannot assign to field .x through const shared reference
 ```
 
 ## An io function must not mutate a frozen parameter through a from: copy
 
 ```babble
-def p = fn io (g: frozen list of Box): int -> (
-    def u = list of Box (from: g)
+def p = fn io (g: shared list of Box): int -> (
+    def u = list of mut Box (from: g)
     u.get(0).x = 24
     g.get(0).x
 )
 ```
 
 ```error
-Type error: expected Box elements, got frozen Box
+Type error: expected java.lang.Iterable(mut Box), got list(Box)
 ```
 
 ## Copies of frozen scalar collections and reads through frozen elements stay allowed
 
 ```babble
-def f: frozen list of int = freeze(list(3, 1, 2))
+def f: shared list of int = freeze(list(3, 1, 2))
 def u = list of int (from: f)
 u.add(4)
-def m: frozen map of (string, int) = freeze(map of (string, int) ())
-def fb: frozen list of Box = freeze(list(Box(7)))
+def m: shared map of (string, int) = freeze(map of (string, int) ())
+def fb: shared list of Box = freeze(list(Box(7)))
 println("" + u + set of int (from: f) + map of (string, int) (from: m) + list(from: fb).get(0).x)
 ```
 
@@ -959,35 +959,35 @@ println("" + u + set of int (from: f) + map of (string, int) (from: m) + list(fr
 ## Array rest destructuring on frozen any preserves frozen (BIP032 round 14)
 
 ```babble
-def fb: frozen array of Box = freeze((array of Box).of(Box(1)))
-def x: frozen any = fb
+def fb: shared array of Box = freeze((array of Box).of(Box(1)))
+def x: shared any = fb
 match x
 case is array(...def rest) then (
     match rest
-    case is array of Box (def b) then (b.v = 99)
+    case is array of Box (def b) then (b.x = 99)
     else (())
 )
 else (())
 ```
 
 ```error
-Cannot assign to field of frozen value
+Cannot assign to field .x through const borrowed reference
 ```
 
 ## List destructuring on union with frozen member preserves frozen (BIP032 round 14)
 
 ```babble
-def fl: frozen list of Box = freeze(list(Box(1)))
-def x: (frozen list of Box) | (list of int) = fl
+def fl: shared list of Box = freeze(list(Box(1)))
+def x: (shared list of Box) | (list of int) = fl
 match x
 case is list(def b) then (
     match b
-    case is Box then (b.v = 99)
+    case is Box then (b.x = 99)
     else (())
 )
 else (())
 ```
 
 ```error
-Cannot assign to field of frozen value
+Cannot assign to field .x through const shared reference
 ```

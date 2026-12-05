@@ -28,9 +28,9 @@ def IA = interface (def x: fn (): int)
 def IB = interface (def y: fn (): int)
 def IC = interface (def z: fn (): int)
 def Box of T = class (def v: T) ()
+def MutBox of T = class (var v: T) ()
 def ArrT of T = type array of T
 def BoxT of T = type Box of T
-def FrozenBox = type frozen (Box of int)
 def IAB = type IA & IB
 ```
 
@@ -54,7 +54,7 @@ def bad: (SubArr of int)? = null
 ```
 
 ```error
-Type error: type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of borrowed T
 ```
 
 ## Imported generic class with array field rejects primitive type argument
@@ -66,7 +66,7 @@ def fail: (m.BoxArr of int)? = null
 ```
 
 ```error
-Type error: type argument int cannot be a primitive in array of T
+Type error: type argument int cannot be a primitive in array of borrowed T
 ```
 
 ## Local class alias via def, void, javax package, and raw generic alias is test
@@ -267,13 +267,13 @@ def a2: any = (array of S).of((array of string?).of("x"))
 assert((aListN is array of L) and (a2 is array of S))
 ```
 
-## Unchecked array warnings for erased Java generic, nested non-null, and frozen element arrays
+## Unchecked array warnings for erased Java generic, nested non-null, and generic element arrays
 
 ```babble
 def f = fn (x: any): bool -> (
     def a = x is array of (java.util.List of string)?
     def b = x is array of (array of string)?
-    def c = if false then ( (x as array of (frozen (Box of int))).size() ) else ( 0 )
+    def c = if false then ( (x as array of (Box of int)).size() ) else ( 0 )
     a or b or c > 0
 )
 assert(not f(1))
@@ -282,7 +282,7 @@ assert(not f(1))
 ```stderr
 Warning: Unchecked cast: (array of (list(string)))?
 Warning: Unchecked cast: (array of (array of string))?
-Warning: Unchecked cast: array of (frozen Box(int))
+Warning: Unchecked cast: array of (Box(int))
 ```
 
 ## Disallowed is void target
@@ -305,24 +305,24 @@ def f = fn (x: any) -> ( x is BoxT of int )
 Cannot test erased type arguments with 'is': use 'is BoxT'
 ```
 
-## Disallowed is with frozen type
+## Disallowed is with capability type
 
 ```babble
-def f = fn (x: any) -> ( x is frozen IA )
+def f = fn (x: any) -> ( x is shared IA )
 ```
 
 ```error
-Cannot test 'frozen' with 'is'
+Cannot test capability with 'is'
 ```
 
-## Disallowed is with type alias to frozen type
+## Disallowed is with mut capability type
 
 ```babble
-def f = fn (x: any) -> ( x is FrozenBox )
+def f = fn (x: any) -> ( x is mut IA )
 ```
 
 ```error
-Cannot test 'frozen' with 'is'
+Cannot test capability with 'is'
 ```
 
 ## Disallowed is with function type
@@ -353,21 +353,21 @@ def s6 = fn (x) -> ( 1 ); def s7 = fn (x) -> ( 1 ); def s8 = fn (x) -> ( 1 )
 assert(s6(Box) + s7(m) + s8(java.lang.String) == 3)
 ```
 
-## Generic substitution maps over Frozen, Map, and Overloaded members
+## Generic substitution maps over Box, Map, and Overloaded members
 
 ```babble
-def Gen of (T: IA) = class (def f: frozen (Box of T), def mp: map of (string, T)) (
+def Gen of (T: IA) = class (def f: Box of T, def mp: map of (string, T)) (
     def ov = overload (fn (x: T): T -> (x), fn (b: bool): bool -> (b))
 )
 def I = record (v: int) implements IA ( def x = fn (): int -> (this.v) )
-def g = Gen of I(freeze(Box(I(1))), map of (string, I)(entry("k", I(2))))
+def g = Gen of I(Box(I(1)), map of (string, I)(entry("k", I(2))))
 assert(g.ov(I(3)).v == 3 and g.ov(true) and g.mp.get("k")!.v == 2 and g.f.v.v == 1)
 ```
 
 ## Generic substitution maps over ArrayOfFactory and JavaMethod members
 
 ```babble
-def Gen of T = class (def al: java.util.ArrayList of T) (
+def Gen of T = class (def al: mut java.util.ArrayList of T) (
     def mkArr = fn () -> ( (array of T).of )
     def mkRaw = fn () -> ( array.of )
     def adder = fn mut shared () -> ( this.al.add )
@@ -486,14 +486,14 @@ assert(v.z() == 2)
 v
 ```
 
-## TypeDisplay renders frozen intersection result
+## TypeDisplay renders shared intersection result
 
 ```babble
 def m = object implements IA, IB (
     def x = fn (): int -> ( 1 )
     def y = fn (): int -> ( 2 )
 )
-def v: frozen (IA & IB) = freeze(m)
+def v: shared (IA & IB) = m
 assert(v.x() == 1)
 v
 ```
@@ -517,7 +517,7 @@ v
 ## TypeDisplay renders keyword-only unique return function result
 
 ```babble
-def f = fn (..., k: int = 1): unique Box of int -> ( Box(k) )
+def f = fn (..., k: int = 1): mut unique MutBox of int -> ( MutBox(k) )
 assert(f(k: 2).v == 2)
 f
 ```
@@ -554,10 +554,10 @@ assert(f() == 0)
 f
 ```
 
-## TypeDisplay renders frozen rest parameter function result
+## TypeDisplay renders shared rest parameter function result
 
 ```babble
-def f = fn (a: (frozen (Box of int))...): int -> ( var n = 0; for x in a then ( n += 1 ); n )
+def f = fn (a: (shared IA)...): int -> ( var n = 0; for x in a then ( n += 1 ); n )
 assert(f() == 0)
 f
 ```

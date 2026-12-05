@@ -7,7 +7,7 @@ canWidenTypeVarToDouble, genericBabbleCall)
 ```babble
 ;; babble preamble
 def Box of T = class (def v: T) ()
-def wrap of T = fn (x: T): Box of T -> ( Box(x) )
+def wrap of T = fn (x: shared T): Box of T -> ( Box(x) )
 def unwrap of T = fn (b: Box of T): T -> ( b.v )
 def id of T = fn (x: T): T -> ( x )
 def apply of (A, B) = fn (x: A, f: fn (a: A): B): B -> ( f(x) )
@@ -16,7 +16,7 @@ def apply of (A, B) = fn (x: A, f: fn (a: A): B): B -> ( f(x) )
 ## Case 1
 
 ```babble
-def xs: java.util.ArrayList of string = java.util.ArrayList()
+def xs: mut shared java.util.ArrayList of string = java.util.ArrayList()
 xs.add("c"); xs.add("a"); xs.add("b")
 assert(java.util.Collections.max(xs) == "c")
 assert(java.util.List.copyOf(xs).size() == 3)
@@ -25,9 +25,9 @@ assert(java.util.List.copyOf(xs).size() == 3)
 ## Case 2
 
 ```babble
-def xs: java.util.ArrayList of string = java.util.ArrayList()
+def xs: mut shared java.util.ArrayList of string = java.util.ArrayList()
 xs.add("bbb"); xs.add("a"); xs.add("cc")
-def cmp = fn io (shared a: java.lang.CharSequence, shared b: java.lang.CharSequence): int -> (
+def cmp = fn io (a: mut shared java.lang.CharSequence, b: mut shared java.lang.CharSequence): int -> (
     java.lang.StringBuilder(a).length() - java.lang.StringBuilder(b).length()
 )
 java.util.Collections.sort(xs, cmp)
@@ -60,7 +60,7 @@ Type error: type argument java.awt.Point does not satisfy bound T of java.util.C
 ## Case 5
 
 ```babble
-def intList: java.util.ArrayList of java.lang.Integer = java.util.ArrayList()
+def intList: mut shared java.util.ArrayList of java.lang.Integer = java.util.ArrayList()
 intList.add(3)
 intList.add(7)
 def it: java.util.Iterator of int = java.util.Collections.emptyIterator()
@@ -164,7 +164,7 @@ assert(b1.v == 7 and unwrap(b2).v == 9)
 ## Case 16
 
 ```babble
-def fSam: java.util.function.Function of (int, int) = id
+def fSam: mut shared java.util.function.Function of (int, int) = id
 def opt: java.util.Optional of int = java.util.Optional.of(5)
 def emptyL: java.util.List of string = java.util.Collections.emptyList()
 assert(java.util.Optional.of(4).map(fSam).get() == 4)
@@ -200,7 +200,7 @@ assert(unwrap(Box(3)) == 3 and id(u) == 7 and apply(5, fn (n: int): int -> ( n +
 ## Case 20
 
 ```babble
-def runSam of T = fn io (shared f: java.util.function.Function of (T, int), shared x: T): int? -> ( f.apply(x) )
+def runSam of T = fn io (f: mut shared java.util.function.Function of (T, int), x: shared T): int? -> ( f.apply(x) )
 def opt = java.util.Optional.of(5).map(fn (x: int) -> ( x + 1 ))
 assert(apply(10, fn (n) -> ( n + 1 )) == 11)
 assert(runSam(fn (s: string): int -> ( java.lang.String(s).length() ), "hello") == 5)

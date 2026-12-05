@@ -145,7 +145,7 @@ final class TypeVariance {
         } finally {
             active.remove(key);
         }
-        if (active.isEmpty() || !hitCycle[0]) {
+        if (!hitCycle[0]) {
             cache.put(key, result);
         }
         return result;
@@ -371,7 +371,7 @@ final class TypeVariance {
         } finally {
             active.remove(key);
         }
-        if (active.isEmpty() || !hitCycle[0]) {
+        if (!hitCycle[0]) {
             cache.put(key, result);
         }
         return result;

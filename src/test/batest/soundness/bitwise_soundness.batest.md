@@ -68,11 +68,11 @@ Not an integer: 2.0
 def MutBits = class (var v: int) (
     def bitOr = fn mut (n: int): int -> (this.v |= n; this.v)
 )
-def f = fn io (b: frozen MutBits): int -> (b | 1)
+def f = fn io (b: shared MutBits): int -> (b | 1)
 ```
 
 ```error
-Cannot call mut method bitOr on frozen value
+Cannot call mut method bitOr on const shared value
 ```
 
 ## Reject io bitwise operator method inside pure function
@@ -129,11 +129,11 @@ Function f violates pure guarantee (performs I/O or external mutation): mark fun
 def MutNot = class (var v: int) (
     def bitNot = fn mut (): int -> (this.v = ~this.v; this.v)
 )
-def f = fn io (c: frozen MutNot): int -> (~c)
+def f = fn io (c: shared MutNot): int -> (~c)
 ```
 
 ```error
-Cannot call mut method bitNot on frozen value
+Cannot call mut method bitNot on const shared value
 ```
 
 ## Reject io shift operator method in compound assignment inside pure function
@@ -154,14 +154,13 @@ Function f violates pure guarantee (performs I/O or external mutation): mark fun
 ```babble
 def Box = class (var v: int) ()
 def Consumer = class () (
-    def bitAnd = fn (unique b: Box): int -> (b.v)
+    def bitAnd = fn (b: mut unique Box): int -> (b.v)
 )
-def f = fn (c: Consumer, b: frozen Box): int -> (c & b)
+def f = fn (c: Consumer, b: shared Box): int -> (c & b)
 ```
 
 ```error
-# error regex
-.*frozen.*
+Argument for unique parameter of operator method bitAnd cannot be frozen
 ```
 
 ## Reject moving borrowed parameter into unique operator parameter
@@ -169,7 +168,7 @@ def f = fn (c: Consumer, b: frozen Box): int -> (c & b)
 ```babble
 def Box = class (var v: int) ()
 def Consumer = class () (
-    def bitOr = fn (unique b: Box): int -> (b.v)
+    def bitOr = fn (b: mut unique Box): int -> (b.v)
 )
 def f = fn (c: Consumer, b: Box): int -> (c | b)
 ```
@@ -183,14 +182,13 @@ Borrowed parameter b escapes via operator method bitOr: mark parameter as shared
 ```babble
 def Box = class (var v: int) ()
 def Mutator = class () (
-    def bitXor = fn (mut b: Box): int -> (b.v += 1; b.v)
+    def bitXor = fn (b: mut Box): int -> (b.v += 1; b.v)
 )
-def f = fn (m: Mutator, b: frozen Box): int -> (m ^ b)
+def f = fn (m: Mutator, b: shared Box): int -> (m ^ b)
 ```
 
 ```error
-# error regex
-.*frozen.*
+Cannot mutate parameter b (operator method bitXor): mark parameter as mut b
 ```
 
 ## Reject io callback passed to calling operator method in pure function

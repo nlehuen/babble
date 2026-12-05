@@ -51,17 +51,17 @@ final class MatchEffectAnalyzer {
             w.accum.nothrow = false;
             w.flow.recordActiveTryUnwinds();
         }
-        w.flow.pushOperand(scrutRef);
-        try {
-            FlowSnapshot fallthroughSnap = w.flow.snapshot();
-            List<FlowSnapshot> armSnaps = new ArrayList<>();
-            ValueRef resultRef = null;
-            List<ValueRef> armRefs = new ArrayList<>();
+        FlowSnapshot fallthroughSnap = w.flow.snapshot();
+        List<FlowSnapshot> armSnaps = new ArrayList<>();
+        ValueRef resultRef = null;
+        List<ValueRef> armRefs = new ArrayList<>();
 
-            Capability scrutCap = w.capOf(ctx.scrutinee());
-            Capability joinedArmCap = null;
-            for (TypedExpr.TypedMatchArm arm : ctx.arms()) {
-                w.flow.restore(fallthroughSnap);
+        Capability scrutCap = w.capOf(ctx.scrutinee());
+        Capability joinedArmCap = null;
+        for (TypedExpr.TypedMatchArm arm : ctx.arms()) {
+            w.flow.restore(fallthroughSnap);
+            w.flow.pushOperand(scrutRef);
+            try {
                 Set<LoopId> patLoops = collectLoopsInPattern(arm.pattern());
                 runCasePure(
                         w,
@@ -85,48 +85,48 @@ final class MatchEffectAnalyzer {
                             });
                     w.flow.restore(postPatternSnap);
                 }
-                ValueRef armRef = w.eval(arm.body());
-                joinedArmCap =
-                        EffectEscapeRules.joinBranchCap(
-                                joinedArmCap, w.capOf(arm.body()), w.effectiveType(arm.body()), w);
-                armSnaps.add(w.flow.snapshot());
-                armRefs.add(armRef);
-                resultRef = resultRef == null ? armRef : ValueRef.join(resultRef, armRef);
+            } finally {
+                w.flow.popOperand();
             }
-            if (ctx.elseArm() != null) {
-                w.flow.restore(fallthroughSnap);
-                TypedExpr.TypedMatchElse elseArm = ctx.elseArm();
-                if (elseArm.binding() != null) {
-                    w.flow.env.put(
-                            elseArm.binding(),
-                            bindPatternRef(w, elseArm.binding(), scrutRef, true, true));
-                    w.flow.setBindingCap(elseArm.binding(), scrutCap);
-                }
-                ValueRef elseRef = w.eval(elseArm.body());
-                joinedArmCap =
-                        EffectEscapeRules.joinBranchCap(
-                                joinedArmCap,
-                                w.capOf(elseArm.body()),
-                                w.effectiveType(elseArm.body()),
-                                w);
-                armSnaps.add(w.flow.snapshot());
-                armRefs.add(elseRef);
-                resultRef = resultRef == null ? elseRef : ValueRef.join(resultRef, elseRef);
-            } else {
-                armSnaps.add(fallthroughSnap);
-            }
-            w.setCap(ctx, joinedArmCap != null ? joinedArmCap : Capability.CONST_SHARED);
-            FlowSnapshot merged = armSnaps.get(0);
-            for (int i = 1; i < armSnaps.size(); i++) {
-                merged = FlowSnapshot.join(merged, armSnaps.get(i), false);
-            }
-            w.flow.restore(merged);
-            return resultRef != null
-                    ? EffectEscapeRules.settleBranchValues(w.state, armRefs, resultRef)
-                    : ValueRef.EMPTY;
-        } finally {
-            w.flow.popOperand();
+            ValueRef armRef = w.eval(arm.body());
+            joinedArmCap =
+                    EffectEscapeRules.joinBranchCap(
+                            joinedArmCap, w.capOf(arm.body()), w.effectiveType(arm.body()), w);
+            armSnaps.add(w.flow.snapshot());
+            armRefs.add(armRef);
+            resultRef = resultRef == null ? armRef : ValueRef.join(resultRef, armRef);
         }
+        if (ctx.elseArm() != null) {
+            w.flow.restore(fallthroughSnap);
+            TypedExpr.TypedMatchElse elseArm = ctx.elseArm();
+            if (elseArm.binding() != null) {
+                w.flow.env.put(
+                        elseArm.binding(),
+                        bindPatternRef(w, elseArm.binding(), scrutRef, true, true));
+                w.flow.setBindingCap(elseArm.binding(), scrutCap);
+            }
+            ValueRef elseRef = w.eval(elseArm.body());
+            joinedArmCap =
+                    EffectEscapeRules.joinBranchCap(
+                            joinedArmCap,
+                            w.capOf(elseArm.body()),
+                            w.effectiveType(elseArm.body()),
+                            w);
+            armSnaps.add(w.flow.snapshot());
+            armRefs.add(elseRef);
+            resultRef = resultRef == null ? elseRef : ValueRef.join(resultRef, elseRef);
+        } else {
+            armSnaps.add(fallthroughSnap);
+        }
+        w.setCap(ctx, joinedArmCap != null ? joinedArmCap : Capability.CONST_SHARED);
+        FlowSnapshot merged = armSnaps.get(0);
+        for (int i = 1; i < armSnaps.size(); i++) {
+            merged = FlowSnapshot.join(merged, armSnaps.get(i), false);
+        }
+        w.flow.restore(merged);
+        return resultRef != null
+                ? EffectEscapeRules.settleBranchValues(w.state, armRefs, resultRef)
+                : ValueRef.EMPTY;
     }
 
     private static Set<LoopId> collectLoopsInExpr(TypedExpr root) {
@@ -293,6 +293,30 @@ final class MatchEffectAnalyzer {
             return Capability.CONST_BORROWED;
         }
         return sourceCap != null ? sourceCap : Capability.CONST_BORROWED;
+    }
+
+    private static Capability resolveSeqElemCap(
+            CoreEffectAnalyzer w, Type scrutType, Capability scrutCap, Type elemType) {
+        if (elemType == null
+                || elemType == Type.ERROR
+                || w.ec.javaResolver.isDeeplyImmutable(elemType)) {
+            return Capability.CONST_SHARED;
+        }
+        Capability joined = null;
+        for (Type m : Type.membersOf(Type.withoutNull(scrutType))) {
+            Capability c = null;
+            if (m instanceof Type.Array arr) {
+                c = Capability.adapt(scrutCap, arr.elementCapability());
+            } else if (m instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
+                c = Capability.adapt(scrutCap, cc.typeArgCapabilities().get(0));
+            } else if (m instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
+                c = Capability.adapt(scrutCap, ji.typeArgCapabilities().get(0));
+            }
+            if (c != null) {
+                joined = joined == null ? c : Capability.join(joined, c);
+            }
+        }
+        return joined != null ? joined : Capability.CONST_BORROWED;
     }
 
     private static void evalPatternEffects(
@@ -511,12 +535,17 @@ final class MatchEffectAnalyzer {
                     w.flow.recordActiveTryUnwinds();
                 }
                 Type elemType = sd.elementType() != null ? sd.elementType() : Type.NULLABLE_ANY;
+                Capability effScrutCap =
+                        sd.targetType() != null
+                                ? narrowedCapability(w, scrutType, sd.targetType(), scrutCap)
+                                : scrutCap;
+                Capability elemCap = resolveSeqElemCap(w, scrutType, effScrutCap, elemType);
                 List<TypedPattern> prefix = sd.prefix();
                 for (int i = 0; i < prefix.size(); i++) {
                     ReadResult er =
                             w.flow.heap.readElement(subScrut, "[lit:i:" + i + "]", Set.of());
                     w.flow.heap = er.heap();
-                    evalPatternEffects(w, prefix.get(i), er.value(), elemType, false);
+                    evalPatternEffects(w, prefix.get(i), er.value(), elemType, elemCap, false);
                 }
                 if (sd.restBinding() != null) {
                     BindingId rp = sd.restBinding();
@@ -542,6 +571,8 @@ final class MatchEffectAnalyzer {
                                         restRef, null, elemRead.value(), restUnique, Set.of());
                     }
                     w.flow.env.put(rp, restRef);
+                    w.flow.setBindingCap(
+                            rp, restUnique ? Capability.MUT_UNIQUE : Capability.MUT_SHARED);
                 }
             }
         }

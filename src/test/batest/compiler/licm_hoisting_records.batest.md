@@ -211,7 +211,7 @@ fn RV.run (n:int) -> double {nothrow unique}
 ## Record-based LICM: while loop with fnDyn and Logic + frozen array.size
 
 ```babble
-def RV = record (d: double, f: bool, xs: frozen array of int) (
+def RV = record (d: double, f: bool, xs: array of int) (
   def run = fn (n: int): double -> (
     var a = 0.0; var k = 0; def fnD = fn (v: double): double -> (java.lang.Math.sin(v))
     while k < n then (a += fnD(this.d) + (if this.f and (this.xs.size() > 0) then (1.0) else (2.0)); k += 1); a
@@ -268,7 +268,7 @@ fn RV.run (n:int) -> double {nothrow unique}
 ## Record-based LICM: for loop over frozen array hoisting Math.sin(this.d)
 
 ```babble
-def RV = record (d: double, arr: frozen array of int) (
+def RV = record (d: double, arr: array of int) (
   def run = fn (): double -> (
     var a = 0.0
     for e in this.arr then (a += java.lang.Math.sin(this.d) + double(e))

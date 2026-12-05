@@ -362,7 +362,7 @@ public class ReplTestCase {
                         "def P = record (x: int, y: int) ()",
                         "P(1, 2)",
                         "def I = interface ()",
-                        "def l: java.util.List of int = java.util.ArrayList(); l.add(1); l",
+                        "def l: mut java.util.List of int = java.util.ArrayList(); l.add(1); l",
                         "java.util",
                         "java.lang.Math",
                         // null is not shown, and output is.
@@ -510,7 +510,7 @@ public class ReplTestCase {
         assertFails(
                 session,
                 "def bad = fn volatile (x: Box): int -> ( x.addFrom(b); x.v )",
-                "Cannot mutate parameter x");
+                "Cannot call mut method on const borrowed value");
 
         // Top-level `axiom` persists across REPL turns:
         assertFails(
@@ -744,7 +744,7 @@ public class ReplTestCase {
         Assertions.assertTrue(
                 lines.stream()
                         .anyMatch(l ->
-                                l.contains("values: (any | frozen any | null)...")
+                                l.contains("values: any?...")
                                         && l.contains("to: java.lang.Appendable = ...")),
                 lines.toString());
     }

@@ -59,7 +59,7 @@ def f: fn (int, fn (any): int): int =
 ```
 
 ```error
-Type error: expected (p0: int, p1: (p0: any): int): int, got fn of T (x: T, g: (p0: array of T): int): int
+Type error: expected (p0: int, p1: (p0: any): int): int, got fn of T (x: T, g: (p0: array of borrowed T): int): int
 ```
 
 ## Variadic target rejects source with fewer keyword-only parameters
@@ -207,22 +207,22 @@ def a4: array of java.io.Serializable = (array of (array of int)).of(array.of(2)
 assert(a3.size() == 1 and a4.size() == 1)
 ```
 
-## Non-null array is not assignable to nullable array
+## Mutable non-null array is not assignable to nullable array
 
 ```babble
 def a = (array of string).of("x")
-def b: array of string? = a
+def b: mut array of string? = a
 ```
 
 ```error
 Type error: expected array of string?, got array of string
 ```
 
-## Erased Object array is not assignable to wider array of any
+## Mutable erased Object array is not assignable to wider array of any
 
 ```babble
-def a: array of (int | string) = (array of (int | string)).of(1, "a")
-def b: array of any = a
+def a: mut array of (int | string) = (array of (int | string)).of(1, "a")
+def b: mut array of any = a
 ```
 
 ```error
@@ -237,7 +237,7 @@ def b: array of (java.lang.Comparable of int) = a
 ```
 
 ```error
-Type error: expected array of (java.lang.Comparable(int)), got array of (array of int)
+Type error: expected array of borrowed (java.lang.Comparable(int)), got array of (array of int)
 ```
 
 ## Array of Babble class not implementing Java interface is rejected
@@ -248,25 +248,24 @@ def b: array of java.lang.Runnable = a
 ```
 
 ```error
-Type error: expected array of java.lang.Runnable, got array of Other
+Type error: expected array of borrowed java.lang.Runnable, got array of Other
 ```
 
-## Valid casts across interfaces, frozen values, and Java interfaces
+## Valid casts across interfaces, const shared values, and Java interfaces
 
 ```babble
-def check = fn (x: IB & IC, r: java.lang.Runnable, fa: frozen any, imm: ImmRec, run: bool): bool -> (
+def check = fn (x: IB & IC, r: java.lang.Runnable, fa: shared any, imm: ImmRec, run: bool): bool -> (
     def c1 = x as IA
     def c3 = fa as int
-    def c4 = imm as frozen IA
+    def c4 = imm as shared IA
     if run then ( discard(r as IA) )
     c1.x() == 2 and c3 == 1 and c4.x() == 2
 )
-assert(check(Impl(2), MyRun(), freeze(1 as any), ImmRec(2), false))
+assert(check(Impl(2), MyRun(), 1 as any, ImmRec(2), false))
 ```
 
 ```stderr
 Warning: Redundant cast: IA
-Warning: Redundant cast: frozen IA
 Warning: Redundant cast: any
 ```
 
@@ -317,14 +316,15 @@ def f = fn (x: IA) -> ( x as java.lang.StringBuilder )
 Type error: expected java.lang.StringBuilder, got IA
 ```
 
-## Unfrozen any cannot cast to frozen mutable class
+## Mutable any cannot cast to const shared mutable class
 
 ```babble
-def f = fn (x: any) -> ( x as frozen Box )
+def MBox = class (var v: int) ()
+def f = fn (x: mut any) -> ( x as shared MBox )
 ```
 
 ```error
-Type error: expected frozen Box, got any
+Cannot cast mut borrowed to const shared
 ```
 
 ## Function cannot cast to intersection of two Java interfaces
@@ -343,7 +343,7 @@ Type error: expected java.lang.Runnable & java.io.Serializable, got (x: int): in
 var f = fn (x: Box): int -> ( x.v )
 f = fn io (x: Box): int -> ( x.v + 1 )
 var g = fn (x: Box): int -> ( x.v )
-g = fn (shared x: Box): int -> ( x.v + 2 )
+g = fn (x: shared Box): int -> ( x.v + 2 )
 assert(f(Box(1)) == 2 and g(Box(1)) == 3)
 ```
 
@@ -371,17 +371,16 @@ def w = fn (b: bool): int -> (
 assert(w(true) == 5 and w(false) == 5)
 ```
 
-## Union normalization with frozen and any types
+## Union normalization with shared capability and any types
 
 ```babble
-def f = fn (b: bool, x: frozen Box, y: any, z: frozen any) -> (
-    def u1: any | frozen Box = if b then ( y ) else ( x )
-    def u2: any | frozen any = if b then ( y ) else ( z )
-    def u3: frozen any | frozen Box = if b then ( z ) else ( x )
-    def ff: frozen (frozen Box) = x
-    assert(u1 != null and u2 != null and u3 != null and ff.v == 1)
+def MBox = class (var v: int) ()
+def f = fn (b: bool, x: shared MBox, y: any, z: shared any) -> (
+    def u1: any | MBox = if b then ( y ) else ( x )
+    def u2: shared any = if b then ( z ) else ( x )
+    assert(u1 != null and u2 != null and x.v == 1)
 )
-f(true, freeze(Box(1)), 1, freeze(Box(2)))
+f(true, freeze(MBox(1)), 1, freeze(MBox(2)))
 ```
 
 ## Intersection normalization with duplicates, any, and Java interfaces

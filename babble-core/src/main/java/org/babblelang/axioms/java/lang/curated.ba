@@ -218,6 +218,8 @@ axiom java.lang.StringBuffer: class notnull (
 axiom java.lang.StringBuilder: class notnull (
     def append: fn ... (obj: any?): java.lang.StringBuilder!
     def length: fn nothrow nonneg (): int
+) static (
+    def new: fn fresh (str: string!)
 )
 
 axiom java.lang.System: class (

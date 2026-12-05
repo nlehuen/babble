@@ -515,7 +515,7 @@ Cannot move or consume this inside init
 ## Cannot pass this to unique sink inside init
 
 ```babble
-def consume = fn (unique x: any): bool -> (x != null)
+def consume = fn (x: mut unique any): bool -> (x != null)
 def C = class (def x: int) (
     init (
         assert(consume(this))
@@ -545,17 +545,17 @@ Constructor violates pure guarantee (performs I/O or external mutation): mark in
 
 ```babble
 def Reg = class () (
-    var items: list of any = list()
-    def add = fn mut (shared x: any) -> (this.items.add(x))
+    var items: mut list of any = list()
+    def add = fn mut (x: shared any) -> (this.items.add(x))
 )
-def Tracked = class (def id: int, mut reg: Reg) (
+def Tracked = class (def id: int, reg: mut Reg) (
     init (reg.add(this))
 )
-def takeU = fn (unique t: Tracked): int -> (t.id)
+def takeU = fn (t: unique Tracked): int -> (t.id)
 def r = Reg()
 takeU(Tracked(1, r))
 ```
 
 ```error
-Argument for unique parameter t must be unique
+Argument for const unique parameter t must be unique, got const shared
 ```

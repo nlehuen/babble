@@ -75,7 +75,7 @@ fn recWhile (n:int) -> int {nothrow unique}
 
 ```babble
 def bigBool = fn nothrow (b: bool): int -> (def r = if b then (1) else (0); return r; r)
-def run = fn (f: bool, i: int, arr: frozen array of int): int -> (
+def run = fn (f: bool, i: int, arr: shared array of int): int -> (
   var a = 0; var k = 0
   while k < 2 then (
     a += bigBool(f and (i > 0)) + bigBool(not f) + bigInt((discard(i + 1); i + 2)) + bigInt(arr.size()); k += 1

@@ -7,9 +7,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -44,6 +46,18 @@ final class BabbleCallContracts {
             Set<Integer> forwardedEffectParams,
             SymbolicEffectSummary symbolic,
             int targetCid) {
+        return buildBabbleContract(
+                summary, isMethodCall, resType, forwardedEffectParams, symbolic, targetCid, null);
+    }
+
+    CallContract buildBabbleContract(
+            EffectChecker.CallableSummary summary,
+            boolean isMethodCall,
+            Type resType,
+            Set<Integer> forwardedEffectParams,
+            SymbolicEffectSummary symbolic,
+            int targetCid,
+            List<Type.Parameter> substitutedParams) {
         boolean effectiveBorrowRecv =
                 !isMethodCall
                         || summary.effects().borrowThis()
@@ -102,7 +116,7 @@ final class BabbleCallContracts {
                 summary.frameReadOwners(),
                 summary.frameWriteOwners(),
                 recvMode,
-                summary.paramModes(),
+                applySubstitutedParamCaps(summary.paramModes(), substitutedParams),
                 false,
                 cbs,
                 recipe,
@@ -113,7 +127,19 @@ final class BabbleCallContracts {
             EffectChecker.CallableSummary cs,
             Set<Integer> forwarded,
             CallContract.ReturnRecipe recipe) {
+        return buildConstructorContract(cs, forwarded, recipe, null, null, null);
+    }
+
+    CallContract buildConstructorContract(
+            EffectChecker.CallableSummary cs,
+            Set<Integer> forwarded,
+            CallContract.ReturnRecipe recipe,
+            TypeDescriptor node,
+            List<Type.Parameter> ctorParams,
+            Type resType) {
         boolean ctorFresh = cs.effects().isHermetic() && cs.effects().borrowThis();
+        CallContract.SlotMode[] modes =
+                applyGenericCtorParamCaps(cs.paramModes(), node, ctorParams, resType);
         return new CallContract(
                 cs.effects(),
                 cs.throwsJavaError(),
@@ -123,11 +149,108 @@ final class BabbleCallContracts {
                 cs.frameReadOwners(),
                 cs.frameWriteOwners(),
                 null,
-                cs.paramModes(),
+                modes,
                 false,
                 buildForwardedCallbackClauses(forwarded, null),
                 recipe,
                 ctorFresh);
+    }
+
+    private static CallContract.SlotMode[] applySubstitutedParamCaps(
+            CallContract.SlotMode[] base, List<Type.Parameter> substitutedParams) {
+        if (substitutedParams == null || substitutedParams.isEmpty() || base.length == 0) {
+            return base;
+        }
+        CallContract.SlotMode[] out = null;
+        int n = Math.min(base.length, substitutedParams.size());
+        for (int i = 0; i < n; i++) {
+            CallContract.SlotMode pm = base[i];
+            if (!pm.mut()
+                    && !pm.borrow()
+                    && !pm.unique()
+                    && substitutedParams.get(i).capability() == Capability.MUT_SHARED) {
+                if (out == null) {
+                    out = base.clone();
+                }
+                out[i] = new CallContract.SlotMode(true, false, false, false, pm.read(), true);
+            }
+        }
+        return out != null ? out : base;
+    }
+
+    static List<Type.Parameter> substituteGenericCtorParams(
+            List<Type.Parameter> ctorParams, TypeDescriptor node, Type resType) {
+        if (node == null
+                || ctorParams == null
+                || ctorParams.isEmpty()
+                || !(resType instanceof Type.Instance inst)
+                || inst.typeArgCapabilities().isEmpty()
+                || node.typeParameters.isEmpty()) {
+            return ctorParams;
+        }
+        Map<String, Capability> capEnv = new HashMap<>();
+        int count = Math.min(node.typeParameters.size(), inst.typeArgCapabilities().size());
+        for (int i = 0; i < count; i++) {
+            capEnv.put(node.typeParameters.get(i), inst.typeArgCapabilities().get(i));
+        }
+        List<Type.Parameter> out = null;
+        for (int i = 0; i < ctorParams.size(); i++) {
+            Type.Parameter p = ctorParams.get(i);
+            if (p.capability() == Capability.CONST_SHARED
+                    && Type.withoutNull(p.type()) instanceof Type.TypeVar tv) {
+                Capability concreteCap = capEnv.get(tv.name());
+                if (concreteCap != null && concreteCap != p.capability()) {
+                    if (out == null) {
+                        out = new ArrayList<>(ctorParams);
+                    }
+                    out.set(
+                            i,
+                            new Type.Parameter(
+                                    p.name(),
+                                    p.type(),
+                                    p.optional(),
+                                    p.keywordOnly(),
+                                    p.rest(),
+                                    concreteCap));
+                }
+            }
+        }
+        return out != null ? out : ctorParams;
+    }
+
+    private static CallContract.SlotMode[] applyGenericCtorParamCaps(
+            CallContract.SlotMode[] base,
+            TypeDescriptor node,
+            List<Type.Parameter> ctorParams,
+            Type resType) {
+        if (node == null
+                || ctorParams == null
+                || !(resType instanceof Type.Instance inst)
+                || inst.typeArgCapabilities().isEmpty()
+                || node.typeParameters.isEmpty()) {
+            return base;
+        }
+        Map<String, Capability> capEnv = new HashMap<>();
+        int count = Math.min(node.typeParameters.size(), inst.typeArgCapabilities().size());
+        for (int i = 0; i < count; i++) {
+            capEnv.put(node.typeParameters.get(i), inst.typeArgCapabilities().get(i));
+        }
+        CallContract.SlotMode[] out = null;
+        int n = Math.min(base.length, ctorParams.size());
+        for (int i = 0; i < n; i++) {
+            CallContract.SlotMode pm = base[i];
+            if (!pm.mut()
+                    && !pm.borrow()
+                    && !pm.unique()
+                    && Type.withoutNull(ctorParams.get(i).type()) instanceof Type.TypeVar tv
+                    && capEnv.get(tv.name()) == Capability.MUT_SHARED) {
+                if (out == null) {
+                    out = base.clone();
+                }
+                out[i] = new CallContract.SlotMode(true, false, false, false, pm.read(), true);
+            }
+        }
+        return out != null ? out : base;
     }
 
     private List<CallContract.CallbackClause> buildForwardedCallbackClauses(
@@ -207,7 +330,7 @@ final class BabbleCallContracts {
             boolean copiedSpread = false;
             boolean mutCopiedSpread = false;
             if (args.get(i).isSpread()) {
-                w.recordTargetRead(argRefs[i], argType);
+                w.recordTargetRead(argRefs[i], argType, w.capOf(argExprs[i]));
                 LoweringTargets.SpreadAdapt adapt =
                         callAdapts != null && i < callAdapts.length
                                 ? callAdapts[i]
@@ -271,6 +394,15 @@ final class BabbleCallContracts {
                     pIdx >= 0 && pIdx < calleeParams.size()
                             ? calleeParams.get(pIdx).capability()
                             : null;
+            Type formalParamType =
+                    pIdx >= 0 && pIdx < calleeParams.size() ? calleeParams.get(pIdx).type() : null;
+            org.babblelang.analysis.model.Capability argCap = w.capOf(argExprs[i]);
+            if (EffectEscapeRules.isImplicitSamAdaptation(argType, formalParamType)) {
+                argCap =
+                        argCap.isBorrowed()
+                                ? org.babblelang.analysis.model.Capability.MUT_BORROWED
+                                : org.babblelang.analysis.model.Capability.MUT_UNIQUE;
+            }
             out.add(
                     new CallTransfer.CallArg(
                             pIdx,
@@ -283,7 +415,7 @@ final class BabbleCallContracts {
                             copiedSpread,
                             mutCopiedSpread,
                             InitEffectAnalyzer.isDirectThisExpr(argExprs[i]),
-                            w.capOf(argExprs[i]),
+                            argCap,
                             expectedCap,
                             forwardedParam,
                             ownerSymIdx,

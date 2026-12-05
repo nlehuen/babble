@@ -377,7 +377,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def B = record (xs: list of int) (); def l = list(1); same(B(l), B(l))"));
+                        "def B = record (xs: list of int) (); def l = freeze(list(1)); same(B(l), B(l))"));
     }
 
     // ---------------------------------------------------------------- toString
@@ -426,17 +426,17 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
                 true,
                 interpret(
                         point
-                                + "def s: java.util.Set of Point = java.util.HashSet(); s.add(Point(1, 2)); s.contains(Point(1.0, 2))"));
+                                + "def s: mut java.util.Set of Point = java.util.HashSet(); s.add(Point(1, 2)); s.contains(Point(1.0, 2))"));
         Assertions.assertEquals(
                 "b",
                 interpret(
                         point
-                                + "def m: java.util.Map of (Point, string) = java.util.HashMap(); m.put(Point(1, 2), \"a\"); m.put(Point(1, 2), \"b\"); m.get(Point(1, 2))"));
+                                + "def m: mut java.util.Map of (Point, string) = java.util.HashMap(); m.put(Point(1, 2), \"a\"); m.put(Point(1, 2), \"b\"); m.get(Point(1, 2))"));
         Assertions.assertEquals(
                 1,
                 interpret(
                         point
-                                + "def m: java.util.Map of (Point, string) = java.util.HashMap(); m.put(Point(1, 2), \"a\"); m.put(Point(1, 2), \"b\"); m.size()"));
+                                + "def m: mut java.util.Map of (Point, string) = java.util.HashMap(); m.put(Point(1, 2), \"a\"); m.put(Point(1, 2), \"b\"); m.size()"));
         // Regular classes compare by identity.
         Assertions.assertEquals(false, interpret("def C = class (def x: int) (); C(1) == C(1)"));
     }
@@ -639,7 +639,7 @@ public class BabbleObjectModelTestCase extends BabbleTestBase {
         Assertions.assertEquals(
                 true,
                 interpret(
-                        "def a: java.util.Map of (int, int) = java.util.HashMap(); def b: java.util.Map of (int, int) = java.util.HashMap(); a.put(1, 2); b.put(1, 2); a == b"));
+                        "def a: mut java.util.Map of (int, int) = java.util.HashMap(); def b: mut java.util.Map of (int, int) = java.util.HashMap(); a.put(1, 2); b.put(1, 2); a == b"));
         Assertions.assertEquals(
                 true, interpret("def o = object ( def m = fn () -> ( 1 ) ); o.m == o.m"));
     }

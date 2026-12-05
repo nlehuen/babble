@@ -34,7 +34,7 @@ assert(string(cs) == "[x, y]")
 ## Case 3
 
 ```babble
-def cyc: array of any? = array(2)
+def cyc: mut shared array of mut any? = array(2)
 cyc.set(0, "self")
 cyc.set(1, cyc)
 def nested: array of any? = array.of(null, array.of(1, 2), array.of("a", "b"))
@@ -110,8 +110,8 @@ assert(fromList == fromArr)
 ## Case 10
 
 ```babble
-def CountIter = class (def max: int) implements java.lang.Iterable of int (
-    def iterator = fn shared (): java.util.Iterator of int -> (list(10, 20).iterator())
+def CountIter = class (var max: int) implements java.lang.Iterable of int (
+    def iterator = fn (): mut java.util.Iterator of int -> (list(10, 20).iterator())
 )
 assert(string((array of int)(from: CountIter(2))) == "[10, 20]")
 ```
@@ -157,7 +157,7 @@ def Shape = interface (def area: fn (): int)
 def Circle = class (def r: int) implements Shape (def area = fn (): int -> (this.r))
 def Square = class (def s: int) implements Shape (def area = fn (): int -> (this.s))
 def cs = array.of(Circle(3))
-def shapes: array of Shape = cs
+def shapes: mut array of Shape = cs
 shapes.set(0, Square(4))
 ```
 
@@ -171,7 +171,7 @@ java.lang.ArrayStoreException: Square
 def Circle = class (def r: int) ()
 def Square = class (def s: int) ()
 def mat = array.of((array of Circle?).of(Circle(1)))
-def anyRows: array of (array of any?) = mat
+def anyRows: mut array of (array of any?) = mat
 anyRows.set(0, (array of Square?).of(Square(2)))
 ```
 
@@ -261,7 +261,7 @@ assert(xs.get(0).name() == "c3" and xs.get(0).area() == 9)
 ```babble
 def Ints = type array of int
 def Matrix of T = type array of (array of T)
-def viaAlias: Ints = array(3)
+def viaAlias: mut Ints = array(3)
 viaAlias.set(2, 9)
 assert(viaAlias == (array of int).of(0, 0, 9))
 def mat: Matrix of double = array.of(array.of(1.0, 2.0), array.of(3.0, 4.0))

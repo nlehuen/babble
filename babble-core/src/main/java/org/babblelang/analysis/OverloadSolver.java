@@ -152,7 +152,7 @@ final class OverloadSolver {
                 boolean borrowReadOnly = false;
                 if (frozenBorrowSafe) {
                     Type.Parameter param = parameterAtPos(fn, i);
-                    borrowReadOnly = param != null && param.borrow() && !param.mut();
+                    borrowReadOnly = param != null && !param.mut();
                 }
                 if (!paramAccepts(algebra, fnParams.get(i), witness.get(i), borrowReadOnly)) {
                     return false;
@@ -432,13 +432,15 @@ final class OverloadSolver {
         }
         if (general.typeParameters().isEmpty()) {
             for (int i = 0; i < genParams.size(); i++) {
-                if (!paramAccepts(algebra, genParams.get(i), specParams.get(i))) {
+                Type.Parameter param = parameterAtPos(general, i);
+                boolean borrowReadOnly = param != null && !param.mut();
+                if (!paramAccepts(algebra, genParams.get(i), specParams.get(i), borrowReadOnly)) {
                     return false;
                 }
             }
             return true;
         }
-        return genericAccepts(algebra, general, genParams, specParams, false);
+        return genericAccepts(algebra, general, genParams, specParams, true);
     }
 
     /**
@@ -477,7 +479,7 @@ final class OverloadSolver {
             boolean borrowReadOnly = false;
             if (borrowAware) {
                 Type.Parameter param = parameterAtPos(general, i);
-                borrowReadOnly = param != null && param.borrow() && !param.mut();
+                borrowReadOnly = param != null && !param.mut();
             }
             if (!algebra.relate(
                     arg,
@@ -517,7 +519,7 @@ final class OverloadSolver {
             boolean borrowReadOnly = false;
             if (frozenBorrowSafe) {
                 Type.Parameter param = parameterAtPos(general, i);
-                borrowReadOnly = param != null && param.borrow() && !param.mut();
+                borrowReadOnly = param != null && !param.mut();
             }
             if (!paramAccepts(algebra, instParam, argTypes.get(i), borrowReadOnly)) {
                 return false;

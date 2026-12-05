@@ -57,8 +57,11 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         final boolean loopDiscarded = ctx == w.flow.discardedExprKey;
         final ValueRef loopElemRef = elemRef;
-        final Capability loopElemCap =
+        Capability rawElemCap =
                 resolveForElementCapability(ec, iterType, w.capOf(ctx.iterable()), loopVarType);
+        Type seqElemType = ec.host.extractSequenceElement(iterType);
+        final Capability loopElemCap =
+                EffectEscapeRules.adaptSamBranchCap(rawElemCap, seqElemType, loopVarType);
         ValueRef[] breakAcc = new ValueRef[1];
         w.flow.loopBreakRefs.push(breakAcc);
         EffectFlowState.ActiveForLoop activeLoop =
@@ -73,6 +76,7 @@ final class OperatorAndLoopEffectAnalyzer {
         w.accum.nothrow = true;
         w.accum.terminating = true;
         ValueRef[] bodyRef = {ValueRef.EMPTY};
+        Capability[] bodyCap = {null};
         w.flow.loopDepth++;
         try {
             FlowSnapshot postLoop =
@@ -90,6 +94,17 @@ final class OperatorAndLoopEffectAnalyzer {
                                     w.flow.setBindingCap(loopKey, loopElemCap);
                                 }
                                 bodyRef[0] = w.evalBlockExpr(ctx.body(), loopDiscarded);
+                                Capability iterBodyCap =
+                                        EffectEscapeRules.adaptSamBranchCap(
+                                                w.capOf(ctx.body()),
+                                                w.effectiveType(ctx.body()),
+                                                ctx.type());
+                                bodyCap[0] =
+                                        EffectEscapeRules.joinBranchCap(
+                                                bodyCap[0],
+                                                iterBodyCap,
+                                                w.effectiveType(ctx.body()),
+                                                w);
                                 return w.flow.snapshot();
                             });
             w.flow.restore(postLoop);
@@ -128,6 +143,7 @@ final class OperatorAndLoopEffectAnalyzer {
             }
             w.flow.loopBreakRefs.pop();
         }
+        w.setCap(ctx, bodyCap[0] != null ? bodyCap[0] : Capability.CONST_SHARED);
         return breakAcc[0] != null
                 ? EffectEscapeRules.joinBranchValues(w.state, bodyRef[0], breakAcc[0])
                 : bodyRef[0];
@@ -572,11 +588,15 @@ final class OperatorAndLoopEffectAnalyzer {
                     }
                 }
             }
-            if (mutP) {
-                if (!w.capOf(argExpr).isMut()) {
+            if (mutP && !uniqueP) {
+                Type paramType = tf.parameters().get(0).type();
+                Capability argCap =
+                        EffectEscapeRules.adaptSamBranchCap(
+                                w.capOf(argExpr), w.effectiveType(argExpr), paramType);
+                if (!argCap.isMut()) {
                     w.reportOnce(
                             "Cannot pass "
-                                    + w.capOf(argExpr).display()
+                                    + argCap.display()
                                     + " value to mut parameter of operator method "
                                     + methodName,
                             argExpr);

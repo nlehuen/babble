@@ -18,22 +18,22 @@ def Vec3 = record (x: double, y: double, z: double) (
     def dot = fn (o: Vec3): double -> ( this.x * o.x + this.y * o.y + this.z * o.z )
     def swap = fn (): Vec3 -> ( Vec3(this.y, this.x, this.z) )
 )
-def Holder = record (items: list of int, count: int) ()
+def Holder = record (items: mut list of int, count: int) ()
 def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 ```
 
 ## FBIP collection reuse for list and set (exact mutable types)
 
 ```babble
-def addL = fn (unique xs: list of int): list of int -> ( def r = list(from: move(xs)); r.add(9); r )
-def addS = fn (unique s: set of int): set of int -> ( def r = set(from: move(s)); r.add(9); r )
+def addL = fn (xs: mut unique list of int): list of int -> ( def r = list(from: move(xs)); r.add(9); r )
+def addS = fn (s: mut unique set of int): set of int -> ( def r = set(from: move(s)); r.add(9); r )
 def run = fn (): bool -> ( addL(list(1, 2)).size() == 3 and addS(set(1)).size() == 2 )
 assert(run())
 ```
 
 ```hir
 ;; hir -O0 fn=addL
-fn addL (xs:obj) -> obj {pure unique}
+fn addL (xs:obj) -> obj {unique}
   (def r (core-new list from=(move var(xs))))
   (jcall List.add var(r) 9:int)
   var(r)
@@ -41,7 +41,7 @@ fn addL (xs:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O1 fn=addL
-fn addL (xs:obj) -> obj {pure unique}
+fn addL (xs:obj) -> obj {unique}
   (def r (core-new list$reuse from=(move var(xs))))
   (jcall List.add var(r) 9:int)
   var(r)
@@ -49,7 +49,7 @@ fn addL (xs:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O0 fn=addS
-fn addS (s:obj) -> obj {pure unique}
+fn addS (s:obj) -> obj {unique}
   (def r (core-new set from=(move var(s))))
   (jcall Set.add var(r) 9:int)
   var(r)
@@ -57,7 +57,7 @@ fn addS (s:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O1 fn=addS
-fn addS (s:obj) -> obj {pure unique}
+fn addS (s:obj) -> obj {unique}
   (def r (core-new set$reuse from=(move var(s))))
   (jcall Set.add var(r) 9:int)
   var(r)
@@ -65,7 +65,7 @@ fn addS (s:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=addS
-fn addS (s:obj) -> obj {pure unique}
+fn addS (s:obj) -> obj {unique}
   (def r (core-new set$reuse from=(move var(s))))
   (jcall Set.add var(r) 9:int)
   var(r)
@@ -74,7 +74,7 @@ fn addS (s:obj) -> obj {pure unique}
 ## FBIP collection reuse for map (exact mutable type) and fallback on TreeMap
 
 ```babble
-def addM = fn (unique m: map of (string, int)): map of (string, int) -> (
+def addM = fn (m: mut unique map of (string, int)): map of (string, int) -> (
     def r = map(from: move(m))
     r.put("b", 2)
     r
@@ -87,7 +87,7 @@ assert(run())
 
 ```hir
 ;; hir -O0 fn=addM
-fn addM (m:obj) -> obj {pure unique}
+fn addM (m:obj) -> obj {unique}
   (def r (core-new map from=(move var(m))))
   (jcall Map.put var(r) "b" 2:int)
   var(r)
@@ -95,7 +95,7 @@ fn addM (m:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O1 fn=addM
-fn addM (m:obj) -> obj {pure unique}
+fn addM (m:obj) -> obj {unique}
   (def r (core-new map$reuse from=(move var(m))))
   (jcall Map.put var(r) "b" 2:int)
   var(r)
@@ -103,7 +103,7 @@ fn addM (m:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=addM
-fn addM (m:obj) -> obj {pure unique}
+fn addM (m:obj) -> obj {unique}
   (def r (core-new map$reuse from=(move var(m))))
   (jcall Map.put var(r) "b" 2:int)
   var(r)
@@ -112,15 +112,15 @@ fn addM (m:obj) -> obj {pure unique}
 ## FBIP list/set reuse falls back cleanly on non-ArrayList/LinkedHashSet inputs
 
 ```babble
-def copyL = fn (unique xs: java.lang.Iterable of int): list of int -> ( def r = list(from: move(xs)); r.add(4); r )
-def copyS = fn (unique s: java.lang.Iterable of int): set of int -> ( def r = set(from: move(s)); r.add(4); r )
+def copyL = fn (xs: mut unique java.lang.Iterable of int): list of int -> ( def r = list(from: move(xs)); r.add(4); r )
+def copyS = fn (s: mut unique java.lang.Iterable of int): set of int -> ( def r = set(from: move(s)); r.add(4); r )
 def run = fn (): bool -> ( copyL(sortedset(1, 2)).size() == 3 and copyS(sortedset(1, 2)).size() == 3 )
 assert(run())
 ```
 
 ```hir
 ;; hir -O0 fn=copyL
-fn copyL (xs:obj) -> obj {pure unique}
+fn copyL (xs:obj) -> obj {unique}
   (def r (core-new list from=(move var(xs))))
   (jcall List.add var(r) 4:int)
   var(r)
@@ -128,7 +128,7 @@ fn copyL (xs:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O1 fn=copyL
-fn copyL (xs:obj) -> obj {pure unique}
+fn copyL (xs:obj) -> obj {unique}
   (def r (core-new list$reuse from=(move var(xs))))
   (jcall List.add var(r) 4:int)
   var(r)
@@ -136,7 +136,7 @@ fn copyL (xs:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=copyL
-fn copyL (xs:obj) -> obj {pure unique}
+fn copyL (xs:obj) -> obj {unique}
   (def r (core-new list$reuse from=(move var(xs))))
   (jcall List.add var(r) 4:int)
   var(r)
@@ -145,10 +145,10 @@ fn copyL (xs:obj) -> obj {pure unique}
 ## FBIP mutable record in-place reuse vs aliased deeply immutable record safety
 
 ```babble
-def bumpH = fn (unique h: Holder, f: bool): Holder -> (
+def bumpH = fn (h: mut unique Holder, f: bool): Holder -> (
     if f then ( Holder(h.items, h.count + 1) ) else ( Holder(h.items, h.count + 2) )
 )
-def bumpV = fn (unique v: Vec3): Vec3 -> ( Vec3(v.x + 1.0, v.y, v.z) )
+def bumpV = fn (v: unique Vec3): Vec3 -> ( Vec3(v.x + 1.0, v.y, v.z) )
 def run = fn (): bool -> (
     def h = bumpH(Holder(list(1), 5), true)
     def v0 = Vec3(1.0, 2.0, 3.0)
@@ -184,8 +184,8 @@ fn bumpV (v:obj) -> obj {nothrow unique}
 ## FBIP record reuse via explicit return and block tail
 
 ```babble
-def bumpRet = fn (unique h: Holder): Holder -> ( return Holder(h.items, h.count + 1) )
-def bumpBlk = fn (unique h: Holder): Holder -> ( def n = h.count + 2; Holder(h.items, n) )
+def bumpRet = fn (h: mut unique Holder): Holder -> ( return Holder(h.items, h.count + 1) )
+def bumpBlk = fn (h: mut unique Holder): Holder -> ( def n = h.count + 2; Holder(h.items, n) )
 assert(bumpRet(Holder(list(1), 1)).count == 2 and bumpBlk(Holder(list(1), 1)).count == 3)
 ```
 
@@ -225,7 +225,7 @@ fn bumpBlk (h:obj) -> obj {nothrow}
 ## FBIP record reuse disqualifier when unique parameter escapes before tail construction
 
 ```babble
-def esc = fn (unique h: Holder): Holder -> ( def xs = list(h); Holder(xs.get(0).items, h.count + 1) )
+def esc = fn (h: mut unique Holder): Holder -> ( def xs = list of mut Holder (h); Holder(xs.get(0).items, h.count + 1) )
 assert(esc(Holder(list(1), 9)).count == 10)
 ```
 
@@ -246,15 +246,15 @@ fn esc (h:obj) -> obj {pure}
 ## FBIP reuse disqualifiers: reassigned unique param and reordered named args
 
 ```babble
-def f1 = fn (var unique h: Holder): Holder -> ( h = Holder(h.items, h.count + 1); Holder(h.items, h.count) )
-def f2 = fn (unique h: Holder): Holder -> ( return Holder(count: h.count + 1, items: h.items) )
+def f1 = fn (var h: mut unique Holder): Holder -> ( h = Holder(list(1), h.count + 1); Holder(h.items, h.count) )
+def f2 = fn (h: mut unique Holder): Holder -> ( return Holder(count: h.count + 1, items: h.items) )
 assert(f1(Holder(list(1), 1)).count == 2 and f2(Holder(list(1), 2)).count == 3)
 ```
 
 ```hir
 ;; hir -O0,-O1 fn=f1
 fn f1 (h:obj) -> obj {nothrow}
-  (set h (record-new Holder (get-field var(h).items) (+:int (get-field var(h).count) 1:int)))
+  (set h (record-new Holder (core-new list 1:int) (+:int (get-field var(h).count) 1:int)))
   (record-new Holder (get-field var(h).items) (get-field var(h).count))
 ```
 
@@ -273,9 +273,9 @@ fn f2 (h:obj) -> obj {nothrow}
 ## FBIP reuse disqualifier: non-reuse branches and mismatched record type
 
 ```babble
-def O = record (xs: list of int, n: int) ()
-def f1 = fn (unique h: Holder, fl: bool): int -> ( if fl then ( h.count ) else ( 0 ) )
-def f2 = fn (unique h: Holder): O -> ( O(h.items, h.count + 1) )
+def O = record (xs: mut list of int, n: int) ()
+def f1 = fn (h: mut unique Holder, fl: bool): int -> ( if fl then ( h.count ) else ( 0 ) )
+def f2 = fn (h: mut unique Holder): O -> ( O(h.items, h.count + 1) )
 assert(f1(Holder(list(1), 5), true) == 5 and f2(Holder(list(1), 4)).n == 5)
 ```
 
@@ -295,7 +295,7 @@ fn f2 (h:obj) -> obj {nothrow}
 
 ```babble
 def m = import("vec_mod.ba")
-def f = fn (unique v: m.ExtVec): m.ExtVec -> ( m.ExtVec(v.x + 1.0, v.y) )
+def f = fn (v: unique m.ExtVec): m.ExtVec -> ( m.ExtVec(v.x + 1.0, v.y) )
 assert(f(m.ExtVec(2.0, 3.0)).x == 3.0)
 ```
 

@@ -49,7 +49,7 @@ assert(not s.isEmpty())
 axiom java.util.List of E: class (
     def size: fn pure nothrow (): int
     def get: fn (index: int): E
-    def add: fn mut (shared e: E): bool
+    def add: fn mut (e: shared E): bool
 )
 axiom java.lang.Object: class (
     def hashCode: fn pure nothrow (): int
@@ -183,7 +183,7 @@ axiom java.util.ArrayList of E: class (
 ) static (
     def new: fn pure fresh ()
 )
-def xs: list of int = java.util.ArrayList()
+def xs: mut list of int = java.util.ArrayList()
 xs.add(1)
 assert(xs.subList(0, 1).size() == 1)
 ```
@@ -325,11 +325,11 @@ pure cannot be combined with mut or volatile in axiom: java.lang.Math.abs
 ## Error: Parameter cannot be both shared and unique
 
 ```babble
-axiom java.util.List.add: fn mut (shared unique e: any?): bool
+axiom java.util.List.add: fn mut (e: shared unique any?): bool
 ```
 
 ```error
-Parameter cannot be both shared and unique
+Syntax error: unexpected 'unique'
 ```
 
 ## Error: Duplicate axiom for class: java.lang.Math
@@ -404,7 +404,7 @@ assert(outer(1) == 2)
 
 ```babble
 (
-    axiom myIo: fn io (mut x: list of int, shared y: any?, unique z: any?, opt: string = ...)
+    axiom myIo: fn io (x: mut list of int, y: shared any?, z: mut unique any?, opt: string = ...)
     axiom myShared: fn shared (): unique any
     assert(true)
 )
@@ -479,7 +479,7 @@ Function compareTo violates pure guarantee of axiom java.lang.Comparable.compare
 
 ```babble
 def MutEvil = class (def v: int) implements java.lang.Comparable of MutEvil (
-    def compareTo = fn (mut other: MutEvil): int -> (
+    def compareTo = fn (other: mut MutEvil): int -> (
         other.v = 0
         this.v
     )
@@ -487,7 +487,7 @@ def MutEvil = class (def v: int) implements java.lang.Comparable of MutEvil (
 ```
 
 ```error
-Function compareTo violates pure guarantee of axiom java.lang.Comparable.compareTo
+Type error: parameter other cannot be mut when implementing Comparable.compareTo
 ```
 
 ## Case 43
@@ -601,11 +601,11 @@ assert(lenPure("hello") == 5)
 
 ```babble
 axiom java.util.Collections.reverse: fn mut (l: (list of any?)!): void
-def rev = fn (mut xs: list of int): int -> (
+def rev = fn (xs: mut list of int): int -> (
     java.util.Collections.reverse(xs)
     xs.get(0)
 )
-def l: list of int = java.util.ArrayList()
+def l: mut list of int = java.util.ArrayList()
 l.add(1)
 l.add(2)
 assert(rev(l) == 2)
@@ -693,11 +693,11 @@ assert(getLen("abcdefg") == 7)
 
 ```babble
 axiom java.util.Collections.reverse: fn mut
-def rev2 = fn (mut xs: list of int): int -> (
+def rev2 = fn (xs: mut list of int): int -> (
     java.util.Collections.reverse(xs)
     xs.get(0)
 )
-def l: list of int = java.util.ArrayList()
+def l: mut list of int = java.util.ArrayList()
 l.add(10)
 l.add(20)
 assert(rev2(l) == 20)
@@ -779,8 +779,8 @@ axiom java.lang.StringBuilder: class (
 ## Case 64
 
 ```babble
-axiom java.util.Collections.reverse: fn (mut l: (list of any?)!): void
-axiom java.util.List.add: fn mut (unique e: any?): bool
+axiom java.util.Collections.reverse: fn (l: mut (list of any?)!): void
+axiom java.util.List.add: fn mut (e: mut unique any?): bool
 axiom java.util.Arrays: class () static (
     def toString: fn pure (a: (array of null)?): string!
     def equals: fn pure (a: (array of int)!, b: (array of int)?): bool
@@ -922,7 +922,7 @@ Function compareTo violates deterministic guarantee of axiom java.lang.Comparabl
 ```babble
 def box = (list of any)()
 def SharedCmp = class (def v: int) implements java.lang.Comparable of SharedCmp (
-  def compareTo = fn (shared other: SharedCmp): int -> (this.v - other.v)
+  def compareTo = fn (other: shared SharedCmp): int -> (this.v - other.v)
 )
 ```
 
@@ -960,7 +960,7 @@ Function applyAsInt violates idempotent guarantee of axiom java.util.function.In
 
 ```babble
 axiom java.util.function.Supplier.get: fn pure (): unique any?
-def BadSup = class () implements java.util.function.Supplier of any (
+def BadSup = class (var x: int = 0) implements java.util.function.Supplier of any (
   def get = fn (): any -> (this)
 )
 ```

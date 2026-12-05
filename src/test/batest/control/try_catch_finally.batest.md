@@ -599,11 +599,11 @@ Cannot catch nullable type: java.lang.Exception?
 ## Error: Cannot catch 'frozen' type: frozen ParseError
 
 ```babble
-try (parse("x")) catch e: frozen ParseError then (0)
+try (parse("x")) catch e: shared ParseError then (0)
 ```
 
 ```error
-Cannot catch 'frozen' type: frozen ParseError
+Cannot catch capability-qualified type: sharedParseError
 ```
 
 ## Error: Cannot catch erased type arguments: use Box

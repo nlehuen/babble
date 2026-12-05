@@ -4,10 +4,10 @@ References: `BIP021` (named, optional, and rest parameters), `Arguments`.
 
 ```babble
 ;; babble preamble
-def coerce of T = fn io (shared x: any?): T -> (
-    def l: java.util.List of T = java.util.ArrayList()
-    def m = java.lang.Class.forName("java.util.List").getMethod("add", java.lang.Class.forName("java.lang.Object"))!
-    m.invoke(l, x)
+def coerce of T = fn io (x: shared any?): T -> (
+    def l: mut shared java.util.List of T = java.util.ArrayList()
+    def c = java.lang.Class.forName
+    c("java.util.List").getMethod("addAll", c("java.util.Collection"))!.invoke(l, list(x))
     l.get(0)
 )
 def fPlain = fn (a: int, b: int = 20): int -> ( a * 10 + b )

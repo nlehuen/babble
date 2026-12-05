@@ -116,7 +116,7 @@ fn sumDown (n:int, step:int=2:int) -> int {nothrow unique}
 def make = fn (start: double) -> (
     var outer = start
     def C = class (p: double) (
-        def bump = fn io (): double -> ( outer += 1.0; outer + p )
+        def bump = fn io mut (): double -> ( outer += 1.0; outer + p )
     )
     C(2.0)
 )
@@ -127,14 +127,14 @@ assert(inst.bump() == 14.0)
 
 ```hir
 ;; hir -O0,-O1 fn=C.bump
-fn C.bump () -> double {io}
+fn C.bump () -> double {io mut}
   (set outer += 1.0:double)
   (+:double var(outer) var(p))
 ```
 
 ```hir
 ;; hir -O2 fn=C.bump
-fn C.bump () -> double {io}
+fn C.bump () -> double {io mut}
   (set outer += 1.0:double)
   (+:double var(outer) var(p))
 ```
@@ -405,9 +405,9 @@ top-level:
 ```babble
 def R9 = record (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int) ()
 def k = 3; def CellRec = record (x: int) ( def get = fn (): int -> ( this.x + k ) )
-def SamRec = record (r: java.lang.Runnable) ()
-var hits = 0; def sr = SamRec(fn io () -> ( hits += 1 )); sr.r.run()
-assert(R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9 and CellRec(4).get() == 7 and hits == 1)
+def SamRec = record (c: java.util.Comparator of int) ()
+def sr = SamRec(fn (a: int, b: int): int -> ( a - b ))
+assert(R9(1, 2, 3, 4, 5, 6, 7, 8, 9).i == 9 and CellRec(4).get() == 7 and sr.c.compare(5, 3) == 2)
 ```
 
 ```hir
@@ -564,8 +564,7 @@ def f = fn (n: int): int -> (
     var s = 0
     var i = 0
     while i < n then ( s += D(i).x; i += 1 )
-    def b = Box(array of int (1))
-    b.xs.set(0, b.k)
+    def b = Box((array of int).of(10))
     s + D(n, 7).y + b.xs.get(0)
 )
 assert(f(0) == 17)
@@ -580,8 +579,7 @@ fn f (n:int) -> int {pure unique}
     (block
       (set s += (get-field (record-new D var(i)).x))
       (set i += 1:int)))
-  (def b (record-new Box (array-new SIZE 1:int)))
-  (array-op SET (get-field var(b).xs) 0:int (get-field var(b).k))
+  (def b (record-new Box (array-new OF 10:int)))
   (+:int (+:int var(s) (get-field (record-new D var(n) 7:int).y)) (array-op GET (get-field var(b).xs) 0:int))
 ```
 
@@ -594,8 +592,7 @@ fn f (n:int) -> int {pure unique}
     (block
       (set s += (get-field (record-new D var(i)).x))
       (set i += 1:int)))
-  (def b (record-new Box (array-new SIZE 1:int)))
-  (array-op SET (get-field var(b).xs) 0:int (get-field var(b).k))
+  (def b (record-new Box (array-new OF 10:int)))
   (+:int (+:int var(s) 7:int) (array-op GET (get-field var(b).xs) 0:int))
 ```
 
@@ -608,11 +605,8 @@ fn f (n:int) -> int {pure unique}
     (block
       (set s += (get-field (record-new D var(i)).x))
       (set i += 1:int)))
-  (def b (record-new Box (array-new SIZE 1:int)))
-  (block
-    (def $cse0 (get-field var(b).xs))
-    (array-op SET var($cse0) 0:int (get-field var(b).k))
-    (+:int (+:int var(s) 7:int) (array-op GET var($cse0) 0:int)))
+  (def b (record-new Box (array-new OF 10:int)))
+  (+:int (+:int var(s) 7:int) (array-op GET (get-field var(b).xs) 0:int))
 ```
 
 ## Defaulted fast-record throwing default in dead def is not eliminated

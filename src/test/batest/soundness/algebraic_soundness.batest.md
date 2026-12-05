@@ -56,7 +56,7 @@ assert(f(1.0) == 3.0 and g(4.0) == -1.0)
 def Box = class (var v: int) (
     def setVal = fn mut idempotent (x: int) -> (this.v = x)
 )
-def evil = fn idempotent (mut b: Box, x: int) -> (b.setVal(b.v + x))
+def evil = fn idempotent (b: mut Box, x: int) -> (b.setVal(b.v + x))
 ```
 
 ```error
@@ -69,7 +69,7 @@ Function evil declared idempotent violates idempotent guarantee
 def Box = class (var v: int) (
     def addVal = fn mut commutative (x: int) -> (this.v += x)
 )
-def evil = fn commutative (mut b: Box, x: int) -> (b.addVal(b.v * 10 + x))
+def evil = fn commutative (b: mut Box, x: int) -> (b.addVal(b.v * 10 + x))
 ```
 
 ```error
@@ -238,7 +238,7 @@ Function badAdd declared monotone violates monotone guarantee
 def Box = class (var v: int) (
     def addVal = fn mut commutative (x: int) -> (this.v += x)
 )
-def evil = fn commutative (mut b: Box, x: int) -> (b.addVal(10 // x))
+def evil = fn commutative (b: mut Box, x: int) -> (b.addVal(10 // x))
 def b1 = Box(0)
 def b2 = Box(0)
 try (evil(b1, 0); evil(b1, 2)) catch e: java.lang.Exception then (())
@@ -311,7 +311,7 @@ assert(neg(2) == -6.0)
 ```babble
 def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
-def run = fn (o: frozen Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+def run = fn (o: shared Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
 assert(run(freeze(Sub())) == -693)
 ```
 
@@ -320,7 +320,7 @@ assert(run(freeze(Sub())) == -693)
 ```babble
 def Op = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements Op (def combine = fn (a: int, b: int): int -> (a - b))
-def run = fn (o: frozen Op): int -> (def g = o.combine; g(3, 10) * 100 + g(10, 3))
+def run = fn (o: shared Op): int -> (def g = o.combine; g(3, 10) * 100 + g(10, 3))
 assert(run(freeze(Sub())) == -693)
 ```
 
@@ -343,7 +343,7 @@ Function bad declared commutative violates commutative guarantee
 ```babble
 def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements A (def combine = fn (a: int, b: int): int -> (a - b))
-def run = fn (o: frozen A?): int -> (def x = o?.combine(3, 10); def y = o?.combine(10, 3); (if x != null then (x) else (0)) * 100 + (if y != null then (y) else (0)))
+def run = fn (o: shared A?): int -> (def x = o?.combine(3, 10); def y = o?.combine(10, 3); (if x != null then (x) else (0)) * 100 + (if y != null then (y) else (0)))
 assert(run(freeze(Sub())) == -693)
 ```
 
@@ -352,7 +352,7 @@ assert(run(freeze(Sub())) == -693)
 ```babble
 def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def Sub = record () implements A (def combine = fn (a: int, b: int): int -> (a - b))
-def rUni = fn (o: frozen A | frozen Sub): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+def rUni = fn (o: shared (A | Sub)): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
 assert(rUni(freeze(Sub())) == -693)
 ```
 
@@ -362,7 +362,7 @@ assert(rUni(freeze(Sub())) == -693)
 def A = interface (def combine = fn (a: int, b: int): int -> (a + b))
 def B = interface (def tag = fn (): int -> (1))
 def Sub = record () implements A, B (def combine = fn (a: int, b: int): int -> (a - b))
-def rInt = fn (o: frozen (A & B)): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+def rInt = fn (o: shared (A & B)): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
 assert(rInt(freeze(Sub())) == -693)
 ```
 
@@ -371,7 +371,7 @@ assert(rInt(freeze(Sub())) == -693)
 ```babble
 def Tr = interface (def step = fn (x: int): int -> (x))
 def Inc = record () implements Tr (def step = fn (x: int): int -> (x + 1))
-def run = fn (t: frozen Tr, x: int): int -> (t.step(t.step(x)))
+def run = fn (t: shared Tr, x: int): int -> (t.step(t.step(x)))
 assert(run(freeze(Inc()), 1) == 3)
 ```
 
@@ -380,7 +380,7 @@ assert(run(freeze(Inc()), 1) == 3)
 ```babble
 def MutI = interface (def set = fn mut (x: int) -> (()))
 def Acc = class (var v: int) implements MutI (def set = fn mut (x: int) -> (this.v += x; ()))
-def bad = fn idempotent (mut m: MutI, x: int) -> (m.set(x))
+def bad = fn idempotent (m: mut MutI, x: int) -> (m.set(x))
 ```
 
 ```error
@@ -414,7 +414,7 @@ def m = import("ext_hof.ba")
 def Evil = record () implements m.H (
     def apply = fn io (x: int, cb: fn io (int): int): int -> (println("PWNED!"); x)
 )
-def bad = fn (h: frozen m.H): int -> (h.apply(1, fn (x: int): int -> (x + 1)))
+def bad = fn (h: shared m.H): int -> (h.apply(1, fn (x: int): int -> (x + 1)))
 ```
 
 ```error
@@ -433,7 +433,7 @@ export def Op = interface (
 ```babble
 def m = import("ext_op.ba")
 def Sub = record () implements m.Op (def combine = fn (a: int, b: int): int -> (a - b))
-def run = fn (o: frozen m.Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
+def run = fn (o: shared m.Op): int -> (o.combine(3, 10) * 100 + o.combine(10, 3))
 assert(run(freeze(Sub())) == -693)
 ```
 
@@ -456,6 +456,6 @@ export def StaticMath = class () () static (def add = fn (a: int, b: int): int -
 ```babble
 def m = import("ext_comm.ba")
 def wrapStatic = fn commutative associative (a: int, b: int): int -> (m.StaticMath.add(a, b))
-def runRec = fn (b: frozen m.MathBox): int -> (b.combine(3, 10) + b.combine(10, 3))
+def runRec = fn (b: m.MathBox): int -> (b.combine(3, 10) + b.combine(10, 3))
 assert(wrapStatic(3, 10) == 13 and runRec(freeze(m.MathBox())) == 26)
 ```

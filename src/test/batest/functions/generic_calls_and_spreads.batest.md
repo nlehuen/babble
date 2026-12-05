@@ -144,7 +144,7 @@ No applicable overload of java.util.Collections.max for (string)
 ## Unapplied generic function instantiates to Java SAM target
 
 ```babble
-def jf: java.util.function.Function of (int, int) = id
+def jf: mut shared java.util.function.Function of (int, int) = id
 assert(jf.apply(9) == 9)
 ```
 
@@ -192,16 +192,16 @@ assert(g != null and g() == 42 and h == null)
 ## Spreading frozen array into non-frozen shared Iterable
 
 ```babble
-def takeIt = fn (shared xs: java.lang.Iterable of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
-def fa: frozen array of int = freeze(array.of(4, 5))
+def takeIt = fn (xs: shared java.lang.Iterable of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def fa: shared array of int = freeze(array.of(4, 5))
 assert(takeIt(...fa) == 9)
 ```
 
 ## Spreading callable list into SAM array and SAM rest parameters
 
 ```babble
-def runArr = fn io (shared ops: array of java.util.function.IntUnaryOperator): int -> ( ops.get(0).applyAsInt(3) )
-def runRest = fn io (shared ops: java.util.function.IntUnaryOperator...): int -> ( var v = 2; for o in ops then ( v = o.applyAsInt(v) ); v )
+def runArr = fn io (ops: mut shared array of (mut shared java.util.function.IntUnaryOperator)): int -> ( ops.get(0).applyAsInt(3) )
+def runRest = fn io (ops: mut shared java.util.function.IntUnaryOperator...): int -> ( var v = 2; for o in ops then ( v = o.applyAsInt(v) ); v )
 def fns = list(fn (x: int): int -> ( x * 2 ))
 assert(runArr(...fns) == 6 and runRest(...fns) == 4)
 ```
@@ -254,7 +254,7 @@ b.plus is not callable
 ## Generic operator plus promotes SAM bound
 
 ```babble
-def Runner = class () ( def plus of (T: java.lang.Runnable) = fn io (shared r: T): int -> ( r.run(); 1 ) )
+def Runner = class () ( def plus of (T: java.lang.Runnable) = fn io (r: mut shared T): int -> ( r.run(); 1 ) )
 var n = 0
 def c = Runner()
 assert((c + fn io () -> ( n += 1 )) == 1 and n == 1)
@@ -308,7 +308,7 @@ assert(d1 == 1.0 and d2 == 2.0)
 
 ```babble
 def Box of T = record (v: T) ()
-def make of T = fn (f: fn (): T): Box of T -> ( Box(f()) )
+def make of T = fn (f: fn (): shared T): shared Box of T -> ( Box(f()) )
 def d: Box of double = make(fn (): int -> ( 1 ))
 ```
 
@@ -319,7 +319,7 @@ Type error: expected Box(double), got Box(int)
 ## Parenthesized generic selector and Java SAM parameter defer typing until other args solve
 
 ```babble
-def runSam of A = fn io (shared f: java.util.function.Function of (A, int), shared x: A): int -> ( f.apply(x) )
+def runSam of A = fn io (f: mut shared java.util.function.Function of (A, int), x: shared A): int -> ( f.apply(x) )
 assert(apply((id), 42) == 42 and runSam(fn (s) -> ( s.length() ), "hello") == 5)
 ```
 
@@ -342,7 +342,7 @@ pair(1, 2)
 ```
 
 ```error
-Type error: expected list(B), got int
+Type error: expected list(borrowed B), got int
 ```
 
 ## Generic spread constraints infer element type from array and list

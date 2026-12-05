@@ -73,7 +73,7 @@ def peek = fn (w: Wrap): list of int -> (
     match w
     case is Wrap(def xs) then (xs)
 )
-def take = fn (unique xs: list of int): int -> (xs.size())
+def take = fn (xs: mut unique list of int): int -> (xs.size())
 def run = fn (): int -> (
     def a = list(1, 2)
     def n = match a case is list(def h, ...) then (h) else (0)
@@ -85,7 +85,7 @@ assert(run() == 12)
 ## Consuming match move transfers unique ownership to top-level binding
 
 ```babble
-def consume = fn (unique xs: list of int): int -> (xs.size())
+def consume = fn (xs: mut unique list of int): int -> (xs.size())
 def f = fn (b: bool): int -> (
     def xs = list(10, 20, 30)
     match move(xs)

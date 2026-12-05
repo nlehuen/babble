@@ -122,7 +122,7 @@ public class BabbleCompilerTestCase {
     public void testMethodsAreNamedAfterTheirDefinitions() throws Exception {
         CompiledBabbleScript script =
                 compile(
-                        "def add = fn (a: int, b: int) -> ( a + b ); def twice = fn (shared f: fn (): int) -> ( fn () -> ( f() + f() ) ); add(1, 2)");
+                        "def add = fn (a: int, b: int) -> ( a + b ); def twice = fn (f: shared fn (): int) -> ( fn () -> ( f() + f() ) ); add(1, 2)");
         List<String> names = methodNames(script);
         Assertions.assertTrue(
                 names.containsAll(List.of("run", "fn$0$add", "fn$1$twice", "fn$2")),
@@ -451,7 +451,7 @@ public class BabbleCompilerTestCase {
         // More function literals than a site caches, each called many times from the same site.
         StringBuilder source =
                 new StringBuilder(
-                        "def Box = class (def f: fn (x: int): int) ()\ndef fs: java.util.List of Box = java.util.ArrayList()\n");
+                        "def Box = class (def f: fn (x: int): int) ()\ndef fs: mut java.util.List of Box = java.util.ArrayList()\n");
         for (int i = 0; i < 10; i++) {
             source.append("fs.add(Box(fn (x: int, y: int = ")
                     .append(i)
@@ -696,7 +696,7 @@ public class BabbleCompilerTestCase {
         CompiledBabbleScript babbleGenerics =
                 compile(
                         "def Box of T = class (def v: T) (\n"
-                                + "  def mapBox of U = fn (f: fn (x: T): U): Box of U -> ( Box(f(this.v)) )\n"
+                                + "  def mapBox of U = fn (f: fn (x: T): shared U): Box of U -> ( Box(f(this.v)) )\n"
                                 + ")\n"
                                 + "def id of T = fn (x: T): T -> ( x )\n"
                                 + "def db: Box of double = Box(3)\n"
@@ -991,11 +991,11 @@ public class BabbleCompilerTestCase {
     public void testRm001StaticJavaDispatchAndIndexedModuleExports() throws Exception {
         CompiledBabbleScript typedJava =
                 compile(
-                        "def work = fn io (shared sb: java.lang.StringBuilder, items: java.util.List of int, xs): double -> (\n"
+                        "def work = fn io (sb: mut shared java.lang.StringBuilder, items: java.util.List of int, xs): double -> (\n"
                                 + "  sb.append(\"a\")\n"
                                 + "  sb.length() + items.size() + xs.size() + java.lang.Math.sqrt(items.size() + 8)\n"
                                 + ")\n"
-                                + "def l: java.util.List of int = java.util.ArrayList(); l.add(10)\n"
+                                + "def l: mut java.util.List of int = java.util.ArrayList(); l.add(10)\n"
                                 + "def arr = java.util.regex.Pattern.compile(\",\").split(\"x,y\")\n"
                                 + "work(java.lang.StringBuilder(\"ok\"), l, arr)");
         assertVerifies(typedJava);

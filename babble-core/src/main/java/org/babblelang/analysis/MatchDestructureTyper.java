@@ -492,9 +492,13 @@ final class MatchDestructureTyper {
         }
         boolean hasRest = args.restPattern() != null;
         if (hasRest && args.restPattern().name != null) {
+            org.babblelang.analysis.model.Capability elemCap = inferListElementCapability(matched);
             checker.walk.declarationTypes.put(
                     args.restPattern(),
-                    new Type.JavaInstance(java.util.List.class, List.of(elemType)));
+                    elemCap != null
+                            ? new Type.JavaInstance(
+                                    java.util.List.class, List.of(elemType), List.of(elemCap))
+                            : new Type.JavaInstance(java.util.List.class, List.of(elemType)));
         }
         int fixedCount = args.patternArg().size();
         match.sequenceDestructures()
@@ -524,6 +528,28 @@ final class MatchDestructureTyper {
             }
         }
         return elems.isEmpty() ? Type.NULLABLE_ANY : Type.union(elems);
+    }
+
+    private org.babblelang.analysis.model.Capability inferListElementCapability(Type matched) {
+        org.babblelang.analysis.model.Capability joined = null;
+        for (Type m : Type.membersOf(matched)) {
+            if (m instanceof Type.JavaInstance ji
+                    && java.util.List.class.isAssignableFrom(ji.type())
+                    && !ji.typeArgCapabilities().isEmpty()) {
+                org.babblelang.analysis.model.Capability c = ji.typeArgCapabilities().get(0);
+                joined =
+                        joined == null
+                                ? c
+                                : org.babblelang.analysis.model.Capability.join(joined, c);
+            } else if (m instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
+                org.babblelang.analysis.model.Capability c = cc.typeArgCapabilities().get(0);
+                joined =
+                        joined == null
+                                ? c
+                                : org.babblelang.analysis.model.Capability.join(joined, c);
+            }
+        }
+        return joined;
     }
 
     MatchTyper.PatternTyping typeArrayDestructure(
@@ -629,13 +655,27 @@ final class MatchDestructureTyper {
         }
         boolean hasRest = args.restPattern() != null;
         if (hasRest && args.restPattern().name != null) {
+            org.babblelang.analysis.model.Capability arrElemCap = null;
+            for (Type m : Type.membersOf(matched)) {
+                if (m instanceof Type.Array a) {
+                    arrElemCap =
+                            arrElemCap == null
+                                    ? a.elementCapability()
+                                    : org.babblelang.analysis.model.Capability.join(
+                                            arrElemCap, a.elementCapability());
+                }
+            }
             Type restType;
             if (concreteArrCount == 1) {
-                restType = new Type.Array(elemType);
+                restType =
+                        arrElemCap != null
+                                ? new Type.Array(elemType, arrElemCap)
+                                : new Type.Array(elemType);
             } else if (concreteArrCount > 1) {
                 List<Type> restParts = new ArrayList<>();
                 for (Type e : elemTypes) {
-                    restParts.add(new Type.Array(e));
+                    restParts.add(
+                            arrElemCap != null ? new Type.Array(e, arrElemCap) : new Type.Array(e));
                 }
                 restType = Type.union(restParts);
             } else {

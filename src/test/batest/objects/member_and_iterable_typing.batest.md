@@ -59,7 +59,7 @@ No such name in array: foo
 ## Intersection of List and Collection resolves overloaded generic toArray
 
 ```babble
-def run = fn io (shared xs: java.util.List of string & java.util.Collection of string): int -> ( xs.toArray().size() )
+def run = fn io (xs: mut shared (java.util.List of string & java.util.Collection of string)): int -> ( xs.toArray().size() )
 assert(run(list("a", "b")) == 2)
 ```
 
@@ -83,7 +83,7 @@ assert(getSub(h) == 20 and getBound(h) == 20)
 ## Assigning field through sub-interface fails because interface members are def
 
 ```babble
-def setSub = fn (mut s: SubHasVal, v: int) -> ( s.x = v )
+def setSub = fn (s: mut SubHasVal, v: int) -> ( s.x = v )
 ```
 
 ```error
@@ -149,7 +149,7 @@ def RunDef = interface extends java.lang.Runnable (
     def run = overload ( fn (): null -> ( null ), fn (k: int): null -> ( null ) )
 )
 def Impl = class () implements RunDef ()
-def r: java.lang.Runnable = Impl(); r.run()
+def r: mut shared java.lang.Runnable = Impl(); r.run()
 assert(r != null)
 ```
 
@@ -169,7 +169,7 @@ Type error: expected (): int, got (): string
 
 ```babble
 def sumT of (T: java.lang.Iterable of int) = fn (xs: T): int -> ( var s = 0; for x in xs then ( s += x ); s )
-def sumF of (T: java.lang.Iterable of int) = fn (xs: frozen T): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def sumF of (T: java.lang.Iterable of int) = fn (xs: shared T): int -> ( var s = 0; for x in xs then ( s += x ); s )
 assert(sumT(list(1, 2, 3)) == 6 and sumF(freeze(list(4, 5))) == 9)
 ```
 
@@ -177,7 +177,7 @@ assert(sumT(list(1, 2, 3)) == 6 and sumF(freeze(list(4, 5))) == 9)
 
 ```babble
 def sumI = fn (xs: java.io.Serializable & java.util.List of int): int -> ( var s = 0; for x in xs then ( s += x ); s )
-def sumFI = fn (xs: frozen (java.io.Serializable & java.util.List of int)): int -> ( var s = 0; for x in xs then ( s += x ); s )
+def sumFI = fn (xs: shared (java.io.Serializable & java.util.List of int)): int -> ( var s = 0; for x in xs then ( s += x ); s )
 assert(sumI(java.util.ArrayList(list(2, 3))) == 5 and sumFI(freeze(java.util.ArrayList(list(4, 5)))) == 9)
 ```
 
@@ -195,14 +195,14 @@ Not iterable: java.lang.Runnable & java.io.Serializable
 
 ```babble
 def sumJI = fn (u: list of int | set of int): int -> ( var s = 0; for x in u then ( s += x ); s )
-def sumIt = fn (mut u: java.util.Iterator of int | java.util.ListIterator of int): int -> ( var s = 0; for x in u then ( s += x ); s )
+def sumIt = fn (u: mut java.util.Iterator of int | java.util.ListIterator of int): int -> ( var s = 0; for x in u then ( s += x ); s )
 assert(sumJI(list(1, 2)) == 3 and sumIt(list(3, 4).iterator()) == 7)
 ```
 
 ## For loop over frozen union mixing list and array
 
 ```babble
-def sumMix = fn (u: frozen (list of int | array of int)): int -> ( var s = 0; for x in u then ( s += x ); s )
+def sumMix = fn (u: shared (list of int | array of int)): int -> ( var s = 0; for x in u then ( s += x ); s )
 assert(sumMix(freeze(array.of(5, 6))) == 11)
 ```
 

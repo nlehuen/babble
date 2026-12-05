@@ -15,7 +15,7 @@ def Holder = class (var x: any?) ()
 ## Case 1
 
 ```babble
-def keep = fn (mut h: Holder, p: Pair of (int, string)) -> ( h.x = p )
+def keep = fn (h: mut Holder, p: Pair of (int, string)) -> ( h.x = p )
 def hh = Holder(null)
 keep(hh, Pair(1, "a"))
 assert(hh.x is Pair)
@@ -24,7 +24,7 @@ assert(hh.x is Pair)
 ## Error: Borrowed parameter p escapes via field .x: mark parameter as shared p
 
 ```babble
-def keep = fn (mut h: Holder, p: Pair of (int, Box)) -> ( h.x = p )
+def keep = fn (h: mut Holder, p: Pair of (int, Box)) -> ( h.x = p )
 ```
 
 ```error
@@ -34,7 +34,7 @@ Borrowed parameter p escapes via field .x: mark parameter as shared p
 ## A recursive record crosses: its kind assumes itself while it is computed.
 
 ```babble
-def keep = fn (mut h: Holder, n: Node) -> ( h.x = n )
+def keep = fn (h: mut Holder, n: Node) -> ( h.x = n )
 def hh = Holder(null)
 keep(hh, Node(1, Node(2, null)))
 assert((hh.x as Node).next!.v == 2)
@@ -50,13 +50,13 @@ def f = fn (o: java.util.Optional of Box): int -> (
 ```
 
 ```error
-Cannot mutate parameter o (field assignment .v): mark parameter as mut o
+Cannot assign to field .v through const borrowed reference
 ```
 
 ## Case 5
 
 ```babble
-def keep = fn (mut h: Holder, o: java.util.Optional of int) -> ( h.x = o )
+def keep = fn (h: mut Holder, o: java.util.Optional of int) -> ( h.x = o )
 def hh = Holder(null)
 keep(hh, java.util.Optional.of(1))
 assert(hh.x != null)

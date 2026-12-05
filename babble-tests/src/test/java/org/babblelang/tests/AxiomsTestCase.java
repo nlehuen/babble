@@ -107,7 +107,7 @@ public class AxiomsTestCase {
                 () -> engine.eval("def f = fn (s: string): int -> (s.length())"));
         Assertions.assertThrows(
                 TypeCheckException.class,
-                () -> engine.eval("def f = fn (mut xs: list of int): bool -> (xs.add(1))"));
+                () -> engine.eval("def f = fn (xs: mut list of int): bool -> (xs.add(1))"));
         Assertions.assertThrows(
                 TypeCheckException.class,
                 () -> engine.eval("def f = fn (x: double): double -> (java.lang.Math.sqrt(x))"));
@@ -215,8 +215,7 @@ public class AxiomsTestCase {
         Assertions.assertTrue(
                 listDump.startsWith("axiom java.util.ArrayList of E: class notnull (\n"), listDump);
         Assertions.assertTrue(
-                listDump.contains("def add: fn mut shared shallow (shared p0: any!): bool"),
-                listDump);
+                listDump.contains("def add: fn mut shallow (p0: shared any!): bool"), listDump);
     }
 
     @Test

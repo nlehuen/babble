@@ -43,7 +43,7 @@ Function badVol violates deterministic guarantee: mark function as volatile (or 
 ## Shared Java parameter annotation accepts shared parameter
 
 ```babble
-def keepShared = fn nothrow (shared h: MHT): MHT -> ( HF.echoShared(h) )
+def keepShared = fn nothrow (h: shared MHT): MHT -> ( HF.echoShared(h) )
 assert(keepShared(MH(7)).value == 7)
 ```
 
@@ -61,7 +61,7 @@ Borrowed parameter h escapes via .*: mark parameter as shared h
 ## Unique Java method annotation returns unique freezable list
 
 ```babble
-def makeFrozen = fn (): frozen java.util.List of int? -> ( freeze(UF.freshList()) )
+def makeFrozen = fn (): unique java.util.List of int? -> ( freeze(UF.freshList()) )
 def other = UF.unannotatedList()
 assert(makeFrozen().size() == 0 and other.size() == 0)
 ```
@@ -81,8 +81,8 @@ assert(useFixtures() == 9)
 ## Java SAM axiom with mut parameter enables mutating Consumer lambda
 
 ```babble
-axiom java.util.function.Consumer.accept: fn (mut x: any!): void
-def c: java.util.function.Consumer of Box = fn (mut b: Box) -> ( b.v += 1 )
+axiom java.util.function.Consumer.accept: fn (x: mut any!): void
+def c: java.util.function.Consumer of Box = fn (b: mut Box) -> ( b.v += 1 )
 def b = Box(1)
 c.accept(b)
 assert(b.v == 2)
@@ -91,8 +91,8 @@ assert(b.v == 2)
 ## Java SAM axiom with unique parameter enables consuming Consumer lambda
 
 ```babble
-axiom java.util.function.Consumer.accept: fn (unique x: any!): void
-def c: java.util.function.Consumer of Box = fn (unique b: Box) -> ( discard(freeze(move(b))) )
+axiom java.util.function.Consumer.accept: fn (x: mut unique any!): void
+def c: java.util.function.Consumer of Box = fn (b: mut unique Box) -> ( discard(freeze(move(b))) )
 c.accept(Box(3))
 assert(true)
 ```
@@ -100,9 +100,9 @@ assert(true)
 ## Java SAM axioms with shared and pure parameters plus unconstrained Runnable
 
 ```babble
-axiom java.util.function.Consumer.accept: fn (shared x: any!): void
-def c1: java.util.function.Consumer of Box = fn (shared b: Box) -> ( discard(b) )
-def r: java.lang.Runnable = fn () -> ( discard(1) )
+axiom java.util.function.Consumer.accept: fn (x: shared any!): void
+def c1: java.util.function.Consumer of Box = fn (b: shared Box) -> ( discard(b) )
+def r: mut shared java.lang.Runnable = fn () -> ( discard(1) )
 c1.accept(Box(1)); r.run()
 assert(true)
 ```
@@ -160,7 +160,7 @@ assert(checkEq())
 
 ```babble
 axiom java.util.Locale: class immutable ()
-def keep = fn (mut h: Holder, loc: java.util.Locale) -> ( h.x = loc )
+def keep = fn (h: mut Holder, loc: java.util.Locale) -> ( h.x = loc )
 def h = Holder(null)
 keep(h, java.util.Locale.ROOT)
 assert(h.x != null)
@@ -304,7 +304,7 @@ assert(java.util.Objects.nonNull(entry("a", 1)))
 ```babble
 axiom java.lang.Enum of E: class ( def compareTo: fn pure (o: E): int )
 axiom java.lang.String of X: class ()
-axiom java.util.List.add: fn mut (unique e: any!): bool
+axiom java.util.List.add: fn mut (e: mut unique any!): bool
 assert(true)
 ```
 
@@ -356,7 +356,7 @@ Duplicate axiom for member: java.lang.Math.abs
 ```babble
 def run = fn (): int -> (
     axiom a: fn mut (x: int): int
-    axiom b: fn (mut x: list of int): int
+    axiom b: fn (x: mut list of int): int
     axiom c: fn unique (): any
     axiom d: fn (xs: int?...): int
     axiom e: fn io shared (): int
@@ -368,7 +368,7 @@ assert(run() == 1)
 ## ModalKindTable rejects escaping Map.Entry parameter
 
 ```babble
-def keep = fn (mut h: Holder, e: java.util.Map.Entry of (any?, any?)) -> ( h.x = e )
+def keep = fn (h: mut Holder, e: java.util.Map.Entry of (any?, any?)) -> ( h.x = e )
 ```
 
 ```error
@@ -381,7 +381,7 @@ Borrowed parameter e escapes via field .x: mark parameter as shared e
 def RecM = record (v: int) ( def get = fn (): int -> ( this.v ) )
 def RecA = record (v: int, b: RecB?) ()
 def RecB = record (v: int, a: RecA?) ()
-def keep = fn (mut h: Holder, r: RecM, a: RecA) -> ( h.x = r; h.x = a )
+def keep = fn (h: mut Holder, r: RecM, a: RecA) -> ( h.x = r; h.x = a )
 def h = Holder(null)
 keep(h, RecM(1), RecA(2, RecB(3, null)))
 assert(h.x != null)
@@ -390,9 +390,9 @@ assert(h.x != null)
 ## ModalKindTable rejects mutually recursive records containing mutable field
 
 ```babble
-def MutA = record (b: MutB?) ()
-def MutB = record (a: MutA?, box: Box) ()
-def keep = fn (mut h: Holder, a: MutA) -> ( h.x = a )
+def MutA = class (def b: mut MutB?) ()
+def MutB = class (def a: mut MutA?, def box: mut Box) ()
+def keep = fn (h: mut Holder, a: MutA) -> ( h.x = a )
 ```
 
 ```error
@@ -403,7 +403,7 @@ Borrowed parameter a escapes via field .x: mark parameter as shared a
 
 ```babble
 def Stateless = object ( def tag = fn (): int -> ( 1 ) )
-def keep = fn (mut h: Holder, s) -> ( h.x = s )
+def keep = fn (h: mut Holder, s) -> ( h.x = s )
 def h = Holder(null)
 keep(h, Stateless)
 assert(h.x != null)
@@ -413,8 +413,8 @@ assert(h.x != null)
 
 ```babble
 def Stateful = object ( def tag = fn (): int -> ( this.n ); def n = 1 )
-def keep = fn (mut h: Holder, s) -> ( h.x = s )
-def outer = fn (mut h: Holder) -> ( keep(h, Stateful) )
+def keep = fn (h: mut Holder, s) -> ( h.x = s )
+def outer = fn (h: mut Holder) -> ( keep(h, Stateful) )
 ```
 
 ```error
@@ -425,7 +425,7 @@ Borrowed parameter s escapes via field .x: mark parameter as shared s
 
 ```babble
 def Pair2 of (A, B) = record (a: A, b: B) ()
-def keep of T = fn (mut h: Holder, p: Pair2 of (T, int)) -> ( h.x = p )
+def keep of T = fn (h: mut Holder, p: Pair2 of (T, int)) -> ( h.x = p )
 ```
 
 ```error
