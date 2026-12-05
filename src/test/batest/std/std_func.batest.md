@@ -52,7 +52,7 @@ assert(en.get(0).index == 0 and en.get(1).value == 20)
 ```babble
 def func = import("std/func")
 def arr = array of int(from: list(4, 5, 6))
-assert(func.seqArray(arr).toList() == list(4, 5, 6))
+assert(func.seqArray(freeze(move(arr))).toList() == list(4, 5, 6))
 assert((func.empty of int)().toList().size() == 0)
 assert(func.iterate(1, fn (x: int): int -> (x * 2)).take(5).toList() == list(1, 2, 4, 8, 16))
 assert(func.generate(fn (): int -> (7)).take(3).toList() == list(7, 7, 7))
@@ -81,13 +81,13 @@ assert(func.seq(1..5).none(fn (x: int): bool -> (x < 0)))
 ## `Seq` terminal sinks: `minBy`, `maxBy`, `groupBy` and `for`-loop
 
 ```babble
-def func = import("std/func")
-def ws = list("hi", "world", "a")
-assert(func.seq(ws).minBy(fn (s: string): int -> (s.length())) == "a")
-assert(func.seq(ws).maxBy(fn (s: string): int -> (s.length())) == "world")
-assert(func.seq(1..4).groupBy(fn (x: int): int -> (x mod 2)).get(0) == list(2, 4))
+def f = import("std/func")
+def ws = freeze(list("hi", "world", "a"))
+assert(f.seq(ws).minBy(fn (s: string): int -> (s.length())) == "a")
+assert(f.seq(ws).maxBy(fn (s: string): int -> (s.length())) == "world")
+assert(f.seq(1..4).groupBy(fn (x: int): int -> (x mod 2)).get(0) == list(2, 4))
 var acc = 0
-for x in func.seq(1..3).map(fn (n: int): int -> (n * 2)) then (acc += x)
+for x in f.seq(1..3).map(fn (n: int): int -> (n * 2)) then (acc += x)
 assert(acc == 12)
 ```
 

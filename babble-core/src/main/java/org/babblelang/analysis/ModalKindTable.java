@@ -295,6 +295,10 @@ final class ModalKindTable {
         try {
             for (TypeDescriptor.Member member : node.members.values()) {
                 if (member.isMethod() || member.hasFunction) {
+                    if (member.isMethod() && hasMutMethod(node, member)) {
+                        kind = ModalKind.NEVER;
+                        break;
+                    }
                     continue;
                 }
                 if (member.isMutable()) {
@@ -331,6 +335,21 @@ final class ModalKindTable {
         }
         assumed = outerAssumed || (assumed && !inProgress.isEmpty());
         return kind;
+    }
+
+    private boolean hasMutMethod(TypeDescriptor node, TypeDescriptor.Member member) {
+        Type mt = types.memberType(node, member);
+        if (mt instanceof Type.Function tf) {
+            return tf.effects().mutThis();
+        }
+        if (mt instanceof Type.Overloaded ov) {
+            for (Type.Function alt : ov.alternatives()) {
+                if (alt.effects().mutThis()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean hasFields(TypeDescriptor node) {
@@ -431,6 +450,10 @@ final class ModalKindTable {
         try {
             for (TypeDescriptor.Member member : node.members.values()) {
                 if (member.isMethod() || member.hasFunction) {
+                    if (member.isMethod() && hasMutMethod(node, member)) {
+                        kind = ModalKind.NEVER;
+                        break;
+                    }
                     continue;
                 }
                 Type mt = types.memberType(node, member);

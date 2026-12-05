@@ -505,15 +505,19 @@ final class InitEffectAnalyzer {
                 w.reportOnce("Use of moved variable " + decl.name(), site);
                 continue;
             }
-            if (w.flow.heap.isOwnedShell(ref)) {
-                EffectEscapeRules.demoteToShared(w.state, ref);
-            }
-            if (scopeEscaped.contains(decl)) {
-                w.markStoredRef(ref, destination, site);
-            }
             Boolean innerShallow = scopeMutated.get(decl);
             if (innerShallow != null) {
                 w.recordTargetMutation(ref, site, destination, site, innerShallow);
+            }
+            if (w.flow.heap.isOwnedShell(ref)) {
+                if (typeDecl != null) {
+                    EffectEscapeRules.demoteKeepLocalFresh(w.state, ref);
+                } else {
+                    EffectEscapeRules.demoteToShared(w.state, ref);
+                }
+            }
+            if (scopeEscaped.contains(decl) && typeDecl == null) {
+                w.markStoredRef(ref, destination, site);
             }
             if (w.config.paramIndex().containsKey(decl)
                     || w.config.pseudoForwarded().containsKey(decl)

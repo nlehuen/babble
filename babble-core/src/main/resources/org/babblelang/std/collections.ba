@@ -16,11 +16,11 @@ export def TreeSet = colTree.TreeSet
 export def TreeMap = colTree.TreeMap
 
 ;; Portable constructors (parity across portable and JVM overlays)
-export def arrayList = fn of T (): colList.ArrayList of T -> (colList.ArrayList())
-export def linkedHashSet = fn of T (): colHash.LinkedHashSet of T -> (colHash.LinkedHashSet())
-export def linkedHashMap = fn of (K, V) (): colHash.LinkedHashMap of (K, V) -> (colHash.LinkedHashMap())
-export def treeSet = fn of T (shared cmp: (fn (T, T): int)? = null): colTree.TreeSet of T -> (colTree.TreeSet(cmp))
-export def treeMap = fn of (K, V) (shared cmp: (fn (K, K): int)? = null): colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
+export def arrayList = fn of T (): mut unique colList.ArrayList of T -> (colList.ArrayList())
+export def linkedHashSet = fn of T (): mut unique colHash.LinkedHashSet of T -> (colHash.LinkedHashSet())
+export def linkedHashMap = fn of (K, V) (): mut unique colHash.LinkedHashMap of (K, V) -> (colHash.LinkedHashMap())
+export def treeSet = fn of T (cmp: shared (fn (T, T): int)? = null): mut unique colTree.TreeSet of T -> (colTree.TreeSet(cmp))
+export def treeMap = fn of (K, V) (cmp: shared (fn (K, K): int)? = null): mut unique colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
 
 ;; Richer portable structures
 export def Deque = colExtra.Deque

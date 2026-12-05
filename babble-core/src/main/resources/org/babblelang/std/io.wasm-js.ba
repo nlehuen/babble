@@ -45,9 +45,9 @@ def parseHostError = fn (raw: string, p: string?): core.IoError -> (
 )
 
 def JsFileReader = class (
-    private def inner: core.BytesReader
+    private def inner: mut core.BytesReader
 ) implements core.FileReader (
-    def read = fn io mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         this.inner.read(buf, offset, len)
     )
     def close = fn io mut (): null -> (this.inner.close())
@@ -57,7 +57,7 @@ def JsFileWriter = class (
     private def pathStr: string,
     private def append: bool
 ) implements core.FileWriter (
-    private def buf: core.BytesWriter = core.BytesWriter(64)
+    private def buf: mut core.BytesWriter = core.BytesWriter(64)
     private var flushedOnce: bool = false
 
     def write = fn io mut (src: array of byte, offset: int = 0, len: int = -1): int -> (
@@ -77,7 +77,7 @@ def JsFileWriter = class (
 )
 
 def JsFs = class () implements core.Fs (
-    def readBytes = fn io (p: core.Path | string): unique array of byte -> (
+    def readBytes = fn io (p: core.Path | string): mut unique array of byte -> (
         def ps = core.pathString(p)
         def res = wasm.babble_io.fs_read_hex(ps)
         if res.startsWith("ERR:") then (throw parseHostError(res.substring(4), ps))
@@ -92,11 +92,11 @@ def JsFs = class () implements core.Fs (
         out
     )
 
-    def openRead = fn io (p: core.Path | string): unique core.FileReader -> (
+    def openRead = fn io (p: core.Path | string): mut unique core.FileReader -> (
         JsFileReader(core.BytesReader(this.readBytes(p)))
     )
 
-    def openWrite = fn io (p: core.Path | string, append: bool = false): unique core.FileWriter -> (
+    def openWrite = fn io (p: core.Path | string, append: bool = false): mut unique core.FileWriter -> (
         JsFileWriter(core.pathString(p), append)
     )
 
@@ -119,11 +119,11 @@ def JsFs = class () implements core.Fs (
     def isFile = fn io (p: core.Path | string): bool -> (wasm.babble_io.fs_is_file(core.pathString(p)) != 0)
     def isDir = fn io (p: core.Path | string): bool -> (wasm.babble_io.fs_is_dir(core.pathString(p)) != 0)
 
-    def listDir = fn io (p: core.Path | string): list of string -> (
+    def listDir = fn io (p: core.Path | string): mut unique list of string -> (
         def ps = core.pathString(p)
         def raw = wasm.babble_io.fs_list_dir(ps)
         if raw.startsWith("ERR:") then (throw parseHostError(raw.substring(4), ps))
-        def out: list of string = list()
+        def out = list of string ()
         if raw.length() > 0 then (
             var start = 0
             var i = 0
@@ -173,7 +173,7 @@ def JsFs = class () implements core.Fs (
 )
 
 def JsEmptyStdin = class () implements core.Reader (
-    def read = fn io mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (0)
+    def read = fn io mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (0)
 )
 
 def JsStdWriter = class (private def isErr: bool) implements core.Writer (
@@ -195,9 +195,9 @@ def JsStdWriter = class (private def isErr: bool) implements core.Writer (
 )
 
 export def fs: core.Fs = JsFs()
-export def stdin: core.Reader = JsEmptyStdin()
-export def stdout: core.Writer = JsStdWriter(false)
-export def stderr: core.Writer = JsStdWriter(true)
+export def stdin: mut core.Reader = JsEmptyStdin()
+export def stdout: mut core.Writer = JsStdWriter(false)
+export def stderr: mut core.Writer = JsStdWriter(true)
 
 export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
 export def writeText = fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): null -> (

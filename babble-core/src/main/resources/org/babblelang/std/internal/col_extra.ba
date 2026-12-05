@@ -39,24 +39,8 @@ def compareValues = fn (a: any?, b: any?): int -> (
         )
 )
 
-def DequeIterator of T = class (
-    private def buf: array of ((colList.Box of T)?),
-    private def head: int,
-    private def count: int
-) implements Iterator of T (
-    private var i: int = 0
-    def hasNext = fn (): bool -> (this.i < this.count)
-    def next = fn mut (): T -> (
-        if this.i >= this.count then (throw exception("No more elements"))
-        def mask = this.buf.size() - 1
-        def v = this.buf.get((this.head + this.i) & mask)!.value
-        this.i += 1
-        v
-    )
-)
-
 export def Deque of T = class () implements Iterable of T (
-    private var buf: array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
+    private var buf: mut array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
     private var head: int = 0
     private var tail: int = 0
     private var count: int = 0
@@ -80,7 +64,7 @@ export def Deque of T = class () implements Iterable of T (
     def size = fn (): int -> (this.count)
     def isEmpty = fn (): bool -> (this.count == 0)
 
-    def pushFirst = fn mut (shared value: T): null -> (
+    def pushFirst = fn mut (value: T): null -> (
         if this.count == this.buf.size() then (this.grow())
         def mask = this.buf.size() - 1
         this.head = (this.head - 1) & mask
@@ -89,7 +73,7 @@ export def Deque of T = class () implements Iterable of T (
         null
     )
 
-    def pushLast = fn mut (shared value: T): null -> (
+    def pushLast = fn mut (value: T): null -> (
         if this.count == this.buf.size() then (this.grow())
         def mask = this.buf.size() - 1
         this.buf.set(this.tail, colList.Box(value))
@@ -137,18 +121,32 @@ export def Deque of T = class () implements Iterable of T (
         null
     )
 
-    def iterator = fn shared (): Iterator of T -> (
-        DequeIterator(this.buf, this.head, this.count)
+    def iterator = fn (): mut borrowed Iterator of T -> (
+        def buf = this.buf
+        def head = this.head
+        def count = this.count
+        def Iter = class () implements Iterator of T (
+            private var i: int = 0
+            def hasNext = fn (): bool -> (this.i < count)
+            def next = fn mut (): T -> (
+                if this.i >= count then (throw exception("No more elements"))
+                def mask = buf.size() - 1
+                def v = buf.get((head + this.i) & mask)!.value
+                this.i += 1
+                v
+            )
+        )
+        Iter()
     )
 )
 
 export def PriorityQueue of T = class (
-    private def cmp: (fn (T, T): int)? = null
+    private def cmp: (fn (borrowed T, borrowed T): int)? = null
 ) (
-    private var heap: array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
+    private var heap: mut array of ((colList.Box of T)?) = (array of ((colList.Box of T)?))(8)
     private var len: int = 0
 
-    private def compareItems = fn (a: T, b: T): int -> (
+    private def compareItems = fn (a: borrowed T, b: borrowed T): int -> (
         def c = this.cmp
         if c != null then (c(a, b)) else (compareValues(a, b))
     )
@@ -171,7 +169,7 @@ export def PriorityQueue of T = class (
         if this.len == 0 then (null) else (this.heap.get(0)!.value)
     )
 
-    def push = fn mut (shared value: T): null -> (
+    def push = fn mut (value: T): null -> (
         if this.len >= this.heap.size() then (this.grow())
         var idx = this.len
         this.len += 1
@@ -227,7 +225,7 @@ export def PriorityQueue of T = class (
 )
 
 export def BitSet = class (initialBits: int = 64) (
-    private var words: array of long = array of long (
+    private var words: mut array of long = array of long (
         if initialBits <= 0 then (1) else (((initialBits - 1) >>> 6) + 1)
     )
 
@@ -241,7 +239,7 @@ export def BitSet = class (initialBits: int = 64) (
             next.set(i, this.words.get(i))
             i += 1
         )
-        this.words = next
+        this.words = move(next)
         null
     )
 
@@ -350,7 +348,7 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
-    def bitAnd = fn (other: BitSet): BitSet -> (
+    def bitAnd = fn (other: BitSet): mut unique BitSet -> (
         def n = if this.words.size() < other.wordCount() then (this.words.size()) else (other.wordCount())
         def out = BitSet(n * 64)
         var i = 0
@@ -361,7 +359,7 @@ export def BitSet = class (initialBits: int = 64) (
         out
     )
 
-    def bitOr = fn (other: BitSet): BitSet -> (
+    def bitOr = fn (other: BitSet): mut unique BitSet -> (
         def n = if this.words.size() > other.wordCount() then (this.words.size()) else (other.wordCount())
         def out = BitSet(n * 64)
         var i = 0
@@ -372,7 +370,7 @@ export def BitSet = class (initialBits: int = 64) (
         out
     )
 
-    def bitXor = fn (other: BitSet): BitSet -> (
+    def bitXor = fn (other: BitSet): mut unique BitSet -> (
         def n = if this.words.size() > other.wordCount() then (this.words.size()) else (other.wordCount())
         def out = BitSet(n * 64)
         var i = 0
@@ -386,11 +384,11 @@ export def BitSet = class (initialBits: int = 64) (
 
 export def LruCache of (K, V) = class (cap: int) (
     private def maxCapacity: int = if cap <= 0 then (throw exception("LruCache capacity must be positive")) else (cap)
-    private var keys: array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(if cap < 1 then (1) else (cap))
-    private var vals: array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(if cap < 1 then (1) else (cap))
-    private var prevOrd: array of int = array of int (if cap < 1 then (1) else (cap))
-    private var nextOrd: array of int = array of int (if cap < 1 then (1) else (cap))
-    private var alive: array of bool = array of bool (if cap < 1 then (1) else (cap))
+    private var keys: mut array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(if cap < 1 then (1) else (cap))
+    private var vals: mut array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(if cap < 1 then (1) else (cap))
+    private var prevOrd: mut array of int = array of int (if cap < 1 then (1) else (cap))
+    private var nextOrd: mut array of int = array of int (if cap < 1 then (1) else (cap))
+    private var alive: mut array of bool = array of bool (if cap < 1 then (1) else (cap))
     private var count: int = 0
     private var head: int = -1
     private var tail: int = -1
@@ -413,7 +411,7 @@ export def LruCache of (K, V) = class (cap: int) (
         null
     )
 
-    private def findIdx = fn (key: K): int -> (
+    private def findIdx = fn (key: borrowed K): int -> (
         var cur = this.head
         while cur >= 0 then (
             if colList.keyEq(this.keys.get(cur)!.value, key) then (return cur)
@@ -424,9 +422,9 @@ export def LruCache of (K, V) = class (cap: int) (
 
     def size = fn (): int -> (this.count)
     def capacity = fn (): int -> (this.maxCapacity)
-    def containsKey = fn (key: K): bool -> (this.findIdx(key) >= 0)
+    def containsKey = fn (key: borrowed K): bool -> (this.findIdx(key) >= 0)
 
-    def get = fn mut (key: K): V? -> (
+    def get = fn mut (key: borrowed K): V? -> (
         def idx = this.findIdx(key)
         if idx < 0 then (return null)
         if idx != this.head then (
@@ -436,7 +434,7 @@ export def LruCache of (K, V) = class (cap: int) (
         this.vals.get(idx)!.value
     )
 
-    def put = fn mut (shared key: K, shared value: V): V? -> (
+    def put = fn mut (key: K, value: V): V? -> (
         def idx = this.findIdx(key)
         if idx >= 0 then (
             def prev = this.vals.get(idx)!.value
@@ -469,7 +467,7 @@ export def LruCache of (K, V) = class (cap: int) (
         null
     )
 
-    def remove = fn mut (key: K): V? -> (
+    def remove = fn mut (key: borrowed K): V? -> (
         def idx = this.findIdx(key)
         if idx < 0 then (return null)
         def prev = this.vals.get(idx)!.value

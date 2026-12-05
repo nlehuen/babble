@@ -1712,7 +1712,6 @@ final class AliasHeap {
                 case NodeId.This ignored -> hasThis = true;
                 case NodeId.External ignored -> hasExternal = true;
                 case NodeId.OuterBinding ob -> {
-                    hasExternal = true;
                     if (outers == null) {
                         outers = new LinkedHashSet<>();
                     }

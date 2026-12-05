@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.parser.BabbleParser;
@@ -23,18 +24,31 @@ final class CollectionCallChecker {
     }
 
     Type coreCollectionCall(
-            String kind, List<Type> explicitArgs, BabbleParser.CallContext ctx, Type expected) {
+            String kind,
+            List<Type> explicitArgs,
+            List<Capability> explicitCaps,
+            BabbleParser.CallContext ctx,
+            Type expected) {
         if ("array".equals(kind)) {
-            return checkArrayCall(explicitArgs, ctx, expected);
+            Capability explicitElemCap =
+                    explicitCaps != null && explicitCaps.size() == 1 ? explicitCaps.get(0) : null;
+            return checkArrayCall(explicitArgs, explicitElemCap, ctx, expected);
         }
         CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
         List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
         List<Type> expectedTypeArgs =
                 extractExpectedCollectionArgs(expected, spec.backingInterface, spec.typeArity);
+        List<Capability> expectedCaps =
+                extractExpectedCollectionCaps(expected, spec.backingInterface, spec.typeArity);
+        List<Capability> resolvedCaps =
+                explicitCaps != null && explicitCaps.size() == spec.typeArity
+                        ? explicitCaps
+                        : expectedCaps;
         if (spec == CoreCollectionSpec.ENTRY) {
-            return checkEntryCall(args, explicitArgs, expectedTypeArgs, ctx);
+            return checkEntryCall(args, explicitArgs, expectedTypeArgs, resolvedCaps, ctx);
         }
-        return checkContainerFactoryCall(spec, args, explicitArgs, expectedTypeArgs, ctx);
+        return checkContainerFactoryCall(
+                spec, args, explicitArgs, expectedTypeArgs, resolvedCaps, ctx);
     }
 
     Type arrayOfCall(Type.ArrayOfFactory factory, BabbleParser.CallContext ctx, Type expected) {
@@ -49,6 +63,7 @@ final class CollectionCallChecker {
         }
         Type explicitElem = factory.element();
         Type expectedElem = explicitElem == null ? extractExpectedArrayElement(expected) : null;
+        Capability expectedElemCap = extractExpectedArrayElementCap(expected);
         Type hintElem = explicitElem != null ? explicitElem : expectedElem;
 
         if (args.isEmpty()) {
@@ -60,7 +75,9 @@ final class CollectionCallChecker {
                 checker.warn("Generic array creation: " + new Type.Array(hintElem), ctx);
                 return Type.ERROR;
             }
-            return new Type.Array(hintElem);
+            return expectedElemCap != null
+                    ? new Type.Array(hintElem, expectedElemCap)
+                    : new Type.Array(hintElem);
         }
 
         List<BabbleParser.ExpressionContext> exprs = new ArrayList<>(args.size());
@@ -101,7 +118,9 @@ final class CollectionCallChecker {
             checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
             return Type.ERROR;
         }
-        return new Type.Array(elem);
+        return expectedElemCap != null
+                ? new Type.Array(elem, expectedElemCap)
+                : new Type.Array(elem);
     }
 
     private void synthAll(List<BabbleParser.CallParameterContext> args) {
@@ -134,6 +153,38 @@ final class CollectionCallChecker {
         return null;
     }
 
+    private List<Capability> extractExpectedCollectionCaps(
+            Type expected, Class<?> targetClass, int arity) {
+        if (expected == null || expected == Type.ERROR || expected == Type.NOTHING) {
+            return null;
+        }
+        Type base = Type.withoutNull(expected);
+        if (base instanceof Type.JavaInstance ji && ji.typeArgCapabilities().size() == arity) {
+            if (ji.type().isAssignableFrom(targetClass)
+                    || (arity == 1
+                            && (ji.type() == Iterable.class || ji.type() == Collection.class))) {
+                List<Capability> out = new ArrayList<>(arity);
+                for (Capability c : ji.typeArgCapabilities()) {
+                    out.add(c.isBorrowed() ? Capability.CONST_SHARED : c);
+                }
+                return out;
+            }
+        }
+        return null;
+    }
+
+    private static Capability extractExpectedArrayElementCap(Type expected) {
+        if (expected == null || expected == Type.ERROR || expected == Type.NOTHING) {
+            return null;
+        }
+        Type base = Type.withoutNull(expected);
+        if (base instanceof Type.Array arr) {
+            Capability c = arr.elementCapability();
+            return c.isBorrowed() ? Capability.CONST_SHARED : c;
+        }
+        return null;
+    }
+
     private Type extractExpectedArrayElement(Type expected) {
         if (expected == null || expected == Type.ERROR || expected == Type.NOTHING) {
             return null;
@@ -162,11 +213,18 @@ final class CollectionCallChecker {
     }
 
     private Type checkArrayCall(
-            List<Type> explicitArgs, BabbleParser.CallContext ctx, Type expected) {
+            List<Type> explicitArgs,
+            Capability explicitElemCap,
+            BabbleParser.CallContext ctx,
+            Type expected) {
         List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
         Type explicitElem =
                 explicitArgs != null && explicitArgs.size() == 1 ? explicitArgs.get(0) : null;
         Type expectedElem = explicitElem == null ? extractExpectedArrayElement(expected) : null;
+        Capability elemCap =
+                explicitElemCap != null
+                        ? explicitElemCap
+                        : extractExpectedArrayElementCap(expected);
         Type hintElem = explicitElem != null ? explicitElem : expectedElem;
 
         if (args.isEmpty()) {
@@ -213,7 +271,7 @@ final class CollectionCallChecker {
                 checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
                 return Type.ERROR;
             }
-            return new Type.Array(elem);
+            return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
         }
 
         if (name0 == null) {
@@ -234,7 +292,7 @@ final class CollectionCallChecker {
                         ctx);
                 return Type.ERROR;
             }
-            return new Type.Array(elem);
+            return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
         }
 
         synthAll(args);
@@ -255,6 +313,7 @@ final class CollectionCallChecker {
             List<BabbleParser.CallParameterContext> args,
             List<Type> explicitArgs,
             List<Type> expectedArgs,
+            List<Capability> resolvedCaps,
             BabbleParser.CallContext ctx) {
         if (args.size() != 2) {
             checker.warn(
@@ -299,9 +358,13 @@ final class CollectionCallChecker {
         if (explicitArgs != null) {
             checker.subsumes(args.get(keyIdx).expression(), k, explicitArgs.get(0));
             checker.subsumes(args.get(valIdx).expression(), v, explicitArgs.get(1));
-            return new Type.JavaInstance(Map.Entry.class, explicitArgs);
+            return resolvedCaps != null
+                    ? new Type.JavaInstance(Map.Entry.class, explicitArgs, resolvedCaps)
+                    : new Type.JavaInstance(Map.Entry.class, explicitArgs);
         }
-        return new Type.JavaInstance(Map.Entry.class, List.of(k, v));
+        return resolvedCaps != null
+                ? new Type.JavaInstance(Map.Entry.class, List.of(k, v), resolvedCaps)
+                : new Type.JavaInstance(Map.Entry.class, List.of(k, v));
     }
 
     /**
@@ -314,6 +377,7 @@ final class CollectionCallChecker {
             List<BabbleParser.CallParameterContext> args,
             List<Type> explicitArgs,
             List<Type> expectedArgs,
+            List<Capability> resolvedCaps,
             BabbleParser.CallContext ctx) {
         String kind = spec.kind;
         Class<?> javaClass = spec.backingInterface;
@@ -469,8 +533,10 @@ final class CollectionCallChecker {
                 return Type.ERROR;
             }
         }
-        return new Type.JavaInstance(
-                javaClass, isMap ? List.of(primaryType, secondaryType) : List.of(primaryType));
+        List<Type> resArgs = isMap ? List.of(primaryType, secondaryType) : List.of(primaryType);
+        return resolvedCaps != null && resolvedCaps.size() == resArgs.size()
+                ? new Type.JavaInstance(javaClass, resArgs, resolvedCaps)
+                : new Type.JavaInstance(javaClass, resArgs);
     }
 
     private Type[] checkSeqPositionalElements(

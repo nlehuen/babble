@@ -367,7 +367,20 @@ final class JavaCallSolver {
         if (recordTarget) {
             solver.recordConstructor(winner, varArgs, ctx);
         }
-        return new Type.JavaInstance(java, Arrays.stream(classParams).map(solved::get).toList());
+        List<Type> solvedArgs = Arrays.stream(classParams).map(solved::get).toList();
+        if (expected != null
+                && Type.withoutNull(expected) instanceof Type.JavaInstance expJi
+                && expJi.type().isAssignableFrom(java)
+                && expJi.typeArgCapabilities().size() == solvedArgs.size()) {
+            List<org.babblelang.analysis.model.Capability> caps =
+                    new ArrayList<>(solvedArgs.size());
+            for (org.babblelang.analysis.model.Capability c : expJi.typeArgCapabilities()) {
+                caps.add(
+                        c.isBorrowed() ? org.babblelang.analysis.model.Capability.CONST_SHARED : c);
+            }
+            return new Type.JavaInstance(java, solvedArgs, caps);
+        }
+        return new Type.JavaInstance(java, solvedArgs);
     }
 
     Type javaMethodCall(

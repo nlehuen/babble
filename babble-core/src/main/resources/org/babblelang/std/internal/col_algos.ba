@@ -1,14 +1,14 @@
 ;; Internal Layer 1: Portable collection & array algorithms (BIP051-D10).
 ;; Stable bottom-up merge sort, binary search, reverse, swap, fill, copyOf.
 
-export def swap = fn of T (mut shared xs: list of T, i: int, j: int): null -> (
+export def swap = fn of T (xs: mut list of T, i: int, j: int): null -> (
     def tmp = xs.get(i)
     xs.set(i, xs.get(j))
     xs.set(j, tmp)
     null
 )
 
-export def reverse = fn of T (mut shared xs: list of T): null -> (
+export def reverse = fn of T (xs: mut list of T): null -> (
     var lo = 0
     var hi = xs.size() - 1
     while lo < hi then (
@@ -21,7 +21,7 @@ export def reverse = fn of T (mut shared xs: list of T): null -> (
     null
 )
 
-export def fill = fn of T (mut shared xs: list of T, shared value: T): null -> (
+export def fill = fn of T (xs: mut list of T, value: shared T): null -> (
     var i = 0
     def n = xs.size()
     while i < n then (
@@ -31,8 +31,8 @@ export def fill = fn of T (mut shared xs: list of T, shared value: T): null -> (
     null
 )
 
-export def copyOf = fn of T (shared xs: list of T): list of T -> (
-    def out: list of T = list()
+export def copyOf = fn of T (xs: list of T): mut unique list of T -> (
+    def out = list of T ()
     var i = 0
     def n = xs.size()
     while i < n then (
@@ -43,10 +43,10 @@ export def copyOf = fn of T (shared xs: list of T): list of T -> (
 )
 
 ;; Stable bottom-up merge sort over list of T using an arbitrary comparison function
-export def sortBy = fn of T calling cmp (mut shared xs: list of T, cmp: fn (T, T): int): null -> (
+export def sortBy = fn of T calling cmp (xs: mut list of T, cmp: fn (T, T): int): null -> (
     def n = xs.size()
     if n <= 1 then (return null)
-    def aux: list of T = copyOf(xs)
+    def aux = copyOf(xs)
     var width = 1
     while width < n then (
         var left = 0
@@ -90,7 +90,7 @@ export def sortBy = fn of T calling cmp (mut shared xs: list of T, cmp: fn (T, T
     null
 )
 
-export def sort = fn of (T: Comparable of T) (mut shared xs: list of T): null -> (
+export def sort = fn of (T: Comparable of T) (xs: mut list of T): null -> (
     sortBy(xs, fn (a: T, b: T): int -> (a.compareTo(b)))
 )
 
@@ -113,7 +113,7 @@ export def binarySearch = fn of (T: Comparable of T) (xs: list of T, key: T): in
 
 ;; Stable bottom-up merge sort for primitive & reference arrays
 
-def sortIntArray = fn (mut arr: array of int): null -> (
+def sortIntArray = fn (arr: mut array of int): null -> (
     def n = arr.size()
     if n <= 1 then (return null)
     def aux = array of int (n)
@@ -143,7 +143,7 @@ def sortIntArray = fn (mut arr: array of int): null -> (
     null
 )
 
-def sortLongArray = fn (mut arr: array of long): null -> (
+def sortLongArray = fn (arr: mut array of long): null -> (
     def n = arr.size()
     if n <= 1 then (return null)
     def aux = array of long (n)
@@ -173,7 +173,7 @@ def sortLongArray = fn (mut arr: array of long): null -> (
     null
 )
 
-def sortDoubleArray = fn (mut arr: array of double): null -> (
+def sortDoubleArray = fn (arr: mut array of double): null -> (
     def n = arr.size()
     if n <= 1 then (return null)
     def aux = array of double (n)
@@ -203,7 +203,7 @@ def sortDoubleArray = fn (mut arr: array of double): null -> (
     null
 )
 
-def sortStringArray = fn (mut arr: array of string): null -> (
+def sortStringArray = fn (arr: mut array of string): null -> (
     def n = arr.size()
     if n <= 1 then (return null)
     def aux = (array of string?)(n)

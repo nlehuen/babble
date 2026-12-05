@@ -37,7 +37,7 @@ export def Metadata = record (
 ) ()
 
 export def Reader = interface (
-    def read: fn io mut (mut buf: array of byte, offset: int = ..., len: int = ...): int
+    def read: fn io mut (buf: mut array of byte, offset: int = ..., len: int = ...): int
 )
 
 export def Writer = interface (
@@ -54,11 +54,11 @@ export def SEEK_CUR: int = 1
 export def SEEK_END: int = 2
 
 export def BytesReader = class (
-    private def unique data: array of byte
+    private def data: array of byte
 ) implements Reader, Seeker, Closer (
     private var pos: int = 0
 
-    def read = fn mut (mut buf: array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn mut (buf: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (buf.size() - offset) else (len)
         if offset < 0 or actualLen < 0 or offset + actualLen > buf.size() then (
             throw IoError(IoErrorKind.INVALID_DATA, "Invalid buffer range")
@@ -88,7 +88,7 @@ export def BytesReader = class (
 )
 
 export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Closer (
-    private var buf: array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
+    private var buf: mut array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
     private var len: int = 0
 
     private def ensure = fn mut (minCap: int): null -> (
@@ -125,7 +125,7 @@ export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Cl
     def close = fn mut (): null -> (null)
     def size = fn (): int -> (this.len)
 
-    def toBytes = fn (): unique array of byte -> (
+    def toBytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.len)
         var i = 0
         while i < this.len then (
@@ -138,7 +138,7 @@ export def BytesWriter = class (initialCapacity: int = 64) implements Writer, Cl
     def toUtf8String = fn (): string -> (text.decodeUtf8Lossy(this.toBytes()))
 )
 
-export def copy = fn io (mut src: Reader, mut dst: Writer, bufSize: int = 8192): long -> (
+export def copy = fn io (src: mut Reader, dst: mut Writer, bufSize: int = 8192): long -> (
     def sz = if bufSize <= 0 then (8192) else (bufSize)
     def buf = array of byte (sz)
     var total = 0L
@@ -156,21 +156,21 @@ export def copy = fn io (mut src: Reader, mut dst: Writer, bufSize: int = 8192):
     total
 )
 
-export def readAllBytes = fn io (mut src: Reader): unique array of byte -> (
+export def readAllBytes = fn io (src: mut Reader): mut unique array of byte -> (
     def out = BytesWriter(64)
     copy(src, out, 4096)
     out.toBytes()
 )
 
-export def readAllText = fn io (mut src: Reader): string -> (
+export def readAllText = fn io (src: mut Reader): string -> (
     text.decodeUtf8Lossy(readAllBytes(src))
 )
 
 export def BufferedReader = class (
-    private def shared inner: Reader,
+    private def inner: mut shared Reader,
     bufSize: int = 4096
 ) implements Reader (
-    private def buf: array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
+    private def buf: mut array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
     private var pos: int = 0
     private var limit: int = 0
 
@@ -180,7 +180,7 @@ export def BufferedReader = class (
         this.limit > 0
     )
 
-    def read = fn io mut (mut dst: array of byte, offset: int = 0, len: int = -1): int -> (
+    def read = fn io mut (dst: mut array of byte, offset: int = 0, len: int = -1): int -> (
         def actualLen = if len < 0 then (dst.size() - offset) else (len)
         if actualLen == 0 then (return 0)
         if this.pos >= this.limit then (
@@ -230,10 +230,10 @@ export def BufferedReader = class (
 )
 
 export def BufferedWriter = class (
-    private def shared inner: Writer,
+    private def inner: mut shared Writer,
     bufSize: int = 4096
 ) implements Writer (
-    private def buf: array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
+    private def buf: mut array of byte = array of byte (if bufSize <= 0 then (4096) else (bufSize))
     private var len: int = 0
 
     def flush = fn io mut (): null -> (
@@ -280,7 +280,7 @@ export def BufferedWriter = class (
 
 ;; Deterministic resource disposal with @BORROWED callback enforcement (BIP051-D7).
 ;; Requiring a unique (or deeply immutable) return from f statically prevents returning res.
-export def using = fn of (R: Closer, T) io calling f (unique res: R, f: fn (mut R): unique T): unique T -> (
+export def using = fn of (R: Closer, T) io calling f (res: mut unique R, f: fn (mut R): mut unique T): mut unique T -> (
     try (
         f(res)
     ) finally (
@@ -312,7 +312,7 @@ export def Path = record (
     def normalize = fn (): Path -> (
         def s = normalizeSlashes(this.raw)
         def abs = s.length() > 0 and s.charAt(0) == '/'
-        def parts: list of string = list()
+        def parts = list of string ()
         var start = 0
         var i = 0
         while i <= s.length() then (
@@ -395,9 +395,9 @@ export def FileReader = interface extends Reader, Closer ()
 export def FileWriter = interface extends Writer, Closer ()
 
 export def Fs = interface (
-    def openRead: fn io (p: Path | string): unique FileReader
-    def openWrite: fn io (p: Path | string, append: bool = ...): unique FileWriter
-    def readBytes: fn io (p: Path | string): unique array of byte
+    def openRead: fn io (p: Path | string): mut unique FileReader
+    def openWrite: fn io (p: Path | string, append: bool = ...): mut unique FileWriter
+    def readBytes: fn io (p: Path | string): mut unique array of byte
     def readText: fn io (p: Path | string): string
     def writeBytes: fn io (p: Path | string, data: array of byte): null
     def writeText: fn io (p: Path | string, content: string): null

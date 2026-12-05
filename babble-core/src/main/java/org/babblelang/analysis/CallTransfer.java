@@ -636,7 +636,10 @@ final class CallTransfer {
                         port);
             }
             if (!borrowP) {
-                if (!port.isDeeplyImmutable(arg.type()) && !arg.effectiveRef().isEmpty()) {
+                if (!port.isDeeplyImmutable(arg.type())
+                        && !(arg.capability() != null
+                                && arg.capability().guaranteesDeepImmutability())
+                        && !arg.effectiveRef().isEmpty()) {
                     nonBorrowArgNodes.addAll(arg.effectiveRef().nodes());
                 }
                 applyNonBorrowArgEscape(
@@ -1019,6 +1022,9 @@ final class CallTransfer {
             EffectFlowState state,
             EffectDiagnosticPort port) {
         ValueRef effRef = arg.effectiveRef();
+        if (arg.capability() != null && arg.capability().guaranteesDeepImmutability()) {
+            return;
+        }
         RootSummary recvShellOwners =
                 !recvRef.isEmpty()
                         ? state.flow.heap.owners(recvRef.nodes(), true)
@@ -1215,6 +1221,7 @@ final class CallTransfer {
                             || (!f.aliasesElements()
                                     && isSoleLastUseUniqueArg(input, arg, state, port));
             if (!port.isDeeplyImmutable(arg.type())
+                    && !(arg.capability() != null && arg.capability().guaranteesDeepImmutability())
                     && !arg.effectiveRef().isEmpty()
                     && (f.aliasesElements()
                             || !(f.skipBorrowedImmutableElemContainers()
@@ -1332,6 +1339,9 @@ final class CallTransfer {
             boolean resultDiscarded,
             EffectFlowState state,
             EffectDiagnosticPort port) {
+        if (resultDiscarded) {
+            return ValueRef.EMPTY;
+        }
         ValueRef out = ValueRef.EMPTY;
         Set<NodeId> pinned = port.pinnedNodesAt(input.callKey());
         if (p.fromRecv() && input.hasReceiver() && !recvRef.isEmpty()) {

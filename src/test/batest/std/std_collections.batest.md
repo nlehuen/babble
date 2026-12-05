@@ -4,7 +4,7 @@
 
 ```babble
 def col = import("std/collections")
-def xs: col.ArrayList of int = col.arrayList()
+def xs: mut col.ArrayList of int = col.arrayList()
 xs.add(10); xs.add(20); xs.add(30)
 xs.set(1, 25)
 def removed = xs.remove(0)
@@ -21,7 +21,7 @@ print(removed, xs.size(), xs.get(0), sum)
 
 ```babble
 def col = import("std/collections")
-def xs: col.ArrayList of int = col.arrayList()
+def xs: mut col.ArrayList of int = col.arrayList()
 for i in 0..19 then (xs.add(i))
 def n = xs.size()
 def last = xs.get(19)
@@ -37,7 +37,7 @@ print(n, last, xs.isEmpty())
 
 ```babble
 def col = import("std/collections")
-def s: col.LinkedHashSet of string = col.linkedHashSet()
+def s: mut col.LinkedHashSet of string = col.linkedHashSet()
 s.add("b"); s.add("a"); s.add("c"); s.add("a")
 s.remove("a")
 s.add("a")
@@ -54,7 +54,7 @@ print(s.size(), s.contains("b"), out)
 
 ```babble
 def col = import("std/collections")
-def m: col.LinkedHashMap of (string, int) = col.linkedHashMap()
+def m: mut col.LinkedHashMap of (string, int) = col.linkedHashMap()
 for i in 0..19 then (m.put("k" + i, i))
 def old = m.put("k5", 500)
 def rem = m.remove("k0")
@@ -69,11 +69,11 @@ print(m.size(), old, rem, m.get("k5"), m.containsKey("k0"))
 
 ```babble
 def col = import("std/collections")
-def s: col.TreeSet of int = col.treeSet()
+def s: mut col.TreeSet of int = col.treeSet()
 for v in list(5, 1, 9, 3, 7, 1) then (s.add(v))
 var asc = ""
 for x in s then (asc += "" + x)
-def desc: col.TreeSet of int = col.treeSet(fn (a: int, b: int): int -> (b - a))
+def desc: mut col.TreeSet of int = col.treeSet(fn (a: int, b: int): int -> (b - a))
 for v in list(2, 8, 4) then (desc.add(v))
 var d = ""
 for x in desc then (d += "" + x)
@@ -88,7 +88,7 @@ print(asc, ":", d)
 
 ```babble
 def col = import("std/collections")
-def m: col.TreeMap of (int, string) = col.treeMap()
+def m: mut col.TreeMap of (int, string) = col.treeMap()
 m.put(3, "c"); m.put(1, "a"); m.put(4, "d"); m.put(2, "b")
 def rem = m.remove(2)
 var out = ""
@@ -104,7 +104,7 @@ print(m.size(), rem, out)
 
 ```babble
 def col = import("std/collections")
-def xs: col.ArrayList of int = col.arrayList()
+def xs: mut col.ArrayList of int = col.arrayList()
 xs.add(1); xs.add(2); xs.add(3)
 var caught = false
 try (
@@ -125,7 +125,7 @@ true
 
 ```babble
 def col = import("std/collections")
-def dq: col.Deque of int = col.Deque()
+def dq: mut col.Deque of int = col.Deque()
 for i in 0..9 then (dq.pushLast(i))
 def a = dq.popFirst()
 def b = dq.popFirst()
@@ -144,11 +144,11 @@ print(a, b, c, dq.size(), sum)
 
 ```babble
 def col = import("std/collections")
-def pq: col.PriorityQueue of int = col.PriorityQueue()
+def pq: mut col.PriorityQueue of int = col.PriorityQueue()
 for v in list(5, 2, 8, 1, 4) then (pq.push(v))
 var asc = ""
 while not pq.isEmpty() then (asc += "" + pq.pop()!)
-def mx: col.PriorityQueue of int = col.PriorityQueue(fn (a: int, b: int): int -> (b - a))
+def mx: mut col.PriorityQueue of int = col.PriorityQueue(fn (a: int, b: int): int -> (b - a))
 for v in list(5, 2, 8) then (mx.push(v))
 print(asc, ":", mx.pop(), mx.pop(), mx.pop())
 ```
@@ -180,7 +180,7 @@ print(a.cardinality(), u.cardinality(), i.cardinality(), x.cardinality(), u.leng
 
 ```babble
 def col = import("std/collections")
-def c: col.LruCache of (string, int) = col.LruCache(2)
+def c: mut col.LruCache of (string, int) = col.LruCache(2)
 c.put("a", 1); c.put("b", 2)
 def hit = c.get("a")
 c.put("c", 3)

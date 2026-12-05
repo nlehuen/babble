@@ -66,12 +66,33 @@ final class EffectEscapeRules {
                 state.accum.readParams[p] = true;
             }
         }
-        if (own.hasThis() && !state.flow.constructingSelf) {
+        if ((own.hasThis() || hasCapturedClassOuter(own, port)) && !state.flow.constructingSelf) {
             state.accum.readsThis = true;
         }
-        if (own.hasExternalOrOuter()) {
+        if (hasNonCapturedOuter(own, port)) {
             state.accum.deterministic = false;
         }
+    }
+
+    private static boolean hasCapturedClassOuter(RootSummary own, EffectDiagnosticPort port) {
+        for (Object b : own.outerBindings()) {
+            if (port.isCapturedClassDef(b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasNonCapturedOuter(RootSummary own, EffectDiagnosticPort port) {
+        if (own.hasExternal()) {
+            return true;
+        }
+        for (Object b : own.outerBindings()) {
+            if (!port.isCapturedClassDef(b)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static void demoteToShared(EffectFlowState state, ValueRef ref) {
@@ -112,6 +133,73 @@ final class EffectEscapeRules {
             }
         }
         return rhs.withoutSourceBinding();
+    }
+
+    static void recordCapturedClassVarAssign(
+            EffectFlowState state,
+            ValueRef assignedVal,
+            Capability rhsCap,
+            Capability boundCap,
+            Type rhsType,
+            Type dType,
+            String assignedName,
+            Object atKey,
+            EffectDiagnosticPort port) {
+        if (boundCap != null) {
+            checkTransfer(
+                    state,
+                    assignedVal,
+                    rhsCap,
+                    boundCap,
+                    rhsType,
+                    dType,
+                    "variable " + assignedName,
+                    atKey,
+                    port);
+        }
+        if (!state.flow.constructingSelf && !state.accum.mutThis) {
+            if (state.config.inferMut()) {
+                state.accum.mutThis = true;
+            } else {
+                port.report(
+                        "Cannot mutate this (variable "
+                                + assignedName
+                                + "): function is not declared mut",
+                        atKey);
+            }
+        }
+        if (!port.isDeeplyImmutable(dType)) {
+            state.accum.mutThisWritesRef = true;
+        }
+    }
+
+    static void recordFrameOuterVarAssign(
+            EffectFlowState state,
+            int targetDeclFn,
+            String assignedName,
+            ValueRef value,
+            Object atKey,
+            EffectDiagnosticPort port,
+            java.util.function.ToIntFunction<Object> enclosingFnOf) {
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+        port.recordPrivateFieldEscape(value);
+        state.symbolic.recordRefSink(
+                state.flow.heap, value, CallContract.CallbackReturnSink.ESCAPED);
+        RootSummary exp = state.flow.heap.exposes(value);
+        for (Object ob : exp.outerBindings()) {
+            if (enclosingFnOf.applyAsInt(ob) != targetDeclFn) {
+                state.accum.escapedOuterDecls.add(ob);
+            }
+        }
+        state.flow.recordStoredInActiveTry(value);
+        for (int p = exp.params().nextSetBit(0); p >= 0; p = exp.params().nextSetBit(p + 1)) {
+            markParamEscaped(state, p, "outer variable " + assignedName, atKey, port);
+        }
+        if (value.sourceBinding() != null && state.flow.heap.isOwnedShell(value)) {
+            demoteToShared(state, value);
+        }
     }
 
     static void recordTargetMutation(
@@ -169,13 +257,17 @@ final class EffectEscapeRules {
         }
         recordMutatedOuterDecls(state, own, shallow);
         boolean hitParamOrThis = false;
-        if (own.hasThis()) {
+        boolean capturedOuter = hasCapturedClassOuter(own, port);
+        if (own.hasThis() || capturedOuter) {
             hitParamOrThis = true;
             if (writesRef) {
                 state.accum.mutThisWritesRef = true;
             }
-            if (!state.flow.heap.isConfinedToEncapsulatedThis(
-                    target.nodes(), shallow, port::isEncapsulatedPrivateField)) {
+            if (own.hasThis()
+                    && !state.flow.heap.isConfinedToEncapsulatedThis(
+                            target.nodes(), shallow, port::isEncapsulatedPrivateField)) {
+                state.accum.deepMutThis = true;
+            } else if (!own.hasThis() && !shallow) {
                 state.accum.deepMutThis = true;
             }
             if (state.flow.constructingSelf) {
@@ -217,7 +309,7 @@ final class EffectEscapeRules {
                         atKey);
             }
         }
-        if (own.hasExternalOrOuter() || !hitParamOrThis) {
+        if (hasNonCapturedOuter(own, port) || !hitParamOrThis) {
             state.accum.hermetic = false;
             if (state.config.constrainedPureOrHermetic()) {
                 port.report(

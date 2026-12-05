@@ -32,7 +32,7 @@ def JvmEnv = class () implements core.Env (
 
     def all = fn io (): map of (string, string) -> (
         def raw = java.lang.System.getenv()
-        def out: map of (string, string) = map()
+        def out = map of (string, string) ()
         for k in raw.keySet() then (
             if k != null then (
                 def v = raw.get(k)
@@ -43,7 +43,7 @@ def JvmEnv = class () implements core.Env (
     )
 )
 
-def readJavaStream = fn io (shared stream: java.io.InputStream?): string -> (
+def readJavaStream = fn io (stream: mut shared java.io.InputStream?): string -> (
     if stream == null then (return "")
     def bytes = stream.readAllBytes()
     if bytes == null then ("") else (text.decodeUtf8Lossy(bytes))
@@ -59,10 +59,10 @@ def JvmProcess = class () implements core.Process (
         if cmd.isEmpty() then (
             throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Empty command")
         )
-        def argv: list of string = list()
+        def argv = list of string ()
         for arg in cmd then (argv.add(arg))
         try (
-            def pb = java.lang.ProcessBuilder(argv)
+            def pb = java.lang.ProcessBuilder(freeze(move(argv)))
             def proc = pb.start()
             def out = readJavaStream(proc.getInputStream())
             def err = readJavaStream(proc.getErrorStream())
@@ -78,7 +78,7 @@ export def env: core.Env = JvmEnv()
 export def process: core.Process = JvmProcess()
 export def args: list of string = cliArgs.readCliArgs()
 
-export def secureRandomBytes = fn io (n: int): unique array of byte -> (
+export def secureRandomBytes = fn io (n: int): mut unique array of byte -> (
     if n < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
     def tmp = array of byte (n)
     def sr = java.security.SecureRandom()

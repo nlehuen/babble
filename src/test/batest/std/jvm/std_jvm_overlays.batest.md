@@ -18,7 +18,7 @@ def tmpDir = fn io (p: string): string -> (
 
 ```babble
 def j = import("std/ffi/jvm")
-def m: map of (string, int) = map(); m.put("a", 1)
+def m = map of (string, int) (); m.put("a", 1)
 assert(j.toJavaList(list(1, 2)).size() == 2 and j.toJavaMap(m).size() == 1)
 assert(j.classExists("java.lang.String") and not j.classExists("no.Cls"))
 assert(j.requireClassName("java.lang.String") == "java.lang.String")

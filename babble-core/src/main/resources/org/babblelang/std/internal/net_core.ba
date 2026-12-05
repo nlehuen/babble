@@ -190,12 +190,12 @@ export def HttpRequest = record (
 
 export def HttpResponse = class (
     def status: int,
-    def unique headers: map of (string, string),
-    private def unique rawBody: array of byte
+    def headers: map of (string, string),
+    private def rawBody: array of byte
 ) implements Closer (
-    def body = fn (): unique io.BytesReader -> (io.BytesReader(this.bytes()))
+    def body = fn (): mut unique io.BytesReader -> (io.BytesReader(this.bytes()))
 
-    def bytes = fn (): unique array of byte -> (
+    def bytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.rawBody.size())
         var i = 0
         while i < this.rawBody.size() then (
@@ -210,6 +210,6 @@ export def HttpResponse = class (
 )
 
 export def HttpClient = interface (
-    def send: fn io (req: HttpRequest): unique HttpResponse
-    def get: fn io (url: string): unique HttpResponse
+    def send: fn io (req: HttpRequest): mut unique HttpResponse
+    def get: fn io (url: string): mut unique HttpResponse
 )

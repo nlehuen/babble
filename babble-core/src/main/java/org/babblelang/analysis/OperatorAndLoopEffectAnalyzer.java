@@ -9,6 +9,7 @@ import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.ReadResult;
 import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
@@ -54,7 +55,10 @@ final class OperatorAndLoopEffectAnalyzer {
             w.flow.heap = er.heap();
             elemRef = er.value().withoutSourceBinding();
         }
+        final boolean loopDiscarded = ctx == w.flow.discardedExprKey;
         final ValueRef loopElemRef = elemRef;
+        final Capability loopElemCap =
+                resolveForElementCapability(ec, iterType, w.capOf(ctx.iterable()), loopVarType);
         ValueRef[] breakAcc = new ValueRef[1];
         w.flow.loopBreakRefs.push(breakAcc);
         EffectFlowState.ActiveForLoop activeLoop =
@@ -82,7 +86,10 @@ final class OperatorAndLoopEffectAnalyzer {
                             cur -> {
                                 w.flow.restore(cur);
                                 w.flow.env.put(loopKey, loopElemRef);
-                                bodyRef[0] = w.eval(ctx.body());
+                                if (loopKey != null) {
+                                    w.flow.setBindingCap(loopKey, loopElemCap);
+                                }
+                                bodyRef[0] = w.evalBlockExpr(ctx.body(), loopDiscarded);
                                 return w.flow.snapshot();
                             });
             w.flow.restore(postLoop);
@@ -124,6 +131,105 @@ final class OperatorAndLoopEffectAnalyzer {
         return breakAcc[0] != null
                 ? EffectEscapeRules.joinBranchValues(w.state, bodyRef[0], breakAcc[0])
                 : bodyRef[0];
+    }
+
+    private static boolean isSelfJavaIterator(Type iterType) {
+        for (Type m : Type.membersOf(Type.withoutNull(iterType))) {
+            if (m instanceof Type.JavaInstance ji
+                    && java.util.Iterator.class.isAssignableFrom(ji.type())) {
+                return true;
+            }
+            if (m instanceof Type.Instance inst
+                    && descriptorImplementsJavaIterator(inst.descriptor())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean descriptorImplementsJavaIterator(TypeDescriptor td) {
+        if (td == null) {
+            return false;
+        }
+        for (Object p : td.parents) {
+            if (p instanceof Class<?> c && java.util.Iterator.class.isAssignableFrom(c)) {
+                return true;
+            }
+            if (p instanceof TypeDescriptor ptd && descriptorImplementsJavaIterator(ptd)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Capability resolveForElementCapability(
+            EffectChecker ec, Type iterType, Capability iterCap, Type elemType) {
+        if (elemType == null
+                || elemType == Type.ERROR
+                || ec.javaResolver.isDeeplyImmutable(elemType)) {
+            return Capability.CONST_SHARED;
+        }
+        Capability joined = null;
+        for (Type m : Type.membersOf(Type.withoutNull(iterType))) {
+            Capability c = null;
+            if (m instanceof Type.Array arr) {
+                c = Capability.adapt(iterCap, arr.elementCapability());
+            } else if (m instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
+                c = Capability.adapt(iterCap, cc.typeArgCapabilities().get(0));
+            } else if (m instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
+                c = Capability.adapt(iterCap, ji.typeArgCapabilities().get(0));
+            } else if (m instanceof Type.Instance inst && !inst.typeArgCapabilities().isEmpty()) {
+                c = Capability.adapt(iterCap, inst.typeArgCapabilities().get(0));
+            }
+            if (c != null) {
+                joined = joined == null ? c : Capability.join(joined, c);
+            }
+        }
+        return joined != null ? joined : Capability.CONST_BORROWED;
+    }
+
+    static ValueRef checkCompoundAssignEffects(
+            CoreEffectAnalyzer w,
+            String op,
+            Type lhsType,
+            ValueRef lhsRef,
+            ValueRef rhsRef,
+            TypedExpr assign,
+            TypedExpr recv,
+            TypedExpr rhsExpr) {
+        Type resType = assign.type();
+        if (resType == Type.ERROR || lhsType == Type.ERROR || w.hasPriorDiagnostic(assign)) {
+            return ValueRef.EMPTY;
+        }
+        String opMethod = Operators.method(op);
+        if (opMethod != null && lhsType != null) {
+            ValueRef opRef =
+                    applyOperatorMethodEffects(
+                            w,
+                            assign,
+                            opMethod,
+                            recv != null ? recv : assign,
+                            lhsRef,
+                            lhsType,
+                            rhsExpr,
+                            rhsRef);
+            if (opRef != null) {
+                return opRef;
+            }
+        }
+        if ("+".equals(op) && resType == Type.STRING) {
+            Type rhsType = w.effectiveType(rhsExpr);
+            w.applyEffects(w.ec.javaResolver.toStringProfile(rhsType));
+            if (rhsType instanceof Type.Array) {
+                w.recordTargetRead(rhsRef, rhsType);
+            }
+        } else if (("//".equals(op) || "mod".equals(op) || "%".equals(op))
+                && !(resType instanceof Type.Instance)
+                && !w.isNonZeroIntegerConstant(rhsExpr)) {
+            w.accum.nothrow = false;
+            w.flow.recordActiveTryUnwinds();
+        }
+        return ValueRef.EMPTY;
     }
 
     static ValueRef evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {
@@ -745,7 +851,9 @@ final class OperatorAndLoopEffectAnalyzer {
                                         || !iterEff.borrowThis();
                     } else {
                         w.applyEffects(iterEff);
-                        iterReturnsAlias = !iterEff.uniqueResult() || !iterEff.borrowThis();
+                        boolean selfIterator = isSelfJavaIterator(iterType);
+                        iterReturnsAlias =
+                                !iterEff.borrowThis() || (selfIterator && !iterEff.uniqueResult());
                     }
                     if (!iterEff.borrowThis()) {
                         EffectEscapeRules.markStoredRef(

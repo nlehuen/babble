@@ -58,7 +58,7 @@ export def Library = class (
 
     def close = fn io mut (): null -> (null)
 ) static (
-    def open = fn io (name: string): unique Library -> (
+    def open = fn io (name: string): mut unique Library -> (
         throw ffi.FfiError(
             ffi.FfiErrorKind.UNSUPPORTED,
             name,

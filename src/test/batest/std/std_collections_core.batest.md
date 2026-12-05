@@ -131,7 +131,7 @@ a.clear(); assert(a.isEmpty())
 ## Collection algorithms: `sort`, `binarySearch`, `reverse`, `swap`, `fill`, `copyOf`
 
 ```babble
-def xs: list of int = list(5, 2, 8, 1, 9, 3, 7, 4, 6, 0)
+def xs = list(5, 2, 8, 1, 9, 3, 7, 4, 6, 0)
 col.sort(xs)
 assert(xs.get(0) == 0 and xs.get(9) == 9 and col.binarySearch(xs, 7) == 7 and col.binarySearch(xs, 99) < 0)
 col.reverse(xs); col.swap(xs, 0, 9); assert(xs.get(0) == 0)
@@ -193,9 +193,9 @@ def it = a.iterator(); assert(it.next() == 10 and it.next() == 20 and throws(fn 
 
 ```babble
 def s = col.linkedHashSet of int(); s.add(1); s.add(2)
-def it: Iterator of int = s.iterator(); assert(it.next() == 1); s.add(3)
+def it: mut borrowed Iterator of int = s.iterator(); assert(it.next() == 1); s.add(3)
 assert(throws(fn io (): any? -> (it.next())))
-def it2: Iterator of int = s.iterator(); it2.next(); it2.next(); it2.next()
+def it2: mut borrowed Iterator of int = s.iterator(); it2.next(); it2.next(); it2.next()
 assert(throws(fn io (): any? -> (it2.next())))
 ```
 

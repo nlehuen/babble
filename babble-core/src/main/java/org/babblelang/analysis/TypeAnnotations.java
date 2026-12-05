@@ -945,6 +945,27 @@ final class TypeAnnotations {
         return args;
     }
 
+    List<org.babblelang.analysis.model.Capability> resolveTypeArgumentCapabilities(
+            BabbleParser.TypeArgumentsContext ta) {
+        if (ta.nonParenNullableType() != null) {
+            org.babblelang.analysis.model.Capability cap =
+                    resolveCapOrReport(
+                            ta.capPrefix(),
+                            org.babblelang.analysis.model.Capability.Position.STORED,
+                            ta.nonParenNullableType());
+            return List.of(cap);
+        }
+        List<org.babblelang.analysis.model.Capability> caps = new ArrayList<>(ta.type().size());
+        for (BabbleParser.TypeContext arg : ta.type()) {
+            caps.add(
+                    resolveCapOrReport(
+                            arg.capPrefix(),
+                            org.babblelang.analysis.model.Capability.Position.STORED,
+                            arg));
+        }
+        return List.copyOf(caps);
+    }
+
     /**
      * Parser rule node for the i-th type argument in {@code typeArguments} (for error locations).
      */

@@ -57,5 +57,9 @@ interface EffectDiagnosticPort {
         return false;
     }
 
+    default boolean isCapturedClassDef(Object binding) {
+        return false;
+    }
+
     boolean isDeeplyImmutable(Type type);
 }

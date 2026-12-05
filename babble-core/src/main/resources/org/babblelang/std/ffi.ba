@@ -32,7 +32,7 @@ def toSignedByte = fn (u: int): byte -> (
 )
 
 export def ByteSlice = class (
-    private def shared backing: array of byte,
+    private def backing: mut shared array of byte,
     private def baseOffset: int = 0,
     sliceLen: int = -1
 ) implements MemoryBuffer (
@@ -76,12 +76,12 @@ export def ByteSlice = class (
         null
     )
 
-    def slice = fn shared (off: int, len: int): ByteSlice -> (
+    def slice = fn mut shared (off: int, len: int): mut shared ByteSlice -> (
         this.checkRange(off, len)
         ByteSlice(this.backing, this.baseOffset + off, len)
     )
 
-    def copyTo = fn (srcOff: int, mut dst: array of byte, dstOff: int, len: int): null -> (
+    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): null -> (
         this.checkRange(srcOff, len)
         if dstOff < 0 or dstOff + len > dst.size() then (
             throw FfiError(FfiErrorKind.OUT_OF_BOUNDS, "copyTo", "Destination out of bounds")
@@ -107,7 +107,7 @@ export def ByteSlice = class (
         null
     )
 
-    def toBytes = fn (): unique array of byte -> (
+    def toBytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.actualLen)
         var i = 0
         while i < this.actualLen then (
@@ -236,14 +236,14 @@ export def ByteSlice = class (
 ;; Tracks every allocated ByteSlice so slices are aliased by the Arena (rejecting escape out of
 ;; withArena at compile time) and deterministically invalidated on close() at runtime.
 export def Arena = class () implements Closer (
-    private def slices: list of ByteSlice = list()
+    private def slices: mut list of mut ByteSlice = list()
     private var closed: bool = false
     private var allocatedBytes: int = 0
 
     def isClosed = fn (): bool -> (this.closed)
     def totalAllocated = fn (): int -> (this.allocatedBytes)
 
-    def alloc = fn mut (size: int): ByteSlice -> (
+    def alloc = fn mut (size: int): mut ByteSlice -> (
         if this.closed then (throw FfiError(FfiErrorKind.ARENA_CLOSED, "Arena.alloc", "Arena is closed"))
         if size < 0 then (throw FfiError(FfiErrorKind.OUT_OF_BOUNDS, "Arena.alloc", "Negative size"))
         this.allocatedBytes += size
@@ -266,7 +266,7 @@ export def Arena = class () implements Closer (
 
 ;; Scoped arena: callback receives a @BORROWED mutable Arena and must return a unique/immutable value,
 ;; statically rejecting any attempt to return the Arena or a borrowed ByteSlice after close (BIP051-D12).
-export def withArena = fn of T calling f (f: fn (mut Arena): unique T): unique T -> (
+export def withArena = fn of T calling f (f: fn (mut Arena): mut unique T): mut unique T -> (
     def arena = Arena()
     try (
         f(arena)
@@ -276,7 +276,7 @@ export def withArena = fn of T calling f (f: fn (mut Arena): unique T): unique T
 )
 
 ;; Null-terminated UTF-8 C-string marshaling over ByteSlice & Arena
-export def toCString = fn (s: string, mut arena: Arena): ByteSlice -> (
+export def toCString = fn (s: string, arena: mut Arena): mut ByteSlice -> (
     def bytes = text.encodeUtf8(s)
     def slice = arena.alloc(bytes.size() + 1)
     if bytes.size() > 0 then (slice.copyFrom(0, bytes, 0, bytes.size()))

@@ -16,22 +16,19 @@ def throws = fn io (g: fn io (): any?): bool -> (
 
 ```babble
 def sa = array of string? (2); sa.set(0, "a"); sa.set(1, "b")
-def ai = array of int (2); ai.set(0, 1); ai.set(1, 2)
-def al = array of long (2); al.set(0, 3L); al.set(1, 4L)
-def ad = array of double (2); ad.set(0, 1.5); ad.set(1, 2.5)
-assert(f.seqArray(sa).toList().size() == 2 and f.seqArray(ai).count() == 2)
-assert(f.seqArray(al).toList().get(1) == 4L and f.seqArray(ad).toList().get(0) == 1.5)
+assert(f.seqArray(freeze(move(sa))).toList().size() == 2)
+assert(f.seqArray(array of int (from: list(1, 2))).count() == 2)
+assert(f.seqArray(array of long (from: list(3L, 4L))).toList().get(1) == 4L)
+assert(f.seqArray(array of double (from: list(1.5, 2.5))).toList().get(0) == 1.5)
 ```
 
 ## `seqArray` over `float`, `byte`, `char`, and `bool` arrays
 
 ```babble
-def af = array of float (1); af.set(0, float(2.0))
-def ab = array of byte (1); ab.set(0, byte(7))
-def ac = array of char (1); ac.set(0, 'y')
-def az = array of bool (1); az.set(0, true)
-assert(f.seqArray(af).toList().get(0) == float(2.0) and f.seqArray(ab).toList().get(0) == byte(7))
-assert(f.seqArray(ac).toList().get(0) == 'y' and f.seqArray(az).toList().get(0))
+assert(f.seqArray(array of float (from: list(float(2.0)))).toList().get(0) == float(2.0))
+assert(f.seqArray(array of byte (from: list(byte(7)))).toList().get(0) == byte(7))
+assert(f.seqArray(array of char (from: list('y'))).toList().get(0) == 'y')
+assert(f.seqArray(array of bool (from: list(true))).toList().get(0))
 ```
 
 ## Exhausted reference, `long`, and `double` array iterators throw on `next()`
@@ -57,18 +54,18 @@ assert(throws(fn io (): any? -> (i5.next())) and throws(fn io (): any? -> (i6.ne
 ## `distinct` grows hash table beyond initial capacity and hashes all primitive/null types
 
 ```babble
-def xs: list of int = list()
+def xs = list of int ()
 var i: int = 0
 while i < 24 then (xs.add(i); xs.add(i); i += 1)
-assert(f.seq(xs).distinct().toList().size() == 24 and f.distinct(xs).size() == 24)
+assert(f.distinct(xs).size() == 24 and f.seq(freeze(move(xs))).distinct().toList().size() == 24)
 def mx = list(null, 1, 2L, 'a', 1.5, float(2.5), true, false, "hi", 1, null, "hi")
-assert(f.seq(mx).distinct().toList().size() == 9)
+assert(f.seq(freeze(move(mx))).distinct().toList().size() == 9)
 ```
 
 ## `takeWhile`, `dropWhile`, `empty`, and `iterate`
 
 ```babble
-def xs: list of int = list(1, 2, 3, 4, 1)
+def xs: shared list of int = list(1, 2, 3, 4, 1)
 assert(f.seq(xs).takeWhile(fn (x: int): bool -> (x < 3)).toList().size() == 2)
 assert(f.seq(xs).dropWhile(fn (x: int): bool -> (x < 3)).toList().size() == 3)
 assert(f.empty of int().count() == 0 and f.iterate(1, fn (x: int): int -> (x * 2)).take(4).toList().get(3) == 8)

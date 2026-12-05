@@ -419,14 +419,15 @@ final class JavaCallLowering {
                                 && ec.javaResolver.isDeeplyImmutable(resType)
                                 && (owner == null || !Throwable.class.isAssignableFrom(owner)));
         boolean effectiveBorrowRecv = !recvCanEscape;
+        boolean topContractRecv = !profile.effects().isHermetic() && !effectiveBorrowRecv;
         CallContract.SlotMode recvMode =
                 new CallContract.SlotMode(
-                        profile.mutReceiver(),
-                        profile.shallow(),
+                        profile.mutReceiver() || topContractRecv,
+                        profile.shallow() && !topContractRecv,
                         effectiveBorrowRecv,
                         false,
                         profile.readsReceiver(),
-                        profile.mutReceiver() && !profile.shallow());
+                        (profile.mutReceiver() || topContractRecv) && !profile.shallow());
         if (profile.mutReceiver() && receiverExpr == null && !effects.mutThis()) {
             effects =
                     EffectSet.ofInferred(
@@ -437,6 +438,15 @@ final class JavaCallLowering {
                             effects.terminating());
         }
 
+        CallContract.SlotMode[] effectiveParamModes = profile.paramModes().clone();
+        if (!profile.effects().isHermetic()) {
+            for (int k = 0; k < effectiveParamModes.length; k++) {
+                CallContract.SlotMode origPm = effectiveParamModes[k];
+                if (!origPm.borrow() && !origPm.mut() && !origPm.unique()) {
+                    effectiveParamModes[k] = CallContract.SlotMode.UNKNOWN;
+                }
+            }
+        }
         int fixed = varArgs && javaParamTypes != null ? javaParamTypes.length - 1 : -1;
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(argExprs.length);
         List<CallContract.CallbackClause> callbacks = new ArrayList<>();
@@ -444,9 +454,11 @@ final class JavaCallLowering {
             Type argType = w.effectiveType(argExprs[i]);
             int pIdx = varArgs && fixed >= 0 ? Math.min(i, fixed) : i;
             CallContract.SlotMode pm =
-                    pIdx < profile.paramModes().length
-                            ? profile.paramModes()[pIdx]
-                            : CallContract.SlotMode.SHARED_READ;
+                    pIdx < effectiveParamModes.length
+                            ? effectiveParamModes[pIdx]
+                            : (!profile.effects().isHermetic()
+                                    ? CallContract.SlotMode.UNKNOWN
+                                    : CallContract.SlotMode.SHARED_READ);
             Class<?> samClass =
                     resolveJavaParamSamClass(
                             javaParamTypes, genericParamTypes, varArgs, fixed, i, pIdx);
@@ -543,7 +555,7 @@ final class JavaCallLowering {
                         Set.of(),
                         Set.of(),
                         recvMode,
-                        profile.paramModes(),
+                        effectiveParamModes,
                         varArgs,
                         callbacks,
                         recipe,
@@ -614,6 +626,16 @@ final class JavaCallLowering {
                     Capability c = ji.typeArgCapabilities().get(mappedIdx);
                     joined = joined == null ? c : Capability.join(joined, c);
                 }
+            } else if (m instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
+                org.babblelang.analysis.model.CoreCollectionSpec spec =
+                        org.babblelang.analysis.model.CoreCollectionSpec.of(cc.kind());
+                Class<?> ccClass = spec != null ? spec.backingInterface : null;
+                int mappedIdx =
+                        ccClass != null ? mapJavaTypeParamIndex(ccClass, tvOwner, tvIdx) : -1;
+                if (mappedIdx >= 0 && mappedIdx < cc.typeArgCapabilities().size()) {
+                    Capability c = cc.typeArgCapabilities().get(mappedIdx);
+                    joined = joined == null ? c : Capability.join(joined, c);
+                }
             }
         }
         return joined;
@@ -645,17 +667,18 @@ final class JavaCallLowering {
                 || ec.javaResolver.isDeeplyImmutable(resType)) {
             return Capability.CONST_SHARED;
         }
-        if (profile.view()) {
-            if ("iterator".equals(methodName) || "listIterator".equals(methodName)) {
-                return Capability.MUT_BORROWED;
-            }
-            return recvCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
+        if (profile.view()
+                && ("iterator".equals(methodName) || "listIterator".equals(methodName))) {
+            return Capability.MUT_BORROWED;
         }
         if (hasReceiver && recvType != null && genericReturnType != null) {
             Capability elemCap = resolveJavaReceiverTypeVarCap(recvType, owner, genericReturnType);
             if (elemCap != null) {
                 return Capability.adapt(recvCap, elemCap);
             }
+        }
+        if (profile.view()) {
+            return recvCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
         }
         if (profile.fresh() || profile.effects().uniqueResult() || "<init>".equals(methodName)) {
             return Capability.MUT_UNIQUE;

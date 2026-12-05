@@ -1224,7 +1224,7 @@ class CallTransferPropertyTestCase {
                         new CallContract.SlotMode[] {
                             new CallContract.SlotMode(true, false, false, true, true),
                             CallContract.SlotMode.SHARED_READ,
-                            new CallContract.SlotMode(false, false, false, false, false)
+                            new CallContract.SlotMode(true, false, false, false, false)
                         },
                         false,
                         List.of(),
@@ -1274,7 +1274,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        Capability.CONST_SHARED,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of());

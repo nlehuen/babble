@@ -54,7 +54,7 @@ final class BorrowLiveness {
         if (heap == null || targetRef == null || targetRef.moved() || targetRef.nodes().isEmpty()) {
             return null;
         }
-        Set<NodeId> targetReach = heap.reachable(targetRef.nodes(), false);
+        Set<NodeId> targetReach = ownedReachable(heap, targetRef.nodes());
         if (targetReach.isEmpty()) {
             return null;
         }
@@ -79,7 +79,10 @@ final class BorrowLiveness {
         }
         if (inFlightRefs != null) {
             for (ValueRef inflight : inFlightRefs) {
-                if (inflight == null || inflight.moved() || inflight.nodes().isEmpty()) {
+                if (inflight == null
+                        || inflight == targetRef
+                        || inflight.moved()
+                        || inflight.nodes().isEmpty()) {
                     continue;
                 }
                 // Skip an in-flight ref that is literally the target binding itself.
@@ -94,6 +97,33 @@ final class BorrowLiveness {
             }
         }
         return null;
+    }
+
+    /**
+     * Returns the subset of nodes reachable from {@code targetRoots} that belong to {@code target}
+     * itself (its root nodes, owned {@code UNIQUE}/{@code LOCAL_FRESH} sub-nodes, and projections
+     * rooted at them), excluding pre-existing {@code SHARED}/{@code This}/{@code Param}/{@code
+     * External} nodes that {@code target} merely points to as elements or fields.
+     */
+    private static Set<NodeId> ownedReachable(AliasHeap heap, Set<NodeId> targetRoots) {
+        Set<NodeId> all = heap.reachable(targetRoots, false);
+        Set<NodeId> owned = new LinkedHashSet<>();
+        for (NodeId id : all) {
+            if (targetRoots.contains(id)) {
+                owned.add(id);
+                continue;
+            }
+            NodeId root = AliasHeap.rootOf(id);
+            if (root != null && !targetRoots.contains(root)) {
+                // Node is rooted at This/Param/External/OuterBinding, not owned by target.
+                continue;
+            }
+            HeapNode n = heap.node(id);
+            if (n == null || n.ownership() != Ownership.SHARED) {
+                owned.add(id);
+            }
+        }
+        return owned;
     }
 
     private static Set<NodeId> intersectReachable(

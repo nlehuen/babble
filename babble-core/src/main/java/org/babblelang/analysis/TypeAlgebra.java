@@ -649,7 +649,11 @@ final class TypeAlgebra {
                 boolean cov = outerMode == RelateMode.RUNTIME_EXACT || covariant.test(i);
                 Type subArg = subArgs.get(i);
                 Type supArg = supArgs.get(i);
+                boolean solvingArg =
+                        store != null
+                                && (store.mentionsSolving(subArg) || store.mentionsSolving(supArg));
                 if (outerMode != RelateMode.RUNTIME_EXACT
+                        && !solvingArg
                         && subArg != Type.ERROR
                         && supArg != Type.ERROR
                         && subArg != Type.NOTHING
