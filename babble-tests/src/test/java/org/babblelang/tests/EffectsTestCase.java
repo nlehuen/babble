@@ -1401,4 +1401,67 @@ public class EffectsTestCase {
                 """,
                 "violates nothrow guarantee");
     }
+
+    @Test
+    public void testSoundForLoopMayAliasTerminationCertification() {
+        String src =
+                """
+                def ListPair = class (def a: list of int, def b: list of int) ()
+                var leaked: (list of int)? = null
+                def loopAppend = fn (xs: list of int, mut ys: list of int) -> (
+                    for x in xs then (ys.add(x))
+                )
+                def loopPair = fn (mut p: ListPair) -> (
+                    for x in p.a then (p.b.add(x))
+                )
+                def loopLeaked = fn io () -> (
+                    def xs = list(1, 2)
+                    leaked = xs
+                    def ys = leaked!
+                    for x in xs then (ys.add(x))
+                )
+                def copyLocal = fn (): int -> (
+                    def xs = list(1, 2, 3)
+                    def ys = list of int ()
+                    for x in xs then (ys.add(x))
+                    ys.size()
+                )
+                """;
+        BabbleParser parser =
+                new BabbleParser(
+                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(src))));
+        parser.setErrorHandler(new BailErrorStrategy());
+        BabbleParser.FileContext file = parser.file();
+        ScopeAnalysis analysis = BlockScopes.analyze(file);
+        Assertions.assertTrue(
+                analysis.typeDiagnostics().isEmpty(), () -> analysis.typeDiagnostics().toString());
+        BabbleParser.FunctionLiteralContext loopAppendFn =
+                (BabbleParser.FunctionLiteralContext)
+                        ScopeAnalysis.unwrap(
+                                ((BabbleParser.DefExpressionContext) file.expression(2)).value);
+        BabbleParser.FunctionLiteralContext loopPairFn =
+                (BabbleParser.FunctionLiteralContext)
+                        ScopeAnalysis.unwrap(
+                                ((BabbleParser.DefExpressionContext) file.expression(3)).value);
+        BabbleParser.FunctionLiteralContext loopLeakedFn =
+                (BabbleParser.FunctionLiteralContext)
+                        ScopeAnalysis.unwrap(
+                                ((BabbleParser.DefExpressionContext) file.expression(4)).value);
+        BabbleParser.FunctionLiteralContext copyLocalFn =
+                (BabbleParser.FunctionLiteralContext)
+                        ScopeAnalysis.unwrap(
+                                ((BabbleParser.DefExpressionContext) file.expression(5)).value);
+        Assertions.assertFalse(
+                analysis.effects().callableEffects(loopAppendFn).terminating(),
+                "Two list params may alias -> for loop must NOT be certified terminating");
+        Assertions.assertFalse(
+                analysis.effects().callableEffects(loopPairFn).terminating(),
+                "Shared record fields may alias -> for loop must NOT be certified terminating");
+        Assertions.assertFalse(
+                analysis.effects().callableEffects(loopLeakedFn).terminating(),
+                "Escaped local aliased via global -> for loop must NOT be certified terminating");
+        Assertions.assertTrue(
+                analysis.effects().callableEffects(copyLocalFn).terminating(),
+                "Disjoint fresh local lists -> for loop must stay certified terminating");
+    }
 }

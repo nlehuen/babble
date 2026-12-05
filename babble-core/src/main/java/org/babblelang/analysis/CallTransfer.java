@@ -267,6 +267,9 @@ final class CallTransfer {
                     && EffectEscapeRules.containsFrozen(input.receiverType())
                     && !rm.allowsFrozen()) {
                 if (effectiveMutRecv) {
+                    if (recvRef.nodes().isEmpty()) {
+                        state.accum.hermetic = false;
+                    }
                     String msg =
                             input.methodName() != null
                                     ? "Cannot call mut method "

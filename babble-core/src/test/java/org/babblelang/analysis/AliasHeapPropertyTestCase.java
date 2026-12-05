@@ -203,12 +203,27 @@ class AliasHeapPropertyTestCase {
                         .elements()
                         .containsAll(Set.of(b0.allocatedNode(), b1.allocatedNode())));
 
-        // 3. Pinning evicts indexedElements
-        AliasHeap pinned = h.evictIndexedOnPinned(arrRef.nodes());
-        assertTrue(pinned.node(arr.allocatedNode()).indexedElements().isEmpty());
+        // 3. Pinning evicts indexedElements on writeElement and bypasses them on readElement
+        AllocResult b2 = h.allocate(12, false, Ownership.UNIQUE, null);
+        AliasHeap pinnedWrite =
+                b2.heap()
+                        .writeElement(
+                                arrRef, 0, ValueRef.of(b2.allocatedNode()), true, arrRef.nodes());
+        assertTrue(pinnedWrite.node(arr.allocatedNode()).indexedElements().isEmpty());
         assertTrue(
-                pinned.node(arr.allocatedNode())
+                pinnedWrite
+                        .node(arr.allocatedNode())
                         .elements()
+                        .containsAll(
+                                Set.of(
+                                        b0.allocatedNode(),
+                                        b1.allocatedNode(),
+                                        b2.allocatedNode())));
+        ReadResult pinnedRead = h.readElement(arrRef, 0, arrRef.nodes());
+        assertTrue(
+                pinnedRead
+                        .value()
+                        .nodes()
                         .containsAll(Set.of(b0.allocatedNode(), b1.allocatedNode())));
     }
 
@@ -406,16 +421,16 @@ class AliasHeapPropertyTestCase {
         assertTrue(base.isDeeplyUnique(p, Set.of()));
 
         // 1. Non-hermetic callee breaks isDeeplyUnique
-        AliasHeap afterIo = base.havocMutGraph(p, Set.of(), false, false);
+        AliasHeap afterIo = base.havocMutGraph(base, p, Set.of(), false, false, false);
         assertFalse(afterIo.isDeeplyUnique(p, Set.of()));
         assertTrue(afterIo.exposes(p).hasExternal());
 
         // 2. Hermetic primitive-only callee (no storedTargets, !mayInternalAlias) preserves UNIQUE
-        AliasHeap afterPure = base.havocMutGraph(p, Set.of(), false, true);
+        AliasHeap afterPure = base.havocMutGraph(base, p, Set.of(), false, false, true);
         assertTrue(afterPure.isDeeplyUnique(p, Set.of()));
 
         // 3. Hermetic reference-copying callee (p.b = p.a) demotes aliased nodes out of UNIQUE
-        AliasHeap afterSelfAlias = base.havocMutGraph(p, Set.of(), true, true);
+        AliasHeap afterSelfAlias = base.havocMutGraph(base, p, Set.of(), false, true, true);
         assertFalse(afterSelfAlias.isDeeplyUnique(p, Set.of()));
         assertEquals(
                 Ownership.LOCAL_FRESH, afterSelfAlias.node(pAlloc.allocatedNode()).ownership());

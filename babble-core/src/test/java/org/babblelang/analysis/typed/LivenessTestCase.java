@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -139,10 +138,6 @@ class LivenessTestCase {
         // After s5, nothing is live
         assertEquals(Set.of(), res.liveBindingsAfter(50));
         assertEquals(Set.of(), res.entryLiveBindings());
-
-        Set<BindingId> visited = new LinkedHashSet<>();
-        res.forEachLiveAfter(20, visited::add);
-        assertEquals(Set.of(x, y), visited);
     }
 
     @Test

@@ -1405,7 +1405,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 return ValueRef.EMPTY;
             }
             return JavaEffectResolver.isStaticField(jft)
-                    ? (JavaEffectResolver.isFinalField(jft) ? ValueRef.EMPTY : ValueRef.EXTERNAL)
+                    ? ValueRef.EXTERNAL
                     : readFieldRef(recvRef, fieldName, false);
         }
         if (recvType instanceof Type.JavaClassValue jcv) {
