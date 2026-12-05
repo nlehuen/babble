@@ -22,9 +22,9 @@ import org.babblelang.analysis.typed.TypedExpr;
 final class TryEffectAnalyzer {
     private TryEffectAnalyzer() {}
 
-    static ValueRef evalThrow(CoreEffectAnalyzer w, TypedExpr.Throw ctx) {
+    static EvalResult evalThrow(CoreEffectAnalyzer w, TypedExpr.Throw ctx) {
         w.accum.stmtHasSideEffect = true;
-        ValueRef ref = w.eval(ctx.value());
+        ValueRef ref = w.eval(ctx.value()).ref();
         Type exprType = w.effectiveType(ctx.value());
         Capability thrownCap = w.capOf(ctx.value());
         boolean locallyCaught = false;
@@ -100,10 +100,10 @@ final class TryEffectAnalyzer {
                 EffectEscapeRules.markStoredRef(w.state, ref, "throw", ctx, false, true, false, w);
             }
         }
-        return ValueRef.EMPTY;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
-    static ValueRef evalTry(CoreEffectAnalyzer w, TypedExpr.Try ctx) {
+    static EvalResult evalTry(CoreEffectAnalyzer w, TypedExpr.Try ctx) {
         FlowSnapshot preSnap = w.flow.snapshot();
         List<TypedExpr.TypedCatch> catches = ctx.catches();
         int outerFloor = w.flow.activeTryStack.size();
@@ -122,10 +122,10 @@ final class TryEffectAnalyzer {
         w.accum.deterministic = true;
         w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
         w.flow.activeTryStack.push(frame);
-        ValueRef tryRef;
+        EvalResult tryRes;
         FlowSnapshot catchEntrySnap;
         try {
-            tryRef = w.evalBlockExpr(ctx.tryBody(), false);
+            tryRes = w.evalBlockExpr(ctx.tryBody(), false);
             w.flow.recordActiveTryUnwinds();
         } finally {
             w.flow.activeTryStack.pop();
@@ -163,10 +163,10 @@ final class TryEffectAnalyzer {
         FlowSnapshot finallyEntrySnap = FlowSnapshot.join(catchEntrySnap, afterTry, false);
         Type tryType = ctx.tryBody() != null ? ctx.tryBody().type() : Type.NULL;
         FlowSnapshot normalExitSnap = tryType != Type.NOTHING ? afterTry : null;
-        ValueRef resultRef = tryType != Type.NOTHING ? tryRef : ValueRef.EMPTY;
+        ValueRef resultRef = tryType != Type.NOTHING ? tryRes.ref() : ValueRef.EMPTY;
         Capability joinedCap =
                 (tryType != Type.NOTHING && ctx.tryBody() != null)
-                        ? EffectEscapeRules.joinBranchCap(null, w.capOf(ctx.tryBody()), tryType, w)
+                        ? EffectEscapeRules.joinBranchCap(null, tryRes.cap(), tryType, w)
                         : null;
         List<ValueRef> resultParts = new ArrayList<>(List.of(resultRef));
 
@@ -234,7 +234,8 @@ final class TryEffectAnalyzer {
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
-            ValueRef catchRef = w.evalBlockExpr(cc.body(), false);
+            EvalResult catchRes = w.evalBlockExpr(cc.body(), false);
+            ValueRef catchRef = catchRes.ref();
             int catchEscape = w.flow.deepestThrowEscapeLevel;
             allCatchesNothrow &= w.accum.nothrow && catchEscape >= outerFloor;
             anyCatchThrowsJavaError |= w.accum.throwsJavaError;
@@ -252,8 +253,7 @@ final class TryEffectAnalyzer {
                                 : FlowSnapshot.join(normalExitSnap, afterCatch, false);
                 resultParts.add(catchRef);
                 resultRef = resultRef.isEmpty() ? catchRef : ValueRef.join(resultRef, catchRef);
-                Capability catchCap =
-                        cc.body() != null ? w.capOf(cc.body()) : Capability.CONST_SHARED;
+                Capability catchCap = cc.body() != null ? catchRes.cap() : Capability.CONST_SHARED;
                 joinedCap = EffectEscapeRules.joinBranchCap(joinedCap, catchCap, catchBlockType, w);
             }
         }
@@ -265,7 +265,7 @@ final class TryEffectAnalyzer {
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
-            w.evalBlockExpr(ctx.finallyBody(), true);
+            var unusedFinally = w.evalBlockExpr(ctx.finallyBody(), true);
             int finEscape = w.flow.deepestThrowEscapeLevel;
             finallyNothrow = w.accum.nothrow && finEscape >= outerFloor;
             finallyThrowsJavaError = w.accum.throwsJavaError;
@@ -299,7 +299,6 @@ final class TryEffectAnalyzer {
                                 && !tryUncaughtByThis
                                 && allCatchesNothrow
                                 && finallyNothrow);
-        w.setCap(ctx, joinedCap != null ? joinedCap : Capability.CONST_SHARED);
         w.accum.nothrow = outerNothrow && tryExprNothrow;
         w.accum.throwsJavaError =
                 outerThrowsJavaError
@@ -308,7 +307,8 @@ final class TryEffectAnalyzer {
                         || finallyThrowsJavaError;
         w.flow.deepestThrowEscapeLevel = Math.min(outerEscape, propagatedEscape);
 
-        return EffectEscapeRules.settleBranchValues(w.state, resultParts, resultRef);
+        ValueRef settled = EffectEscapeRules.settleBranchValues(w.state, resultParts, resultRef);
+        return EvalResult.of(settled, joinedCap != null ? joinedCap : Capability.CONST_SHARED);
     }
 
     private static ValueRef refreshAfterFinally(ValueRef ref, EffectFlowState.FlowEnv flow) {

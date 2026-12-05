@@ -131,7 +131,10 @@ final class InitEffectAnalyzer {
         if (ctor != null && ctor.delegateIndex < 0 && ownerTd != null) {
             analyzer.evalClassBody(ownerTd.bodyStatements());
         }
-        analyzer.evalBlockExpr(init.body(), true);
+        var unusedInitBody = analyzer.evalBlockExpr(init.body(), true);
+        if (emitDiagnostics) {
+            ec.nodeCapabilities.putAll(analyzer.exprCaps);
+        }
 
         EnumSet<Effect> nextEffects = EnumSet.noneOf(Effect.class);
         if (analyzer.accum.hermetic) {
@@ -225,7 +228,7 @@ final class InitEffectAnalyzer {
         }
     }
 
-    static ValueRef evalObjectExpression(
+    static EvalResult evalObjectExpression(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr objExpr,
@@ -259,14 +262,15 @@ final class InitEffectAnalyzer {
                                         collectOverloadCaptures(
                                                 ec, w, ov, "object method " + def.name()));
                     } else if (def.init() != null) {
-                        ValueRef init = w.eval(def.init());
+                        EvalResult initRes = w.eval(def.init());
+                        ValueRef init = initRes.ref();
                         BindingInfo defInfo =
                                 def.binding() != null ? w.tree.bindingInfo(def.binding()) : null;
                         Type defType = defInfo != null ? defInfo.type() : def.type();
                         if (def.declaredCapability() != null) {
                             w.checkTransfer(
                                     init,
-                                    w.capOf(def.init()),
+                                    initRes.cap(),
                                     def.declaredCapability(),
                                     w.effectiveType(def.init()),
                                     defType,
@@ -294,7 +298,7 @@ final class InitEffectAnalyzer {
                         w.accum.deterministic = true;
                         w.accum.nothrow = true;
                         w.accum.borrowThis = true;
-                        w.evalBlockExpr(objInit.body(), true);
+                        var unusedObjInit = w.evalBlockExpr(objInit.body(), true);
                         boolean initHerm = w.accum.hermetic;
                         boolean initDet = w.accum.deterministic;
                         boolean initNothrow = w.accum.nothrow;
@@ -378,8 +382,9 @@ final class InitEffectAnalyzer {
                 }
             }
         }
+        Capability objCap;
         if (imm && !capturesBorrowed && !capturesMutOrVar) {
-            w.setCap(objExpr, Capability.CONST_SHARED);
+            objCap = Capability.CONST_SHARED;
         } else {
             Capability.Mutability objMut =
                     (hasMutField || capturesMutOrVar)
@@ -391,15 +396,17 @@ final class InitEffectAnalyzer {
                             : ((objUnique && !capturesMutOrVar)
                                     ? Capability.Ownership.UNIQUE
                                     : Capability.Ownership.SHARED);
-            w.setCap(objExpr, Capability.of(objMut, objOwn));
+            objCap = Capability.of(objMut, objOwn);
         }
         if (imm && !capturesBorrowed && !capturesMutOrVar && capturedRef.isEmpty()) {
-            return ValueRef.EMPTY;
+            return EvalResult.of(ValueRef.EMPTY, objCap);
         }
         if (!objUnique || capturesMutOrVar) {
-            return capturedRef.isEmpty()
-                    ? ValueRef.EXTERNAL
-                    : ValueRef.join(ValueRef.EXTERNAL, capturedRef).withoutSourceBinding();
+            ValueRef ref =
+                    capturedRef.isEmpty()
+                            ? ValueRef.EXTERNAL
+                            : ValueRef.join(ValueRef.EXTERNAL, capturedRef).withoutSourceBinding();
+            return EvalResult.of(ref, objCap);
         }
         ValueRef objRef =
                 w.flow.allocate(
@@ -411,25 +418,24 @@ final class InitEffectAnalyzer {
                     w.flow.heap.writeElement(
                             objRef, null, capturedRef, false, w.pinnedNodesAt(objExpr));
         }
-        return objRef;
+        return EvalResult.of(objRef, objCap);
     }
 
-    static ValueRef evalClassExpression(
+    static EvalResult evalClassExpression(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr clsExpr,
             TypedTypeDecl clsDecl) {
-        w.setCap(clsExpr, Capability.CONST_SHARED);
-        return collectCapturedRef(
-                ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", clsExpr);
+        return EvalResult.constShared(
+                collectCapturedRef(
+                        ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", clsExpr));
     }
 
-    static ValueRef evalInterfaceExpression(
+    static EvalResult evalInterfaceExpression(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr ifaceExpr,
             TypedTypeDecl ifaceDecl) {
-        w.setCap(ifaceExpr, Capability.CONST_SHARED);
         for (TypedExpr stmt : ifaceDecl.bodyStatements()) {
             if (stmt instanceof TypedExpr.LocalDecl def) {
                 if (def.init() instanceof TypedExpr.Lambda methodLam) {
@@ -451,7 +457,7 @@ final class InitEffectAnalyzer {
                 }
             }
         }
-        return ValueRef.EMPTY;
+        return EvalResult.EMPTY_CONST_SHARED;
     }
 
     private static ValueRef collectOverloadCaptures(
@@ -474,7 +480,7 @@ final class InitEffectAnalyzer {
                                 destination,
                                 lam);
             } else {
-                armRef = w.eval(arm);
+                armRef = w.eval(arm).ref();
             }
             acc = ValueRef.join(acc, armRef);
         }
@@ -590,12 +596,12 @@ final class InitEffectAnalyzer {
         return out;
     }
 
-    static ValueRef checkClosureCaptureEscape(
+    static EvalResult checkClosureCaptureEscape(
             EffectChecker ec, CoreEffectAnalyzer w, TypedExpr.Lambda lam) {
         int innerCid = lam.callableId();
         TypedCallable inner = w.tree.callable(innerCid);
         if (inner == null) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         boolean frameLocal =
                 w.ownerCallableId > 0
@@ -761,9 +767,8 @@ final class InitEffectAnalyzer {
         } else {
             closureCap = Capability.CONST_SHARED;
         }
-        w.setCap(lam, closureCap);
         if (capInfo == null && capturedElements.isEmpty()) {
-            return ValueRef.EMPTY;
+            return EvalResult.of(ValueRef.EMPTY, closureCap);
         }
         ValueRef closRef =
                 w.flow.allocate(
@@ -775,7 +780,7 @@ final class InitEffectAnalyzer {
                     w.flow.heap.writeElement(
                             closRef, null, ValueRef.of(capturedElements), false, Set.of());
         }
-        return closRef;
+        return EvalResult.of(closRef, closureCap);
     }
 
     private static void collectOuterRefNodesForCallable(
@@ -864,7 +869,7 @@ final class InitEffectAnalyzer {
             return null;
         }
         TypedExpr expr = CoreEffectAnalyzer.unwrapParens(argExprs[0]);
-        Long iv = CoreEffectAnalyzer.tryEvalIntegerConstant(expr);
+        Long iv = EffectEscapeRules.tryEvalIntegerConstant(expr);
         if (iv != null) {
             return "[lit:i:" + iv + "]";
         }
@@ -908,7 +913,9 @@ final class InitEffectAnalyzer {
             int index,
             TypedExpr defaultExpr,
             String paramName) {
-        ValueRef defRef = w.eval(defaultExpr);
+        EvalResult defEval = w.eval(defaultExpr);
+        ValueRef defRef = defEval.ref();
+        Capability defCap = defEval.cap();
         Type pType = param.type();
         boolean imm = w.ec.javaResolver.isDeeplyImmutable(pType);
         boolean unattachedUnique =
@@ -930,7 +937,7 @@ final class InitEffectAnalyzer {
         if (w.accum.mutParams[index] && !imm) {
             Type defExprType = w.effectiveType(defaultExpr);
             boolean samAdapt = EffectEscapeRules.isImplicitSamAdaptation(defExprType, pType);
-            if (!w.capOf(defaultExpr).isMut()
+            if (!defCap.isMut()
                     && !w.ec.javaResolver.isDeeplyImmutable(defExprType)
                     && !samAdapt) {
                 reportedDefaultErr = true;
@@ -938,7 +945,7 @@ final class InitEffectAnalyzer {
                         "Default value for mut parameter "
                                 + paramName
                                 + " cannot be "
-                                + w.capOf(defaultExpr).display(),
+                                + defCap.display(),
                         defaultExpr);
             }
             if (w.accum.borrowParams[index]) {
@@ -1068,7 +1075,7 @@ final class InitEffectAnalyzer {
         boolean allTopHermetic = true;
         for (TypedExpr expr : tree.topLevelStatements()) {
             top.accum.hermetic = true;
-            top.eval(expr);
+            top.evalIgnored(expr);
             if (!top.accum.hermetic) {
                 allTopHermetic = false;
                 if (requireHermeticInit) {
@@ -1077,6 +1084,7 @@ final class InitEffectAnalyzer {
                 }
             }
         }
+        ec.nodeCapabilities.putAll(top.exprCaps);
         Set<Integer> checkedTypes = new HashSet<>();
         Set<Integer> visitedCallables = new HashSet<>();
         boolean allStaticsHermetic = true;
@@ -1308,7 +1316,8 @@ final class InitEffectAnalyzer {
                         req,
                         Set.of(),
                         true);
-        ba.evalStatements(stmts, true);
+        var unusedStaticStmts = ba.evalStatements(stmts, true);
+        ec.nodeCapabilities.putAll(ba.exprCaps);
         if (constraints.contains(Effect.PURE) && !ba.accum.hermetic) {
             ec.host.effectDiagnostic(
                     "static block inside pure function violates pure guarantee", blockSpan);

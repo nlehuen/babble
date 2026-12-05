@@ -22,14 +22,16 @@ import org.babblelang.common.ClassShape;
 final class MemberReadEffectAnalyzer {
     private MemberReadEffectAnalyzer() {}
 
-    static ValueRef evalMemberRead(
+    static EvalResult evalMemberRead(
             CoreEffectAnalyzer w,
             TypedExpr sel,
             TypedExpr recvExpr,
             String fieldName,
             String receiverText) {
         EffectChecker ec = w.ec;
-        ValueRef recvRef = w.eval(recvExpr);
+        EvalResult recvEval = w.eval(recvExpr);
+        ValueRef recvRef = recvEval.ref();
+        Capability recvCap = recvEval.cap();
         Type recvType = w.effectiveType(recvExpr);
         Type resType = sel.type();
         boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
@@ -49,17 +51,16 @@ final class MemberReadEffectAnalyzer {
                 w.flow.recordActiveTryUnwinds();
             }
             if (immRes) {
-                w.setCap(sel, Capability.CONST_SHARED);
-                return ValueRef.EMPTY;
+                return EvalResult.EMPTY_CONST_SHARED;
             }
-            w.setCap(
-                    sel,
-                    JavaEffectResolver.isStaticField(jft)
+            boolean isStaticField = JavaEffectResolver.isStaticField(jft);
+            ValueRef ref =
+                    isStaticField ? ValueRef.EXTERNAL : w.readFieldRef(recvRef, fieldName, false);
+            Capability fieldCap =
+                    isStaticField
                             ? Capability.MUT_SHARED
-                            : Capability.adapt(w.capOf(recvExpr), Capability.MUT_SHARED));
-            return JavaEffectResolver.isStaticField(jft)
-                    ? ValueRef.EXTERNAL
-                    : w.readFieldRef(recvRef, fieldName, false);
+                            : Capability.adapt(recvCap, Capability.MUT_SHARED);
+            return EvalResult.of(ref, fieldCap);
         }
         if (recvType instanceof Type.JavaClassValue jcv) {
             if (JavaEffectResolver.isMutableStaticJavaField(jcv.type(), fieldName)) {
@@ -69,8 +70,9 @@ final class MemberReadEffectAnalyzer {
                 w.accum.nothrow = false;
                 w.flow.recordActiveTryUnwinds();
             }
-            w.setCap(sel, immRes ? Capability.CONST_SHARED : Capability.MUT_SHARED);
-            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+            return EvalResult.of(
+                    immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,
+                    immRes ? Capability.CONST_SHARED : Capability.MUT_SHARED);
         }
         if (recvType instanceof Type.ClassValue cv) {
             TypeDescriptor.Member sm = cv.descriptor().statics.get(fieldName);
@@ -85,16 +87,18 @@ final class MemberReadEffectAnalyzer {
                                 ? sm.capability
                                 : Capability.CONST_SHARED;
             }
-            w.setCap(sel, immRes ? Capability.CONST_SHARED : staticCap);
-            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+            return EvalResult.of(
+                    immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,
+                    immRes ? Capability.CONST_SHARED : staticCap);
         }
         if (recvType instanceof Type.Module mod) {
             boolean immExport = ec.host.isModuleExportImmutable(mod.module(), fieldName, resType);
             if (!immExport) {
                 w.accum.deterministic = false;
             }
-            w.setCap(sel, (immRes || immExport) ? Capability.CONST_SHARED : Capability.MUT_SHARED);
-            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+            return EvalResult.of(
+                    immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,
+                    (immRes || immExport) ? Capability.CONST_SHARED : Capability.MUT_SHARED);
         }
         if (w.tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
             w.accum.nothrow = false;
@@ -112,7 +116,6 @@ final class MemberReadEffectAnalyzer {
             w.accum.nothrow = false;
             w.flow.recordActiveTryUnwinds();
         }
-        Capability recvCap = w.capOf(recvExpr);
         boolean isMutBound = isMutBoundMethodSelection(w, recvType, fieldName, resType);
         boolean requiresSharedBound =
                 isBoundMethod
@@ -198,16 +201,14 @@ final class MemberReadEffectAnalyzer {
                             recvCap.isBorrowed()
                                     ? Capability.Ownership.BORROWED
                                     : Capability.Ownership.SHARED);
-            w.setCap(sel, boundMethodCap);
-            return w.flow.allocate(sel.nodeId(), Ownership.LOCAL_FRESH, cap);
+            return EvalResult.of(
+                    w.flow.allocate(sel.nodeId(), Ownership.LOCAL_FRESH, cap), boundMethodCap);
         }
         if (immRes) {
-            w.setCap(sel, Capability.CONST_SHARED);
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         Capability fieldCap = resolveMemberFieldCapability(w, recvType, fieldName);
         Capability adaptedCap = Capability.adapt(recvCap, fieldCap);
-        w.setCap(sel, adaptedCap);
         boolean encapThis =
                 InitEffectAnalyzer.isDirectThisExpr(recvExpr)
                         && w.isEncapsulatedPrivateField(fieldName);
@@ -216,7 +217,7 @@ final class MemberReadEffectAnalyzer {
             EffectEscapeRules.demoteKeepLocalFresh(w.state, fieldVal);
             EffectEscapeRules.demoteKeepLocalFresh(w.state, recvRef);
         }
-        return fieldVal;
+        return EvalResult.of(fieldVal, adaptedCap);
     }
 
     static Capability resolveMemberFieldCapability(

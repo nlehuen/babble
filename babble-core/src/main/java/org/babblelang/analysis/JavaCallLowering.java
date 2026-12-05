@@ -34,7 +34,7 @@ final class JavaCallLowering {
         return cj != null && cj.member() != null && cj.member().method() != null;
     }
 
-    static ValueRef evalResolvedCollectionMethod(
+    static EvalResult evalResolvedCollectionMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -74,7 +74,7 @@ final class JavaCallLowering {
                 resType);
     }
 
-    static ValueRef tryEvalJavaCall(
+    static EvalResult tryEvalJavaCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -145,7 +145,7 @@ final class JavaCallLowering {
         return null;
     }
 
-    static ValueRef evalResolvedMethod(
+    static EvalResult evalResolvedMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -188,7 +188,7 @@ final class JavaCallLowering {
                 resType);
     }
 
-    static ValueRef evalDynamicMethod(
+    static EvalResult evalDynamicMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -241,7 +241,7 @@ final class JavaCallLowering {
                 resType);
     }
 
-    static ValueRef evalResolvedConstructor(
+    static EvalResult evalResolvedConstructor(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -278,7 +278,7 @@ final class JavaCallLowering {
                 resType);
     }
 
-    static ValueRef evalClassValueCall(
+    static EvalResult evalClassValueCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -355,26 +355,22 @@ final class JavaCallLowering {
                         w);
             }
             boolean deepImm = ec.javaResolver.isDeeplyImmutable(resType);
+            if (deepImm) {
+                return EvalResult.EMPTY_CONST_SHARED;
+            }
             Capability samArgCap =
                     argExprs.length > 0 ? w.capOf(argExprs[0]) : Capability.CONST_SHARED;
             boolean samArgBorrowed =
                     samArgCap.isBorrowed()
                             && argRefs.length > 0
                             && InitEffectAnalyzer.hasBorrowedCaptureOrOwner(w, argRefs[0]);
-            w.setCap(
-                    call,
-                    deepImm
-                            ? Capability.CONST_SHARED
-                            : (samArgBorrowed ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE));
-            if (deepImm) {
-                return ValueRef.EMPTY;
-            }
             ValueRef fresh = w.flow.allocate(call.nodeId(), AliasHeap.Ownership.UNIQUE, null);
             if (!argRefs[0].isEmpty()) {
                 w.flow.heap =
                         w.flow.heap.writeField(fresh, "$sam", argRefs[0], false, false, Set.of());
             }
-            return fresh;
+            return EvalResult.of(
+                    fresh, samArgBorrowed ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE);
         }
         EffectChecker.JavaCallProfile profile =
                 ec.javaResolver.resolveJavaConstructorProfile(jcv.type(), null);
@@ -401,7 +397,7 @@ final class JavaCallLowering {
                 resType);
     }
 
-    private static ValueRef applyJavaCall(
+    private static EvalResult applyJavaCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -446,7 +442,7 @@ final class JavaCallLowering {
                 resType);
     }
 
-    private static ValueRef applyJavaCall(
+    private static EvalResult applyJavaCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -469,7 +465,7 @@ final class JavaCallLowering {
             ValueRef[] argRefs,
             Type resType) {
         if (resType == Type.ERROR) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         Type recvType = receiverExpr != null ? w.effectiveType(receiverExpr) : null;
         EffectSet effects = profile.effects();
@@ -732,8 +728,7 @@ final class JavaCallLowering {
                 }
             }
         }
-        w.setCap(
-                call,
+        Capability retCap =
                 computeJavaCallReturnCap(
                         ec,
                         w,
@@ -747,8 +742,8 @@ final class JavaCallLowering {
                         capRecvType,
                         capRecvCap,
                         argExprs,
-                        resType));
-        return out;
+                        resType);
+        return EvalResult.of(out, retCap);
     }
 
     private static Map<java.lang.reflect.TypeVariable<?>, Capability> buildMethodTypeVarCapEnv(

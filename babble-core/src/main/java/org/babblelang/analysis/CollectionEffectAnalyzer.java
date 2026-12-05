@@ -42,7 +42,7 @@ final class CollectionEffectAnalyzer {
             EffectSet.ofInferred(
                     EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC), false, true, false, true);
 
-    static ValueRef evalCoreCollectionCall(
+    static EvalResult evalCoreCollectionCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             String kind,
@@ -52,7 +52,7 @@ final class CollectionEffectAnalyzer {
         ValueRef[] argRefs = new ValueRef[paramsList.size()];
         for (int i = 0; i < paramsList.size(); i++) {
             argExprs[i] = paramsList.get(i).expr();
-            argRefs[i] = w.eval(argExprs[i]);
+            argRefs[i] = w.eval(argExprs[i]).ref();
             w.flow.pushOperand(argRefs[i]);
         }
         try {
@@ -70,7 +70,7 @@ final class CollectionEffectAnalyzer {
         }
     }
 
-    private static ValueRef evalEntryCall(
+    private static EvalResult evalEntryCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
@@ -136,11 +136,10 @@ final class CollectionEffectAnalyzer {
                                 callArgs),
                         w.state,
                         w);
-        w.setCap(call, immutableEntry ? Capability.CONST_SHARED : Capability.MUT_UNIQUE);
-        return out;
+        return EvalResult.of(out, immutableEntry ? Capability.CONST_SHARED : Capability.MUT_UNIQUE);
     }
 
-    private static ValueRef evalArrayFactoryCall(
+    private static EvalResult evalArrayFactoryCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
@@ -239,11 +238,10 @@ final class CollectionEffectAnalyzer {
                                 call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
                         w.state,
                         w);
-        w.setCap(call, Capability.MUT_UNIQUE);
-        return out;
+        return EvalResult.of(out, Capability.MUT_UNIQUE);
     }
 
-    private static ValueRef evalMutableCollectionFactoryCall(
+    private static EvalResult evalMutableCollectionFactoryCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CoreCollectionSpec spec,
@@ -459,8 +457,7 @@ final class CollectionEffectAnalyzer {
                                 call, spec.kind, Type.ANY, ValueRef.EMPTY, callArgs),
                         w.state,
                         w);
-        w.setCap(call, Capability.MUT_UNIQUE);
-        return out;
+        return EvalResult.of(out, Capability.MUT_UNIQUE);
     }
 
     private static Type extractFromKeyType(
@@ -744,7 +741,7 @@ final class CollectionEffectAnalyzer {
         return false;
     }
 
-    static ValueRef evalArrayOfCall(
+    static EvalResult evalArrayOfCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
@@ -756,7 +753,7 @@ final class CollectionEffectAnalyzer {
         BitSet absorbed = new BitSet(paramsList.size());
         for (int i = 0; i < paramsList.size(); i++) {
             argExprs[i] = paramsList.get(i).expr();
-            argRefs[i] = w.eval(argExprs[i]);
+            argRefs[i] = w.eval(argExprs[i]).ref();
             w.flow.pushOperand(argRefs[i]);
             Type argType = w.effectiveType(argExprs[i]);
             boolean imm = ec.javaResolver.isDeeplyImmutable(argType);
@@ -805,14 +802,13 @@ final class CollectionEffectAnalyzer {
                                     call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
                             w.state,
                             w);
-            w.setCap(call, Capability.MUT_UNIQUE);
-            return out;
+            return EvalResult.of(out, Capability.MUT_UNIQUE);
         } finally {
             w.flow.popOperands(paramsList.size());
         }
     }
 
-    static ValueRef evalArrayMethodCall(
+    static EvalResult evalArrayMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
@@ -826,7 +822,7 @@ final class CollectionEffectAnalyzer {
             ValueRef[] argRefs,
             Type resType) {
         if (resType == Type.ERROR) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         CallContract contract;
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(argExprs.length);
@@ -993,7 +989,7 @@ final class CollectionEffectAnalyzer {
                                     CallContract.ReturnRecipe.IMMUTABLE,
                                     false);
             default -> {
-                return ValueRef.EMPTY;
+                return EvalResult.EMPTY_CONST_SHARED;
             }
         }
         Capability recvCap = w.capOf(receiverExpr);
@@ -1013,15 +1009,14 @@ final class CollectionEffectAnalyzer {
                                 callArgs),
                         w.state,
                         w);
-        if ("get".equals(methodName) && !ec.javaResolver.isDeeplyImmutable(resType)) {
-            w.setCap(call, Capability.adapt(recvCap, arr.elementCapability()));
-        } else {
-            w.setCap(call, Capability.CONST_SHARED);
-        }
-        return out;
+        Capability resCap =
+                ("get".equals(methodName) && !ec.javaResolver.isDeeplyImmutable(resType))
+                        ? Capability.adapt(recvCap, arr.elementCapability())
+                        : Capability.CONST_SHARED;
+        return EvalResult.of(out, resCap);
     }
 
-    static ValueRef evalCollectionMethodCall(
+    static EvalResult evalCollectionMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
@@ -1033,7 +1028,7 @@ final class CollectionEffectAnalyzer {
         java.lang.reflect.Method backing =
                 cc.backingMethod() != null ? cc.backingMethod().method() : null;
         if (backing == null) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         boolean opaqueSlotStore =
                 cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST
@@ -1055,7 +1050,7 @@ final class CollectionEffectAnalyzer {
                 cc.type());
     }
 
-    static ValueRef evalRangeMethodCall(
+    static EvalResult evalRangeMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.CallJava call,
@@ -1066,7 +1061,7 @@ final class CollectionEffectAnalyzer {
             TypedExpr[] argExprs,
             Type resType) {
         if (resType == Type.ERROR) {
-            return ValueRef.EMPTY;
+            return EvalResult.EMPTY_CONST_SHARED;
         }
         java.lang.reflect.Method resolvedMethod =
                 call.member() != null ? call.member().method() : null;
@@ -1079,7 +1074,7 @@ final class CollectionEffectAnalyzer {
         EffectSet eff = prof.effects();
         if ("step".equals(methodName)
                 && argExprs.length == 1
-                && CoreEffectAnalyzer.isPositiveIntegerConstant(argExprs[0])
+                && EffectEscapeRules.isPositiveIntegerConstant(argExprs[0])
                 && eff.isPure()
                 && eff.isHermetic()
                 && eff.isDeterministic()) {
@@ -1137,10 +1132,9 @@ final class CollectionEffectAnalyzer {
                         : CallTransfer.CallSiteInput.receiverless(
                                 call, methodName, resType, ValueRef.EMPTY, List.of());
         ValueRef out = CallTransfer.apply(contract, input, w.state, w);
-        w.setCap(
-                call,
+        return EvalResult.of(
+                out,
                 "iterator".equals(methodName) ? Capability.MUT_BORROWED : Capability.CONST_SHARED);
-        return out;
     }
 
     private static Class<?> rangeRuntimeClass(Type elemType) {

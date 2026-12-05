@@ -1,5 +1,6 @@
 package org.babblelang.analysis;
 
+import com.google.errorprone.annotations.CheckReturnValue;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -66,6 +67,7 @@ final class EffectFlowState {
     }
 
     /** Immutable snapshot of the flow-sensitive heap + environment for {@link StructuredFlow}. */
+    @CheckReturnValue
     record FlowSnapshot(
             AliasHeap heap, Map<Object, ValueRef> env, Map<Object, Capability> bindingCaps) {
 
@@ -134,6 +136,12 @@ final class EffectFlowState {
         }
     }
 
+    /** Joined value reference and capability across all {@code break <val>} exits of one loop. */
+    static final class LoopBreakAcc {
+        ValueRef ref;
+        Capability cap;
+    }
+
     static final class TryFrame {
         final int level;
         final Object catchClauses;
@@ -189,8 +197,7 @@ final class EffectFlowState {
         final StructuredFlow<FlowSnapshot> structured = new StructuredFlow<>(SNAPSHOT_DOMAIN);
         final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
-        final Deque<ValueRef[]> loopBreakRefs = new ArrayDeque<>();
-        final Deque<Capability[]> loopBreakCaps = new ArrayDeque<>();
+        final Deque<LoopBreakAcc> loopBreaks = new ArrayDeque<>();
         final Map<ValueRef, AliasHeap> uniqueBranchHeaps = new IdentityHashMap<>();
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();
         final Map<Object, Integer> syntheticSiteIds = new IdentityHashMap<>();
@@ -265,9 +272,9 @@ final class EffectFlowState {
                     loop.iterableRef = loop.iterableRef.remapNode(from, to);
                 }
             }
-            for (ValueRef[] brk : loopBreakRefs) {
-                if (brk[0] != null) {
-                    brk[0] = brk[0].remapNode(from, to);
+            for (LoopBreakAcc brk : loopBreaks) {
+                if (brk.ref != null) {
+                    brk.ref = brk.ref.remapNode(from, to);
                 }
             }
             for (TryFrame frame : activeTryStack) {
