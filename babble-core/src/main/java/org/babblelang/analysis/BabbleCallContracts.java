@@ -267,6 +267,10 @@ final class BabbleCallContracts {
             if ((isForwardedSlot || isSymbolicCbSlot) && !forwardedParam && ownerSymIdx < 0) {
                 candidates = buildBabbleCallbackCandidates(argType, effectiveRef);
             }
+            org.babblelang.analysis.model.Capability expectedCap =
+                    pIdx >= 0 && pIdx < calleeParams.size()
+                            ? calleeParams.get(pIdx).capability()
+                            : null;
             out.add(
                     new CallTransfer.CallArg(
                             pIdx,
@@ -280,6 +284,7 @@ final class BabbleCallContracts {
                             mutCopiedSpread,
                             InitEffectAnalyzer.isDirectThisExpr(argExprs[i]),
                             w.capOf(argExprs[i]),
+                            expectedCap,
                             forwardedParam,
                             ownerSymIdx,
                             candidates));

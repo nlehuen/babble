@@ -5,7 +5,7 @@ package org.babblelang.analysis.model;
  * BIP053-D14}):
  *
  * <pre>
- *   {const, mut} × {unique, @BORROWED, shared}
+ *   {const, mut} × {unique, borrowed, shared}
  * </pre>
  *
  * <p>Kept orthogonal to {@link Type} inside {@code org.babblelang.analysis.model} (AST-free and
@@ -31,10 +31,10 @@ public enum Capability {
     CONST_UNIQUE(Mutability.CONST, Ownership.UNIQUE, "const unique"),
     /** Sole reference to root, mutable privately (surface: {@code mut unique T}). */
     MUT_UNIQUE(Mutability.MUT, Ownership.UNIQUE, "mut unique"),
-    /** Frame-local read-only view (surface: bare {@code T} in non-stored positions). */
-    CONST_BORROWED(Mutability.CONST, Ownership.BORROWED, "const @BORROWED"),
-    /** Frame-local mutable loan with shallow call-site exclusivity (surface: {@code mut T}). */
-    MUT_BORROWED(Mutability.MUT, Ownership.BORROWED, "mut @BORROWED"),
+    /** Frame-local read-only view (surface: bare {@code T} or {@code [const] borrowed T}). */
+    CONST_BORROWED(Mutability.CONST, Ownership.BORROWED, "const borrowed"),
+    /** Frame-local mutable loan with shallow call-site exclusivity ({@code mut [borrowed] T}). */
+    MUT_BORROWED(Mutability.MUT, Ownership.BORROWED, "mut borrowed"),
     /**
      * Deeply immutable shared reference (surface: bare {@code T} stored, {@code shared T} else).
      */
@@ -290,13 +290,28 @@ public enum Capability {
     }
 
     /**
-     * Resolves a surface capability prefix ({@code [mut] [shared | unique]}) in the given syntactic
-     * {@link Position} (§4.7). Returns {@code null} when the combination is illegal in that
-     * position ({@code shared + unique}, or {@code unique} in a stored or borrowed-view type
-     * argument position).
+     * Resolves a surface capability prefix ({@code [const | mut] [unique | borrowed | shared]}) in
+     * the given syntactic {@link Position} (§4.7). Returns {@code null} when the combination is
+     * illegal in that position ({@code const + mut}, multiple ownership words, {@code unique} or
+     * {@code borrowed} in a stored position, or {@code unique} / {@code mut borrowed} in a
+     * borrowed-view type argument position).
      */
     public static Capability resolve(Position pos, boolean mut, boolean shared, boolean unique) {
-        if (shared && unique) {
+        return resolve(pos, false, mut, shared, unique, false);
+    }
+
+    public static Capability resolve(
+            Position pos,
+            boolean explicitConst,
+            boolean mut,
+            boolean shared,
+            boolean unique,
+            boolean borrowed) {
+        if (explicitConst && mut) {
+            return null;
+        }
+        int ownCount = (shared ? 1 : 0) + (unique ? 1 : 0) + (borrowed ? 1 : 0);
+        if (ownCount > 1) {
             return null;
         }
         return switch (pos) {
@@ -308,13 +323,13 @@ public enum Capability {
                 yield of(mut ? Mutability.MUT : Mutability.CONST, own);
             }
             case STORED -> {
-                if (unique) {
+                if (unique || borrowed) {
                     yield null;
                 }
                 yield mut ? MUT_SHARED : CONST_SHARED;
             }
             case BORROWED_VIEW_ARG -> {
-                if (unique) {
+                if (unique || (mut && borrowed)) {
                     yield null;
                 }
                 if (mut) {

@@ -17,6 +17,7 @@ import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.ReadResult;
 import org.babblelang.analysis.AliasHeap.RootSummary;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.typed.StructuredFlow;
 import org.junit.jupiter.api.Test;
 
@@ -491,7 +492,9 @@ class AliasHeapPropertyTestCase {
         ValueRef b = ValueRef.of(bAlloc.allocatedNode());
         CaptureInfo cap =
                 CaptureInfo.of(
-                        List.of(new CaptureInfo.CapturedSlot(b.nodes(), false, false, false, "b")),
+                        List.of(
+                                new CaptureInfo.CapturedSlot(
+                                        b.nodes(), false, false, Capability.MUT_SHARED, "b")),
                         Set.of(),
                         Set.of());
         AllocResult closAlloc = h.allocate(2, false, Ownership.LOCAL_FRESH, cap);
@@ -577,7 +580,7 @@ class AliasHeapPropertyTestCase {
                                         "acc",
                                         true,
                                         true,
-                                        false,
+                                        Capability.MUT_SHARED,
                                         "acc")),
                         Set.of("f1"),
                         Set.of(),
@@ -590,7 +593,7 @@ class AliasHeapPropertyTestCase {
                                         "acc",
                                         true,
                                         false,
-                                        true,
+                                        Capability.CONST_SHARED,
                                         "acc")),
                         Set.of(),
                         Set.of("f2"),

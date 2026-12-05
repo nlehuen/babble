@@ -58,7 +58,6 @@ public class ModalKindsAndPurityTestCase {
                         Type.INT,
                         Type.STRING,
                         Type.NULL,
-                        new Type.Frozen(new Type.JavaInstance(StringBuilder.class)),
                         new Type.Union(List.of(Type.INT, Type.NULL)))) {
             Assertions.assertTrue(kinds.isDeeplyImmutable(t), t.toString());
             Assertions.assertTrue(kinds.crosses(t, ModalKindTable.Axis.PORTABILITY), t.toString());
@@ -148,7 +147,7 @@ public class ModalKindsAndPurityTestCase {
 
         Type.Instance recSelfInst = new Type.Instance(recSelf);
         Type.Instance genInt = new Type.Instance(genRec, List.of(Type.INT));
-        Type.Instance genFrozenSb = new Type.Instance(genRec, List.of(new Type.Frozen(sb)));
+        Type.Instance genSb = new Type.Instance(genRec, List.of(sb));
         Type.Instance genOpen = new Type.Instance(genRec, List.of(tv));
 
         ModalKindTable kinds =
@@ -179,7 +178,7 @@ public class ModalKindsAndPurityTestCase {
                             @Override
                             public Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance) {
                                 if (instance == genInt) return Map.of(tv, Type.INT);
-                                if (instance == genFrozenSb) return Map.of(tv, new Type.Frozen(sb));
+                                if (instance == genSb) return Map.of(tv, sb);
                                 return Map.of();
                             }
 
@@ -198,8 +197,6 @@ public class ModalKindsAndPurityTestCase {
                         Type.DOUBLE,
                         Type.STRING,
                         Type.NULL,
-                        new Type.Frozen(Type.STRING),
-                        new Type.Frozen(new Type.Instance(topRec)),
                         new Type.Union(List.of(new Type.Instance(topRec), Type.NULL)),
                         new Type.JavaInstance(IntRange.class),
                         new Type.JavaInstance(LongRange.class),
@@ -223,7 +220,6 @@ public class ModalKindsAndPurityTestCase {
                         Type.ERROR,
                         Type.NOTHING,
                         tv,
-                        new Type.Frozen(sb),
                         new Type.Union(List.of(Type.INT, sb)),
                         new Type.JavaInstance(Optional.class, List.of(Type.INT)),
                         new Type.JavaInstance(Range.class),
@@ -233,7 +229,7 @@ public class ModalKindsAndPurityTestCase {
                         new Type.Instance(mutCls),
                         new Type.Instance(objNode),
                         new Type.Instance(errRec),
-                        genFrozenSb,
+                        genSb,
                         genOpen)) {
             Assertions.assertFalse(kinds.hasValueIdentity(t), t.toString());
         }

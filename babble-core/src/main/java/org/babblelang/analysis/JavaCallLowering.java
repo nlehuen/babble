@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.AliasHeap.NodeId;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -59,6 +60,7 @@ final class JavaCallLowering {
                 m.getName(),
                 m.getParameterTypes(),
                 m.getGenericParameterTypes(),
+                m.getGenericReturnType(),
                 varArgs,
                 opaqueSlotStore && profile.shallow(),
                 receiverExpr,
@@ -169,6 +171,7 @@ final class JavaCallLowering {
                 rm.getName(),
                 rm.getParameterTypes(),
                 rm.getGenericParameterTypes(),
+                rm.getGenericReturnType(),
                 varArgs,
                 false,
                 instanceRecv,
@@ -210,6 +213,7 @@ final class JavaCallLowering {
                 jm.name(),
                 samTypes,
                 samTypes,
+                null,
                 false,
                 false,
                 isClassRecv ? null : receiverExpr,
@@ -246,6 +250,7 @@ final class JavaCallLowering {
                 "<init>",
                 rc.getParameterTypes(),
                 rc.getGenericParameterTypes(),
+                null,
                 varArgs,
                 false,
                 null,
@@ -333,6 +338,7 @@ final class JavaCallLowering {
                         w.state,
                         w);
             }
+            w.setCap(call, w.capOf(argExprs[0]));
             return argRefs[0];
         }
         EffectChecker.JavaCallProfile profile =
@@ -346,6 +352,7 @@ final class JavaCallLowering {
                 profile,
                 jcv.type(),
                 "<init>",
+                null,
                 null,
                 null,
                 false,
@@ -370,6 +377,7 @@ final class JavaCallLowering {
             String methodName,
             Class<?>[] javaParamTypes,
             java.lang.reflect.Type[] genericParamTypes,
+            java.lang.reflect.Type genericReturnType,
             boolean varArgs,
             boolean opaqueSlotStore,
             TypedExpr receiverExpr,
@@ -491,6 +499,14 @@ final class JavaCallLowering {
                 }
                 callbacks.add(new CallContract.CallbackClause(pIdx, inv, false, argFlow, sink, rc));
             }
+            Capability expectedCap =
+                    !pm.borrow()
+                                    && genericParamTypes != null
+                                    && pIdx < genericParamTypes.length
+                                    && recvType != null
+                            ? resolveJavaReceiverTypeVarCap(
+                                    recvType, owner, genericParamTypes[pIdx])
+                            : null;
             callArgs.add(
                     new CallTransfer.CallArg(
                             pIdx,
@@ -504,6 +520,7 @@ final class JavaCallLowering {
                             false,
                             false,
                             w.capOf(argExprs[i]),
+                            expectedCap,
                             false,
                             -1,
                             candidates));
@@ -533,6 +550,8 @@ final class JavaCallLowering {
                         false,
                         keepFreshRecvOnEscape,
                         opaqueSlotStore);
+        Capability recvCap =
+                receiverExpr != null ? w.capOf(receiverExpr) : Capability.CONST_BORROWED;
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
@@ -544,12 +563,104 @@ final class JavaCallLowering {
                         receiverExpr,
                         receiverExpr != null ? w.tree.exprLabel(receiverExpr) : null,
                         recvType,
+                        recvCap,
                         recvRef,
                         calleeRef != null ? calleeRef : ValueRef.EMPTY,
                         false,
                         callArgs,
                         Map.of());
-        return CallTransfer.apply(contract, input, w.state, w);
+        ValueRef out = CallTransfer.apply(contract, input, w.state, w);
+        w.setCap(
+                call,
+                computeJavaCallReturnCap(
+                        ec,
+                        profile,
+                        owner,
+                        methodName,
+                        genericReturnType,
+                        receiverExpr != null,
+                        recvType,
+                        recvCap,
+                        resType));
+        return out;
+    }
+
+    private static Capability resolveJavaReceiverTypeVarCap(
+            Type recvType, Class<?> declaringClass, java.lang.reflect.Type genericType) {
+        if (!(genericType instanceof java.lang.reflect.TypeVariable<?> tv)) {
+            return null;
+        }
+        if (!(tv.getGenericDeclaration() instanceof Class<?> tvOwner)) {
+            return null;
+        }
+        java.lang.reflect.TypeVariable<?>[] tvParams = tvOwner.getTypeParameters();
+        int tvIdx = -1;
+        for (int i = 0; i < tvParams.length; i++) {
+            if (tvParams[i].equals(tv)) {
+                tvIdx = i;
+                break;
+            }
+        }
+        if (tvIdx < 0) {
+            return null;
+        }
+        Capability joined = null;
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
+            if (m instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
+                // Match type parameter index directly when same or single-param collection/map
+                // hierarchy.
+                int mappedIdx = mapJavaTypeParamIndex(ji.type(), tvOwner, tvIdx);
+                if (mappedIdx >= 0 && mappedIdx < ji.typeArgCapabilities().size()) {
+                    Capability c = ji.typeArgCapabilities().get(mappedIdx);
+                    joined = joined == null ? c : Capability.join(joined, c);
+                }
+            }
+        }
+        return joined;
+    }
+
+    private static int mapJavaTypeParamIndex(Class<?> sub, Class<?> sup, int supIdx) {
+        if (sub == sup) {
+            return supIdx;
+        }
+        if (sub.getTypeParameters().length == sup.getTypeParameters().length
+                && sup.isAssignableFrom(sub)) {
+            return supIdx;
+        }
+        return -1;
+    }
+
+    private static Capability computeJavaCallReturnCap(
+            EffectChecker ec,
+            EffectChecker.JavaCallProfile profile,
+            Class<?> owner,
+            String methodName,
+            java.lang.reflect.Type genericReturnType,
+            boolean hasReceiver,
+            Type recvType,
+            Capability recvCap,
+            Type resType) {
+        if (resType == null
+                || resType == Type.ERROR
+                || ec.javaResolver.isDeeplyImmutable(resType)) {
+            return Capability.CONST_SHARED;
+        }
+        if (profile.view()) {
+            if ("iterator".equals(methodName) || "listIterator".equals(methodName)) {
+                return Capability.MUT_BORROWED;
+            }
+            return recvCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
+        }
+        if (hasReceiver && recvType != null && genericReturnType != null) {
+            Capability elemCap = resolveJavaReceiverTypeVarCap(recvType, owner, genericReturnType);
+            if (elemCap != null) {
+                return Capability.adapt(recvCap, elemCap);
+            }
+        }
+        if (profile.fresh() || profile.effects().uniqueResult() || "<init>".equals(methodName)) {
+            return Capability.MUT_UNIQUE;
+        }
+        return Capability.MUT_SHARED;
     }
 
     private static boolean anyCandidateHasMutParam(

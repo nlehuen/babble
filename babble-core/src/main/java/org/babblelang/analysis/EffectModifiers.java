@@ -310,7 +310,9 @@ final class EffectModifiers {
         boolean explicitPure = false;
         boolean explicitVolatile = false;
         boolean io = false;
+        boolean explicitConstThis = false;
         boolean mutThis = false;
+        boolean explicitBorrowedThis = false;
         boolean explicitSharedThis = false;
         boolean uniqueReturn = hasUniqueReturnType;
         boolean axiom = false;
@@ -344,6 +346,20 @@ final class EffectModifiers {
                 case "monotone" -> explicitEffects.add(Effect.MONOTONE);
                 case "injective" -> explicitEffects.add(Effect.INJECTIVE);
                 case "unique" -> uniqueReturn = true;
+                case "const" -> {
+                    if (!hasThis && kind == ParseContext.FUNCTION_LITERAL && reportErrors) {
+                        checker.effectDiagnostic(
+                                "const on a function requires a receiver (this)", owner);
+                    }
+                    explicitConstThis = true;
+                }
+                case "borrowed" -> {
+                    if (!hasThis && kind == ParseContext.FUNCTION_LITERAL && reportErrors) {
+                        checker.effectDiagnostic(
+                                "borrowed on a function requires a receiver (this)", owner);
+                    }
+                    explicitBorrowedThis = true;
+                }
                 case "mut" -> {
                     if (!hasThis && kind == ParseContext.FUNCTION_LITERAL && reportErrors) {
                         checker.effectDiagnostic(
@@ -368,6 +384,12 @@ final class EffectModifiers {
             }
         }
         if (reportErrors) {
+            if (explicitConstThis && mutThis) {
+                checker.effectDiagnostic("const and mut cannot be combined", owner);
+            }
+            if (explicitBorrowedThis && explicitSharedThis) {
+                checker.effectDiagnostic("borrowed and shared cannot be combined", owner);
+            }
             if (explicitPure && !axiom) {
                 checker.effectDiagnostic(
                         "pure is the default on functions: only use pure with axiom", owner);

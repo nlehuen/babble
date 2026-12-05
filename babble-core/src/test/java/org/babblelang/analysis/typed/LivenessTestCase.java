@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.junit.jupiter.api.Test;
 
@@ -70,6 +71,7 @@ class LivenessTestCase {
                 -1,
                 -1,
                 Type.INT,
+                Capability.CONST_SHARED,
                 true,
                 false,
                 false,
@@ -162,16 +164,7 @@ class LivenessTestCase {
 
         TypedPattern bindPat =
                 new TypedPattern.Bind(
-                        1,
-                        patVar,
-                        "p",
-                        Type.INT,
-                        false,
-                        null,
-                        false,
-                        null,
-                        SourceSpan.UNKNOWN,
-                        null);
+                        1, patVar, "p", Type.INT, false, null, null, SourceSpan.UNKNOWN, null);
         TypedExpr.TypedMatchArm arm =
                 new TypedExpr.TypedMatchArm(
                         bindPat,

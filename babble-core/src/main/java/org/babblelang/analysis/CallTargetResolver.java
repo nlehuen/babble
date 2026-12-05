@@ -8,6 +8,7 @@ import java.util.Set;
 import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
@@ -377,7 +378,7 @@ final class CallTargetResolver {
             Type calleeType = calleeExpr.type();
             if (unwrappedCallee instanceof TypedExpr.CoreTypeRef ctr
                     && ctr.refKind() == TypedExpr.CoreRefKind.SCALAR) {
-                return evalCoreConversionCall(resType, ev.exprs);
+                return evalCoreConversionCall(call, resType, ev.exprs);
             }
             if (isImportCall(call, unwrappedCallee)) {
                 return evalImportCall(call, resType);
@@ -389,13 +390,14 @@ final class CallTargetResolver {
                     w.reportOnce("Cannot move or consume this inside init", ev.exprs[0]);
                 }
                 w.accum.stmtHasSideEffect = true;
+                w.setCap(call, Capability.CONST_SHARED);
                 return ValueRef.EMPTY;
             }
             if (calleeType == OperatorTypes.MOVE_FUNCTION) {
                 return evalMoveCall(call, ev.exprs, ev.labels, ev.refs, resType);
             }
             if (calleeType == OperatorTypes.FREEZE_FUNCTION) {
-                return evalFreezeCall(ev.exprs, ev.labels, ev.refs);
+                return evalFreezeCall(call, ev.exprs, ev.labels, ev.refs);
             }
 
             ValueRef javaOut =
@@ -580,7 +582,8 @@ final class CallTargetResolver {
         return null;
     }
 
-    private ValueRef evalCoreConversionCall(Type target, TypedExpr[] argExprs) {
+    private ValueRef evalCoreConversionCall(TypedExpr call, Type target, TypedExpr[] argExprs) {
+        w.setCap(call, Capability.CONST_SHARED);
         if (argExprs.length != 1) {
             return ValueRef.EMPTY;
         }
@@ -632,7 +635,9 @@ final class CallTargetResolver {
         w.accum.nothrow = false;
         w.accum.terminating = false;
         w.flow.recordActiveTryUnwinds();
-        return ec.javaResolver.isDeeplyImmutable(resType) ? ValueRef.EMPTY : ValueRef.EXTERNAL;
+        boolean imm = ec.javaResolver.isDeeplyImmutable(resType);
+        w.setCap(call, imm ? Capability.CONST_SHARED : Capability.MUT_SHARED);
+        return imm ? ValueRef.EMPTY : ValueRef.EXTERNAL;
     }
 
     private ValueRef evalMoveCall(
@@ -642,15 +647,19 @@ final class CallTargetResolver {
             ValueRef[] argRefs,
             Type resType) {
         if (argExprs.length != 1) {
+            w.setCap(call, Capability.CONST_SHARED);
             return ValueRef.EMPTY;
         }
         if (w.flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
             w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
+            w.setCap(call, Capability.CONST_SHARED);
             return ValueRef.EMPTY;
         }
         BindingId decl = w.resolveOwnedLocalDecl(argExprs[0]);
         ValueRef ref = argRefs[0];
+        Capability argCap = w.capOf(argExprs[0]);
         boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
+        w.setCap(call, immRes ? Capability.CONST_SHARED : argCap);
         if (decl == null) {
             w.reportOnce(
                     "Cannot move expression: target must be a unique local variable", argExprs[0]);
@@ -665,8 +674,46 @@ final class CallTargetResolver {
             w.reportOnce("Cannot move borrowed parameter " + argLabels[0], argExprs[0]);
             return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
-        if (!w.flow.heap.isDeeplyUnique(ref, w.pinnedNodesAt(call))) {
-            w.reportOnce("Cannot move " + argLabels[0] + ": variable is not unique", argExprs[0]);
+        if (!immRes && !argCap.isUnique()) {
+            w.reportOnce(
+                    "Cannot move "
+                            + argLabels[0]
+                            + ": variable is not unique ("
+                            + argCap.display()
+                            + ")",
+                    argExprs[0]);
+            return ValueRef.EXTERNAL;
+        }
+        if (!immRes && !ref.isEmpty()) {
+            BorrowLiveness.BorrowConflict conflict =
+                    BorrowLiveness.checkNotBorrowed(
+                            w.flow.heap,
+                            ref,
+                            decl,
+                            w.liveBindingsAt(call),
+                            w.flow.env,
+                            w.flow.bindingCaps,
+                            w.flow.inFlightOperands);
+            if (conflict != null) {
+                String who =
+                        conflict.inFlightOperand()
+                                ? "an in-flight expression operand"
+                                : w.bindingDisplayName(conflict.conflictingBinding());
+                w.reportOnce(
+                        "Cannot move " + argLabels[0] + ": value is borrowed by " + who,
+                        argExprs[0]);
+                return ValueRef.EXTERNAL;
+            }
+        }
+        Set<AliasHeap.NodeId> pinned = w.pinnedNodesAt(call);
+        if (!w.flow.heap.isDeeplyUnique(ref, pinned)) {
+            String reason = w.flow.heap.deepUniquenessFailureReason(ref, pinned);
+            w.reportOnce(
+                    "Cannot move "
+                            + argLabels[0]
+                            + ": variable is not unique"
+                            + (reason != null ? " (" + reason + ")" : ""),
+                    argExprs[0]);
             return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         w.flow.env.put(decl, ValueRef.MOVED);
@@ -674,40 +721,78 @@ final class CallTargetResolver {
         return immRes ? ValueRef.EMPTY : ref.withoutSourceBinding();
     }
 
-    private ValueRef evalFreezeCall(TypedExpr[] argExprs, String[] argLabels, ValueRef[] argRefs) {
+    private ValueRef evalFreezeCall(
+            TypedExpr call, TypedExpr[] argExprs, String[] argLabels, ValueRef[] argRefs) {
         if (argExprs.length != 1) {
+            w.setCap(call, Capability.CONST_SHARED);
             return ValueRef.EMPTY;
         }
         if (w.flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(argExprs[0])) {
             w.reportOnce("Cannot move or consume this inside init", argExprs[0]);
+            w.setCap(call, Capability.CONST_SHARED);
             return ValueRef.EMPTY;
         }
         ValueRef ref = argRefs[0];
         Type argType = w.effectiveType(argExprs[0]);
-        if (!ref.moved()) {
-            boolean deeplyUnique =
-                    !ref.isEmpty() && w.flow.heap.isDeeplyUnique(ref, w.pinnedNodesAt(argExprs[0]));
-            if (deeplyUnique) {
-                if (ref.sourceBinding() instanceof BindingId decl) {
-                    MatchEffectAnalyzer.checkCaseConsume(
-                            w, decl, "freeze", argLabels[0], argExprs[0].span());
-                    if (w.config.paramIndex().containsKey(decl)
-                            && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
-                        w.reportOnce(
-                                "Cannot freeze borrowed parameter " + argLabels[0], argExprs[0]);
-                    } else {
-                        w.flow.env.put(decl, ValueRef.MOVED);
-                    }
-                }
-            } else if (!ec.javaResolver.isDeeplyImmutable(argType)
-                    && !ref.isEmpty()
-                    && argType != Type.ERROR) {
+        if (argType == Type.ERROR || ec.javaResolver.isDeeplyImmutable(argType)) {
+            w.setCap(call, Capability.CONST_SHARED);
+            return ValueRef.EMPTY;
+        }
+        w.setCap(call, Capability.CONST_UNIQUE);
+        if (ref.moved()) {
+            return ValueRef.EMPTY;
+        }
+        Capability argCap = w.capOf(argExprs[0]);
+        if (ref.sourceBinding() instanceof BindingId decl) {
+            if (w.config.paramIndex().containsKey(decl)
+                    && w.accum.borrowParams[w.config.paramIndex().get(decl)]) {
+                w.reportOnce("Cannot freeze borrowed parameter " + argLabels[0], argExprs[0]);
+            } else {
                 w.reportOnce(
-                        "Cannot freeze expression: value is not unique or deeply immutable",
+                        "Cannot freeze named binding "
+                                + argLabels[0]
+                                + "; use freeze(move("
+                                + argLabels[0]
+                                + "))",
                         argExprs[0]);
             }
+            return ValueRef.EMPTY;
         }
-        return ValueRef.EMPTY;
+        if (!argCap.isUnique()) {
+            w.reportOnce(
+                    "Cannot freeze " + argCap.display() + " value: value must be mut unique",
+                    argExprs[0]);
+            return ValueRef.EMPTY;
+        }
+        if (!ref.isEmpty()) {
+            BorrowLiveness.BorrowConflict conflict =
+                    BorrowLiveness.checkNotBorrowed(
+                            w.flow.heap,
+                            ref,
+                            null,
+                            w.liveBindingsAt(call),
+                            w.flow.env,
+                            w.flow.bindingCaps,
+                            w.flow.inFlightOperands);
+            if (conflict != null) {
+                String who =
+                        conflict.inFlightOperand()
+                                ? "an in-flight expression operand"
+                                : w.bindingDisplayName(conflict.conflictingBinding());
+                w.reportOnce("Cannot freeze: value is borrowed by " + who, argExprs[0]);
+                return ValueRef.EMPTY;
+            }
+            Set<AliasHeap.NodeId> pinned = w.pinnedNodesAt(argExprs[0]);
+            if (!w.flow.heap.isDeeplyUnique(ref, pinned)) {
+                String reason = w.flow.heap.deepUniquenessFailureReason(ref, pinned);
+                w.reportOnce(
+                        "Cannot freeze expression: "
+                                + (reason != null ? reason : "value is not deeply unique"),
+                        argExprs[0]);
+                return ValueRef.EMPTY;
+            }
+        }
+        return ref.withoutSourceBinding();
     }
 
     private ValueRef evalBabbleRecurse(
@@ -731,6 +816,7 @@ final class CallTargetResolver {
         List<CallTransfer.CallArg> callArgs =
                 contracts.buildBabbleArgs(
                         call, fParams, forwarded, null, args, argExprs, argLabels, argRefs, null);
+        Capability recvCap = hasRecv ? w.thisCap : Capability.CONST_BORROWED;
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
@@ -742,12 +828,15 @@ final class CallTargetResolver {
                         call,
                         "this",
                         Type.ANY,
+                        recvCap,
                         selfRecv,
                         ValueRef.EMPTY,
                         false,
                         callArgs,
                         contracts.buildOmittedCallbackDefaults(fParams, forwarded, callArgs));
-        return CallTransfer.apply(contract, input, w.state, w);
+        ValueRef out = CallTransfer.apply(contract, input, w.state, w);
+        w.setCap(call, resolveBabbleReturnCap(call, tf, selfSum, resType, hasRecv, recvCap, null));
+        return out;
     }
 
     private ValueRef evalBabbleOverload(
@@ -783,6 +872,7 @@ final class CallTargetResolver {
                     resType);
         }
         ValueRef combinedOut = ValueRef.EMPTY;
+        Capability combinedCap = null;
         FlowSnapshot initialSnap = w.flow.snapshot();
         FlowSnapshot mergedSnap = null;
         for (TypedOverloadResolution.SplitBranch b : resolved.splitBranches()) {
@@ -804,6 +894,8 @@ final class CallTargetResolver {
                             argLabels,
                             argRefs,
                             resType);
+            Capability branchCap = w.capOf(call);
+            combinedCap = combinedCap == null ? branchCap : Capability.join(combinedCap, branchCap);
             combinedOut = combinedOut.isEmpty() ? branchOut : ValueRef.join(combinedOut, branchOut);
             FlowSnapshot postBranch = w.flow.snapshot();
             mergedSnap =
@@ -813,6 +905,9 @@ final class CallTargetResolver {
         }
         if (mergedSnap != null) {
             w.flow.restore(mergedSnap);
+        }
+        if (combinedCap != null) {
+            w.setCap(call, combinedCap);
         }
         return combinedOut;
     }
@@ -881,6 +976,7 @@ final class CallTargetResolver {
         FlowSnapshot baseSnap = w.flow.snapshot();
         FlowSnapshot mergedSnap = null;
         ValueRef combinedOut = ValueRef.EMPTY;
+        Capability combinedCap = null;
         for (Type.Function fn : fns) {
             w.flow.restore(baseSnap);
             ValueRef memberOut =
@@ -900,6 +996,8 @@ final class CallTargetResolver {
                             argLabels,
                             argRefs,
                             resType);
+            Capability branchCap = w.capOf(call);
+            combinedCap = combinedCap == null ? branchCap : Capability.join(combinedCap, branchCap);
             combinedOut = combinedOut.isEmpty() ? memberOut : ValueRef.join(combinedOut, memberOut);
             FlowSnapshot postMember = w.flow.snapshot();
             mergedSnap =
@@ -909,6 +1007,9 @@ final class CallTargetResolver {
         }
         if (mergedSnap != null) {
             w.flow.restore(mergedSnap);
+        }
+        if (combinedCap != null) {
+            w.setCap(call, combinedCap);
         }
         return combinedOut;
     }
@@ -1033,6 +1134,10 @@ final class CallTargetResolver {
                 isMethodCall
                         ? (receiverExpr != null ? w.effectiveType(receiverExpr) : Type.ANY)
                         : null;
+        Capability recvCap =
+                isMethodCall
+                        ? (receiverExpr != null ? w.capOf(receiverExpr) : w.thisCap)
+                        : Capability.CONST_BORROWED;
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
@@ -1044,12 +1149,24 @@ final class CallTargetResolver {
                         receiverExpr != null ? receiverExpr : call,
                         receiverExpr != null ? w.tree.exprLabel(receiverExpr) : "this",
                         recvType,
+                        recvCap,
                         effectiveRecvRef,
                         calleeRef != null ? calleeRef : ValueRef.EMPTY,
                         lexicallyEnclosed,
                         joinedArgs,
                         joinedOmitted);
-        return CallTransfer.apply(joinedContract, input, w.state, w);
+        ValueRef out = CallTransfer.apply(joinedContract, input, w.state, w);
+        Capability joinedRetCap = null;
+        for (Type.Function fn : fns) {
+            BabbleCallContracts.ResolvedBabbleTarget t =
+                    contracts.resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argRefs);
+            Capability c =
+                    resolveBabbleReturnCap(
+                            call, fn, t.summary(), resType, isMethodCall, recvCap, recvType);
+            joinedRetCap = joinedRetCap == null ? c : Capability.join(joinedRetCap, c);
+        }
+        w.setCap(call, joinedRetCap != null ? joinedRetCap : Capability.CONST_BORROWED);
+        return out;
     }
 
     private boolean isFunctionFieldAccess(Type recvType, String memberName) {
@@ -1131,6 +1248,10 @@ final class CallTargetResolver {
                 isMethodCall
                         ? (receiverExpr != null ? w.effectiveType(receiverExpr) : Type.ANY)
                         : null;
+        Capability recvCap =
+                isMethodCall
+                        ? (receiverExpr != null ? w.capOf(receiverExpr) : w.thisCap)
+                        : Capability.CONST_BORROWED;
         CallTransfer.CallSiteInput input =
                 new CallTransfer.CallSiteInput(
                         call,
@@ -1142,12 +1263,17 @@ final class CallTargetResolver {
                         receiverExpr != null ? receiverExpr : call,
                         receiverExpr != null ? w.tree.exprLabel(receiverExpr) : "this",
                         recvType,
+                        recvCap,
                         effectiveRecvRef,
                         calleeRef != null ? calleeRef : ValueRef.EMPTY,
                         lexicallyEnclosed,
                         callArgs,
                         omittedDefaults);
         ValueRef out = CallTransfer.apply(contract, input, w.state, w);
+        w.setCap(
+                call,
+                resolveBabbleReturnCap(
+                        call, fn, summary, resType, isMethodCall, recvCap, recvType));
         if (target.invokedCbParamIdx() >= 0) {
             return w.symbolic.freshCallbackReturnRef(
                     w.flow,
@@ -1324,7 +1450,122 @@ final class CallTargetResolver {
                             contracts.buildOmittedCallbackDefaults(cParams, forwarded, callArgs));
             CallTransfer.apply(contract, input, w.state, w);
         }
+        w.setCap(call, computeCtorCapability(node, clsDecl, resType, imm, ctorFresh));
         return ctorRef;
+    }
+
+    private Capability resolveBabbleReturnCap(
+            TypedExpr call,
+            Type.Function fn,
+            EffectChecker.CallableSummary summary,
+            Type resType,
+            boolean isMethodCall,
+            Capability recvCap,
+            Type recvType) {
+        if (resType == null
+                || resType == Type.ERROR
+                || ec.javaResolver.isDeeplyImmutable(resType)) {
+            return Capability.CONST_SHARED;
+        }
+        // BIP053-D11: method on generic Type.Instance returning bare class TypeVar T adapts
+        // cap(this) ▷ cap(T).
+        if (isMethodCall
+                && recvType != null
+                && call instanceof TypedExpr.CallMethod cm
+                && cm.methodName() != null) {
+            Capability adapted = adaptGenericMethodReturn(recvType, recvCap, cm.methodName());
+            if (adapted != null) {
+                return adapted;
+            }
+        }
+        if (summary != null && summary.returnCapability() != null) {
+            // For explicitly annotated functions, fn.returnCapability() matches declared cap;
+            // for unannotated functions, summary.returnCapability() holds the inferred return cap.
+            int cid = fn != null ? w.tree.typingFacts().functionLiteralId(fn) : 0;
+            TypedCallable tc = cid > 0 ? w.tree.callable(cid) : null;
+            if (tc != null && tc.declaredReturnType() == null) {
+                return summary.returnCapability();
+            }
+        }
+        if (fn != null && fn.returnCapability() != null) {
+            return fn.returnCapability();
+        }
+        return summary != null && summary.returnCapability() != null
+                ? summary.returnCapability()
+                : Capability.CONST_BORROWED;
+    }
+
+    private Capability adaptGenericMethodReturn(
+            Type recvType, Capability recvCap, String methodName) {
+        Capability joined = null;
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
+            if (m instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
+                TypeDescriptor.Member mem = ec.host.findMember(inst.descriptor(), methodName);
+                if (mem == null) {
+                    continue;
+                }
+                Type rawMemberType = ec.host.memberType(inst.descriptor(), mem);
+                if (rawMemberType instanceof Type.Function rawFn
+                        && rawFn.returnCapability() == Capability.CONST_BORROWED) {
+                    Type baseRet = Type.withoutNull(rawFn.result());
+                    if (baseRet instanceof Type.TypeVar tv) {
+                        int idx = inst.descriptor().typeParameters.indexOf(tv);
+                        if (idx >= 0 && idx < inst.typeArgCapabilities().size()) {
+                            Capability adapted =
+                                    Capability.adapt(recvCap, inst.typeArgCapabilities().get(idx));
+                            joined = joined == null ? adapted : Capability.join(joined, adapted);
+                        }
+                    }
+                }
+            }
+        }
+        return joined;
+    }
+
+    private Capability computeCtorCapability(
+            TypeDescriptor node,
+            TypedTypeDecl clsDecl,
+            Type resType,
+            boolean imm,
+            boolean ctorFresh) {
+        if (imm) {
+            return Capability.CONST_SHARED;
+        }
+        boolean capturesBorrowed = false;
+        boolean capturesMutOrVar = false;
+        if (clsDecl != null && !clsDecl.capturedBindings().isEmpty()) {
+            for (BindingId bid : clsDecl.capturedBindings()) {
+                org.babblelang.analysis.typed.BindingInfo bi = w.tree.bindingInfo(bid);
+                if (bi != null && bi.isVar()) {
+                    capturesMutOrVar = true;
+                }
+                Capability cap = w.flow.bindingCap(bid);
+                if (cap != null) {
+                    if (cap.isBorrowed()) {
+                        capturesBorrowed = true;
+                    }
+                    if (cap.isMut()) {
+                        capturesMutOrVar = true;
+                    }
+                }
+            }
+        }
+        boolean hasMutField = false;
+        if (node != null) {
+            for (TypeDescriptor.Member mem : node.members.values()) {
+                if (!mem.isMethod() && (mem.isMutable() || mem.capability.isMut())) {
+                    hasMutField = true;
+                    break;
+                }
+            }
+        }
+        boolean isMut = hasMutField || capturesMutOrVar;
+        Capability.Mutability mut = isMut ? Capability.Mutability.MUT : Capability.Mutability.CONST;
+        Capability.Ownership own =
+                capturesBorrowed
+                        ? Capability.Ownership.BORROWED
+                        : (ctorFresh ? Capability.Ownership.UNIQUE : Capability.Ownership.SHARED);
+        return Capability.of(mut, own);
     }
 
     boolean isForwardedParamExpr(TypedExpr expr) {

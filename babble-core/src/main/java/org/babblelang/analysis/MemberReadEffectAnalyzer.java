@@ -185,7 +185,7 @@ final class MemberReadEffectAnalyzer {
         return fieldVal;
     }
 
-    private static Capability resolveMemberFieldCapability(
+    static Capability resolveMemberFieldCapability(
             CoreEffectAnalyzer w, Type recvType, String fieldName) {
         if (recvType == null || fieldName == null) {
             return Capability.CONST_SHARED;
@@ -194,11 +194,21 @@ final class MemberReadEffectAnalyzer {
         for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
             if (m instanceof Type.Instance inst) {
                 TypeDescriptor.Member member = w.ec.host.findMember(inst.descriptor(), fieldName);
-                if (member != null && member.capability != null) {
-                    joined =
-                            joined == null
-                                    ? member.capability
-                                    : Capability.join(joined, member.capability);
+                if (member != null) {
+                    Capability fieldCap = member.capability;
+                    // BIP053-D11: generic class field of bare class TypeVar T holds cap(T).
+                    if (!inst.typeArgCapabilities().isEmpty()) {
+                        Type rawFieldType = w.ec.host.memberType(inst.descriptor(), member);
+                        if (Type.withoutNull(rawFieldType) instanceof Type.TypeVar tv) {
+                            int idx = inst.descriptor().typeParameters.indexOf(tv);
+                            if (idx >= 0 && idx < inst.typeArgCapabilities().size()) {
+                                fieldCap = inst.typeArgCapabilities().get(idx);
+                            }
+                        }
+                    }
+                    if (fieldCap != null) {
+                        joined = joined == null ? fieldCap : Capability.join(joined, fieldCap);
+                    }
                 }
             }
         }

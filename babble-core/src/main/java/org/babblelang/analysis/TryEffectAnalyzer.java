@@ -6,6 +6,7 @@ import java.util.Set;
 import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
@@ -150,6 +151,8 @@ final class TryEffectAnalyzer {
         Type tryType = ctx.tryBody() != null ? ctx.tryBody().type() : Type.NULL;
         FlowSnapshot normalExitSnap = tryType != Type.NOTHING ? afterTry : null;
         ValueRef resultRef = tryType != Type.NOTHING ? tryRef : ValueRef.EMPTY;
+        Capability joinedCap =
+                (tryType != Type.NOTHING && ctx.tryBody() != null) ? w.capOf(ctx.tryBody()) : null;
         List<ValueRef> resultParts = new ArrayList<>(List.of(resultRef));
 
         boolean catchesAllNonError = false;
@@ -202,6 +205,11 @@ final class TryEffectAnalyzer {
                 }
             }
             w.flow.env.put(envKey, eRef);
+            w.flow.setBindingCap(
+                    envKey,
+                    boundType != null && w.ec.javaResolver.isDeeplyImmutable(boundType)
+                            ? Capability.CONST_SHARED
+                            : Capability.MUT_SHARED);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
@@ -223,6 +231,9 @@ final class TryEffectAnalyzer {
                                 : FlowSnapshot.join(normalExitSnap, afterCatch, false);
                 resultParts.add(catchRef);
                 resultRef = resultRef.isEmpty() ? catchRef : ValueRef.join(resultRef, catchRef);
+                Capability catchCap =
+                        cc.body() != null ? w.capOf(cc.body()) : Capability.CONST_SHARED;
+                joinedCap = joinedCap == null ? catchCap : Capability.join(joinedCap, catchCap);
             }
         }
 
@@ -267,6 +278,7 @@ final class TryEffectAnalyzer {
                                 && !tryUncaughtByThis
                                 && allCatchesNothrow
                                 && finallyNothrow);
+        w.setCap(ctx, joinedCap != null ? joinedCap : Capability.CONST_SHARED);
         w.accum.nothrow = outerNothrow && tryExprNothrow;
         w.accum.throwsJavaError =
                 outerThrowsJavaError

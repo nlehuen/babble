@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.effects.Effect;
 
@@ -125,6 +126,17 @@ record CallContract(
         /** Derived law: a slot consumes a live {@code unique} variable on entry. */
         boolean consumesUnique() {
             return unique && !borrow;
+        }
+
+        /** Maps this slot mode onto the 2×3 reference capability grid ({@code BIP053-D1}). */
+        Capability toCapability() {
+            return Capability.of(
+                    mut ? Capability.Mutability.MUT : Capability.Mutability.CONST,
+                    unique
+                            ? Capability.Ownership.UNIQUE
+                            : (borrow
+                                    ? Capability.Ownership.BORROWED
+                                    : Capability.Ownership.SHARED));
         }
 
         /** Sound join when dispatching across a union/overload of candidate contracts. */

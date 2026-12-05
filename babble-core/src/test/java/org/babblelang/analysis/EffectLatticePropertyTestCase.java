@@ -6,6 +6,7 @@ import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.effects.Effect;
 import org.junit.jupiter.api.Test;
@@ -289,7 +290,9 @@ class EffectLatticePropertyTestCase {
                                             null,
                                             (i % 3) != 0,
                                             (i % 3) == 1,
-                                            i == 5,
+                                            i == 5
+                                                    ? Capability.CONST_SHARED
+                                                    : Capability.MUT_SHARED,
                                             "f" + i)),
                             Set.of(),
                             Set.of(),

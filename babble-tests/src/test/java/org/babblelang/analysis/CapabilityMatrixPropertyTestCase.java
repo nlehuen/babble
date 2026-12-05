@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Capability.Mutability;
 import org.babblelang.analysis.model.Capability.Ownership;
@@ -248,18 +249,46 @@ public class CapabilityMatrixPropertyTestCase {
             assertEquals(MUT_UNIQUE, Capability.resolve(pos, true, false, true));
         }
 
-        // Stored positions default to CONST_SHARED, allow MUT_SHARED, reject unique.
+        // Stored positions default to CONST_SHARED, allow MUT_SHARED, reject unique & borrowed.
         assertEquals(CONST_SHARED, Capability.resolve(Position.STORED, false, false, false));
         assertEquals(MUT_SHARED, Capability.resolve(Position.STORED, true, false, false));
         assertEquals(CONST_SHARED, Capability.resolve(Position.STORED, false, true, false));
         assertEquals(MUT_SHARED, Capability.resolve(Position.STORED, true, true, false));
         assertNull(Capability.resolve(Position.STORED, false, false, true));
         assertNull(Capability.resolve(Position.STORED, true, false, true));
+        assertNull(Capability.resolve(Position.STORED, false, false, false, false, true));
+        assertNull(Capability.resolve(Position.STORED, true, false, false, false, true));
+        assertEquals(
+                CONST_SHARED,
+                Capability.resolve(Position.STORED, true, false, false, false, false));
+        assertEquals(
+                CONST_SHARED, Capability.resolve(Position.STORED, true, false, true, false, false));
+        assertNull(Capability.resolve(Position.STORED, true, true, false, false, false));
+
+        // Explicit const & borrowed in non-stored positions.
+        for (Position pos : List.of(Position.PARAM, Position.RETURN, Position.ANNOTATED_LOCAL)) {
+            assertEquals(CONST_BORROWED, Capability.resolve(pos, true, false, false, false, false));
+            assertEquals(CONST_BORROWED, Capability.resolve(pos, false, false, false, false, true));
+            assertEquals(CONST_BORROWED, Capability.resolve(pos, true, false, false, false, true));
+            assertEquals(MUT_BORROWED, Capability.resolve(pos, false, true, false, false, true));
+            assertEquals(CONST_SHARED, Capability.resolve(pos, true, false, true, false, false));
+            assertEquals(CONST_UNIQUE, Capability.resolve(pos, true, false, false, true, false));
+            assertNull(Capability.resolve(pos, true, true, false, false, false));
+            assertNull(Capability.resolve(pos, false, false, true, false, true));
+            assertNull(Capability.resolve(pos, false, false, false, true, true));
+        }
 
         // Read-only-covariant type arg of a CONST_BORROWED view.
         assertEquals(
                 CONST_BORROWED,
                 Capability.resolve(Position.BORROWED_VIEW_ARG, false, false, false));
+        assertEquals(
+                CONST_BORROWED,
+                Capability.resolve(Position.BORROWED_VIEW_ARG, false, false, false, false, true));
+        assertEquals(
+                CONST_BORROWED,
+                Capability.resolve(Position.BORROWED_VIEW_ARG, true, false, false, false, true));
+        assertNull(Capability.resolve(Position.BORROWED_VIEW_ARG, false, true, false, false, true));
         assertEquals(
                 MUT_SHARED, Capability.resolve(Position.BORROWED_VIEW_ARG, true, false, false));
         assertEquals(
@@ -284,6 +313,8 @@ public class CapabilityMatrixPropertyTestCase {
                 assertNotNull(c.display());
             }
         }
+        assertEquals("const borrowed", CONST_BORROWED.display());
+        assertEquals("mut borrowed", MUT_BORROWED.display());
         assertEquals("", CONST_BORROWED.surfacePrefixNonStored());
         assertEquals("mut ", MUT_BORROWED.surfacePrefixNonStored());
         assertEquals("shared ", CONST_SHARED.surfacePrefixNonStored());

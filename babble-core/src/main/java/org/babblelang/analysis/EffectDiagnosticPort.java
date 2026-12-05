@@ -1,5 +1,6 @@
 package org.babblelang.analysis;
 
+import java.util.Collection;
 import java.util.Set;
 import org.babblelang.analysis.model.Type;
 
@@ -37,6 +38,19 @@ interface EffectDiagnosticPort {
 
     default boolean isDeadAfterExpr(Object exprKey, Object bindingKey) {
         return false;
+    }
+
+    /**
+     * Returns the bindings live immediately after {@code siteKey} for intra-procedural {@link
+     * BorrowLiveness} checking ({@code BIP053} §4.6).
+     */
+    default Collection<?> liveBindingsAt(Object siteKey) {
+        return Set.of();
+    }
+
+    /** Human-readable name for a binding key in diagnostics. */
+    default String bindingDisplayName(Object binding) {
+        return String.valueOf(binding);
     }
 
     default boolean hasOnlyImmutableInterfaceSurface(Type type) {
