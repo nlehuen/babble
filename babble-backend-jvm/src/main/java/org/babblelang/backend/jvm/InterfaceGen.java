@@ -48,6 +48,14 @@ final class InterfaceGen {
                 OBJECT,
                 extended.length == 0 ? null : extended);
         this.writer.visitSource(emitter.sourceFile, null);
+        this.writer
+                .visitField(
+                        ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
+                        "$babble$typeId",
+                        "Ljava/lang/String;",
+                        null,
+                        shape.id())
+                .visitEnd();
     }
 
     private HirFunction defaultFunction(String member) {

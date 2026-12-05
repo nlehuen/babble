@@ -29,6 +29,60 @@ public final class ArraySupport {
             String typeId, String displayName, Set<String> conformIds, int nestedDims) {}
 
     private static final WeakHashMap<Object, BabbleElementTag> ELEMENT_TAGS = new WeakHashMap<>();
+    private static final ClassValue<Set<String>> COMPILED_BABBLE_CONFORMS =
+            new ClassValue<>() {
+                @Override
+                protected Set<String> computeValue(Class<?> type) {
+                    java.util.HashSet<String> ids = new java.util.HashSet<>();
+                    collectCompiledBabbleIds(type, ids);
+                    return ids.isEmpty() ? Set.of() : Set.copyOf(ids);
+                }
+            };
+
+    private static void collectCompiledBabbleIds(Class<?> type, java.util.Set<String> out) {
+        if (type == null || type == Object.class || type.isPrimitive() || type.isArray()) {
+            return;
+        }
+        try {
+            java.lang.reflect.Field f = type.getDeclaredField("$babble$typeId");
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                    && f.getType() == String.class
+                    && f.get(null) instanceof String id) {
+                out.add(id);
+            }
+        } catch (NoSuchFieldException | IllegalAccessException ignored) {
+        }
+        for (Class<?> iface : type.getInterfaces()) {
+            collectCompiledBabbleIds(iface, out);
+        }
+        collectCompiledBabbleIds(type.getSuperclass(), out);
+    }
+
+    /**
+     * Returns whether {@code value} is a Babble-element array whose reified element type conforms
+     * to {@code typeId} at nesting depth {@code dims} ({@code 1} for {@code array of Foo}).
+     */
+    public static boolean matchesBabbleArray(Object value, String typeId, int dims) {
+        Object raw = Values.unwrap(value);
+        if (raw == null || !raw.getClass().isArray() || dims <= 0 || typeId == null) {
+            return false;
+        }
+        BabbleElementTag tag;
+        synchronized (ELEMENT_TAGS) {
+            tag = ELEMENT_TAGS.get(raw);
+        }
+        if (tag != null) {
+            return tag.nestedDims() + 1 == dims && tag.conformIds().contains(typeId);
+        }
+        Class<?> comp = raw.getClass();
+        for (int i = 0; i < dims; i++) {
+            if (!comp.isArray()) {
+                return false;
+            }
+            comp = comp.getComponentType();
+        }
+        return !comp.isArray() && COMPILED_BABBLE_CONFORMS.get(comp).contains(typeId);
+    }
 
     private ArraySupport() {}
 

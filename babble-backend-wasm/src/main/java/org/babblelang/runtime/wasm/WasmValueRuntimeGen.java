@@ -934,6 +934,7 @@ final class WasmValueRuntimeGen {
                 .refNull(ts.anyArrType)
                 .i32Const(0)
                 .localGet(2)
+                .i32Const(0)
                 .structNew(ts.babbleExnType);
     }
 
@@ -943,6 +944,19 @@ final class WasmValueRuntimeGen {
                 .refNull(ts.anyType)
                 .localGet(1)
                 .call(rt.fnMakeExn)
+                .localGet(1)
+                .throw_(rt.babbleExnTag);
+    }
+
+    void emitThrowJavaRuntime(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        c.localGet(0)
+                .refNull(ts.anyType)
+                .refNull(ts.anyArrType)
+                .i32Const(0)
+                .localGet(1)
+                .i32Const(1)
+                .structNew(ts.babbleExnType)
                 .localGet(1)
                 .throw_(rt.babbleExnTag);
     }

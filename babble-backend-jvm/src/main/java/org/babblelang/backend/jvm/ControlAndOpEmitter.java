@@ -537,7 +537,7 @@ final class ControlAndOpEmitter {
         }
         String targetJvm = resolveIsTargetJvm(i.target());
         if (targetJvm != null) {
-            if (i.target().jvmInternalName() != null) {
+            if (i.target().jvmInternalName() != null || i.target().arrayDims() > 0) {
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         VALUES,
@@ -619,9 +619,14 @@ final class ControlAndOpEmitter {
         if (target.jvmInternalName() != null) {
             return target.jvmInternalName();
         }
-        return target.kind() == ClassShape.Kind.INTERFACE
-                ? emitter.allInterfaceJvmNames.get(target.typeId())
-                : emitter.allClassJvmNames.get(target.typeId());
+        String name =
+                target.kind() == ClassShape.Kind.INTERFACE
+                        ? emitter.allInterfaceJvmNames.get(target.typeId())
+                        : emitter.allClassJvmNames.get(target.typeId());
+        if (name == null) {
+            return null;
+        }
+        return target.arrayDims() > 0 ? "[".repeat(target.arrayDims()) + "L" + name + ";" : name;
     }
 
     void emitAsExpr(HirExpr.As a) {

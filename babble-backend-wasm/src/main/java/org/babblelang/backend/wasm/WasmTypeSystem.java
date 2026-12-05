@@ -351,7 +351,8 @@ public final class WasmTypeSystem {
                                         field("cause", refAnyNull, false),
                                         field("suppressed", refAnyArrNull, true),
                                         field("suppressedCount", WasmValType.I32, true),
-                                        field("line", WasmValType.I32, false)))));
+                                        field("line", WasmValType.I32, false),
+                                        field("isJavaRuntime", WasmValType.I32, false)))));
         // $GenericCallSig & $FnBase & $OverloadSet
         rec.add(
                 new WasmTypeDef.SubType(

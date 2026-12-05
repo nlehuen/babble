@@ -32,6 +32,7 @@ public final class Types {
                     FunctionType,
                     JavaClassType,
                     NominalType,
+                    BabbleArrayType,
                     NullType,
                     AnyType,
                     UnionType,
@@ -148,6 +149,22 @@ public final class Types {
         boolean accepts(Object value) {
             BabbleClass cls = BabbleObjects.babbleClass(value);
             return cls != null && cls.conformsTo(id);
+        }
+    }
+
+    static final class BabbleArrayType extends Type {
+        private final String typeId;
+        private final int dims;
+
+        BabbleArrayType(String display, String typeId, int dims) {
+            super(display);
+            this.typeId = typeId;
+            this.dims = dims;
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            return ArraySupport.matchesBabbleArray(value, typeId, dims);
         }
     }
 
@@ -289,9 +306,13 @@ public final class Types {
      * {@code -crib} trials ({@code BIP041-D7}).
      */
     private static boolean isEphemeralNominal(String descriptor) {
-        int idx = descriptor.indexOf("|T");
+        return hasEphemeralMarker(descriptor, "|T") || hasEphemeralMarker(descriptor, ":T");
+    }
+
+    private static boolean hasEphemeralMarker(String descriptor, String marker) {
+        int idx = descriptor.indexOf(marker);
         while (idx >= 0) {
-            int p = idx + 2;
+            int p = idx + marker.length();
             if (p < descriptor.length() && Character.isDigit(descriptor.charAt(p))) {
                 while (p < descriptor.length() && Character.isDigit(descriptor.charAt(p))) {
                     p++;
@@ -302,7 +323,7 @@ public final class Types {
                     return true;
                 }
             }
-            idx = descriptor.indexOf("|T", idx + 2);
+            idx = descriptor.indexOf(marker, idx + marker.length());
         }
         return false;
     }
@@ -331,6 +352,15 @@ public final class Types {
             case "fn" -> new FunctionType(display);
             case "java" -> new JavaClassType(display, javaClass(payload));
             case "babble" -> new NominalType(display, payload);
+            case "babble_array" -> {
+                int sep = payload.indexOf(':');
+                if (sep <= 0) {
+                    throw new IllegalArgumentException(
+                            "Bad babble_array descriptor: " + descriptor);
+                }
+                int dims = Integer.parseInt(payload.substring(0, sep));
+                yield new BabbleArrayType(display, payload.substring(sep + 1), dims);
+            }
             case "union" -> {
                 String[] encoded = payload.split(",", -1);
                 Type[] members = new Type[encoded.length];
@@ -521,6 +551,8 @@ public final class Types {
                             || boxed.isAssignableFrom(Callable.class);
             case NominalType ignored ->
                     !javaParam.isPrimitive() && !javaParam.isArray() && boxed.isInterface();
+            case BabbleArrayType ignored ->
+                    boxed.isAssignableFrom(Object[].class) || boxed.isArray();
             case JavaClassType j ->
                     j.javaClass.isAssignableFrom(boxed)
                             || boxed.isAssignableFrom(j.javaClass)

@@ -114,6 +114,7 @@ public final class WasmRuntimeGen {
 
     public final int fnMakeExn;
     public final int fnThrowMsg;
+    public final int fnThrowJavaRuntime;
     public final int fnAddSuppressed;
     public final int fnAssert;
     public final int fnPrint;
@@ -612,6 +613,11 @@ public final class WasmRuntimeGen {
                         "throw_msg",
                         ts.internFuncType(List.of(refStr, WasmValType.I32), List.of()),
                         List.of("msg", "line"));
+        WasmModule.FuncDef dThrowJavaRt =
+                mod.addFunction(
+                        "throw_java_rt",
+                        ts.internFuncType(List.of(refStr, WasmValType.I32), List.of()),
+                        List.of("msg", "line"));
         WasmModule.FuncDef dAddSupp =
                 mod.addFunction(
                         "add_suppressed",
@@ -683,6 +689,7 @@ public final class WasmRuntimeGen {
 
         this.fnMakeExn = dMakeExn.funcIndex();
         this.fnThrowMsg = dThrowMsg.funcIndex();
+        this.fnThrowJavaRuntime = dThrowJavaRt.funcIndex();
         this.fnAddSuppressed = dAddSupp.funcIndex();
         this.fnAssert = dAssert.funcIndex();
         this.fnPrint = dPrint.funcIndex();
@@ -736,6 +743,7 @@ public final class WasmRuntimeGen {
 
         valueGen.emitMakeExn(dMakeExn);
         valueGen.emitThrowMsg(dThrowMsg);
+        valueGen.emitThrowJavaRuntime(dThrowJavaRt);
         valueGen.emitAddSuppressed(dAddSupp);
         valueGen.emitAssert(dAssert);
         valueGen.emitPrint(dPrint);
