@@ -351,13 +351,9 @@ final class ClassGen {
                 OBJECT,
                 implementedInterfaces.length == 0 ? null : implementedInterfaces);
         writer.visitSource(emitter.sourceFile, null);
-        writer.visitField(
-                        ACC_PUBLIC | ACC_STATIC | ACC_FINAL | ACC_SYNTHETIC,
-                        "$babble$typeId",
-                        "Ljava/lang/String;",
-                        null,
-                        shape.id())
-                .visitEnd();
+        var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
+        typeIdAnn.visit("value", shape.id());
+        typeIdAnn.visitEnd();
         writer.visitField(
                         ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
                         "$babble$class",

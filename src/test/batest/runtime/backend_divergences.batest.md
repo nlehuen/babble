@@ -46,7 +46,7 @@ Assertion failed: assert
 
 ## Wasm collections are not fail-fast on concurrent modification
 
-The WebAssembly 3.0 list, map and set runtime has no modification count, and its `subList` is a write-through copy rather than a live view (`BIP032` round 13, `opt_r5_wasm_collection_comodification_parity`): adding to a list while iterating it, or reading a `subList` after a structural change of its backing list, completes on Wasm where the JVM throws `ConcurrentModificationException`.
+The WebAssembly 3.0 list, map and set runtime has no modification count (`BIP032` round 13, `opt_r5_wasm_collection_comodification_parity`): adding to a list while iterating it, or reading a live `subList` view after a structural change of its backing list, completes on Wasm where the JVM throws `ConcurrentModificationException`.
 
 ```babble
 def l = list of int ()
@@ -67,7 +67,7 @@ ERR
 ```stdout
 # stdout backend:wasm
 done
-2
+9
 ```
 
 ## Wasm exceptions carry a preformatted message instead of a class and a detail message

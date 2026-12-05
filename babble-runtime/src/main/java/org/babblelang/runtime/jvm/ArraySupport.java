@@ -40,17 +40,12 @@ public final class ArraySupport {
             };
 
     private static void collectCompiledBabbleIds(Class<?> type, java.util.Set<String> out) {
-        if (type == null || type == Object.class || type.isPrimitive() || type.isArray()) {
+        if (type == null || type == Object.class) {
             return;
         }
-        try {
-            java.lang.reflect.Field f = type.getDeclaredField("$babble$typeId");
-            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
-                    && f.getType() == String.class
-                    && f.get(null) instanceof String id) {
-                out.add(id);
-            }
-        } catch (NoSuchFieldException | IllegalAccessException ignored) {
+        BabbleTypeId ann = type.getDeclaredAnnotation(BabbleTypeId.class);
+        if (ann != null) {
+            out.add(ann.value());
         }
         for (Class<?> iface : type.getInterfaces()) {
             collectCompiledBabbleIds(iface, out);
