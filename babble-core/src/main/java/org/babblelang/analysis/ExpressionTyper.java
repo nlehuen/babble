@@ -1088,7 +1088,11 @@ final class ExpressionTyper {
         if (target == Type.ERROR) {
             return Type.ERROR;
         }
-        if (ctx.right.capPrefix() != null) {
+        boolean hasExplicitCap =
+                ctx.right.capPrefix() != null
+                        || checker.annotator.aliasCapability(ctx.right, checker.scopeOf(ctx))
+                                != null;
+        if (hasExplicitCap) {
             org.babblelang.analysis.model.Capability cap =
                     checker.annotator.resolveTypeCapability(
                             ctx.right,
@@ -1112,7 +1116,7 @@ final class ExpressionTyper {
         if (!checker.algebra.canCast(source, target)) {
             checker.reportTypeMismatch(source, target, ctx.left);
         } else {
-            if (checker.algebra.alwaysIs(source, target) && ctx.right.capPrefix() == null) {
+            if (checker.algebra.alwaysIs(source, target) && !hasExplicitCap) {
                 checker.analysisWarn("Redundant cast: " + target, ctx);
             } else if (checker.diag.isUncheckedArrayCheck(source, target)) {
                 checker.analysisWarn("Unchecked cast: " + target, ctx);

@@ -298,7 +298,15 @@ final class TypeChecker {
                                     false,
                                     false,
                                     false));
-                    sigs.add(new Type.Function(tvList, vaParams, raw.result()));
+                    sigs.add(
+                            new Type.Function(
+                                    tvList,
+                                    vaParams,
+                                    cappedRet,
+                                    retCap,
+                                    raw.effects(),
+                                    raw.forwardedEffectParams(),
+                                    Set.of()));
                 }
             }
             return sigs;
@@ -1307,11 +1315,22 @@ final class TypeChecker {
                 TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params);
         Set<String> captured =
                 TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params).keySet();
+        org.babblelang.analysis.model.Capability retCap =
+                literal.type() != null
+                        ? annotator
+                                .qualAnnotation(
+                                        literal.type(),
+                                        scopeOf(literal),
+                                        org.babblelang.analysis.model.Capability.Position.RETURN)
+                                .capability()
+                        : (effs.uniqueResult()
+                                ? org.babblelang.analysis.model.Capability.MUT_UNIQUE
+                                : org.babblelang.analysis.model.Capability.CONST_BORROWED);
         ResultInference.Frame frame = results.frame(literal);
         if (frame != null && frame.provisional != null) {
             return recordFunctionLiteral(
                     new Type.Function(
-                            tparams, params, frame.provisional, effs, forwarded, captured),
+                            tparams, params, frame.provisional, retCap, effs, forwarded, captured),
                     literal);
         }
         if (results.isInnermost(literal)) {
@@ -1321,7 +1340,8 @@ final class TypeChecker {
                 result = Type.NOTHING;
             }
             return recordFunctionLiteral(
-                    new Type.Function(tparams, params, result, effs, forwarded, captured), literal);
+                    new Type.Function(tparams, params, result, retCap, effs, forwarded, captured),
+                    literal);
         }
         for (BabbleParser.FunctionLiteralContext fn : results.through(literal)) {
             BabbleParser.DefExpressionContext def = owningDef(fn);
@@ -1333,7 +1353,8 @@ final class TypeChecker {
             }
         }
         return recordFunctionLiteral(
-                new Type.Function(tparams, params, Type.ERROR, effs, forwarded, captured), literal);
+                new Type.Function(tparams, params, Type.ERROR, retCap, effs, forwarded, captured),
+                literal);
     }
 
     EffectChecker.CallableSummary visibleSummaryOf(BabbleParser.FunctionLiteralContext literal) {

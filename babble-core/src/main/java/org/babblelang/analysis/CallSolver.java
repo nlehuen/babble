@@ -410,6 +410,7 @@ final class CallSolver {
                         List.of(),
                         fn.parameters(),
                         fn.result(),
+                        fn.returnCapability(),
                         fn.effects(),
                         fn.forwardedEffectParams(),
                         fn.capturedCallings());
@@ -573,6 +574,7 @@ final class CallSolver {
                 fn.typeParameters(),
                 fn.parameters(),
                 result,
+                fn.returnCapability(),
                 effects,
                 fn.forwardedEffectParams(),
                 remaining);
@@ -1084,8 +1086,7 @@ final class CallSolver {
         if (argument != null) {
             List<? extends ParserRuleContext> decls = checker.parameterDecls(function);
             ParserRuleContext decl = decls != null && !decls.isEmpty() ? decls.get(0) : null;
-            boolean frozenBorrowSafe =
-                    function.effects().uniqueResult() || checker.isDeeplyImmutable(resultType);
+            boolean frozenBorrowSafe = true;
             bindArgument(
                     decl,
                     argumentType,
@@ -1137,7 +1138,7 @@ final class CallSolver {
         Set<Type.TypeVar> solving = Set.copyOf(solvingList);
         ConstraintStore store = checker.algebra.store(solving, true);
         Map<Type.TypeVar, Type> retHints = collectReturnHints(resultPattern, expected, solving);
-        boolean frozenBorrowSafePattern = uniqueResult || checker.isDeeplyImmutable(resultPattern);
+        boolean frozenBorrowSafePattern = true;
 
         List<Type> paramPatterns = new ArrayList<>(arguments.size());
         List<BabbleParser.ExpressionContext> argExprs = new ArrayList<>(arguments.size());
