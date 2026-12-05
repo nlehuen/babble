@@ -199,7 +199,31 @@ final class ExpressionTyper {
         if (kind == LoweringTargets.DefKind.REQUIRED) {
             return Type.NULL;
         }
-        Type declared = ctx.type() != null ? checker.annotator.declaredType(ctx) : null;
+        Type declared = null;
+        if (ctx.type() != null) {
+            org.babblelang.analysis.model.Capability.Position pos =
+                    (kind == LoweringTargets.DefKind.MEMBER
+                                    || kind == LoweringTargets.DefKind.STATIC
+                                    || ctx.EXPORT() != null)
+                            ? org.babblelang.analysis.model.Capability.Position.STORED
+                            : org.babblelang.analysis.model.Capability.Position.ANNOTATED_LOCAL;
+            org.babblelang.analysis.model.QualType qt =
+                    checker.annotator.qualAnnotation(ctx.type(), checker.scopeOf(ctx), pos);
+            declared = qt.type();
+            checker.walk.declaredCapabilities.put(ctx, qt.capability());
+            if (kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC) {
+                ScopeNode bodyScope = checker.scopeOf(ctx);
+                if (bodyScope != null && bodyScope.type != null) {
+                    TypeNode.Member member =
+                            kind == LoweringTargets.DefKind.STATIC
+                                    ? bodyScope.type.statics.get(ctx.name.getText())
+                                    : bodyScope.type.members.get(ctx.name.getText());
+                    if (member != null && member.descriptor != null) {
+                        member.descriptor.capability = qt.capability();
+                    }
+                }
+            }
+        }
         if (kind == LoweringTargets.DefKind.MEMBER && ctx.value == null) {
             return declared != null ? declared : Type.ERROR;
         }
@@ -405,9 +429,7 @@ final class ExpressionTyper {
         if (resolved == null) {
             if (Type.rangeElement(iterType) != null) {
                 checker.warn(
-                        "Not iterable: "
-                                + TypeDisplay.display(TypeAlgebra.unwrapFrozen(iterType))
-                                + " is not discrete",
+                        "Not iterable: " + TypeDisplay.display(iterType) + " is not discrete",
                         ctx.iterable);
             } else {
                 checker.warn("Not iterable: " + iterType, ctx.iterable);
@@ -780,7 +802,7 @@ final class ExpressionTyper {
         if (operand == Type.NOTHING) {
             return Type.NOTHING;
         }
-        if (TypeAlgebra.unwrapFrozen(operand) instanceof Type.Instance) {
+        if (operand instanceof Type.Instance) {
             return checker.operators.operatorCall(
                     operand, Operators.NEGATE, null, null, ctx, ctx.operand.getText());
         }
@@ -792,15 +814,14 @@ final class ExpressionTyper {
             boolean allNumericOrInstance =
                     union.members().stream()
                             .allMatch(m ->
-                                    TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance
-                                            || checker.operators.isNumeric(m));
+                                    m instanceof Type.Instance || checker.operators.isNumeric(m));
             if (!allNumericOrInstance) {
                 checker.operators.number(operand, ctx.operand);
                 return Type.ERROR;
             }
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
-                if (TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance) {
+                if (m instanceof Type.Instance) {
                     Type r =
                             checker.operators.operatorCall(
                                     m, Operators.NEGATE, null, null, ctx, ctx.operand.getText());
@@ -826,7 +847,7 @@ final class ExpressionTyper {
         if (operand == Type.NOTHING) {
             return Type.NOTHING;
         }
-        if (TypeAlgebra.unwrapFrozen(operand) instanceof Type.Instance) {
+        if (operand instanceof Type.Instance) {
             return checker.operators.operatorCall(
                     operand, Operators.BIT_NOT, null, null, ctx, ctx.operand.getText());
         }
@@ -837,16 +858,15 @@ final class ExpressionTyper {
             }
             boolean allIntOrInstance =
                     union.members().stream()
-                            .allMatch(m ->
-                                    TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance
-                                            || OperatorTypes.isIntegral(m));
+                            .allMatch(
+                                    m -> m instanceof Type.Instance || OperatorTypes.isIntegral(m));
             if (!allIntOrInstance) {
                 checker.operators.integer(operand, ctx.operand.getText(), ctx.operand);
                 return Type.ERROR;
             }
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
-                if (TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance) {
+                if (m instanceof Type.Instance) {
                     Type r =
                             checker.operators.operatorCall(
                                     m, Operators.BIT_NOT, null, null, ctx, ctx.operand.getText());
@@ -1039,6 +1059,15 @@ final class ExpressionTyper {
         Type target = checker.annotator.annotation(ctx.right, checker.scopeOf(ctx), true);
         if (target == Type.ERROR) {
             return Type.ERROR;
+        }
+        if (ctx.right.capPrefix() != null) {
+            org.babblelang.analysis.model.Capability cap =
+                    checker.annotator.resolveTypeCapability(
+                            ctx.right,
+                            target,
+                            checker.scopeOf(ctx),
+                            org.babblelang.analysis.model.Capability.Position.ANNOTATED_LOCAL);
+            checker.walk.declaredCapabilities.put(ctx, cap);
         }
         if (TypeCheckDiagnostics.findErasedGenericName(target) != null) {
             checker.warn("Cannot cast to parameterized type: " + target, ctx.right);

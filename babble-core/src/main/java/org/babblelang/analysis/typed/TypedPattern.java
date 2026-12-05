@@ -26,7 +26,6 @@ public sealed interface TypedPattern {
             Type targetType,
             boolean hasExplicitTypeTest,
             String builtinName,
-            boolean readOnlyNarrowed,
             TypedPattern nested,
             SourceSpan span,
             Object astOrigin)
@@ -79,7 +78,6 @@ public sealed interface TypedPattern {
             int patternId,
             Type targetType,
             String builtinName,
-            boolean readOnlyNarrowed,
             TypedPattern nested,
             SourceSpan span,
             Object astOrigin)
@@ -101,7 +99,6 @@ public sealed interface TypedPattern {
             List<Method> javaAccessors,
             Type targetType,
             String builtinName,
-            boolean readOnlyNarrowed,
             BindingId wholeBinding,
             List<FieldSubPattern> fields,
             SourceSpan span,
@@ -121,7 +118,6 @@ public sealed interface TypedPattern {
             Type targetType,
             String builtinName,
             Type elementType,
-            boolean readOnlyNarrowed,
             BindingId wholeBinding,
             List<TypedPattern> prefix,
             boolean hasRest,

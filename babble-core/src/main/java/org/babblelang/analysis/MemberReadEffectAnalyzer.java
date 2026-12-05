@@ -6,6 +6,7 @@ import java.util.Set;
 import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.RootSummary;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -94,10 +95,11 @@ final class MemberReadEffectAnalyzer {
             w.accum.nothrow = false;
             w.flow.recordActiveTryUnwinds();
         }
+        Capability recvCap = w.capOf(recvExpr);
         boolean isMutBound = isMutBoundMethodSelection(w, recvType, fieldName, resType);
         if (isMutBound) {
-            if (CoreEffectAnalyzer.containsFrozen(recvType)) {
-                w.reportOnce("Cannot call mut method on frozen value", sel);
+            if (!recvCap.isMut()) {
+                w.reportOnce("Cannot call mut method on " + recvCap.display() + " value", sel);
             } else {
                 RootSummary recvOwn = w.flow.heap.owners(recvRef.nodes(), false);
                 if (recvOwn.hasThis()) {
@@ -137,12 +139,11 @@ final class MemberReadEffectAnalyzer {
                         ? (!isFunctionType && fr.isMutable())
                         : readsMutableBabbleMember(w, recvType, fieldName, isFunctionType);
         if (readsMutableMember) {
-            w.recordTargetRead(recvRef, recvType);
+            w.recordTargetRead(recvRef, recvType, recvCap);
         }
         if (isBoundMethod && (isMutBound || !recvRef.isEmpty())) {
             boolean shallowMut =
                     isMutBound && isShallowBoundMethodSelection(w, recvType, fieldName, resType);
-            boolean frozenRecv = CoreEffectAnalyzer.containsFrozen(recvType);
             String label = receiverText != null ? receiverText : w.tree.exprLabel(recvExpr);
             CaptureInfo cap =
                     CaptureInfo.of(
@@ -152,20 +153,56 @@ final class MemberReadEffectAnalyzer {
                                             null,
                                             isMutBound,
                                             shallowMut,
-                                            frozenRecv,
+                                            recvCap,
                                             label)),
                             Set.of(),
                             Set.of(),
                             Map.of());
+            Capability boundMethodCap =
+                    Capability.of(
+                            isMutBound ? Capability.Mutability.MUT : Capability.Mutability.CONST,
+                            recvCap.isBorrowed()
+                                    ? Capability.Ownership.BORROWED
+                                    : Capability.Ownership.SHARED);
+            w.setCap(sel, boundMethodCap);
             return w.flow.allocate(sel.nodeId(), Ownership.LOCAL_FRESH, cap);
         }
         if (immRes) {
+            w.setCap(sel, Capability.CONST_SHARED);
             return ValueRef.EMPTY;
         }
+        Capability fieldCap = resolveMemberFieldCapability(w, recvType, fieldName);
+        Capability adaptedCap = Capability.adapt(recvCap, fieldCap);
+        w.setCap(sel, adaptedCap);
         boolean encapThis =
                 InitEffectAnalyzer.isDirectThisExpr(recvExpr)
                         && w.isEncapsulatedPrivateField(fieldName);
-        return w.readFieldRef(recvRef, fieldName, encapThis);
+        ValueRef fieldVal = w.readFieldRef(recvRef, fieldName, encapThis);
+        if (recvCap == Capability.MUT_UNIQUE && fieldCap == Capability.MUT_SHARED) {
+            EffectEscapeRules.demoteToShared(w.state, fieldVal);
+            EffectEscapeRules.demoteKeepLocalFresh(w.state, recvRef);
+        }
+        return fieldVal;
+    }
+
+    private static Capability resolveMemberFieldCapability(
+            CoreEffectAnalyzer w, Type recvType, String fieldName) {
+        if (recvType == null || fieldName == null) {
+            return Capability.CONST_SHARED;
+        }
+        Capability joined = null;
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
+            if (m instanceof Type.Instance inst) {
+                TypeDescriptor.Member member = w.ec.host.findMember(inst.descriptor(), fieldName);
+                if (member != null && member.capability != null) {
+                    joined =
+                            joined == null
+                                    ? member.capability
+                                    : Capability.join(joined, member.capability);
+                }
+            }
+        }
+        return joined != null ? joined : Capability.CONST_SHARED;
     }
 
     private static boolean isShallowBoundMethodSelection(
@@ -199,7 +236,7 @@ final class MemberReadEffectAnalyzer {
         if (recvType == null || fieldName == null) {
             return false;
         }
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
             if (m instanceof Type.Instance inst) {
                 TypedTypeDecl td = w.tree.typeDeclByNodeId(inst.descriptor().id);
                 if (td != null
@@ -252,7 +289,7 @@ final class MemberReadEffectAnalyzer {
             return prof.mutReceiver();
         }
         if (recvType != null && fieldName != null) {
-            for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+            for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
                 if (m instanceof Type.Instance inst) {
                     TypeDescriptor.Member member =
                             w.ec.host.findMember(inst.descriptor(), fieldName);
@@ -273,9 +310,7 @@ final class MemberReadEffectAnalyzer {
 
     static boolean readsMutableBabbleMember(
             CoreEffectAnalyzer w, Type recvType, String fieldName, boolean isFunctionType) {
-        if (recvType == null
-                || CoreEffectAnalyzer.containsFrozen(recvType)
-                || w.ec.javaResolver.isDeeplyImmutable(recvType)) {
+        if (recvType == null || w.ec.javaResolver.isDeeplyImmutable(recvType)) {
             return false;
         }
         for (Type m : Type.membersOf(Type.withoutNull(recvType))) {

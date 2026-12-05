@@ -35,22 +35,21 @@ final class MatchDestructureTyper {
             Type domain,
             Type remaining,
             BabbleParser.BindingPatternContext bindCtx) {
-        Type baseTarget = TypeAlgebra.unwrapFrozen(target);
-        if (baseTarget instanceof Type.Array arr) {
+        if (target instanceof Type.Array arr) {
             return typeArrayDestructure(owner, arr, args, domain, remaining, bindCtx);
         }
-        if (baseTarget instanceof Type.JavaInstance ji && ji.type() == java.util.List.class) {
+        if (target instanceof Type.JavaInstance ji && ji.type() == java.util.List.class) {
             return typeListDestructure(owner, target, args, domain, remaining, bindCtx);
         }
-        if (baseTarget instanceof Type.Instance inst
+        if (target instanceof Type.Instance inst
                 && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             return typeBabbleRecordDestructure(
                     owner, target, inst, args, domain, remaining, bindCtx);
         }
-        if (baseTarget instanceof Type.JavaInstance ji && ji.type().isRecord()) {
+        if (target instanceof Type.JavaInstance ji && ji.type().isRecord()) {
             return typeJavaRecordDestructure(owner, target, ji, args, domain, remaining, bindCtx);
         }
-        checker.warn("Not a record type: " + baseTarget, owner);
+        checker.warn("Not a record type: " + target, owner);
         if (bindCtx != null) {
             checker.walk.declarationTypes.put(bindCtx, Type.ERROR);
         }
@@ -88,7 +87,6 @@ final class MatchDestructureTyper {
         match.patternTargetTypes().put(owner, target);
 
         TypeDescriptor node = inst.descriptor();
-        boolean isFrozen = MatchTyper.hasFrozenMember(matched);
         Map<Type.TypeVar, Type> genericSubst = inferBabbleRecordSubst(node, inst, matched);
 
         if (args.restPattern() != null && args.restPattern().name != null) {
@@ -156,9 +154,6 @@ final class MatchDestructureTyper {
             }
             Type fieldType =
                     substituteBabbleRecordField(node, inst, matched, rawFieldType, genericSubst);
-            if (isFrozen) {
-                fieldType = Type.frozen(fieldType);
-            }
             fieldNames.add(fieldName);
             memberIndices.add(memberIdx);
             fieldTypes.add(fieldType);
@@ -218,9 +213,8 @@ final class MatchDestructureTyper {
             return rawFieldType;
         }
         List<Type.Instance> matchingInsts = new ArrayList<>();
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
-            Type um = TypeAlgebra.unwrapFrozen(m);
-            if (um instanceof Type.Instance mi
+        for (Type m : Type.membersOf(matched)) {
+            if (m instanceof Type.Instance mi
                     && mi.descriptor() == node
                     && mi.typeArguments().size() == tVars.size()) {
                 matchingInsts.add(mi);
@@ -250,9 +244,8 @@ final class MatchDestructureTyper {
         }
         Map<Type.TypeVar, Type> subst = new HashMap<>();
         List<Type.Instance> matchingInsts = new ArrayList<>();
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
-            Type um = TypeAlgebra.unwrapFrozen(m);
-            if (um instanceof Type.Instance mi
+        for (Type m : Type.membersOf(matched)) {
+            if (m instanceof Type.Instance mi
                     && mi.descriptor() == node
                     && mi.typeArguments().size() == tVars.size()) {
                 matchingInsts.add(mi);
@@ -308,7 +301,6 @@ final class MatchDestructureTyper {
         match.patternTargetTypes().put(owner, target);
 
         Class<?> recClass = ji.type();
-        boolean isFrozen = MatchTyper.hasFrozenMember(matched);
         Map<TypeVariable<?>, Type> javaEnv = inferJavaRecordEnv(recClass, ji, matched);
 
         if (args.restPattern() != null && args.restPattern().name != null) {
@@ -380,9 +372,6 @@ final class MatchDestructureTyper {
                             false,
                             JavaNullability.Nullness.UNSPECIFIED,
                             false);
-            if (isFrozen) {
-                compType = Type.frozen(compType);
-            }
             fieldNames.add(comp.getName());
             fieldTypes.add(compType);
             accessors.add(acc);
@@ -435,9 +424,8 @@ final class MatchDestructureTyper {
         }
         Map<TypeVariable<?>, Type> env = new HashMap<>();
         List<Type.JavaInstance> matchingJis = new ArrayList<>();
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(matched))) {
-            Type um = TypeAlgebra.unwrapFrozen(m);
-            if (um instanceof Type.JavaInstance mji
+        for (Type m : Type.membersOf(matched)) {
+            if (m instanceof Type.JavaInstance mji
                     && mji.type() == recClass
                     && mji.typeArguments().size() == tps.length) {
                 matchingJis.add(mji);
@@ -528,21 +516,14 @@ final class MatchDestructureTyper {
     }
 
     private Type inferListElementType(Type matched) {
-        boolean outerFrozen = matched instanceof Type.Frozen;
         List<Type> elems = new ArrayList<>();
-        for (Type m : Type.membersOf(outerFrozen ? TypeAlgebra.unwrapFrozen(matched) : matched)) {
-            boolean memberFrozen = outerFrozen || m instanceof Type.Frozen;
-            Type um = TypeAlgebra.unwrapFrozen(m);
-            Type projected = checker.algebra.projectToJava(um, java.util.List.class);
+        for (Type m : Type.membersOf(matched)) {
+            Type projected = checker.algebra.projectToJava(m, java.util.List.class);
             if (projected instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
-                Type elem = ji.typeArguments().get(0);
-                elems.add(memberFrozen ? Type.frozen(elem) : elem);
+                elems.add(ji.typeArguments().get(0));
             }
         }
-        if (elems.isEmpty()) {
-            return outerFrozen ? Type.frozen(Type.NULLABLE_ANY) : Type.NULLABLE_ANY;
-        }
-        return Type.union(elems);
+        return elems.isEmpty() ? Type.NULLABLE_ANY : Type.union(elems);
     }
 
     MatchTyper.PatternTyping typeArrayDestructure(
@@ -580,10 +561,9 @@ final class MatchDestructureTyper {
             List<Type> arrMembers = new ArrayList<>();
             boolean hasAny = false;
             for (Type m : Type.membersOf(domain)) {
-                Type um = TypeAlgebra.unwrapFrozen(m);
-                if (um instanceof Type.Array) {
+                if (m instanceof Type.Array) {
                     arrMembers.add(m);
-                } else if (um == Type.ANY || um instanceof Type.TypeVar) {
+                } else if (m == Type.ANY || m instanceof Type.TypeVar) {
                     hasAny = true;
                 }
             }
@@ -599,7 +579,7 @@ final class MatchDestructureTyper {
             }
             List<Type> remArrMembers = new ArrayList<>();
             for (Type m : Type.membersOf(active)) {
-                if (TypeAlgebra.unwrapFrozen(m) instanceof Type.Array) {
+                if (m instanceof Type.Array) {
                     remArrMembers.add(m);
                 }
             }
@@ -607,9 +587,9 @@ final class MatchDestructureTyper {
             if (!chosen.isEmpty()) {
                 matched = Type.union(chosen);
             } else {
-                matched = active instanceof Type.Frozen ? Type.frozen(Type.ANY) : Type.ANY;
+                matched = Type.ANY;
             }
-            target = chosen.size() == 1 ? TypeAlgebra.unwrapFrozen(chosen.get(0)) : null;
+            target = chosen.size() == 1 ? chosen.get(0) : null;
             if (target != null) {
                 match.patternTargetTypes().put(owner, target);
             }
@@ -618,19 +598,12 @@ final class MatchDestructureTyper {
             checker.walk.declarationTypes.put(bindCtx, matched);
         }
 
-        boolean outerFrozen = matched instanceof Type.Frozen;
-        boolean anyFrozen = outerFrozen;
         List<Type> elemTypes = new ArrayList<>();
         Class<?> arrayClass = null;
         int concreteArrCount = 0;
-        for (Type m : Type.membersOf(outerFrozen ? TypeAlgebra.unwrapFrozen(matched) : matched)) {
-            boolean memberFrozen = outerFrozen || m instanceof Type.Frozen;
-            if (memberFrozen) {
-                anyFrozen = true;
-            }
-            Type um = TypeAlgebra.unwrapFrozen(m);
-            if (um instanceof Type.Array a) {
-                elemTypes.add(memberFrozen ? Type.frozen(a.element()) : a.element());
+        for (Type m : Type.membersOf(matched)) {
+            if (m instanceof Type.Array a) {
+                elemTypes.add(a.element());
                 Class<?> checked = JavaTypeBridge.checkedArrayClass(a);
                 if (JavaTypeBridge.isBytecodeAccessible(checked)) {
                     arrayClass = checked;
@@ -641,10 +614,7 @@ final class MatchDestructureTyper {
         if (concreteArrCount != 1) {
             arrayClass = null;
         }
-        Type elemType =
-                elemTypes.isEmpty()
-                        ? (anyFrozen ? Type.frozen(Type.NULLABLE_ANY) : Type.NULLABLE_ANY)
-                        : Type.union(elemTypes);
+        Type elemType = elemTypes.isEmpty() ? Type.NULLABLE_ANY : Type.union(elemTypes);
 
         boolean hadError = false;
         for (BabbleParser.PatternArgContext arg : args.patternArg()) {
@@ -669,7 +639,7 @@ final class MatchDestructureTyper {
                 }
                 restType = Type.union(restParts);
             } else {
-                restType = anyFrozen ? Type.frozen(Type.ANY) : Type.ANY;
+                restType = Type.ANY;
             }
             checker.walk.declarationTypes.put(args.restPattern(), restType);
         }
@@ -692,7 +662,7 @@ final class MatchDestructureTyper {
             } else {
                 List<Type> remList = new ArrayList<>();
                 for (Type m : Type.membersOf(remaining)) {
-                    if (!(TypeAlgebra.unwrapFrozen(m) instanceof Type.Array)) {
+                    if (!(m instanceof Type.Array)) {
                         remList.add(m);
                     }
                 }

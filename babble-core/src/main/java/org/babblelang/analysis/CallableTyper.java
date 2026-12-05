@@ -124,30 +124,73 @@ final class CallableTyper {
         for (int i = 0; i < decls.size(); i++) {
             BabbleParser.FnParamContext parameter = decls.get(i);
             boolean rest = ScopeAnalysis.isParamRest(parameter);
-            Type type =
-                    rest
-                            ? restElementType(parameter, scope)
-                            : checker.parameterType(parameter, scope);
-            EffectChecker.ParamMods pm =
-                    checker.effectModifiers != null
-                            ? checker.effectModifiers.parseParamMods(
-                                    parameter, checker.checkingEffects && checker.inFile(literal))
-                            : EffectChecker.ParamMods.NONE;
-            boolean mut =
-                    summary != null && i < summary.mutParams().length
-                            ? summary.mutParams()[i]
-                            : pm.mut();
-            boolean borrow =
-                    summary != null && i < summary.borrowParams().length
-                            ? summary.borrowParams()[i]
-                            : (checker.effectChecker != null
-                                    && !untyped
-                                    && !pm.shared()
-                                    && !pm.unique());
-            boolean unique =
-                    summary != null && i < summary.uniqueParams().length
-                            ? summary.uniqueParams()[i]
-                            : pm.unique();
+            Type type;
+            org.babblelang.analysis.model.Capability cap;
+            if (!rest && parameter.type() != null) {
+                org.babblelang.analysis.model.QualType qt =
+                        checker.annotator.qualAnnotation(
+                                parameter.type(),
+                                scope,
+                                org.babblelang.analysis.model.Capability.Position.PARAM);
+                type = qt.type();
+                cap = qt.capability();
+                checker.walk.declaredCapabilities.put(parameter, cap);
+            } else {
+                type =
+                        rest
+                                ? restElementType(parameter, scope)
+                                : checker.parameterType(parameter, scope);
+                EffectChecker.ParamMods pm =
+                        checker.effectModifiers != null
+                                ? checker.effectModifiers.parseParamMods(
+                                        parameter,
+                                        checker.checkingEffects && checker.inFile(literal))
+                                : EffectChecker.ParamMods.NONE;
+                boolean mut =
+                        summary != null && i < summary.mutParams().length
+                                ? summary.mutParams()[i]
+                                : pm.mut();
+                boolean borrow =
+                        summary != null && i < summary.borrowParams().length
+                                ? summary.borrowParams()[i]
+                                : (checker.effectChecker != null
+                                        && !untyped
+                                        && !pm.shared()
+                                        && !pm.unique());
+                boolean unique =
+                        summary != null && i < summary.uniqueParams().length
+                                ? summary.uniqueParams()[i]
+                                : pm.unique();
+                cap =
+                        org.babblelang.analysis.model.Capability.of(
+                                mut
+                                        ? org.babblelang.analysis.model.Capability.Mutability.MUT
+                                        : org.babblelang.analysis.model.Capability.Mutability.CONST,
+                                unique
+                                        ? org.babblelang.analysis.model.Capability.Ownership.UNIQUE
+                                        : borrow
+                                                ? org.babblelang.analysis.model.Capability.Ownership
+                                                        .BORROWED
+                                                : org.babblelang.analysis.model.Capability.Ownership
+                                                        .SHARED);
+            }
+            if (summary != null && parameter.type() == null && i < summary.mutParams().length) {
+                boolean mut = summary.mutParams()[i];
+                boolean borrow = summary.borrowParams()[i];
+                boolean unique = summary.uniqueParams()[i];
+                cap =
+                        org.babblelang.analysis.model.Capability.of(
+                                mut
+                                        ? org.babblelang.analysis.model.Capability.Mutability.MUT
+                                        : org.babblelang.analysis.model.Capability.Mutability.CONST,
+                                unique
+                                        ? org.babblelang.analysis.model.Capability.Ownership.UNIQUE
+                                        : borrow
+                                                ? org.babblelang.analysis.model.Capability.Ownership
+                                                        .BORROWED
+                                                : org.babblelang.analysis.model.Capability.Ownership
+                                                        .SHARED);
+            }
             result.add(
                     new Type.Parameter(
                             parameter.ident().getText(),
@@ -155,10 +198,7 @@ final class CallableTyper {
                             parameter.defaultValue != null,
                             i >= kwStart,
                             rest,
-                            mut,
-                            borrow,
-                            pm.shared(),
-                            unique));
+                            cap));
         }
         return result;
     }
@@ -578,8 +618,7 @@ final class CallableTyper {
     private static List<Type> callableAlternatives(Type type) {
         List<Type> result = new ArrayList<>();
         for (Type alt : TypeAlgebra.alternatives(type)) {
-            Type unwrapped = TypeAlgebra.unwrapFrozen(alt);
-            if (TypeAlgebra.isCallable(unwrapped) || unwrapped == Type.ANY) {
+            if (TypeAlgebra.isCallable(alt) || alt == Type.ANY) {
                 result.add(alt);
             }
         }
@@ -617,8 +656,7 @@ final class CallableTyper {
                         instanceof JavaTypeBridge.JavaSamResolution.Valid v) {
                     boolean matchesAny = false;
                     for (Type c : callableAlts) {
-                        if (TypeAlgebra.unwrapFrozen(c) == Type.ANY
-                                || checker.algebra.assignable(c, member)) {
+                        if (c == Type.ANY || checker.algebra.assignable(c, member)) {
                             matchesAny = true;
                             break;
                         }
@@ -663,8 +701,7 @@ final class CallableTyper {
                         instanceof JavaTypeBridge.JavaSamResolution.Valid v) {
                     boolean matchesAny = false;
                     for (Type c : callableAlts) {
-                        if (TypeAlgebra.unwrapFrozen(c) == Type.ANY
-                                || checker.algebra.assignable(c, member)) {
+                        if (c == Type.ANY || checker.algebra.assignable(c, member)) {
                             matchesAny = true;
                             break;
                         }

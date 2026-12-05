@@ -207,9 +207,6 @@ final class AlgebraicVerifier {
         if (t == Type.ERROR) {
             return true;
         }
-        if (t instanceof Type.Frozen f) {
-            return isOrderedType(f.of());
-        }
         if (Type.isNumericScalar(t) || t == Type.CHAR || t == Type.BOOL || t == Type.STRING) {
             return true;
         }
@@ -222,9 +219,6 @@ final class AlgebraicVerifier {
     static PrimitiveKind primitiveKindOf(Type type) {
         if (type == null) {
             return PrimitiveKind.NONE;
-        }
-        if (type instanceof Type.Frozen f) {
-            type = f.of();
         }
         if (type == Type.BYTE) return PrimitiveKind.BYTE;
         if (type == Type.SHORT) return PrimitiveKind.SHORT;
@@ -470,9 +464,6 @@ final class AlgebraicVerifier {
                     }
                 };
         Type t = term.type();
-        if (t instanceof Type.Frozen f) {
-            t = f.of();
-        }
         if (t == Type.STRING) {
             g.markReflexiveEq(id);
         }

@@ -12,7 +12,7 @@ axiom java.io.FileOutputStream: class (
 
 axiom java.io.InputStream: class (
     def close: fn io (): null
-    def read: fn io (mut b: (array of byte)!, off: int, len: int): int
+    def read: fn io (b: mut (array of byte)!, off: int, len: int): int
     def readAllBytes: fn io (): (array of byte)!
 )
 

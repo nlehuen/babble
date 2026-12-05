@@ -27,6 +27,7 @@ public final class TypeDescriptor {
         public final int index;
         public boolean hasFunction;
         public boolean isOverload;
+        public Capability capability = Capability.CONST_SHARED;
 
         public Member(String name, int flags, int index, boolean hasFunction, boolean isOverload) {
             this.name = name;

@@ -216,7 +216,7 @@ final class BabbleCallContracts {
                         && (adapt.kind() == LoweringTargets.SpreadKind.TO_LIST_COPY
                                 || adapt.kind() == LoweringTargets.SpreadKind.TO_ARRAY)) {
                     copiedSpread = true;
-                    Type unwrappedArg = TypeAlgebra.unwrapFrozen(Type.withoutNull(argType));
+                    Type unwrappedArg = Type.withoutNull(argType);
                     if (!(unwrappedArg instanceof Type.Array)) {
                         TypeChecker.ForIterableInfo iterInfo =
                                 ec.host.resolveForIterableInfo(argType);
@@ -279,7 +279,7 @@ final class BabbleCallContracts {
                             copiedSpread,
                             mutCopiedSpread,
                             InitEffectAnalyzer.isDirectThisExpr(argExprs[i]),
-                            true,
+                            w.capOf(argExprs[i]),
                             forwardedParam,
                             ownerSymIdx,
                             candidates));
@@ -872,7 +872,7 @@ final class BabbleCallContracts {
     }
 
     static boolean isInterfaceReceiverType(Type recvType) {
-        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType));
+        Type unwrapped = Type.withoutNull(recvType);
         if (unwrapped instanceof Type.Instance inst) {
             return inst.descriptor().isInterface();
         }
@@ -887,7 +887,7 @@ final class BabbleCallContracts {
         if (unwrapped instanceof Type.Intersection inter) {
             boolean anyIface = false;
             for (Type m : inter.members()) {
-                if (TypeAlgebra.unwrapFrozen(Type.withoutNull(m)) instanceof Type.Instance inst) {
+                if (Type.withoutNull(m) instanceof Type.Instance inst) {
                     if (!inst.descriptor().isInterface()) {
                         return false;
                     }

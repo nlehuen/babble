@@ -136,7 +136,7 @@ final class TypedCallAndPatternEmitter {
                 && sel.nonOrExpr() != null
                 && !hasSpreadArg(args)) {
             Type recvRaw = b.typeOf(sel.nonOrExpr());
-            Type rangeElem = Type.rangeElement(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvRaw)));
+            Type rangeElem = Type.rangeElement(Type.withoutNull(recvRaw));
             if (rangeElem != null) {
                 String mName = ScopeAnalysis.selectorName(sel);
                 Method rangeMethod =
@@ -263,7 +263,7 @@ final class TypedCallAndPatternEmitter {
                 && sel.nonOrExpr() != null) {
             TypedExpr recv = b.buildExpr(sel.nonOrExpr());
             String mName = ScopeAnalysis.selectorName(sel);
-            Type recvNonNull = TypeAlgebra.unwrapFrozen(Type.withoutNull(recv.type()));
+            Type recvNonNull = Type.withoutNull(recv.type());
             TypeDescriptor ownerNode = null;
             TypeDescriptor.Member m = null;
             boolean isStatic = false;
@@ -349,7 +349,7 @@ final class TypedCallAndPatternEmitter {
         if (!selName.equals(javaMethod.getName())) {
             return false;
         }
-        Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(b.typeOf(sel.nonOrExpr())));
+        Type recvType = Type.withoutNull(b.typeOf(sel.nonOrExpr()));
         if (recvType instanceof Type.Module) {
             return false;
         }
@@ -377,7 +377,7 @@ final class TypedCallAndPatternEmitter {
         if (recvType == null) {
             return null;
         }
-        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType));
+        Type base = Type.withoutNull(recvType);
         if (base instanceof Type.JavaInstance ji) {
             Class<?> c = ji.type();
             if (java.util.List.class.isAssignableFrom(c)) {
@@ -484,7 +484,6 @@ final class TypedCallAndPatternEmitter {
                         target,
                         explicitTarget != null && explicitTarget != Type.ERROR,
                         b.checker.matchTyper.patternBuiltins().get(bp),
-                        false,
                         null,
                         TypedTreeEmitter.spanOf(bp),
                         b.origin(bp));
@@ -499,7 +498,6 @@ final class TypedCallAndPatternEmitter {
                         b.nextPatternId++,
                         target,
                         b.checker.matchTyper.patternBuiltins().get(tp),
-                        false,
                         null,
                         TypedTreeEmitter.spanOf(tp),
                         b.origin(tp));
@@ -529,7 +527,6 @@ final class TypedCallAndPatternEmitter {
                             Type.ANY,
                             false,
                             null,
-                            false,
                             null,
                             TypedTreeEmitter.spanOf(vp),
                             b.origin(vp));
@@ -563,7 +560,6 @@ final class TypedCallAndPatternEmitter {
                             Type.ANY,
                             false,
                             null,
-                            false,
                             null,
                             TypedTreeEmitter.spanOf(ctx),
                             b.origin(ctx));
@@ -601,7 +597,6 @@ final class TypedCallAndPatternEmitter {
                     rec.javaAccessors(),
                     rec.targetType(),
                     builtin,
-                    false,
                     wholeBinding,
                     fields,
                     TypedTreeEmitter.spanOf(owner),
@@ -628,7 +623,6 @@ final class TypedCallAndPatternEmitter {
                     seq.targetType(),
                     builtin,
                     seq.elemType(),
-                    false,
                     wholeBinding,
                     prefix,
                     seq.hasRest(),

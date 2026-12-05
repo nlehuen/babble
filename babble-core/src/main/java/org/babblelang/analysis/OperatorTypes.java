@@ -3,6 +3,7 @@ package org.babblelang.analysis;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
@@ -73,14 +74,13 @@ final class OperatorTypes {
             return Type.NOTHING;
         }
         String method = Operators.method(operator);
-        if (method != null && TypeAlgebra.unwrapFrozen(left) instanceof Type.Instance) {
+        if (method != null && left instanceof Type.Instance) {
             return operatorCall(left, method, rightAt, right, ctx, leftText);
         }
         if (method != null
                 && left instanceof Type.Union union
                 && !Type.containsNull(union)
-                && union.members().stream()
-                        .allMatch(m -> TypeAlgebra.unwrapFrozen(m) instanceof Type.Instance)) {
+                && union.members().stream().allMatch(m -> m instanceof Type.Instance)) {
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
                 Type r = operatorCall(m, method, rightAt, right, ctx, leftText);
@@ -412,34 +412,57 @@ final class OperatorTypes {
                     true,
                     true);
 
-    /**
-     * Accepts any value including {@code null} and {@code frozen T} without unwrapping {@code
-     * frozen} (BIP007-D8/D9).
-     */
-    static final Type ANY_OR_FROZEN = Type.union(Type.NULLABLE_ANY, Type.FROZEN_ANY);
-
     private static final Type.TypeVar MOVE_TV = new Type.TypeVar(new Type.SymbolId("move"), "T", 0);
     private static final Type.TypeVar FREEZE_TV =
             new Type.TypeVar(new Type.SymbolId("freeze"), "T", 0);
     static final Type.Function MOVE_FUNCTION =
             new Type.Function(
                     List.of(MOVE_TV),
-                    List.of(new Type.Parameter("value", MOVE_TV, false, false, false, false, true)),
+                    List.of(
+                            new Type.Parameter(
+                                    "value",
+                                    MOVE_TV,
+                                    false,
+                                    false,
+                                    false,
+                                    org.babblelang.analysis.model.Capability.MUT_UNIQUE)),
                     MOVE_TV,
-                    PURE_DET_NOTHROW_UNIQUE);
+                    org.babblelang.analysis.model.Capability.MUT_UNIQUE,
+                    PURE_DET_NOTHROW_UNIQUE,
+                    Set.of(),
+                    Set.of());
     static final Type.Function FREEZE_FUNCTION =
             new Type.Function(
                     List.of(FREEZE_TV),
                     List.of(
                             new Type.Parameter(
-                                    "value", FREEZE_TV, false, false, false, false, true)),
-                    new Type.Frozen(FREEZE_TV),
-                    PURE_DET_NOTHROW);
+                                    "value",
+                                    FREEZE_TV,
+                                    false,
+                                    false,
+                                    false,
+                                    org.babblelang.analysis.model.Capability.MUT_UNIQUE)),
+                    FREEZE_TV,
+                    org.babblelang.analysis.model.Capability.CONST_UNIQUE,
+                    PURE_DET_NOTHROW_UNIQUE,
+                    Set.of(),
+                    Set.of());
     static final Type.Function DISCARD_FUNCTION =
             new Type.Function(
-                    List.of(new Type.Parameter("value", ANY_OR_FROZEN, false, false, true, false)),
+                    List.of(),
+                    List.of(
+                            new Type.Parameter(
+                                    "value",
+                                    Type.NULLABLE_ANY,
+                                    false,
+                                    false,
+                                    true,
+                                    org.babblelang.analysis.model.Capability.CONST_BORROWED)),
                     Type.NULL,
-                    PURE_DET_NOTHROW);
+                    org.babblelang.analysis.model.Capability.CONST_SHARED,
+                    PURE_DET_NOTHROW,
+                    Set.of(),
+                    Set.of());
     static final Type.Function IMPORT_FUNCTION =
             new Type.Function(List.of(new Type.Parameter("name", Type.STRING, false)), Type.ANY);
     static final Type STDOUT_TYPE = new Type.JavaInstance(java.io.PrintWriter.class);

@@ -30,6 +30,10 @@ interface LoweringContext {
 
     boolean hasValueIdentity(Type type);
 
+    default org.babblelang.analysis.model.Capability exprCapability(int nodeId) {
+        return null;
+    }
+
     boolean isNonCyclicModule(ModuleDescriptor mod);
 
     boolean isNonCyclicNonDynamicTarget(ModuleDescriptor mod);

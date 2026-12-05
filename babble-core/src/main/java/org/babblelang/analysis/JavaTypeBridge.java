@@ -1094,7 +1094,7 @@ final class JavaTypeBridge {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return JavaSamResolution.NONE;
         }
-        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(type));
+        Type base = Type.withoutNull(type);
         if (base instanceof Type.JavaInstance ji) {
             Method m = JavaTypes.functionalMethod(ji.type());
             return m != null
@@ -1506,7 +1506,6 @@ final class JavaTypeBridge {
     }
 
     private static Class<?> checkedArrayClassForElement(Type elem) {
-        elem = TypeAlgebra.unwrapFrozen(elem);
         if (elem == Type.BYTE) return byte[].class;
         if (elem == Type.SHORT) return short[].class;
         if (elem == Type.INT) return int[].class;
@@ -1515,7 +1514,7 @@ final class JavaTypeBridge {
         if (elem == Type.DOUBLE) return double[].class;
         if (elem == Type.BOOL) return boolean[].class;
         if (elem == Type.CHAR) return char[].class;
-        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(elem));
+        Type base = Type.withoutNull(elem);
         if (base == Type.BYTE) return Byte[].class;
         if (base == Type.SHORT) return Short[].class;
         if (base == Type.INT) return Integer[].class;
@@ -1826,9 +1825,6 @@ final class JavaTypeBridge {
     static boolean applicable(Class<?> parameter, Type argument, TypeAlgebra algebra) {
         if (TypeChecker.isUnresolved(argument)) {
             return true;
-        }
-        if (argument instanceof Type.Frozen f) {
-            return applicable(parameter, f.of(), algebra);
         }
         if (argument instanceof Type.Union union) {
             return union.members().stream()

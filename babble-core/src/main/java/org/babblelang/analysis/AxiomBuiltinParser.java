@@ -61,7 +61,12 @@ final class AxiomBuiltinParser {
         boolean explicitVolatile = false;
         boolean mutThis = false;
         boolean sharedThis = false;
-        boolean uniqueRet = typeCtx.uniqueReturn != null;
+        BabbleParser.CapPrefixContext retCapCtx =
+                typeCtx.type() != null ? typeCtx.type().capPrefix() : null;
+        org.babblelang.analysis.model.Capability returnCap =
+                ScopeAnalysis.resolveCapPrefix(
+                        retCapCtx, org.babblelang.analysis.model.Capability.Position.RETURN);
+        boolean uniqueRet = returnCap.isUnique();
         EnumSet<Effect> explicit = EnumSet.noneOf(Effect.class);
         if (typeCtx.axiomEffectPrefix() != null) {
             for (BabbleParser.AxiomEffectWordContext w :
@@ -72,7 +77,12 @@ final class AxiomBuiltinParser {
                     case "pure" -> {}
                     case "mut" -> mutThis = true;
                     case "shared" -> sharedThis = true;
-                    case "unique" -> uniqueRet = true;
+                    case "unique" -> {
+                        uniqueRet = true;
+                        if (!returnCap.isUnique()) {
+                            returnCap = org.babblelang.analysis.model.Capability.CONST_UNIQUE;
+                        }
+                    }
                     case "nothrow" -> explicit.add(Effect.NOTHROW);
                     case "idempotent" -> explicit.add(Effect.IDEMPOTENT);
                     case "commutative" -> explicit.add(Effect.COMMUTATIVE);
@@ -104,33 +114,15 @@ final class AxiomBuiltinParser {
             if (rest && ScopeAnalysis.isParamRestNullable(p) && pt != Type.ERROR) {
                 pt = Type.nullable(pt);
             }
-            boolean pMut = false;
-            boolean pShared = false;
-            boolean pUnique = false;
-            for (BabbleParser.ParamModifierContext mod : p.paramModifier()) {
-                switch (mod.getText()) {
-                    case "mut" -> pMut = true;
-                    case "shared" -> pShared = true;
-                    case "unique" -> pUnique = true;
-                    default -> {}
-                }
-            }
-            anyMutParam |= pMut;
-            boolean pBorrow = !pShared && !pUnique;
+            org.babblelang.analysis.model.Capability pCap =
+                    ScopeAnalysis.resolveCapPrefix(
+                            p.type() != null ? p.type().capPrefix() : null,
+                            org.babblelang.analysis.model.Capability.Position.PARAM);
+            anyMutParam |= pCap.isMut();
             String pName = p.ident() != null ? p.ident().getText() : "p" + index;
             boolean optional = p.optional != null;
             boolean keywordOnly = index >= kwStart;
-            params.add(
-                    new Type.Parameter(
-                            pName,
-                            pt,
-                            optional,
-                            keywordOnly,
-                            rest,
-                            pMut,
-                            pBorrow,
-                            pShared,
-                            pUnique));
+            params.add(new Type.Parameter(pName, pt, optional, keywordOnly, rest, pCap));
             index++;
         }
 
@@ -181,34 +173,40 @@ final class AxiomBuiltinParser {
                                 false);
             }
         }
-        return new Type.Function(List.of(), params, retType, effectSet);
+        return new Type.Function(
+                List.of(),
+                params,
+                retType,
+                returnCap,
+                effectSet,
+                java.util.Set.of(),
+                java.util.Set.of());
     }
 
     /** Standalone type resolver for {@code builtins.ba} (no {@link TypeChecker} required). */
     static Type resolveStandaloneType(BabbleParser.TypeContext ctx, AxiomData.ErrorSink errors) {
-        if (ctx == null) {
+        if (ctx == null || ctx.bareType() == null) {
             return Type.NULLABLE_ANY;
         }
-        List<BabbleParser.NullableTypeContext> parts = ctx.nullableType();
+        BabbleParser.BareTypeContext bare = ctx.bareType();
+        List<BabbleParser.NullableTypeContext> parts = bare.nullableType();
         if (parts.size() == 1) {
             return resolveStandaloneNullable(parts.get(0), errors);
         }
         // Group '&' tighter than '|' (same precedence as TypeAnnotations).
         List<Type> unionMembers = new ArrayList<>();
         List<Type> currentInter = new ArrayList<>();
-        currentInter.add(resolveStandaloneNullable(parts.get(0), errors));
-        for (int i = 1; i < parts.size(); i++) {
-            String op = ctx.getChild(2 * i - 1).getText();
-            Type rhs = resolveStandaloneNullable(parts.get(i), errors);
-            if ("&".equals(op)) {
-                currentInter.add(rhs);
-            } else {
+        for (int i = 0; i < bare.getChildCount(); i++) {
+            org.antlr.v4.runtime.tree.ParseTree child = bare.getChild(i);
+            if (child instanceof BabbleParser.NullableTypeContext nt) {
+                currentInter.add(resolveStandaloneNullable(nt, errors));
+            } else if (child instanceof org.antlr.v4.runtime.tree.TerminalNode tn
+                    && tn.getSymbol().getType() == BabbleLexer.PIPE) {
                 unionMembers.add(
                         currentInter.size() == 1
                                 ? currentInter.get(0)
                                 : Type.intersection(currentInter));
                 currentInter = new ArrayList<>();
-                currentInter.add(rhs);
             }
         }
         unionMembers.add(
@@ -225,9 +223,6 @@ final class AxiomBuiltinParser {
         Type base = resolveStandaloneType(paren.type(), errors);
         if (base == Type.ERROR) {
             return Type.ERROR;
-        }
-        if (paren.frozen != null) {
-            base = Type.frozen(base);
         }
         return applyStandaloneNullMod(base, paren.nullMod, paren, errors);
     }
@@ -313,9 +308,6 @@ final class AxiomBuiltinParser {
             if (base == null) {
                 errors.report("Unknown type in axiom: " + String.join(".", path), simple);
                 return Type.ERROR;
-            }
-            if (simple.frozen != null) {
-                base = Type.frozen(base);
             }
             return applyStandaloneNullMod(base, simple.nullMod, simple, errors);
         }

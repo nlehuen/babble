@@ -52,14 +52,14 @@ axiom java.util.Arrays: class (
 ;; size, isEmpty and iterator are not nothrow: a subList view throws ConcurrentModificationException
 ;; once its backing list is structurally modified (BIP032 J2)
 axiom java.util.Collection of E: class notnull (
-    def add: fn mut shared shallow (shared e: E): bool
-    def addAll: fn mut shared shallow (shared c: (java.util.Collection of E)!): bool
+    def add: fn mut shared shallow (e: shared E): bool
+    def addAll: fn mut shared shallow (c: shared (java.util.Collection of E)!): bool
     def clear: fn mut shared shallow (): void
     def contains: fn (o: any?): bool
     def equals: fn (o: any?): bool
     def hashCode: fn (): int
     def isEmpty: fn (): bool
-    def iterator: fn shared view (): (java.util.Iterator of E)!
+    def iterator: fn view (): mut (java.util.Iterator of E)!
     def remove: fn mut shared shallow (o: any?): bool
     def removeAll: fn mut shared shallow (c: (java.util.Collection of any?)!): bool
     def removeIf: fn mut shared shallow calling filter (filter: (java.util.function.Predicate of E)!): bool
@@ -69,7 +69,7 @@ axiom java.util.Collection of E: class notnull (
     ;; element when the argument array is longer)
     def toArray: fn ... (): (array of any?)!
     def toArray: fn of T ... (generator: (java.util.function.IntFunction of ((array of T?)!))!): (array of T?)!
-    def toArray: fn of T shared (mut a: (array of T?)!): (array of T?)!
+    def toArray: fn of T shared (a: mut (array of T?)!): (array of T?)!
     def toString: fn (): string!
 )
 
@@ -118,7 +118,7 @@ axiom java.util.Deque of E: class notnull (
 ;; String.format / String.formatted are curated volatile (hermetic) and invoke Formattable.formatTo,
 ;; so Formattable implementations must remain hermetic (BIP032 J2).
 axiom java.util.Formattable: class (
-    def formatTo: fn volatile (mut formatter: java.util.Formatter?, flags: int, width: int, precision: int): void
+    def formatTo: fn volatile (formatter: mut java.util.Formatter?, flags: int, width: int, precision: int): void
 )
 
 axiom java.util.HashMap of (K, V): class (
@@ -135,8 +135,8 @@ axiom java.util.HashSet of E: class (
 ;; compares keys and values by reference: strings, records, ranges and boxed scalars have no stable
 ;; identity (-O2 CSE merges equal value-type allocations), so every lookup and update is volatile (BIP032 round 23).
 axiom java.util.IdentityHashMap of (K, V): class notnull (
-    def compute: fn volatile mut shared shallow calling remappingFunction (shared key: K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
-    def computeIfAbsent: fn volatile mut shared shallow calling mappingFunction (shared key: K, mappingFunction: java.util.function.Function of (K, V)!): V?
+    def compute: fn volatile mut shared shallow calling remappingFunction (key: shared K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
+    def computeIfAbsent: fn volatile mut shared shallow calling mappingFunction (key: shared K, mappingFunction: java.util.function.Function of (K, V)!): V?
     def computeIfPresent: fn volatile mut shared shallow calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction of (K, V, V?)!): V?
     def containsKey: fn volatile (key: any?): bool
     def containsValue: fn volatile (value: any?): bool
@@ -146,14 +146,14 @@ axiom java.util.IdentityHashMap of (K, V): class notnull (
     def getOrDefault: fn volatile (key: any?, defaultValue: V): V
     def hashCode: fn volatile (): int
     def keySet: fn volatile view (): (java.util.Set of K)!
-    def merge: fn volatile mut shared shallow calling remappingFunction (shared key: K, shared value: V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
-    def put: fn volatile mut shared shallow (shared key: K, shared value: V): V?
-    def putAll: fn volatile mut shared shallow (shared m: java.util.Map of (K, V)!): void
-    def putIfAbsent: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def merge: fn volatile mut shared shallow calling remappingFunction (key: shared K, value: shared V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
+    def put: fn volatile mut shared shallow (key: shared K, value: shared V): V?
+    def putAll: fn volatile mut shared shallow (m: shared java.util.Map of (K, V)!): void
+    def putIfAbsent: fn volatile mut shared shallow (key: shared K, value: shared V): V?
     def remove: fn volatile mut shared shallow (key: any?): V?
     def remove: fn volatile mut shared shallow (key: any?, value: any?): bool
-    def replace: fn volatile mut shared shallow (shared key: K, shared value: V): V?
-    def replace: fn volatile mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
+    def replace: fn volatile mut shared shallow (key: shared K, value: shared V): V?
+    def replace: fn volatile mut shared shallow (key: shared K, oldValue: V, newValue: shared V): bool
     def toString: fn volatile (): string!
     def values: fn volatile view (): (java.util.Collection of V)!
 )
@@ -186,8 +186,8 @@ axiom java.util.LinkedList of E: class (
 
 ;; QUESTIONABLE: enforced on Babble classes, but assumes every Java List implementation obeys core list effects (and SubList views can throw ConcurrentModificationException)
 axiom java.util.List of E: class notnull (
-    def add: fn mut shared shallow (index: int, shared element: E): void
-    def addAll: fn mut shared shallow (index: int, shared c: (java.util.Collection of E)!): bool
+    def add: fn mut shared shallow (index: int, element: shared E): void
+    def addAll: fn mut shared shallow (index: int, c: shared (java.util.Collection of E)!): bool
     def get: fn (index: int): E
     def indexOf: fn (o: any?): int
     def lastIndexOf: fn (o: any?): int
@@ -196,16 +196,16 @@ axiom java.util.List of E: class notnull (
     def remove: fn mut shared shallow (index: int): E
     def replaceAll: fn mut shared shallow storesCallback calling operator (operator: (java.util.function.UnaryOperator of E)!): void
     def reversed: fn nothrow view (): (java.util.List of E)!
-    def set: fn mut shared shallow (index: int, shared element: E): E
+    def set: fn mut shared shallow (index: int, element: shared E): E
     def sort: fn mut shared shallow (c: (java.util.Comparator of E)?): void
     def subList: fn view (fromIndex: int, toIndex: int): (java.util.List of E)!
 )
 
 ;; QUESTIONABLE: enforced on Babble classes, but assumes every Java ListIterator implementation obeys core iterator effects
 axiom java.util.ListIterator of E: class notnull (
-    def add: fn mut shared (shared e: E): void
+    def add: fn mut shared (e: shared E): void
     def hasPrevious: fn nothrow (): bool
-    def set: fn mut shared (shared e: E): void
+    def set: fn mut shared (e: shared E): void
 )
 
 axiom java.util.Locale: class immutable (
@@ -228,13 +228,13 @@ axiom java.util.Map of (K, V): class notnull (
     def isEmpty: fn (): bool
     def keySet: fn nothrow view (): (java.util.Set of K)!
     def merge: fn ... (key: K, value: V, remappingFunction: java.util.function.BiFunction of (V, V, V?)!): V?
-    def put: fn mut shared shallow (shared key: K, shared value: V): V?
-    def putAll: fn mut shared shallow (shared m: java.util.Map of (K, V)!): void
-    def putIfAbsent: fn mut shared shallow (shared key: K, shared value: V): V?
+    def put: fn mut shared shallow (key: shared K, value: shared V): V?
+    def putAll: fn mut shared shallow (m: shared java.util.Map of (K, V)!): void
+    def putIfAbsent: fn mut shared shallow (key: shared K, value: shared V): V?
     def remove: fn mut shared shallow (key: any?): V?
     def remove: fn mut shared shallow (key: any?, value: any?): bool
-    def replace: fn mut shared shallow (shared key: K, shared value: V): V?
-    def replace: fn mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
+    def replace: fn mut shared shallow (key: shared K, value: shared V): V?
+    def replace: fn mut shared shallow (key: shared K, oldValue: V, newValue: shared V): bool
     def replaceAll: fn mut shared shallow storesCallback calling function (function: java.util.function.BiFunction of (K, V, V)!): void
     def size: fn (): int
     def toString: fn (): string!
@@ -248,7 +248,7 @@ axiom java.util.Map.Entry of (K, V): class notnull (
     def getKey: fn (): K
     def getValue: fn (): V
     def hashCode: fn (): int
-    def setValue: fn mut shared shallow (shared value: V): V
+    def setValue: fn mut shared shallow (value: shared V): V
     def toString: fn (): string!
 )
 
@@ -321,8 +321,8 @@ axiom java.util.Scanner: class (
 )
 
 axiom java.util.SequencedCollection of E: class notnull (
-    def addFirst: fn mut shared shallow (shared e: E): void
-    def addLast: fn mut shared shallow (shared e: E): void
+    def addFirst: fn mut shared shallow (e: shared E): void
+    def addLast: fn mut shared shallow (e: shared E): void
     def getFirst: fn (): E
     def getLast: fn (): E
     def removeFirst: fn mut shared shallow (): E
@@ -335,8 +335,8 @@ axiom java.util.SequencedMap of (K, V): class notnull (
     def lastEntry: fn (): (java.util.Map.Entry of (K, V))?
     def pollFirstEntry: fn mut shared shallow (): (java.util.Map.Entry of (K, V))?
     def pollLastEntry: fn mut shared shallow (): (java.util.Map.Entry of (K, V))?
-    def putFirst: fn mut shared shallow (shared k: K, shared v: V): V?
-    def putLast: fn mut shared shallow (shared k: K, shared v: V): V?
+    def putFirst: fn mut shared shallow (k: shared K, v: shared V): V?
+    def putLast: fn mut shared shallow (k: shared K, v: shared V): V?
     def reversed: fn nothrow view (): java.util.SequencedMap of (K, V)!
 )
 
@@ -390,13 +390,13 @@ axiom java.util.WeakHashMap of (K, V): class notnull (
     def hashCode: fn volatile mut (): int
     def isEmpty: fn volatile mut (): bool
     def keySet: fn volatile view (): (java.util.Set of K)!
-    def put: fn volatile mut shared shallow (shared key: K, shared value: V): V?
-    def putAll: fn volatile mut shared shallow (shared m: java.util.Map of (K, V)!): void
-    def putIfAbsent: fn volatile mut shared shallow (shared key: K, shared value: V): V?
+    def put: fn volatile mut shared shallow (key: shared K, value: shared V): V?
+    def putAll: fn volatile mut shared shallow (m: shared java.util.Map of (K, V)!): void
+    def putIfAbsent: fn volatile mut shared shallow (key: shared K, value: shared V): V?
     def remove: fn volatile mut shared shallow (key: any?): V?
     def remove: fn volatile mut shared shallow (key: any?, value: any?): bool
-    def replace: fn volatile mut shared shallow (shared key: K, shared value: V): V?
-    def replace: fn volatile mut shared shallow (shared key: K, oldValue: V, shared newValue: V): bool
+    def replace: fn volatile mut shared shallow (key: shared K, value: shared V): V?
+    def replace: fn volatile mut shared shallow (key: shared K, oldValue: V, newValue: shared V): bool
     def replaceAll: fn volatile mut shared shallow storesCallback calling function (function: java.util.function.BiFunction of (K, V, V)!): void
     def size: fn volatile mut (): int
     def toString: fn volatile mut (): string!

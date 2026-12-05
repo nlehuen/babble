@@ -454,6 +454,7 @@ final class TypedTreeEmitter {
                             nextNodeId++,
                             buildExpr(c.left),
                             typeOf(c),
+                            results.declaredCapabilities.get(c),
                             results.asSamTargets.get(c),
                             typeOf(c),
                             spanOf(c),
@@ -830,6 +831,7 @@ final class TypedTreeEmitter {
                 defTarget.index(),
                 ownerTid,
                 declaredType,
+                results.declaredCapabilities.get(ctx),
                 isVar,
                 ctx.EXPORT() != null,
                 ctx.PRIVATE() != null,
@@ -907,7 +909,7 @@ final class TypedTreeEmitter {
             fieldIdx = m != null ? m.index : -1;
         }
         if (compoundMethodName != null) {
-            for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(recv.type()))) {
+            for (Type m : Type.membersOf(recv.type())) {
                 if (m instanceof Type.Instance inst) {
                     TypeDescriptor.Member mem = MemberTypes.findMember(inst.descriptor(), name);
                     if (mem != null) {
@@ -1033,7 +1035,7 @@ final class TypedTreeEmitter {
         boolean isStatic = false;
         int methodCid = -1;
         boolean isMethod = false;
-        Type recvType = TypeAlgebra.unwrapFrozen(Type.withoutNull(recv.type()));
+        Type recvType = Type.withoutNull(recv.type());
         TypeDescriptor.Member member = null;
         if (recvType instanceof Type.Instance inst) {
             ownerNode = inst.descriptor();

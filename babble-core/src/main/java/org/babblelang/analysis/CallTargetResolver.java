@@ -82,10 +82,7 @@ final class CallTargetResolver {
         w.flow.pushOperand(!recvRef.isEmpty() ? recvRef : calleeRef);
         try (EvalArgs ev = evalArgs(cj.args())) {
             if (receiverExpr != null && cj.member() != null) {
-                Type rangeElem =
-                        Type.rangeElement(
-                                TypeAlgebra.unwrapFrozen(
-                                        Type.withoutNull(w.effectiveType(receiverExpr))));
+                Type rangeElem = Type.rangeElement(Type.withoutNull(w.effectiveType(receiverExpr)));
                 if (rangeElem != null) {
                     return CollectionEffectAnalyzer.evalRangeMethodCall(
                             ec,
@@ -338,8 +335,7 @@ final class CallTargetResolver {
         String arrayMethodName = null;
         if (receiverExpr != null) {
             Type recvType = w.effectiveType(receiverExpr);
-            Type unwrappedRecv = TypeAlgebra.unwrapFrozen(recvType);
-            if (unwrappedRecv instanceof Type.Array arr
+            if (recvType instanceof Type.Array arr
                     && CollectionEffectAnalyzer.isArrayProtocolMethod(memberName)) {
                 arrayRecvType = recvType;
                 arrayRecv = arr;
@@ -1006,7 +1002,8 @@ final class CallTargetResolver {
                                         a.copiedSpread() && b.copiedSpread(),
                                         a.mutableCopiedSpread() || b.mutableCopiedSpread(),
                                         a.directThis(),
-                                        a.paramPreservesFrozen() && b.paramPreservesFrozen(),
+                                        org.babblelang.analysis.model.Capability.join(
+                                                a.capability(), b.capability()),
                                         a.forwardedCallbackParam() || b.forwardedCallbackParam(),
                                         a.ownerSymbolicCallbackIdx() >= 0
                                                 ? a.ownerSymbolicCallbackIdx()
@@ -1060,7 +1057,7 @@ final class CallTargetResolver {
             return false;
         }
         boolean foundField = false;
-        for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(recvType)))) {
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
             if (m instanceof Type.Instance inst) {
                 TypeDescriptor.Member mem = ec.host.findMember(inst.descriptor(), memberName);
                 if (mem != null) {

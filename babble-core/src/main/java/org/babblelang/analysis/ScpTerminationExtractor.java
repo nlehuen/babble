@@ -930,9 +930,6 @@ final class ScpTerminationExtractor {
     }
 
     private static boolean isIntegerType(Type t) {
-        if (t instanceof Type.Frozen f) {
-            t = f.of();
-        }
         return t == Type.BYTE || t == Type.SHORT || t == Type.INT || t == Type.LONG;
     }
 
@@ -940,16 +937,15 @@ final class ScpTerminationExtractor {
         if (t == null || t == Type.ERROR || t == Type.NOTHING) {
             return false;
         }
-        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(t));
+        Type unwrapped = Type.withoutNull(t);
         if (unwrapped == Type.NOTHING) {
             return false;
         }
         boolean hasRecord = false;
         for (Type m : Type.membersOf(unwrapped)) {
-            Type um = TypeAlgebra.unwrapFrozen(m);
-            if (Type.isRecord(um)) {
+            if (Type.isRecord(m)) {
                 hasRecord = true;
-            } else if (!Type.isCoreScalar(um) && um != Type.STRING) {
+            } else if (!Type.isCoreScalar(m) && m != Type.STRING) {
                 return false;
             }
         }

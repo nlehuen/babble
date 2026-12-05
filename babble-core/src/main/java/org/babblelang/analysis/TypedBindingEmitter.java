@@ -285,7 +285,7 @@ final class TypedBindingEmitter {
                 if (lhs == null) {
                     continue;
                 }
-                for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(lhs))) {
+                for (Type m : Type.membersOf(lhs)) {
                     if (m instanceof Type.Instance inst) {
                         TypeDescriptor.Member mem =
                                 MemberTypes.findMember(inst.descriptor(), methodName);

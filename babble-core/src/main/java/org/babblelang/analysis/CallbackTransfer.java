@@ -182,8 +182,10 @@ final class CallbackTransfer {
         }
         if (cand.samInstance()) {
             if (cand.receiverMode() != null && cand.receiverMode().mut()) {
-                if (EffectEscapeRules.containsFrozen(arg.type())) {
-                    port.report("Cannot call mut method on frozen value", input.callKey());
+                if (!arg.capability().isMut() && !port.isDeeplyImmutable(arg.type())) {
+                    port.report(
+                            "Cannot call mut method on " + arg.capability().display() + " value",
+                            input.callKey());
                 }
                 EffectEscapeRules.recordTargetMutation(
                         state,
@@ -283,8 +285,10 @@ final class CallbackTransfer {
             ValueRef slotRef =
                     ValueRef.of(AliasHeap.resolveCapturedSlotNodes(slot, state.flow.env));
             if (slot.mut()) {
-                if (slot.frozen()) {
-                    port.report("Cannot call mut method on frozen value", input.callKey());
+                if (!slot.capability().isMut()) {
+                    port.report(
+                            "Cannot call mut method on " + slot.capability().display() + " value",
+                            input.callKey());
                 } else {
                     EffectEscapeRules.recordTargetMutation(
                             state,
@@ -398,8 +402,12 @@ final class CallbackTransfer {
                     EffectEscapeRules.recordTargetRead(state, elemRef, Type.ANY, port);
                 }
                 if (cbPm.mut()) {
-                    if (EffectEscapeRules.containsFrozen(input.receiverType())) {
-                        port.report("Cannot pass frozen value to mut parameter", cbArg.siteKey());
+                    if (!input.receiverCap().isMut()) {
+                        port.report(
+                                "Cannot pass "
+                                        + input.receiverCap().display()
+                                        + " value to mut parameter",
+                                cbArg.siteKey());
                     }
                     EffectEscapeRules.recordTargetMutation(
                             state,
@@ -475,13 +483,6 @@ final class CallbackTransfer {
         }
         boolean effectiveMut = cbPm.mut() && srcType != Type.STRING;
         if (effectiveMut) {
-            if (EffectEscapeRules.containsFrozen(srcType)) {
-                port.report(
-                        sourceSlot == -1
-                                ? "Cannot call mut method on frozen value"
-                                : "Cannot pass frozen value to mut parameter",
-                        siteKey);
-            }
             EffectEscapeRules.recordTargetMutation(
                     state,
                     srcRef,
@@ -493,13 +494,6 @@ final class CallbackTransfer {
                     port);
         }
         if (!cbPm.borrow()) {
-            if (EffectEscapeRules.containsFrozen(srcType)) {
-                port.report(
-                        sourceSlot == -1
-                                ? "Cannot call shared method on frozen value"
-                                : "Cannot pass frozen value to shared parameter",
-                        siteKey);
-            }
             if (srcRef.sourceBinding() != null && state.flow.heap.isOwnedShell(srcRef)) {
                 EffectEscapeRules.demoteToShared(state, srcRef);
             }

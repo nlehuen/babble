@@ -394,25 +394,12 @@ final class MatchTyper {
      * like {@code ArrayList.equals(LinkedList)}).
      */
     private static boolean isExactRuntimeEqualityType(Type patType) {
-        Type u = TypeAlgebra.unwrapFrozen(patType);
-        return u == Type.BOOL
-                || u == Type.STRING
-                || u == Type.CHAR
-                || (u instanceof Type.Instance inst
+        return patType == Type.BOOL
+                || patType == Type.STRING
+                || patType == Type.CHAR
+                || (patType instanceof Type.Instance inst
                         && !inst.descriptor().isInterface()
                         && inst.typeArguments().isEmpty());
-    }
-
-    static boolean hasFrozenMember(Type t) {
-        if (t instanceof Type.Frozen) {
-            return true;
-        }
-        for (Type m : Type.membersOf(t)) {
-            if (m instanceof Type.Frozen) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private record SteppedRange(
@@ -621,7 +608,7 @@ final class MatchTyper {
         if (TypeChecker.isUnresolved(containerType)) {
             return null;
         }
-        Type unwrapped = TypeAlgebra.unwrapFrozen(containerType);
+        Type unwrapped = containerType;
         if (Type.containsNull(unwrapped)) {
             checker.warn(
                     "Type error: expected range, collection, map, or array, got " + containerType,
@@ -731,7 +718,8 @@ final class MatchTyper {
         }
         ScopeNode scope = checker.scopeOf(bp);
         BabbleParser.TypeContext typeCtx = bp.patternBindingType().type();
-        if (bp.patternArgs() != null && isRawArrayPatternType(typeCtx.nullableType(), scope)) {
+        if (bp.patternArgs() != null
+                && isRawArrayPatternType(typeCtx.bareType().nullableType(), scope)) {
             return destructurer.typeArrayDestructure(
                     bp, null, bp.patternArgs(), domain, remaining, bp);
         }
@@ -789,7 +777,7 @@ final class MatchTyper {
             return false;
         }
         BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-        if (simple.OF() != null || simple.frozen != null || simple.nullMod != null) {
+        if (simple.OF() != null || simple.nullMod != null) {
             return false;
         }
         List<String> path = ScopeAnalysis.simpleTypePath(simple);
@@ -828,9 +816,14 @@ final class MatchTyper {
             ScopeNode scope,
             boolean hasArgs,
             ParserRuleContext owner) {
+        if (typeCtx.capPrefix() != null) {
+            checker.warn("Cannot test capability with 'is'", typeCtx);
+            return Type.ERROR;
+        }
         BabbleParser.SimpleTypeContext singleSimple = null;
-        if (typeCtx.nullableType().size() == 1
-                && typeCtx.nullableType(0) instanceof BabbleParser.NonParenTypeContext nonParen
+        List<BabbleParser.NullableTypeContext> parts = typeCtx.bareType().nullableType();
+        if (parts.size() == 1
+                && parts.get(0) instanceof BabbleParser.NonParenTypeContext nonParen
                 && nonParen.nonParenNullableType()
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
@@ -854,10 +847,6 @@ final class MatchTyper {
             checker.warn("Type error: cannot test 'is void'", simple);
             return false;
         }
-        if (simple.frozen != null) {
-            checker.warn("Cannot test 'frozen' with 'is'", simple);
-            return false;
-        }
         if (simple.OF() != null
                 && !"array".equals(name)
                 && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
@@ -870,10 +859,6 @@ final class MatchTyper {
 
     private boolean validateIsTargetType(Type target, ParserRuleContext at, boolean hasArgs) {
         if (target == Type.ERROR) {
-            return false;
-        }
-        if (target.anyMatch(Type.Frozen.class::isInstance)) {
-            checker.warn("Cannot test 'frozen' with 'is'", at);
             return false;
         }
         if (target.hasTypeVar()) {
@@ -1086,9 +1071,7 @@ final class MatchTyper {
     // translation (BIP038-I4)
 
     private List<Type> recordFieldTypesForExhaustiveness(Type recordType) {
-        boolean isFrozen = recordType instanceof Type.Frozen;
-        Type base = TypeAlgebra.unwrapFrozen(recordType);
-        if (base instanceof Type.Instance inst
+        if (recordType instanceof Type.Instance inst
                 && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             TypeDescriptor node = inst.descriptor();
             Map<Type.TypeVar, Type> subst =
@@ -1101,11 +1084,11 @@ final class MatchTyper {
                     raw = Type.NULLABLE_ANY;
                 }
                 Type ft = subst.isEmpty() ? raw : checker.algebra.substitute(raw, subst);
-                out.add(isFrozen ? Type.frozen(ft) : ft);
+                out.add(ft);
             }
             return out;
         }
-        if (base instanceof Type.JavaInstance ji && ji.type().isRecord()) {
+        if (recordType instanceof Type.JavaInstance ji && ji.type().isRecord()) {
             Map<TypeVariable<?>, Type> jenv =
                     destructurer.inferJavaRecordEnv(ji.type(), ji, recordType);
             RecordComponent[] comps = ji.type().getRecordComponents();
@@ -1120,7 +1103,7 @@ final class MatchTyper {
                                 false,
                                 JavaNullability.Nullness.UNSPECIFIED,
                                 false);
-                out.add(isFrozen ? Type.frozen(ft) : ft);
+                out.add(ft);
             }
             return out;
         }

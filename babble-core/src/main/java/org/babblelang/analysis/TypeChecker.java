@@ -261,14 +261,10 @@ final class TypeChecker {
                     }
                 }
                 Type.Function raw = JavaTypeBridge.javaMethodFunctionType(m, mEnv);
-                Type resultType =
-                        jm.frozenReceiver() && !isDeeplyImmutable(raw.result())
-                                ? Type.frozen(raw.result())
-                                : raw.result();
                 sigs.add(
-                        tvList.isEmpty() && resultType.equals(raw.result())
+                        tvList.isEmpty()
                                 ? raw
-                                : new Type.Function(tvList, raw.parameters(), resultType));
+                                : new Type.Function(tvList, raw.parameters(), raw.result()));
                 if (m.isVarArgs() && !raw.parameters().isEmpty()) {
                     int last = raw.parameters().size() - 1;
                     List<Type.Parameter> vaParams = new ArrayList<>(raw.parameters());
@@ -543,6 +539,11 @@ final class TypeChecker {
             @Override
             public boolean hasValueIdentity(Type type) {
                 return TypeChecker.this.hasValueIdentity(type);
+            }
+
+            @Override
+            public org.babblelang.analysis.model.Capability exprCapability(int nodeId) {
+                return effectChecker != null ? effectChecker.capabilityOf(nodeId) : null;
             }
 
             @Override
@@ -1176,16 +1177,25 @@ final class TypeChecker {
         List<Type.Parameter> params = callableTyper.functionParameters(literal);
         callableTyper.typeDefaultValues(literal);
         Type result;
+        org.babblelang.analysis.model.Capability retCap;
         if (literal.type() != null) {
-            result = annotator.annotation(literal.type(), scopeOf(literal));
+            org.babblelang.analysis.model.QualType qt =
+                    annotator.qualAnnotation(
+                            literal.type(),
+                            scopeOf(literal),
+                            org.babblelang.analysis.model.Capability.Position.RETURN);
+            result = qt.type();
+            retCap = qt.capability();
         } else if (results.isInferring(literal)) {
             Type provisional = results.frame(literal).provisional;
             if (provisional == null) {
                 return recursiveSignature(literal);
             }
             result = provisional;
+            retCap = inferredReturnCapability(literal, result);
         } else {
             result = callableTyper.inferFunctionResult(literal);
+            retCap = inferredReturnCapability(literal, result);
         }
         List<Type.TypeVar> tparams = effectiveTypeParams(literal);
         return recordFunctionLiteral(
@@ -1193,11 +1203,24 @@ final class TypeChecker {
                         tparams,
                         params,
                         result,
+                        retCap,
                         literalEffectSet(literal),
                         TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params),
                         TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params)
                                 .keySet()),
                 literal);
+    }
+
+    private org.babblelang.analysis.model.Capability inferredReturnCapability(
+            BabbleParser.FunctionLiteralContext literal, Type result) {
+        if (isDeeplyImmutable(result)) {
+            return org.babblelang.analysis.model.Capability.CONST_SHARED;
+        }
+        EffectChecker.CallableSummary summary = visibleSummaryOf(literal);
+        if (summary != null && summary.returnCapability() != null) {
+            return summary.returnCapability();
+        }
+        return org.babblelang.analysis.model.Capability.CONST_BORROWED;
     }
 
     /**
@@ -1206,11 +1229,17 @@ final class TypeChecker {
      */
     private Type.Function declaredSignature(BabbleParser.FunctionLiteralContext literal) {
         List<Type.Parameter> params = callableTyper.functionParameters(literal);
+        org.babblelang.analysis.model.QualType qt =
+                annotator.qualAnnotation(
+                        literal.type(),
+                        scopeOf(literal),
+                        org.babblelang.analysis.model.Capability.Position.RETURN);
         return recordFunctionLiteral(
                 new Type.Function(
                         effectiveTypeParams(literal),
                         params,
-                        annotator.annotation(literal.type(), scopeOf(literal)),
+                        qt.type(),
+                        qt.capability(),
                         literalEffectSet(literal),
                         TypeAnnotations.resolveForwardedParams(literal.effectPrefix(), params),
                         TypeAnnotations.resolveCapturedCallings(literal.effectPrefix(), params)
@@ -1535,24 +1564,34 @@ final class TypeChecker {
             List<Type.Parameter> result = new ArrayList<>(decls.size());
             for (int i = 0; i < decls.size(); i++) {
                 BabbleParser.ClassParamContext parameter = decls.get(i);
-                Type type = parameterType(parameter, scope);
+                Type type;
+                org.babblelang.analysis.model.Capability cap;
+                if (parameter.type() != null) {
+                    org.babblelang.analysis.model.QualType qt =
+                            annotator.qualAnnotation(
+                                    parameter.type(),
+                                    scope,
+                                    org.babblelang.analysis.model.Capability.Position.STORED);
+                    type = qt.type();
+                    cap = qt.capability();
+                } else {
+                    type = parameterType(parameter, scope);
+                    cap = org.babblelang.analysis.model.Capability.CONST_SHARED;
+                }
+                walk.declaredCapabilities.put(parameter, cap);
+                TypeDescriptor.Member memberDesc = node.members.get(parameter.ident().getText());
+                if (memberDesc != null) {
+                    memberDesc.capability = cap;
+                }
                 checkConstructorDefault(parameter.defaultValue, type);
-                EffectChecker.ParamMods pm =
-                        effectModifiers != null
-                                ? effectModifiers.parseParamMods(parameter, checkingEffects)
-                                : EffectChecker.ParamMods.NONE;
-                // A primary-constructor parameter is stored as a field: not borrowed.
                 result.add(
-                        constructorParameter(
+                        new Type.Parameter(
                                 parameter.ident().getText(),
                                 type,
                                 parameter.defaultValue != null,
                                 i >= kwStart,
                                 false,
-                                i,
-                                cs,
-                                pm,
-                                false));
+                                cap));
             }
             return result;
         }
@@ -1567,28 +1606,49 @@ final class TypeChecker {
         for (int i = 0; i < decls.size(); i++) {
             BabbleParser.FnParamContext parameter = decls.get(i);
             boolean rest = ScopeAnalysis.isParamRest(parameter);
-            Type type =
-                    rest
-                            ? callableTyper.restElementType(parameter, scope)
-                            : parameterType(parameter, scope);
+            Type type;
+            org.babblelang.analysis.model.Capability cap;
+            if (!rest && parameter.type() != null) {
+                org.babblelang.analysis.model.QualType qt =
+                        annotator.qualAnnotation(
+                                parameter.type(),
+                                scope,
+                                org.babblelang.analysis.model.Capability.Position.PARAM);
+                type = qt.type();
+                cap = qt.capability();
+                walk.declaredCapabilities.put(parameter, cap);
+            } else {
+                type =
+                        rest
+                                ? callableTyper.restElementType(parameter, scope)
+                                : parameterType(parameter, scope);
+                EffectChecker.ParamMods pm =
+                        effectModifiers != null
+                                ? effectModifiers.parseParamMods(
+                                        parameter, checkingEffects && inFile(initCtx))
+                                : EffectChecker.ParamMods.NONE;
+                Type.Parameter p =
+                        constructorParameter(
+                                parameter.ident().getText(),
+                                type,
+                                parameter.defaultValue != null,
+                                i >= kwStart,
+                                rest,
+                                i,
+                                cs,
+                                pm,
+                                !pm.shared() && !pm.unique());
+                cap = p.capability();
+            }
             checkConstructorDefault(parameter.defaultValue, type);
-            EffectChecker.ParamMods pm =
-                    effectModifiers != null
-                            ? effectModifiers.parseParamMods(
-                                    parameter, checkingEffects && inFile(initCtx))
-                            : EffectChecker.ParamMods.NONE;
-            // An init parameter is borrowed unless declared shared or unique.
             result.add(
-                    constructorParameter(
+                    new Type.Parameter(
                             parameter.ident().getText(),
                             type,
                             parameter.defaultValue != null,
                             i >= kwStart,
                             rest,
-                            i,
-                            cs,
-                            pm,
-                            !pm.shared() && !pm.unique()));
+                            cap));
         }
         return result;
     }
@@ -1667,7 +1727,11 @@ final class TypeChecker {
                     TypeAnnotations.resolveForwardedParams(
                             tn.constructors.get(ctorIndex).initBlock.effectPrefix(), params);
         }
-        return new Type.Function(freeVars, params, result, effs, forwarded, Set.of());
+        org.babblelang.analysis.model.Capability retCap =
+                isDeeplyImmutable(result)
+                        ? org.babblelang.analysis.model.Capability.CONST_SHARED
+                        : org.babblelang.analysis.model.Capability.MUT_UNIQUE;
+        return new Type.Function(freeVars, params, result, retCap, effs, forwarded, Set.of());
     }
 
     void checkConstructorOverloadConflicts(TypeNode node) {

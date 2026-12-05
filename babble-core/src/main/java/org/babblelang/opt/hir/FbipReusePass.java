@@ -103,7 +103,7 @@ public final class FbipReusePass implements HirPass {
         if (!(fromVal instanceof HirExpr.Move m)) {
             return cur;
         }
-        if (m.meta().frozen() || m.operand().meta().frozen() || m.meta().deeplyImmutable()) {
+        if (m.meta().deeplyImmutable()) {
             return cur;
         }
         // EffectChecker guarantees every Move targets a statically unique, unaliased local variable
@@ -284,7 +284,6 @@ public final class FbipReusePass implements HirPass {
         if (!r.plainRecord()
                 || r.ctorIndex() != 0
                 || r.meta().deeplyImmutable()
-                || r.meta().frozen()
                 || r.classId() < 0) {
             return r;
         }

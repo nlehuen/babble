@@ -350,9 +350,15 @@ final class TypeCheckDiagnostics {
         if (checker.walk.isTargetTypes.containsKey(ctx)) {
             return checker.walk.isTargetTypes.get(ctx);
         }
+        if (ctx.right.capPrefix() != null) {
+            warn("Cannot test capability with 'is'", ctx.right);
+            checker.walk.isTargetTypes.put(ctx, Type.ERROR);
+            return Type.ERROR;
+        }
         BabbleParser.SimpleTypeContext singleSimple = null;
-        if (ctx.right.nullableType().size() == 1
-                && ctx.right.nullableType(0) instanceof BabbleParser.NonParenTypeContext nonParen
+        if (ctx.right.bareType().nullableType().size() == 1
+                && ctx.right.bareType().nullableType(0)
+                        instanceof BabbleParser.NonParenTypeContext nonParen
                 && nonParen.nonParenNullableType()
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
@@ -374,18 +380,8 @@ final class TypeCheckDiagnostics {
                 return Type.ERROR;
             }
         }
-        if (singleSimple != null && singleSimple.frozen != null) {
-            warn("Cannot test 'frozen' with 'is'", singleSimple);
-            checker.walk.isTargetTypes.put(ctx, Type.ERROR);
-            return Type.ERROR;
-        }
         Type target = checker.annotator.annotation(ctx.right, checker.scopeOf(ctx), true);
         if (target == Type.ERROR) {
-            checker.walk.isTargetTypes.put(ctx, Type.ERROR);
-            return Type.ERROR;
-        }
-        if (target.anyMatch(Type.Frozen.class::isInstance)) {
-            warn("Cannot test 'frozen' with 'is'", ctx.right);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
@@ -428,9 +424,6 @@ final class TypeCheckDiagnostics {
     static String findErasedGenericName(Type target) {
         if (target == null || target == Type.ERROR) {
             return null;
-        }
-        if (target instanceof Type.Frozen f) {
-            return findErasedGenericName(f.of());
         }
         if (target instanceof Type.Union u) {
             for (Type m : u.members()) {
@@ -490,9 +483,6 @@ final class TypeCheckDiagnostics {
         if (Type.isPrimitiveScalar(elem)) {
             return false;
         }
-        if (elem instanceof Type.Frozen) {
-            return true;
-        }
         Type base = Type.withoutNull(elem);
         if (Type.containsNull(elem) && Type.isPrimitiveScalar(base)) {
             return false;
@@ -527,7 +517,6 @@ final class TypeCheckDiagnostics {
                     u.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
             case Type.Intersection i ->
                     i.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
-            case Type.Frozen f -> containsErasedArray(f.of());
             default -> false;
         };
     }

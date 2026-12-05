@@ -104,34 +104,6 @@ final class MemberTypes {
         if (receiver instanceof Type.Intersection intersection) {
             return intersectionMember(intersection, name, own, at, receiverText);
         }
-        if (receiver instanceof Type.Frozen frozen) {
-            Type inner = member(frozen.of(), name, own, at, receiverText);
-            if (inner == Type.ERROR) {
-                return inner;
-            }
-            if (inner instanceof Type.JavaMethod jm) {
-                return jm.withFrozenReceiver();
-            }
-            if (inner instanceof Type.Function tf) {
-                Type frRes = Type.frozen(tf.result());
-                return frRes.equals(tf.result()) ? tf : tf.withResult(frRes);
-            }
-            if (inner instanceof Type.Overloaded ov) {
-                List<Type.Function> wrapped = new ArrayList<>(ov.alternatives().size());
-                boolean changed = false;
-                for (Type.Function alt : ov.alternatives()) {
-                    Type frRes = Type.frozen(alt.result());
-                    if (!frRes.equals(alt.result())) {
-                        wrapped.add(alt.withResult(frRes));
-                        changed = true;
-                    } else {
-                        wrapped.add(alt);
-                    }
-                }
-                return changed ? new Type.Overloaded(List.copyOf(wrapped)) : ov;
-            }
-            return Type.frozen(inner);
-        }
         if (receiver instanceof Type.Instance instance) {
             ResolvedMember resolved = findMember(instance, name);
             if (resolved != null) {
@@ -262,12 +234,7 @@ final class MemberTypes {
                     return new Type.Function(
                             List.of(
                                     new Type.Parameter(
-                                            "other",
-                                            OperatorTypes.ANY_OR_FROZEN,
-                                            false,
-                                            false,
-                                            true,
-                                            false)),
+                                            "other", Type.NULLABLE_ANY, false, false, true, false)),
                             Type.BOOL,
                             ARRAY_PROTOCOL_EFFECTS);
                 case "hashCode":
@@ -350,12 +317,7 @@ final class MemberTypes {
                 return new Type.Function(
                         List.of(
                                 new Type.Parameter(
-                                        "other",
-                                        OperatorTypes.ANY_OR_FROZEN,
-                                        false,
-                                        false,
-                                        true,
-                                        false)),
+                                        "other", Type.NULLABLE_ANY, false, false, true, false)),
                         Type.BOOL,
                         elemEffect);
             case "hashCode":
@@ -459,9 +421,6 @@ final class MemberTypes {
 
     /** Whether a receiver type has a member, without reporting anything. */
     boolean hasMember(Type operand, String name) {
-        if (operand instanceof Type.Frozen f) {
-            return hasMember(f.of(), name);
-        }
         if (operand instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
             return hasMember(tv.bound(), name);
         }
@@ -516,10 +475,6 @@ final class MemberTypes {
                 && tv.bound() != null
                 && tv.bound() != Type.ERROR) {
             receiver = tv.bound();
-        }
-        if (receiver instanceof Type.Frozen) {
-            checker.warn("Cannot assign to field of frozen value", at);
-            return null;
         }
         TypeDescriptor ownerNode = null;
         TypeDescriptor.Member member = null;
@@ -1090,30 +1045,24 @@ final class MemberTypes {
      * BIP027-I1).
      */
     TypeChecker.ForIterableInfo resolveNonNullIterable(Type iterType) {
-        boolean frozenIterable = iterType instanceof Type.Frozen;
-        Type unwrapped = frozenIterable ? ((Type.Frozen) iterType).of() : iterType;
-        if (unwrapped instanceof Type.TypeVar tv
-                && tv.bound() != null
-                && tv.bound() != Type.ERROR) {
-            return resolveNonNullIterable(frozenIterable ? Type.frozen(tv.bound()) : tv.bound());
+        if (iterType instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
+            return resolveNonNullIterable(tv.bound());
         }
-        if (unwrapped instanceof Type.Intersection intersection) {
+        if (iterType instanceof Type.Intersection intersection) {
             for (Type member : intersection.members()) {
-                TypeChecker.ForIterableInfo sub =
-                        resolveNonNullIterable(frozenIterable ? Type.frozen(member) : member);
+                TypeChecker.ForIterableInfo sub = resolveNonNullIterable(member);
                 if (sub != null) {
                     return sub;
                 }
             }
             return null;
         }
-        if (unwrapped instanceof Type.Union union) {
+        if (iterType instanceof Type.Union union) {
             Type joinedElem = null;
             LoweringTargets.ForKind commonKind = null;
             boolean sameKind = true;
             for (Type member : union.members()) {
-                Type effMember = frozenIterable ? Type.frozen(member) : member;
-                TypeChecker.ForIterableInfo sub = resolveNonNullIterable(effMember);
+                TypeChecker.ForIterableInfo sub = resolveNonNullIterable(member);
                 if (sub == null) {
                     return null;
                 }
@@ -1146,19 +1095,18 @@ final class MemberTypes {
                     null,
                     null);
         }
-        if (unwrapped instanceof Type.Array arr) {
-            Type elem = frozenIterable ? Type.frozen(arr.element()) : arr.element();
+        if (iterType instanceof Type.Array arr) {
             return new TypeChecker.ForIterableInfo(
                     LoweringTargets.ForKind.ARRAY,
                     JavaTypeBridge.checkedArrayClass(arr),
-                    elem,
+                    arr.element(),
                     null,
                     null,
                     null,
                     null,
                     null);
         }
-        if (unwrapped instanceof Type.JavaInstance ji) {
+        if (iterType instanceof Type.JavaInstance ji) {
             if (ji.type() == org.babblelang.runtime.jvm.Range.class) {
                 Type elem =
                         ji.typeArguments().isEmpty()
@@ -1168,7 +1116,7 @@ final class MemberTypes {
                     return new TypeChecker.ForIterableInfo(
                             LoweringTargets.ForKind.JAVA_ITERABLE,
                             null,
-                            frozenIterable ? Type.frozen(elem) : elem,
+                            elem,
                             null,
                             null,
                             null,
@@ -1178,7 +1126,7 @@ final class MemberTypes {
                 return null;
             }
             if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
-                Type elem = javaIteratorElement(ji, java.lang.Iterable.class, frozenIterable);
+                Type elem = javaIteratorElement(ji, java.lang.Iterable.class);
                 return new TypeChecker.ForIterableInfo(
                         LoweringTargets.ForKind.JAVA_ITERABLE,
                         null,
@@ -1190,7 +1138,7 @@ final class MemberTypes {
                         null);
             }
             if (java.util.Iterator.class.isAssignableFrom(ji.type())) {
-                Type elem = javaIteratorElement(ji, java.util.Iterator.class, frozenIterable);
+                Type elem = javaIteratorElement(ji, java.util.Iterator.class);
                 return new TypeChecker.ForIterableInfo(
                         LoweringTargets.ForKind.JAVA_ITERATOR,
                         null,
@@ -1203,16 +1151,14 @@ final class MemberTypes {
             }
             return null;
         }
-        if (unwrapped instanceof Type.Instance inst) {
+        if (iterType instanceof Type.Instance inst) {
             Type.Function iterFn = resolveBabbleZeroArgMethod(inst, "iterator");
             if (iterFn != null) {
                 Type iterRes = iterFn.result();
                 if (iterRes != null && !Type.containsNull(iterRes)) {
-                    Type unwrappedIter = iterRes instanceof Type.Frozen f ? f.of() : iterRes;
-                    if (unwrappedIter instanceof Type.JavaInstance ji
+                    if (iterRes instanceof Type.JavaInstance ji
                             && java.util.Iterator.class.isAssignableFrom(ji.type())) {
-                        Type elem =
-                                javaIteratorElement(ji, java.util.Iterator.class, frozenIterable);
+                        Type elem = javaIteratorElement(ji, java.util.Iterator.class);
                         return new TypeChecker.ForIterableInfo(
                                 LoweringTargets.ForKind.BABBLE_TO_JAVA_ITERABLE,
                                 null,
@@ -1223,18 +1169,16 @@ final class MemberTypes {
                                 null,
                                 null);
                     }
-                    if (unwrappedIter instanceof Type.Instance iterInst) {
+                    if (iterRes instanceof Type.Instance iterInst) {
                         Type.Function hasNextFn = resolveBabbleZeroArgMethod(iterInst, "hasNext");
                         Type.Function nextFn = resolveBabbleZeroArgMethod(iterInst, "next");
                         if (hasNextFn != null
                                 && nextFn != null
                                 && hasNextFn.result() == Type.BOOL) {
-                            Type elem =
-                                    frozenIterable ? Type.frozen(nextFn.result()) : nextFn.result();
                             return new TypeChecker.ForIterableInfo(
                                     LoweringTargets.ForKind.BABBLE_ITERABLE,
                                     null,
-                                    elem,
+                                    nextFn.result(),
                                     inst,
                                     iterInst,
                                     iterFn,
@@ -1247,11 +1191,10 @@ final class MemberTypes {
             Type.Function hasNextFn = resolveBabbleZeroArgMethod(inst, "hasNext");
             Type.Function nextFn = resolveBabbleZeroArgMethod(inst, "next");
             if (hasNextFn != null && nextFn != null && hasNextFn.result() == Type.BOOL) {
-                Type elem = frozenIterable ? Type.frozen(nextFn.result()) : nextFn.result();
                 return new TypeChecker.ForIterableInfo(
                         LoweringTargets.ForKind.BABBLE_ITERATOR,
                         null,
-                        elem,
+                        nextFn.result(),
                         null,
                         inst,
                         null,
@@ -1263,15 +1206,11 @@ final class MemberTypes {
         return null;
     }
 
-    private static Type javaIteratorElement(
-            Type.JavaInstance ji, Class<?> rawInterface, boolean frozenIterable) {
+    private static Type javaIteratorElement(Type.JavaInstance ji, Class<?> rawInterface) {
         Map<java.lang.reflect.TypeVariable<?>, Type> envMap =
                 JavaTypeBridge.javaTypeEnv(ji.type(), ji.typeArguments());
         Type elem = envMap.get(rawInterface.getTypeParameters()[0]);
-        if (elem == null) {
-            elem = Type.NULLABLE_ANY;
-        }
-        return frozenIterable ? Type.frozen(elem) : elem;
+        return elem != null ? elem : Type.NULLABLE_ANY;
     }
 
     private Type.Function resolveBabbleZeroArgMethod(Type.Instance inst, String name) {

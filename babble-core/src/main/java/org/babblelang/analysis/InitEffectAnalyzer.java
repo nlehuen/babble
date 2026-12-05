@@ -12,6 +12,7 @@ import org.babblelang.analysis.AliasHeap.NodeId;
 import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.RootSummary;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -539,7 +540,7 @@ final class InitEffectAnalyzer {
             boolean shallowThis = mutThis && !innerSum.deepMutThis();
             capturedSlots.add(
                     new CaptureInfo.CapturedSlot(
-                            Set.of(NodeId.This.INSTANCE), mutThis, shallowThis, false, "this"));
+                            Set.of(NodeId.This.INSTANCE), mutThis, shallowThis, w.thisCap, "this"));
             if (!frameLocal) {
                 capturedElements.add(NodeId.This.INSTANCE);
             }
@@ -597,14 +598,20 @@ final class InitEffectAnalyzer {
                 Boolean shallowFlag = mutatedOuter.get(decl);
                 boolean capMut = shallowFlag != null;
                 boolean capShallow = Boolean.TRUE.equals(shallowFlag);
-                boolean capFrozen = CoreEffectAnalyzer.containsFrozen(declType);
+                Capability declCap = w.flow.bindingCap(decl);
+                if (declCap == null) {
+                    declCap =
+                            ec.javaResolver.isDeeplyImmutable(declType)
+                                    ? Capability.CONST_SHARED
+                                    : Capability.CONST_BORROWED;
+                }
                 capturedSlots.add(
                         new CaptureInfo.CapturedSlot(
                                 ref.nodes(),
                                 isVar ? decl : null,
                                 capMut,
                                 capShallow,
-                                capFrozen,
+                                declCap,
                                 decl.name()));
             }
             if (w.config.paramIndex().containsKey(decl)
@@ -797,9 +804,9 @@ final class InitEffectAnalyzer {
         boolean unattachedUnique =
                 w.isUnattachedUniqueOrImmutable(defRef, w.effectiveType(defaultExpr), defaultExpr);
         if (w.accum.uniqueParams[index] && !imm) {
-            if (CoreEffectAnalyzer.containsFrozen(w.effectiveType(defaultExpr))) {
+            if (w.isFrozenCap(defaultExpr) && param.isMut()) {
                 w.reportOnce(
-                        "Default value for unique parameter " + paramName + " cannot be frozen",
+                        "Default value for mut unique parameter " + paramName + " cannot be const",
                         defaultExpr);
             } else if (!unattachedUnique) {
                 w.reportOnce(
@@ -808,9 +815,12 @@ final class InitEffectAnalyzer {
             }
         }
         if (w.accum.mutParams[index] && !imm) {
-            if (CoreEffectAnalyzer.containsFrozen(w.effectiveType(defaultExpr))) {
+            if (!w.capOf(defaultExpr).isMut()) {
                 w.reportOnce(
-                        "Default value for mut parameter " + paramName + " cannot be frozen",
+                        "Default value for mut parameter "
+                                + paramName
+                                + " cannot be "
+                                + w.capOf(defaultExpr).display(),
                         defaultExpr);
             }
             w.recordTargetMutation(

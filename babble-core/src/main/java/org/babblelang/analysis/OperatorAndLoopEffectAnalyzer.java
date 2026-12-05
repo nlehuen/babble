@@ -152,7 +152,7 @@ final class OperatorAndLoopEffectAnalyzer {
                             w, bin, opMethod, bin.left(), leftRef, lt, bin.right(), rightRef);
             if (opRef != null) {
                 boolean allInstances = true;
-                for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(lt))) {
+                for (Type m : Type.membersOf(lt)) {
                     if (!(m instanceof Type.Instance)) {
                         allInstances = false;
                         break;
@@ -235,7 +235,7 @@ final class OperatorAndLoopEffectAnalyzer {
             TypedExpr argExpr,
             ValueRef argRef) {
         EffectChecker ec = w.ec;
-        Type unwrapped = TypeAlgebra.unwrapFrozen(recvType);
+        Type unwrapped = recvType;
         List<Type.Instance> insts = new ArrayList<>();
         for (Type m : Type.membersOf(unwrapped)) {
             if (m instanceof Type.Instance inst) {
@@ -343,7 +343,7 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         if (argExpr != null && tf.forwardedEffectParams().contains(0)) {
             Type argT = w.effectiveType(argExpr);
-            for (Type member : Type.membersOf(TypeAlgebra.unwrapFrozen(Type.withoutNull(argT)))) {
+            for (Type member : Type.membersOf(Type.withoutNull(argT))) {
                 if (member instanceof Type.Function cbFn) {
                     int cbCid = w.tree.typingFacts().functionLiteralId(cbFn);
                     EffectChecker.CallableSummary cbSum =
@@ -376,8 +376,14 @@ final class OperatorAndLoopEffectAnalyzer {
         boolean recvShallow = sum == null || !sum.deepMutThis();
         boolean recvWritesRef = sum == null || sum.receiverMode().mayWriteRef();
         if (eff.mutThis()) {
-            if (CoreEffectAnalyzer.containsFrozen(recvType)) {
-                w.reportOnce("Cannot call mut method " + methodName + " on frozen value", at);
+            if (!w.capOf(recvExpr).isMut()) {
+                w.reportOnce(
+                        "Cannot call mut method "
+                                + methodName
+                                + " on "
+                                + w.capOf(recvExpr).display()
+                                + " value",
+                        at);
             }
             w.recordTargetMutation(
                     recvRef,
@@ -430,7 +436,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 Type argType = w.effectiveType(argExpr);
                 Set<NodeId> pinned = w.pinnedNodesAt(argExpr);
                 boolean deeplyUnique = w.flow.heap.isDeeplyUnique(argRef, pinned);
-                if (CoreEffectAnalyzer.containsFrozen(argType)) {
+                if (w.isFrozenCap(argExpr)) {
                     w.reportOnce(
                             "Argument for unique parameter of operator method "
                                     + methodName
@@ -461,9 +467,11 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
             if (mutP) {
-                if (CoreEffectAnalyzer.containsFrozen(w.effectiveType(argExpr))) {
+                if (!w.capOf(argExpr).isMut()) {
                     w.reportOnce(
-                            "Cannot pass frozen value to mut parameter of operator method "
+                            "Cannot pass "
+                                    + w.capOf(argExpr).display()
+                                    + " value to mut parameter of operator method "
                                     + methodName,
                             argExpr);
                 }
@@ -659,7 +667,7 @@ final class OperatorAndLoopEffectAnalyzer {
             case JAVA_ITERABLE -> {
                 boolean curatedFinite = false;
                 boolean curatedNothrow = false;
-                Type unwrapped = iterType instanceof Type.Frozen f ? f.of() : iterType;
+                Type unwrapped = iterType;
                 if (unwrapped instanceof Type.JavaInstance ji) {
                     if (ji.type() == org.babblelang.runtime.jvm.Range.class) {
                         curatedFinite = true;
@@ -709,8 +717,12 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.accum.nothrow = false;
                 w.accum.throwsJavaError = true;
                 applyJavaIteratorMethodEffects(w, iterType);
-                if (CoreEffectAnalyzer.containsFrozen(iterType)) {
-                    w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
+                if (!w.capOf(iterableExpr).isMut()) {
+                    w.reportOnce(
+                            "Cannot mutate "
+                                    + w.capOf(iterableExpr).display()
+                                    + " value via for loop",
+                            iterableExpr);
                 }
                 w.recordTargetMutation(iterOrig, iterableExpr, "iterator.next", iterableExpr, true);
             }
@@ -747,8 +759,12 @@ final class OperatorAndLoopEffectAnalyzer {
                                 w);
                     }
                     if (iterEff.mutThis() || iterReturnsAlias) {
-                        if (CoreEffectAnalyzer.containsFrozen(iterType)) {
-                            w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
+                        if (!w.capOf(iterableExpr).isMut()) {
+                            w.reportOnce(
+                                    "Cannot mutate "
+                                            + w.capOf(iterableExpr).display()
+                                            + " value via for loop",
+                                    iterableExpr);
                         }
                         w.recordTargetMutation(
                                 iterOrig,
@@ -792,8 +808,12 @@ final class OperatorAndLoopEffectAnalyzer {
                                 w);
                     }
                     if (iterEff.mutThis()) {
-                        if (CoreEffectAnalyzer.containsFrozen(iterType)) {
-                            w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
+                        if (!w.capOf(iterableExpr).isMut()) {
+                            w.reportOnce(
+                                    "Cannot mutate "
+                                            + w.capOf(iterableExpr).display()
+                                            + " value via for loop",
+                                    iterableExpr);
                         }
                         w.recordTargetMutation(
                                 iterOrig, iterableExpr, "iterator", iterableExpr, false);
@@ -845,8 +865,12 @@ final class OperatorAndLoopEffectAnalyzer {
                             w);
                 }
                 if (mutIter && iterReturnsAlias) {
-                    if (CoreEffectAnalyzer.containsFrozen(iterType)) {
-                        w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
+                    if (!w.capOf(iterableExpr).isMut()) {
+                        w.reportOnce(
+                                "Cannot mutate "
+                                        + w.capOf(iterableExpr).display()
+                                        + " value via for loop",
+                                iterableExpr);
                     }
                     w.recordTargetMutation(
                             iterOrig, iterableExpr, "for loop iterator", iterableExpr, false);
@@ -905,22 +929,22 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.recordTargetMutation(iterOrig, iterableExpr, "next", iterableExpr, false);
                     }
                 }
-                if (mutIter && CoreEffectAnalyzer.containsFrozen(iterType)) {
-                    w.reportOnce("Cannot mutate frozen value via for loop", iterableExpr);
+                if (mutIter && !w.capOf(iterableExpr).isMut()) {
+                    w.reportOnce(
+                            "Cannot mutate "
+                                    + w.capOf(iterableExpr).display()
+                                    + " value via for loop",
+                            iterableExpr);
                 }
             }
             case DYNAMIC_UNION -> {
                 w.accum.terminating = false;
                 w.accum.nothrow = false;
-                boolean frozenOuter = iterType instanceof Type.Frozen;
-                Type unwrapped = frozenOuter ? ((Type.Frozen) iterType).of() : iterType;
-                for (Type member : Type.membersOf(Type.withoutNull(unwrapped))) {
-                    Type effMember = frozenOuter ? Type.frozen(member) : member;
-                    TypeChecker.ForIterableInfo sub = ec.host.resolveForIterableInfo(effMember);
+                for (Type member : Type.membersOf(Type.withoutNull(iterType))) {
+                    TypeChecker.ForIterableInfo sub = ec.host.resolveForIterableInfo(member);
                     if (sub != null && sub.kind() != LoweringTargets.ForKind.DYNAMIC_UNION) {
                         boolean[] subFlags = {false, false, false};
-                        applyForIterableEffects(
-                                w, effMember, sub, iterOrig, iterableExpr, subFlags);
+                        applyForIterableEffects(w, member, sub, iterOrig, iterableExpr, subFlags);
                         flags[2] |= subFlags[2];
                     }
                 }
@@ -929,7 +953,7 @@ final class OperatorAndLoopEffectAnalyzer {
     }
 
     private static void applyJavaIteratorMethodEffects(CoreEffectAnalyzer w, Type iterType) {
-        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(iterType));
+        Type unwrapped = Type.withoutNull(iterType);
         List<Class<?>> classes = new ArrayList<>();
         collectJavaIteratorClasses(unwrapped, classes);
         if (classes.isEmpty()) {
@@ -955,7 +979,7 @@ final class OperatorAndLoopEffectAnalyzer {
         if (t == null) {
             return;
         }
-        Type u = TypeAlgebra.unwrapFrozen(Type.withoutNull(t));
+        Type u = Type.withoutNull(t);
         if (u instanceof Type.JavaInstance ji
                 && java.util.Iterator.class.isAssignableFrom(ji.type())) {
             out.add(ji.type());

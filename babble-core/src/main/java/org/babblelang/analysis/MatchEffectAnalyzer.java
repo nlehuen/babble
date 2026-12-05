@@ -11,6 +11,7 @@ import org.babblelang.analysis.AliasHeap.ReadResult;
 import org.babblelang.analysis.AliasHeap.RootSummary;
 import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -57,9 +58,10 @@ final class MatchEffectAnalyzer {
             ValueRef resultRef = null;
             List<ValueRef> armRefs = new ArrayList<>();
 
+            Capability scrutCap = w.capOf(ctx.scrutinee());
+            Capability joinedArmCap = null;
             for (TypedExpr.TypedMatchArm arm : ctx.arms()) {
                 w.flow.restore(fallthroughSnap);
-                List<NodeId> addedReadOnly = new ArrayList<>();
                 Set<LoopId> patLoops = collectLoopsInPattern(arm.pattern());
                 runCasePure(
                         w,
@@ -67,7 +69,7 @@ final class MatchEffectAnalyzer {
                         patLoops,
                         () -> {
                             evalPatternEffects(
-                                    w, arm.pattern(), scrutRef, scrutType, true, addedReadOnly);
+                                    w, arm.pattern(), scrutRef, scrutType, scrutCap, true);
                             return null;
                         });
                 if (arm.guard() != null) {
@@ -83,21 +85,10 @@ final class MatchEffectAnalyzer {
                             });
                     w.flow.restore(postPatternSnap);
                 }
-                ValueRef armRef;
-                try {
-                    armRef = w.eval(arm.body());
-                    if (!addedReadOnly.isEmpty()
-                            && EffectEscapeRules.touchesReadOnlyNarrowed(w.state, armRef)
-                            && w.flow.discardedExprKey != CoreEffectAnalyzer.unwrapParens(ctx)) {
-                        w.reportOnce(
-                                "Type error: cannot escape erased narrowed value from match arm",
-                                arm.span());
-                    }
-                } finally {
-                    for (NodeId n : addedReadOnly) {
-                        w.flow.readOnlyNarrowedNodes.remove(n);
-                    }
-                }
+                ValueRef armRef = w.eval(arm.body());
+                Capability armCap = w.capOf(arm.body());
+                joinedArmCap =
+                        joinedArmCap == null ? armCap : Capability.join(joinedArmCap, armCap);
                 armSnaps.add(w.flow.snapshot());
                 armRefs.add(armRef);
                 resultRef = resultRef == null ? armRef : ValueRef.join(resultRef, armRef);
@@ -109,14 +100,19 @@ final class MatchEffectAnalyzer {
                     w.flow.env.put(
                             elseArm.binding(),
                             bindPatternRef(w, elseArm.binding(), scrutRef, true, true));
+                    w.flow.setBindingCap(elseArm.binding(), scrutCap);
                 }
                 ValueRef elseRef = w.eval(elseArm.body());
+                Capability elseCap = w.capOf(elseArm.body());
+                joinedArmCap =
+                        joinedArmCap == null ? elseCap : Capability.join(joinedArmCap, elseCap);
                 armSnaps.add(w.flow.snapshot());
                 armRefs.add(elseRef);
                 resultRef = resultRef == null ? elseRef : ValueRef.join(resultRef, elseRef);
             } else {
                 armSnaps.add(fallthroughSnap);
             }
+            w.setCap(ctx, joinedArmCap != null ? joinedArmCap : Capability.CONST_SHARED);
             FlowSnapshot merged = armSnaps.get(0);
             for (int i = 1; i < armSnaps.size(); i++) {
                 merged = FlowSnapshot.join(merged, armSnaps.get(i), false);
@@ -283,23 +279,17 @@ final class MatchEffectAnalyzer {
         };
     }
 
-    private static void markReadOnlyNarrowedIfUnsound(
-            CoreEffectAnalyzer w,
-            Type before,
-            Type target,
-            ValueRef narrowedRef,
-            List<NodeId> addedReadOnly) {
-        if (narrowedRef != null
-                && !narrowedRef.nodes().isEmpty()
-                && before != null
-                && target != null
-                && w.ec.host.isUnsoundMutableNarrow(before, target)) {
-            for (NodeId n : narrowedRef.nodes()) {
-                if (w.flow.readOnlyNarrowedNodes.add(n) && addedReadOnly != null) {
-                    addedReadOnly.add(n);
-                }
-            }
+    private static Capability narrowedCapability(
+            CoreEffectAnalyzer w, Type before, Type target, Capability sourceCap) {
+        if (target != null && w.isDeeplyImmutable(target)) {
+            return Capability.CONST_SHARED;
         }
+        if (before != null
+                && target != null
+                && w.ec.host.isErasedOrCovariantNarrow(before, target)) {
+            return Capability.CONST_BORROWED;
+        }
+        return sourceCap != null ? sourceCap : Capability.CONST_BORROWED;
     }
 
     private static void evalPatternEffects(
@@ -308,7 +298,7 @@ final class MatchEffectAnalyzer {
             ValueRef scrutRef,
             Type scrutType,
             boolean isTopLevel) {
-        evalPatternEffects(w, pat, scrutRef, scrutType, isTopLevel, null);
+        evalPatternEffects(w, pat, scrutRef, scrutType, Capability.CONST_BORROWED, isTopLevel);
     }
 
     private static void evalPatternEffects(
@@ -316,15 +306,15 @@ final class MatchEffectAnalyzer {
             TypedPattern pat,
             ValueRef scrutRef,
             Type scrutType,
-            boolean isTopLevel,
-            List<NodeId> addedReadOnly) {
+            Capability scrutCap,
+            boolean isTopLevel) {
         if (pat == null) {
             return;
         }
         switch (pat) {
             case TypedPattern.Or or -> {
                 for (TypedPattern alt : or.alternatives()) {
-                    evalPatternEffects(w, alt, scrutRef, scrutType, isTopLevel, addedReadOnly);
+                    evalPatternEffects(w, alt, scrutRef, scrutType, scrutCap, isTopLevel);
                 }
             }
             case TypedPattern.Range r -> {
@@ -383,12 +373,20 @@ final class MatchEffectAnalyzer {
                         bindPatternRef(w, bp.binding(), scrutRef, isTopLevel, !subBindings);
                 w.flow.env.put(bp.binding(), bound);
                 Type target = bp.targetType();
-                if (target != null && bp.hasExplicitTypeTest()) {
-                    markReadOnlyNarrowedIfUnsound(w, scrutType, target, bound, addedReadOnly);
-                    if (isTopLevel) {
-                        markReadOnlyNarrowedIfUnsound(
-                                w, scrutType, target, scrutRef, addedReadOnly);
-                    }
+                Capability bindCap =
+                        (target != null && bp.hasExplicitTypeTest())
+                                ? narrowedCapability(w, scrutType, target, scrutCap)
+                                : scrutCap;
+                if (bp.binding() != null) {
+                    w.flow.setBindingCap(bp.binding(), bindCap);
+                }
+                if (isTopLevel
+                        && scrutRef != null
+                        && scrutRef.sourceBinding() != null
+                        && target != null
+                        && bp.hasExplicitTypeTest()
+                        && w.ec.host.isErasedOrCovariantNarrow(scrutType, target)) {
+                    w.flow.setBindingCap(scrutRef.sourceBinding(), Capability.CONST_BORROWED);
                 }
                 if (bp.nested() != null) {
                     ValueRef subScrut = !bound.isEmpty() ? bound : scrutRef;
@@ -397,8 +395,12 @@ final class MatchEffectAnalyzer {
             }
             case TypedPattern.TypeTest tt -> {
                 Type target = tt.targetType();
-                if (target != null && isTopLevel) {
-                    markReadOnlyNarrowedIfUnsound(w, scrutType, target, scrutRef, addedReadOnly);
+                if (target != null
+                        && isTopLevel
+                        && scrutRef != null
+                        && scrutRef.sourceBinding() != null
+                        && w.ec.host.isErasedOrCovariantNarrow(scrutType, target)) {
+                    w.flow.setBindingCap(scrutRef.sourceBinding(), Capability.CONST_BORROWED);
                 }
                 if (tt.nested() != null) {
                     evalPatternEffects(w, tt.nested(), scrutRef, scrutType, false);
@@ -418,17 +420,19 @@ final class MatchEffectAnalyzer {
                             bindPatternRef(
                                     w, rd.wholeBinding(), scrutRef, isTopLevel, !subBindings);
                     w.flow.env.put(rd.wholeBinding(), bound);
-                    if (rd.targetType() != null) {
-                        markReadOnlyNarrowedIfUnsound(
-                                w, scrutType, rd.targetType(), bound, addedReadOnly);
-                    }
+                    w.flow.setBindingCap(
+                            rd.wholeBinding(),
+                            narrowedCapability(w, scrutType, rd.targetType(), scrutCap));
                     if (!bound.isEmpty()) {
                         subScrut = bound;
                     }
                 }
-                if (rd.targetType() != null && isTopLevel) {
-                    markReadOnlyNarrowedIfUnsound(
-                            w, scrutType, rd.targetType(), scrutRef, addedReadOnly);
+                if (rd.targetType() != null
+                        && isTopLevel
+                        && scrutRef != null
+                        && scrutRef.sourceBinding() != null
+                        && w.ec.host.isErasedOrCovariantNarrow(scrutType, rd.targetType())) {
+                    w.flow.setBindingCap(scrutRef.sourceBinding(), Capability.CONST_BORROWED);
                 }
                 if (rd.isJavaRecord()) {
                     for (java.lang.reflect.Method acc : rd.javaAccessors()) {
@@ -463,22 +467,24 @@ final class MatchEffectAnalyzer {
                             bindPatternRef(
                                     w, sd.wholeBinding(), scrutRef, isTopLevel, !subBindings);
                     w.flow.env.put(sd.wholeBinding(), bound);
-                    if (sd.targetType() != null) {
-                        markReadOnlyNarrowedIfUnsound(
-                                w, scrutType, sd.targetType(), bound, addedReadOnly);
-                    }
+                    w.flow.setBindingCap(
+                            sd.wholeBinding(),
+                            narrowedCapability(w, scrutType, sd.targetType(), scrutCap));
                     if (!bound.isEmpty()) {
                         subScrut = bound;
                     }
                 }
-                if (sd.targetType() != null && isTopLevel) {
-                    markReadOnlyNarrowedIfUnsound(
-                            w, scrutType, sd.targetType(), scrutRef, addedReadOnly);
+                if (sd.targetType() != null
+                        && isTopLevel
+                        && scrutRef != null
+                        && scrutRef.sourceBinding() != null
+                        && w.ec.host.isErasedOrCovariantNarrow(scrutType, sd.targetType())) {
+                    w.flow.setBindingCap(scrutRef.sourceBinding(), Capability.CONST_BORROWED);
                 }
                 w.recordTargetRead(subScrut, scrutType);
                 if (!sd.isArray()) {
                     Class<?> listCls =
-                            TypeAlgebra.unwrapFrozen(scrutType) instanceof Type.JavaInstance ji
+                            scrutType instanceof Type.JavaInstance ji
                                             && java.util.List.class.isAssignableFrom(ji.type())
                                     ? ji.type()
                                     : java.util.List.class;
@@ -583,10 +589,9 @@ final class MatchEffectAnalyzer {
                 if (OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
                                 w, siteKey, method, container, contRef, contType, value, valueRef)
                         == null) {
-                    Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
                     applyJavaMembership(
                             w,
-                            unwrapped instanceof Type.JavaInstance ji
+                            contType instanceof Type.JavaInstance ji
                                     ? ji.type()
                                     : (map ? java.util.Map.class : java.util.Collection.class),
                             method);
@@ -594,14 +599,12 @@ final class MatchEffectAnalyzer {
             }
             case ARRAY -> {
                 Type valType = value != null ? w.effectiveType(value) : Type.NULLABLE_ANY;
-                Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
                 Type elemType =
-                        unwrapped instanceof Type.Array arr ? arr.element() : Type.NULLABLE_ANY;
+                        contType instanceof Type.Array arr ? arr.element() : Type.NULLABLE_ANY;
                 w.applyEffects(w.ec.javaResolver.equalityProfile(valType, elemType));
             }
             case RANGE -> {
-                Type unwrapped = TypeAlgebra.unwrapFrozen(contType);
-                if (unwrapped instanceof Type.JavaInstance ji
+                if (contType instanceof Type.JavaInstance ji
                         && org.babblelang.runtime.jvm.Range.class.isAssignableFrom(ji.type())
                         && !ji.typeArguments().isEmpty()) {
                     Type elem = Type.withoutNull(ji.typeArguments().get(0));

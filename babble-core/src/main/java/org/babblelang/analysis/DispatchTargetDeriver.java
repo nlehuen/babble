@@ -261,7 +261,7 @@ final class DispatchTargetDeriver {
         if (method == null || recvExpr == null) {
             return;
         }
-        Type left = TypeAlgebra.unwrapFrozen(rawType(recvExpr));
+        Type left = rawType(recvExpr);
         if (!(left instanceof Type.Instance inst) || inst.descriptor().isInterface()) {
             return;
         }
@@ -359,8 +359,7 @@ final class DispatchTargetDeriver {
                 return;
             }
             if (!(unwrapWiden(receiverExpr) instanceof TypedExpr.ThisRef)) {
-                Type unwrapped = TypeAlgebra.unwrapFrozen(receiver);
-                if (unwrapped instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+                if (receiver instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
                     TypeDescriptor.Member member = inst.descriptor().members.get(name);
                     if (member != null && !member.isMethod()) {
                         PrimitiveKind fk =
@@ -464,11 +463,11 @@ final class DispatchTargetDeriver {
         if (elemKind.isPrimitive()) {
             componentClass = JavaTypeBridge.checkedArrayClass(resultArr).getComponentType();
         } else {
-            Type cur = TypeAlgebra.unwrapFrozen(Type.withoutNull(resultArr.element()));
+            Type cur = Type.withoutNull(resultArr.element());
             int dims = 0;
             while (cur instanceof Type.Array nestedArr) {
                 dims++;
-                cur = TypeAlgebra.unwrapFrozen(Type.withoutNull(nestedArr.element()));
+                cur = Type.withoutNull(nestedArr.element());
             }
             if (cur instanceof Type.Instance inst) {
                 babbleTypeId = inst.descriptor().id;
@@ -691,7 +690,7 @@ final class DispatchTargetDeriver {
         }
         recordSpreadAdapts(cj.nodeId(), cj.astOrigin());
         if (cj.member().method() != null && !cj.safeNull() && cj.hasReceiverSelector()) {
-            if (Type.rangeElement(TypeAlgebra.unwrapFrozen(rawType(cj.receiver()))) != null) {
+            if (Type.rangeElement(rawType(cj.receiver())) != null) {
                 LoweringTargets.JavaCallTarget jct =
                         new LoweringTargets.JavaCallTarget(cj.member().method(), false, false);
                 lowering.setJavaCallTarget(cj.nodeId(), jct);
@@ -993,7 +992,7 @@ final class DispatchTargetDeriver {
             sink.onOverloadDispatch(site.astOrigin(), dispatch, tree);
             if (target.directCallableId() <= 0 && site instanceof TypedExpr.BinaryOp bin) {
                 String method = Operators.method(bin.op());
-                Type left = TypeAlgebra.unwrapFrozen(rawType(bin.left()));
+                Type left = rawType(bin.left());
                 if (method != null
                         && left instanceof Type.Instance inst
                         && !inst.descriptor().isInterface()) {
@@ -1138,8 +1137,7 @@ final class DispatchTargetDeriver {
             return false;
         }
         Type rawRecv = rawType(receiver);
-        Type unwrapped = rawRecv != null ? TypeAlgebra.unwrapFrozen(rawRecv) : null;
-        if (!(unwrapped instanceof Type.Array arr)) {
+        if (!(rawRecv instanceof Type.Array arr)) {
             return false;
         }
         for (TypedExpr.CallArg arg : arguments) {
@@ -1247,7 +1245,6 @@ final class DispatchTargetDeriver {
                 && tv.bound() != Type.ERROR) {
             receiverType = tv.bound();
         }
-        receiverType = TypeAlgebra.unwrapFrozen(receiverType);
         boolean isJavaLike =
                 receiverType instanceof Type.JavaClassValue
                         || receiverType instanceof Type.JavaInstance
@@ -1408,7 +1405,6 @@ final class DispatchTargetDeriver {
         while (recv instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
             recv = tv.bound();
         }
-        recv = TypeAlgebra.unwrapFrozen(recv);
         if (recv instanceof Type.Instance recvInst && recvInst.descriptor().isInterface()) {
             TypeHierarchyIndex.OwnerMember found =
                     hierarchy.findDeclaringInterfaceMember(recvInst.descriptor(), memberName);

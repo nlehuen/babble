@@ -430,9 +430,6 @@ public final class AxiomChecker {
         if (depth > 4 || t == null || t == Type.ERROR) {
             return false;
         }
-        if (t instanceof Type.Frozen f) {
-            return isSupported(f.of(), analysis, rt, depth);
-        }
         if (Type.isCoreScalar(t) || t == Type.NULL) {
             return true;
         }
@@ -517,9 +514,6 @@ public final class AxiomChecker {
             ScriptRuntime rt,
             Random rng,
             int depth) {
-        if (t instanceof Type.Frozen f) {
-            return generate(f.of(), sampleIdx, analysis, rt, rng, depth);
-        }
         Function<Random, Object> custom = customGenerators.get(t.toString());
         if (custom != null) {
             return custom.apply(rng);

@@ -11,6 +11,7 @@ import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.ReadResult;
 import org.babblelang.analysis.AliasHeap.RootSummary;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -95,10 +96,14 @@ final class CallTransfer {
             boolean copiedSpread,
             boolean mutableCopiedSpread,
             boolean directThis,
-            boolean paramPreservesFrozen,
+            Capability capability,
             boolean forwardedCallbackParam,
             int ownerSymbolicCallbackIdx,
             List<CallbackCandidate> callbackCandidates) {
+
+        CallArg {
+            capability = capability != null ? capability : Capability.CONST_BORROWED;
+        }
 
         static CallArg simple(
                 int formalIndex,
@@ -118,7 +123,7 @@ final class CallTransfer {
                     false,
                     false,
                     false,
-                    false,
+                    Capability.MUT_SHARED,
                     false,
                     -1,
                     List.of());
@@ -136,11 +141,49 @@ final class CallTransfer {
             Object receiverSiteKey,
             String receiverLabel,
             Type receiverType,
+            Capability receiverCap,
             ValueRef receiverRef,
             ValueRef calleeRef,
             boolean calleeLexicallyEnclosed,
             List<CallArg> args,
             Map<Integer, List<CallbackCandidate>> omittedCallbackDefaults) {
+
+        CallSiteInput {
+            receiverCap = receiverCap != null ? receiverCap : Capability.MUT_SHARED;
+        }
+
+        CallSiteInput(
+                Object callKey,
+                String callLabel,
+                String methodName,
+                Type resultType,
+                boolean hasReceiver,
+                boolean implicitThisReceiver,
+                Object receiverSiteKey,
+                String receiverLabel,
+                Type receiverType,
+                ValueRef receiverRef,
+                ValueRef calleeRef,
+                boolean calleeLexicallyEnclosed,
+                List<CallArg> args,
+                Map<Integer, List<CallbackCandidate>> omittedCallbackDefaults) {
+            this(
+                    callKey,
+                    callLabel,
+                    methodName,
+                    resultType,
+                    hasReceiver,
+                    implicitThisReceiver,
+                    receiverSiteKey,
+                    receiverLabel,
+                    receiverType,
+                    Capability.MUT_SHARED,
+                    receiverRef,
+                    calleeRef,
+                    calleeLexicallyEnclosed,
+                    args,
+                    omittedCallbackDefaults);
+        }
 
         static CallSiteInput receiverless(
                 Object callKey,
@@ -257,14 +300,15 @@ final class CallTransfer {
         if (input.hasReceiver() && contract.receiverMode() != null) {
             CallContract.SlotMode rm = contract.receiverMode();
             if (rm.read()) {
-                EffectEscapeRules.recordTargetRead(state, recvRef, input.receiverType(), port);
+                EffectEscapeRules.recordTargetRead(
+                        state, recvRef, input.receiverType(), input.receiverCap(), port);
             }
             effectiveMutRecv =
                     rm.mut()
                             && input.receiverType() != Type.STRING
                             && (!input.implicitThisReceiver() || !recvRef.isEmpty());
             if (!input.implicitThisReceiver()
-                    && EffectEscapeRules.containsFrozen(input.receiverType())
+                    && !input.receiverCap().isMut()
                     && !rm.allowsFrozen()) {
                 if (effectiveMutRecv) {
                     if (recvRef.nodes().isEmpty()) {
@@ -274,16 +318,26 @@ final class CallTransfer {
                             input.methodName() != null
                                     ? "Cannot call mut method "
                                             + input.methodName()
-                                            + " on frozen value"
-                                    : "Cannot call mut method on frozen value";
+                                            + " on "
+                                            + input.receiverCap().display()
+                                            + " value"
+                                    : "Cannot call mut method on "
+                                            + input.receiverCap().display()
+                                            + " value";
                     port.report(msg, input.callKey());
-                } else if (!rm.borrow()) {
+                } else if (!rm.borrow()
+                        && input.receiverCap().isBorrowed()
+                        && !port.isDeeplyImmutable(input.receiverType())) {
                     String msg =
                             contract.isJavaCall() && input.methodName() != null
                                     ? "Cannot call non-borrow method "
                                             + input.methodName()
-                                            + " on frozen value"
-                                    : "Cannot call shared method on frozen value";
+                                            + " on "
+                                            + input.receiverCap().display()
+                                            + " value"
+                                    : "Cannot call shared method on "
+                                            + input.receiverCap().display()
+                                            + " value";
                     port.report(msg, input.callKey());
                 }
             }
@@ -365,35 +419,47 @@ final class CallTransfer {
                             ? contract.paramModeFor(arg.formalIndex())
                             : CallContract.SlotMode.SHARED_READ;
             if (pm.read()) {
-                EffectEscapeRules.recordTargetRead(state, arg.rawRef(), arg.type(), port);
+                EffectEscapeRules.recordTargetRead(
+                        state, arg.rawRef(), arg.type(), arg.capability(), port);
             }
             boolean effectiveMutP = pm.mut() && arg.type() != Type.STRING;
             boolean uniqueP = pm.unique();
             boolean borrowP = pm.borrow();
             boolean frozenArg =
                     !arg.copiedSpread()
-                            && EffectEscapeRules.containsFrozen(arg.type())
+                            && arg.capability().guaranteesDeepImmutability()
                             && arg.effectiveRef() == arg.rawRef();
-            if (frozenArg && !pm.allowsFrozen()) {
-                if (effectiveMutP) {
-                    port.report("Cannot pass frozen value to mut parameter", arg.siteKey());
-                } else if (uniqueP) {
+            if (!arg.copiedSpread()
+                    && arg.effectiveRef() == arg.rawRef()
+                    && !port.isDeeplyImmutable(arg.type())
+                    && !pm.allowsFrozen()) {
+                if (effectiveMutP && !arg.capability().isMut()) {
+                    port.report(
+                            "Cannot pass " + arg.capability().display() + " value to mut parameter",
+                            arg.siteKey());
+                } else if (uniqueP && effectiveMutP && !arg.capability().isMut()) {
                     if (!contract.isJavaCall() && state.flow.constructingSelf && arg.directThis()) {
                         port.report("Cannot move or consume this inside init", arg.siteKey());
                     } else {
                         String msg =
                                 contract.isJavaCall()
-                                        ? "Argument for unique parameter cannot be frozen"
-                                        : "Argument for unique parameter "
+                                        ? "Argument for mut unique parameter cannot be "
+                                                + arg.capability().display()
+                                        : "Argument for mut unique parameter "
                                                 + arg.paramName()
-                                                + " cannot be frozen";
+                                                + " cannot be "
+                                                + arg.capability().display();
                         port.report(msg, arg.siteKey());
                     }
-                } else if (!borrowP && (contract.isJavaCall() || !arg.paramPreservesFrozen())) {
+                } else if (!borrowP && arg.capability().isBorrowed()) {
                     String msg =
                             contract.isJavaCall()
-                                    ? "Cannot pass frozen value to non-borrow Java parameter"
-                                    : "Cannot pass frozen value to shared parameter";
+                                    ? "Cannot pass "
+                                            + arg.capability().display()
+                                            + " value to non-borrow Java parameter"
+                                    : "Cannot pass "
+                                            + arg.capability().display()
+                                            + " value to shared parameter";
                     port.report(msg, arg.siteKey());
                 }
             }
@@ -555,8 +621,12 @@ final class CallTransfer {
                 ValueRef slotRef =
                         ValueRef.of(AliasHeap.resolveCapturedSlotNodes(slot, state.flow.env));
                 if (slot.mut()) {
-                    if (slot.frozen()) {
-                        port.report("Cannot call mut method on frozen value", input.callKey());
+                    if (!slot.capability().isMut()) {
+                        port.report(
+                                "Cannot call mut method on "
+                                        + slot.capability().display()
+                                        + " value",
+                                input.callKey());
                     }
                     EffectEscapeRules.recordTargetMutation(
                             state,
@@ -999,14 +1069,14 @@ final class CallTransfer {
         if (type == null) {
             return false;
         }
-        Type u = Type.withoutNull(TypeAlgebra.unwrapFrozen(type));
+        Type u = Type.withoutNull(type);
         return u instanceof Type.Array a
                 && (Type.isPrimitiveScalar(a.element()) || port.isDeeplyImmutable(a.element()));
     }
 
     private static boolean holdsOnlyImmutable(Type type, EffectDiagnosticPort port) {
         List<Type> elements =
-                switch (Type.withoutNull(TypeAlgebra.unwrapFrozen(type))) {
+                switch (Type.withoutNull(type)) {
                     case Type.Array a -> List.of(a.element());
                     case Type.JavaInstance ji -> ji.typeArguments();
                     case Type.CoreCollection cc -> cc.typeArguments();

@@ -1321,7 +1321,7 @@ final class OverloadCallResolver {
     }
 
     private static boolean isIterableDirectly(Type t) {
-        Type base = TypeAlgebra.unwrapFrozen(Type.withoutNull(t));
+        Type base = Type.withoutNull(t);
         return base instanceof Type.JavaInstance ji && Iterable.class.isAssignableFrom(ji.type());
     }
 
@@ -1366,18 +1366,10 @@ final class OverloadCallResolver {
     }
 
     private static Type canonicalInterfaceMeet(Type a, Type b) {
-        Type inter =
-                canonicalizeIntersection(
-                        Type.intersection(
-                                TypeAlgebra.unwrapFrozen(a), TypeAlgebra.unwrapFrozen(b)));
-        return (a instanceof Type.Frozen || b instanceof Type.Frozen) ? Type.frozen(inter) : inter;
+        return canonicalizeIntersection(Type.intersection(a, b));
     }
 
     private static Type canonicalizeIntersection(Type t) {
-        if (t instanceof Type.Frozen f) {
-            Type inner = canonicalizeIntersection(f.of());
-            return inner == f.of() ? t : Type.frozen(inner);
-        }
         if (!(t instanceof Type.Intersection inter)) {
             return t;
         }
@@ -1396,9 +1388,6 @@ final class OverloadCallResolver {
     private static boolean sameSplitType(Type a, Type b) {
         if (a.equals(b)) {
             return true;
-        }
-        if (a instanceof Type.Frozen fa && b instanceof Type.Frozen fb) {
-            return sameSplitType(fa.of(), fb.of());
         }
         if (a instanceof Type.Intersection ia && b instanceof Type.Intersection ib) {
             List<Type> ma = ia.members();
@@ -1434,14 +1423,13 @@ final class OverloadCallResolver {
     }
 
     private static boolean isRuntimeInterfaceLike(Type t) {
-        Type u = TypeAlgebra.unwrapFrozen(t);
-        if (u instanceof Type.Instance i) {
+        if (t instanceof Type.Instance i) {
             return i.descriptor().isInterface();
         }
-        if (u instanceof Type.JavaInstance j) {
+        if (t instanceof Type.JavaInstance j) {
             return j.type().isInterface();
         }
-        return u instanceof Type.Intersection;
+        return t instanceof Type.Intersection;
     }
 
     private static boolean containsCombo(List<Type[]> combos, Type[] candidate) {

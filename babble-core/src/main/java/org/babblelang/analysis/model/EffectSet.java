@@ -216,6 +216,19 @@ public final class EffectSet {
         return explicitSharedThis;
     }
 
+    /**
+     * Receiver capability derived from {@code mut}/{@code shared} receiver modifiers ({@code
+     * BIP053} §4.4): {@code const @BORROWED} by default, {@code mut @BORROWED} under {@code fn
+     * mut}, {@code const shared} under {@code fn shared}, {@code mut shared} under {@code fn mut
+     * shared}.
+     */
+    public Capability receiverCapability() {
+        Capability.Mutability m = mutThis ? Capability.Mutability.MUT : Capability.Mutability.CONST;
+        Capability.Ownership o =
+                explicitSharedThis ? Capability.Ownership.SHARED : Capability.Ownership.BORROWED;
+        return Capability.of(m, o);
+    }
+
     public boolean uniqueResult() {
         return uniqueResult;
     }
