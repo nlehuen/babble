@@ -50,7 +50,7 @@ export def RoundCone = class (
     )
 
     ;; Secondary constructor for a uniform-radius capsule.
-    init (pa: Vec3, pb: Vec3, radius: double, mat: Material) -> (
+    init (pa: Vec3, pb: Vec3, radius: double, mat: shared Material) -> (
         this(pa, pb, radius, radius, mat)
     )
 
@@ -141,7 +141,7 @@ export def RoundCone = class (
 
     def kind = fn (): string -> ("round_cone")
 ) static (
-    def capsule = fn (pa: Vec3, pb: Vec3, radius: double, mat: Material): RoundCone -> (
+    def capsule = fn (pa: Vec3, pb: Vec3, radius: double, mat: shared Material): RoundCone -> (
         this(pa, pb, radius, radius, mat)
     )
 )
@@ -149,7 +149,7 @@ export def RoundCone = class (
 ;; Appends a smooth chain of tapered RoundCones sampled along a quadratic 3D Bezier curve
 ;; with quadratically interpolated radii (p0/r0 -> p1/r1 -> p2/r2).
 export def addQuadraticBezierTube = fn (
-    mut target: HittableList,
+    target: mut HittableList,
     p0: Vec3,
     r0: double,
     p1: Vec3,
@@ -157,7 +157,7 @@ export def addQuadraticBezierTube = fn (
     p2: Vec3,
     r2: double,
     segments: int,
-    shared mat: Material
+    mat: shared Material
 ): null -> (
     for i in 0..<segments then (
         def t0: double = i / double(segments)

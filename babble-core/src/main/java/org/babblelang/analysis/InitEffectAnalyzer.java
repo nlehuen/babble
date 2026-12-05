@@ -648,6 +648,9 @@ final class InitEffectAnalyzer {
                 boolean capShallow = Boolean.TRUE.equals(shallowFlag);
                 Capability declCap = w.flow.bindingCap(decl);
                 if (declCap == null) {
+                    declCap = ec.bindingCapabilities.get(decl);
+                }
+                if (declCap == null) {
                     declCap =
                             ec.javaResolver.isDeeplyImmutable(declType)
                                     ? Capability.CONST_SHARED
@@ -893,19 +896,21 @@ final class InitEffectAnalyzer {
                                 + w.capOf(defaultExpr).display(),
                         defaultExpr);
             }
-            w.recordTargetMutation(
-                    defRef,
-                    defaultExpr,
-                    "default value for mut parameter " + paramName,
-                    defaultExpr,
-                    false);
-            RootSummary exp = w.flow.heap.exposes(defRef);
-            if (!exp.isEmpty() || !unattachedUnique) {
-                w.reportOnce(
-                        "Exclusivity error: default value for mut parameter "
-                                + paramName
-                                + " must be a fresh unique value",
-                        defaultExpr);
+            if (w.accum.borrowParams[index]) {
+                w.recordTargetMutation(
+                        defRef,
+                        defaultExpr,
+                        "default value for mut parameter " + paramName,
+                        defaultExpr,
+                        false);
+                RootSummary exp = w.flow.heap.exposes(defRef);
+                if (!exp.isEmpty() || !unattachedUnique) {
+                    w.reportOnce(
+                            "Exclusivity error: default value for mut parameter "
+                                    + paramName
+                                    + " must be a fresh unique value",
+                            defaultExpr);
+                }
             }
         }
         if (!w.accum.borrowParams[index] && !imm) {

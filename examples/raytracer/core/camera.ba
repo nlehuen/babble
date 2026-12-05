@@ -78,16 +78,16 @@ export def Camera = class (
         this.defocusDiskV = this.v * defocusRadius
     )
 
-    private def sampleSquare = fn (mut rng: Rng): Vec3 -> (
+    private def sampleSquare = fn (rng: mut Rng): Vec3 -> (
         Vec3(rng.nextDouble() - 0.5, rng.nextDouble() - 0.5, 0.0)
     )
 
-    private def defocusDiskSample = fn (mut rng: Rng): Vec3 -> (
+    private def defocusDiskSample = fn (rng: mut Rng): Vec3 -> (
         def p: Vec3 = Vec3.randomInUnitDisk(rng)
         this.center + this.defocusDiskU * p.x + this.defocusDiskV * p.y
     )
 
-    def getRay = fn (i: int, j: int, mut rng: Rng): Ray -> (
+    def getRay = fn (i: int, j: int, rng: mut Rng): Ray -> (
         def offset: Vec3 = this.sampleSquare(rng)
         def pixelSample: Vec3 = this.pixel00Loc +
             this.pixelDeltaU * (i + offset.x) +
@@ -106,7 +106,7 @@ export def Camera = class (
         r: Ray,
         depth: int,
         world: Hittable,
-        mut rng: Rng,
+        rng: mut Rng,
         includeEmission: bool
     ): Vec3 -> (
         if depth <= 0 then (
@@ -155,11 +155,11 @@ export def Camera = class (
         emitted + direct + scatter.attenuation * recurse(nextRay, depth - 1, world, rng, false)
     )
 
-    def rayColor = fn (r: Ray, depth: int, world: Hittable, mut rng: Rng): Vec3 -> (
+    def rayColor = fn (r: Ray, depth: int, world: Hittable, rng: mut Rng): Vec3 -> (
         this.traceRay(r, depth, world, rng, true)
     )
 
-    def renderPixel = fn (i: int, j: int, world: Hittable, mut rng: Rng): Vec3 -> (
+    def renderPixel = fn (i: int, j: int, world: Hittable, rng: mut Rng): Vec3 -> (
         var pixelColor: Vec3 = Vec3.zero
         for sample in 0..<this.samplesPerPixel then (
             def r: Ray = this.getRay(i, j, rng)
@@ -176,7 +176,7 @@ export def Camera = class (
         seed: int,
         emit: fn (x: int, y: int, r: int, g: int, b: int): any?
     ): null -> (
-        def rng: Rng = Rng.forRow(seed, j)
+        def rng = Rng.forRow(seed, j)
         for i in 0..<this.imageWidth then (
             def c: Vec3 = this.renderPixel(i, j, world, rng)
             emit(i, j, color.toByte(c.x), color.toByte(c.y), color.toByte(c.z))

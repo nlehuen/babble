@@ -15,12 +15,12 @@ def Background = core.Background
 def SkyBackground = core.SkyBackground
 def SolidBackground = core.SolidBackground
 
-export def isRenderable = fn (shared target: any?): bool -> (
+export def isRenderable = fn (target: any?): bool -> (
     target is Scene or target is Hittable or target is HittableList
 )
 
 ;; Converts a HittableList into a BVHNode once so multi-angle turntable renders share one BVH.
-export def prepareTarget = fn (shared target: any?): any -> (
+export def prepareTarget = fn (target: shared any?): shared any -> (
     if target is Scene then (
         target
     ) else if target is HittableList then (
@@ -34,7 +34,7 @@ export def prepareTarget = fn (shared target: any?): any -> (
 
 ;; Renders a prepared Scene or Hittable with optional camera/render parameter overrides.
 export def renderTarget = fn io (
-    shared target: any?,
+    target: shared any?,
     width: int,
     aspectRatio: double,
     spp: int,
@@ -59,9 +59,9 @@ export def renderTarget = fn io (
     bgR: double,
     bgG: double,
     bgB: double
-): java.awt.image.BufferedImage -> (
+): mut shared java.awt.image.BufferedImage -> (
     def isSceneTarget: bool = target is Scene
-    def world: Hittable = if target is Scene then (
+    def world: shared Hittable = if target is Scene then (
         target.world
     ) else if target is HittableList then (
         BVHNode.fromList(target)
@@ -130,7 +130,7 @@ export def renderTarget = fn io (
         baseCam.focusDist
     )
 
-    def effBg: Background = if bgMode == 1 then (
+    def effBg = if bgMode == 1 then (
         SkyBackground()
     ) else if bgMode == 2 then (
         SolidBackground(Vec3(bgR, bgG, bgB))
@@ -171,7 +171,7 @@ export def warmupBridge = fn io (threads: int = 4): java.awt.image.BufferedImage
         core.SdfRoundBox.fromOuter(Vec3(0.4, 0.4, 0.4), 0.1),
         0.15
     )
-    def world: HittableList = HittableList()
+    def world = HittableList()
     world.add(core.RaymarchedSdf(sdf, mat, maxSteps: 64))
     world.add(core.Sphere(Vec3(0.6, 0.0, -0.5), 0.35, core.Lambertian(Vec3(0.3, 0.6, 0.8))))
     def cam: Camera = Camera(

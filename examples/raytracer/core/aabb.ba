@@ -144,7 +144,7 @@ export def AABB = record (
         )
     )
 
-    def copy = fn (box: frozen AABB): AABB -> (
+    def copy = fn (box: AABB): AABB -> (
         this(box.minX, box.maxX, box.minY, box.maxY, box.minZ, box.maxZ)
     )
 )

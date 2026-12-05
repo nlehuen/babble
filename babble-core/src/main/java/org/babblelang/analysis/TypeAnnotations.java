@@ -11,6 +11,7 @@ import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleLexer;
@@ -23,8 +24,13 @@ import org.babblelang.parser.BabbleParser;
  * the annotation a def or parameter carries. Resolved once per walk and cached.
  */
 final class TypeAnnotations {
+    private record QualKey(
+            BabbleParser.TypeContext type, org.babblelang.analysis.model.Capability.Position pos) {}
+
     private final TypeChecker checker;
     private final Map<BabbleParser.TypeContext, Type> annotations = new HashMap<>();
+    private final Map<QualKey, org.babblelang.analysis.model.QualType> qualAnnotations =
+            new HashMap<>();
     private final Map<ParserRuleContext, List<Type.TypeVar>> ownerTypeVars =
             new IdentityHashMap<>();
     private final Map<ParserRuleContext, Type.SymbolId> ownerSymbolIds = new IdentityHashMap<>();
@@ -44,6 +50,7 @@ final class TypeAnnotations {
     /** Forgets the resolved annotations (type variables keep their identity across walks). */
     void clear() {
         annotations.clear();
+        qualAnnotations.clear();
         aliases.clear();
         boundsResolved.clear();
         activeArrayChecks.clear();
@@ -66,7 +73,14 @@ final class TypeAnnotations {
             }
         }
         if (declaration instanceof BabbleParser.DefExpressionContext def && def.type() != null) {
-            Type declared = annotation(def.type(), checker.scopeOf(def));
+            LoweringTargets.DefKind kind = checker.pass.analysis.lowering().defTarget(def).kind();
+            org.babblelang.analysis.model.Capability.Position pos =
+                    (kind == LoweringTargets.DefKind.MEMBER
+                                    || kind == LoweringTargets.DefKind.STATIC
+                                    || def.EXPORT() != null)
+                            ? org.babblelang.analysis.model.Capability.Position.STORED
+                            : org.babblelang.analysis.model.Capability.Position.ANNOTATED_LOCAL;
+            Type declared = qualAnnotation(def.type(), checker.scopeOf(def), pos).type();
             if (def.typeParameters() != null && declared instanceof Type.Function fn) {
                 if (!fn.typeParameters().isEmpty()) {
                     checker.warn(
@@ -85,7 +99,13 @@ final class TypeAnnotations {
         }
         if (ScopeAnalysis.isParamDecl(declaration)
                 && ScopeAnalysis.paramType(declaration) != null) {
-            return annotation(ScopeAnalysis.paramType(declaration), checker.scopeOf(declaration));
+            org.babblelang.analysis.model.Capability.Position pos =
+                    declaration instanceof BabbleParser.ClassParamContext
+                            ? org.babblelang.analysis.model.Capability.Position.STORED
+                            : org.babblelang.analysis.model.Capability.Position.PARAM;
+            return qualAnnotation(
+                            ScopeAnalysis.paramType(declaration), checker.scopeOf(declaration), pos)
+                    .type();
         }
         return null;
     }
@@ -323,10 +343,18 @@ final class TypeAnnotations {
             BabbleParser.TypeContext type,
             ScopeNode scope,
             org.babblelang.analysis.model.Capability.Position pos) {
+        QualKey key = new QualKey(type, pos);
+        org.babblelang.analysis.model.QualType cached = qualAnnotations.get(key);
+        if (cached != null) {
+            return cached;
+        }
         Type data = annotation(type, scope, false);
         if (data == Type.ERROR) {
-            return new org.babblelang.analysis.model.QualType(
-                    Type.ERROR, org.babblelang.analysis.model.Capability.CONST_BORROWED);
+            org.babblelang.analysis.model.QualType err =
+                    new org.babblelang.analysis.model.QualType(
+                            Type.ERROR, org.babblelang.analysis.model.Capability.CONST_BORROWED);
+            qualAnnotations.put(key, err);
+            return err;
         }
         org.babblelang.analysis.model.Capability cap =
                 resolveTypeCapability(type, data, scope, pos);
@@ -339,7 +367,10 @@ final class TypeAnnotations {
                 rejectBorrowedStoredTypeArgs(type, data);
             }
         }
-        return new org.babblelang.analysis.model.QualType(data, cap);
+        org.babblelang.analysis.model.QualType result =
+                new org.babblelang.analysis.model.QualType(data, cap);
+        qualAnnotations.put(key, result);
+        return result;
     }
 
     /**

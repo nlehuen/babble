@@ -6,14 +6,14 @@ def HitRecord = import("../interfaces.ba").HitRecord
 def Hittable = import("../interfaces.ba").Hittable
 
 export def HittableList = class () implements Hittable, Iterable of Hittable (
-    private def items: list of Hittable = list()
+    private def items: mut list of Hittable = list of Hittable ()
     private var bbox: AABB = AABB.empty
 
     def size = fn (): int -> (
         this.items.size()
     )
 
-    def add = fn mut (shared item: Hittable) -> (
+    def add = fn mut (item: shared Hittable) -> (
         this.items.add(item)
         this.bbox = AABB.enclose(this.bbox, item.boundingBox())
     )
@@ -28,8 +28,8 @@ export def HittableList = class () implements Hittable, Iterable of Hittable (
     )
 
     ;; A copy of the hittables, in the order they were added
-    def toList = fn shared (): list of Hittable -> (
-        def out: list of Hittable = list()
+    def toList = fn (): mut unique list of Hittable -> (
+        def out = list of Hittable ()
         for h in this.items then (
             out.add(h)
         )
@@ -37,7 +37,7 @@ export def HittableList = class () implements Hittable, Iterable of Hittable (
     )
 
     ;; Iterable: `for item in list then (...)` and `std/func` pipelines
-    def iterator = fn (): Iterator of Hittable -> (
+    def iterator = fn (): mut borrowed Iterator of Hittable -> (
         this.items.iterator()
     )
 

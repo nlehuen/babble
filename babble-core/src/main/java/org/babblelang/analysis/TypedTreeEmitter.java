@@ -1246,6 +1246,10 @@ final class TypedTreeEmitter {
         if (declCtx == null) {
             return null;
         }
+        Type declared = checker.annotator.declaredType(declCtx);
+        if (declared != null) {
+            return declared;
+        }
         if (declCtx instanceof BabbleParser.DefExpressionContext def && def.type() != null) {
             return checker.annotator.annotation(def.type(), checker.scopeOf(def));
         }
@@ -1255,7 +1259,7 @@ final class TypedTreeEmitter {
                 return checker.annotator.annotation(pt, checker.scopeOf(declCtx));
             }
         }
-        return checker.annotator.declaredType(declCtx);
+        return null;
     }
 
     Type declTypeOf(ParserRuleContext ctx) {

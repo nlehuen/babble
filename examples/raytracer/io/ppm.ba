@@ -5,9 +5,9 @@ def io = import("std/io")
 def text = import("std/text")
 def PixelSink = import("sink.ba").PixelSink
 
-export def PpmSink = class (shared out: io.Writer = io.stdout) implements PixelSink (
-    private def writer: io.BufferedWriter = io.BufferedWriter(out, 8192)
-    private def rowBuf: text.StringBuilder = text.StringBuilder(2048)
+export def PpmSink = class (out: mut shared io.Writer = io.stdout) implements PixelSink (
+    private def writer: mut io.BufferedWriter = io.BufferedWriter(out, 8192)
+    private def rowBuf: mut text.StringBuilder = text.StringBuilder(2048)
 
     def begin = fn io mut (width: int, height: int): null -> (
         this.writer.writeLine("P3")

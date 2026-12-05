@@ -268,7 +268,13 @@ final class TypedDeclEmitter {
         Type.Function sig = rawType instanceof Type.Function f ? f : null;
         Type declaredReturn =
                 fn.type() != null
-                        ? b.checker.annotator.annotation(fn.type(), b.checker.scopeOf(fn))
+                        ? b.checker
+                                .annotator
+                                .qualAnnotation(
+                                        fn.type(),
+                                        b.checker.scopeOf(fn),
+                                        org.babblelang.analysis.model.Capability.Position.RETURN)
+                                .type()
                         : null;
         boolean inFile = b.checker.inFile(fn);
         List<BabbleParser.FnParamContext> rawParams = fn.fnParameters().fnParam();

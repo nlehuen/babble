@@ -176,6 +176,8 @@ public enum Capability {
         return switch (this) {
             case CONST_SHARED -> "";
             case MUT_SHARED -> "mut ";
+            case CONST_BORROWED -> "borrowed ";
+            case MUT_BORROWED -> "mut borrowed ";
             default -> surfacePrefixNonStored();
         };
     }

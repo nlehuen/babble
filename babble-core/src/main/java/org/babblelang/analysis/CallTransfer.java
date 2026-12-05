@@ -524,10 +524,13 @@ final class CallTransfer {
                 EffectEscapeRules.recordTargetRead(
                         state, arg.rawRef(), arg.type(), arg.capability(), port);
             }
-            boolean effectiveMutP = pm.mut() && arg.type() != Type.STRING;
+            Capability dstCap = arg.expectedCap() != null ? arg.expectedCap() : pm.toCapability();
+            boolean effectiveMutP =
+                    pm.mut()
+                            && arg.type() != Type.STRING
+                            && (arg.expectedCap() == null || arg.expectedCap().isMut());
             boolean uniqueP = pm.unique();
             boolean borrowP = pm.borrow();
-            Capability dstCap = arg.expectedCap() != null ? arg.expectedCap() : pm.toCapability();
             boolean frozenArg =
                     !arg.copiedSpread()
                             && arg.capability().guaranteesDeepImmutability()
@@ -725,7 +728,10 @@ final class CallTransfer {
                     arg.formalIndex() >= 0
                             ? contract.paramModeFor(arg.formalIndex())
                             : CallContract.SlotMode.SHARED_READ;
-            if (pm.mut() && arg.type() != Type.STRING && !arg.effectiveRef().isEmpty()) {
+            if (pm.mut()
+                    && arg.type() != Type.STRING
+                    && (arg.expectedCap() == null || arg.expectedCap().isMut())
+                    && !arg.effectiveRef().isEmpty()) {
                 boolean argMayWriteRef =
                         pm.mayWriteRef()
                                 && !(arg.type() instanceof Type.Array arr

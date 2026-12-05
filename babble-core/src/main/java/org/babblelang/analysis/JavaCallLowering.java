@@ -511,14 +511,28 @@ final class JavaCallLowering {
                 }
                 callbacks.add(new CallContract.CallbackClause(pIdx, inv, false, argFlow, sink, rc));
             }
-            Capability expectedCap =
-                    !pm.borrow()
-                                    && genericParamTypes != null
-                                    && pIdx < genericParamTypes.length
-                                    && recvType != null
-                            ? resolveJavaReceiverTypeVarCap(
-                                    recvType, owner, genericParamTypes[pIdx])
-                            : null;
+            Capability argCap = w.capOf(argExprs[i]);
+            Capability expectedCap;
+            if (samClass != null
+                    && (argType instanceof Type.Function || argType instanceof Type.Overloaded)) {
+                expectedCap =
+                        pm.borrow()
+                                ? (argCap.isMut()
+                                        ? Capability.MUT_BORROWED
+                                        : Capability.CONST_BORROWED)
+                                : (argCap.isMut()
+                                        ? Capability.MUT_SHARED
+                                        : Capability.CONST_SHARED);
+            } else {
+                expectedCap =
+                        !pm.borrow()
+                                        && genericParamTypes != null
+                                        && pIdx < genericParamTypes.length
+                                        && recvType != null
+                                ? resolveJavaReceiverTypeVarCap(
+                                        recvType, owner, genericParamTypes[pIdx])
+                                : null;
+            }
             callArgs.add(
                     new CallTransfer.CallArg(
                             pIdx,
@@ -531,7 +545,7 @@ final class JavaCallLowering {
                             false,
                             false,
                             false,
-                            w.capOf(argExprs[i]),
+                            argCap,
                             expectedCap,
                             false,
                             -1,

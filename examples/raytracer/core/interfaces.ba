@@ -43,13 +43,13 @@ export def AreaLight = record (
         this.normal = n / this.area
     )
 
-    def samplePoint = fn (mut rng: Rng): Vec3 -> (
+    def samplePoint = fn (rng: mut Rng): Vec3 -> (
         this.q + this.u * rng.nextDouble() + this.v * rng.nextDouble()
     )
 )
 
 export def Material = interface extends Describable (
-    def scatter: fn (rIn: Ray, rec: HitRecord, mut rng: Rng): Scatter?
+    def scatter: fn (rIn: Ray, rec: HitRecord, rng: mut Rng): Scatter?
     def kind = fn (): string -> ("material")
 )
 
@@ -60,7 +60,7 @@ export def HitRecord = record (
     t: double,
     frontFace: bool
 ) () static (
-    def create = fn (r: Ray, p: Vec3, outwardNormal: Vec3, t: double, mat: Material): HitRecord -> (
+    def create = fn (r: Ray, p: Vec3, outwardNormal: Vec3, t: double, mat: shared Material): HitRecord -> (
         def frontFace: bool = r.dir.dot(outwardNormal) < 0.0
         def normal: Vec3 = if frontFace then (outwardNormal) else (-outwardNormal)
         this(p, normal, mat, t, frontFace)

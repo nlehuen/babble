@@ -200,6 +200,7 @@ final class ExpressionTyper {
             return Type.NULL;
         }
         Type declared = null;
+        org.babblelang.analysis.model.Capability declaredCap = null;
         if (ctx.type() != null) {
             org.babblelang.analysis.model.Capability.Position pos =
                     (kind == LoweringTargets.DefKind.MEMBER
@@ -210,7 +211,8 @@ final class ExpressionTyper {
             org.babblelang.analysis.model.QualType qt =
                     checker.annotator.qualAnnotation(ctx.type(), checker.scopeOf(ctx), pos);
             declared = qt.type();
-            checker.walk.declaredCapabilities.put(ctx, qt.capability());
+            declaredCap = qt.capability();
+            checker.walk.declaredCapabilities.put(ctx, declaredCap);
             if (kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC) {
                 ScopeNode bodyScope = checker.scopeOf(ctx);
                 if (bodyScope != null && bodyScope.type != null) {
@@ -242,12 +244,20 @@ final class ExpressionTyper {
                             "An interface default must have a function type: " + ctx.name.getText(),
                             ctx.type());
                 } else {
-                    checker.subsumes(errorSite, ctx, value, declared);
+                    if (declaredCap == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                        checker.subsumesBorrow(errorSite, ctx, value, declared);
+                    } else {
+                        checker.subsumes(errorSite, ctx, value, declared);
+                    }
                 }
                 checker.walk.samTargets.remove(ctx);
                 return Type.ERROR;
             }
-            checker.subsumes(errorSite, ctx, value, declared);
+            if (declaredCap == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                checker.subsumesBorrow(errorSite, ctx, value, declared);
+            } else {
+                checker.subsumes(errorSite, ctx, value, declared);
+            }
             if ((kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC)
                     && checker.walk.samTargets.containsKey(ctx)) {
                 ScopeNode bodyScope = checker.scopeOf(ctx);
@@ -1331,7 +1341,12 @@ final class ExpressionTyper {
             }
             case LValue.Local local -> {
                 if (local.declaredType() != null) {
-                    checker.subsumes(errorSite, ctx, value, local.declaredType());
+                    if (checker.walk.declaredCapabilities.get(local.declaration())
+                            == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                        checker.subsumesBorrow(errorSite, ctx, value, local.declaredType());
+                    } else {
+                        checker.subsumes(errorSite, ctx, value, local.declaredType());
+                    }
                 } else if (local.inferred()) {
                     checker.callableTyper.flowInto(
                             local.declaration(), false, value, errorSite, ctx);
@@ -1521,10 +1536,17 @@ final class ExpressionTyper {
         Type value =
                 ctx.expression() != null ? checker.check(ctx.expression(), returnType) : Type.NULL;
         if (function != null && function.type() != null) {
-            Type declared =
-                    checker.annotator.annotation(function.type(), checker.scopeOf(function));
-            checker.subsumes(
-                    ctx.expression() != null ? ctx.expression() : ctx, ctx, value, declared);
+            org.babblelang.analysis.model.QualType qt =
+                    checker.annotator.qualAnnotation(
+                            function.type(),
+                            checker.scopeOf(function),
+                            org.babblelang.analysis.model.Capability.Position.RETURN);
+            ParserRuleContext site = ctx.expression() != null ? ctx.expression() : ctx;
+            if (qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                checker.subsumesBorrow(site, ctx, value, qt.type());
+            } else {
+                checker.subsumes(site, ctx, value, qt.type());
+            }
         }
         return Type.NOTHING;
     }

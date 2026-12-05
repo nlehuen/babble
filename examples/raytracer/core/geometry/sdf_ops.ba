@@ -35,7 +35,7 @@ def transformBox = fn (box: AABB, transform: fn (v: Vec3): Vec3): AABB -> (
 
 ;; ---------------------------------------------------------------- Exact Boolean CSG
 
-export def SdfUnion = record (a: frozen Sdf, b: frozen Sdf) implements Sdf (
+export def SdfUnion = record (a: Sdf, b: Sdf) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -51,7 +51,7 @@ export def SdfUnion = record (a: frozen Sdf, b: frozen Sdf) implements Sdf (
     def kind = fn (): string -> ("sdf_union")
 )
 
-export def SdfIntersection = record (a: frozen Sdf, b: frozen Sdf) implements Sdf (
+export def SdfIntersection = record (a: Sdf, b: Sdf) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -68,7 +68,7 @@ export def SdfIntersection = record (a: frozen Sdf, b: frozen Sdf) implements Sd
 )
 
 ;; Carves `cut` out of `base`: max(base(p), -cut(p)).
-export def SdfSubtraction = record (base: frozen Sdf, cut: frozen Sdf) implements Sdf (
+export def SdfSubtraction = record (base: Sdf, cut: Sdf) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -86,7 +86,7 @@ export def SdfSubtraction = record (base: frozen Sdf, cut: frozen Sdf) implement
 
 ;; ---------------------------------------------------------------- Smooth Polynomial CSG (IQ C1)
 
-export def SdfSmoothUnion = record (a: frozen Sdf, b: frozen Sdf, k: double) implements Sdf (
+export def SdfSmoothUnion = record (a: Sdf, b: Sdf, k: double) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -110,7 +110,7 @@ export def SdfSmoothUnion = record (a: frozen Sdf, b: frozen Sdf, k: double) imp
 )
 
 ;; Smoothly carves `cut` out of `base` with fillet radius `k`.
-export def SdfSmoothSubtraction = record (base: frozen Sdf, cut: frozen Sdf, k: double) implements Sdf (
+export def SdfSmoothSubtraction = record (base: Sdf, cut: Sdf, k: double) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -132,7 +132,7 @@ export def SdfSmoothSubtraction = record (base: frozen Sdf, cut: frozen Sdf, k: 
     def kind = fn (): string -> ("sdf_smooth_subtraction")
 )
 
-export def SdfSmoothIntersection = record (a: frozen Sdf, b: frozen Sdf, k: double) implements Sdf (
+export def SdfSmoothIntersection = record (a: Sdf, b: Sdf, k: double) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -157,7 +157,7 @@ export def SdfSmoothIntersection = record (a: frozen Sdf, b: frozen Sdf, k: doub
 ;; ---------------------------------------------------------------- Surface Modifiers
 
 ;; Rounds/expands an SDF outward by `radius`.
-export def SdfRound = record (inner: frozen Sdf, radius: double) implements Sdf (
+export def SdfRound = record (inner: Sdf, radius: double) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -174,7 +174,7 @@ export def SdfRound = record (inner: frozen Sdf, radius: double) implements Sdf 
 )
 
 ;; Hollows an SDF into a thin shell of half-thickness `thickness`.
-export def SdfOnion = record (inner: frozen Sdf, thickness: double) implements Sdf (
+export def SdfOnion = record (inner: Sdf, thickness: double) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -192,7 +192,7 @@ export def SdfOnion = record (inner: frozen Sdf, thickness: double) implements S
 
 ;; ---------------------------------------------------------------- Domain Transforms
 
-export def SdfTranslate = record (inner: frozen Sdf, offset: Vec3) implements Sdf (
+export def SdfTranslate = record (inner: Sdf, offset: Vec3) implements Sdf (
     private def bbox: AABB
 
     init (
@@ -208,7 +208,7 @@ export def SdfTranslate = record (inner: frozen Sdf, offset: Vec3) implements Sd
     def kind = fn (): string -> ("sdf_translate")
 )
 
-export def SdfRotateX = record (inner: frozen Sdf, angleDeg: double) implements Sdf (
+export def SdfRotateX = record (inner: Sdf, angleDeg: double) implements Sdf (
     private def ca: double
     private def sa: double
     private def bbox: AABB
@@ -235,7 +235,7 @@ export def SdfRotateX = record (inner: frozen Sdf, angleDeg: double) implements 
     def kind = fn (): string -> ("sdf_rotate_x")
 )
 
-export def SdfRotateY = record (inner: frozen Sdf, angleDeg: double) implements Sdf (
+export def SdfRotateY = record (inner: Sdf, angleDeg: double) implements Sdf (
     private def ca: double
     private def sa: double
     private def bbox: AABB
@@ -262,7 +262,7 @@ export def SdfRotateY = record (inner: frozen Sdf, angleDeg: double) implements 
     def kind = fn (): string -> ("sdf_rotate_y")
 )
 
-export def SdfRotateZ = record (inner: frozen Sdf, angleDeg: double) implements Sdf (
+export def SdfRotateZ = record (inner: Sdf, angleDeg: double) implements Sdf (
     private def ca: double
     private def sa: double
     private def bbox: AABB
@@ -290,7 +290,7 @@ export def SdfRotateZ = record (inner: frozen Sdf, angleDeg: double) implements 
 )
 
 ;; Uniform positive scaling: preserves exact Euclidean signed distance.
-export def SdfScale = record (inner: frozen Sdf, factor: double) implements Sdf (
+export def SdfScale = record (inner: Sdf, factor: double) implements Sdf (
     private def invFactor: double
     private def bbox: AABB
 
@@ -310,7 +310,7 @@ export def SdfScale = record (inner: frozen Sdf, factor: double) implements Sdf 
 
 ;; Twists `inner` around the Y axis by `rate` radians per unit Y.
 ;; Non-Lipschitz-1: pair with `stepScale` < 1.0 (e.g., 0.6) on `RaymarchedSdf` for large twist rates.
-export def SdfTwist = record (inner: frozen Sdf, rate: double) implements Sdf (
+export def SdfTwist = record (inner: Sdf, rate: double) implements Sdf (
     private def bbox: AABB
 
     init (
