@@ -1555,6 +1555,14 @@ final class AliasHeap {
     }
 
     /**
+     * Shortest field/element path explaining why {@link #isDeeplyUnique(ValueRef, Set)} failed, or
+     * {@code null} when deeply unique ({@code BIP053} §4.5).
+     */
+    String deepUniquenessFailureReason(ValueRef ref, Set<NodeId> pinnedNodes) {
+        return BorrowLiveness.deepUniquenessFailureReason(this, ref, pinnedNodes);
+    }
+
+    /**
      * Returns {@code true} iff every node in {@code ref} is {@code UNIQUE} or {@code LOCAL_FRESH}.
      */
     boolean isOwnedShell(ValueRef ref) {
