@@ -229,3 +229,99 @@ a.b.v = 99
 ```error
 Cannot assign to field .v through const shared reference
 ```
+
+## Generic function value preserves shared return capability upon instantiation
+
+```babble
+def makeBox of T: fn (x: T): shared Box = fn (x: T): shared Box -> (freeze(Box(1)))
+def f = makeBox of int
+def b: shared Box = f(1)
+assert(b.v == 1)
+```
+
+## Generic function value preserves mut unique return capability upon instantiation
+
+```babble
+def makeBox of T: fn (x: T): mut unique Box = fn (x: T): mut unique Box -> (Box(1))
+def f: fn (int): mut unique Box = makeBox of int
+def b = f(1)
+def fb: shared Box = freeze(move(b))
+assert(fb.v == 1)
+```
+
+## Type alias with mut prefix preserves mut capability across locals, params, containers, and casts
+
+```babble
+def MutBox = type mut Box
+def MutBox2 = type MutBox
+def bump = fn (b: MutBox2): int -> (b.v += 1; b.v)
+def f = fn (): int -> (
+    def b: MutBox = Box(1)
+    b.v = 2
+    def xs = list of MutBox (Box(10))
+    xs.get(0).v = 11
+    def c = b as MutBox
+    bump(c) + xs.get(0).v
+)
+assert(f() == 14)
+```
+
+## Type alias with shared prefix rejects unmoved mut unique argument
+
+```babble
+def SharedBox = type shared Box
+def f = fn (b: SharedBox): int -> (b.v)
+def m = Box(1)
+assert(f(m) == 1)
+```
+
+```error
+Cannot implicitly freeze named binding m; use freeze(move(m))
+```
+
+## Type alias with borrowed prefix is rejected in stored position
+
+```babble
+def BBox = type borrowed Box
+def Holder = class (def b: BBox) ()
+```
+
+```error
+Stored position cannot be borrowed: BBox
+```
+
+## Overloaded function returning non-immutable Box allows const borrowed list covariance
+
+```babble
+def f = overload(
+    fn (xs: list of Box): Box -> (xs.get(0)),
+    fn (n: int): Box -> (Box(n))
+)
+def xs = list of (mut Box)(Box(7))
+assert(f(xs).v == 7 and f(3).v == 3)
+```
+
+## Creating const shared array of Box from mut Box array is rejected
+
+```babble
+def mutArr = (array of mut Box).of(Box(1))
+def roArr = (array of Box)(from: mutArr)
+mutArr.get(0).v = 99
+assert(roArr.get(0).v == 1)
+```
+
+```error
+Type error: expected const shared Box elements, got mut shared Box
+```
+
+## Untyped list(from:) and map(from:) preserve mut element capability
+
+```babble
+def mutList = list of (mut Box)(Box(1))
+def copy = list(from: mutList)
+copy.get(0).v = 5
+def mutMap = map of (string, mut Box)(entry("a", Box(2)))
+def mcopy = map(from: mutMap)
+mcopy.get("a")!.v = 6
+assert(mutList.get(0).v == 5 and mutMap.get("a")!.v == 6)
+```

@@ -397,3 +397,64 @@ def Impl = class () implements Sub of string (def get = fn (): string -> ("a"))
 def use = fn (s: Sub of any): int -> (s.run())
 assert(use(Impl()) == 0)
 ```
+
+## Calling iterator().remove() on a shared ArrayList is rejected while next() stays allowed
+
+```babble
+def xs = java.util.ArrayList of int ()
+xs.add(1); xs.add(2)
+def fxs: shared java.util.ArrayList of int = freeze(move(xs))
+def it = fxs.iterator()
+it.next()
+it.remove()
+assert(fxs.size() == 2)
+```
+
+```error
+Cannot call mut method it.remove on iterator over const shared value
+```
+
+## Passing iterator over shared ArrayList to mut parameter is rejected
+
+```babble
+def wipe = fn (it: mut java.util.Iterator of int) -> (it.next(); it.remove())
+def xs = java.util.ArrayList of int ()
+xs.add(1)
+def fxs: shared java.util.ArrayList of int = freeze(move(xs))
+wipe(fxs.iterator())
+```
+
+```error
+Cannot pass iterator over const shared value to mut parameter
+```
+
+## Calling bound iterator.remove() on a shared ArrayList is rejected
+
+```babble
+def xs = java.util.ArrayList of int ()
+xs.add(1)
+def fxs: shared java.util.ArrayList of int = freeze(move(xs))
+def it = fxs.iterator()
+it.next()
+def rm = it.remove
+rm()
+```
+
+```error
+Cannot call mut method on iterator over const shared value
+```
+
+## Mutating getStackTrace() array returned from a shared Exception is rejected
+
+```babble
+def ex: shared java.lang.Exception = freeze(java.lang.Exception("boom"))
+def st = ex.getStackTrace()
+if st.size() > 0 then (
+    st.set(0, java.lang.StackTraceElement("C", "m", "F.java", 1))
+)
+assert(st.get(0).getClassName() != "C")
+```
+
+```error
+Cannot call mut method set on const shared value
+```

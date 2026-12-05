@@ -1653,7 +1653,8 @@ final class CallSolver {
             return new Type.CoreCollection(
                     cc.kind(),
                     explicitTypeArgs,
-                    checker.annotator.resolveTypeArgumentCapabilities(ctx.typeArguments()));
+                    checker.annotator.resolveTypeArgumentCapabilities(
+                            ctx.typeArguments(), checker.scopeOf(ctx)));
         }
         if (target instanceof Type.Function fn) {
             if (fn.typeParameters().isEmpty()) {
@@ -1750,7 +1751,8 @@ final class CallSolver {
             return new Type.ClassValue(
                     node,
                     explicitTypeArgs,
-                    checker.annotator.resolveTypeArgumentCapabilities(ctx.typeArguments()));
+                    checker.annotator.resolveTypeArgumentCapabilities(
+                            ctx.typeArguments(), checker.scopeOf(ctx)));
         }
         if (target instanceof Type.JavaClassValue jcv) {
             if (!jcv.typeArguments().isEmpty()) {
@@ -1797,7 +1799,8 @@ final class CallSolver {
                 return Type.ERROR;
             }
             List<org.babblelang.analysis.model.Capability> explicitCaps =
-                    checker.annotator.resolveTypeArgumentCapabilities(ctx.typeArguments());
+                    checker.annotator.resolveTypeArgumentCapabilities(
+                            ctx.typeArguments(), checker.scopeOf(ctx));
             return new Type.JavaClassValue(java, explicitTypeArgs, explicitCaps);
         }
         if (target instanceof Type.JavaMethod method) {

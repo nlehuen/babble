@@ -478,3 +478,146 @@ print("" + b?.get() + b?.add(tick(1), tick(2), tick(3)) + b?.put(5) + n?.get() +
 ```stdout
 2810null3
 ```
+
+## Division guarded by range .step(x) inside a 0-trip loop does not hoist above the loop
+
+```babble
+def run = fn (n: int, x: int): int -> (
+    if n < 0 then (return run(0, x))
+    var i = 0; var s = 0
+    while i < n then (
+        def r = (1..10).step(x)
+        s += (20 // x) + r.start()
+        i += 1
+    )
+    s
+)
+assert(run(0, 0) == 0)
+```
+
+## Stepped floating-point range pattern against int scrutinee is rejected as non-discrete
+
+```babble
+def checkFloatStep = fn (x: int): bool -> (
+    match x
+        case (1.0..10.0).step(2) then (true)
+        else (false)
+)
+assert(checkFloatStep(2))
+```
+
+```error
+Cannot step non-discrete range pattern: double
+```
+
+## Reference array type test distinguishes Babble element classes across all backends
+
+```babble
+def Foo = class (def a: int) ()
+def Bar = class (def b: int) ()
+def check = fn (xs: any): int -> (
+    if xs is array of Foo then (xs.get(0).a) else (-1)
+)
+def arr = (array of Bar).of(Bar(1))
+def ok = (array of Foo).of(Foo(7))
+assert(check(arr) == -1 and check(ok) == 7)
+```
+
+```stderr
+Warning: Unchecked cast: array of Foo
+```
+
+## Reference array type test in union distinguishes Babble element classes
+
+```babble
+def Foo = class (def a: int) ()
+def Bar = class (def b: int) ()
+def f = fn (xs: any): bool -> (xs is (array of Foo) | int)
+assert(not f((array of Bar).of(Bar(1))) and f((array of Foo).of(Foo(1))))
+```
+
+```stderr
+Warning: Unchecked cast: array of Foo | int
+```
+
+## Nested reference array type test distinguishes Babble element classes
+
+```babble
+def Foo = class (def a: int) ()
+def Bar = class (def b: int) ()
+def f = fn (xs: any): bool -> (xs is array of (array of Foo))
+def nf: any = (array of (array of Foo)).of((array of Foo).of(Foo(2)))
+def nb: any = (array of (array of Bar)).of((array of Bar).of(Bar(2)))
+assert(f(nf) and not f(nb))
+```
+
+```stderr
+Warning: Unchecked cast: array of (array of Foo)
+```
+
+## Array of string does not match array of range or list on Wasm
+
+```babble
+def isRangeArr = fn (xs: any): bool -> (xs is array of (range of int))
+def isListArr = fn (xs: any): bool -> (xs is array of (list of int))
+def sArr = (array of string).of("a")
+def rArr = (array of (range of int)).of(1..3)
+def lArr = (array of (list of int)).of(list(1, 2))
+assert(not isRangeArr(sArr) and isRangeArr(rArr) and not isListArr(sArr) and isListArr(lArr))
+```
+
+```stderr
+Warning: Unchecked cast: array of (range(int))
+Warning: Unchecked cast: array of (list(int))
+```
+
+## Parent list mutation is visible through subList view on every backend
+
+```babble
+def xs = list(10, 20, 30, 40)
+def sub = xs.subList(1, 3)
+xs.set(1, 99)
+assert(sub.get(0) == 99 and sub.indexOf(99) == 0 and sub.lastIndexOf(30) == 1)
+assert(string(sub) == "[99, 30]" and sub == list(99, 30))
+```
+
+## SubList view iteration, array(from:), set, and add stay live with parent list
+
+```babble
+def xs = list(10, 20, 30, 40)
+def sub = xs.subList(1, 3)
+xs.set(1, 99)
+def copy = array(from: sub)
+def items = list of int ()
+for v in sub then (items.add(v))
+sub.set(1, 77); sub.add(88)
+assert(copy.get(0) == 99 and items == list(99, 30) and xs == list(10, 99, 77, 88, 40))
+```
+
+## Invalid subList bounds throw uncaught IllegalArgumentException not caught by catch exception
+
+```babble
+def xs = list(10, 20, 30)
+def r = try (
+    xs.subList(2, 1)
+    0
+) catch e: exception then (1)
+assert(r == 1)
+```
+
+```error
+# error regex
+.*fromIndex\(2\) > toIndex\(1\).*
+```
+
+## Negative subList fromIndex throws uncaught IndexOutOfBoundsException
+
+```babble
+def xs = list(10, 20, 30)
+try (xs.subList(-1, 2); 0) catch e: exception then (1)
+```
+
+```error
+# error regex
+.*fromIndex = -1.*
+```
