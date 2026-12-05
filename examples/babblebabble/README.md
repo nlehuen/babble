@@ -68,7 +68,7 @@ mvn -B -f examples/babblebabble/pom.xml test -Pfull-parity
 
 ## Starting the Browser Playground
 
-The browser playground (`playground.html`) runs `babblebabble` compiled to WebAssembly 3.0 (`WasmGC`) completely client-side with zero backend server.
+The browser playground (`playground.html`, `playground.css`, `playground.js`, `playground-worker.js`) runs `babblebabble` compiled to WebAssembly 3.0 (`WasmGC`) completely client-side inside a dedicated Web Worker with zero backend server and no inline scripts or styles (strict CSP compatible, with a **Stop** button to terminate runaway programs).
 
 ### Option 1: Using the Maven build (recommended)
 
@@ -77,14 +77,14 @@ The browser playground (`playground.html`) runs `babblebabble` compiled to WebAs
    ```bash
    mvn -B -f examples/babblebabble/pom.xml package -DskipTests
    ```
-2. Start Babble's static dev server (which serves `.html`, `.mjs`, and `.wasm` with the proper MIME types and `Cache-Control: no-cache`) from the repository root:
+2. Start Babble's static dev server (which serves `.html`, `.css`, `.js`, `.mjs`, and `.wasm` with the proper MIME types and `Cache-Control: no-cache`) from the repository root:
 
    ```bash
    java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server -d examples/babblebabble -p 8000
    ```
-3. Open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html) in your browser, pick a preset or edit the code, and press **Run** (`Ctrl+Enter` / `Cmd+Enter`).
+3. Open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html) in your browser, pick a preset or edit the code, and press **Run** (`Ctrl+Enter` / `Cmd+Enter`) or **Stop** to cancel a running script.
 
-`playground.html` automatically loads `./target/babblebabble-playground.mjs` and `./target/babblebabble-playground.wasm` (and falls back to `./babblebabble.mjs` / `./babblebabble.wasm` if compiled directly with `-compile`).
+`playground.js` automatically loads `./babblebabble.mjs` and `./babblebabble.wasm` (and falls back to `./target/babblebabble-playground.mjs` / `./target/babblebabble-playground.wasm` when launched from the repo).
 
 ### Option 2: Compiling directly with `babble-cli`
 

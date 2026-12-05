@@ -145,9 +145,16 @@ public class BabbleBabbleWasmTestCase {
 
     @Test
     public void devServerServesPlaygroundHtml() throws Exception {
-        Assertions.assertTrue(
-                Files.exists(PLAYGROUND_HTML_DIR.resolve("playground.html")),
-                "Missing examples/babblebabble/playground.html");
+        for (String file :
+                List.of(
+                        "playground.html",
+                        "playground.css",
+                        "playground.js",
+                        "playground-worker.js")) {
+            Assertions.assertTrue(
+                    Files.exists(PLAYGROUND_HTML_DIR.resolve(file)),
+                    "Missing examples/babblebabble/" + file);
+        }
         try (DevServer server =
                 new DevServer(
                         new DevServerConfig(
@@ -167,6 +174,39 @@ public class BabbleBabbleWasmTestCase {
             Assertions.assertTrue(
                     resp.headers().firstValue("Content-Type").orElse("").contains("text/html"));
             Assertions.assertTrue(resp.body().contains("babblebabble"));
+            Assertions.assertFalse(
+                    resp.body().contains("<style"),
+                    "playground.html should not contain inline <style> blocks");
+            Assertions.assertFalse(
+                    resp.body().contains("<script>\n")
+                            || resp.body().contains("<script type=\"module\">"),
+                    "playground.html should not contain inline <script> blocks");
+
+            HttpResponse<String> cssResp =
+                    client.send(
+                            HttpRequest.newBuilder(URI.create(server.url() + "playground.css"))
+                                    .GET()
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, cssResp.statusCode());
+            Assertions.assertTrue(
+                    cssResp.headers().firstValue("Content-Type").orElse("").contains("text/css"));
+
+            for (String jsFile : List.of("playground.js", "playground-worker.js")) {
+                HttpResponse<String> jsResp =
+                        client.send(
+                                HttpRequest.newBuilder(URI.create(server.url() + jsFile))
+                                        .GET()
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString());
+                Assertions.assertEquals(200, jsResp.statusCode());
+                Assertions.assertTrue(
+                        jsResp.headers()
+                                .firstValue("Content-Type")
+                                .orElse("")
+                                .contains("javascript"),
+                        "Expected JS Content-Type for " + jsFile);
+            }
         }
     }
 

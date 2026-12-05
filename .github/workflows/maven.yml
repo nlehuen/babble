@@ -21,6 +21,9 @@ on:
     branches: [ master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
@@ -469,7 +472,7 @@ jobs:
     - name: Mint dispatch token for blog-2018
       id: app-token
       if: steps.app-check.outputs.configured == 'true'
-      uses: actions/create-github-app-token@v3
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
       with:
         client-id: ${{ vars.BLOG_DEPLOYER_CLIENT_ID }}
         private-key: ${{ secrets.BLOG_DEPLOYER_PRIVATE_KEY }}
