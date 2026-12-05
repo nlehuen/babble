@@ -439,4 +439,112 @@ public class StdDifferentialPropertyTestCase {
         }
         Assertions.assertEquals(new ArrayList<>(refDq), drainIterable(rt, bDq));
     }
+
+    @Test
+    public void testPortableDaTrieAgainstTreeMap() throws Exception {
+        PortableEnv env = loadPortableCollections();
+        ScriptRuntime rt = env.rt();
+        Object bTrie = invoke(rt, env.col(), "trie");
+        TreeMap<String, Integer> ref = new TreeMap<>();
+        Random rng = new Random(0xDA7A1E51L);
+
+        // Diverse alphabet: ASCII, NUL, 2-byte UTF-8, 3-byte CJK, emoji surrogate pairs, lone
+        // surrogates
+        String[] tokens = {
+            "", "a", "ab", "abc", "b", "ba", "z", "\u0000", "é", "Ω", "中", "国", "🚀", "\ud800",
+            "\udfff"
+        };
+
+        for (int step = 0; step < 1200; step++) {
+            String key = randomTrieKey(rng, tokens);
+            int op = rng.nextInt(100);
+            if (op < 42) {
+                Assertions.assertEquals(ref.put(key, step), invoke(rt, bTrie, "put", key, step));
+            } else if (op < 64) {
+                Assertions.assertEquals(ref.remove(key), invoke(rt, bTrie, "remove", key));
+            } else if (op < 78) {
+                Assertions.assertEquals(ref.get(key), invoke(rt, bTrie, "get", key));
+                Assertions.assertEquals(
+                        ref.containsKey(key), invoke(rt, bTrie, "containsKey", key));
+                Assertions.assertEquals(
+                        ref.getOrDefault(key, -999), invoke(rt, bTrie, "getOrDefault", key, -999));
+            } else if (op < 88) {
+                boolean expectedHasPrefix = false;
+                List<String> expectedPrefKeys = new ArrayList<>();
+                for (String k : ref.keySet()) {
+                    if (k.startsWith(key)) {
+                        expectedHasPrefix = true;
+                        expectedPrefKeys.add(k);
+                    }
+                }
+                Assertions.assertEquals(expectedHasPrefix, invoke(rt, bTrie, "hasPrefix", key));
+                Object prefIter = invoke(rt, bTrie, "keysWithPrefix", key);
+                Assertions.assertEquals(expectedPrefKeys, drainIterable(rt, prefIter));
+            } else if (op < 95) {
+                List<String> expectedCommonKeys = new ArrayList<>();
+                Map.Entry<String, Integer> expectedLongest = null;
+                for (Map.Entry<String, Integer> e : ref.entrySet()) {
+                    if (key.startsWith(e.getKey())) {
+                        expectedCommonKeys.add(e.getKey());
+                        expectedLongest = e;
+                    }
+                }
+                Object longest = invoke(rt, bTrie, "longestPrefixOf", key);
+                if (expectedLongest == null) {
+                    Assertions.assertNull(longest);
+                } else {
+                    Assertions.assertNotNull(longest);
+                    Assertions.assertEquals(
+                            expectedLongest.getKey(), invoke(rt, longest, "getKey"));
+                    Assertions.assertEquals(
+                            expectedLongest.getValue(), invoke(rt, longest, "getValue"));
+                }
+                Object cpIter = invoke(rt, bTrie, "commonPrefixesOf", key);
+                List<Object> gotCp = drainIterable(rt, cpIter);
+                List<String> gotCpKeys = new ArrayList<>();
+                for (Object e : gotCp) {
+                    gotCpKeys.add((String) invoke(rt, e, "getKey"));
+                }
+                Assertions.assertEquals(expectedCommonKeys, gotCpKeys);
+            } else if (op < 98) {
+                invoke(rt, bTrie, "compact");
+            } else {
+                ref.clear();
+                invoke(rt, bTrie, "clear");
+            }
+
+            Assertions.assertEquals(ref.size(), invoke(rt, bTrie, "size"));
+            Assertions.assertEquals(ref.isEmpty(), invoke(rt, bTrie, "isEmpty"));
+            Assertions.assertEquals(
+                    ref.isEmpty() ? null : ref.firstKey(), invoke(rt, bTrie, "firstKey"));
+            Assertions.assertEquals(
+                    ref.isEmpty() ? null : ref.lastKey(), invoke(rt, bTrie, "lastKey"));
+
+            if (step % 150 == 0) {
+                List<Object> gotEntries = drainIterable(rt, bTrie);
+                Assertions.assertEquals(ref.size(), gotEntries.size());
+                int idx = 0;
+                for (Map.Entry<String, Integer> e : ref.entrySet()) {
+                    Object ge = gotEntries.get(idx++);
+                    Assertions.assertEquals(e.getKey(), invoke(rt, ge, "getKey"));
+                    Assertions.assertEquals(e.getValue(), invoke(rt, ge, "getValue"));
+                }
+                // Also verify trieFrom round-trip
+                Object rebuilt = invoke(rt, env.col(), "trieFrom", bTrie);
+                Assertions.assertEquals(ref.size(), invoke(rt, rebuilt, "size"));
+                Assertions.assertEquals(
+                        new ArrayList<>(ref.keySet()),
+                        drainIterable(rt, invoke(rt, rebuilt, "keysWithPrefix", "")));
+            }
+        }
+    }
+
+    private static String randomTrieKey(Random rng, String[] tokens) {
+        int parts = rng.nextInt(5);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts; i++) {
+            sb.append(tokens[rng.nextInt(tokens.length)]);
+        }
+        return sb.toString();
+    }
 }
