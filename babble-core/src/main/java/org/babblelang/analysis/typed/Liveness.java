@@ -1,0 +1,705 @@
+package org.babblelang.analysis.typed;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import org.babblelang.analysis.model.Type;
+
+/**
+ * Backward live-variable analysis over {@link TypedExpr} ({@code BIP053-P2} §4.6, §5.3 rule 9).
+ *
+ * <p>Computes, for every {@link TypedExpr#nodeId()} in a callable or top-level statement list, the
+ * set of {@link BindingId}s that may be read on some path after that expression (including loop
+ * back-edges, {@code break}/{@code continue}, transitive lambda/local-type captures, and
+ * exceptional edges into enclosing {@code catch} and {@code finally} handlers).
+ */
+public final class Liveness {
+
+    /** Immutable query view of a completed backward liveness pass. */
+    public static final class Result {
+        public static final Result EMPTY = new Result(Map.of(), List.of(), Map.of(), new BitSet());
+
+        private final Map<BindingId, Integer> slots;
+        private final List<BindingId> bindings;
+        private final Map<Integer, BitSet> liveAfterExpr;
+        private final BitSet entryLive;
+
+        Result(
+                Map<BindingId, Integer> slots,
+                List<BindingId> bindings,
+                Map<Integer, BitSet> liveAfterExpr,
+                BitSet entryLive) {
+            this.slots = slots;
+            this.bindings = bindings;
+            this.liveAfterExpr = liveAfterExpr;
+            this.entryLive = entryLive;
+        }
+
+        /** Returns {@code true} iff {@code binding} may be read after {@code exprNodeId}. */
+        public boolean isLiveAfter(int exprNodeId, BindingId binding) {
+            if (binding == null) {
+                return false;
+            }
+            Integer slot = slots.get(binding);
+            if (slot == null) {
+                return false;
+            }
+            BitSet bits = liveAfterExpr.get(exprNodeId);
+            return bits != null && bits.get(slot);
+        }
+
+        /** Returns all bindings live after {@code exprNodeId}. */
+        public Set<BindingId> liveBindingsAfter(int exprNodeId) {
+            BitSet bits = liveAfterExpr.get(exprNodeId);
+            if (bits == null || bits.isEmpty()) {
+                return Set.of();
+            }
+            Set<BindingId> out = new LinkedHashSet<>();
+            for (int i = bits.nextSetBit(0); i >= 0; i = bits.nextSetBit(i + 1)) {
+                out.add(bindings.get(i));
+            }
+            return Collections.unmodifiableSet(out);
+        }
+
+        /** Invokes {@code action} for each binding live after {@code exprNodeId} without copies. */
+        public void forEachLiveAfter(int exprNodeId, Consumer<BindingId> action) {
+            BitSet bits = liveAfterExpr.get(exprNodeId);
+            if (bits == null || bits.isEmpty()) {
+                return;
+            }
+            for (int i = bits.nextSetBit(0); i >= 0; i = bits.nextSetBit(i + 1)) {
+                action.accept(bindings.get(i));
+            }
+        }
+
+        /** Returns the bindings live at entry to the analyzed body. */
+        public Set<BindingId> entryLiveBindings() {
+            if (entryLive.isEmpty()) {
+                return Set.of();
+            }
+            Set<BindingId> out = new LinkedHashSet<>();
+            for (int i = entryLive.nextSetBit(0); i >= 0; i = entryLive.nextSetBit(i + 1)) {
+                out.add(bindings.get(i));
+            }
+            return Collections.unmodifiableSet(out);
+        }
+    }
+
+    private static final class LoopTargets {
+        final LoopId loopId;
+        final BitSet breakLive;
+        BitSet continueLive;
+
+        LoopTargets(LoopId loopId, BitSet breakLive, BitSet continueLive) {
+            this.loopId = loopId;
+            this.breakLive = breakLive;
+            this.continueLive = continueLive;
+        }
+    }
+
+    private record ActiveFinally(TypedExpr body, BitSet outerThrowLive) {}
+
+    private final TypedProgramTree tree;
+    private final Map<BindingId, Integer> slots = new HashMap<>();
+    private final List<BindingId> bindings = new ArrayList<>();
+    private final Map<Integer, BitSet> liveAfterExpr = new HashMap<>();
+    private final Map<LoopId, LoopTargets> loopsById = new HashMap<>();
+    private final Deque<LoopTargets> loopStack = new ArrayDeque<>();
+    private final Deque<ActiveFinally> finallyStack = new ArrayDeque<>();
+    private BitSet throwLive = new BitSet();
+
+    private Liveness(TypedProgramTree tree) {
+        this.tree = tree;
+    }
+
+    /** Analyzes a single callable body. */
+    public static Result analyze(TypedProgramTree tree, TypedCallable callable) {
+        if (callable == null || callable.body() == null) {
+            return Result.EMPTY;
+        }
+        return analyzeExpr(tree, callable.body());
+    }
+
+    /** Analyzes a top-level statement sequence. */
+    public static Result analyzeTopLevel(TypedProgramTree tree) {
+        if (tree == null || tree.topLevelStatements().isEmpty()) {
+            return Result.EMPTY;
+        }
+        Liveness pass = new Liveness(tree);
+        BitSet live = new BitSet();
+        List<TypedExpr> stmts = tree.topLevelStatements();
+        for (int i = stmts.size() - 1; i >= 0; i--) {
+            live = pass.transfer(stmts.get(i), live);
+        }
+        return pass.buildResult(live);
+    }
+
+    /** Analyzes a single expression (useful for unit tests and ad-hoc bodies). */
+    public static Result analyzeExpr(TypedProgramTree tree, TypedExpr expr) {
+        if (expr == null) {
+            return Result.EMPTY;
+        }
+        Liveness pass = new Liveness(tree);
+        BitSet entry = pass.transfer(expr, new BitSet());
+        return pass.buildResult(entry);
+    }
+
+    private Result buildResult(BitSet entryLive) {
+        return new Result(slots, bindings, liveAfterExpr, entryLive);
+    }
+
+    private int slotOf(BindingId binding) {
+        Integer existing = slots.get(binding);
+        if (existing != null) {
+            return existing;
+        }
+        int idx = bindings.size();
+        slots.put(binding, idx);
+        bindings.add(binding);
+        return idx;
+    }
+
+    private void use(BitSet set, BindingId binding) {
+        if (binding != null) {
+            set.set(slotOf(binding));
+        }
+    }
+
+    private void useAll(BitSet set, List<BindingId> ids) {
+        if (ids != null) {
+            for (BindingId id : ids) {
+                use(set, id);
+            }
+        }
+    }
+
+    private void kill(BitSet set, BindingId binding) {
+        if (binding != null) {
+            Integer slot = slots.get(binding);
+            if (slot != null) {
+                set.clear(slot);
+            }
+        }
+    }
+
+    private void killAll(BitSet set, List<BindingId> ids) {
+        if (ids != null) {
+            for (BindingId id : ids) {
+                kill(set, id);
+            }
+        }
+    }
+
+    private static BitSet copy(BitSet set) {
+        return (BitSet) set.clone();
+    }
+
+    private static BitSet union(BitSet a, BitSet b) {
+        BitSet out = copy(a);
+        out.or(b);
+        return out;
+    }
+
+    private void recordLiveAfter(int nodeId, BitSet liveAfter) {
+        if (nodeId > 0) {
+            liveAfterExpr.put(nodeId, copy(liveAfter));
+        }
+    }
+
+    /** Applies all active enclosing {@code finally} blocks in inner-to-outer order (reverse). */
+    private BitSet applyActiveFinallies(BitSet targetLive) {
+        if (finallyStack.isEmpty()) {
+            return copy(targetLive);
+        }
+        // In forward execution, on jump out, inner finally runs first, then outer finally.
+        // In backward order, outer finally runs first, then inner finally.
+        List<ActiveFinally> finallies = new ArrayList<>(finallyStack);
+        BitSet savedThrow = this.throwLive;
+        BitSet cur = copy(targetLive);
+        try {
+            for (int i = finallies.size() - 1; i >= 0; i--) {
+                ActiveFinally af = finallies.get(i);
+                this.throwLive = af.outerThrowLive;
+                cur = transferWithoutRecording(af.body, cur);
+            }
+            return cur;
+        } finally {
+            this.throwLive = savedThrow;
+        }
+    }
+
+    private BitSet transferWithoutRecording(TypedExpr expr, BitSet liveAfter) {
+        Map<Integer, BitSet> saved = new HashMap<>(liveAfterExpr);
+        BitSet result = transfer(expr, liveAfter);
+        liveAfterExpr.clear();
+        liveAfterExpr.putAll(saved);
+        return result;
+    }
+
+    private LoopTargets resolveLoop(LoopId target) {
+        LoopTargets byId = target != null ? loopsById.get(target) : null;
+        return byId != null ? byId : loopStack.peek();
+    }
+
+    private static boolean canThrow(TypedExpr expr) {
+        return switch (expr) {
+            case TypedExpr.Literal ignored -> false;
+            case TypedExpr.ThisRef ignored -> false;
+            case TypedExpr.SuperRef ignored -> false;
+            case TypedExpr.RecurseRef ignored -> false;
+            case TypedExpr.CoreTypeRef ignored -> false;
+            case TypedExpr.NoOp ignored -> false;
+            case TypedExpr.Lambda ignored -> false;
+            case TypedExpr.TypeDeclExpr ignored -> false;
+            case TypedExpr.Break ignored -> false;
+            case TypedExpr.Continue ignored -> false;
+            case TypedExpr.Return ignored -> false;
+            case TypedExpr.LocalDecl ignored -> false;
+            case TypedExpr.Block ignored -> false;
+            case TypedExpr.If ignored -> false;
+            case TypedExpr.While ignored -> false;
+            case TypedExpr.Forever ignored -> false;
+            case TypedExpr.Literally ignored -> false;
+            case TypedExpr.Try ignored -> false;
+            case TypedExpr.BooleanOp ignored -> false;
+            case TypedExpr.Widen ignored -> false;
+            case TypedExpr.TypeTest ignored -> false;
+            case TypedExpr.TypeApplyExpr ignored -> false;
+            case TypedExpr.OverloadLiteral ignored -> false;
+            case TypedExpr.Assign a -> a.compoundOp() != null;
+            case TypedExpr.FieldWrite fw ->
+                    fw.compoundOp() != null
+                            || (fw.receiver() != null && Type.containsNull(fw.receiver().type()));
+            case TypedExpr.JavaFieldWrite jfw ->
+                    jfw.compoundOp() != null
+                            || (!jfw.isStatic()
+                                    && jfw.receiver() != null
+                                    && Type.containsNull(jfw.receiver().type()));
+            case TypedExpr.VarRef v ->
+                    v.refKind() == TypedExpr.VarRefKind.LOCAL
+                            || v.refKind() == TypedExpr.VarRefKind.GLOBAL;
+            default -> true;
+        };
+    }
+
+    private BitSet transfer(TypedExpr expr, BitSet liveAfter) {
+        if (expr == null) {
+            return copy(liveAfter);
+        }
+        BitSet out =
+                !throwLive.isEmpty() && canThrow(expr) ? union(liveAfter, throwLive) : liveAfter;
+        recordLiveAfter(expr.nodeId(), out);
+        return switch (expr) {
+            case TypedExpr.Literal ignored -> copy(out);
+            case TypedExpr.ThisRef t -> {
+                BitSet in = copy(out);
+                use(in, t.binding());
+                yield in;
+            }
+            case TypedExpr.SuperRef ignored -> copy(out);
+            case TypedExpr.RecurseRef r -> {
+                BitSet in = copy(out);
+                use(in, r.binding());
+                yield in;
+            }
+            case TypedExpr.CoreTypeRef ignored -> copy(out);
+            case TypedExpr.NoOp ignored -> copy(out);
+            case TypedExpr.VarRef v -> {
+                BitSet in = copy(out);
+                use(in, v.binding());
+                yield in;
+            }
+            case TypedExpr.Lambda lam -> {
+                BitSet in = copy(out);
+                useCallableCaptures(in, lam.callableId());
+                yield in;
+            }
+            case TypedExpr.TypeDeclExpr td -> {
+                BitSet in = copy(out);
+                useTypeDeclCaptures(in, td.typeDeclId());
+                yield in;
+            }
+            case TypedExpr.LocalDecl d -> {
+                BitSet afterInit = copy(out);
+                kill(afterInit, d.binding());
+                BitSet before = transfer(d.init(), afterInit);
+                kill(before, d.binding());
+                yield before;
+            }
+            case TypedExpr.Assign a -> {
+                BitSet afterOp = copy(out);
+                kill(afterOp, a.binding());
+                BitSet beforeRhs = transfer(a.rhs(), afterOp);
+                if (a.compoundOp() != null) {
+                    use(beforeRhs, a.binding());
+                }
+                yield beforeRhs;
+            }
+            case TypedExpr.FieldWrite fw -> {
+                BitSet beforeRhs = transfer(fw.rhs(), out);
+                yield transfer(fw.receiver(), beforeRhs);
+            }
+            case TypedExpr.JavaFieldWrite jfw -> {
+                BitSet beforeRhs = transfer(jfw.rhs(), out);
+                yield transfer(jfw.receiver(), beforeRhs);
+            }
+            case TypedExpr.Block blk -> {
+                BitSet cur = copy(out);
+                List<TypedExpr> stmts = blk.statements();
+                for (int i = stmts.size() - 1; i >= 0; i--) {
+                    cur = transfer(stmts.get(i), cur);
+                }
+                killAll(cur, blk.declaredFrameBindings());
+                yield cur;
+            }
+            case TypedExpr.If i -> {
+                BitSet thenIn = transfer(i.thenBranch(), out);
+                BitSet elseIn = i.elseBranch() != null ? transfer(i.elseBranch(), out) : copy(out);
+                yield transfer(i.condition(), union(thenIn, elseIn));
+            }
+            case TypedExpr.While w -> transferWhile(w, out);
+            case TypedExpr.For f -> transferFor(f, out);
+            case TypedExpr.Forever fv -> transferForever(fv, out);
+            case TypedExpr.Literally lit -> transfer(lit.body(), out);
+            case TypedExpr.Break b -> {
+                LoopTargets loop = resolveLoop(b.targetLoop());
+                BitSet target = loop != null ? applyActiveFinallies(loop.breakLive) : new BitSet();
+                recordLiveAfter(b.nodeId(), target);
+                yield b.value() != null ? transfer(b.value(), target) : target;
+            }
+            case TypedExpr.Continue c -> {
+                LoopTargets loop = resolveLoop(c.targetLoop());
+                BitSet target =
+                        loop != null ? applyActiveFinallies(loop.continueLive) : new BitSet();
+                recordLiveAfter(c.nodeId(), target);
+                yield target;
+            }
+            case TypedExpr.Return r -> {
+                BitSet target = applyActiveFinallies(new BitSet());
+                recordLiveAfter(r.nodeId(), target);
+                yield r.value() != null ? transfer(r.value(), target) : target;
+            }
+            case TypedExpr.Throw th -> {
+                BitSet target = copy(throwLive);
+                recordLiveAfter(th.nodeId(), target);
+                yield transfer(th.value(), target);
+            }
+            case TypedExpr.Try t -> transferTry(t, out);
+            case TypedExpr.Match m -> transferMatch(m, out);
+            case TypedExpr.In inExpr -> {
+                BitSet beforeRight = transfer(inExpr.right(), out);
+                yield transfer(inExpr.left(), beforeRight);
+            }
+            case TypedExpr.CallBabble cb -> {
+                BitSet beforeArgs = transferArgsReverse(cb.args(), out);
+                if (cb.calleeExpr() == null && cb.targetCallableId() >= 0) {
+                    useCallableCaptures(beforeArgs, cb.targetCallableId());
+                }
+                yield transfer(cb.calleeExpr(), beforeArgs);
+            }
+            case TypedExpr.CallMethod cm ->
+                    transferReceiverCall(cm.receiver(), cm.safeNull(), cm.args(), out);
+            case TypedExpr.CallJava cj ->
+                    transferReceiverCall(cj.receiver(), cj.safeNull(), cj.args(), out);
+            case TypedExpr.CallCollection cc ->
+                    transferReceiverCall(cc.receiver(), cc.safeNull(), cc.args(), out);
+            case TypedExpr.CallSuper cs -> {
+                BitSet beforeArgs = transferArgsReverse(cs.args(), out);
+                yield transfer(cs.superRef(), beforeArgs);
+            }
+            case TypedExpr.InvokeValue iv -> {
+                BitSet beforeArgs = transferArgsReverse(iv.args(), out);
+                yield transfer(iv.calleeExpr(), beforeArgs);
+            }
+            case TypedExpr.NewBabble nb -> {
+                BitSet beforeArgs = transferArgsReverse(nb.args(), out);
+                useTypeDeclCaptures(beforeArgs, nb.typeDeclId());
+                yield transfer(nb.classExpr(), beforeArgs);
+            }
+            case TypedExpr.ArrayNew an -> {
+                BitSet beforeArgs = transferArgsReverse(an.args(), out);
+                yield transfer(an.calleeExpr(), beforeArgs);
+            }
+            case TypedExpr.CollectionNew cn -> transferArgsReverse(cn.args(), out);
+            case TypedExpr.UnaryOp u -> transfer(u.operand(), out);
+            case TypedExpr.BinaryOp b -> {
+                BitSet beforeRight = transfer(b.right(), out);
+                yield transfer(b.left(), beforeRight);
+            }
+            case TypedExpr.BooleanOp b -> {
+                BitSet rightIn = transfer(b.right(), out);
+                yield transfer(b.left(), union(out, rightIn));
+            }
+            case TypedExpr.RangeExpr r -> {
+                BitSet beforeEnd = transfer(r.end(), out);
+                yield transfer(r.start(), beforeEnd);
+            }
+            case TypedExpr.FieldRead fr -> transfer(fr.receiver(), out);
+            case TypedExpr.JavaFieldRead jfr -> transfer(jfr.receiver(), out);
+            case TypedExpr.BoundMethod bm -> transfer(bm.receiver(), out);
+            case TypedExpr.OverloadLiteral ov -> {
+                BitSet cur = copy(out);
+                List<TypedExpr> alts = ov.alternatives();
+                for (int i = alts.size() - 1; i >= 0; i--) {
+                    cur = transfer(alts.get(i), cur);
+                }
+                yield cur;
+            }
+            case TypedExpr.TypeApplyExpr ta -> transfer(ta.target(), out);
+            case TypedExpr.Widen w -> transfer(w.expr(), out);
+            case TypedExpr.NonNullAssert nna -> transfer(nna.expr(), out);
+            case TypedExpr.TypeTest tt -> transfer(tt.expr(), out);
+            case TypedExpr.TypeCast tc -> transfer(tc.expr(), out);
+        };
+    }
+
+    private BitSet transferArgsReverse(List<TypedExpr.CallArg> args, BitSet liveAfter) {
+        BitSet cur = copy(liveAfter);
+        for (int i = args.size() - 1; i >= 0; i--) {
+            cur = transfer(args.get(i).expr(), cur);
+        }
+        return cur;
+    }
+
+    private BitSet transferReceiverCall(
+            TypedExpr receiver, boolean safeNull, List<TypedExpr.CallArg> args, BitSet liveAfter) {
+        BitSet beforeArgs = transferArgsReverse(args, liveAfter);
+        BitSet recvOut = safeNull ? union(liveAfter, beforeArgs) : beforeArgs;
+        return transfer(receiver, recvOut);
+    }
+
+    private BitSet transferWhile(TypedExpr.While w, BitSet liveAfter) {
+        LoopTargets targets = new LoopTargets(w.loopId(), copy(liveAfter), new BitSet());
+        loopStack.push(targets);
+        if (w.loopId() != null) {
+            loopsById.put(w.loopId(), targets);
+        }
+        try {
+            BitSet headerLive = new BitSet();
+            while (true) {
+                targets.continueLive = copy(headerLive);
+                BitSet bodyIn = transfer(w.body(), headerLive);
+                BitSet condOut = union(liveAfter, bodyIn);
+                BitSet nextHeader = transfer(w.condition(), condOut);
+                nextHeader.or(headerLive);
+                if (nextHeader.equals(headerLive)) {
+                    return headerLive;
+                }
+                headerLive = nextHeader;
+            }
+        } finally {
+            loopStack.removeFirstOccurrence(targets);
+            if (w.loopId() != null) {
+                loopsById.remove(w.loopId(), targets);
+            }
+        }
+    }
+
+    private BitSet transferFor(TypedExpr.For f, BitSet liveAfter) {
+        LoopTargets targets = new LoopTargets(f.loopId(), copy(liveAfter), new BitSet());
+        loopStack.push(targets);
+        if (f.loopId() != null) {
+            loopsById.put(f.loopId(), targets);
+        }
+        try {
+            BitSet headerLive = union(liveAfter, throwLive);
+            while (true) {
+                targets.continueLive = copy(headerLive);
+                BitSet bodyIn = transfer(f.body(), headerLive);
+                kill(bodyIn, f.binding());
+                BitSet nextHeader = union(liveAfter, bodyIn);
+                nextHeader.or(throwLive);
+                nextHeader.or(headerLive);
+                if (nextHeader.equals(headerLive)) {
+                    break;
+                }
+                headerLive = nextHeader;
+            }
+            return transfer(f.iterable(), headerLive);
+        } finally {
+            loopStack.removeFirstOccurrence(targets);
+            if (f.loopId() != null) {
+                loopsById.remove(f.loopId(), targets);
+            }
+        }
+    }
+
+    private BitSet transferForever(TypedExpr.Forever fv, BitSet liveAfter) {
+        LoopTargets targets = new LoopTargets(null, copy(liveAfter), new BitSet());
+        loopStack.push(targets);
+        try {
+            BitSet headerLive = new BitSet();
+            while (true) {
+                targets.continueLive = copy(headerLive);
+                BitSet bodyIn = transfer(fv.body(), headerLive);
+                bodyIn.or(headerLive);
+                if (bodyIn.equals(headerLive)) {
+                    return headerLive;
+                }
+                headerLive = bodyIn;
+            }
+        } finally {
+            loopStack.removeFirstOccurrence(targets);
+        }
+    }
+
+    private BitSet transferTry(TypedExpr.Try t, BitSet liveAfter) {
+        BitSet outerThrowLive = this.throwLive;
+        BitSet afterTryOrCatch =
+                t.finallyBody() != null ? transfer(t.finallyBody(), liveAfter) : copy(liveAfter);
+        BitSet uncaughtThrowLive =
+                t.finallyBody() != null
+                        ? transferWithoutRecording(t.finallyBody(), outerThrowLive)
+                        : copy(outerThrowLive);
+
+        // Inside catch bodies, throws propagate to finally (if any) then outer handler.
+        this.throwLive = uncaughtThrowLive;
+        if (t.finallyBody() != null) {
+            finallyStack.push(new ActiveFinally(t.finallyBody(), outerThrowLive));
+        }
+        BitSet tryThrowLive = copy(uncaughtThrowLive);
+        try {
+            for (TypedExpr.TypedCatch c : t.catches()) {
+                BitSet catchIn = transfer(c.body(), afterTryOrCatch);
+                kill(catchIn, c.binding());
+                tryThrowLive.or(catchIn);
+            }
+            this.throwLive = tryThrowLive;
+            return transfer(t.tryBody(), afterTryOrCatch);
+        } finally {
+            if (t.finallyBody() != null) {
+                finallyStack.pop();
+            }
+            this.throwLive = outerThrowLive;
+        }
+    }
+
+    private BitSet transferMatch(TypedExpr.Match m, BitSet liveAfter) {
+        BitSet fallthrough;
+        if (m.elseArm() != null) {
+            fallthrough = transfer(m.elseArm().body(), liveAfter);
+            kill(fallthrough, m.elseArm().binding());
+        } else {
+            fallthrough = copy(liveAfter);
+        }
+        List<TypedExpr.TypedMatchArm> arms = m.arms();
+        for (int i = arms.size() - 1; i >= 0; i--) {
+            TypedExpr.TypedMatchArm arm = arms.get(i);
+            BitSet bodyIn = transfer(arm.body(), liveAfter);
+            BitSet afterPat =
+                    arm.guard() != null
+                            ? transfer(arm.guard(), union(bodyIn, fallthrough))
+                            : bodyIn;
+            killAll(afterPat, arm.boundVars());
+            killPatternBindings(afterPat, arm.pattern());
+            BitSet beforePat = union(afterPat, fallthrough);
+            fallthrough = transferPatternReverse(arm.pattern(), beforePat);
+        }
+        return transfer(m.scrutinee(), fallthrough);
+    }
+
+    private void killPatternBindings(BitSet live, TypedPattern pattern) {
+        if (pattern == null) {
+            return;
+        }
+        switch (pattern) {
+            case TypedPattern.Bind b -> {
+                kill(live, b.binding());
+                killPatternBindings(live, b.nested());
+            }
+            case TypedPattern.TypeTest tt -> killPatternBindings(live, tt.nested());
+            case TypedPattern.RecordDestructure rd -> {
+                kill(live, rd.wholeBinding());
+                for (TypedPattern.FieldSubPattern f : rd.fields()) {
+                    killPatternBindings(live, f.pattern());
+                }
+            }
+            case TypedPattern.SeqDestructure sd -> {
+                kill(live, sd.wholeBinding());
+                kill(live, sd.restBinding());
+                for (TypedPattern p : sd.prefix()) {
+                    killPatternBindings(live, p);
+                }
+            }
+            case TypedPattern.Or or -> {
+                for (TypedPattern alt : or.alternatives()) {
+                    killPatternBindings(live, alt);
+                }
+            }
+            case TypedPattern.Value ignored -> {}
+            case TypedPattern.Range ignored -> {}
+            case TypedPattern.Relational ignored -> {}
+            case TypedPattern.InCollection ignored -> {}
+        }
+    }
+
+    private BitSet transferPatternReverse(TypedPattern pattern, BitSet liveAfter) {
+        if (pattern == null) {
+            return copy(liveAfter);
+        }
+        return switch (pattern) {
+            case TypedPattern.Bind b -> transferPatternReverse(b.nested(), liveAfter);
+            case TypedPattern.Value v -> transfer(v.expr(), liveAfter);
+            case TypedPattern.Range r -> {
+                BitSet cur = transfer(r.step(), liveAfter);
+                cur = transfer(r.high(), cur);
+                yield transfer(r.low(), cur);
+            }
+            case TypedPattern.Relational rel -> transfer(rel.rhs(), liveAfter);
+            case TypedPattern.InCollection ic -> transfer(ic.container(), liveAfter);
+            case TypedPattern.TypeTest tt -> transferPatternReverse(tt.nested(), liveAfter);
+            case TypedPattern.RecordDestructure rd -> {
+                BitSet cur = copy(liveAfter);
+                List<TypedPattern.FieldSubPattern> fields = rd.fields();
+                for (int i = fields.size() - 1; i >= 0; i--) {
+                    cur = transferPatternReverse(fields.get(i).pattern(), cur);
+                }
+                yield cur;
+            }
+            case TypedPattern.SeqDestructure sd -> {
+                BitSet cur = copy(liveAfter);
+                List<TypedPattern> prefix = sd.prefix();
+                for (int i = prefix.size() - 1; i >= 0; i--) {
+                    cur = transferPatternReverse(prefix.get(i), cur);
+                }
+                yield cur;
+            }
+            case TypedPattern.Or or -> {
+                BitSet cur = copy(liveAfter);
+                List<TypedPattern> alts = or.alternatives();
+                for (int i = alts.size() - 1; i >= 0; i--) {
+                    cur = union(cur, transferPatternReverse(alts.get(i), cur));
+                }
+                yield cur;
+            }
+        };
+    }
+
+    private void useCallableCaptures(BitSet set, int callableId) {
+        if (tree == null || callableId < 0) {
+            return;
+        }
+        TypedCallable c = tree.callable(callableId);
+        if (c != null) {
+            useAll(set, c.capturedBindings());
+        }
+    }
+
+    private void useTypeDeclCaptures(BitSet set, int typeDeclId) {
+        if (tree == null || typeDeclId < 0) {
+            return;
+        }
+        TypedTypeDecl td = tree.typeDecl(typeDeclId);
+        if (td != null) {
+            useAll(set, td.capturedBindings());
+        }
+    }
+}
