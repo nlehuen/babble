@@ -1,0 +1,808 @@
+;; Internal Layer 1: CESU-8 codec, BASE/CHECK stepping, mergesort, and lazy iterators for DaTrie.
+
+def colList = import("./col_list.ba")
+
+export def ROOT: int = 1
+export def TERM_CODE: int = 0
+export def MAX_CODE: int = 256
+export def MAX_FREE_PROBES: int = 512
+
+export def u8 = fn axiom pure nothrow (v: int): byte -> (byte((v << 24) >> 24))
+
+export def encodeCesu8 = fn (s: string): array of byte -> (
+    def n = s.length()
+    var byteLen = 0
+    var i = 0
+    while i < n then (
+        def u = int(s.charAt(i))
+        if u < 128 then (byteLen += 1) else if u < 2048 then (byteLen += 2) else (byteLen += 3)
+        i += 1
+    )
+    def out = array of byte (byteLen)
+    var pos = 0
+    i = 0
+    while i < n then (
+        def u = int(s.charAt(i))
+        if u < 128 then (
+            out.set(pos, u8(u))
+            pos += 1
+        ) else if u < 2048 then (
+            out.set(pos, u8(192 | (u >>> 6)))
+            out.set(pos + 1, u8(128 | (u & 63)))
+            pos += 2
+        ) else (
+            out.set(pos, u8(224 | (u >>> 12)))
+            out.set(pos + 1, u8(128 | ((u >>> 6) & 63)))
+            out.set(pos + 2, u8(128 | (u & 63)))
+            pos += 3
+        )
+        i += 1
+    )
+    out
+)
+
+export def decodeCesu8 = fn (buf: array of byte, len: int): string -> (
+    if len == 0 then (return "")
+    def chars = array of char (len)
+    var outLen = 0
+    var i = 0
+    while i < len then (
+        def b0 = int(buf.get(i)) & 255
+        if b0 < 128 then (
+            chars.set(outLen, char(b0))
+            outLen += 1
+            i += 1
+        ) else if b0 < 224 then (
+            def b1 = int(buf.get(i + 1)) & 255
+            chars.set(outLen, char(((b0 & 31) << 6) | (b1 & 63)))
+            outLen += 1
+            i += 2
+        ) else (
+            def b1 = int(buf.get(i + 1)) & 255
+            def b2 = int(buf.get(i + 2)) & 255
+            chars.set(outLen, char(((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)))
+            outLen += 1
+            i += 3
+        )
+    )
+    java.lang.String.copyValueOf(chars, 0, outLen)
+)
+
+export def compareByteArrays = fn (a: array of byte, b: array of byte): int -> (
+    def na = a.size()
+    def nb = b.size()
+    def lim = if na < nb then (na) else (nb)
+    var i = 0
+    while i < lim then (
+        def ba = int(a.get(i)) & 255
+        def bb = int(b.get(i)) & 255
+        if ba != bb then (return if ba < bb then (-1) else (1))
+        i += 1
+    )
+    if na < nb then (-1) else if na > nb then (1) else (0)
+)
+
+export def codeAt = fn (bytes: array of byte, depth: int): int -> (
+    if depth < bytes.size() then ((int(bytes.get(depth)) & 255) + 1) else (TERM_CODE)
+)
+
+export def growIntArray = fn (src: array of int, newCap: int): array of int -> (
+    def dst = array of int (newCap)
+    var i = 0
+    def n = src.size()
+    while i < n then (
+        dst.set(i, src.get(i))
+        i += 1
+    )
+    dst
+)
+
+export def growByteArray = fn (src: array of byte, used: int, newCap: int): array of byte -> (
+    def dst = array of byte (newCap)
+    var i = 0
+    while i < used then (
+        dst.set(i, src.get(i))
+        i += 1
+    )
+    dst
+)
+
+;; Result of stepping one UTF-16 char in BASE/CHECK:
+;;   state >= 0: next internal state (remCount == 0)
+;;   state == -1: no transition
+;;   state <= -2: hit separate leaf at (-state - 2) with remCount (0..2) leftover bytes of this char
+export def StepResult = record (
+    state: int,
+    rem1: int,
+    rem2: int,
+    remCount: int
+) ()
+
+export def stepChar = fn (base: array of int, check: array of int, s: int, u: int): StepResult -> (
+    def cap = base.size()
+    if u < 128 then (
+        def t = base.get(s) + u + 1
+        if t >= cap or check.get(t) != s then (return StepResult(-1, 0, 0, 0))
+        return StepResult(if base.get(t) < 0 then (-t - 2) else (t), 0, 0, 0)
+    )
+    if u < 2048 then (
+        def b0 = 192 | (u >>> 6)
+        def b1 = 128 | (u & 63)
+        def t0 = base.get(s) + b0 + 1
+        if t0 >= cap or check.get(t0) != s then (return StepResult(-1, 0, 0, 0))
+        if base.get(t0) < 0 then (return StepResult(-t0 - 2, b1, 0, 1))
+        def t1 = base.get(t0) + b1 + 1
+        if t1 >= cap or check.get(t1) != t0 then (return StepResult(-1, 0, 0, 0))
+        return StepResult(if base.get(t1) < 0 then (-t1 - 2) else (t1), 0, 0, 0)
+    )
+    def b0 = 224 | (u >>> 12)
+    def b1 = 128 | ((u >>> 6) & 63)
+    def b2 = 128 | (u & 63)
+    def t0 = base.get(s) + b0 + 1
+    if t0 >= cap or check.get(t0) != s then (return StepResult(-1, 0, 0, 0))
+    if base.get(t0) < 0 then (return StepResult(-t0 - 2, b1, b2, 2))
+    def t1 = base.get(t0) + b1 + 1
+    if t1 >= cap or check.get(t1) != t0 then (return StepResult(-1, 0, 0, 0))
+    if base.get(t1) < 0 then (return StepResult(-t1 - 2, b2, 0, 1))
+    def t2 = base.get(t1) + b2 + 1
+    if t2 >= cap or check.get(t2) != t1 then (return StepResult(-1, 0, 0, 0))
+    StepResult(if base.get(t2) < 0 then (-t2 - 2) else (t2), 0, 0, 0)
+)
+
+export def matchTailText = fn (
+    tailData: array of byte,
+    tOff: int,
+    tLen: int,
+    text: string,
+    nextCharIdx: int,
+    rem1: int,
+    rem2: int,
+    remCount: int
+): int -> (
+    var ti = 0
+    if remCount >= 1 then (
+        if ti >= tLen or (int(tailData.get(tOff + ti)) & 255) != rem1 then (return -1)
+        ti += 1
+    )
+    if remCount == 2 then (
+        if ti >= tLen or (int(tailData.get(tOff + ti)) & 255) != rem2 then (return -1)
+        ti += 1
+    )
+    var ci = nextCharIdx
+    def n = text.length()
+    while ti < tLen then (
+        if ci >= n then (return -1)
+        def u = int(text.charAt(ci))
+        if u < 128 then (
+            if (int(tailData.get(tOff + ti)) & 255) != u then (return -1)
+            ti += 1
+        ) else if u < 2048 then (
+            if ti + 1 >= tLen then (return -1)
+            if (int(tailData.get(tOff + ti)) & 255) != (192 | (u >>> 6)) then (return -1)
+            if (int(tailData.get(tOff + ti + 1)) & 255) != (128 | (u & 63)) then (return -1)
+            ti += 2
+        ) else (
+            if ti + 2 >= tLen then (return -1)
+            if (int(tailData.get(tOff + ti)) & 255) != (224 | (u >>> 12)) then (return -1)
+            if (int(tailData.get(tOff + ti + 1)) & 255) != (128 | ((u >>> 6) & 63)) then (return -1)
+            if (int(tailData.get(tOff + ti + 2)) & 255) != (128 | (u & 63)) then (return -1)
+            ti += 3
+        )
+        ci += 1
+    )
+    ci
+)
+
+export def DaTrieEntryIterator of V = class (
+    private def base: array of int,
+    private def check: array of int,
+    private def bounds: array of int,
+    private def tailData: array of byte,
+    private def tailOff: array of int,
+    private def tailLen: array of int,
+    private def tailVals: array of ((colList.Box of V)?),
+    startState: int,
+    prefixBytes: array of byte,
+    prefixUsedLen: int,
+    private def modCnt: colList.ModCounter,
+    private def expectedMod: int
+) implements Iterator of (colList.MapEntry of (string, V)) (
+    private var stateStack: array of int = array of int (32)
+    private var codeStack: array of int = array of int (32)
+    private var maxStack: array of int = array of int (32)
+    private var sp: int = 0
+    private var keyBuf: array of byte = array of byte (if prefixUsedLen > 32 then (prefixUsedLen * 2) else (32))
+    private var keyLen: int = 0
+    private var ready: bool = false
+    private var curKey: string = ""
+    private var curVal: (colList.Box of V)? = null
+    private var singleState: int = -1
+
+    private def ensureKeyBuf = fn mut (needed: int): null -> (
+        if needed <= this.keyBuf.size() then (return null)
+        var newCap = this.keyBuf.size() * 2
+        while newCap < needed then (newCap *= 2)
+        this.keyBuf = growByteArray(this.keyBuf, this.keyLen, newCap)
+        null
+    )
+
+    private def pushFrame = fn mut (s: int): null -> (
+        def b = this.bounds.get(s)
+        if b < 0 then (return null)
+        if this.sp >= this.stateStack.size() then (
+            def newCap = this.stateStack.size() * 2
+            this.stateStack = growIntArray(this.stateStack, newCap)
+            this.codeStack = growIntArray(this.codeStack, newCap)
+            this.maxStack = growIntArray(this.maxStack, newCap)
+        )
+        this.stateStack.set(this.sp, s)
+        this.codeStack.set(this.sp, b >>> 9)
+        this.maxStack.set(this.sp, b & 511)
+        this.sp += 1
+        null
+    )
+
+    private def formatLeafKey = fn mut (extraByte: int, tid: int): string -> (
+        def tOff = this.tailOff.get(tid)
+        def tLen = this.tailLen.get(tid)
+        def hasExtra = if extraByte >= 0 then (1) else (0)
+        def total = this.keyLen + hasExtra + tLen
+        this.ensureKeyBuf(total)
+        var pos = this.keyLen
+        if hasExtra == 1 then (
+            this.keyBuf.set(pos, u8(extraByte))
+            pos += 1
+        )
+        var i = 0
+        while i < tLen then (
+            this.keyBuf.set(pos + i, this.tailData.get(tOff + i))
+            i += 1
+        )
+        decodeCesu8(this.keyBuf, total)
+    )
+
+    private def advance = fn mut (): null -> (
+        this.ready = false
+        if this.singleState >= 0 then (
+            def s = this.singleState
+            this.singleState = -1
+            def tid = -this.base.get(s) - 1
+            this.curKey = this.formatLeafKey(-1, tid)
+            this.curVal = this.tailVals.get(tid)
+            this.ready = true
+            return null
+        )
+        def cap = this.base.size()
+        while this.sp > 0 then (
+            def top = this.sp - 1
+            def s = this.stateStack.get(top)
+            def c = this.codeStack.get(top)
+            def maxC = this.maxStack.get(top)
+            if c > maxC then (
+                this.sp -= 1
+                if this.sp > 0 then (this.keyLen -= 1)
+            ) else (
+                this.codeStack.set(top, c + 1)
+                def t = this.base.get(s) + c
+                if t < cap and this.check.get(t) == s then (
+                    if c == TERM_CODE then (
+                        def tid = -this.base.get(t) - 1
+                        this.curKey = decodeCesu8(this.keyBuf, this.keyLen)
+                        this.curVal = this.tailVals.get(tid)
+                        this.ready = true
+                        return null
+                    ) else (
+                        def bVal = c - 1
+                        if this.base.get(t) < 0 then (
+                            def tid = -this.base.get(t) - 1
+                            this.curKey = this.formatLeafKey(bVal, tid)
+                            this.curVal = this.tailVals.get(tid)
+                            this.ready = true
+                            return null
+                        ) else (
+                            this.ensureKeyBuf(this.keyLen + 1)
+                            this.keyBuf.set(this.keyLen, u8(bVal))
+                            this.keyLen += 1
+                            this.pushFrame(t)
+                        )
+                    )
+                )
+            )
+        )
+        null
+    )
+
+    init (
+        var i = 0
+        while i < prefixUsedLen then (
+            this.keyBuf.set(i, prefixBytes.get(i))
+            i += 1
+        )
+        this.keyLen = prefixUsedLen
+        if startState >= 0 then (
+            if this.base.get(startState) < 0 then (
+                this.singleState = startState
+            ) else (
+                this.pushFrame(startState)
+            )
+            this.advance()
+        )
+    )
+
+    def hasNext = fn (): bool -> (this.ready)
+
+    def next = fn mut (): colList.MapEntry of (string, V) -> (
+        if this.modCnt.value != this.expectedMod then (
+            throw exception("ConcurrentModificationException")
+        )
+        if not this.ready then (throw exception("No more elements"))
+        def e = colList.MapEntry(this.curKey, this.curVal!.value)
+        this.advance()
+        e
+    )
+)
+
+export def DaTrieKeyIterator of V = class (
+    shared entries: Iterable of (colList.MapEntry of (string, V))
+) implements Iterator of string (
+    private def src: Iterator of (colList.MapEntry of (string, V)) = entries.iterator()
+    def hasNext = fn (): bool -> (this.src.hasNext())
+    def next = fn mut (): string -> (this.src.next().key)
+)
+
+export def DaTrieCommonPrefixIterator of V = class (
+    private def base: array of int,
+    private def check: array of int,
+    private def tailData: array of byte,
+    private def tailOff: array of int,
+    private def tailLen: array of int,
+    private def tailVals: array of ((colList.Box of V)?),
+    private def text: string,
+    private def modCnt: colList.ModCounter,
+    private def expectedMod: int
+) implements Iterator of (colList.MapEntry of (string, V)) (
+    private var state: int = ROOT
+    private var charIdx: int = 0
+    private var checkedRoot: bool = false
+    private var done: bool = false
+    private var ready: bool = false
+    private var curEntry: (colList.MapEntry of (string, V))? = null
+
+    private def advance = fn mut (): null -> (
+        this.ready = false
+        if this.done then (return null)
+        def cap = this.base.size()
+        if not this.checkedRoot then (
+            this.checkedRoot = true
+            def t0 = this.base.get(ROOT) + TERM_CODE
+            if t0 < cap and this.check.get(t0) == ROOT then (
+                def tid = -this.base.get(t0) - 1
+                this.curEntry = colList.MapEntry("", this.tailVals.get(tid)!.value)
+                this.ready = true
+                return null
+            )
+        )
+        def n = this.text.length()
+        while this.charIdx < n then (
+            def u = int(this.text.charAt(this.charIdx))
+            this.charIdx += 1
+            def step = stepChar(this.base, this.check, this.state, u)
+            if step.state == -1 then (
+                this.done = true
+                return null
+            )
+            if step.state < -1 then (
+                this.done = true
+                def leaf = -step.state - 2
+                def tid = -this.base.get(leaf) - 1
+                def endChar = matchTailText(
+                    this.tailData,
+                    this.tailOff.get(tid),
+                    this.tailLen.get(tid),
+                    this.text,
+                    this.charIdx,
+                    step.rem1,
+                    step.rem2,
+                    step.remCount
+                )
+                if endChar >= 0 then (
+                    this.curEntry = colList.MapEntry(
+                        this.text.substring(0, endChar),
+                        this.tailVals.get(tid)!.value
+                    )
+                    this.ready = true
+                )
+                return null
+            )
+            this.state = step.state
+            def t0 = this.base.get(this.state) + TERM_CODE
+            if t0 < cap and this.check.get(t0) == this.state then (
+                def tid = -this.base.get(t0) - 1
+                this.curEntry = colList.MapEntry(
+                    this.text.substring(0, this.charIdx),
+                    this.tailVals.get(tid)!.value
+                )
+                this.ready = true
+                return null
+            )
+        )
+        this.done = true
+        null
+    )
+
+    init (
+        this.advance()
+    )
+
+    def hasNext = fn (): bool -> (this.ready)
+
+    def next = fn mut (): colList.MapEntry of (string, V) -> (
+        if this.modCnt.value != this.expectedMod then (
+            throw exception("ConcurrentModificationException")
+        )
+        if not this.ready then (throw exception("No more elements"))
+        def e = this.curEntry!
+        this.advance()
+        e
+    )
+)
+
+export def DaTriePrefixEntriesIterable of V = class (
+    private def base: array of int,
+    private def check: array of int,
+    private def bounds: array of int,
+    private def tailData: array of byte,
+    private def tailOff: array of int,
+    private def tailLen: array of int,
+    private def tailVals: array of ((colList.Box of V)?),
+    private def startState: int,
+    private def prefixBytes: array of byte,
+    private def prefixUsedLen: int,
+    private def modCnt: colList.ModCounter,
+    private def expectedMod: int
+) implements Iterable of (colList.MapEntry of (string, V)) (
+    def iterator = fn shared (): Iterator of (colList.MapEntry of (string, V)) -> (
+        DaTrieEntryIterator(
+            this.base,
+            this.check,
+            this.bounds,
+            this.tailData,
+            this.tailOff,
+            this.tailLen,
+            this.tailVals,
+            this.startState,
+            this.prefixBytes,
+            this.prefixUsedLen,
+            this.modCnt,
+            this.expectedMod
+        )
+    )
+)
+
+export def DaTrieKeyIterable of V = class (
+    private def src: Iterable of (colList.MapEntry of (string, V))
+) implements Iterable of string (
+    def iterator = fn shared (): Iterator of string -> (DaTrieKeyIterator(this.src))
+)
+
+export def DaTrieCommonPrefixIterable of V = class (
+    private def base: array of int,
+    private def check: array of int,
+    private def tailData: array of byte,
+    private def tailOff: array of int,
+    private def tailLen: array of int,
+    private def tailVals: array of ((colList.Box of V)?),
+    private def text: string,
+    private def modCnt: colList.ModCounter,
+    private def expectedMod: int
+) implements Iterable of (colList.MapEntry of (string, V)) (
+    def iterator = fn shared (): Iterator of (colList.MapEntry of (string, V)) -> (
+        DaTrieCommonPrefixIterator(
+            this.base,
+            this.check,
+            this.tailData,
+            this.tailOff,
+            this.tailLen,
+            this.tailVals,
+            this.text,
+            this.modCnt,
+            this.expectedMod
+        )
+    )
+)
+
+export def SortedEntries of V = record (
+    keys: array of ((array of byte)?),
+    vals: array of ((colList.Box of V)?),
+    count: int
+) ()
+
+;; Collect, stable bottom-up index mergesort, and last-wins deduplicate by unsigned CESU-8 order
+export def collectSortAndDedup = fn of V (
+    shared src: Iterable of (colList.MapEntry of (string, V))
+): SortedEntries of V -> (
+    def raw: list of (colList.MapEntry of (string, V)) = list()
+    for e in src then (raw.add(e))
+    def n = raw.size()
+    if n == 0 then (
+        return SortedEntries(
+            (array of ((array of byte)?))(0),
+            (array of ((colList.Box of V)?))(0),
+            0
+        )
+    )
+    def encoded = (array of ((array of byte)?))(n)
+    def order = array of int (n)
+    var idx = 0
+    while idx < n then (
+        encoded.set(idx, encodeCesu8(raw.get(idx).key))
+        order.set(idx, idx)
+        idx += 1
+    )
+    if n > 1 then (
+        def tmp = array of int (n)
+        var width = 1
+        while width < n then (
+            var lo = 0
+            while lo < n then (
+                var mid = lo + width
+                if mid > n then (mid = n)
+                var hi = lo + width * 2
+                if hi > n then (hi = n)
+                var i = lo
+                var j = mid
+                var k = lo
+                while i < mid and j < hi then (
+                    def oi = order.get(i)
+                    def oj = order.get(j)
+                    if compareByteArrays(encoded.get(oi)!, encoded.get(oj)!) <= 0 then (
+                        tmp.set(k, oi)
+                        i += 1
+                    ) else (
+                        tmp.set(k, oj)
+                        j += 1
+                    )
+                    k += 1
+                )
+                while i < mid then (
+                    tmp.set(k, order.get(i))
+                    i += 1
+                    k += 1
+                )
+                while j < hi then (
+                    tmp.set(k, order.get(j))
+                    j += 1
+                    k += 1
+                )
+                var c = lo
+                while c < hi then (
+                    order.set(c, tmp.get(c))
+                    c += 1
+                )
+                lo += width * 2
+            )
+            width *= 2
+        )
+    )
+    var uniqueCount = 0
+    var i = 0
+    while i < n then (
+        var j = i + 1
+        def oi = order.get(i)
+        while j < n and compareByteArrays(encoded.get(oi)!, encoded.get(order.get(j))!) == 0 then (
+            j += 1
+        )
+        order.set(uniqueCount, order.get(j - 1))
+        uniqueCount += 1
+        i = j
+    )
+    def outKeys = (array of ((array of byte)?))(uniqueCount)
+    def outVals = (array of ((colList.Box of V)?))(uniqueCount)
+    var u = 0
+    while u < uniqueCount then (
+        def srcIdx = order.get(u)
+        def e = raw.get(srcIdx)
+        outKeys.set(u, encodeCesu8(e.key))
+        outVals.set(u, colList.Box(e.value))
+        u += 1
+    )
+    SortedEntries(outKeys, outVals, uniqueCount)
+)
+
+export def BuiltDa of V = record (
+    base: array of int,
+    check: array of int,
+    bounds: array of int,
+    tailData: array of byte,
+    tailDataLen: int,
+    tailOff: array of int,
+    tailLen: array of int,
+    tailVals: array of ((colList.Box of V)?),
+    tailNextFree: array of int,
+    tailCount: int,
+    entryCount: int
+) ()
+
+;; Builds a dense, zero-relocation double-array + TAIL pool from strictly sorted unique entries.
+export def buildDenseDoubleArray = fn of V (
+    keys: array of ((array of byte)?),
+    shared vals: array of ((colList.Box of V)?),
+    n: int
+): BuiltDa of V -> (
+    var totalBytes = 0
+    var i = 0
+    while i < n then (
+        totalBytes += keys.get(i)!.size()
+        i += 1
+    )
+    def initCap = if n * 2 + 16 > 16 then (n * 2 + 16) else (16)
+    def tCap = if n + 4 > 16 then (n + 4) else (16)
+    def dataCap = if totalBytes + 16 > 64 then (totalBytes + 16) else (64)
+    var base = array of int (initCap)
+    var check = array of int (initCap)
+    var bounds = array of int (initCap)
+    base.set(0, 0)
+    check.set(0, 0)
+    bounds.set(0, -1)
+    base.set(ROOT, 2)
+    check.set(ROOT, ROOT)
+    bounds.set(ROOT, -1)
+    var k0 = 2
+    while k0 < initCap then (
+        def prev = if k0 == 2 then (0) else (k0 - 1)
+        def next = if k0 + 1 < initCap then (k0 + 1) else (0)
+        base.set(k0, -prev)
+        check.set(k0, -next)
+        bounds.set(k0, -1)
+        k0 += 1
+    )
+    check.set(0, -2)
+    base.set(0, -(initCap - 1))
+    def tailData = array of byte (dataCap)
+    var tailDataLen = 0
+    def tailOff = array of int (tCap)
+    def tailLen = array of int (tCap)
+    def tailVals = (array of ((colList.Box of V)?))(tCap)
+    def tailNextFree = array of int (tCap)
+    var tailCount = 0
+    if n > 0 then (
+        var loStack = array of int (16)
+        var hiStack = array of int (16)
+        var stStack = array of int (16)
+        var dpStack = array of int (16)
+        loStack.set(0, 0)
+        hiStack.set(0, n)
+        stStack.set(0, ROOT)
+        dpStack.set(0, 0)
+        var sp = 1
+        def codes = array of int (MAX_CODE + 1)
+        def gStart = array of int (MAX_CODE + 1)
+        def gEnd = array of int (MAX_CODE + 1)
+        while sp > 0 then (
+            sp -= 1
+            def lo = loStack.get(sp)
+            def hi = hiStack.get(sp)
+            def cur = stStack.get(sp)
+            def depth = dpStack.get(sp)
+            var k = 0
+            var idx = lo
+            while idx < hi then (
+                def c = codeAt(keys.get(idx)!, depth)
+                def start = idx
+                idx += 1
+                while idx < hi and codeAt(keys.get(idx)!, depth) == c then (idx += 1)
+                codes.set(k, c)
+                gStart.set(k, start)
+                gEnd.set(k, idx)
+                k += 1
+            )
+            def c0 = codes.get(0)
+            def cLast = codes.get(k - 1)
+            def minSlot = c0 + 2
+            var cap = base.size()
+            var foundBase = -1
+            var fs = -check.get(0)
+            var probes = 0
+            while fs != 0 and probes < MAX_FREE_PROBES then (
+                if fs >= minSlot then (
+                    def candBase = fs - c0
+                    var ok = true
+                    var cj = 1
+                    while cj < k then (
+                        def tj = candBase + codes.get(cj)
+                        if tj < cap and check.get(tj) > 0 then (
+                            ok = false
+                            break
+                        )
+                        cj += 1
+                    )
+                    if ok then (
+                        foundBase = candBase
+                        break
+                    )
+                )
+                fs = -check.get(fs)
+                probes += 1
+            )
+            if foundBase < 0 then (
+                foundBase = if cap > minSlot then (cap - c0) else (2)
+            )
+            def needed = foundBase + cLast + 1
+            if needed > cap then (
+                var newCap = cap * 2
+                while newCap < needed then (newCap *= 2)
+                base = growIntArray(base, newCap)
+                check = growIntArray(check, newCap)
+                bounds = growIntArray(bounds, newCap)
+                def lastFree = -base.get(0)
+                var gi = cap
+                while gi < newCap then (
+                    def prev = if gi == cap then (lastFree) else (gi - 1)
+                    def next = if gi + 1 < newCap then (gi + 1) else (0)
+                    base.set(gi, -prev)
+                    check.set(gi, -next)
+                    bounds.set(gi, -1)
+                    gi += 1
+                )
+                check.set(lastFree, -cap)
+                base.set(0, -(newCap - 1))
+            )
+            base.set(cur, foundBase)
+            bounds.set(cur, (c0 << 9) | cLast)
+            var j = 0
+            while j < k then (
+                def child = foundBase + codes.get(j)
+                def prev = -base.get(child)
+                def next = -check.get(child)
+                check.set(prev, -next)
+                base.set(next, -prev)
+                check.set(child, cur)
+                bounds.set(child, -1)
+                j += 1
+            )
+            j = k - 1
+            while j >= 0 then (
+                def c = codes.get(j)
+                def child = foundBase + c
+                def glo = gStart.get(j)
+                def ghi = gEnd.get(j)
+                if ghi - glo == 1 then (
+                    def kb = keys.get(glo)!
+                    def tStart = depth + 1
+                    def tLen = if c == TERM_CODE then (0) else (kb.size() - tStart)
+                    def tid = tailCount
+                    tailCount += 1
+                    var tOff = 0
+                    if tLen > 0 then (
+                        tOff = tailDataLen
+                        var ti = 0
+                        while ti < tLen then (
+                            tailData.set(tOff + ti, kb.get(tStart + ti))
+                            ti += 1
+                        )
+                        tailDataLen += tLen
+                    )
+                    tailOff.set(tid, tOff)
+                    tailLen.set(tid, tLen)
+                    tailVals.set(tid, vals.get(glo))
+                    base.set(child, -(tid + 1))
+                ) else (
+                    if sp >= loStack.size() then (
+                        def nextCap = loStack.size() * 2
+                        loStack = growIntArray(loStack, nextCap)
+                        hiStack = growIntArray(hiStack, nextCap)
+                        stStack = growIntArray(stStack, nextCap)
+                        dpStack = growIntArray(dpStack, nextCap)
+                    )
+                    loStack.set(sp, glo)
+                    hiStack.set(sp, ghi)
+                    stStack.set(sp, child)
+                    dpStack.set(sp, depth + 1)
+                    sp += 1
+                )
+                j -= 1
+            )
+        )
+    )
+    BuiltDa(base, check, bounds, tailData, tailDataLen, tailOff, tailLen, tailVals, tailNextFree, tailCount, n)
+)
