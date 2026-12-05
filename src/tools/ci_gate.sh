@@ -30,7 +30,21 @@
 #   --rebuild-image      Force rebuilding the CI container image.
 #   --fast               Skip JaCoCo instrumentation/coverage report (still runs all 4 unit modes,
 #                        4 JVM batest modes at -PO2, and Wasm 3.0 batest at -O1 and -O2 in parallel).
-#   --batest-filter <pat> Run only 4-mode JVM + Wasm batest matching <pat> (no coverage gate).
+#   --batest-filter <pat> Run only JVM + Wasm batest matching <pat> (no coverage gate).
+#   --test <pat>         Run only Java unit test class(es)/method(s) matching <pat> (implies
+#                        --unit-only unless --batest-filter is also given; no coverage gate).
+#   --mode <modes>       Comma-separated subset of modes to run: interpret, O0, O1, O2, wasm-O1,
+#                        wasm-O2 (aliases: jvm, wasm). Great for tight inner-loop iteration
+#                        (e.g., --mode interpret --batest-filter foo --skip-spotless).
+#   --modules <pl>       Comma-separated Maven reactor modules for Phase 1 build (and --test),
+#                        e.g. --modules babble-core,babble-tests (skips full 9-module install).
+#   --skip-build         Skip Phase 1 build/Spotless/Babblefmt/file-size check (reuse compiled jars).
+#   --skip-spotless      Skip Spotless and Babblefmt during Phase 1 for faster inner-loop builds.
+#   --report-only        Skip Phase 1 and Phase 2 and re-run Phase 3 batest-report on existing
+#                        JaCoCo .exec and shard files (preserves target/jacoco-*.exec).
+#   --inspect <classes>  Pass -Dbatest.inspect=<classes> to Phase 3 batest-report (prints full
+#                        per-class uncovered line/branch report; with --report-only, sets gate
+#                        thresholds to 0 so inspection always succeeds).
 #   --unit-only          Run only the 4 Java unit-test modes in parallel (skip batest).
 #   --batest-only        Run only the 4-mode JVM + Wasm batest, the unit-test coverage shard, and the
 #                        coverage gate (skip the 4 unit-test modes).
@@ -63,6 +77,13 @@ MIN_LOCAL_CPUS="${BABBLE_CI_MIN_LOCAL_CPUS:-3}"
 REBUILD_IMAGE=0
 FAST_MODE=0
 BATEST_FILTER=""
+UNIT_TEST_FILTER=""
+MODE_FILTER=""
+BUILD_MODULES=""
+SKIP_BUILD=0
+SKIP_SPOTLESS=0
+REPORT_ONLY=0
+INSPECT_CLASSES=""
 UNIT_ONLY=0
 BATEST_ONLY=0
 SKIP_WASM=0
@@ -140,6 +161,65 @@ while [[ $# -gt 0 ]]; do
             FORWARD_ARGS+=("$1" "$2")
             shift 2
             ;;
+        --test)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --test requires a test class/method pattern argument" >&2
+                exit 2
+            fi
+            if [[ -n "${UNIT_TEST_FILTER}" ]]; then
+                UNIT_TEST_FILTER="${UNIT_TEST_FILTER},$2"
+            else
+                UNIT_TEST_FILTER="$2"
+            fi
+            FORWARD_ARGS+=("$1" "$2")
+            shift 2
+            ;;
+        --mode)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --mode requires a comma-separated list of modes (interpret,O0,O1,O2,wasm-O1,wasm-O2,jvm,wasm)" >&2
+                exit 2
+            fi
+            if [[ -n "${MODE_FILTER}" ]]; then
+                MODE_FILTER="${MODE_FILTER},$2"
+            else
+                MODE_FILTER="$2"
+            fi
+            FORWARD_ARGS+=("$1" "$2")
+            shift 2
+            ;;
+        --modules)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --modules requires a comma-separated Maven module list" >&2
+                exit 2
+            fi
+            BUILD_MODULES="$2"
+            FORWARD_ARGS+=("$1" "$2")
+            shift 2
+            ;;
+        --skip-build)
+            SKIP_BUILD=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --skip-spotless)
+            SKIP_SPOTLESS=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --report-only)
+            REPORT_ONLY=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --inspect)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --inspect requires a comma-separated list of class names" >&2
+                exit 2
+            fi
+            INSPECT_CLASSES="$2"
+            FORWARD_ARGS+=("$1" "$2")
+            shift 2
+            ;;
         --unit-only)
             UNIT_ONLY=1
             FORWARD_ARGS+=("$1")
@@ -207,18 +287,28 @@ if [[ "${UNIT_ONLY}" -eq 1 && "${BATEST_ONLY}" -eq 1 ]]; then
     exit 2
 fi
 
+if [[ "${REPORT_ONLY}" -eq 1 && ( "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" ) ]]; then
+    echo "Error: --report-only cannot be combined with --unit-only, --batest-only, --batest-filter, --test, or --mode" >&2
+    exit 2
+fi
+
+if [[ -n "${UNIT_TEST_FILTER}" && "${BATEST_ONLY}" -eq 1 ]]; then
+    echo "Error: --test and --batest-only are mutually exclusive" >&2
+    exit 2
+fi
+
 if [[ "${DELEGATE_GITHUB}" -eq 1 && "${FORCE_LOCAL}" -eq 1 ]]; then
     echo "Error: --github and --local are mutually exclusive" >&2
     exit 2
 fi
 
 IS_FULL_GATE=1
-if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
+if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
     IS_FULL_GATE=0
 fi
 
 if [[ "${DELEGATE_GITHUB}" -eq 1 && "${IS_FULL_GATE}" -eq 0 ]]; then
-    echo "Error: --github always runs the full GitHub Actions workflow and cannot be combined with --fast, --unit-only, --batest-only, or --batest-filter" >&2
+    echo "Error: --github always runs the full GitHub Actions workflow and cannot be combined with narrowed/inner-loop options" >&2
     exit 2
 fi
 
@@ -500,25 +590,89 @@ if command -v node >/dev/null 2>&1; then
 fi
 JAVA_VER_LINE="$(java -version 2>&1 | head -n 1)"
 
+# Parse --mode filter into allowed mode flags.
+declare -A ALLOWED_MODES=()
+if [[ -n "${MODE_FILTER}" ]]; then
+    IFS=',' read -r -a _raw_modes <<< "${MODE_FILTER}"
+    for _m in "${_raw_modes[@]}"; do
+        case "${_m}" in
+            interpret|O0|O1|O2|wasm-O1|wasm-O2)
+                ALLOWED_MODES["${_m}"]=1
+                ;;
+            jvm)
+                ALLOWED_MODES[interpret]=1
+                ALLOWED_MODES[O0]=1
+                ALLOWED_MODES[O1]=1
+                ALLOWED_MODES[O2]=1
+                ;;
+            wasm)
+                ALLOWED_MODES[wasm-O1]=1
+                ALLOWED_MODES[wasm-O2]=1
+                ;;
+            *)
+                echo "Error: unknown --mode '${_m}' (expected interpret, O0, O1, O2, wasm-O1, wasm-O2, jvm, or wasm)" >&2
+                exit 2
+                ;;
+        esac
+    done
+fi
+
+mode_enabled() {
+    local m="$1"
+    if [[ -z "${MODE_FILTER}" ]]; then
+        return 0
+    fi
+    [[ -n "${ALLOWED_MODES[${m}]:-}" ]]
+}
+
 # Count how many parallel jobs will run in Phase 2 so we budget CPU/RAM cleanly.
 PLANNED_JOBS=()
-if [[ -n "${BATEST_FILTER}" ]]; then
-    PLANNED_JOBS+=(batest-interpreter batest-compiler-jvm-O0 batest-compiler-jvm-O1 batest-compiler-jvm-O2)
-    [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1 batest-compiler-wasm-O2)
-else
-    if [[ "${BATEST_ONLY}" -eq 0 ]]; then
-        PLANNED_JOBS+=(unit-interpreter unit-compiler-jvm-O0 unit-compiler-jvm-O1 unit-compiler-jvm-O2)
+if [[ "${REPORT_ONLY}" -eq 0 ]]; then
+    RUN_UNIT_JOBS=0
+    RUN_BATEST_JOBS=0
+    if [[ -n "${UNIT_TEST_FILTER}" && -n "${BATEST_FILTER}" ]]; then
+        RUN_UNIT_JOBS=1
+        RUN_BATEST_JOBS=1
+    elif [[ -n "${UNIT_TEST_FILTER}" ]]; then
+        RUN_UNIT_JOBS=1
+    elif [[ -n "${BATEST_FILTER}" ]]; then
+        RUN_BATEST_JOBS=1
+    else
+        [[ "${BATEST_ONLY}" -eq 0 ]] && RUN_UNIT_JOBS=1
+        [[ "${UNIT_ONLY}" -eq 0 ]] && RUN_BATEST_JOBS=1
     fi
-    if [[ "${UNIT_ONLY}" -eq 0 ]]; then
-        PLANNED_JOBS+=(batest-interpreter batest-compiler-jvm-O0 batest-compiler-jvm-O1 batest-compiler-jvm-O2)
-        [[ "${SKIP_WASM}" -eq 0 ]] && PLANNED_JOBS+=(batest-compiler-wasm-O1 batest-compiler-wasm-O2)
+
+    if [[ "${RUN_UNIT_JOBS}" -eq 1 ]]; then
+        mode_enabled interpret && PLANNED_JOBS+=(unit-interpreter)
+        mode_enabled O0 && PLANNED_JOBS+=(unit-compiler-jvm-O0)
+        mode_enabled O1 && PLANNED_JOBS+=(unit-compiler-jvm-O1)
+        mode_enabled O2 && PLANNED_JOBS+=(unit-compiler-jvm-O2)
+    fi
+    if [[ "${RUN_BATEST_JOBS}" -eq 1 ]]; then
+        mode_enabled interpret && PLANNED_JOBS+=(batest-interpreter)
+        mode_enabled O0 && PLANNED_JOBS+=(batest-compiler-jvm-O0)
+        mode_enabled O1 && PLANNED_JOBS+=(batest-compiler-jvm-O1)
+        mode_enabled O2 && PLANNED_JOBS+=(batest-compiler-jvm-O2)
+        if [[ "${SKIP_WASM}" -eq 0 ]]; then
+            mode_enabled wasm-O1 && PLANNED_JOBS+=(batest-compiler-wasm-O1)
+            mode_enabled wasm-O2 && PLANNED_JOBS+=(batest-compiler-wasm-O2)
+        fi
         # The single Java unit-test coverage shard feeding the combined (>= 90%) gate.
-        [[ "${FAST_MODE}" -eq 0 ]] && PLANNED_JOBS+=(unit-coverage)
+        if [[ "${FAST_MODE}" -eq 0 && -z "${BATEST_FILTER}" && -z "${UNIT_TEST_FILTER}" && -z "${MODE_FILTER}" ]]; then
+            PLANNED_JOBS+=(unit-coverage)
+        fi
     fi
+    [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
 fi
-[[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
 
 TOTAL_JOBS="${#PLANNED_JOBS[@]}"
+if [[ "${REPORT_ONLY}" -eq 0 && "${TOTAL_JOBS}" -eq 0 ]]; then
+    echo "Error: no jobs matched the selected filters (--mode '${MODE_FILTER}', --skip-wasm=${SKIP_WASM})" >&2
+    exit 2
+fi
+
+EFFECTIVE_JOBS="${TOTAL_JOBS}"
+(( EFFECTIVE_JOBS < 1 )) && EFFECTIVE_JOBS=1
 
 if [[ -n "${USER_JOBS}" ]]; then
     MAX_CONCURRENT="${USER_JOBS}"
@@ -526,11 +680,11 @@ else
     # Keep at least 2 cores per concurrent JVM when possible, up to all queued jobs.
     AUTO_JOBS=$(( NUM_CPUS / 2 ))
     (( AUTO_JOBS < 1 )) && AUTO_JOBS=1
-    (( AUTO_JOBS > TOTAL_JOBS )) && AUTO_JOBS="${TOTAL_JOBS}"
+    (( AUTO_JOBS > EFFECTIVE_JOBS )) && AUTO_JOBS="${EFFECTIVE_JOBS}"
     MAX_CONCURRENT="${AUTO_JOBS}"
 fi
 (( MAX_CONCURRENT < 1 )) && MAX_CONCURRENT=1
-(( MAX_CONCURRENT > TOTAL_JOBS )) && MAX_CONCURRENT="${TOTAL_JOBS}"
+(( MAX_CONCURRENT > EFFECTIVE_JOBS )) && MAX_CONCURRENT="${EFFECTIVE_JOBS}"
 
 if [[ -n "${USER_THREADS}" ]]; then
     THREADS_PER_JOB="${USER_THREADS}"
@@ -594,36 +748,75 @@ if [[ "${FORMAT_APPLY}" -eq 1 ]]; then
 fi
 
 # ------------------------------------------------------------------ Phase 1: build once + hygiene
-banner "Phase 1: Build once (Spotless check + compile + package + install)"
 P1_START="$(now_s)"
+P1_END="${P1_START}"
+if [[ "${REPORT_ONLY}" -eq 0 && "${SKIP_BUILD}" -eq 0 ]]; then
+    if [[ -n "${BUILD_MODULES}" ]]; then
+        banner "Phase 1: Build selected modules (${BUILD_MODULES})${SKIP_SPOTLESS:+ (spotless skipped)}"
+    elif [[ "${SKIP_SPOTLESS}" -eq 1 ]]; then
+        banner "Phase 1: Build once (compile + package + install; spotless skipped)"
+    else
+        banner "Phase 1: Build once (Spotless check + compile + package + install)"
+    fi
 
-# Run hard file-size audit alongside or just before packaging.
-if command -v python3 >/dev/null 2>&1 && [[ -f .agents/skills/periodic-refactor/scripts/audit_file_sizes.py ]]; then
-    python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
+    # Run hard file-size audit alongside or just before packaging.
+    if [[ "${SKIP_SPOTLESS}" -eq 0 ]] && command -v python3 >/dev/null 2>&1 && [[ -f .agents/skills/periodic-refactor/scripts/audit_file_sizes.py ]]; then
+        python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
+    fi
+
+    P1_MVN=("${MVN_BASE[@]}")
+    [[ -n "${BUILD_MODULES}" ]] && P1_MVN+=(-pl "${BUILD_MODULES}")
+    [[ "${SKIP_SPOTLESS}" -eq 1 ]] && P1_MVN+=(-Dspotless.check.skip=true)
+    "${P1_MVN[@]}" install -DskipTests
+
+    if [[ "${SKIP_SPOTLESS}" -eq 0 && -z "${BUILD_MODULES}" ]]; then
+        java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
+    fi
+    P1_END="$(now_s)"
+    echo "${C_GREEN}✓${C_RESET} Build$( (( SKIP_SPOTLESS == 0 )) && printf ' + Spotless' ) passed ($(fmt_duration $((P1_END - P1_START))))"
+elif [[ "${SKIP_BUILD}" -eq 1 && "${REPORT_ONLY}" -eq 0 ]]; then
+    echo "${C_YELLOW}Skipping Phase 1 build (--skip-build)${C_RESET}"
 fi
 
-"${MVN_BASE[@]}" install -DskipTests
-java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std
-P1_END="$(now_s)"
-echo "${C_GREEN}✓${C_RESET} Build + Spotless + Babblefmt passed ($(fmt_duration $((P1_END - P1_START))))"
-
-# Clean stale coverage/outcomes before parallel fan-out.
-rm -rf babble-*/target/jacoco-*.exec babble-tests/target/batest-report babble-tests/target/batest-shards "${LOG_DIR}"
-mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
+# Clean stale coverage/outcomes before parallel fan-out (preserve when --report-only).
+if [[ "${REPORT_ONLY}" -eq 0 ]]; then
+    if [[ "${IS_FULL_GATE}" -eq 1 || "${BATEST_ONLY}" -eq 1 ]]; then
+        rm -rf babble-*/target/jacoco-*.exec babble-tests/target/batest-report babble-tests/target/batest-shards "${LOG_DIR}"
+        mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
+    else
+        rm -rf "${LOG_DIR}"
+        mkdir -p "${LOG_DIR}"
+    fi
+else
+    mkdir -p "${LOG_DIR}"
+fi
 
 # ------------------------------------------------------------------ Phase 2: parallel fan-out
-banner "Phase 2: Running ${TOTAL_JOBS} test jobs in parallel (max ${MAX_CONCURRENT} concurrent)"
 P2_START="$(now_s)"
+P2_END="${P2_START}"
+FAILED_JOBS=()
+
+if [[ "${REPORT_ONLY}" -eq 0 ]]; then
+banner "Phase 2: Running ${TOTAL_JOBS} test job(s) in parallel (max ${MAX_CONCURRENT} concurrent)"
 
 UNIT_EXCLUDES="!BatestTestCase,!WasmBatestTestCase"
 if [[ "${SKIP_WASM}" -eq 1 ]]; then
     UNIT_EXCLUDES="${UNIT_EXCLUDES},!WasmCompilerTestCase"
+fi
+if [[ -n "${UNIT_TEST_FILTER}" ]]; then
+    UNIT_TEST_SPEC="${UNIT_TEST_FILTER}"
+    UNIT_FAIL_IF_NONE=(-Dsurefire.failIfNoSpecifiedTests=false)
+else
+    UNIT_TEST_SPEC="${UNIT_EXCLUDES}"
+    UNIT_FAIL_IF_NONE=()
 fi
 
 SUREFIRE_PLUGIN="org.apache.maven.plugins:maven-surefire-plugin"
 JACOCO_PLUGIN="org.jacoco:jacoco-maven-plugin"
 SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-crib"
 MULTI_MODE_MODULES="babble-cli,babble-tests"
+UNIT_INTERP_PL=()
+[[ -n "${BUILD_MODULES}" ]] && UNIT_INTERP_PL=(-pl "${BUILD_MODULES}")
 
 run_job_cmd() {
     local job="$1"
@@ -633,23 +826,23 @@ run_job_cmd() {
     rc=0
     case "${job}" in
         unit-interpreter)
-            "${MVN_BASE[@]}" "${SUREFIRE_PLUGIN}:test@default-test" \
-                -Dtest="${UNIT_EXCLUDES}" \
+            "${MVN_BASE[@]}" "${UNIT_INTERP_PL[@]}" "${SUREFIRE_PLUGIN}:test@default-test" \
+                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O1)
             "${MVN_BASE[@]}" -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
-                -Dtest="${UNIT_EXCLUDES}" \
+                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O0)
             "${MVN_BASE[@]}" -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
-                -Dtest="${UNIT_EXCLUDES}" \
+                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O2)
             "${MVN_BASE[@]}" -PO2 -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
-                -Dtest="${UNIT_EXCLUDES}" \
+                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-coverage)
@@ -665,7 +858,7 @@ run_job_cmd() {
             ) >"${log}" 2>&1 || rc=$?
             ;;
         batest-interpreter)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
+            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@default-test" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -678,7 +871,7 @@ run_job_cmd() {
             fi
             ;;
         batest-compiler-jvm-O1)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
+            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -691,7 +884,7 @@ run_job_cmd() {
             fi
             ;;
         batest-compiler-jvm-O0)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
+            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -704,7 +897,7 @@ run_job_cmd() {
             fi
             ;;
         batest-compiler-jvm-O2)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" ]]; then
+            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
                 "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -730,7 +923,11 @@ run_job_cmd() {
             ;;
         argon)
             (
-                mvn -B -f examples/raytracer/pom.xml package
+                local ray_mvn=(mvn -B -f examples/raytracer/pom.xml)
+                if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+                    ray_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+                fi
+                "${ray_mvn[@]}" package
                 java -jar examples/raytracer/target/raytracer-ppm.jar > "${LOG_DIR}/raytracer-jar.ppm"
                 cmp -s "${LOG_DIR}/raytracer-jar.ppm" examples/raytracer/assets/scene.ppm
                 if [[ "${SKIP_WASM}" -eq 0 ]]; then
@@ -787,17 +984,19 @@ ACTIVE_PIDS=()
 
 P2_END="$(now_s)"
 
-FAILED_JOBS=()
 for job in "${PLANNED_JOBS[@]}"; do
     read -r rc dur < "${LOG_DIR}/${job}.status"
     if [[ "${rc}" -ne 0 ]]; then
         FAILED_JOBS+=("${job}")
     fi
 done
+fi
 
 # ------------------------------------------------------------------ Phase 3: coverage & parity gate
 RUN_REPORT=0
-if [[ "${UNIT_ONLY}" -eq 0 && "${FAST_MODE}" -eq 0 && -z "${BATEST_FILTER}" ]]; then
+if [[ "${REPORT_ONLY}" -eq 1 ]]; then
+    RUN_REPORT=1
+elif [[ "${UNIT_ONLY}" -eq 0 && "${FAST_MODE}" -eq 0 && -z "${BATEST_FILTER}" && -z "${UNIT_TEST_FILTER}" && -z "${MODE_FILTER}" ]]; then
     RUN_REPORT=1
 fi
 
@@ -807,7 +1006,19 @@ if [[ "${RUN_REPORT}" -eq 1 ]]; then
     banner "Phase 3: 7-scope JaCoCo coverage (.batest >= 80%, combined >= 90%) & 4-way batest parity gate"
     P3_START="$(now_s)"
     REPORT_LOG="${LOG_DIR}/batest-report.log"
-    if "${MVN_BASE[@]}" -Pbatest -DskipTests -Dspotless.check.skip=true verify >"${REPORT_LOG}" 2>&1; then
+    REPORT_CMD=("${MVN_BASE[@]}" -Pbatest -DskipTests -Dspotless.check.skip=true)
+    if [[ -n "${INSPECT_CLASSES}" ]]; then
+        REPORT_CMD+=(-Dbatest.inspect="${INSPECT_CLASSES}")
+    fi
+    if [[ "${REPORT_ONLY}" -eq 1 ]]; then
+        REPORT_CMD+=(-pl babble-tests exec:java@batest-report)
+        if [[ -n "${INSPECT_CLASSES}" ]]; then
+            REPORT_CMD+=(-Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0)
+        fi
+    else
+        REPORT_CMD+=(verify)
+    fi
+    if "${REPORT_CMD[@]}" >"${REPORT_LOG}" 2>&1; then
         REPORT_RC=0
     else
         REPORT_RC=$?
@@ -819,10 +1030,17 @@ if [[ "${RUN_REPORT}" -eq 1 ]]; then
         echo "${C_GREEN}✓${C_RESET} batest-report passed ($(fmt_duration "${P3_DUR}"))"
         if [[ "${QUIET_REPORT}" -eq 0 && -f "${REPORT_LOG}" ]]; then
             echo ""
-            awk '/^=== BATEST RESULTS/{p=1} /^=== TOP UNCOVERED BY/{p=0} p' "${REPORT_LOG}"
+            if [[ -n "${INSPECT_CLASSES}" ]]; then
+                awk '/^=== INSPECT:/{p=1} p' "${REPORT_LOG}"
+            else
+                awk '/^=== BATEST RESULTS/{p=1} /^=== TOP UNCOVERED BY/{p=0} p' "${REPORT_LOG}"
+            fi
         fi
     else
         echo "${C_RED}✗${C_RESET} batest-report FAILED ($(fmt_duration "${P3_DUR}"), exit ${REPORT_RC})"
+        if [[ -n "${INSPECT_CLASSES}" && -f "${REPORT_LOG}" ]]; then
+            awk '/^=== INSPECT:/{p=1} p' "${REPORT_LOG}"
+        fi
         FAILED_JOBS+=("batest-report")
     fi
 fi
