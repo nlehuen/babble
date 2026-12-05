@@ -1115,16 +1115,26 @@ final class TypeAnnotations {
         return args;
     }
 
-    List<Capability> resolveTypeArgumentCapabilities(BabbleParser.TypeArgumentsContext ta) {
+    List<Capability> resolveTypeArgumentCapabilities(
+            BabbleParser.TypeArgumentsContext ta, ScopeNode scope) {
         if (ta.nonParenNullableType() != null) {
-            Capability cap =
-                    resolveCapOrReport(
-                            ta.capPrefix(), Capability.Position.STORED, ta.nonParenNullableType());
-            return List.of(cap);
+            return List.of(
+                    resolvePrefixOrAliasCap(
+                            ta.capPrefix(),
+                            extractSimpleType(ta.nonParenNullableType()),
+                            scope,
+                            Capability.Position.STORED,
+                            ta.nonParenNullableType()));
         }
         List<Capability> caps = new ArrayList<>(ta.type().size());
         for (BabbleParser.TypeContext arg : ta.type()) {
-            caps.add(resolveCapOrReport(arg.capPrefix(), Capability.Position.STORED, arg));
+            caps.add(
+                    resolvePrefixOrAliasCap(
+                            arg.capPrefix(),
+                            singleSimpleType(arg),
+                            scope,
+                            Capability.Position.STORED,
+                            arg));
         }
         return List.copyOf(caps);
     }
@@ -1420,49 +1430,37 @@ final class TypeAnnotations {
         }
         List<String> path = ScopeAnalysis.simpleTypePath(simple);
         Object resolved = TypeChecker.resolveName(null, path.get(0), scope);
+        Type t = null;
         if (resolved == null
                 && path.size() == 1
                 && checker.pass.preludeAtoms != null
                 && BlockScopes.isPreludeAtomType(path.get(0))
                 && checker.pass.preludeAtoms.summary() != null) {
-            return checker.pass.preludeAtoms.summary().exportType(path.get(0))
-                            instanceof Type.TypeAlias ta
-                    ? ta
-                    : null;
+            t = checker.pass.preludeAtoms.summary().exportType(path.get(0));
+        } else if (resolved instanceof BabbleParser.DefExpressionContext def) {
+            if (path.size() == 1 && def.value instanceof BabbleParser.TypeAliasExpressionContext) {
+                t = aliasOf(def);
+            } else if (fromModule(def.value, checker.scopeOf(def), 0)) {
+                t = typeThroughModule(checker.typeOfDeclaration(def), path, simple);
+            }
         }
-        if (!(resolved instanceof BabbleParser.DefExpressionContext def)) {
-            return null;
-        }
-        if (path.size() == 1 && def.value instanceof BabbleParser.TypeAliasExpressionContext) {
-            return aliasOf(def) instanceof Type.TypeAlias ta ? ta : null;
-        }
-        if (fromModule(def.value, checker.scopeOf(def), 0)) {
-            return typeThroughModule(checker.typeOfDeclaration(def), path, simple)
-                            instanceof Type.TypeAlias ta
-                    ? ta
-                    : null;
-        }
-        return null;
+        return t instanceof Type.TypeAlias ta ? ta : null;
     }
 
-    /** Whether {@code simple} resolves to a type alias whose target type is an array. */
     boolean resolvesToArrayAlias(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
         Type.TypeAlias ta = resolveTypeAlias(simple, scope);
         return ta != null && Type.withoutNull(ta.aliased()) instanceof Type.Array;
     }
 
-    /** Explicit capability carried by a {@link Type.TypeAlias} named by {@code simple}, or null. */
     Capability aliasCapability(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
         Type.TypeAlias ta = resolveTypeAlias(simple, scope);
         return ta != null ? ta.capability() : null;
     }
 
-    /** Explicit capability carried by a {@link Type.TypeAlias} named by {@code type}, or null. */
     Capability aliasCapability(BabbleParser.TypeContext type, ScopeNode scope) {
         return aliasCapability(singleSimpleType(type), scope);
     }
 
-    /** Whether {@code simple} resolves to a type alias carrying an explicit capability prefix. */
     boolean resolvesToCapabilityAlias(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
         return aliasCapability(simple, scope) != null;
     }
@@ -1473,12 +1471,9 @@ final class TypeAnnotations {
             ScopeNode scope,
             Capability.Position pos,
             ParserRuleContext at) {
-        if (prefix != null) {
-            return resolveCapOrReport(prefix, pos, at);
-        }
-        Capability aliasCap = aliasCapability(simple, scope);
+        Capability aliasCap = prefix == null ? aliasCapability(simple, scope) : null;
         if (aliasCap == null) {
-            return resolveCapOrReport(null, pos, at);
+            return resolveCapOrReport(prefix, pos, at);
         }
         if (pos != Capability.Position.STORED) {
             return aliasCap;
@@ -1486,12 +1481,13 @@ final class TypeAnnotations {
         return switch (aliasCap) {
             case MUT_BORROWED, MUT_SHARED -> Capability.MUT_SHARED;
             case CONST_SHARED -> Capability.CONST_SHARED;
-            case CONST_BORROWED -> {
-                checker.warn("Stored position cannot be borrowed: " + sourceText(at), at);
-                yield Capability.CONST_SHARED;
-            }
-            case CONST_UNIQUE, MUT_UNIQUE -> {
-                checker.warn("Stored position cannot be unique: " + sourceText(at), at);
+            case CONST_BORROWED, CONST_UNIQUE, MUT_UNIQUE -> {
+                checker.warn(
+                        "Stored position cannot be "
+                                + (aliasCap.isUnique() ? "unique" : "borrowed")
+                                + ": "
+                                + sourceText(at),
+                        at);
                 yield Capability.CONST_SHARED;
             }
         };
@@ -1499,11 +1495,14 @@ final class TypeAnnotations {
 
     private static BabbleParser.SimpleTypeContext simpleTypeArgSimple(
             BabbleParser.SimpleTypeContext simple, int index) {
-        ParserRuleContext argNode = simpleTypeArgNode(simple, index);
-        if (argNode instanceof BabbleParser.TypeContext tc) {
+        return extractSimpleType(simpleTypeArgNode(simple, index));
+    }
+
+    private static BabbleParser.SimpleTypeContext extractSimpleType(ParserRuleContext node) {
+        if (node instanceof BabbleParser.TypeContext tc) {
             return singleSimpleType(tc);
         }
-        return argNode instanceof BabbleParser.NonParenSimpleContext nps ? nps.simpleType() : null;
+        return node instanceof BabbleParser.NonParenSimpleContext nps ? nps.simpleType() : null;
     }
 
     /**
