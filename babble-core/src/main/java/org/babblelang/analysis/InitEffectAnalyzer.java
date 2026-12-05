@@ -333,6 +333,49 @@ final class InitEffectAnalyzer {
             w.accum.ctorStoredParams.or(prevCtorStored);
         }
         boolean imm = ec.javaResolver.isDeeplyImmutable(objExpr.type());
+        boolean capturesBorrowed = false;
+        boolean capturesMutOrVar = false;
+        if (objDecl != null && !objDecl.capturedBindings().isEmpty()) {
+            for (BindingId bid : objDecl.capturedBindings()) {
+                BindingInfo bi = w.tree.bindingInfo(bid);
+                if (bi != null && bi.isVar()) {
+                    capturesMutOrVar = true;
+                }
+                Capability cap = w.flow.bindingCap(bid);
+                if (cap != null) {
+                    if (cap.isBorrowed()) {
+                        capturesBorrowed = true;
+                    }
+                    if (cap.isMut()) {
+                        capturesMutOrVar = true;
+                    }
+                }
+            }
+        }
+        boolean hasMutField = false;
+        if (objDecl != null && objDecl.typeDescriptor() != null) {
+            for (TypeDescriptor.Member mem : objDecl.typeDescriptor().members.values()) {
+                if (!mem.isMethod() && (mem.isMutable() || mem.capability.isMut())) {
+                    hasMutField = true;
+                    break;
+                }
+            }
+        }
+        if (imm && !capturesBorrowed && !capturesMutOrVar) {
+            w.setCap(objExpr, Capability.CONST_SHARED);
+        } else {
+            Capability.Mutability objMut =
+                    (hasMutField || capturesMutOrVar)
+                            ? Capability.Mutability.MUT
+                            : Capability.Mutability.CONST;
+            Capability.Ownership objOwn =
+                    capturesBorrowed
+                            ? Capability.Ownership.BORROWED
+                            : (objUnique
+                                    ? Capability.Ownership.UNIQUE
+                                    : Capability.Ownership.SHARED);
+            w.setCap(objExpr, Capability.of(objMut, objOwn));
+        }
         if (imm && capturedRef.isEmpty()) {
             return ValueRef.EMPTY;
         }
@@ -473,7 +516,8 @@ final class InitEffectAnalyzer {
                 w.recordTargetMutation(ref, site, destination, site, innerShallow);
             }
             if (w.config.paramIndex().containsKey(decl)
-                    || w.config.pseudoForwarded().containsKey(decl)) {
+                    || w.config.pseudoForwarded().containsKey(decl)
+                    || typeDecl != null) {
                 captured = ValueRef.join(captured, ref.withoutSourceBinding());
             } else {
                 w.markStoredRef(ref, destination, site);
@@ -652,6 +696,28 @@ final class InitEffectAnalyzer {
                         innerSum != null ? innerSum.frameReadOwners() : Set.of(),
                         innerSum != null ? innerSum.frameWriteOwners() : Set.of(),
                         assignedVars);
+        boolean capturesBorrowed = false;
+        boolean capturesMutOrVar = false;
+        for (CaptureInfo.CapturedSlot slot : capturedSlots) {
+            if (slot.varBinding() != null || slot.capability().isMut()) {
+                capturesMutOrVar = true;
+            }
+            if (slot.capability().isBorrowed()) {
+                capturesBorrowed = true;
+            }
+        }
+        Capability closureCap;
+        if (capturesMutOrVar) {
+            closureCap =
+                    capturesBorrowed
+                            ? Capability.MUT_BORROWED
+                            : (frameLocal ? Capability.MUT_UNIQUE : Capability.MUT_SHARED);
+        } else if (capturesBorrowed) {
+            closureCap = Capability.CONST_BORROWED;
+        } else {
+            closureCap = Capability.CONST_SHARED;
+        }
+        w.setCap(lam, closureCap);
         if (capInfo == null && capturedElements.isEmpty()) {
             return ValueRef.EMPTY;
         }

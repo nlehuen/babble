@@ -309,7 +309,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         org.babblelang.analysis.ScopeAnalysis.unwrap(asBang.expression(0)));
         BabbleParser.NonParenTypeContext asBangRight =
                 Assertions.assertInstanceOf(
-                        BabbleParser.NonParenTypeContext.class, asBangExpr.right.nullableType(0));
+                        BabbleParser.NonParenTypeContext.class,
+                        asBangExpr.right.bareType().nullableType(0));
         BabbleParser.NonParenSimpleContext asBangNonParen =
                 Assertions.assertInstanceOf(
                         BabbleParser.NonParenSimpleContext.class,
@@ -336,7 +337,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         BabbleParser.SimpleTypeContext innerSimple =
                 Assertions.assertInstanceOf(
                                 BabbleParser.NonParenSimpleContext.class,
-                                ((BabbleParser.NonParenTypeContext) innerAs.right.nullableType(0))
+                                ((BabbleParser.NonParenTypeContext)
+                                                innerAs.right.bareType().nullableType(0))
                                         .nonParenNullableType())
                         .simpleType();
         Assertions.assertEquals(BabbleLexer.QUESTION, innerSimple.nullMod.getType());
@@ -354,7 +356,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         BabbleParser.SimpleTypeContext qBangSimple =
                 Assertions.assertInstanceOf(
                                 BabbleParser.NonParenSimpleContext.class,
-                                ((BabbleParser.NonParenTypeContext) qBangAs.right.nullableType(0))
+                                ((BabbleParser.NonParenTypeContext)
+                                                qBangAs.right.bareType().nullableType(0))
                                         .nonParenNullableType())
                         .simpleType();
         Assertions.assertEquals(BabbleLexer.QUESTION, qBangSimple.nullMod.getType());
@@ -369,7 +372,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 Assertions.assertInstanceOf(
                                 BabbleParser.NonParenSimpleContext.class,
                                 ((BabbleParser.NonParenTypeContext)
-                                                isBangExpr.right.nullableType(0))
+                                                isBangExpr.right.bareType().nullableType(0))
                                         .nonParenNullableType())
                         .simpleType();
         Assertions.assertEquals(BabbleLexer.BANG, isBangSimple.nullMod.getType());
@@ -589,7 +592,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 Assertions.assertInstanceOf(
                         BabbleParser.BindingPatternContext.class,
                         bindUnionMatch.caseClause(0).pattern().atomicPattern(0));
-        Assertions.assertEquals(2, unionBind.patternBindingType().type().nullableType().size());
+        Assertions.assertEquals(
+                2, unionBind.patternBindingType().type().bareType().nullableType().size());
     }
 
     @Test

@@ -219,12 +219,11 @@ final class ModalKindTable {
                 return ModalKind.NEVER;
             }
             ModalKind kind = ModalKind.ALWAYS;
-            for (int i = 0; i < ji.typeArguments().size(); i++) {
-                org.babblelang.analysis.model.Capability argCap = ji.typeArgCapability(i);
-                if (argCap.guaranteesDeepImmutability()) {
-                    continue;
+            for (Type ta : ji.typeArguments()) {
+                kind = kind.meet(kindOf(ta));
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
                 }
-                kind = kind.meet(kindOf(ji.typeArguments().get(i)));
             }
             return kind;
         }

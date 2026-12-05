@@ -6,6 +6,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
@@ -118,16 +119,19 @@ final class CollectionEffectAnalyzer {
                                 ? CallContract.ReturnRecipe.IMMUTABLE
                                 : new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
                         false);
-        return CallTransfer.apply(
-                contract,
-                CallTransfer.CallSiteInput.receiverless(
-                        call,
-                        "entry",
-                        immutableEntry ? Type.INT : Type.ANY,
-                        ValueRef.EMPTY,
-                        callArgs),
-                w.state,
-                w);
+        ValueRef out =
+                CallTransfer.apply(
+                        contract,
+                        CallTransfer.CallSiteInput.receiverless(
+                                call,
+                                "entry",
+                                immutableEntry ? Type.INT : Type.ANY,
+                                ValueRef.EMPTY,
+                                callArgs),
+                        w.state,
+                        w);
+        w.setCap(call, immutableEntry ? Capability.CONST_SHARED : Capability.MUT_UNIQUE);
+        return out;
     }
 
     private static ValueRef evalArrayFactoryCall(
@@ -222,12 +226,15 @@ final class CollectionEffectAnalyzer {
                         List.of(),
                         new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
                         false);
-        return CallTransfer.apply(
-                contract,
-                CallTransfer.CallSiteInput.receiverless(
-                        call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
-                w.state,
-                w);
+        ValueRef out =
+                CallTransfer.apply(
+                        contract,
+                        CallTransfer.CallSiteInput.receiverless(
+                                call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
+                        w.state,
+                        w);
+        w.setCap(call, Capability.MUT_UNIQUE);
+        return out;
     }
 
     private static ValueRef evalMutableCollectionFactoryCall(
@@ -386,6 +393,13 @@ final class CollectionEffectAnalyzer {
                                 hasNonNullComparator,
                                 eff);
             }
+            Capability expectedCap = null;
+            if (name == null
+                    && !spec.isMap
+                    && call.type() instanceof Type.JavaInstance ji
+                    && !ji.typeArgCapabilities().isEmpty()) {
+                expectedCap = ji.typeArgCapabilities().get(0);
+            }
             callArgs.add(
                     simplePreservingArg(
                             w,
@@ -394,6 +408,7 @@ final class CollectionEffectAnalyzer {
                             argExprs[i],
                             rawType,
                             argRefs[i],
+                            expectedCap,
                             candidates));
         }
         if (hasCapacity || ((hasFrom || hasElements) && spec.throwsOnElements)) {
@@ -423,12 +438,15 @@ final class CollectionEffectAnalyzer {
                         callbacks,
                         new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
                         false);
-        return CallTransfer.apply(
-                contract,
-                CallTransfer.CallSiteInput.receiverless(
-                        call, spec.kind, Type.ANY, ValueRef.EMPTY, callArgs),
-                w.state,
-                w);
+        ValueRef out =
+                CallTransfer.apply(
+                        contract,
+                        CallTransfer.CallSiteInput.receiverless(
+                                call, spec.kind, Type.ANY, ValueRef.EMPTY, callArgs),
+                        w.state,
+                        w);
+        w.setCap(call, Capability.MUT_UNIQUE);
+        return out;
     }
 
     private static Type extractFromKeyType(
@@ -557,6 +575,18 @@ final class CollectionEffectAnalyzer {
             Type type,
             ValueRef ref,
             List<CallTransfer.CallbackCandidate> candidates) {
+        return simplePreservingArg(w, idx, argText, expr, type, ref, null, candidates);
+    }
+
+    private static CallTransfer.CallArg simplePreservingArg(
+            CoreEffectAnalyzer w,
+            int idx,
+            String argText,
+            TypedExpr expr,
+            Type type,
+            ValueRef ref,
+            Capability expectedCap,
+            List<CallTransfer.CallbackCandidate> candidates) {
         String label = argText != null ? argText : w.tree.exprLabel(expr);
         return new CallTransfer.CallArg(
                 idx,
@@ -570,6 +600,7 @@ final class CollectionEffectAnalyzer {
                 false,
                 false,
                 w.capOf(expr),
+                expectedCap,
                 false,
                 -1,
                 candidates);
@@ -708,6 +739,8 @@ final class CollectionEffectAnalyzer {
             if (!imm) {
                 absorbed.set(i);
             }
+            Capability elemCap =
+                    call.type() instanceof Type.Array resArr ? resArr.elementCapability() : null;
             callArgs.add(
                     simplePreservingArg(
                             w,
@@ -716,6 +749,7 @@ final class CollectionEffectAnalyzer {
                             argExprs[i],
                             argType,
                             argRefs[i],
+                            elemCap,
                             List.of()));
         }
         try {
@@ -734,12 +768,15 @@ final class CollectionEffectAnalyzer {
                             List.of(),
                             new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
                             false);
-            return CallTransfer.apply(
-                    contract,
-                    CallTransfer.CallSiteInput.receiverless(
-                            call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
-                    w.state,
-                    w);
+            ValueRef out =
+                    CallTransfer.apply(
+                            contract,
+                            CallTransfer.CallSiteInput.receiverless(
+                                    call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
+                            w.state,
+                            w);
+            w.setCap(call, Capability.MUT_UNIQUE);
+            return out;
         } finally {
             w.flow.popOperands(paramsList.size());
         }
@@ -841,6 +878,7 @@ final class CollectionEffectAnalyzer {
                                     argExprs[i],
                                     t,
                                     argRefs[i],
+                                    isVal ? arr.elementCapability() : null,
                                     List.of()));
                 }
                 contract =
@@ -927,20 +965,29 @@ final class CollectionEffectAnalyzer {
                 return ValueRef.EMPTY;
             }
         }
-        return CallTransfer.apply(
-                contract,
-                CallTransfer.CallSiteInput.methodCall(
-                        call,
-                        methodName,
-                        methodName,
-                        resType,
-                        receiverExpr,
-                        w.tree.exprLabel(receiverExpr),
-                        recvType,
-                        recvRef,
-                        callArgs),
-                w.state,
-                w);
+        Capability recvCap = w.capOf(receiverExpr);
+        ValueRef out =
+                CallTransfer.apply(
+                        contract,
+                        CallTransfer.CallSiteInput.methodCall(
+                                call,
+                                methodName,
+                                methodName,
+                                resType,
+                                receiverExpr,
+                                w.tree.exprLabel(receiverExpr),
+                                recvType,
+                                recvCap,
+                                recvRef,
+                                callArgs),
+                        w.state,
+                        w);
+        if ("get".equals(methodName) && !ec.javaResolver.isDeeplyImmutable(resType)) {
+            w.setCap(call, Capability.adapt(recvCap, arr.elementCapability()));
+        } else {
+            w.setCap(call, Capability.CONST_SHARED);
+        }
+        return out;
     }
 
     static ValueRef evalCollectionMethodCall(
@@ -1053,11 +1100,16 @@ final class CollectionEffectAnalyzer {
                                 receiverExpr,
                                 w.tree.exprLabel(receiverExpr),
                                 w.effectiveType(receiverExpr),
+                                w.capOf(receiverExpr),
                                 recvRef,
                                 List.of())
                         : CallTransfer.CallSiteInput.receiverless(
                                 call, methodName, resType, ValueRef.EMPTY, List.of());
-        return CallTransfer.apply(contract, input, w.state, w);
+        ValueRef out = CallTransfer.apply(contract, input, w.state, w);
+        w.setCap(
+                call,
+                "iterator".equals(methodName) ? Capability.MUT_BORROWED : Capability.CONST_SHARED);
+        return out;
     }
 
     private static Class<?> rangeRuntimeClass(Type elemType) {

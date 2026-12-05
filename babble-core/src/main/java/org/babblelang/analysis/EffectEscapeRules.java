@@ -585,6 +585,107 @@ final class EffectEscapeRules {
         }
     }
 
+    /**
+     * Checks and applies a capability transfer ({@code BIP053} §4.3.1, §4.5, §4.6, §5.3 rule 11)
+     * from {@code srcRef}/{@code srcCap} into a slot expecting {@code dstCap}.
+     */
+    static boolean checkTransfer(
+            EffectFlowState state,
+            ValueRef srcRef,
+            Capability srcCap,
+            Capability dstCap,
+            Type srcType,
+            Type dstType,
+            String targetDesc,
+            Object siteKey,
+            EffectDiagnosticPort port) {
+        if (srcCap == null
+                || dstCap == null
+                || srcType == Type.ERROR
+                || dstType == Type.ERROR
+                || srcType == Type.NOTHING
+                || port.isDeeplyImmutable(srcType)
+                || port.isDeeplyImmutable(dstType)) {
+            return true;
+        }
+        boolean isTemporary = srcRef == null || srcRef.sourceBinding() == null;
+        Capability.TransferKind kind =
+                isTemporary
+                        ? Capability.transfer(srcCap, dstCap)
+                        : Capability.implicitTransfer(srcCap, dstCap);
+        if (kind == null) {
+            if (srcCap == Capability.MUT_UNIQUE && dstCap.isConst() && !dstCap.isBorrowed()) {
+                port.report(
+                        "Cannot freeze named binding without freeze(move(...)): expected "
+                                + dstCap.display()
+                                + ", got "
+                                + srcCap.display(),
+                        siteKey);
+            } else {
+                port.report(
+                        "Cannot transfer "
+                                + srcCap.display()
+                                + " to "
+                                + dstCap.display()
+                                + " ("
+                                + targetDesc
+                                + ")",
+                        siteKey);
+            }
+            return false;
+        }
+        if (kind == Capability.TransferKind.MOVE || kind == Capability.TransferKind.FREEZE) {
+            if (srcRef != null && !srcRef.isEmpty()) {
+                BorrowLiveness.BorrowConflict borrowConflict =
+                        BorrowLiveness.checkNotBorrowed(
+                                state.flow.heap,
+                                srcRef,
+                                srcRef.sourceBinding(),
+                                port.liveBindingsAt(siteKey),
+                                state.flow.env,
+                                state.flow.bindingCaps,
+                                state.flow.inFlightOperands);
+                if (borrowConflict != null) {
+                    String who =
+                            borrowConflict.inFlightOperand()
+                                    ? "an in-flight expression operand"
+                                    : port.bindingDisplayName(borrowConflict.conflictingBinding());
+                    port.report(
+                            "Cannot "
+                                    + (kind == Capability.TransferKind.MOVE ? "move" : "freeze")
+                                    + ": value is borrowed by "
+                                    + who,
+                            siteKey);
+                    return false;
+                }
+                Set<NodeId> pinned = port.pinnedNodesAt(siteKey);
+                if (!state.flow.heap.isDeeplyUnique(srcRef, pinned)) {
+                    String reason = state.flow.heap.deepUniquenessFailureReason(srcRef, pinned);
+                    port.report(
+                            "Cannot "
+                                    + (kind == Capability.TransferKind.MOVE
+                                            ? "transfer to unique"
+                                            : "freeze")
+                                    + (reason != null
+                                            ? ": " + reason
+                                            : ": value is not deeply unique"),
+                            siteKey);
+                    return false;
+                }
+            }
+        }
+        if (kind == Capability.TransferKind.DEMOTE
+                || (kind == Capability.TransferKind.FREEZE && dstCap.isShared())) {
+            if (srcRef != null && srcRef.sourceBinding() != null) {
+                Capability demoted =
+                        srcCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED;
+                state.flow.setBindingCap(srcRef.sourceBinding(), demoted);
+                demoteToShared(state, srcRef);
+            }
+        }
+        return true;
+    }
+
     private static boolean isConsumedUniqueParam(EffectFlowState state, int p) {
         return p >= 0
                 && p < state.accum.uniqueParams.length

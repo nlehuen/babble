@@ -464,10 +464,13 @@ public final class ScopeAnalysis {
     public static org.babblelang.analysis.model.Capability resolveCapPrefix(
             BabbleParser.CapPrefixContext cap,
             org.babblelang.analysis.model.Capability.Position pos) {
+        boolean explicitConst = cap != null && cap.CONST() != null;
         boolean mut = cap != null && cap.MUT() != null;
         boolean shared = cap != null && cap.SHARED() != null;
         boolean unique = cap != null && cap.UNIQUE() != null;
-        return org.babblelang.analysis.model.Capability.resolve(pos, mut, shared, unique);
+        boolean borrowed = cap != null && cap.BORROWED() != null;
+        return org.babblelang.analysis.model.Capability.resolve(
+                pos, explicitConst, mut, shared, unique, borrowed);
     }
 
     /** True when a class parameter declares a member field ({@code def} or {@code var}). */

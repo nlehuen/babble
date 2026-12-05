@@ -924,7 +924,9 @@ final class AxiomData {
         boolean inferredEffects = false;
         boolean volatileEff = false;
         boolean explicitPure = false;
+        boolean explicitConstReceiver = false;
         boolean mutReceiver = false;
+        boolean explicitBorrowedReceiver = false;
         boolean sharedReceiver = false;
         boolean nothrow = false;
         boolean uniqueReturn =
@@ -947,6 +949,8 @@ final class AxiomData {
                     case "..." -> inferredEffects = true;
                     case "volatile" -> volatileEff = true;
                     case "pure" -> explicitPure = true;
+                    case "const" -> explicitConstReceiver = true;
+                    case "borrowed" -> explicitBorrowedReceiver = true;
                     case "mut" -> mutReceiver = true;
                     case "shared" -> sharedReceiver = true;
                     case "nothrow" -> nothrow = true;
@@ -981,6 +985,12 @@ final class AxiomData {
             }
         }
 
+        if (explicitConstReceiver && mutReceiver) {
+            errors.report("const and mut cannot be combined", prefix);
+        }
+        if (explicitBorrowedReceiver && sharedReceiver) {
+            errors.report("borrowed and shared cannot be combined", prefix);
+        }
         if (io
                 && (inferredEffects
                         || explicitPure

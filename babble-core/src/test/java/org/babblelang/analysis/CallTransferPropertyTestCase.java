@@ -11,6 +11,7 @@ import java.util.Set;
 import org.babblelang.analysis.AliasHeap.NodeId;
 import org.babblelang.analysis.AliasHeap.Ownership;
 import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
@@ -24,7 +25,6 @@ import org.junit.jupiter.api.Test;
 class CallTransferPropertyTestCase {
 
     private static final Type MUTABLE_BOX = new Type.JavaInstance(ArrayList.class, List.of());
-    private static final Type FROZEN_BOX = Type.frozen(MUTABLE_BOX);
 
     private static final EffectSet PURE =
             EffectSet.ofInferred(
@@ -60,10 +60,7 @@ class CallTransferPropertyTestCase {
 
         @Override
         public boolean isDeeplyImmutable(Type type) {
-            return Type.isCoreScalar(type)
-                    || type instanceof Type.Frozen
-                    || type == Type.NULL
-                    || type == Type.NOTHING;
+            return Type.isCoreScalar(type) || type == Type.NULL || type == Type.NOTHING;
         }
     }
 
@@ -170,24 +167,30 @@ class CallTransferPropertyTestCase {
         CaptureInfo c1 =
                 CaptureInfo.of(
                         List.of(
-                                new CaptureInfo.CapturedSlot(n1, null, false, false, false, "p0"),
-                                new CaptureInfo.CapturedSlot(n2, null, true, true, false, "p1")),
+                                new CaptureInfo.CapturedSlot(
+                                        n1, null, false, false, Capability.MUT_SHARED, "p0"),
+                                new CaptureInfo.CapturedSlot(
+                                        n2, null, true, true, Capability.MUT_SHARED, "p1")),
                         Set.of(k1),
                         Set.of(),
                         Map.of());
         CaptureInfo c2 =
                 CaptureInfo.of(
                         List.of(
-                                new CaptureInfo.CapturedSlot(n2, null, true, false, true, "p1"),
-                                new CaptureInfo.CapturedSlot(n3, null, true, true, false, "p2")),
+                                new CaptureInfo.CapturedSlot(
+                                        n2, null, true, false, Capability.CONST_SHARED, "p1"),
+                                new CaptureInfo.CapturedSlot(
+                                        n3, null, true, true, Capability.MUT_SHARED, "p2")),
                         Set.of(),
                         Set.of(k2),
                         Map.of());
         CaptureInfo c3 =
                 CaptureInfo.of(
                         List.of(
-                                new CaptureInfo.CapturedSlot(n1, null, true, true, false, "p0"),
-                                new CaptureInfo.CapturedSlot(n4, null, false, false, false, "p3")),
+                                new CaptureInfo.CapturedSlot(
+                                        n1, null, true, true, Capability.MUT_SHARED, "p0"),
+                                new CaptureInfo.CapturedSlot(
+                                        n4, null, false, false, Capability.MUT_SHARED, "p3")),
                         Set.of(k3),
                         Set.of(k4),
                         Map.of());
@@ -258,18 +261,18 @@ class CallTransferPropertyTestCase {
         assertTrue(sStrong.accum.mutParams[0]);
     }
 
-    /** Law L3: Any slot with !allowsFrozen() always rejects a frozen argument/receiver/capture. */
+    /** Law L3: Capabilities enforce deep immutability and borrow/unique boundaries in Step 1/4. */
     @Test
     void lawL3_frozenDeepImmutability() {
-        List<CallContract.SlotMode> forbidden =
+        // const shared is rejected by mut, unique, and mut shared slots; const borrowed is also
+        // rejected by const shared (SHARED_READ).
+        List<CallContract.SlotMode> forbiddenForConstShared =
                 List.of(
                         CallContract.SlotMode.MUT_BORROW,
                         CallContract.SlotMode.SHALLOW_MUT,
                         CallContract.SlotMode.UNIQUE_CONSUME,
-                        CallContract.SlotMode.SHARED_READ,
                         CallContract.SlotMode.UNKNOWN);
-        for (CallContract.SlotMode mode : forbidden) {
-            assertFalse(mode.allowsFrozen(), "expected !allowsFrozen for " + mode);
+        for (CallContract.SlotMode mode : forbiddenForConstShared) {
             CallContract contract =
                     new CallContract(
                             PURE,
@@ -295,15 +298,28 @@ class CallTransferPropertyTestCase {
                             Type.INT,
                             ValueRef.EMPTY,
                             List.of(
-                                    CallTransfer.CallArg.simple(
-                                            0, "p0", "p0", new Object(), FROZEN_BOX, arg)));
+                                    new CallTransfer.CallArg(
+                                            0,
+                                            "p0",
+                                            "p0",
+                                            new Object(),
+                                            MUTABLE_BOX,
+                                            arg,
+                                            arg,
+                                            false,
+                                            false,
+                                            false,
+                                            Capability.CONST_SHARED,
+                                            false,
+                                            -1,
+                                            List.of())));
             CallTransfer.apply(contract, input, state, port);
             assertFalse(
                     port.diagnostics.isEmpty(),
-                    "frozen value must be rejected for slot mode " + mode);
+                    "const shared value must be rejected for slot mode " + mode);
         }
 
-        // Frozen captured slot on mut bound method must also be rejected in Step 1.
+        // Const captured slot on mut bound method must also be rejected in Step 1.
         EffectFlowState state = freshState(1, true);
         RecordingPort port = new RecordingPort();
         CaptureInfo cap =
@@ -314,7 +330,7 @@ class CallTransferPropertyTestCase {
                                         null,
                                         true,
                                         false,
-                                        true,
+                                        Capability.CONST_SHARED,
                                         "p0")),
                         Set.of(),
                         Set.of(),
@@ -342,8 +358,9 @@ class CallTransferPropertyTestCase {
                 state,
                 port);
         assertTrue(
-                port.diagnostics.stream().anyMatch(d -> d.contains("frozen")),
-                "Expected frozen diagnostic on mut capture, got: " + port.diagnostics);
+                port.diagnostics.stream()
+                        .anyMatch(d -> d.contains("const shared") || d.contains("Cannot mutate")),
+                "Expected const shared diagnostic on mut capture, got: " + port.diagnostics);
     }
 
     /** Law L4: Unified exclusivity catches aliasing across receiver, args, and CaptureInfo. */
@@ -363,7 +380,7 @@ class CallTransferPropertyTestCase {
                                         null,
                                         true,
                                         false,
-                                        false,
+                                        Capability.MUT_SHARED,
                                         "box")),
                         Set.of(),
                         Set.of(),
@@ -440,8 +457,21 @@ class CallTransferPropertyTestCase {
                         Type.INT,
                         ValueRef.EMPTY,
                         List.of(
-                                CallTransfer.CallArg.simple(
-                                        0, "u", "u", new Object(), MUTABLE_BOX, uniqArg))),
+                                new CallTransfer.CallArg(
+                                        0,
+                                        "u",
+                                        "u",
+                                        new Object(),
+                                        MUTABLE_BOX,
+                                        uniqArg,
+                                        uniqArg,
+                                        false,
+                                        false,
+                                        false,
+                                        Capability.CONST_UNIQUE,
+                                        false,
+                                        -1,
+                                        List.of()))),
                 state,
                 port);
 
@@ -548,7 +578,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of(returningBorrowed));
@@ -604,7 +634,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of(identity));
@@ -684,7 +714,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of(pureCand, CallTransfer.CallbackCandidate.UNKNOWN));
@@ -755,7 +785,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of(sharedParamCand));
@@ -786,7 +816,7 @@ class CallTransferPropertyTestCase {
                                         null,
                                         true,
                                         false,
-                                        false,
+                                        Capability.MUT_SHARED,
                                         "box")),
                         Set.of(),
                         Set.of(),
@@ -839,7 +869,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of(mutCand));
@@ -895,7 +925,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of());
@@ -911,7 +941,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of(mutRecvCand));
@@ -1034,7 +1064,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         0,
                         List.of());
@@ -1050,7 +1080,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         1,
                         List.of());
@@ -1139,7 +1169,7 @@ class CallTransferPropertyTestCase {
                         false,
                         false,
                         false,
-                        false,
+                        Capability.MUT_SHARED,
                         false,
                         -1,
                         List.of(samEscaping));
@@ -1157,7 +1187,8 @@ class CallTransferPropertyTestCase {
                         false,
                         null,
                         null,
-                        new Type.Frozen(MUTABLE_BOX),
+                        MUTABLE_BOX,
+                        Capability.CONST_SHARED,
                         freshWithExt,
                         ValueRef.EMPTY,
                         false,
@@ -1165,7 +1196,7 @@ class CallTransferPropertyTestCase {
                         Map.of()),
                 s4,
                 p4);
-        assertFalse(p4.diagnostics.isEmpty(), "expected frozen + escape diagnostics");
+        assertFalse(p4.diagnostics.isEmpty(), "expected const + escape diagnostics");
     }
 
     /**
@@ -1173,7 +1204,7 @@ class CallTransferPropertyTestCase {
      */
     @Test
     void callTransfer_initSelfSetFreshAbsorbRecvAndExternalReturn() {
-        // 1. constructingSelf + directThis unique arg + frozen non-Java shared arg + array.set
+        // 1. constructingSelf + directThis unique arg + borrowed non-Java shared arg + array.set
         // ctor.
         EffectFlowState s1 = freshState(1, true);
         s1.flow.constructingSelf = true;
@@ -1191,7 +1222,7 @@ class CallTransferPropertyTestCase {
                         Set.of(),
                         CallContract.SlotMode.MUT_BORROW,
                         new CallContract.SlotMode[] {
-                            CallContract.SlotMode.UNIQUE_CONSUME,
+                            new CallContract.SlotMode(true, false, false, true, true),
                             CallContract.SlotMode.SHARED_READ,
                             new CallContract.SlotMode(false, false, false, false, false)
                         },
@@ -1205,13 +1236,13 @@ class CallTransferPropertyTestCase {
                         "u",
                         "this",
                         new Object(),
-                        new Type.Frozen(MUTABLE_BOX),
+                        MUTABLE_BOX,
                         ValueRef.THIS,
                         ValueRef.THIS,
                         false,
                         false,
                         true,
-                        false,
+                        Capability.CONST_SHARED,
                         false,
                         -1,
                         List.of());
@@ -1221,18 +1252,32 @@ class CallTransferPropertyTestCase {
                         "s",
                         "fb",
                         new Object(),
-                        new Type.Frozen(MUTABLE_BOX),
+                        MUTABLE_BOX,
                         ValueRef.EMPTY,
                         ValueRef.EMPTY,
                         false,
                         false,
                         false,
-                        false,
+                        Capability.CONST_BORROWED,
                         false,
                         -1,
                         List.of());
         CallTransfer.CallArg a2 =
-                CallTransfer.CallArg.simple(2, "v", "p0", new Object(), MUTABLE_BOX, p0Ref);
+                new CallTransfer.CallArg(
+                        2,
+                        "v",
+                        "p0",
+                        new Object(),
+                        MUTABLE_BOX,
+                        p0Ref,
+                        p0Ref,
+                        false,
+                        false,
+                        false,
+                        Capability.CONST_SHARED,
+                        false,
+                        -1,
+                        List.of());
         CallTransfer.apply(
                 c1,
                 new CallTransfer.CallSiteInput(
@@ -1256,8 +1301,8 @@ class CallTransferPropertyTestCase {
                 p1.diagnostics.stream().anyMatch(m -> m.contains("Cannot move or consume this")),
                 "expected init this move error: " + p1.diagnostics);
         assertTrue(
-                p1.diagnostics.stream().anyMatch(m -> m.contains("shared parameter")),
-                "expected frozen shared error: " + p1.diagnostics);
+                p1.diagnostics.stream().anyMatch(m -> m.contains("const shared parameter")),
+                "expected borrowed-to-shared error: " + p1.diagnostics);
         assertTrue(s1.accum.ctorStoredParams.get(0), "array.set on this records ctorStoredParams");
 
         // 2. Callee capture with mutThis + lexicallyEnclosed vs calleeRef exposing this.

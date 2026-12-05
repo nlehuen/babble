@@ -426,7 +426,7 @@ public class Rm003P1AnalysisTestCase {
                         + "  def baseFn = fn (x: int): int -> ( x )\n"
                         + "  def get = fn (): int -> ( 1 )\n"
                         + ")\n"
-                        + "def caller = fn io (b: Box of int, mb: (Box of int)?, u: Base | Alt, c: Impl, shared r: java.lang.Runnable) -> (\n"
+                        + "def caller = fn io (b: Box of int, mb: (Box of int)?, u: Base | Alt, c: Impl, r: shared java.lang.Runnable) -> (\n"
                         + "  def r1 = b.baseFn(1)\n"
                         + "  def r2 = b.get()\n"
                         + "  def r3 = b.id(42)\n"

@@ -20,7 +20,7 @@ coreTypeKeyword: coreScalarKeyword | coreCollectionKeyword | RANGE_KW | EXCEPTIO
 // while remaining an effect keyword after 'fn', 'init', and 'axiom ...: fn'.
 ident: ID | IO;
 
-effectModifier: PURE | VOLATILE | IO | MUT | SHARED | NOTHROW
+effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW
               | IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 
 memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
@@ -200,8 +200,9 @@ fnTypeParameters: '(' NL* fnTypeParam (NL* ',' NL* fnTypeParam)* (NL* ',' NL* kw
 
 fnTypeParam: (ident ':')? type rest=(ELLIPSIS | Q_ELLIPSIS)? ('=' NL* optional=ELLIPSIS)?;
 
-capPrefix: MUT (UNIQUE | SHARED)?
+capPrefix: (CONST | MUT) (UNIQUE | BORROWED | SHARED)?
          | UNIQUE
+         | BORROWED
          | SHARED
          ;
 
@@ -381,7 +382,9 @@ AXIOM: 'axiom';
 PURE: 'pure';
 VOLATILE: 'volatile';
 IO: 'io';
+CONST: 'const';
 MUT: 'mut';
+BORROWED: 'borrowed';
 SHARED: 'shared';
 UNIQUE: 'unique';
 NOTHROW: 'nothrow';

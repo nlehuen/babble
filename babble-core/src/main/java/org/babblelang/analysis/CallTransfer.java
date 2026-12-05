@@ -97,12 +97,46 @@ final class CallTransfer {
             boolean mutableCopiedSpread,
             boolean directThis,
             Capability capability,
+            Capability expectedCap,
             boolean forwardedCallbackParam,
             int ownerSymbolicCallbackIdx,
             List<CallbackCandidate> callbackCandidates) {
 
         CallArg {
             capability = capability != null ? capability : Capability.CONST_BORROWED;
+        }
+
+        CallArg(
+                int formalIndex,
+                String paramName,
+                String label,
+                Object siteKey,
+                Type type,
+                ValueRef rawRef,
+                ValueRef effectiveRef,
+                boolean copiedSpread,
+                boolean mutableCopiedSpread,
+                boolean directThis,
+                Capability capability,
+                boolean forwardedCallbackParam,
+                int ownerSymbolicCallbackIdx,
+                List<CallbackCandidate> callbackCandidates) {
+            this(
+                    formalIndex,
+                    paramName,
+                    label,
+                    siteKey,
+                    type,
+                    rawRef,
+                    effectiveRef,
+                    copiedSpread,
+                    mutableCopiedSpread,
+                    directThis,
+                    capability,
+                    null,
+                    forwardedCallbackParam,
+                    ownerSymbolicCallbackIdx,
+                    callbackCandidates);
         }
 
         static CallArg simple(
@@ -124,6 +158,7 @@ final class CallTransfer {
                     false,
                     false,
                     Capability.MUT_SHARED,
+                    null,
                     false,
                     -1,
                     List.of());
@@ -216,6 +251,7 @@ final class CallTransfer {
                 Object receiverSiteKey,
                 String receiverLabel,
                 Type receiverType,
+                Capability receiverCap,
                 ValueRef receiverRef,
                 List<CallArg> args) {
             return new CallSiteInput(
@@ -228,11 +264,35 @@ final class CallTransfer {
                     receiverSiteKey,
                     receiverLabel,
                     receiverType,
+                    receiverCap,
                     receiverRef,
                     ValueRef.EMPTY,
                     false,
                     args,
                     Map.of());
+        }
+
+        static CallSiteInput methodCall(
+                Object callKey,
+                String callLabel,
+                String methodName,
+                Type resultType,
+                Object receiverSiteKey,
+                String receiverLabel,
+                Type receiverType,
+                ValueRef receiverRef,
+                List<CallArg> args) {
+            return methodCall(
+                    callKey,
+                    callLabel,
+                    methodName,
+                    resultType,
+                    receiverSiteKey,
+                    receiverLabel,
+                    receiverType,
+                    Capability.MUT_SHARED,
+                    receiverRef,
+                    args);
         }
 
         int callSiteId(EffectFlowState state) {
@@ -308,37 +368,79 @@ final class CallTransfer {
                             && input.receiverType() != Type.STRING
                             && (!input.implicitThisReceiver() || !recvRef.isEmpty());
             if (!input.implicitThisReceiver()
-                    && !input.receiverCap().isMut()
-                    && !rm.allowsFrozen()) {
-                if (effectiveMutRecv) {
-                    if (recvRef.nodes().isEmpty()) {
-                        state.accum.hermetic = false;
+                    && input.receiverType() != Type.ERROR
+                    && !port.isDeeplyImmutable(input.receiverType())) {
+                Capability srcCap = input.receiverCap();
+                Capability dstCap = rm.toCapability();
+                boolean isTempRecv = recvRef.sourceBinding() == null;
+                Capability.TransferKind tk =
+                        isTempRecv
+                                ? Capability.transfer(srcCap, dstCap)
+                                : Capability.implicitTransfer(srcCap, dstCap);
+                if (tk == null) {
+                    if (effectiveMutRecv && !srcCap.isMut()) {
+                        if (recvRef.nodes().isEmpty()) {
+                            state.accum.hermetic = false;
+                        }
+                        String msg =
+                                input.methodName() != null
+                                        ? "Cannot call mut method "
+                                                + input.methodName()
+                                                + " on "
+                                                + srcCap.display()
+                                                + " value"
+                                        : "Cannot call mut method on "
+                                                + srcCap.display()
+                                                + " value";
+                        port.report(msg, input.callKey());
+                    } else if (srcCap == Capability.MUT_UNIQUE
+                            && dstCap.isConst()
+                            && !dstCap.isBorrowed()) {
+                        String lbl =
+                                input.receiverLabel() != null ? input.receiverLabel() : "value";
+                        port.report(
+                                "Cannot implicitly freeze named binding "
+                                        + lbl
+                                        + "; use freeze(move("
+                                        + lbl
+                                        + "))",
+                                input.callKey());
+                    } else if (!rm.borrow() && srcCap.isBorrowed()) {
+                        String msg =
+                                contract.isJavaCall() && input.methodName() != null
+                                        ? "Cannot call non-borrow method "
+                                                + input.methodName()
+                                                + " on "
+                                                + srcCap.display()
+                                                + " value"
+                                        : "Cannot call shared method on "
+                                                + srcCap.display()
+                                                + " value";
+                        port.report(msg, input.callKey());
+                    } else {
+                        String msg =
+                                input.methodName() != null
+                                        ? "Cannot call "
+                                                + dstCap.display()
+                                                + " method "
+                                                + input.methodName()
+                                                + " on "
+                                                + srcCap.display()
+                                                + " value"
+                                        : "Cannot call "
+                                                + dstCap.display()
+                                                + " method on "
+                                                + srcCap.display()
+                                                + " value";
+                        port.report(msg, input.callKey());
                     }
-                    String msg =
-                            input.methodName() != null
-                                    ? "Cannot call mut method "
-                                            + input.methodName()
-                                            + " on "
-                                            + input.receiverCap().display()
-                                            + " value"
-                                    : "Cannot call mut method on "
-                                            + input.receiverCap().display()
-                                            + " value";
-                    port.report(msg, input.callKey());
-                } else if (!rm.borrow()
-                        && input.receiverCap().isBorrowed()
-                        && !port.isDeeplyImmutable(input.receiverType())) {
-                    String msg =
-                            contract.isJavaCall() && input.methodName() != null
-                                    ? "Cannot call non-borrow method "
-                                            + input.methodName()
-                                            + " on "
-                                            + input.receiverCap().display()
-                                            + " value"
-                                    : "Cannot call shared method on "
-                                            + input.receiverCap().display()
-                                            + " value";
-                    port.report(msg, input.callKey());
+                } else if (tk == Capability.TransferKind.FREEZE && !recvRef.isEmpty()) {
+                    checkDeepFreezeGate(recvRef, input.callKey(), state, port);
+                } else if (tk == Capability.TransferKind.DEMOTE
+                        && recvRef.sourceBinding() != null) {
+                    state.flow.setBindingCap(
+                            recvRef.sourceBinding(),
+                            srcCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
                 }
             }
             if (effectiveMutRecv) {
@@ -425,46 +527,97 @@ final class CallTransfer {
             boolean effectiveMutP = pm.mut() && arg.type() != Type.STRING;
             boolean uniqueP = pm.unique();
             boolean borrowP = pm.borrow();
+            Capability dstCap = arg.expectedCap() != null ? arg.expectedCap() : pm.toCapability();
             boolean frozenArg =
                     !arg.copiedSpread()
                             && arg.capability().guaranteesDeepImmutability()
                             && arg.effectiveRef() == arg.rawRef();
+            boolean reportedCapError = false;
             if (!arg.copiedSpread()
                     && arg.effectiveRef() == arg.rawRef()
-                    && !port.isDeeplyImmutable(arg.type())
-                    && !pm.allowsFrozen()) {
-                if (effectiveMutP && !arg.capability().isMut()) {
-                    port.report(
-                            "Cannot pass " + arg.capability().display() + " value to mut parameter",
-                            arg.siteKey());
-                } else if (uniqueP && effectiveMutP && !arg.capability().isMut()) {
-                    if (!contract.isJavaCall() && state.flow.constructingSelf && arg.directThis()) {
-                        port.report("Cannot move or consume this inside init", arg.siteKey());
-                    } else {
+                    && arg.type() != Type.ERROR
+                    && arg.type() != Type.NOTHING
+                    && !port.isDeeplyImmutable(arg.type())) {
+                Capability srcCap = arg.capability();
+                boolean isTempArg =
+                        arg.effectiveRef() == null || arg.effectiveRef().sourceBinding() == null;
+                Capability.TransferKind tk =
+                        isTempArg
+                                ? Capability.transfer(srcCap, dstCap)
+                                : Capability.implicitTransfer(srcCap, dstCap);
+                if (tk == null) {
+                    reportedCapError = true;
+                    if (dstCap.isMut() && !srcCap.isMut()) {
+                        if (uniqueP
+                                && !contract.isJavaCall()
+                                && state.flow.constructingSelf
+                                && arg.directThis()) {
+                            port.report("Cannot move or consume this inside init", arg.siteKey());
+                        } else {
+                            port.report(
+                                    "Cannot pass "
+                                            + srcCap.display()
+                                            + " value to "
+                                            + dstCap.display()
+                                            + " parameter",
+                                    arg.siteKey());
+                        }
+                    } else if (srcCap == Capability.MUT_UNIQUE
+                            && dstCap.isConst()
+                            && !dstCap.isBorrowed()) {
+                        port.report(
+                                "Cannot implicitly freeze named binding "
+                                        + arg.label()
+                                        + "; use freeze(move("
+                                        + arg.label()
+                                        + "))",
+                                arg.siteKey());
+                    } else if (!dstCap.isBorrowed() && srcCap.isBorrowed()) {
                         String msg =
                                 contract.isJavaCall()
-                                        ? "Argument for mut unique parameter cannot be "
-                                                + arg.capability().display()
-                                        : "Argument for mut unique parameter "
-                                                + arg.paramName()
-                                                + " cannot be "
-                                                + arg.capability().display();
+                                        ? "Cannot pass "
+                                                + srcCap.display()
+                                                + " value to non-borrow Java parameter"
+                                        : "Cannot pass "
+                                                + srcCap.display()
+                                                + " value to "
+                                                + dstCap.display()
+                                                + " parameter";
                         port.report(msg, arg.siteKey());
+                    } else if (dstCap.isUnique() && !srcCap.isUnique()) {
+                        String msg =
+                                contract.isJavaCall()
+                                        ? "Argument for "
+                                                + dstCap.display()
+                                                + " parameter must be unique, got "
+                                                + srcCap.display()
+                                        : "Argument for "
+                                                + dstCap.display()
+                                                + " parameter "
+                                                + arg.paramName()
+                                                + " must be unique, got "
+                                                + srcCap.display();
+                        port.report(msg, arg.siteKey());
+                    } else {
+                        port.report(
+                                "Cannot pass "
+                                        + srcCap.display()
+                                        + " value to "
+                                        + dstCap.display()
+                                        + " parameter",
+                                arg.siteKey());
                     }
-                } else if (!borrowP && arg.capability().isBorrowed()) {
-                    String msg =
-                            contract.isJavaCall()
-                                    ? "Cannot pass "
-                                            + arg.capability().display()
-                                            + " value to non-borrow Java parameter"
-                                    : "Cannot pass "
-                                            + arg.capability().display()
-                                            + " value to shared parameter";
-                    port.report(msg, arg.siteKey());
+                } else if (tk == Capability.TransferKind.FREEZE && !arg.effectiveRef().isEmpty()) {
+                    checkDeepFreezeGate(arg.effectiveRef(), arg.siteKey(), state, port);
+                } else if (tk == Capability.TransferKind.DEMOTE
+                        && arg.effectiveRef().sourceBinding() != null) {
+                    state.flow.setBindingCap(
+                            arg.effectiveRef().sourceBinding(),
+                            srcCap.isConst() ? Capability.CONST_SHARED : Capability.MUT_SHARED);
                 }
             }
             if (uniqueP && !arg.effectiveRef().moved()) {
-                applyUniqueParamCheck(contract, arg, pm, frozenArg, state, port);
+                applyUniqueParamCheck(contract, arg, pm, reportedCapError, state, port);
             }
             boolean argShallow = pm.shallow() || isImmutableElementArray(arg.type(), port);
             if (effectiveMutP) {
@@ -754,25 +907,73 @@ final class CallTransfer {
         }
     }
 
+    private static void checkDeepFreezeGate(
+            ValueRef ref, Object siteKey, EffectFlowState state, EffectDiagnosticPort port) {
+        BorrowLiveness.BorrowConflict conflict =
+                BorrowLiveness.checkNotBorrowed(
+                        state.flow.heap,
+                        ref,
+                        ref.sourceBinding(),
+                        port.liveBindingsAt(siteKey),
+                        state.flow.env,
+                        state.flow.bindingCaps,
+                        state.flow.inFlightOperands);
+        if (conflict != null) {
+            String who =
+                    conflict.inFlightOperand()
+                            ? "an in-flight expression operand"
+                            : port.bindingDisplayName(conflict.conflictingBinding());
+            port.report("Cannot freeze: value is borrowed by " + who, siteKey);
+            return;
+        }
+        Set<NodeId> pinned = port.pinnedNodesAt(siteKey);
+        if (!state.flow.heap.isDeeplyUnique(ref, pinned)) {
+            String reason = state.flow.heap.deepUniquenessFailureReason(ref, pinned);
+            port.report(
+                    "Cannot freeze"
+                            + (reason != null ? ": " + reason : ": value is not deeply unique"),
+                    siteKey);
+        }
+    }
+
     private static void applyUniqueParamCheck(
             CallContract contract,
             CallArg arg,
             CallContract.SlotMode pm,
-            boolean frozenArg,
+            boolean alreadyReported,
             EffectFlowState state,
             EffectDiagnosticPort port) {
         if (!contract.isJavaCall() && state.flow.constructingSelf && arg.directThis()) {
             port.report("Cannot move or consume this inside init", arg.siteKey());
             return;
         }
-        if (frozenArg) {
-            return; // Already reported in frozen check above.
+        if (alreadyReported) {
+            return;
         }
         ValueRef effRef = arg.effectiveRef();
         Object owner = effRef.sourceBinding();
         if (owner != null && state.flow.env.get(owner) == ValueRef.MOVED) {
             port.report("Use of moved variable " + arg.label(), arg.siteKey());
             return;
+        }
+        if (!effRef.isEmpty() && !port.isDeeplyImmutable(arg.type()) && arg.type() != Type.ERROR) {
+            BorrowLiveness.BorrowConflict conflict =
+                    BorrowLiveness.checkNotBorrowed(
+                            state.flow.heap,
+                            effRef,
+                            owner,
+                            port.liveBindingsAt(arg.siteKey()),
+                            state.flow.env,
+                            state.flow.bindingCaps,
+                            state.flow.inFlightOperands);
+            if (conflict != null) {
+                String who =
+                        conflict.inFlightOperand()
+                                ? "an in-flight expression operand"
+                                : port.bindingDisplayName(conflict.conflictingBinding());
+                port.report("Cannot move: value is borrowed by " + who, arg.siteKey());
+                return;
+            }
         }
         Set<NodeId> pinned = port.pinnedNodesAt(arg.siteKey());
         boolean deeplyUnique =
@@ -782,12 +983,16 @@ final class CallTransfer {
                 && !effRef.isEmpty()
                 && !port.isDeeplyImmutable(arg.type())
                 && arg.type() != Type.ERROR) {
+            String reason = state.flow.heap.deepUniquenessFailureReason(effRef, pinned);
             String msg =
                     contract.isJavaCall()
                             ? "Argument for unique parameter must be unique"
                             : "Argument for unique parameter "
                                     + arg.paramName()
                                     + " must be unique";
+            if (reason != null) {
+                msg += ": " + reason;
+            }
             port.report(msg, arg.siteKey());
         } else if (pm.consumesUnique()
                 && deeplyUnique

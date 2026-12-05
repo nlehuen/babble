@@ -42,10 +42,7 @@ public class TypeAlgebraTestCase {
 
                         @Override
                         public boolean isDeeplyImmutable(Type type) {
-                            return type == null
-                                    || Type.isCoreScalar(type)
-                                    || type == Type.NULL
-                                    || type instanceof Type.Frozen;
+                            return type == null || Type.isCoreScalar(type) || type == Type.NULL;
                         }
                     });
 

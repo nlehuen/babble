@@ -111,8 +111,9 @@ final class MemberTypes {
                     checker.warn(name + " is private", at);
                     return Type.ERROR;
                 }
-                return checker.algebra.substitute(
-                        checker.memberType(resolved.owner(), resolved.member()), resolved.env());
+                Type rawMember = checker.memberType(resolved.owner(), resolved.member());
+                Type substituted = checker.algebra.substitute(rawMember, resolved.env());
+                return applyGenericMemberParamCaps(rawMember, substituted, instance);
             }
             Type inherited = inheritedMember(instance, name);
             if (inherited != null) {
@@ -1229,5 +1230,83 @@ final class MemberTypes {
             return fn;
         }
         return null;
+    }
+
+    private Type applyGenericMemberParamCaps(
+            Type rawMember, Type substituted, Type.Instance instance) {
+        if (instance.typeArgCapabilities().isEmpty()) {
+            return substituted;
+        }
+        List<Type.TypeVar> classTvs = checker.annotator.typeVarsOf(instance.descriptor());
+        if (classTvs.isEmpty()) {
+            return substituted;
+        }
+        Map<Type.TypeVar, org.babblelang.analysis.model.Capability> capEnv = new HashMap<>();
+        int count = Math.min(classTvs.size(), instance.typeArgCapabilities().size());
+        for (int i = 0; i < count; i++) {
+            capEnv.put(classTvs.get(i), instance.typeArgCapabilities().get(i));
+        }
+        if (rawMember instanceof Type.Function rawFn
+                && substituted instanceof Type.Function subFn) {
+            return substituteFnParamCaps(rawFn, subFn, capEnv);
+        }
+        if (rawMember instanceof Type.Overloaded rawOv
+                && substituted instanceof Type.Overloaded subOv
+                && rawOv.alternatives().size() == subOv.alternatives().size()) {
+            List<Type.Function> out = new ArrayList<>(subOv.alternatives().size());
+            boolean changed = false;
+            for (int i = 0; i < subOv.alternatives().size(); i++) {
+                Type.Function orig = subOv.alternatives().get(i);
+                Type.Function updated =
+                        substituteFnParamCaps(rawOv.alternatives().get(i), orig, capEnv);
+                changed |= (updated != orig);
+                out.add(updated);
+            }
+            return changed ? new Type.Overloaded(out) : substituted;
+        }
+        return substituted;
+    }
+
+    private static Type.Function substituteFnParamCaps(
+            Type.Function rawFn,
+            Type.Function subFn,
+            Map<Type.TypeVar, org.babblelang.analysis.model.Capability> capEnv) {
+        if (rawFn.parameters().size() != subFn.parameters().size()) {
+            return subFn;
+        }
+        List<Type.Parameter> updated = null;
+        for (int i = 0; i < rawFn.parameters().size(); i++) {
+            Type.Parameter rp = rawFn.parameters().get(i);
+            Type.Parameter sp = subFn.parameters().get(i);
+            if (rp.capability() == org.babblelang.analysis.model.Capability.CONST_SHARED
+                    && Type.withoutNull(rp.type()) instanceof Type.TypeVar tv) {
+                org.babblelang.analysis.model.Capability concreteCap = capEnv.get(tv);
+                if (concreteCap != null && concreteCap != sp.capability()) {
+                    if (updated == null) {
+                        updated = new ArrayList<>(subFn.parameters());
+                    }
+                    updated.set(
+                            i,
+                            new Type.Parameter(
+                                    sp.name(),
+                                    sp.type(),
+                                    sp.optional(),
+                                    sp.keywordOnly(),
+                                    sp.rest(),
+                                    concreteCap));
+                }
+            }
+        }
+        if (updated == null) {
+            return subFn;
+        }
+        return new Type.Function(
+                subFn.typeParameters(),
+                updated,
+                subFn.result(),
+                subFn.returnCapability(),
+                subFn.effects(),
+                subFn.forwardedEffectParams(),
+                subFn.capturedCallings());
     }
 }
