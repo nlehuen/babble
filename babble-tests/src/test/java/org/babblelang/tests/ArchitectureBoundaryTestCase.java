@@ -86,6 +86,7 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/EffectChecker",
                     "org/babblelang/analysis/ClosureEscapeClassifier",
                     "org/babblelang/analysis/CoreEffectAnalyzer",
+                    "org/babblelang/analysis/MemberReadEffectAnalyzer",
                     "org/babblelang/analysis/CallTargetResolver",
                     "org/babblelang/analysis/BabbleCallContracts",
                     "org/babblelang/analysis/CalleeEffectResolver",
@@ -488,6 +489,7 @@ public class ArchitectureBoundaryTestCase {
                 Set.of(
                         "org/babblelang/analysis/EffectChecker",
                         "org/babblelang/analysis/CoreEffectAnalyzer",
+                        "org/babblelang/analysis/MemberReadEffectAnalyzer",
                         "org/babblelang/analysis/EffectFlowState",
                         "org/babblelang/analysis/EffectEscapeRules",
                         "org/babblelang/analysis/EffectDiagnosticPort",
