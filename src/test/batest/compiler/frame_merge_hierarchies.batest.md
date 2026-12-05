@@ -82,19 +82,19 @@ assert((joinRec(true) as R1).x == 1 and joinRJ(false) != null and joinJR(true) !
 
 ```hir
 ;; hir -O0 fn=joinRec
-fn joinRec (f:bool) -> obj {nothrow}
+fn joinRec (f:bool) -> obj {nothrow unique}
   (if var(f) (block (record-new R1 1:int)) (block (record-new R2 2:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=joinRec
-fn joinRec (f:bool) -> obj {nothrow}
+fn joinRec (f:bool) -> obj {nothrow unique}
   (if var(f) (record-new R1 1:int) (record-new R2 2:int))
 ```
 
 ```hir
 ;; hir -O2 fn=joinRec
-fn joinRec (f:bool) -> obj {nothrow}
+fn joinRec (f:bool) -> obj {nothrow unique}
   (if var(f) (record-new R1 1:int) (record-new R2 2:int))
 ```
 
@@ -327,7 +327,7 @@ assert(leafCheck(true) != null and loopJoin(2) != null)
 
 ```hir
 ;; hir -O0 fn=loopJoin
-fn loopJoin (n:int) -> obj {nothrow}
+fn loopJoin (n:int) -> obj {nothrow unique}
   (def cur (record-new R1 0:int))
   (def i 0:int)
   (while (<:bool var(i) var(n))
@@ -339,7 +339,7 @@ fn loopJoin (n:int) -> obj {nothrow}
 
 ```hir
 ;; hir -O1 fn=loopJoin
-fn loopJoin (n:int) -> obj {nothrow}
+fn loopJoin (n:int) -> obj {nothrow unique}
   (def cur (record-new R1 0:int))
   (def i 0:int)
   (while (<:bool var(i) var(n))
@@ -351,7 +351,7 @@ fn loopJoin (n:int) -> obj {nothrow}
 
 ```hir
 ;; hir -O2 fn=loopJoin
-fn loopJoin (n:int) -> obj {nothrow}
+fn loopJoin (n:int) -> obj {nothrow unique}
   (def cur (record-new R1 0:int))
   (def i 0:int)
   (while (<:bool var(i) var(n))

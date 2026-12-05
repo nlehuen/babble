@@ -28,6 +28,13 @@ final class AliasHeap {
 
     static final int MAX_FIELD_PROJ_DEPTH = 3;
 
+    /**
+     * Sentinel {@link ValueRef#sourceBinding()} attached to field and element projections ({@code
+     * p.a}, {@code xs.get(i)}) to mark that the container still holds a reference to the projected
+     * node, preventing unsound {@code freeze}/move/re-wrapping without demotion.
+     */
+    static final Object ATTACHED_PROJECTION = new Object();
+
     /** Finite set of abstract heap node identities fixed by a callable's syntax. */
     sealed interface NodeId {
         record Param(int index) implements NodeId {}
@@ -622,6 +629,11 @@ final class AliasHeap {
             if (cur == null) {
                 continue;
             }
+            if (id instanceof NodeId.External
+                    || (id instanceof NodeId.Region reg && reg.root() instanceof NodeId.External)) {
+                out.add(NodeId.External.INSTANCE);
+                continue;
+            }
             Set<NodeId> explicit = cur.fields().get(field);
             if (explicit != null) {
                 out.addAll(explicit);
@@ -676,7 +688,6 @@ final class AliasHeap {
                 }
                 NodeId.Region reg = ensureSharedRegion(next, r);
                 if (id instanceof NodeId.Region) {
-                    out.addAll(cur.wildcardFields());
                     out.add(reg);
                 } else {
                     // Add non-Region wildcard targets (e.g. from havoc), keep FieldProj as shallow
@@ -742,7 +753,9 @@ final class AliasHeap {
             }
         }
         AliasHeap nextHeap = next != null ? new AliasHeap(next) : this;
-        return new ReadResult(nextHeap, ValueRef.of(out));
+        ValueRef val = ValueRef.of(out);
+        return new ReadResult(
+                nextHeap, val.isEmpty() ? val : val.withSourceBinding(ATTACHED_PROJECTION));
     }
 
     private static NodeId materializeUnderUnique(
@@ -913,12 +926,16 @@ final class AliasHeap {
             if (cur == null) {
                 continue;
             }
+            if (id instanceof NodeId.External
+                    || (id instanceof NodeId.Region reg && reg.root() instanceof NodeId.External)) {
+                out.add(NodeId.External.INSTANCE);
+                continue;
+            }
             // Fast path: strong constant-index tracking on unpinned, non-summary UNIQUE container
             if (constIndexKey != null
                     && cur.ownership() == Ownership.UNIQUE
                     && !cur.summary()
                     && !pinned.contains(id)
-                    && cur.elements().isEmpty()
                     && cur.wildcardFields().isEmpty()) {
                 Set<NodeId> exact = cur.indexedElements().get(constIndexKey);
                 if (exact != null && !exact.isEmpty()) {
@@ -1018,7 +1035,9 @@ final class AliasHeap {
             }
         }
         AliasHeap nextHeap = next != null ? new AliasHeap(next) : this;
-        return new ReadResult(nextHeap, ValueRef.of(out));
+        ValueRef val = ValueRef.of(out);
+        return new ReadResult(
+                nextHeap, val.isEmpty() ? val : val.withSourceBinding(ATTACHED_PROJECTION));
     }
 
     /**
@@ -1165,6 +1184,19 @@ final class AliasHeap {
     }
 
     /**
+     * Records that {@code ref} escaped to external state (adds {@code External -> ref} edge and
+     * demotes to {@code SHARED}).
+     */
+    AliasHeap escapeToExternal(ValueRef ref) {
+        if (ref == null || ref.nodes().isEmpty()) {
+            return this;
+        }
+        AliasHeap demoted = demoteReachable(ref.nodes(), Ownership.SHARED);
+        HeapNode ext = demoted.nodes.get(NodeId.External.INSTANCE);
+        return demoted.withNode(addWildcardEdges(ext, ref.nodes()));
+    }
+
+    /**
      * Evicts {@code indexedElements} (flushing into {@code elements}) on all {@code pinnedNodes}.
      */
     AliasHeap evictIndexedOnPinned(Set<NodeId> pinnedNodes) {
@@ -1198,10 +1230,30 @@ final class AliasHeap {
             Set<NodeId> storedTargets,
             boolean mayInternalAlias,
             boolean isHermetic) {
+        return havocMutGraph(argRef, storedTargets, false, mayInternalAlias, isHermetic);
+    }
+
+    AliasHeap havocMutGraph(
+            ValueRef argRef,
+            Set<NodeId> storedTargets,
+            boolean shallow,
+            boolean mayInternalAlias,
+            boolean isHermetic) {
+        return havocMutGraph(this, argRef, storedTargets, shallow, mayInternalAlias, isHermetic);
+    }
+
+    AliasHeap havocMutGraph(
+            AliasHeap preCallHeap,
+            ValueRef argRef,
+            Set<NodeId> storedTargets,
+            boolean shallow,
+            boolean mayInternalAlias,
+            boolean isHermetic) {
         if (argRef == null || argRef.nodes().isEmpty()) {
             return this;
         }
-        Set<NodeId> graph = reachable(argRef.nodes(), false);
+        AliasHeap scopeHeap = preCallHeap != null ? preCallHeap : this;
+        Set<NodeId> graph = scopeHeap.reachableForExclusivity(argRef.nodes(), shallow);
         Set<NodeId> targets = new LinkedHashSet<>();
         boolean anyStoredNonUnique = false;
         if (storedTargets != null) {
@@ -1224,6 +1276,10 @@ final class AliasHeap {
         }
 
         boolean demoteOutOfUnique = !isHermetic || mayInternalAlias || anyStoredNonUnique;
+        // Pure/hermetic shallow container mutators (list.add, list.set, map.put, array.set)
+        // only update container elements (already recorded via writeElement), never object
+        // fields on the receiver; do not pollute wildcardFields of shared Regions.
+        boolean writeWildcardFields = !shallow || mayInternalAlias || !isHermetic;
         Map<NodeId, HeapNode> next = new LinkedHashMap<>(nodes);
         for (NodeId id : graph) {
             HeapNode cur = next.get(id);
@@ -1234,7 +1290,10 @@ final class AliasHeap {
                     demoteOutOfUnique && cur.ownership() == Ownership.UNIQUE
                             ? Ownership.LOCAL_FRESH
                             : cur.ownership();
-            Set<NodeId> nextWild = unionSets(cur.wildcardFields(), targets);
+            Set<NodeId> nextWild =
+                    writeWildcardFields
+                            ? unionSets(cur.wildcardFields(), targets)
+                            : cur.wildcardFields();
             Set<NodeId> nextElems =
                     unionSets(flushIndexedInto(cur.elements(), cur.indexedElements()), targets);
             next.put(
@@ -1293,14 +1352,23 @@ final class AliasHeap {
      * Standard BFS reachability from {@code start}; {@code shallow == true} returns {@code start}.
      */
     Set<NodeId> reachable(Set<NodeId> start, boolean shallow) {
+        return reachableWithMode(start, shallow, true, true);
+    }
+
+    private Set<NodeId> reachableWithMode(
+            Set<NodeId> start, boolean shallow, boolean includeExternal, boolean expandExternal) {
         if (start == null || start.isEmpty()) {
             return Set.of();
         }
-        if (shallow) {
+        if (shallow && includeExternal) {
             return start;
         }
-        Set<NodeId> visited = new LinkedHashSet<>(start);
-        Deque<NodeId> work = new ArrayDeque<>(start);
+        Set<NodeId> visited = new LinkedHashSet<>();
+        Deque<NodeId> work = new ArrayDeque<>();
+        enqueueWithMode(start, visited, work, includeExternal, expandExternal);
+        if (shallow) {
+            return visited;
+        }
         while (!work.isEmpty()) {
             NodeId id = work.poll();
             HeapNode n = nodes.get(id);
@@ -1308,20 +1376,38 @@ final class AliasHeap {
                 continue;
             }
             for (Set<NodeId> targets : n.fields().values()) {
-                enqueueAll(targets, visited, work);
+                enqueueWithMode(targets, visited, work, includeExternal, expandExternal);
             }
-            enqueueAll(n.wildcardFields(), visited, work);
-            enqueueAll(n.elements(), visited, work);
+            enqueueWithMode(n.wildcardFields(), visited, work, includeExternal, expandExternal);
+            enqueueWithMode(n.elements(), visited, work, includeExternal, expandExternal);
             for (Set<NodeId> targets : n.indexedElements().values()) {
-                enqueueAll(targets, visited, work);
+                enqueueWithMode(targets, visited, work, includeExternal, expandExternal);
             }
             if (n.captures() != null) {
                 for (CaptureInfo.CapturedSlot slot : n.captures().slots()) {
-                    enqueueAll(slot.targetNodes(), visited, work);
+                    enqueueWithMode(
+                            slot.targetNodes(), visited, work, includeExternal, expandExternal);
                 }
             }
         }
         return visited;
+    }
+
+    private static void enqueueWithMode(
+            Set<NodeId> targets,
+            Set<NodeId> visited,
+            Deque<NodeId> work,
+            boolean includeExternal,
+            boolean expandExternal) {
+        for (NodeId t : targets) {
+            boolean isExt = t instanceof NodeId.External;
+            if (isExt && !includeExternal) {
+                continue;
+            }
+            if (visited.add(t) && (!isExt || expandExternal)) {
+                work.add(t);
+            }
+        }
     }
 
     private static void enqueueAll(Set<NodeId> targets, Set<NodeId> visited, Deque<NodeId> work) {
@@ -1384,7 +1470,8 @@ final class AliasHeap {
         if (targetNodes == null || targetNodes.isEmpty()) {
             return RootSummary.EMPTY;
         }
-        Set<NodeId> seed = shallow ? targetNodes : reachable(targetNodes, false);
+        Set<NodeId> seed =
+                shallow ? targetNodes : reachableWithMode(targetNodes, false, true, false);
         Map<NodeId, Set<NodeId>> rev = buildReverseAdjacency();
         Set<NodeId> ancestors = new LinkedHashSet<>(seed);
         Deque<NodeId> work = new ArrayDeque<>(seed);
@@ -1446,14 +1533,38 @@ final class AliasHeap {
         if (a == null || b == null || a.nodes().isEmpty() || b.nodes().isEmpty()) {
             return false;
         }
-        Set<NodeId> ra = reachable(a.nodes(), aShallow);
-        Set<NodeId> rb = reachable(b.nodes(), bShallow);
+        Set<NodeId> ra = reachableForExclusivity(a.nodes(), aShallow);
+        Set<NodeId> rb = reachableForExclusivity(b.nodes(), bShallow);
         for (NodeId n : ra) {
             if (rb.contains(n)) {
                 return true;
             }
+            if (n instanceof NodeId.Region reg) {
+                for (NodeId m : rb) {
+                    if (m instanceof NodeId.FieldProj fp
+                            && fp.field().startsWith("[")
+                            && reg.root().equals(rootOf(m))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        for (NodeId m : rb) {
+            if (m instanceof NodeId.Region reg) {
+                for (NodeId n : ra) {
+                    if (n instanceof NodeId.FieldProj fp
+                            && fp.field().startsWith("[")
+                            && reg.root().equals(rootOf(n))) {
+                        return true;
+                    }
+                }
+            }
         }
         return false;
+    }
+
+    private Set<NodeId> reachableForExclusivity(Set<NodeId> start, boolean shallow) {
+        return reachableWithMode(start, shallow, false, false);
     }
 
     /**

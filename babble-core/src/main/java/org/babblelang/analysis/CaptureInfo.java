@@ -254,6 +254,7 @@ record CaptureInfo(
         @SuppressWarnings("unchecked")
         Set<AliasHeap.NodeId>[] bucketNodes = new Set[3];
         boolean[] bucketFrozen = new boolean[3];
+        String[] bucketLabel = new String[3];
         Map<Object, CapturedSlot> varSlots = new HashMap<>();
         for (CaptureInfo ci : new CaptureInfo[] {a, b}) {
             for (CapturedSlot s : ci.slots) {
@@ -266,13 +267,18 @@ record CaptureInfo(
                                     ? new HashSet<>(s.targetNodes())
                                     : unionMutable(bucketNodes[r], s.targetNodes());
                     bucketFrozen[r] |= s.frozen();
+                    if (bucketLabel[r] == null && s.label() != null) {
+                        bucketLabel[r] = s.label();
+                    }
                 }
             }
         }
         Map<Object, CapturedSlot> out = new HashMap<>(varSlots);
         for (int r = 0; r < 3; r++) {
             if (bucketNodes[r] != null) {
-                CapturedSlot cs = new CapturedSlot(bucketNodes[r], r > 0, r == 1, bucketFrozen[r]);
+                CapturedSlot cs =
+                        new CapturedSlot(
+                                bucketNodes[r], r > 0, r == 1, bucketFrozen[r], bucketLabel[r]);
                 out.merge(cs.mergeKey(), cs, CapturedSlot::mergeSameKey);
             }
         }

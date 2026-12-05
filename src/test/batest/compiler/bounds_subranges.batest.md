@@ -19,7 +19,7 @@ assert(classifyCode(false, false) == 1338)
 
 ```hir
 ;; hir -O0 fn=classifyCode
-fn classifyCode (a:bool, b:bool) -> int {nothrow}
+fn classifyCode (a:bool, b:bool) -> int {nothrow unique}
   (def code (if var(a) (block 1:int) (if var(b) (block 42:int) (block 1337:int))))
   (if (==:bool var(code) 10:int) (block (return -999:int)))
   (match var(code)
@@ -29,7 +29,7 @@ fn classifyCode (a:bool, b:bool) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=classifyCode
-fn classifyCode (a:bool, b:bool) -> int {nothrow}
+fn classifyCode (a:bool, b:bool) -> int {nothrow unique}
   (def code (if var(a) 1:int (if var(b) 42:int 1337:int)))
   (if (==:bool var(code) 10:int) (return -999:int))
   (match var(code)
@@ -39,7 +39,7 @@ fn classifyCode (a:bool, b:bool) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=classifyCode
-fn classifyCode (a:bool, b:bool) -> int {nothrow}
+fn classifyCode (a:bool, b:bool) -> int {nothrow unique}
   (def code (if var(a) 1:int (if var(b) 42:int 1337:int)))
   (+:int var(code) 1:int)
 ```
@@ -66,7 +66,7 @@ assert(sumOutsideHundred(3, -10) == -300)
 
 ```hir
 ;; hir -O0 fn=sumOutsideHundred
-fn sumOutsideHundred (n:int, x:int) -> int {pure}
+fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
   (match var(x)
     (case (range-pat .. 0:int 100:int) (block var(x)))
     (else (block
@@ -80,7 +80,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure}
 
 ```hir
 ;; hir -O1 fn=sumOutsideHundred
-fn sumOutsideHundred (n:int, x:int) -> int {pure}
+fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
   (match var(x)
     (case (range-pat .. 0:int 100:int) var(x))
     (else (block
@@ -94,7 +94,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure}
 
 ```hir
 ;; hir -O2 fn=sumOutsideHundred
-fn sumOutsideHundred (n:int, x:int) -> int {pure}
+fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
   (match var(x)
     (case (range-pat .. 0:int 100:int) var(x))
     (else (block
@@ -172,7 +172,7 @@ assert(wrapAddSafe(10) == 0)
 
 ```hir
 ;; hir -O0 fn=wrapAddSafe
-fn wrapAddSafe (x:int) -> int {pure}
+fn wrapAddSafe (x:int) -> int {pure unique}
   (if (>=:bool var(x) 2147483642:int)
     (block
       (def y (+:int var(x) 3:int))
@@ -183,7 +183,7 @@ fn wrapAddSafe (x:int) -> int {pure}
 
 ```hir
 ;; hir -O1 fn=wrapAddSafe
-fn wrapAddSafe (x:int) -> int {pure}
+fn wrapAddSafe (x:int) -> int {pure unique}
   (if (>=:bool var(x) 2147483642:int)
     (block
       (def y (+:int var(x) 3:int))
@@ -194,7 +194,7 @@ fn wrapAddSafe (x:int) -> int {pure}
 
 ```hir
 ;; hir -O2 fn=wrapAddSafe
-fn wrapAddSafe (x:int) -> int {pure}
+fn wrapAddSafe (x:int) -> int {pure unique}
   (if (>=:bool var(x) 2147483642:int)
     (block
       (def y (+:int var(x) 3:int))

@@ -16,21 +16,21 @@ assert(prims(byte(1), short(2), 3, 4L, 1.5f, 2.5, 'b', true) == -7.0)
 
 ```hir
 ;; hir -O0 fn=prims
-fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow}
+fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow unique}
   (def r (+:double (+:double (*:double (convert[double] (+:long (convert[long] (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) (neg var(i)))) (neg var(l)))) 1.0:double) (convert[double] (neg var(f)))) (neg var(d))))
   (if (and (not var(p)) (==:bool var(c) 'a')) (block var(r)) (block (+:double var(r) 1.0:double)))
 ```
 
 ```hir
 ;; hir -O1 fn=prims
-fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow}
+fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow unique}
   (def r (+:double (+:double (*:double (convert[double] (+:long (convert[long] (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) (neg var(i)))) (neg var(l)))) 1.0:double) (convert[double] (neg var(f)))) (neg var(d))))
   (if (and (not var(p)) (==:bool var(c) 'a')) var(r) (+:double var(r) 1.0:double))
 ```
 
 ```hir
 ;; hir -O2 fn=prims
-fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow}
+fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow unique}
   (def r (+:double (+:double (*:double (convert[double] (+:long (convert[long] (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) (neg var(i)))) (neg var(l)))) 1.0:double) (convert[double] (neg var(f)))) (neg var(d))))
   (if (and (not var(p)) (==:bool var(c) 'a')) var(r) (+:double var(r) 1.0:double))
 ```
@@ -241,19 +241,19 @@ assert(factTail(5, 1) == 120)
 
 ```hir
 ;; hir -O0 fn=factTail
-fn factTail (n:int, acc:int) -> int {nothrow}
+fn factTail (n:int, acc:int) -> int {nothrow unique}
   (if (<=:bool var(n) 1:int) (block var(acc)) (block (tail-call factTail (-:int var(n) 1:int) (*:int var(acc) var(n)))))
 ```
 
 ```hir
 ;; hir -O1 fn=factTail
-fn factTail (n:int, acc:int) -> int {nothrow}
+fn factTail (n:int, acc:int) -> int {nothrow unique}
   (if (<=:bool var(n) 1:int) var(acc) (tail-call factTail (-:int var(n) 1:int) (*:int var(acc) var(n))))
 ```
 
 ```hir
 ;; hir -O2 fn=factTail
-fn factTail (n:int, acc:int) -> int {nothrow}
+fn factTail (n:int, acc:int) -> int {nothrow unique}
   (if (<=:bool var(n) 1:int) var(acc) (tail-call factTail (-:int var(n) 1:int) (*:int var(acc) var(n))))
 ```
 

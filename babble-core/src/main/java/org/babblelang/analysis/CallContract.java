@@ -73,26 +73,42 @@ record CallContract(
 
     /**
      * Uniform per-slot reference capability contract (Hierarchy 2, {@code BIP044}, {@code
-     * BIP052-D16}). Replaces the 4 parallel {@code boolean[]} arrays ({@code mutParams}, {@code
-     * borrowParams}, {@code uniqueParams}, {@code readParams}) across summaries and call profiles.
+     * BIP052-D16}, {@code BIP053-P2} §5.3 rule 10).
+     *
+     * <p>{@code mayWriteRef} is the 1-bit internal-aliasing summary: {@code false} when the callee
+     * only writes primitive/deeply-immutable values into this slot's graph, preserving {@code
+     * Ownership.UNIQUE} under havoc; {@code true} when it may write a reference (demoting out of
+     * {@code UNIQUE}).
      */
-    record SlotMode(boolean mut, boolean shallow, boolean borrow, boolean unique, boolean read) {
+    record SlotMode(
+            boolean mut,
+            boolean shallow,
+            boolean borrow,
+            boolean unique,
+            boolean read,
+            boolean mayWriteRef) {
 
         SlotMode {
             if (!mut) {
                 shallow = false;
+                mayWriteRef = false;
             }
         }
 
-        static final SlotMode IMMUTABLE_BORROW = new SlotMode(false, false, true, false, false);
-        static final SlotMode CONST_BORROW = new SlotMode(false, false, true, false, true);
-        static final SlotMode MUT_BORROW = new SlotMode(true, false, true, false, true);
-        static final SlotMode SHALLOW_MUT = new SlotMode(true, true, true, false, true);
-        static final SlotMode SHARED_READ = new SlotMode(false, false, false, false, true);
-        static final SlotMode UNIQUE_CONSUME = new SlotMode(false, false, false, true, true);
+        SlotMode(boolean mut, boolean shallow, boolean borrow, boolean unique, boolean read) {
+            this(mut, shallow, borrow, unique, read, mut);
+        }
+
+        static final SlotMode IMMUTABLE_BORROW =
+                new SlotMode(false, false, true, false, false, false);
+        static final SlotMode CONST_BORROW = new SlotMode(false, false, true, false, true, false);
+        static final SlotMode MUT_BORROW = new SlotMode(true, false, true, false, true, true);
+        static final SlotMode SHALLOW_MUT = new SlotMode(true, true, true, false, true, true);
+        static final SlotMode SHARED_READ = new SlotMode(false, false, false, false, true, false);
+        static final SlotMode UNIQUE_CONSUME = new SlotMode(false, false, false, true, true, false);
 
         /** Pessimistic upper bound for an unknown/opaque callee slot (mutates, escapes, reads). */
-        static final SlotMode UNKNOWN = new SlotMode(true, false, false, false, true);
+        static final SlotMode UNKNOWN = new SlotMode(true, false, false, false, true, true);
 
         int mutRank() {
             return !mut ? 0 : (shallow ? 1 : 2);
@@ -119,11 +135,21 @@ record CallContract(
                     rank == 1,
                     this.borrow && other.borrow,
                     this.unique || other.unique,
-                    this.read || other.read);
+                    this.read || other.read,
+                    this.mayWriteRef || other.mayWriteRef);
         }
 
         static SlotMode[] fromArrays(
                 boolean[] mut, boolean[] borrow, boolean[] unique, boolean[] read) {
+            return fromArrays(mut, borrow, unique, read, null);
+        }
+
+        static SlotMode[] fromArrays(
+                boolean[] mut,
+                boolean[] borrow,
+                boolean[] unique,
+                boolean[] read,
+                boolean[] mayWriteRef) {
             int n = mut != null ? mut.length : 0;
             SlotMode[] out = new SlotMode[n];
             for (int i = 0; i < n; i++) {
@@ -131,7 +157,8 @@ record CallContract(
                 boolean b = borrow != null && i < borrow.length && borrow[i];
                 boolean u = unique != null && i < unique.length && unique[i];
                 boolean r = read == null || i >= read.length || read[i];
-                out[i] = new SlotMode(m, false, b, u, r);
+                boolean wr = mayWriteRef != null && i < mayWriteRef.length ? mayWriteRef[i] : m;
+                out[i] = new SlotMode(m, false, b, u, r, wr);
             }
             return out;
         }
@@ -317,7 +344,7 @@ record CallContract(
         }
     }
 
-    /** Sealed algebraic recipe for computing a call's return {@link Reachability.Origin}. */
+    /** Sealed algebraic recipe for computing a call's return {@link AliasHeap.ValueRef}. */
     sealed interface ReturnRecipe {
         record Immutable() implements ReturnRecipe {}
 

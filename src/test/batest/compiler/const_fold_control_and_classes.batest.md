@@ -162,14 +162,14 @@ fn withDef (x:int=3:int) -> int {nothrow idempotent monotone injective unique}
 
 ```hir
 ;; hir -O0 fn=brkVal
-fn brkVal () -> obj {nothrow}
+fn brkVal () -> obj {nothrow unique}
   (while true:bool
     (block (break (+:int 2:int 3:int))))
 ```
 
 ```hir
 ;; hir -O1 fn=brkVal
-fn brkVal () -> obj {nothrow}
+fn brkVal () -> obj {nothrow unique}
   (while true:bool
     (break 5:int))
 ```
@@ -285,13 +285,13 @@ assert(branch() == 42 and deadLoop() == 7)
 
 ```hir
 ;; hir -O0 fn=branch
-fn branch () -> int {nothrow}
+fn branch () -> int {nothrow unique}
   (if (<:bool 2:int 3:int) (block 42:int) (block 99:int))
 ```
 
 ```hir
 ;; hir -O1 fn=branch
-fn branch () -> int {nothrow}
+fn branch () -> int {nothrow unique}
   42:int
 ```
 
@@ -324,7 +324,7 @@ assert(run(0) == 3 and run(1) == 7 and run(2) == 30)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (k:int) -> int {pure}
+fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 0:int) (block (throw (jnew ArithmeticException "a"))) (if (==:bool var(k) 1:int) (block (throw (jnew IllegalStateException "b"))) (block (+:int 10:int 20:int)))))
@@ -338,7 +338,7 @@ fn run (k:int) -> int {pure}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (k:int) -> int {pure}
+fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 0:int) (throw (jnew ArithmeticException "a")) (if (==:bool var(k) 1:int) (throw (jnew IllegalStateException "b")) 30:int)))
@@ -352,7 +352,7 @@ fn run (k:int) -> int {pure}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (k:int) -> int {pure}
+fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 0:int) (throw (jnew ArithmeticException "a")) (if (==:bool var(k) 1:int) (throw (jnew IllegalStateException "b")) 30:int)))

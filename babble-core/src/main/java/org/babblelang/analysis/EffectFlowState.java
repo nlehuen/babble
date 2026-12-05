@@ -8,27 +8,21 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.AllocResult;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.RootSummary;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.typed.StructuredFlow;
 
 /**
- * AST-free, reflection-free lifetime-separated state of a single intra-procedural effect walk
- * ({@code BIP052-D6}, {@code BIP052-I1}).
- *
- * <p>Replaces the ~35 tangled mutable fields formerly held directly on {@link EffectBodyWalker}
- * with four explicit sub-objects:
- *
- * <ol>
- *   <li>{@link CallableConfig}: immutable configuration fixed for the callable being walked.
- *   <li>{@link FlowEnv}: flow-sensitive alias/ownership environment and control-flow stacks.
- *   <li>{@link EffectAccum}: monotone summary accumulator widened across the body.
- *   <li>{@link SymbolicFlowBuilder}: parametric higher-order callback flow matrices ({@code
- *       BIP027-I4}).
- * </ol>
+ * AST-free, reflection-free lifetime-separated state of a single intra-procedural effect walk over
+ * {@link AliasHeap} ({@code BIP052-D6}, {@code BIP053-P2} §5.2–§5.3).
  */
 final class EffectFlowState {
 
@@ -70,21 +64,63 @@ final class EffectFlowState {
         }
     }
 
+    /** Immutable snapshot of the flow-sensitive heap + environment for {@link StructuredFlow}. */
+    record FlowSnapshot(
+            AliasHeap heap, Map<Object, ValueRef> env, Set<NodeId> readOnlyNarrowedNodes) {
+
+        FlowSnapshot copy() {
+            return new FlowSnapshot(heap, new HashMap<>(env), new HashSet<>(readOnlyNarrowedNodes));
+        }
+
+        static FlowSnapshot join(FlowSnapshot a, FlowSnapshot b, boolean widen) {
+            AliasHeap mergedHeap =
+                    widen ? AliasHeap.widen(a.heap, b.heap) : AliasHeap.join(a.heap, b.heap);
+            Map<Object, ValueRef> mergedEnv = mergeEnvs(a.env, b.env);
+            Set<NodeId> mergedRo = new HashSet<>(a.readOnlyNarrowedNodes);
+            mergedRo.addAll(b.readOnlyNarrowedNodes);
+            return new FlowSnapshot(mergedHeap, mergedEnv, mergedRo);
+        }
+
+        static Map<Object, ValueRef> mergeEnvs(Map<Object, ValueRef> a, Map<Object, ValueRef> b) {
+            Map<Object, ValueRef> out = new HashMap<>(Math.max(a.size(), b.size()));
+            Set<Object> keys = new HashSet<>(a.keySet());
+            keys.addAll(b.keySet());
+            for (Object k : keys) {
+                ValueRef ra = a.get(k);
+                ValueRef rb = b.get(k);
+                if (ra == null) {
+                    out.put(k, rb);
+                } else if (rb == null) {
+                    out.put(k, ra);
+                } else {
+                    out.put(k, ValueRef.join(ra, rb).withoutSourceBinding());
+                }
+            }
+            return out;
+        }
+
+        static boolean same(FlowSnapshot a, FlowSnapshot b) {
+            return a.heap.equals(b.heap)
+                    && a.env.equals(b.env)
+                    && a.readOnlyNarrowedNodes.equals(b.readOnlyNarrowedNodes);
+        }
+    }
+
     static final class ActiveForLoop {
-        final Reachability.Origin iterableOrigin;
+        ValueRef iterableRef;
         boolean mutated;
 
-        ActiveForLoop(Reachability.Origin iterableOrigin) {
-            this.iterableOrigin = iterableOrigin;
+        ActiveForLoop(ValueRef iterableRef) {
+            this.iterableRef = iterableRef;
         }
     }
 
     static final class TryFrame {
         final int level;
         final Object catchClauses;
-        final Reachability.Origin[] caughtOrigins;
-        final StructuredFlow.TryScope<Map<Object, Reachability.Origin>> scope;
-        Reachability.Origin nonLocalStoredOrigins;
+        final ValueRef[] caughtRefs;
+        final StructuredFlow.TryScope<FlowSnapshot> scope;
+        ValueRef nonLocalStoredRefs;
         boolean hadLocalThrow;
         boolean hadEscapingThrow;
         boolean hadEscapingJavaError;
@@ -93,133 +129,161 @@ final class EffectFlowState {
                 int level,
                 Object catchClauses,
                 int catchCount,
-                StructuredFlow.TryScope<Map<Object, Reachability.Origin>> scope) {
+                StructuredFlow.TryScope<FlowSnapshot> scope) {
             this.level = level;
             this.catchClauses = catchClauses;
-            this.caughtOrigins = new Reachability.Origin[catchCount];
+            this.caughtRefs = new ValueRef[catchCount];
             this.scope = scope;
         }
     }
 
-    /** Flow-sensitive alias/ownership environment and active loop/try/branch stacks. */
+    /** Flow-sensitive {@link AliasHeap}, variable environment, and control-flow stacks. */
     static final class FlowEnv {
-        static final StructuredFlow.Domain<Map<Object, Reachability.Origin>> ENV_DOMAIN =
+        static final StructuredFlow.Domain<FlowSnapshot> SNAPSHOT_DOMAIN =
                 new StructuredFlow.Domain<>() {
                     @Override
-                    public Map<Object, Reachability.Origin> join(
-                            Map<Object, Reachability.Origin> a,
-                            Map<Object, Reachability.Origin> b) {
-                        return mergeEnvs(a, b);
+                    public FlowSnapshot join(FlowSnapshot a, FlowSnapshot b) {
+                        return FlowSnapshot.join(a, b, false);
                     }
 
                     @Override
-                    public Map<Object, Reachability.Origin> copy(
-                            Map<Object, Reachability.Origin> state) {
-                        return new HashMap<>(state);
+                    public FlowSnapshot copy(FlowSnapshot state) {
+                        return state.copy();
                     }
 
                     @Override
-                    public Map<Object, Reachability.Origin> widen(
-                            Map<Object, Reachability.Origin> prev,
-                            Map<Object, Reachability.Origin> next,
-                            int iteration) {
-                        return iteration < 2 ? mergeEnvs(prev, next) : widenEnvs(prev, next);
+                    public FlowSnapshot widen(FlowSnapshot prev, FlowSnapshot next, int iteration) {
+                        return FlowSnapshot.join(prev, next, iteration >= 2);
                     }
 
                     @Override
-                    public boolean same(
-                            Map<Object, Reachability.Origin> a,
-                            Map<Object, Reachability.Origin> b) {
-                        return envsEqual(a, b);
+                    public boolean same(FlowSnapshot a, FlowSnapshot b) {
+                        return FlowSnapshot.same(a, b);
                     }
                 };
 
-        Map<Object, Reachability.Origin> env = new HashMap<>();
-        final StructuredFlow<Map<Object, Reachability.Origin>> structured =
-                new StructuredFlow<>(ENV_DOMAIN);
+        AliasHeap heap = AliasHeap.EMPTY;
+        Map<Object, ValueRef> env = new HashMap<>();
+        Set<NodeId> readOnlyNarrowedNodes = new HashSet<>();
+        final StructuredFlow<FlowSnapshot> structured = new StructuredFlow<>(SNAPSHOT_DOMAIN);
+        final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
-        final Deque<Reachability.Origin[]> loopBreakOrigins = new ArrayDeque<>();
-        final Set<Object> readOnlyNarrowedKeys = new HashSet<>();
-        final Map<Reachability.Origin, Reachability.Origin> uniqueBranchJoins =
-                new IdentityHashMap<>();
+        final Deque<ValueRef[]> loopBreakRefs = new ArrayDeque<>();
+        final Map<ValueRef, AliasHeap> uniqueBranchHeaps = new IdentityHashMap<>();
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();
+        final Map<Object, Integer> syntheticSiteIds = new IdentityHashMap<>();
+        int loopDepth;
+        int nextSyntheticSiteId = -2;
         int deepestThrowEscapeLevel = Integer.MAX_VALUE;
         boolean constructingSelf;
         Object discardedExprKey;
 
-        Map<Object, Reachability.Origin> snapshot() {
-            return new HashMap<>(env);
+        FlowSnapshot snapshot() {
+            return new FlowSnapshot(heap, new HashMap<>(env), new HashSet<>(readOnlyNarrowedNodes));
         }
 
-        void restore(Map<Object, Reachability.Origin> saved) {
-            this.env = new HashMap<>(saved);
+        void restore(FlowSnapshot saved) {
+            this.heap = saved.heap();
+            this.env = new HashMap<>(saved.env());
+            this.readOnlyNarrowedNodes = new HashSet<>(saved.readOnlyNarrowedNodes());
+        }
+
+        int syntheticSiteId(Object key) {
+            if (key == null) {
+                return -1;
+            }
+            return syntheticSiteIds.computeIfAbsent(key, k -> nextSyntheticSiteId--);
+        }
+
+        /**
+         * Allocates a fresh node at {@code siteId}, performing Balakrishnan–Reps recency merge and
+         * atomically remapping all live references in {@link FlowEnv} when inside a loop.
+         */
+        ValueRef allocate(int siteId, Ownership initialOwnership, CaptureInfo captures) {
+            AllocResult res = heap.allocate(siteId, loopDepth > 0, initialOwnership, captures);
+            this.heap = res.heap();
+            if (res.mergedRecentToSummary()) {
+                remapLiveReferences(res.allocatedNode(), res.summaryNode());
+            }
+            return ValueRef.of(res.allocatedNode());
+        }
+
+        private void remapLiveReferences(NodeId from, NodeId to) {
+            if (!env.isEmpty()) {
+                for (Map.Entry<Object, ValueRef> e : env.entrySet()) {
+                    ValueRef r = e.getValue();
+                    if (r != null) {
+                        ValueRef remapped = r.remapNode(from, to);
+                        if (remapped != r) {
+                            e.setValue(remapped);
+                        }
+                    }
+                }
+            }
+            if (!inFlightOperands.isEmpty()) {
+                List<ValueRef> updated = new ArrayList<>(inFlightOperands.size());
+                for (ValueRef r : inFlightOperands) {
+                    updated.add(r != null ? r.remapNode(from, to) : null);
+                }
+                inFlightOperands.clear();
+                inFlightOperands.addAll(updated);
+            }
+            if (readOnlyNarrowedNodes.remove(from)) {
+                readOnlyNarrowedNodes.add(to);
+            }
+            for (ActiveForLoop loop : activeForIterables) {
+                if (loop.iterableRef != null) {
+                    loop.iterableRef = loop.iterableRef.remapNode(from, to);
+                }
+            }
+            for (ValueRef[] brk : loopBreakRefs) {
+                if (brk[0] != null) {
+                    brk[0] = brk[0].remapNode(from, to);
+                }
+            }
+            for (TryFrame frame : activeTryStack) {
+                if (frame.nonLocalStoredRefs != null) {
+                    frame.nonLocalStoredRefs = frame.nonLocalStoredRefs.remapNode(from, to);
+                }
+                for (int i = 0; i < frame.caughtRefs.length; i++) {
+                    if (frame.caughtRefs[i] != null) {
+                        frame.caughtRefs[i] = frame.caughtRefs[i].remapNode(from, to);
+                    }
+                }
+            }
+        }
+
+        void pushOperand(ValueRef ref) {
+            inFlightOperands.push(ref != null ? ref : ValueRef.EMPTY);
+        }
+
+        void popOperand() {
+            if (!inFlightOperands.isEmpty()) {
+                inFlightOperands.pop();
+            }
+        }
+
+        void popOperands(int count) {
+            for (int i = 0; i < count && !inFlightOperands.isEmpty(); i++) {
+                inFlightOperands.pop();
+            }
         }
 
         void recordActiveTryUnwinds() {
-            structured.mayThrow(env);
+            structured.mayThrow(snapshot());
         }
 
-        void recordStoredInActiveTry(Reachability.Origin flat) {
-            if (activeTryStack.isEmpty() || flat == null || flat == Reachability.Origin.IMMUTABLE) {
+        void recordStoredInActiveTry(ValueRef ref) {
+            if (activeTryStack.isEmpty() || ref == null || ref.isEmpty()) {
                 return;
             }
             for (TryFrame frame : activeTryStack) {
-                frame.nonLocalStoredOrigins =
-                        frame.nonLocalStoredOrigins == null
-                                ? flat
-                                : frame.nonLocalStoredOrigins.join(flat);
+                frame.nonLocalStoredRefs =
+                        frame.nonLocalStoredRefs == null
+                                ? ref.withoutSourceBinding()
+                                : ValueRef.join(
+                                        frame.nonLocalStoredRefs, ref.withoutSourceBinding());
             }
-        }
-
-        static Map<Object, Reachability.Origin> mergeEnvs(
-                Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-            Map<Object, Reachability.Origin> out = new HashMap<>();
-            Set<Object> keys = new HashSet<>(a.keySet());
-            keys.addAll(b.keySet());
-            for (Object k : keys) {
-                Reachability.Origin oa = a.get(k);
-                Reachability.Origin ob = b.get(k);
-                if (oa == null) {
-                    out.put(k, ob);
-                } else if (ob == null) {
-                    out.put(k, oa);
-                } else {
-                    out.put(k, oa.join(ob));
-                }
-            }
-            return out;
-        }
-
-        static Map<Object, Reachability.Origin> widenEnvs(
-                Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-            Map<Object, Reachability.Origin> out = new HashMap<>();
-            Set<Object> keys = new HashSet<>(a.keySet());
-            keys.addAll(b.keySet());
-            for (Object k : keys) {
-                Reachability.Origin oa = a.get(k);
-                Reachability.Origin ob = b.get(k);
-                if (oa == null) {
-                    out.put(k, ob);
-                } else if (ob == null) {
-                    out.put(k, oa);
-                } else {
-                    out.put(k, oa.widen(ob));
-                }
-            }
-            return out;
-        }
-
-        static boolean envsEqual(
-                Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-            if (a.size() != b.size()) {
-                return false;
-            }
-            for (Map.Entry<Object, Reachability.Origin> e : a.entrySet()) {
-                if (!Objects.equals(e.getValue(), b.get(e.getKey()))) {
-                    return false;
-                }
-            }
-            return true;
         }
     }
 
@@ -233,9 +297,11 @@ final class EffectFlowState {
         boolean terminating;
         boolean mutThis;
         boolean deepMutThis;
+        boolean mutThisWritesRef;
         boolean borrowThis;
         boolean readsThis;
         final boolean[] mutParams;
+        final boolean[] mutParamWritesRef;
         final boolean[] borrowParams;
         final boolean[] uniqueParams;
         final boolean[] readParams;
@@ -249,6 +315,7 @@ final class EffectFlowState {
         final Set<Object> frameWriteOwners = new HashSet<>();
         final Map<Object, Boolean> mutatedOuterDecls = new HashMap<>();
         final Set<Object> escapedOuterDecls = new HashSet<>();
+        final Map<Object, CaptureInfo.AssignedVarEffect> assignedOuterVars = new LinkedHashMap<>();
 
         EffectAccum(
                 boolean[] mutParams,
@@ -258,12 +325,48 @@ final class EffectFlowState {
                 boolean borrowThis,
                 boolean terminating) {
             this.mutParams = mutParams;
+            this.mutParamWritesRef = new boolean[mutParams.length];
             this.borrowParams = borrowParams;
             this.uniqueParams = uniqueParams;
             this.readParams = new boolean[mutParams.length];
             this.mutThis = mutThis;
             this.borrowThis = borrowThis;
             this.terminating = terminating;
+        }
+
+        void recordAssignedOuterVar(
+                Object varBinding,
+                AliasHeap heap,
+                ValueRef rhs,
+                boolean rhsIsImmutable,
+                int paramCount) {
+            if (varBinding == null || rhsIsImmutable || rhs == null || rhs.isEmpty()) {
+                return;
+            }
+            RootSummary exp = heap.exposes(rhs);
+            BitSet pBits = new BitSet();
+            for (int p = exp.params().nextSetBit(0);
+                    p >= 0 && p < paramCount;
+                    p = exp.params().nextSetBit(p + 1)) {
+                pBits.set(p);
+            }
+            boolean hasFresh = false;
+            for (NodeId id : rhs.nodes()) {
+                if (AliasHeap.rootOf(id) == null) {
+                    hasFresh = true;
+                    break;
+                }
+            }
+            boolean hasPureExternal = exp.hasExternal() && exp.outerBindings().isEmpty();
+            CaptureInfo.AssignedVarEffect eff =
+                    new CaptureInfo.AssignedVarEffect(
+                            varBinding,
+                            pBits,
+                            exp.outerBindings(),
+                            exp.hasThis(),
+                            hasPureExternal,
+                            hasFresh);
+            assignedOuterVars.merge(varBinding, eff, CaptureInfo.AssignedVarEffect::join);
         }
 
         void applyEffects(EffectSet callee) {
@@ -311,7 +414,8 @@ final class EffectFlowState {
     }
 
     /**
-     * Parametric higher-order callback flow accumulator ({@code BIP027-I4}, {@code BIP052-D13}).
+     * Parametric higher-order callback flow accumulator ({@code BIP027-I4}, {@code BIP052-D13},
+     * using {@link NodeId.CallbackReturn} identity tokens in {@link AliasHeap}).
      */
     static final class SymbolicFlowBuilder {
         final boolean enabled;
@@ -320,8 +424,7 @@ final class EffectFlowState {
         final boolean[][] symThisFlow;
         final boolean[][] symExtFlow;
         final CallContract.CallbackReturnSink[] returnSinks;
-        final Object[] callbackReturnTokens;
-        final Map<Object, Integer> callbackReturnKeys = new IdentityHashMap<>();
+        final BitSet activeCallbackReturns = new BitSet();
 
         SymbolicFlowBuilder(boolean enabled, int paramCount) {
             this.enabled = enabled;
@@ -330,31 +433,16 @@ final class EffectFlowState {
             this.symExtFlow = enabled ? new boolean[paramCount][] : null;
             this.returnSinks = new CallContract.CallbackReturnSink[paramCount];
             Arrays.fill(this.returnSinks, CallContract.CallbackReturnSink.DISCARDED);
-            this.callbackReturnTokens = new Object[paramCount];
         }
 
-        Reachability.Origin freshCallbackReturnOrigin(
-                int cbIdx, boolean uniqueResult, boolean immutable) {
+        ValueRef freshCallbackReturnRef(
+                FlowEnv flow, int cbIdx, boolean uniqueResult, boolean immutable) {
             if (immutable || cbIdx < 0 || cbIdx >= returnSinks.length) {
-                return Reachability.Origin.IMMUTABLE;
+                return ValueRef.EMPTY;
             }
-            Object token = callbackReturnTokens[cbIdx];
-            if (token == null) {
-                token = new Object();
-                callbackReturnTokens[cbIdx] = token;
-                callbackReturnKeys.put(token, cbIdx);
-            }
-            return new Reachability.Origin(
-                    new BitSet(0),
-                    false,
-                    false,
-                    uniqueResult,
-                    uniqueResult ? Reachability.Provenance.EMPTY : null,
-                    false,
-                    null,
-                    Set.of(token),
-                    Set.of(new Reachability.PathKey(token, List.of())),
-                    Set.of());
+            activeCallbackReturns.set(cbIdx);
+            flow.heap = flow.heap.seedCallbackReturn(cbIdx, uniqueResult);
+            return ValueRef.of(new NodeId.CallbackReturn(cbIdx));
         }
 
         void recordCallbackReturnSink(int cbIdx, CallContract.CallbackReturnSink sink) {
@@ -364,26 +452,16 @@ final class EffectFlowState {
             returnSinks[cbIdx] = CallContract.CallbackReturnSink.join(returnSinks[cbIdx], sink);
         }
 
-        boolean recordOriginSink(Reachability.Origin value, CallContract.CallbackReturnSink sink) {
-            if (callbackReturnKeys.isEmpty()
-                    || value == null
-                    || value == Reachability.Origin.IMMUTABLE) {
+        boolean recordRefSink(
+                AliasHeap heap, ValueRef value, CallContract.CallbackReturnSink sink) {
+            if (activeCallbackReturns.isEmpty() || value == null || value.isEmpty()) {
                 return false;
             }
+            RootSummary exp = heap.exposes(value);
             boolean matched = false;
-            for (Object k : value.directKeys) {
-                Integer cbIdx = callbackReturnKeys.get(k);
-                if (cbIdx != null) {
-                    recordCallbackReturnSink(cbIdx, sink);
-                    matched = true;
-                }
-            }
-            for (Reachability.PathKey pk : value.allReachablePaths()) {
-                Integer cbIdx = callbackReturnKeys.get(pk.root());
-                if (cbIdx != null) {
-                    recordCallbackReturnSink(cbIdx, sink);
-                    matched = true;
-                }
+            for (int cbIdx : exp.callbackReturns()) {
+                recordCallbackReturnSink(cbIdx, sink);
+                matched = true;
             }
             return matched;
         }
@@ -397,27 +475,27 @@ final class EffectFlowState {
             return false;
         }
 
-        void recordCallbackArgFlow(int cbIdx, int slotIdx, Reachability.Origin argOrigin) {
+        void recordCallbackArgFlow(int cbIdx, int slotIdx, AliasHeap heap, ValueRef argRef) {
             if (!enabled || cbIdx < 0 || cbIdx >= symParamFlow.length || slotIdx < 0) {
                 return;
             }
             calledCallbacks.set(cbIdx);
             ensureFlowCapacity(cbIdx, slotIdx + 1);
-            if (argOrigin == null || argOrigin == Reachability.Origin.IMMUTABLE) {
+            if (argRef == null || argRef.isEmpty()) {
                 return;
             }
-            Reachability.Origin flat = argOrigin.flattenElements();
+            RootSummary exp = heap.exposes(argRef);
             long mask = 0L;
-            for (int p = flat.params.nextSetBit(0);
+            for (int p = exp.params().nextSetBit(0);
                     p >= 0 && p < 64;
-                    p = flat.params.nextSetBit(p + 1)) {
+                    p = exp.params().nextSetBit(p + 1)) {
                 mask |= (1L << p);
             }
             symParamFlow[cbIdx][slotIdx] |= mask;
-            if (flat.aliasesThis) {
+            if (exp.hasThis()) {
                 symThisFlow[cbIdx][slotIdx] = true;
             }
-            if (flat.external) {
+            if (exp.hasExternalOrOuter()) {
                 symExtFlow[cbIdx][slotIdx] = true;
             }
         }

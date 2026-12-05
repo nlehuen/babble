@@ -8,12 +8,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.RootSummary;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.Liveness;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
 import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -28,8 +33,8 @@ import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
- * AST-free, reflection-free intra-procedural effect body analyzer on {@link TypedProgramTree}
- * ({@code BIP053-I1}, replacing {@code EffectBodyWalker}).
+ * AST-free, reflection-free intra-procedural effect body analyzer on {@link TypedProgramTree} and
+ * {@link AliasHeap} ({@code BIP053-I1}, {@code BIP053-P2}).
  *
  * <p>Isolates flow state in {@link EffectFlowState} and ownership/escape transitions in {@link
  * EffectEscapeRules}, delegating calls to {@link CallTargetResolver}, loops/operators to {@link
@@ -62,6 +67,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     final ParsedEffectPrefix declaredPrefix;
     final Set<Integer> frameChain;
     final Set<Integer> callingFrameChain;
+    final Liveness.Result liveness;
+    final Map<Integer, SourceSpan> allocSpans = new HashMap<>();
+    int currentExprNodeId = -1;
 
     final EffectFlowState state;
     final EffectFlowState.CallableConfig config;
@@ -146,6 +154,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 ownerKind == OwnerKind.FUNCTION && ownerCallableId > 0
                         ? ec.activeCallingFrameChain(ownerCallableId)
                         : Set.of();
+        this.liveness = computeLiveness(tree, ownerKind, ownerCallable, ownerTypeDecl);
 
         int pCount = this.params.size();
         List<Object> paramKeys = new ArrayList<>(pCount);
@@ -234,6 +243,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         this.accum = state.accum;
         this.symbolic = state.symbolic;
 
+        if (this.ownerHasThis) {
+            flow.heap = flow.heap.seedThis();
+        }
         for (int i = 0; i < pCount; i++) {
             TypedParam p = this.params.get(i);
             BindingId key = p.binding();
@@ -241,20 +253,52 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 continue;
             }
             Type pType = p.type();
-            boolean isUnique = i < uniqueParams.length && uniqueParams[i];
-            if (isUnique) {
-                boolean borrowed = i < borrowParams.length && borrowParams[i];
-                flow.env.put(
-                        key,
-                        Reachability.Origin.ofUniqueParam(
-                                i, key, ec.javaResolver.isDeeplyImmutable(pType), borrowed));
+            if (ec.javaResolver.isDeeplyImmutable(pType)) {
+                flow.env.put(key, ValueRef.EMPTY);
             } else {
-                flow.env.put(
-                        key,
-                        Reachability.Origin.ofParam(
-                                i, key, ec.javaResolver.isDeeplyImmutable(pType)));
+                boolean isUnique = i < uniqueParams.length && uniqueParams[i];
+                flow.heap = flow.heap.seedParam(i, isUnique);
+                flow.env.put(key, ValueRef.of(new NodeId.Param(i)));
             }
         }
+        for (Integer pseudoIdx : pseudoForwarded.values()) {
+            flow.heap = flow.heap.seedParam(pseudoIdx, false);
+        }
+    }
+
+    private static Liveness.Result computeLiveness(
+            TypedProgramTree tree,
+            OwnerKind ownerKind,
+            TypedCallable ownerCallable,
+            TypedTypeDecl ownerTypeDecl) {
+        if (tree == null) {
+            return Liveness.Result.EMPTY;
+        }
+        return switch (ownerKind) {
+            case FUNCTION -> Liveness.analyze(tree, ownerCallable);
+            case TOP_LEVEL -> Liveness.analyzeTopLevel(tree);
+            case PRIMARY_CTOR, OBJECT_INIT ->
+                    ownerTypeDecl != null
+                            ? Liveness.analyzeStatements(tree, ownerTypeDecl.bodyStatements())
+                            : Liveness.Result.EMPTY;
+            case SECONDARY_CTOR -> {
+                if (ownerTypeDecl != null
+                        && ownerCallable != null
+                        && ownerCallable.body() != null) {
+                    List<TypedExpr> combined =
+                            new ArrayList<>(ownerTypeDecl.bodyStatements().size() + 1);
+                    combined.addAll(ownerTypeDecl.bodyStatements());
+                    combined.add(ownerCallable.body());
+                    yield Liveness.analyzeStatements(tree, combined);
+                }
+                yield Liveness.analyze(tree, ownerCallable);
+            }
+            case STATIC_BLOCK, PROBE -> Liveness.Result.EMPTY;
+        };
+    }
+
+    SourceSpan allocSpan(int siteId) {
+        return allocSpans.get(siteId);
     }
 
     // ---------------------------------------------------------------- EffectDiagnosticPort
@@ -291,7 +335,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
     @Override
     public void checkCaseTargetMutation(
-            Reachability.Origin target, String reason, Object siteKey, boolean shallow) {
+            ValueRef target, String reason, Object siteKey, boolean shallow) {
         MatchEffectAnalyzer.checkCaseTargetMutation(this, target, reason, spanOf(siteKey), shallow);
     }
 
@@ -316,19 +360,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     @Override
-    public void recordReturnedFrameLocals(Reachability.Origin retOrigin) {
-        if (ownerCallableId <= 0) {
+    public void recordReturnedFrameLocals(ValueRef retRef) {
+        if (ownerCallableId <= 0 || retRef == null || retRef.isEmpty()) {
             return;
         }
-        Set<Object> roots = new HashSet<>();
-        roots.addAll(retOrigin.directKeys);
-        for (Reachability.PathKey pk : retOrigin.paths) {
-            roots.add(pk.root());
-        }
-        for (Reachability.PathKey pk : retOrigin.elementPaths) {
-            roots.add(pk.root());
-        }
-        for (Object root : roots) {
+        RootSummary exp = flow.heap.exposes(retRef);
+        for (Object root : exp.outerBindings()) {
             if (root instanceof BindingId decl) {
                 int declFn = enclosingFunctionOfDecl(decl);
                 if (declFn > 0 && declFn != ownerCallableId && frameChain.contains(declFn)) {
@@ -347,35 +384,27 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     @Override
-    public void recordPrivateFieldEscape(Reachability.Origin orig) {
+    public void recordPrivateFieldEscape(ValueRef ref) {
         TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
-        if (tn == null || orig == null || orig == Reachability.Origin.IMMUTABLE) {
+        if (tn == null || ref == null || ref.isEmpty()) {
             return;
         }
-        checkPathsForPrivateFieldEscape(tn, orig.paths);
-        checkPathsForPrivateFieldEscape(tn, orig.elementPaths);
-        checkPathsForPrivateFieldEscape(tn, orig.allFieldPaths());
-    }
-
-    private void checkPathsForPrivateFieldEscape(
-            TypeDescriptor tn, Set<Reachability.PathKey> paths) {
-        for (Reachability.PathKey pk : paths) {
-            if (pk.root() == Reachability.THIS_KEY
-                    && pk.segments().size() == 1
-                    && !pk.truncated()) {
-                ec.disqualifyPrivateField(tn, pk.segments().get(0));
-            }
+        for (String field : flow.heap.exposedPrivateThisFields(ref)) {
+            ec.disqualifyPrivateField(tn, field);
         }
     }
 
-    private static boolean isShellFreshOrImmutable(Reachability.Origin orig) {
-        return orig == null
-                || orig == Reachability.Origin.IMMUTABLE
-                || (orig.owned() && !orig.external && orig.params.isEmpty() && !orig.aliasesThis);
+    private boolean isShellFreshOrImmutable(ValueRef ref) {
+        if (ref == null || ref.isEmpty()) {
+            return true;
+        }
+        if (!flow.heap.isOwnedShell(ref)) {
+            return false;
+        }
+        return flow.heap.owners(ref.nodes(), true).isEmpty();
     }
 
-    void recordPrivateFieldWrite(
-            TypeDescriptor targetNode, String fieldName, Reachability.Origin rhs) {
+    void recordPrivateFieldWrite(TypeDescriptor targetNode, String fieldName, ValueRef rhs) {
         if (targetNode == null || fieldName == null) {
             return;
         }
@@ -384,25 +413,47 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
     }
 
-    void tagPrivateFieldOwnerAlias(String fieldName, Object localOwner) {
-        TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
-        if (tn == null || fieldName == null || localOwner == null) {
-            return;
+    @Override
+    public boolean isDeadAfterExpr(Object exprKey, Object bindingKey) {
+        if (liveness == null
+                || !(exprKey instanceof TypedExpr te)
+                || te.nodeId() <= 0
+                || !(bindingKey instanceof BindingId bid)
+                || !liveness.hasNode(te.nodeId())) {
+            return false;
         }
-        if (!ec.isEncapsulatedPrivateField(tn, fieldName)) {
-            return;
+        return !liveness.liveBindingsAfter(te.nodeId()).contains(bid);
+    }
+
+    @Override
+    public boolean hasOnlyImmutableInterfaceSurface(Type type) {
+        if (type == null) {
+            return false;
         }
-        Reachability.Origin cur = flow.env.get(localOwner);
-        if (cur != null
-                && cur != Reachability.Origin.IMMUTABLE
-                && cur != Reachability.Origin.MOVED) {
-            flow.env.put(
-                    localOwner,
-                    cur.withAddedPaths(
-                            Set.of(
-                                    new Reachability.PathKey(
-                                            Reachability.THIS_KEY, List.of(fieldName)))));
+        Type unwrapped = TypeAlgebra.unwrapFrozen(Type.withoutNull(type));
+        if (!(unwrapped instanceof Type.Instance inst) || !inst.descriptor().isInterface()) {
+            return false;
         }
+        if (inst.descriptor().members.isEmpty()) {
+            return false;
+        }
+        for (TypeDescriptor.Member m : inst.descriptor().members.values()) {
+            Type mt = ec.host.memberType(inst.descriptor(), m);
+            if (mt instanceof Type.Function tf) {
+                if (!ec.javaResolver.isDeeplyImmutable(tf.result())) {
+                    return false;
+                }
+            } else if (mt instanceof Type.Overloaded ov) {
+                for (Type.Function alt : ov.alternatives()) {
+                    if (!ec.javaResolver.isDeeplyImmutable(alt.result())) {
+                        return false;
+                    }
+                }
+            } else if (mt != null && !ec.javaResolver.isDeeplyImmutable(mt)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -410,91 +461,78 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return ec.javaResolver.isDeeplyImmutable(type);
     }
 
+    @Override
+    public Set<NodeId> pinnedNodesAt(Object siteKey) {
+        int nodeId = siteKey instanceof TypedExpr te ? te.nodeId() : currentExprNodeId;
+        Set<?> liveBindings =
+                nodeId > 0 && liveness.hasNode(nodeId)
+                        ? liveness.liveBindingsAfter(nodeId)
+                        : flow.env.keySet();
+        return flow.heap.pinnedNodes(liveBindings, flow.env, flow.inFlightOperands);
+    }
+
     // ---------------------------------------------------------------- Delegating escape helpers
 
-    void recordTargetRead(Reachability.Origin orig, Type targetType) {
-        EffectEscapeRules.recordTargetRead(state, orig, targetType, this);
+    void recordTargetRead(ValueRef ref, Type targetType) {
+        EffectEscapeRules.recordTargetRead(state, ref, targetType, this);
     }
 
-    void demoteUniqueOwner(Object ownerKey, Reachability.Origin taint) {
-        EffectEscapeRules.demoteUniqueOwner(state, ownerKey, taint);
-    }
-
-    void dropUniqueKeepFresh(Object ownerKey) {
-        EffectEscapeRules.dropUniqueKeepFresh(state, ownerKey);
-    }
-
-    void absorbElementIntoLocalContainer(Object ownerKey, Reachability.Origin taint) {
-        EffectEscapeRules.absorbElementIntoLocalContainer(state, ownerKey, taint);
-    }
-
-    void absorbFieldIntoLocalContainer(
-            Object ownerKey, String fieldName, Reachability.Origin taint) {
-        EffectEscapeRules.absorbFieldIntoLocalContainer(state, ownerKey, fieldName, taint);
-    }
-
-    boolean isUnattachedUniqueOrImmutable(Reachability.Origin orig, Type type) {
-        return EffectEscapeRules.isUnattachedUniqueOrImmutable(orig, type, this);
+    boolean isUnattachedUniqueOrImmutable(ValueRef ref, Type type, Object siteKey) {
+        return EffectEscapeRules.isUnattachedUniqueOrImmutable(state, ref, type, siteKey, this);
     }
 
     static boolean containsFrozen(Type type) {
         return EffectEscapeRules.containsFrozen(type);
     }
 
-    Reachability.Origin bindLocalOrigin(BindingId decl, Reachability.Origin rhs, Type localType) {
-        return EffectEscapeRules.bindLocalOrigin(state, decl, rhs, localType, this);
-    }
-
-    Reachability.Origin withLocalAliasKey(Reachability.Origin base, Object localKey, Type type) {
-        return EffectEscapeRules.withLocalAliasKey(base, localKey, type, this);
+    ValueRef bindLocalRef(BindingId decl, ValueRef rhs, Type localType) {
+        return EffectEscapeRules.bindLocalRef(state, decl, rhs, localType, this);
     }
 
     void recordTargetMutation(
-            Reachability.Origin target,
+            ValueRef target, TypedExpr targetExpr, String reason, Object siteKey, boolean shallow) {
+        recordTargetMutation(target, targetExpr, reason, siteKey, shallow, false);
+    }
+
+    void recordTargetMutation(
+            ValueRef target,
             TypedExpr targetExpr,
             String reason,
             Object siteKey,
-            boolean shallow) {
+            boolean shallow,
+            boolean writesRef) {
         boolean isErr = targetExpr != null && effectiveType(targetExpr) == Type.ERROR;
         EffectEscapeRules.recordTargetMutation(
-                state, target, isErr, reason, siteKey, shallow, this);
+                state, target, isErr, reason, siteKey, shallow, writesRef, this);
     }
 
-    void markStoredIntoTarget(
-            Reachability.Origin target,
-            Reachability.Origin value,
+    void markStoredIntoField(
+            ValueRef target,
+            ValueRef value,
             Type valueType,
             String fieldName,
+            boolean encapsulatedThisField,
             Object siteKey) {
-        EffectEscapeRules.markStoredIntoTarget(
-                state, target, value, valueType, fieldName, siteKey, this);
+        EffectEscapeRules.markStoredIntoField(
+                state, target, value, valueType, fieldName, encapsulatedThisField, siteKey, this);
     }
 
-    void markStoredOrigin(Reachability.Origin value, String destination, Object siteKey) {
-        EffectEscapeRules.markStoredOrigin(state, value, destination, siteKey, false, this);
+    void markStoredRef(ValueRef value, String destination, Object siteKey) {
+        EffectEscapeRules.markStoredRef(state, value, destination, siteKey, false, this);
     }
 
     void markParamEscaped(int p, String destination, Object siteKey) {
         EffectEscapeRules.markParamEscaped(state, p, destination, siteKey, this);
     }
 
-    void recordReturnOrigin(Reachability.Origin value, boolean isExplicitReturn, Object siteKey) {
-        EffectEscapeRules.recordReturnOrigin(state, value, isExplicitReturn, siteKey, this);
+    void recordReturnRef(ValueRef value, boolean isExplicitReturn, Object siteKey) {
+        EffectEscapeRules.recordReturnRef(state, value, isExplicitReturn, siteKey, this);
     }
 
-    Map<Object, Reachability.Origin> mergeEnvs(
-            Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-        return EffectFlowState.FlowEnv.mergeEnvs(a, b);
-    }
-
-    Map<Object, Reachability.Origin> widenEnvs(
-            Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-        return EffectFlowState.FlowEnv.widenEnvs(a, b);
-    }
-
-    static boolean envsEqual(
-            Map<Object, Reachability.Origin> a, Map<Object, Reachability.Origin> b) {
-        return EffectFlowState.FlowEnv.envsEqual(a, b);
+    ValueRef readFieldRef(ValueRef base, String fieldName, boolean encapThis) {
+        AliasHeap.ReadResult rr = flow.heap.readField(base, fieldName, encapThis);
+        flow.heap = rr.heap();
+        return rr.value();
     }
 
     void applyEffects(EffectSet callee) {
@@ -509,8 +547,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         accum.applyFrameOwners(config, summary.frameReadOwners(), summary.frameWriteOwners(), this);
     }
 
-    void recordCallbackArgFlow(int cbIdx, int slotIdx, Reachability.Origin argOrigin) {
-        symbolic.recordCallbackArgFlow(cbIdx, slotIdx, argOrigin);
+    void recordCallbackArgFlow(int cbIdx, int slotIdx, ValueRef argRef) {
+        symbolic.recordCallbackArgFlow(cbIdx, slotIdx, flow.heap, argRef);
     }
 
     SymbolicEffectSummary buildSymbolicSummary(
@@ -579,9 +617,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
     // ---------------------------------------------------------------- Body walking
 
-    Reachability.Origin evalBlockExpr(TypedExpr expr, boolean discardLast) {
+    ValueRef evalBlockExpr(TypedExpr expr, boolean discardLast) {
         if (expr == null) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         if (expr instanceof TypedExpr.Block blk) {
             return evalStatements(blk.statements(), discardLast);
@@ -589,23 +627,23 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         if (discardLast) {
             evalDiscarded(expr);
             flow.recordActiveTryUnwinds();
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
-        Reachability.Origin last = eval(expr);
+        ValueRef last = eval(expr);
         flow.recordActiveTryUnwinds();
         return last;
     }
 
-    Reachability.Origin evalStatements(List<TypedExpr> stmts, boolean discardLast) {
+    ValueRef evalStatements(List<TypedExpr> stmts, boolean discardLast) {
         if (stmts == null || stmts.isEmpty()) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
-        Reachability.Origin last = Reachability.Origin.IMMUTABLE;
+        ValueRef last = ValueRef.EMPTY;
         for (int i = 0; i < stmts.size(); i++) {
             TypedExpr stmt = stmts.get(i);
             if (i < stmts.size() - 1 || discardLast) {
                 evalDiscarded(stmt);
-                last = Reachability.Origin.IMMUTABLE;
+                last = ValueRef.EMPTY;
             } else {
                 last = eval(stmt);
             }
@@ -700,133 +738,154 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
     }
 
-    Reachability.Origin eval(TypedExpr expr) {
+    ValueRef eval(TypedExpr expr) {
         if (expr == null) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         if (expr.type() == Type.ERROR) {
             accum.stmtHasError = true;
         }
-        return switch (expr) {
-            case TypedExpr.Block b -> evalStatements(b.statements(), false);
-            case TypedExpr.Forever f -> eval(f.body());
-            case TypedExpr.Literally lit -> eval(lit.body());
-            case TypedExpr.Literal ignored -> Reachability.Origin.IMMUTABLE;
-            case TypedExpr.CoreTypeRef ignored -> Reachability.Origin.IMMUTABLE;
-            case TypedExpr.NoOp ignored -> Reachability.Origin.IMMUTABLE;
-            case TypedExpr.ThisRef t -> {
-                Type thisType = t.type() != null && t.type() != Type.ERROR ? t.type() : Type.ANY;
-                yield Reachability.Origin.ofThis(
-                        Reachability.THIS_KEY, ec.javaResolver.isDeeplyImmutable(thisType));
-            }
-            case TypedExpr.SuperRef ignored ->
-                    Reachability.Origin.ofThis(Reachability.THIS_KEY, false);
-            case TypedExpr.RecurseRef ignored -> {
-                if (ownerCallableId > 0 && !ec.scpTerminatingCallables.contains(ownerCallableId)) {
-                    accum.terminating = false;
-                }
-                yield Reachability.Origin.IMMUTABLE;
-            }
-            case TypedExpr.Lambda lam -> checkClosureCaptureEscape(lam);
-            case TypedExpr.TypeDeclExpr tdExpr -> evalTypeDeclExpr(tdExpr);
-            case TypedExpr.LocalDecl def -> evalDef(def);
-            case TypedExpr.Assign assign -> evalVarAssign(assign);
-            case TypedExpr.FieldWrite fw ->
-                    evalMemberAssign(fw, fw.receiver(), fw.fieldName(), fw.compoundOp(), fw.rhs());
-            case TypedExpr.JavaFieldWrite jfw ->
-                    evalMemberAssign(
-                            jfw, jfw.receiver(), jfw.fieldName(), jfw.compoundOp(), jfw.rhs());
-            case TypedExpr.VarRef ref -> evalVarRef(ref);
-            case TypedExpr.FieldRead fr ->
-                    evalMemberRead(
-                            fr, fr.receiver(), fr.fieldName(), tree.textOf(fr.receiverSpan()));
-            case TypedExpr.JavaFieldRead jfr ->
-                    evalMemberRead(
-                            jfr, jfr.receiver(), jfr.fieldName(), tree.textOf(jfr.receiverSpan()));
-            case TypedExpr.BoundMethod bm ->
-                    evalMemberRead(
-                            bm, bm.receiver(), bm.methodName(), tree.textOf(bm.receiverSpan()));
-            case TypedExpr.CallBabble cb -> calls.evalCall(cb);
-            case TypedExpr.CallMethod cm -> calls.evalCall(cm);
-            case TypedExpr.CallJava cj -> calls.evalCall(cj);
-            case TypedExpr.CallCollection cc -> calls.evalCall(cc);
-            case TypedExpr.CallSuper cs -> calls.evalCall(cs);
-            case TypedExpr.InvokeValue iv -> calls.evalCall(iv);
-            case TypedExpr.NewBabble nb -> calls.evalCall(nb);
-            case TypedExpr.ArrayNew an -> calls.evalCall(an);
-            case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
-            case TypedExpr.If ifExpr -> evalIf(ifExpr);
-            case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
-            case TypedExpr.While whileExpr -> evalWhile(whileExpr);
-            case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
-            case TypedExpr.Try tryExpr -> TryEffectAnalyzer.evalTry(this, tryExpr);
-            case TypedExpr.BooleanOp boolOp -> evalBooleanOp(boolOp);
-            case TypedExpr.UnaryOp un -> evalUnaryOp(un);
-            case TypedExpr.BinaryOp bin -> OperatorAndLoopEffectAnalyzer.evalBinaryOp(this, bin);
-            case TypedExpr.RangeExpr range -> OperatorAndLoopEffectAnalyzer.evalRange(this, range);
-            case TypedExpr.TypeTest tt -> {
-                eval(tt.expr());
-                yield Reachability.Origin.IMMUTABLE;
-            }
-            case TypedExpr.In inExpr -> MatchEffectAnalyzer.evalIn(this, inExpr);
-            case TypedExpr.NonNullAssert nna -> {
-                Reachability.Origin orig = eval(nna.expr());
-                if (nna.expectedDescriptor() != null) {
-                    accum.nothrow = false;
-                }
-                Type dst = nna.type();
-                yield ec.javaResolver.isDeeplyImmutable(dst) ? Reachability.Origin.IMMUTABLE : orig;
-            }
-            case TypedExpr.OverloadLiteral ov -> {
-                Reachability.Origin joined = Reachability.Origin.IMMUTABLE;
-                for (TypedExpr alt : ov.alternatives()) {
-                    Reachability.Origin arm = eval(alt);
-                    if (arm != Reachability.Origin.IMMUTABLE) {
-                        joined = joined == Reachability.Origin.IMMUTABLE ? arm : joined.join(arm);
+        if (expr.nodeId() > 0 && expr.span() != null) {
+            allocSpans.putIfAbsent(expr.nodeId(), expr.span());
+        }
+        int prevNodeId = currentExprNodeId;
+        currentExprNodeId = expr.nodeId();
+        try {
+            return switch (expr) {
+                case TypedExpr.Block b -> evalStatements(b.statements(), false);
+                case TypedExpr.Forever f -> eval(f.body());
+                case TypedExpr.Literally lit -> eval(lit.body());
+                case TypedExpr.Literal ignored -> ValueRef.EMPTY;
+                case TypedExpr.CoreTypeRef ignored -> ValueRef.EMPTY;
+                case TypedExpr.NoOp ignored -> ValueRef.EMPTY;
+                case TypedExpr.ThisRef t -> {
+                    Type thisType =
+                            t.type() != null && t.type() != Type.ERROR ? t.type() : Type.ANY;
+                    if (ec.javaResolver.isDeeplyImmutable(thisType)) {
+                        yield ValueRef.EMPTY;
                     }
+                    flow.heap = flow.heap.seedThis();
+                    yield ValueRef.THIS;
                 }
-                yield joined;
-            }
-            case TypedExpr.TypeApplyExpr ta -> eval(ta.target());
-            case TypedExpr.Widen w -> eval(w.expr());
-            case TypedExpr.TypeCast cast -> evalTypeCast(cast);
-            case TypedExpr.Return ret -> {
-                accum.stmtHasSideEffect = true;
-                MatchEffectAnalyzer.checkCaseControlFlow(this, ret, "return");
-                Reachability.Origin val =
-                        ret.value() != null ? eval(ret.value()) : Reachability.Origin.IMMUTABLE;
-                recordReturnOrigin(val, true, ret);
-                yield Reachability.Origin.IMMUTABLE;
-            }
-            case TypedExpr.Break brk -> {
-                accum.stmtHasSideEffect = true;
-                MatchEffectAnalyzer.checkCaseControlFlow(this, brk, "break");
-                Reachability.Origin val =
-                        brk.value() != null ? eval(brk.value()) : Reachability.Origin.IMMUTABLE;
-                Reachability.Origin[] acc = flow.loopBreakOrigins.peek();
-                if (acc != null) {
-                    acc[0] =
-                            acc[0] == null
-                                    ? val
-                                    : EffectEscapeRules.joinBranchValues(state, acc[0], val);
+                case TypedExpr.SuperRef ignored -> {
+                    flow.heap = flow.heap.seedThis();
+                    yield ValueRef.THIS;
                 }
-                flow.structured.recordBreak(brk.targetLoop(), flow.env);
-                yield Reachability.Origin.IMMUTABLE;
-            }
-            case TypedExpr.Continue cont -> {
-                accum.stmtHasSideEffect = true;
-                MatchEffectAnalyzer.checkCaseControlFlow(this, cont, "continue");
-                flow.structured.recordContinue(cont.targetLoop(), flow.env);
-                yield Reachability.Origin.IMMUTABLE;
-            }
-            case TypedExpr.Throw throwExpr -> TryEffectAnalyzer.evalThrow(this, throwExpr);
-        };
+                case TypedExpr.RecurseRef ignored -> {
+                    if (ownerCallableId > 0
+                            && !ec.scpTerminatingCallables.contains(ownerCallableId)) {
+                        accum.terminating = false;
+                    }
+                    yield ValueRef.EMPTY;
+                }
+                case TypedExpr.Lambda lam -> checkClosureCaptureEscape(lam);
+                case TypedExpr.TypeDeclExpr tdExpr -> evalTypeDeclExpr(tdExpr);
+                case TypedExpr.LocalDecl def -> evalDef(def);
+                case TypedExpr.Assign assign -> evalVarAssign(assign);
+                case TypedExpr.FieldWrite fw ->
+                        evalMemberAssign(
+                                fw, fw.receiver(), fw.fieldName(), fw.compoundOp(), fw.rhs());
+                case TypedExpr.JavaFieldWrite jfw ->
+                        evalMemberAssign(
+                                jfw, jfw.receiver(), jfw.fieldName(), jfw.compoundOp(), jfw.rhs());
+                case TypedExpr.VarRef ref -> evalVarRef(ref);
+                case TypedExpr.FieldRead fr ->
+                        evalMemberRead(
+                                fr, fr.receiver(), fr.fieldName(), tree.textOf(fr.receiverSpan()));
+                case TypedExpr.JavaFieldRead jfr ->
+                        evalMemberRead(
+                                jfr,
+                                jfr.receiver(),
+                                jfr.fieldName(),
+                                tree.textOf(jfr.receiverSpan()));
+                case TypedExpr.BoundMethod bm ->
+                        evalMemberRead(
+                                bm, bm.receiver(), bm.methodName(), tree.textOf(bm.receiverSpan()));
+                case TypedExpr.CallBabble cb -> calls.evalCall(cb);
+                case TypedExpr.CallMethod cm -> calls.evalCall(cm);
+                case TypedExpr.CallJava cj -> calls.evalCall(cj);
+                case TypedExpr.CallCollection cc -> calls.evalCall(cc);
+                case TypedExpr.CallSuper cs -> calls.evalCall(cs);
+                case TypedExpr.InvokeValue iv -> calls.evalCall(iv);
+                case TypedExpr.NewBabble nb -> calls.evalCall(nb);
+                case TypedExpr.ArrayNew an -> calls.evalCall(an);
+                case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
+                case TypedExpr.If ifExpr -> evalIf(ifExpr);
+                case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
+                case TypedExpr.While whileExpr -> evalWhile(whileExpr);
+                case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
+                case TypedExpr.Try tryExpr -> TryEffectAnalyzer.evalTry(this, tryExpr);
+                case TypedExpr.BooleanOp boolOp -> evalBooleanOp(boolOp);
+                case TypedExpr.UnaryOp un -> evalUnaryOp(un);
+                case TypedExpr.BinaryOp bin ->
+                        OperatorAndLoopEffectAnalyzer.evalBinaryOp(this, bin);
+                case TypedExpr.RangeExpr range ->
+                        OperatorAndLoopEffectAnalyzer.evalRange(this, range);
+                case TypedExpr.TypeTest tt -> {
+                    eval(tt.expr());
+                    yield ValueRef.EMPTY;
+                }
+                case TypedExpr.In inExpr -> MatchEffectAnalyzer.evalIn(this, inExpr);
+                case TypedExpr.NonNullAssert nna -> {
+                    ValueRef ref = eval(nna.expr());
+                    if (nna.expectedDescriptor() != null) {
+                        accum.nothrow = false;
+                        flow.recordActiveTryUnwinds();
+                    }
+                    Type dst = nna.type();
+                    yield ec.javaResolver.isDeeplyImmutable(dst) ? ValueRef.EMPTY : ref;
+                }
+                case TypedExpr.OverloadLiteral ov -> {
+                    ValueRef joined = ValueRef.EMPTY;
+                    for (TypedExpr alt : ov.alternatives()) {
+                        ValueRef arm = eval(alt);
+                        if (!arm.isEmpty()) {
+                            joined = joined.isEmpty() ? arm : ValueRef.join(joined, arm);
+                        }
+                    }
+                    yield joined;
+                }
+                case TypedExpr.TypeApplyExpr ta -> eval(ta.target());
+                case TypedExpr.Widen w -> eval(w.expr());
+                case TypedExpr.TypeCast cast -> evalTypeCast(cast);
+                case TypedExpr.Return ret -> {
+                    accum.stmtHasSideEffect = true;
+                    MatchEffectAnalyzer.checkCaseControlFlow(this, ret, "return");
+                    ValueRef val = ret.value() != null ? eval(ret.value()) : ValueRef.EMPTY;
+                    recordReturnRef(val, true, ret);
+                    yield ValueRef.EMPTY;
+                }
+                case TypedExpr.Break brk -> {
+                    accum.stmtHasSideEffect = true;
+                    MatchEffectAnalyzer.checkCaseControlFlow(this, brk, "break");
+                    ValueRef val = brk.value() != null ? eval(brk.value()) : ValueRef.EMPTY;
+                    ValueRef[] acc = flow.loopBreakRefs.peek();
+                    if (acc != null) {
+                        acc[0] =
+                                acc[0] == null
+                                        ? val
+                                        : EffectEscapeRules.joinBranchValues(state, acc[0], val);
+                    }
+                    flow.structured.recordBreak(brk.targetLoop(), flow.snapshot());
+                    yield ValueRef.EMPTY;
+                }
+                case TypedExpr.Continue cont -> {
+                    accum.stmtHasSideEffect = true;
+                    MatchEffectAnalyzer.checkCaseControlFlow(this, cont, "continue");
+                    flow.structured.recordContinue(cont.targetLoop(), flow.snapshot());
+                    yield ValueRef.EMPTY;
+                }
+                case TypedExpr.Throw throwExpr -> TryEffectAnalyzer.evalThrow(this, throwExpr);
+            };
+        } finally {
+            currentExprNodeId = prevNodeId;
+        }
     }
 
-    private Reachability.Origin evalTypeDeclExpr(TypedExpr.TypeDeclExpr tdExpr) {
+    private ValueRef evalTypeDeclExpr(TypedExpr.TypeDeclExpr tdExpr) {
         TypedTypeDecl td = tree.typeDecl(tdExpr.typeDeclId());
         if (td == null) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         return switch (td.kind()) {
             case OBJECT -> InitEffectAnalyzer.evalObjectExpression(ec, this, tdExpr, td);
@@ -835,32 +894,33 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         };
     }
 
-    private Reachability.Origin evalUnaryOp(TypedExpr.UnaryOp un) {
+    private ValueRef evalUnaryOp(TypedExpr.UnaryOp un) {
         if (un.op() == TypedExpr.UnaryKind.NOT) {
             eval(un.operand());
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
-        Reachability.Origin opOrig = eval(un.operand());
+        ValueRef opRef = eval(un.operand());
         Type opType = effectiveType(un.operand());
         if (opType != Type.ERROR && !hasPriorDiagnostic(un)) {
             String opMethod =
                     un.op() == TypedExpr.UnaryKind.BIT_NOT ? Operators.BIT_NOT : Operators.NEGATE;
-            Reachability.Origin opRes =
+            ValueRef opRes =
                     OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
-                            this, un, opMethod, un.operand(), opOrig, opType, null, null);
+                            this, un, opMethod, un.operand(), opRef, opType, null, null);
             if (opRes != null) {
                 return opRes;
             }
         }
-        return Reachability.Origin.IMMUTABLE;
+        return ValueRef.EMPTY;
     }
 
-    private Reachability.Origin evalTypeCast(TypedExpr.TypeCast cast) {
-        Reachability.Origin leftOrig = eval(cast.expr());
+    private ValueRef evalTypeCast(TypedExpr.TypeCast cast) {
+        ValueRef leftRef = eval(cast.expr());
         Type src = effectiveType(cast.expr());
         Type dst = cast.type();
         if (!isRedundantCast(src, dst)) {
             accum.nothrow = false;
+            flow.recordActiveTryUnwinds();
         }
         if (cast.samTarget() != null) {
             CallContract.RetainedContract rc =
@@ -888,8 +948,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                     tree.exprLabel(cast.expr()),
                                     cast,
                                     unwrappedSrc,
-                                    leftOrig,
-                                    leftOrig,
+                                    leftRef,
+                                    leftRef,
                                     false,
                                     false,
                                     false,
@@ -901,17 +961,16 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 }
             }
         }
-        return ec.javaResolver.isDeeplyImmutable(dst) ? Reachability.Origin.IMMUTABLE : leftOrig;
+        return ec.javaResolver.isDeeplyImmutable(dst) ? ValueRef.EMPTY : leftRef;
     }
 
-    Reachability.Origin evalDef(TypedExpr.LocalDecl def) {
+    ValueRef evalDef(TypedExpr.LocalDecl def) {
         accum.stmtHasSideEffect = true;
         LoweringTargets.DefKind kind = def.defKind();
         if (kind == LoweringTargets.DefKind.REQUIRED) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
-        Reachability.Origin init =
-                def.init() != null ? eval(def.init()) : Reachability.Origin.IMMUTABLE;
+        ValueRef init = def.init() != null ? eval(def.init()) : ValueRef.EMPTY;
         BindingId binding = def.binding();
         BindingInfo info = binding != null ? tree.bindingInfo(binding) : null;
         Type defType = info != null ? info.type() : def.type();
@@ -919,30 +978,37 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             if (!flow.constructingSelf) {
                 accum.hermetic = false;
             }
-            if (init.unique && init.uniqueOwner != null) {
-                demoteUniqueOwner(init.uniqueOwner, Reachability.Origin.IMMUTABLE);
-            }
             String fieldName = def.name();
-            Object rhsOwner = init.owned() ? init.uniqueOwner : null;
             TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
             recordPrivateFieldWrite(tn, fieldName, init);
-            markStoredOrigin(init, "field " + fieldName, def);
-            tagPrivateFieldOwnerAlias(fieldName, rhsOwner);
-        } else if (binding != null && isOwnedScopeLocal(binding, info, kind)) {
-            Reachability.Origin localOrig =
-                    (ownerKind == OwnerKind.FUNCTION || !casePureStack.isEmpty())
-                            ? bindLocalOrigin(binding, init, defType)
-                            : (ec.javaResolver.isDeeplyImmutable(defType)
-                                    ? Reachability.Origin.IMMUTABLE
-                                    : withLocalAliasKey(init, binding, defType));
-            flow.env.put(binding, localOrig);
-        } else {
-            if (init.unique && init.uniqueOwner != null) {
-                demoteUniqueOwner(init.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            boolean encapThis = tn != null && ec.isEncapsulatedPrivateField(tn, fieldName);
+            if (init != null && !init.isEmpty()) {
+                boolean rhsUniqueOrImm = isUnattachedUniqueOrImmutable(init, defType, def);
+                if (!rhsUniqueOrImm
+                        && init.sourceBinding() != null
+                        && flow.heap.isOwnedShell(init)) {
+                    flow.heap = flow.heap.demoteReachable(init.nodes(), Ownership.SHARED);
+                }
+                EffectEscapeRules.markStoredRef(
+                        state, init, "field " + fieldName, def, false, true, !encapThis, this);
+                flow.heap =
+                        flow.heap.writeField(
+                                ValueRef.THIS,
+                                fieldName,
+                                init,
+                                rhsUniqueOrImm,
+                                encapThis,
+                                pinnedNodesAt(def));
             }
-            markStoredOrigin(init, "outer binding " + def.name(), def);
+        } else if (binding != null && isOwnedScopeLocal(binding, info, kind)) {
+            flow.env.put(binding, bindLocalRef(binding, init, defType));
+        } else {
+            if (init != null && init.sourceBinding() != null && flow.heap.isOwnedShell(init)) {
+                EffectEscapeRules.demoteToShared(state, init);
+            }
+            markStoredRef(init, "outer binding " + def.name(), def);
         }
-        return Reachability.Origin.IMMUTABLE;
+        return ValueRef.EMPTY;
     }
 
     boolean isOwnedScopeLocal(BindingId decl, BindingInfo info) {
@@ -978,46 +1044,47 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return InitEffectAnalyzer.isInitOwnedLocal(ownerKind, ownerSpan, info);
     }
 
-    Reachability.Origin evalVarAssign(TypedExpr.Assign assign) {
+    ValueRef evalVarAssign(TypedExpr.Assign assign) {
         accum.stmtHasSideEffect = true;
         String compoundOp = assign.compoundOp();
         String assignedName = assign.name();
         BindingId decl = assign.binding();
-        Reachability.Origin rhs = eval(assign.rhs());
+        boolean prevNothrow = accum.nothrow;
+        accum.nothrow = true;
+        ValueRef rhs = eval(assign.rhs());
         MatchEffectAnalyzer.checkCaseVarAssign(this, decl, assignedName, assign);
-        Reachability.Origin assignedVal = rhs;
+        ValueRef assignedVal = rhs;
         BindingInfo info = decl != null ? tree.bindingInfo(decl) : null;
         if (compoundOp != null) {
-            Reachability.Origin lhsOrig =
-                    decl != null
-                            ? flow.env.getOrDefault(decl, Reachability.Origin.IMMUTABLE)
-                            : Reachability.Origin.IMMUTABLE;
+            ValueRef lhsRef =
+                    decl != null ? flow.env.getOrDefault(decl, ValueRef.EMPTY) : ValueRef.EMPTY;
             Type lhsType = info != null ? info.type() : assign.type();
             assignedVal =
                     checkCompoundAssignEffects(
-                            compoundOp, lhsType, lhsOrig, rhs, assign, null, assign.rhs());
+                            compoundOp, lhsType, lhsRef, rhs, assign, null, assign.rhs());
         }
-        flow.recordActiveTryUnwinds();
+        boolean rhsThrew = !accum.nothrow;
+        accum.nothrow = prevNothrow && accum.nothrow;
+        if (rhsThrew) {
+            flow.recordActiveTryUnwinds();
+        }
         if (decl != null) {
             if (compoundOp != null) {
-                Reachability.Origin cur = flow.env.get(decl);
-                if (cur != null && cur.moved) {
+                ValueRef cur = flow.env.get(decl);
+                if (cur != null && cur.moved()) {
                     reportOnce("Use of moved variable " + assignedName, assign);
                 }
             }
             if (config.paramIndex().containsKey(decl)) {
                 Type pType = info != null ? info.type() : assign.type();
-                Reachability.Origin merged = bindLocalOrigin(decl, assignedVal, pType);
+                ValueRef merged = bindLocalRef(decl, assignedVal, pType);
                 flow.env.put(decl, merged);
                 return merged;
             }
             int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
             if (isOwnedScopeLocal(decl, info)) {
                 Type dType = info != null ? info.type() : assign.type();
-                Reachability.Origin next =
-                        (ownerKind == OwnerKind.FUNCTION || !casePureStack.isEmpty())
-                                ? bindLocalOrigin(decl, assignedVal, dType)
-                                : withLocalAliasKey(assignedVal, decl, dType);
+                ValueRef next = bindLocalRef(decl, assignedVal, dType);
                 flow.env.put(decl, next);
                 return next;
             }
@@ -1025,40 +1092,93 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && frameChain.contains(declFn)
                     && !ec.escapedCapturedLocals.contains(decl)) {
                 accum.frameWriteOwners.add(declFn);
-                if (assignedVal.unique && assignedVal.uniqueOwner != null) {
-                    demoteUniqueOwner(assignedVal.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                }
-                markStoredOrigin(assignedVal, "outer variable " + assignedName, assign);
+                Type dType = info != null ? info.type() : assign.type();
+                accum.recordAssignedOuterVar(
+                        decl,
+                        flow.heap,
+                        assignedVal,
+                        ec.javaResolver.isDeeplyImmutable(dType),
+                        config.paramCount());
+                recordFrameOuterVarAssign(declFn, assignedName, assignedVal, assign);
                 return assignedVal;
             }
             accum.hermetic = false;
-            if (assignedVal.unique && assignedVal.uniqueOwner != null) {
-                demoteUniqueOwner(assignedVal.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            if (assignedVal != null
+                    && assignedVal.sourceBinding() != null
+                    && flow.heap.isOwnedShell(assignedVal)) {
+                EffectEscapeRules.demoteToShared(state, assignedVal);
             }
-            markStoredOrigin(assignedVal, "outer variable " + assignedName, assign);
+            markStoredRef(assignedVal, "outer variable " + assignedName, assign);
             return assignedVal;
         }
         accum.hermetic = false;
         return assignedVal;
     }
 
-    Reachability.Origin evalMemberAssign(
+    private void recordFrameOuterVarAssign(
+            int targetDeclFn, String assignedName, ValueRef value, Object atKey) {
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+        if (EffectEscapeRules.touchesReadOnlyNarrowed(state, value)) {
+            report(
+                    "Type error: cannot escape erased narrowed value via outer variable "
+                            + assignedName,
+                    atKey);
+        }
+        recordPrivateFieldEscape(value);
+        symbolic.recordRefSink(flow.heap, value, CallContract.CallbackReturnSink.ESCAPED);
+        RootSummary exp = flow.heap.exposes(value);
+        for (Object ob : exp.outerBindings()) {
+            if (ob instanceof BindingId b && enclosingFunctionOfDecl(b) != targetDeclFn) {
+                accum.escapedOuterDecls.add(b);
+            }
+        }
+        flow.recordStoredInActiveTry(value);
+        for (int p = exp.params().nextSetBit(0); p >= 0; p = exp.params().nextSetBit(p + 1)) {
+            markParamEscaped(p, "outer variable " + assignedName, atKey);
+        }
+        if (value.sourceBinding() != null && flow.heap.isOwnedShell(value)) {
+            EffectEscapeRules.demoteToShared(state, value);
+        }
+    }
+
+    ValueRef evalMemberAssign(
             TypedExpr assign,
             TypedExpr recv,
             String assignedName,
             String compoundOp,
             TypedExpr rhsExpr) {
         accum.stmtHasSideEffect = true;
-        Reachability.Origin recvOrig = eval(recv);
-        Reachability.Origin rhs = eval(rhsExpr);
+        ValueRef recvRef = eval(recv);
         Type recvType = effectiveType(recv);
-        if (compoundOp != null) {
-            Type lhsType = memberTypeForCompoundAssign(recvType, assignedName, assign);
-            Reachability.Origin lhsOrig =
-                    recvOrig.deriveMember(assignedName, ec.javaResolver.isDeeplyImmutable(lhsType));
-            rhs =
-                    checkCompoundAssignEffects(
-                            compoundOp, lhsType, lhsOrig, rhs, assign, recv, rhsExpr);
+        ValueRef rhs;
+        boolean rhsThrew;
+        flow.pushOperand(recvRef);
+        try {
+            boolean prevNothrow = accum.nothrow;
+            accum.nothrow = true;
+            rhs = eval(rhsExpr);
+            if (compoundOp != null) {
+                Type lhsType = memberTypeForCompoundAssign(recvType, assignedName, assign);
+                boolean encapThis =
+                        InitEffectAnalyzer.isDirectThisExpr(recv)
+                                && isEncapsulatedPrivateField(assignedName);
+                ValueRef lhsRef =
+                        ec.javaResolver.isDeeplyImmutable(lhsType)
+                                ? ValueRef.EMPTY
+                                : readFieldRef(recvRef, assignedName, encapThis);
+                rhs =
+                        checkCompoundAssignEffects(
+                                compoundOp, lhsType, lhsRef, rhs, assign, recv, rhsExpr);
+            }
+            rhsThrew = !accum.nothrow;
+            accum.nothrow = prevNothrow && accum.nothrow;
+        } finally {
+            flow.popOperand();
+        }
+        if (rhsThrew) {
+            flow.recordActiveTryUnwinds();
         }
         if (recvType == Type.ERROR
                 || recvType == Type.ANY
@@ -1074,25 +1194,22 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 || recvType instanceof Type.ClassValue
                 || recvType instanceof Type.Module) {
             accum.hermetic = false;
-            if (rhs.unique && rhs.uniqueOwner != null) {
-                demoteUniqueOwner(rhs.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            if (rhs != null && rhs.sourceBinding() != null && flow.heap.isOwnedShell(rhs)) {
+                EffectEscapeRules.demoteToShared(state, rhs);
             }
-            markStoredOrigin(rhs, "static member " + assignedName, assign);
+            markStoredRef(rhs, "static member " + assignedName, assign);
             return rhs;
         }
-        if (flow.constructingSelf && InitEffectAnalyzer.isDirectThisExpr(recv)) {
+        Type rhsType = effectiveType(rhsExpr);
+        boolean isDirectThis = InitEffectAnalyzer.isDirectThisExpr(recv);
+        if (flow.constructingSelf && isDirectThis) {
             MatchEffectAnalyzer.checkCaseConstructingFieldAssign(this, recv, assignedName, assign);
-            Object rhsOwner = rhs.owned() ? rhs.uniqueOwner : null;
             TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
             recordPrivateFieldWrite(tn, assignedName, rhs);
-            Reachability.Origin res =
-                    InitEffectAnalyzer.recordConstructingFieldStore(
-                            this, rhs, effectiveType(rhsExpr), assignedName, assign);
-            tagPrivateFieldOwnerAlias(assignedName, rhsOwner);
-            return res;
+            return InitEffectAnalyzer.recordConstructingFieldStore(
+                    this, rhs, rhsType, assignedName, assign);
         }
-        Object rhsOwner = rhs.owned() ? rhs.uniqueOwner : null;
-        if (InitEffectAnalyzer.isDirectThisExpr(recv)) {
+        if (isDirectThis) {
             TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
             recordPrivateFieldWrite(tn, assignedName, rhs);
         } else {
@@ -1102,11 +1219,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 }
             }
         }
-        recordTargetMutation(recvOrig, recv, "field assignment ." + assignedName, assign, true);
-        markStoredIntoTarget(recvOrig, rhs, effectiveType(rhsExpr), assignedName, assign);
-        if (InitEffectAnalyzer.isDirectThisExpr(recv)) {
-            tagPrivateFieldOwnerAlias(assignedName, rhsOwner);
-        }
+        boolean writesRef = !ec.javaResolver.isDeeplyImmutable(rhsType);
+        boolean encapThis = isDirectThis && isEncapsulatedPrivateField(assignedName);
+        recordTargetMutation(
+                recvRef, recv, "field assignment ." + assignedName, assign, true, writesRef);
+        markStoredIntoField(recvRef, rhs, rhsType, assignedName, encapThis, assign);
         return rhs;
     }
 
@@ -1127,49 +1244,50 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return assign.type();
     }
 
-    Reachability.Origin checkCompoundAssignEffects(
+    ValueRef checkCompoundAssignEffects(
             String op,
             Type lhsType,
-            Reachability.Origin lhsOrig,
-            Reachability.Origin rhsOrig,
+            ValueRef lhsRef,
+            ValueRef rhsRef,
             TypedExpr assign,
             TypedExpr recv,
             TypedExpr rhsExpr) {
         Type resType = assign.type();
         if (resType == Type.ERROR || lhsType == Type.ERROR || hasPriorDiagnostic(assign)) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         String opMethod = Operators.method(op);
         if (opMethod != null && lhsType != null) {
-            Reachability.Origin opOrig =
+            ValueRef opRef =
                     OperatorAndLoopEffectAnalyzer.applyOperatorMethodEffects(
                             this,
                             assign,
                             opMethod,
                             recv != null ? recv : assign,
-                            lhsOrig,
+                            lhsRef,
                             lhsType,
                             rhsExpr,
-                            rhsOrig);
-            if (opOrig != null) {
-                return opOrig;
+                            rhsRef);
+            if (opRef != null) {
+                return opRef;
             }
         }
         if ("+".equals(op) && resType == Type.STRING) {
             Type rhsType = effectiveType(rhsExpr);
             applyEffects(ec.javaResolver.toStringProfile(rhsType));
             if (rhsType instanceof Type.Array) {
-                recordTargetRead(rhsOrig, rhsType);
+                recordTargetRead(rhsRef, rhsType);
             }
         } else if (("//".equals(op) || "mod".equals(op) || "%".equals(op))
                 && !(resType instanceof Type.Instance)
                 && !isNonZeroIntegerConstant(rhsExpr)) {
             accum.nothrow = false;
+            flow.recordActiveTryUnwinds();
         }
-        return Reachability.Origin.IMMUTABLE;
+        return ValueRef.EMPTY;
     }
 
-    Reachability.Origin evalVarRef(TypedExpr.VarRef ref) {
+    ValueRef evalVarRef(TypedExpr.VarRef ref) {
         BindingId decl = ref.binding();
         if (decl != null) {
             Type declType = ref.type();
@@ -1177,34 +1295,45 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             boolean narrowedImm =
                     declType != null && declType != Type.ERROR && declType != Type.NOTHING && imm;
             if (config.paramIndex().containsKey(decl)) {
-                Reachability.Origin orig =
+                int pIdx = config.paramIndex().get(decl);
+                ValueRef val =
                         flow.env.getOrDefault(
-                                decl,
-                                Reachability.Origin.ofParam(
-                                        config.paramIndex().get(decl), decl, imm));
-                if (orig.moved) {
+                                decl, imm ? ValueRef.EMPTY : ValueRef.of(new NodeId.Param(pIdx)));
+                if (val.moved()) {
                     reportOnce("Use of moved variable " + ref.name(), ref);
                 }
-                return (!orig.moved && narrowedImm) ? Reachability.Origin.IMMUTABLE : orig;
+                return (!val.moved() && narrowedImm) ? ValueRef.EMPTY : val.withSourceBinding(decl);
             }
             if (config.pseudoForwarded().containsKey(decl)) {
-                return Reachability.Origin.ofParam(config.pseudoForwarded().get(decl), decl, false);
+                int pIdx = config.pseudoForwarded().get(decl);
+                flow.heap = flow.heap.seedParam(pIdx, false);
+                return ValueRef.of(new NodeId.Param(pIdx));
             }
             BindingInfo info = tree.bindingInfo(decl);
             int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
             if (isOwnedScopeLocal(decl, info)) {
-                Reachability.Origin orig =
-                        flow.env.getOrDefault(decl, Reachability.Origin.ofExternal(decl, imm));
-                if (orig.moved) {
+                ValueRef val = flow.env.get(decl);
+                if (val == null) {
+                    if (imm) {
+                        return ValueRef.EMPTY;
+                    }
+                    flow.heap = flow.heap.ensureOuterBinding(decl);
+                    return ValueRef.of(new NodeId.OuterBinding(decl));
+                }
+                if (val.moved()) {
                     reportOnce("Use of moved variable " + ref.name(), ref);
                 }
-                return (!orig.moved && narrowedImm) ? Reachability.Origin.IMMUTABLE : orig;
+                return (!val.moved() && narrowedImm) ? ValueRef.EMPTY : val.withSourceBinding(decl);
             }
             if (declFn > 0
                     && frameChain.contains(declFn)
                     && !ec.escapedCapturedLocals.contains(decl)) {
                 accum.frameReadOwners.add(declFn);
-                return Reachability.Origin.ofExternal(decl, imm);
+                if (imm) {
+                    return ValueRef.EMPTY;
+                }
+                flow.heap = flow.heap.ensureOuterBinding(decl);
+                return ValueRef.of(new NodeId.OuterBinding(decl));
             }
             if ((info != null && info.isReassigned()) || !isImmutableOuterBinding(info, declType)) {
                 accum.deterministic = false;
@@ -1218,23 +1347,29 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && ref.span().hasOffsets()
                     && info.span().startIndex() > ref.span().startIndex()) {
                 accum.nothrow = false;
+                flow.recordActiveTryUnwinds();
             }
-            return Reachability.Origin.ofExternal(decl, imm);
+            if (imm) {
+                return ValueRef.EMPTY;
+            }
+            flow.heap = flow.heap.ensureOuterBinding(decl);
+            return ValueRef.of(new NodeId.OuterBinding(decl));
         }
         Type selType = ref.type();
         if (selType == Type.ANY || selType == Type.NULLABLE_ANY || selType == Type.ERROR) {
             accum.deterministic = false;
             accum.nothrow = false;
-            return Reachability.Origin.ofExternal(null, false);
+            flow.recordActiveTryUnwinds();
+            return ValueRef.EXTERNAL;
         }
         if (tree.typingFacts().exprCallChecks().containsKey(ref.nodeId())) {
             accum.nothrow = false;
+            flow.recordActiveTryUnwinds();
         }
         if (ref.refKind() == TypedExpr.VarRefKind.BABBLE_AXIOM) {
-            boolean imm = ec.javaResolver.isDeeplyImmutable(selType);
-            return Reachability.Origin.ofExternal(null, imm);
+            return ec.javaResolver.isDeeplyImmutable(selType) ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
-        return Reachability.Origin.IMMUTABLE;
+        return ValueRef.EMPTY;
     }
 
     private static boolean isDefBindingKind(BindingId.BindingKind kind) {
@@ -1246,9 +1381,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 || kind == BindingId.BindingKind.STATIC_FIELD;
     }
 
-    Reachability.Origin evalMemberRead(
+    ValueRef evalMemberRead(
             TypedExpr sel, TypedExpr recvExpr, String fieldName, String receiverText) {
-        Reachability.Origin recvOrig = eval(recvExpr);
+        ValueRef recvRef = eval(recvExpr);
         Type recvType = effectiveType(recvExpr);
         Type resType = sel.type();
         boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
@@ -1260,12 +1395,18 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     accum.deterministic = false;
                 }
             } else if (!JavaEffectResolver.isFinalField(jft)) {
-                recordTargetRead(recvOrig, recvType);
+                recordTargetRead(recvRef, recvType);
             }
             if (tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
                 accum.nothrow = false;
+                flow.recordActiveTryUnwinds();
             }
-            return immRes ? Reachability.Origin.IMMUTABLE : recvOrig.deriveMember(fieldName, false);
+            if (immRes) {
+                return ValueRef.EMPTY;
+            }
+            return JavaEffectResolver.isStaticField(jft)
+                    ? (JavaEffectResolver.isFinalField(jft) ? ValueRef.EMPTY : ValueRef.EXTERNAL)
+                    : readFieldRef(recvRef, fieldName, false);
         }
         if (recvType instanceof Type.JavaClassValue jcv) {
             if (JavaEffectResolver.isMutableStaticJavaField(jcv.type(), fieldName)) {
@@ -1273,8 +1414,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
             if (tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
                 accum.nothrow = false;
+                flow.recordActiveTryUnwinds();
             }
-            return Reachability.Origin.ofExternal(null, immRes);
+            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         if (recvType instanceof Type.ClassValue cv) {
             TypeDescriptor.Member sm = cv.descriptor().statics.get(fieldName);
@@ -1282,38 +1424,43 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
                 accum.deterministic = false;
             }
-            return Reachability.Origin.ofExternal(null, immRes);
+            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         if (recvType instanceof Type.Module mod) {
             if (!ec.host.isModuleExportImmutable(mod.module(), fieldName, resType)) {
                 accum.deterministic = false;
             }
-            return Reachability.Origin.ofExternal(null, immRes);
+            return immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL;
         }
         if (tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
             accum.nothrow = false;
+            flow.recordActiveTryUnwinds();
         }
         boolean isFunctionType = resType instanceof Type.Function;
         boolean isBoundMethod =
-                isFunctionType
+                sel instanceof TypedExpr.BoundMethod
                         || resType instanceof Type.Overloaded
-                        || resType instanceof Type.JavaMethod;
+                        || resType instanceof Type.JavaMethod
+                        || (isFunctionType
+                                && !(sel instanceof TypedExpr.FieldRead fr
+                                        && fr.fieldIndex() >= 0));
         if (!isFunctionType && mayThrowFieldTdz(recvType, fieldName)) {
             accum.nothrow = false;
+            flow.recordActiveTryUnwinds();
         }
         boolean isMutBound = isMutBoundMethodSelection(recvType, fieldName, resType);
         if (isMutBound) {
             if (containsFrozen(recvType)) {
                 reportOnce("Cannot call mut method on frozen value", sel);
             } else {
-                if (recvOrig.aliasesThis) {
-                    recordTargetMutation(
-                            recvOrig, sel, "bound mut method " + fieldName, sel, false);
+                RootSummary recvOwn = flow.heap.owners(recvRef.nodes(), false);
+                if (recvOwn.hasThis()) {
+                    recordTargetMutation(recvRef, sel, "bound mut method " + fieldName, sel, false);
                 }
-                if (!recvOrig.params.isEmpty()) {
-                    for (int p = recvOrig.params.nextSetBit(0);
+                if (!recvOwn.params().isEmpty()) {
+                    for (int p = recvOwn.params().nextSetBit(0);
                             p >= 0;
-                            p = recvOrig.params.nextSetBit(p + 1)) {
+                            p = recvOwn.params().nextSetBit(p + 1)) {
                         if (p < config.paramCount()
                                 && p < accum.mutParams.length
                                 && !accum.mutParams[p]) {
@@ -1343,24 +1490,35 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                         ? (!isFunctionType && fr.isMutable())
                         : readsMutableBabbleMember(recvType, fieldName, isFunctionType);
         if (readsMutableMember) {
-            recordTargetRead(recvOrig, recvType);
+            recordTargetRead(recvRef, recvType);
         }
-        Reachability.Origin derived = recvOrig.deriveMember(fieldName, immRes);
-        if (isBoundMethod && (isMutBound || recvOrig != Reachability.Origin.IMMUTABLE)) {
+        if (isBoundMethod && (isMutBound || !recvRef.isEmpty())) {
             boolean shallowMut =
                     isMutBound && isShallowBoundMethodSelection(recvType, fieldName, resType);
             boolean frozenRecv = containsFrozen(recvType);
             String label = receiverText != null ? receiverText : tree.exprLabel(recvExpr);
-            Reachability.CaptureInfo cap =
-                    Reachability.CaptureInfo.of(
+            CaptureInfo cap =
+                    CaptureInfo.of(
                             List.of(
-                                    new Reachability.CapturedSlot(
-                                            recvOrig, isMutBound, shallowMut, frozenRecv, label)),
+                                    new CaptureInfo.CapturedSlot(
+                                            recvRef.nodes(),
+                                            null,
+                                            isMutBound,
+                                            shallowMut,
+                                            frozenRecv,
+                                            label)),
                             Set.of(),
-                            Set.of());
-            return derived.withCapture(cap);
+                            Set.of(),
+                            Map.of());
+            return flow.allocate(sel.nodeId(), Ownership.LOCAL_FRESH, cap);
         }
-        return derived;
+        if (immRes) {
+            return ValueRef.EMPTY;
+        }
+        boolean encapThis =
+                InitEffectAnalyzer.isDirectThisExpr(recvExpr)
+                        && isEncapsulatedPrivateField(fieldName);
+        return readFieldRef(recvRef, fieldName, encapThis);
     }
 
     private boolean isShallowBoundMethodSelection(Type recvType, String fieldName, Type resType) {
@@ -1502,7 +1660,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return ec.javaResolver.isImmutableConstantValue(type);
     }
 
-    Reachability.Origin checkClosureCaptureEscape(TypedExpr.Lambda lam) {
+    ValueRef checkClosureCaptureEscape(TypedExpr.Lambda lam) {
         return InitEffectAnalyzer.checkClosureCaptureEscape(ec, this, lam);
     }
 
@@ -1546,52 +1704,47 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         TypedTreeWalk.forEachChild(root, child -> scanThisWithoutNestedTypes(child, found));
     }
 
-    Reachability.Origin evalIf(TypedExpr.If ctx) {
+    ValueRef evalIf(TypedExpr.If ctx) {
         eval(ctx.condition());
-        Map<Object, Reachability.Origin> snapshot = flow.snapshot();
-        List<Object> addedReadOnly = collectUnsoundMutableNarrowedKeys(ctx.condition());
-        for (Object k : addedReadOnly) {
-            flow.readOnlyNarrowedKeys.add(k);
-        }
-        Reachability.Origin thenOrig;
+        EffectFlowState.FlowSnapshot snapshot = flow.snapshot();
+        List<NodeId> addedReadOnly = collectUnsoundMutableNarrowedNodes(ctx.condition());
+        flow.readOnlyNarrowedNodes.addAll(addedReadOnly);
+        ValueRef thenRef;
         try {
-            thenOrig = eval(ctx.thenBranch());
+            thenRef = eval(ctx.thenBranch());
             if (!addedReadOnly.isEmpty()
-                    && EffectEscapeRules.touchesReadOnlyNarrowed(state, thenOrig)
+                    && EffectEscapeRules.touchesReadOnlyNarrowed(state, thenRef)
                     && flow.discardedExprKey != ctx) {
                 reportOnce(
                         "Type error: cannot escape erased narrowed value from if expression", ctx);
             }
         } finally {
-            for (Object k : addedReadOnly) {
-                flow.readOnlyNarrowedKeys.remove(k);
-            }
+            flow.readOnlyNarrowedNodes.removeAll(addedReadOnly);
         }
-        Map<Object, Reachability.Origin> afterThen = flow.env;
+        EffectFlowState.FlowSnapshot afterThen = flow.snapshot();
 
         flow.restore(snapshot);
-        Reachability.Origin elseOrig =
-                ctx.elseBranch() != null ? eval(ctx.elseBranch()) : Reachability.Origin.IMMUTABLE;
-        Map<Object, Reachability.Origin> afterElse = flow.env;
+        ValueRef elseRef = ctx.elseBranch() != null ? eval(ctx.elseBranch()) : ValueRef.EMPTY;
+        EffectFlowState.FlowSnapshot afterElse = flow.snapshot();
 
-        flow.env = mergeEnvs(afterThen, afterElse);
-        return EffectEscapeRules.joinBranchValues(state, thenOrig, elseOrig);
+        flow.restore(EffectFlowState.FlowSnapshot.join(afterThen, afterElse, false));
+        return EffectEscapeRules.joinBranchValues(state, thenRef, elseRef);
     }
 
-    private List<Object> collectUnsoundMutableNarrowedKeys(TypedExpr expr) {
-        List<Object> keys = new ArrayList<>();
-        collectUnsoundMutableNarrowedKeysInto(expr, keys);
-        return keys;
+    private List<NodeId> collectUnsoundMutableNarrowedNodes(TypedExpr expr) {
+        List<NodeId> out = new ArrayList<>();
+        collectUnsoundMutableNarrowedNodesInto(expr, out);
+        return out;
     }
 
-    private void collectUnsoundMutableNarrowedKeysInto(TypedExpr raw, List<Object> out) {
+    private void collectUnsoundMutableNarrowedNodesInto(TypedExpr raw, List<NodeId> out) {
         if (raw == null) {
             return;
         }
         TypedExpr u = unwrapParens(raw);
         if (u instanceof TypedExpr.BooleanOp bo && bo.isAnd()) {
-            collectUnsoundMutableNarrowedKeysInto(bo.left(), out);
-            collectUnsoundMutableNarrowedKeysInto(bo.right(), out);
+            collectUnsoundMutableNarrowedNodesInto(bo.left(), out);
+            collectUnsoundMutableNarrowedNodesInto(bo.right(), out);
             return;
         }
         if (u instanceof TypedExpr.TypeTest isExpr) {
@@ -1601,51 +1754,59 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && before != null
                     && ec.host.isUnsoundMutableNarrow(before, target)) {
                 TypedExpr lhs = unwrapParens(isExpr.expr());
-                if (lhs instanceof TypedExpr.VarRef ref
-                        && ref.binding() != null
-                        && !flow.readOnlyNarrowedKeys.contains(ref.binding())) {
-                    out.add(ref.binding());
+                if (lhs instanceof TypedExpr.VarRef ref && ref.binding() != null) {
+                    ValueRef bound = flow.env.get(ref.binding());
+                    if (bound != null && !bound.moved()) {
+                        for (NodeId n : bound.nodes()) {
+                            if (!flow.readOnlyNarrowedNodes.contains(n) && !out.contains(n)) {
+                                out.add(n);
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    Reachability.Origin evalWhile(TypedExpr.While ctx) {
+    ValueRef evalWhile(TypedExpr.While ctx) {
         accum.terminating = false;
         accum.stmtHasSideEffect = true;
-        Reachability.Origin[] breakAcc = new Reachability.Origin[1];
-        flow.loopBreakOrigins.push(breakAcc);
-        Reachability.Origin[] bodyOrig = {Reachability.Origin.IMMUTABLE};
+        ValueRef[] breakAcc = new ValueRef[1];
+        flow.loopBreakRefs.push(breakAcc);
+        ValueRef[] bodyRef = {ValueRef.EMPTY};
         boolean outerNothrow = accum.nothrow;
         accum.nothrow = true;
+        flow.loopDepth++;
         try {
-            flow.env =
+            EffectFlowState.FlowSnapshot postLoop =
                     flow.structured.runLoopFixpoint(
                             ctx.loopId(),
-                            flow.env,
+                            flow.snapshot(),
                             null,
                             cur -> {
-                                flow.env = cur;
+                                flow.restore(cur);
                                 eval(ctx.condition());
-                                bodyOrig[0] = eval(ctx.body());
-                                return flow.env;
+                                bodyRef[0] = eval(ctx.body());
+                                return flow.snapshot();
                             });
+            flow.restore(postLoop);
         } finally {
-            flow.loopBreakOrigins.pop();
+            flow.loopDepth--;
+            flow.loopBreakRefs.pop();
             ec.loopNothrow.put(ctx.nodeId(), accum.nothrow);
             accum.nothrow = outerNothrow && accum.nothrow;
         }
         return breakAcc[0] != null
-                ? EffectEscapeRules.joinBranchValues(state, bodyOrig[0], breakAcc[0])
-                : bodyOrig[0];
+                ? EffectEscapeRules.joinBranchValues(state, bodyRef[0], breakAcc[0])
+                : bodyRef[0];
     }
 
-    Reachability.Origin evalBooleanOp(TypedExpr.BooleanOp ctx) {
+    ValueRef evalBooleanOp(TypedExpr.BooleanOp ctx) {
         eval(ctx.left());
-        Map<Object, Reachability.Origin> before = flow.snapshot();
+        EffectFlowState.FlowSnapshot before = flow.snapshot();
         eval(ctx.right());
-        flow.env = mergeEnvs(before, flow.env);
-        return Reachability.Origin.IMMUTABLE;
+        flow.restore(EffectFlowState.FlowSnapshot.join(before, flow.snapshot(), false));
+        return ValueRef.EMPTY;
     }
 
     static Long tryEvalIntegerConstant(TypedExpr expr) {

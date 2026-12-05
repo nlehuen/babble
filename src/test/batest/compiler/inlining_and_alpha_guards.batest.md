@@ -192,7 +192,7 @@ fn callShadow (n:int) -> int {io}
 
 ```hir
 ;; hir -O0 fn=passRec
-fn passRec (n:int) -> int {nothrow}
+fn passRec (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int)
     (block 0:int)
     (block
@@ -202,7 +202,7 @@ fn passRec (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=passRec
-fn passRec (n:int) -> int {nothrow}
+fn passRec (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int)
     0:int
     (block
@@ -212,7 +212,7 @@ fn passRec (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=passRec
-fn passRec (n:int) -> int {nothrow}
+fn passRec (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int)
     0:int
     (block

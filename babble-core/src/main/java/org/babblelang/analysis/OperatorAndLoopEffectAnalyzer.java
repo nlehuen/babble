@@ -4,6 +4,11 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.ReadResult;
+import org.babblelang.analysis.AliasHeap.ValueRef;
+import org.babblelang.analysis.EffectFlowState.FlowSnapshot;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
@@ -22,48 +27,38 @@ import org.babblelang.runtime.jvm.Operators;
 final class OperatorAndLoopEffectAnalyzer {
     private OperatorAndLoopEffectAnalyzer() {}
 
-    static Reachability.Origin evalFor(CoreEffectAnalyzer w, TypedExpr.For ctx) {
+    static ValueRef evalFor(CoreEffectAnalyzer w, TypedExpr.For ctx) {
         EffectChecker ec = w.ec;
-        Reachability.Origin iterOrig = w.eval(ctx.iterable());
+        ValueRef iterRef = w.eval(ctx.iterable());
         Type iterType = w.effectiveType(ctx.iterable());
         TypedExpr.ForInfo info = ctx.forInfo();
         boolean trackConcurrentMut = false;
         boolean curatedFinite = false;
         boolean isArrayLoop = false;
         if (info != null) {
-            w.recordTargetRead(iterOrig, iterType);
+            w.recordTargetRead(iterRef, iterType);
             boolean[] flags = {isArrayLoop, curatedFinite, trackConcurrentMut};
-            applyForIterableEffects(w, iterType, info, iterOrig, ctx.iterable(), flags);
+            applyForIterableEffects(w, iterType, info, iterRef, ctx.iterable(), flags);
             isArrayLoop = flags[0];
             curatedFinite = flags[1];
             trackConcurrentMut = flags[2];
+            w.flow.recordActiveTryUnwinds();
         }
         Object loopKey = ctx.binding() != null ? ctx.binding() : ctx;
         Type loopVarType = ctx.varType();
-        Reachability.Origin elemOrig;
+        ValueRef elemRef;
         if (loopVarType == null || ec.javaResolver.isDeeplyImmutable(loopVarType)) {
-            elemOrig = Reachability.Origin.IMMUTABLE;
+            elemRef = ValueRef.EMPTY;
         } else {
-            Reachability.Origin flat = iterOrig.flattenElements();
-            elemOrig =
-                    new Reachability.Origin(
-                            flat.params,
-                            flat.aliasesThis,
-                            flat.external,
-                            false,
-                            null,
-                            false,
-                            null,
-                            Set.of(loopKey),
-                            new Reachability.PathKey(loopKey, List.of()));
-            Reachability.Origin element = iterOrig.deriveProjection(false);
-            elemOrig = elemOrig.join(element.owned() ? element.withoutUnique() : element);
+            ReadResult er = w.flow.heap.readElement(iterRef, null, Set.of());
+            w.flow.heap = er.heap();
+            elemRef = er.value().withoutSourceBinding();
         }
-        final Reachability.Origin loopElemOrig = elemOrig;
-        Reachability.Origin[] breakAcc = new Reachability.Origin[1];
-        w.flow.loopBreakOrigins.push(breakAcc);
+        final ValueRef loopElemRef = elemRef;
+        ValueRef[] breakAcc = new ValueRef[1];
+        w.flow.loopBreakRefs.push(breakAcc);
         EffectFlowState.ActiveForLoop activeLoop =
-                trackConcurrentMut ? new EffectFlowState.ActiveForLoop(iterOrig) : null;
+                trackConcurrentMut ? new EffectFlowState.ActiveForLoop(iterRef) : null;
         if (activeLoop != null) {
             w.flow.activeForIterables.add(activeLoop);
         }
@@ -73,23 +68,26 @@ final class OperatorAndLoopEffectAnalyzer {
         w.accum.hermetic = true;
         w.accum.nothrow = true;
         w.accum.terminating = true;
-        Reachability.Origin[] bodyOrig = {Reachability.Origin.IMMUTABLE};
+        ValueRef[] bodyRef = {ValueRef.EMPTY};
+        w.flow.loopDepth++;
         try {
-            w.flow.env =
+            FlowSnapshot postLoop =
                     w.flow.structured.runLoopFixpoint(
                             ctx.loopId(),
-                            w.flow.env,
-                            env -> {
-                                env.remove(loopKey);
-                                return env;
+                            w.flow.snapshot(),
+                            snap -> {
+                                snap.env().remove(loopKey);
+                                return snap;
                             },
                             cur -> {
-                                w.flow.env = cur;
-                                w.flow.env.put(loopKey, loopElemOrig);
-                                bodyOrig[0] = w.eval(ctx.body());
-                                return w.flow.env;
+                                w.flow.restore(cur);
+                                w.flow.env.put(loopKey, loopElemRef);
+                                bodyRef[0] = w.eval(ctx.body());
+                                return w.flow.snapshot();
                             });
+            w.flow.restore(postLoop);
         } finally {
+            w.flow.loopDepth--;
             boolean bodyHermetic = w.accum.hermetic;
             boolean bodyNothrow = w.accum.nothrow;
             boolean bodyTerminating = w.accum.terminating;
@@ -121,16 +119,22 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.tree.lowering().setForEffects(ctx.nodeId(), loopEff);
                 ec.host.loweringSink().onForEffects(ctx.astOrigin(), loopEff);
             }
-            w.flow.loopBreakOrigins.pop();
+            w.flow.loopBreakRefs.pop();
         }
         return breakAcc[0] != null
-                ? EffectEscapeRules.joinBranchValues(w.state, bodyOrig[0], breakAcc[0])
-                : bodyOrig[0];
+                ? EffectEscapeRules.joinBranchValues(w.state, bodyRef[0], breakAcc[0])
+                : bodyRef[0];
     }
 
-    static Reachability.Origin evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {
-        Reachability.Origin leftOrig = w.eval(bin.left());
-        Reachability.Origin rightOrig = w.eval(bin.right());
+    static ValueRef evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {
+        ValueRef leftRef = w.eval(bin.left());
+        w.flow.pushOperand(leftRef);
+        ValueRef rightRef;
+        try {
+            rightRef = w.eval(bin.right());
+        } finally {
+            w.flow.popOperand();
+        }
         String op = bin.op();
         Type lt = w.effectiveType(bin.left());
         Type rt = w.effectiveType(bin.right());
@@ -139,14 +143,14 @@ final class OperatorAndLoopEffectAnalyzer {
                 || lt == Type.ERROR
                 || rt == Type.ERROR
                 || w.hasPriorDiagnostic(bin)) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         String opMethod = Operators.method(op);
         if (opMethod != null) {
-            Reachability.Origin opOrig =
+            ValueRef opRef =
                     applyOperatorMethodEffects(
-                            w, bin, opMethod, bin.left(), leftOrig, lt, bin.right(), rightOrig);
-            if (opOrig != null) {
+                            w, bin, opMethod, bin.left(), leftRef, lt, bin.right(), rightRef);
+            if (opRef != null) {
                 boolean allInstances = true;
                 for (Type m : Type.membersOf(TypeAlgebra.unwrapFrozen(lt))) {
                     if (!(m instanceof Type.Instance)) {
@@ -155,14 +159,14 @@ final class OperatorAndLoopEffectAnalyzer {
                     }
                 }
                 if (allInstances) {
-                    return opOrig;
+                    return opRef;
                 }
-                applyBuiltinBinaryEffects(w, bin, op, lt, rt, res, leftOrig, rightOrig);
-                return opOrig;
+                applyBuiltinBinaryEffects(w, bin, op, lt, rt, res, leftRef, rightRef);
+                return opRef;
             }
         }
-        applyBuiltinBinaryEffects(w, bin, op, lt, rt, res, leftOrig, rightOrig);
-        return Reachability.Origin.IMMUTABLE;
+        applyBuiltinBinaryEffects(w, bin, op, lt, rt, res, leftRef, rightRef);
+        return ValueRef.EMPTY;
     }
 
     private static void applyBuiltinBinaryEffects(
@@ -172,8 +176,8 @@ final class OperatorAndLoopEffectAnalyzer {
             Type lt,
             Type rt,
             Type res,
-            Reachability.Origin leftOrig,
-            Reachability.Origin rightOrig) {
+            ValueRef leftRef,
+            ValueRef rightRef) {
         if (lt == Type.NOTHING || rt == Type.NOTHING) {
             return;
         }
@@ -184,46 +188,52 @@ final class OperatorAndLoopEffectAnalyzer {
                     if (lt != Type.STRING) {
                         w.applyEffects(ec.javaResolver.toStringProfile(lt));
                         if (lt instanceof Type.Array) {
-                            w.recordTargetRead(leftOrig, lt);
+                            w.recordTargetRead(leftRef, lt);
                         }
                     }
                     if (rt != Type.STRING) {
                         w.applyEffects(ec.javaResolver.toStringProfile(rt));
                         if (rt instanceof Type.Array) {
-                            w.recordTargetRead(rightOrig, rt);
+                            w.recordTargetRead(rightRef, rt);
                         }
                     }
+                    w.flow.recordActiveTryUnwinds();
                 }
             }
             case "==", "!=", "<>" -> {
                 w.applyEffects(ec.javaResolver.equalityProfile(lt, rt));
                 if (lt instanceof Type.Array) {
-                    w.recordTargetRead(leftOrig, lt);
+                    w.recordTargetRead(leftRef, lt);
                 }
                 if (rt instanceof Type.Array) {
-                    w.recordTargetRead(rightOrig, rt);
+                    w.recordTargetRead(rightRef, rt);
                 }
+                w.flow.recordActiveTryUnwinds();
             }
-            case "<", "<=", ">", ">=" -> w.applyEffects(ec.javaResolver.comparisonProfile(lt, rt));
+            case "<", "<=", ">", ">=" -> {
+                w.applyEffects(ec.javaResolver.comparisonProfile(lt, rt));
+                w.flow.recordActiveTryUnwinds();
+            }
             case "mod", "//" -> {
                 if (!(lt instanceof Type.Instance)
                         && !CoreEffectAnalyzer.isNonZeroIntegerConstant(bin.right())) {
                     w.accum.nothrow = false;
+                    w.flow.recordActiveTryUnwinds();
                 }
             }
             default -> {}
         }
     }
 
-    static Reachability.Origin applyOperatorMethodEffects(
+    static ValueRef applyOperatorMethodEffects(
             CoreEffectAnalyzer w,
             Object at,
             String methodName,
             TypedExpr recvExpr,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             Type recvType,
             TypedExpr argExpr,
-            Reachability.Origin argOrig) {
+            ValueRef argRef) {
         EffectChecker ec = w.ec;
         Type unwrapped = TypeAlgebra.unwrapFrozen(recvType);
         List<Type.Instance> insts = new ArrayList<>();
@@ -249,13 +259,13 @@ final class OperatorAndLoopEffectAnalyzer {
                     roc.altType(),
                     iface ? -1 : roc.directCallableId(),
                     recvExpr,
-                    recvOrig,
+                    recvRef,
                     recvType,
                     argExpr,
-                    argOrig,
+                    argRef,
                     resType);
         }
-        Reachability.Origin joined = null;
+        ValueRef joined = null;
         for (Type.Instance inst : insts) {
             TypeDescriptor.Member member = ec.host.findMember(inst.descriptor(), methodName);
             if (member == null) {
@@ -271,7 +281,7 @@ final class OperatorAndLoopEffectAnalyzer {
                         cid = w.tree.typingFacts().functionLiteralId(tf);
                     }
                 }
-                Reachability.Origin o =
+                ValueRef o =
                         applyOperatorFnEffects(
                                 w,
                                 at,
@@ -279,16 +289,16 @@ final class OperatorAndLoopEffectAnalyzer {
                                 tf,
                                 cid,
                                 recvExpr,
-                                recvOrig,
+                                recvRef,
                                 recvType,
                                 argExpr,
-                                argOrig,
+                                argRef,
                                 resType);
-                joined = joined == null ? o : joined.join(o);
+                joined = joined == null ? o : ValueRef.join(joined, o);
             } else if (mt instanceof Type.Overloaded ov) {
                 for (Type.Function tf : ov.alternatives()) {
                     int cid = iface ? -1 : w.tree.typingFacts().functionLiteralId(tf);
-                    Reachability.Origin o =
+                    ValueRef o =
                             applyOperatorFnEffects(
                                     w,
                                     at,
@@ -296,29 +306,29 @@ final class OperatorAndLoopEffectAnalyzer {
                                     tf,
                                     cid,
                                     recvExpr,
-                                    recvOrig,
+                                    recvRef,
                                     recvType,
                                     argExpr,
-                                    argOrig,
+                                    argRef,
                                     resType);
-                    joined = joined == null ? o : joined.join(o);
+                    joined = joined == null ? o : ValueRef.join(joined, o);
                 }
             }
         }
         return joined;
     }
 
-    private static Reachability.Origin applyOperatorFnEffects(
+    private static ValueRef applyOperatorFnEffects(
             CoreEffectAnalyzer w,
             Object at,
             String methodName,
             Type.Function tf,
             int targetCid,
             TypedExpr recvExpr,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             Type recvType,
             TypedExpr argExpr,
-            Reachability.Origin argOrig,
+            ValueRef argRef,
             Type resType) {
         EffectChecker ec = w.ec;
         EffectChecker.CallableSummary sum = targetCid > 0 ? ec.summaries.get(targetCid) : null;
@@ -362,26 +372,42 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
         }
+        AliasHeap preCallHeap = w.flow.heap;
         boolean recvShallow = sum == null || !sum.deepMutThis();
+        boolean recvWritesRef = sum == null || sum.receiverMode().mayWriteRef();
         if (eff.mutThis()) {
             if (CoreEffectAnalyzer.containsFrozen(recvType)) {
                 w.reportOnce("Cannot call mut method " + methodName + " on frozen value", at);
             }
             w.recordTargetMutation(
-                    recvOrig, recvExpr, "operator method " + methodName, at, recvShallow);
+                    recvRef,
+                    recvExpr,
+                    "operator method " + methodName,
+                    at,
+                    recvShallow,
+                    recvWritesRef);
         }
         if (sum != null && sum.readsThis()) {
-            w.recordTargetRead(recvOrig, recvType);
+            w.recordTargetRead(recvRef, recvType);
         }
         if (!eff.borrowThis()) {
-            if (recvOrig.owned() && recvOrig.uniqueOwner != null) {
-                w.demoteUniqueOwner(recvOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            if (recvRef != null && w.flow.heap.isOwnedShell(recvRef)) {
+                EffectEscapeRules.demoteToShared(w.state, recvRef);
             }
-            w.markStoredOrigin(recvOrig, "operator method " + methodName, at);
+            EffectEscapeRules.markStoredRef(
+                    w.state,
+                    recvRef,
+                    "operator method " + methodName,
+                    at,
+                    false,
+                    true,
+                    !eff.isHermetic(),
+                    w);
         }
         boolean mutP = false;
         boolean borrowP = true;
         boolean uniqueP = false;
+        boolean paramWritesRef = true;
         if (argExpr != null && !tf.parameters().isEmpty()) {
             mutP =
                     sum != null
@@ -395,17 +421,23 @@ final class OperatorAndLoopEffectAnalyzer {
                     sum != null
                             ? (sum.uniqueParams().length > 0 && sum.uniqueParams()[0])
                             : tf.parameters().get(0).unique();
+            paramWritesRef =
+                    sum != null && sum.paramModes().length > 0
+                            ? sum.paramModes()[0].mayWriteRef()
+                            : mutP;
             boolean readP = sum != null && sum.readParams().length > 0 && sum.readParams()[0];
-            if (uniqueP && !argOrig.moved) {
+            if (uniqueP && !argRef.moved()) {
                 Type argType = w.effectiveType(argExpr);
+                Set<NodeId> pinned = w.pinnedNodesAt(argExpr);
+                boolean deeplyUnique = w.flow.heap.isDeeplyUnique(argRef, pinned);
                 if (CoreEffectAnalyzer.containsFrozen(argType)) {
                     w.reportOnce(
                             "Argument for unique parameter of operator method "
                                     + methodName
                                     + " cannot be frozen",
                             argExpr);
-                } else if (!argOrig.unique
-                        && argOrig != Reachability.Origin.IMMUTABLE
+                } else if (!deeplyUnique
+                        && !argRef.isEmpty()
                         && !ec.javaResolver.isDeeplyImmutable(argType)
                         && argType != Type.ERROR) {
                     w.reportOnce(
@@ -414,8 +446,8 @@ final class OperatorAndLoopEffectAnalyzer {
                                     + " must be unique",
                             argExpr);
                 } else if (!borrowP
-                        && argOrig.unique
-                        && argOrig.uniqueOwner instanceof BindingId decl) {
+                        && deeplyUnique
+                        && argRef.sourceBinding() instanceof BindingId decl) {
                     MatchEffectAnalyzer.checkCaseConsume(
                             w, decl, "consume", w.tree.exprLabel(argExpr), argExpr.span());
                     if (w.config.paramIndex().containsKey(decl)
@@ -424,7 +456,7 @@ final class OperatorAndLoopEffectAnalyzer {
                                 "Cannot move borrowed parameter " + w.tree.exprLabel(argExpr),
                                 argExpr);
                     } else {
-                        w.flow.env.put(decl, Reachability.Origin.MOVED);
+                        w.flow.env.put(decl, ValueRef.MOVED);
                     }
                 }
             }
@@ -436,29 +468,39 @@ final class OperatorAndLoopEffectAnalyzer {
                             argExpr);
                 }
                 w.recordTargetMutation(
-                        argOrig, argExpr, "operator method " + methodName, at, false);
+                        argRef,
+                        argExpr,
+                        "operator method " + methodName,
+                        at,
+                        false,
+                        paramWritesRef);
             }
             if (readP) {
-                w.recordTargetRead(argOrig, w.effectiveType(argExpr));
+                w.recordTargetRead(argRef, w.effectiveType(argExpr));
             }
             if (!borrowP) {
-                if (!uniqueP && argOrig.owned() && argOrig.uniqueOwner != null) {
-                    w.demoteUniqueOwner(
-                            argOrig.uniqueOwner,
-                            eff.mutThis() ? recvOrig : Reachability.Origin.IMMUTABLE);
+                if (!uniqueP
+                        && argRef.sourceBinding() != null
+                        && w.flow.heap.isOwnedShell(argRef)) {
+                    EffectEscapeRules.demoteToShared(w.state, argRef);
                 }
-                if (eff.mutThis()) {
-                    EffectEscapeRules.taintReachableLocals(w.state, argOrig, recvOrig);
-                }
-                w.markStoredOrigin(argOrig, "operator method " + methodName, at);
+                EffectEscapeRules.markStoredRef(
+                        w.state,
+                        argRef,
+                        "operator method " + methodName,
+                        at,
+                        false,
+                        true,
+                        !eff.isHermetic(),
+                        w);
             }
             boolean conflict =
                     (eff.mutThis()
-                                    && Reachability.staticallyAliases(
-                                            recvOrig, recvShallow, argOrig, false))
+                                    && preCallHeap.staticallyAliases(
+                                            recvRef, recvShallow, argRef, false))
                             || ((mutP || uniqueP)
-                                    && Reachability.staticallyAliases(
-                                            argOrig, false, recvOrig, false));
+                                    && preCallHeap.staticallyAliases(
+                                            argRef, false, recvRef, false));
             if (conflict) {
                 String recvLabel = w.tree.exprLabel(recvExpr);
                 String argLabel = w.tree.exprLabel(argExpr);
@@ -472,44 +514,72 @@ final class OperatorAndLoopEffectAnalyzer {
                         argExpr);
             }
         }
+        // Havoc mut receiver / mut arg (§5.3 rule 10)
+        Set<NodeId> storedNodes =
+                !borrowP && argRef != null && !argRef.isEmpty() ? argRef.nodes() : Set.of();
+        if (eff.mutThis() && recvRef != null && !recvRef.isEmpty()) {
+            w.flow.heap =
+                    w.flow.heap.havocMutGraph(
+                            preCallHeap,
+                            recvRef,
+                            storedNodes,
+                            recvShallow,
+                            recvWritesRef,
+                            eff.isHermetic());
+        }
+        if (mutP && argRef != null && !argRef.isEmpty()) {
+            w.flow.heap =
+                    w.flow.heap.havocMutGraph(
+                            preCallHeap, argRef, Set.of(), false, paramWritesRef, eff.isHermetic());
+        }
+        if (!eff.isNothrow()) {
+            w.flow.recordActiveTryUnwinds();
+        }
         boolean immRes = ec.javaResolver.isDeeplyImmutable(resType);
         boolean fnRes = resType instanceof Type.Function || resType instanceof Type.Overloaded;
         if (immRes && !fnRes) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
+        int siteId =
+                at instanceof TypedExpr te && te.nodeId() > 0
+                        ? te.nodeId()
+                        : w.flow.syntheticSiteId(at);
         if (eff.uniqueResult()) {
-            return Reachability.Origin.ofUnique(at, null, false);
+            return w.flow.allocate(siteId, Ownership.UNIQUE, null);
         }
         boolean known = sum != null && sum.returnKnown();
         boolean resultDiscarded = at != null && at == w.flow.discardedExprKey;
-        Reachability.Origin out =
+        ValueRef out =
                 (known ? sum.returnExternal() : !(eff.isHermetic() && eff.isDeterministic()))
-                        ? Reachability.Origin.ofExternal(null, false)
-                        : Reachability.Origin.IMMUTABLE;
+                        ? ValueRef.EXTERNAL
+                        : ValueRef.EMPTY;
         boolean includeRecv = !known || sum.returnThis() || !eff.borrowThis();
-        if (includeRecv && recvOrig != null && recvOrig != Reachability.Origin.IMMUTABLE) {
-            if (!resultDiscarded && recvOrig.owned() && recvOrig.uniqueOwner != null) {
-                w.demoteUniqueOwner(recvOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+        if (includeRecv && recvRef != null && !recvRef.isEmpty()) {
+            if (!resultDiscarded
+                    && recvRef.sourceBinding() != null
+                    && w.flow.heap.isOwnedShell(recvRef)) {
+                EffectEscapeRules.demoteToShared(w.state, recvRef);
             }
-            Reachability.Origin flat = recvOrig.flattenElements();
-            out = out == Reachability.Origin.IMMUTABLE ? flat : out.join(flat);
+            out = out.isEmpty() ? recvRef.withoutSourceBinding() : ValueRef.join(out, recvRef);
         }
-        if (argExpr != null && argOrig != null && argOrig != Reachability.Origin.IMMUTABLE) {
+        if (argExpr != null && argRef != null && !argRef.isEmpty()) {
             boolean includeArg = !known || sum.returnParams().get(0) || !borrowP;
             if (includeArg) {
-                if (!resultDiscarded && argOrig.owned() && argOrig.uniqueOwner != null) {
-                    w.demoteUniqueOwner(argOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                if (!resultDiscarded
+                        && argRef.sourceBinding() != null
+                        && w.flow.heap.isOwnedShell(argRef)) {
+                    EffectEscapeRules.demoteToShared(w.state, argRef);
                 }
-                Reachability.Origin flat = argOrig.flattenElements();
-                out = out == Reachability.Origin.IMMUTABLE ? flat : out.join(flat);
+                out = out.isEmpty() ? argRef.withoutSourceBinding() : ValueRef.join(out, argRef);
             }
         }
-        if (out == Reachability.Origin.IMMUTABLE) {
-            return fnRes
-                    ? Reachability.Origin.IMMUTABLE
-                    : Reachability.Origin.ofUnique(at, null, false);
+        if (out.isEmpty()) {
+            return fnRes ? ValueRef.EMPTY : w.flow.allocate(siteId, Ownership.UNIQUE, null);
         }
-        return out.owned() ? out.withoutUnique() : out;
+        if (!resultDiscarded && w.flow.heap.isOwnedShell(out)) {
+            EffectEscapeRules.demoteKeepLocalFresh(w.state, out);
+        }
+        return out.withoutSourceBinding();
     }
 
     private static boolean isRestParamExpr(TypedExpr expr, CoreEffectAnalyzer w) {
@@ -529,7 +599,7 @@ final class OperatorAndLoopEffectAnalyzer {
             CoreEffectAnalyzer w,
             Type iterType,
             TypedExpr.ForInfo info,
-            Reachability.Origin iterOrig,
+            ValueRef iterOrig,
             TypedExpr iterableExpr,
             boolean[] flags) {
         if (info == null) {
@@ -553,7 +623,7 @@ final class OperatorAndLoopEffectAnalyzer {
             CoreEffectAnalyzer w,
             Type iterType,
             TypeChecker.ForIterableInfo info,
-            Reachability.Origin iterOrig,
+            ValueRef iterOrig,
             TypedExpr iterableExpr,
             boolean[] flags) {
         if (info == null) {
@@ -580,7 +650,7 @@ final class OperatorAndLoopEffectAnalyzer {
             Type.Function iteratorFn,
             Type.Function hasNextFn,
             Type.Function nextFn,
-            Reachability.Origin iterOrig,
+            ValueRef iterOrig,
             TypedExpr iterableExpr,
             boolean[] flags) {
         EffectChecker ec = w.ec;
@@ -666,7 +736,15 @@ final class OperatorAndLoopEffectAnalyzer {
                         iterReturnsAlias = !iterEff.uniqueResult() || !iterEff.borrowThis();
                     }
                     if (!iterEff.borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "iterator", iterableExpr);
+                        EffectEscapeRules.markStoredRef(
+                                w.state,
+                                iterOrig,
+                                "iterator",
+                                iterableExpr,
+                                false,
+                                true,
+                                !iterEff.isHermetic(),
+                                w);
                     }
                     if (iterEff.mutThis() || iterReturnsAlias) {
                         if (CoreEffectAnalyzer.containsFrozen(iterType)) {
@@ -703,7 +781,15 @@ final class OperatorAndLoopEffectAnalyzer {
                         iterReturnsAlias = !iterEff.uniqueResult();
                     }
                     if (!iterEff.borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "iterator", iterableExpr);
+                        EffectEscapeRules.markStoredRef(
+                                w.state,
+                                iterOrig,
+                                "iterator",
+                                iterableExpr,
+                                false,
+                                true,
+                                !iterEff.isHermetic(),
+                                w);
                     }
                     if (iterEff.mutThis()) {
                         if (CoreEffectAnalyzer.containsFrozen(iterType)) {
@@ -748,7 +834,15 @@ final class OperatorAndLoopEffectAnalyzer {
                     sharedIter |= !nxEff.borrowThis();
                 }
                 if (sharedIter && iterReturnsAlias) {
-                    w.markStoredOrigin(iterOrig, "for loop iterator", iterableExpr);
+                    EffectEscapeRules.markStoredRef(
+                            w.state,
+                            iterOrig,
+                            "for loop iterator",
+                            iterableExpr,
+                            false,
+                            true,
+                            !w.accum.hermetic,
+                            w);
                 }
                 if (mutIter && iterReturnsAlias) {
                     if (CoreEffectAnalyzer.containsFrozen(iterType)) {
@@ -771,7 +865,15 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.accum.throwsJavaError = true;
                     }
                     if (!hasNextFn.effects().borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "hasNext", iterableExpr);
+                        EffectEscapeRules.markStoredRef(
+                                w.state,
+                                iterOrig,
+                                "hasNext",
+                                iterableExpr,
+                                false,
+                                true,
+                                !hasNextFn.effects().isHermetic(),
+                                w);
                     }
                     if (hasNextFn.effects().mutThis()) {
                         mutIter = true;
@@ -788,7 +890,15 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.accum.throwsJavaError = true;
                     }
                     if (!nextFn.effects().borrowThis()) {
-                        w.markStoredOrigin(iterOrig, "next", iterableExpr);
+                        EffectEscapeRules.markStoredRef(
+                                w.state,
+                                iterOrig,
+                                "next",
+                                iterableExpr,
+                                false,
+                                true,
+                                !nextFn.effects().isHermetic(),
+                                w);
                     }
                     if (nextFn.effects().mutThis()) {
                         mutIter = true;
@@ -862,12 +972,18 @@ final class OperatorAndLoopEffectAnalyzer {
         }
     }
 
-    static Reachability.Origin evalRange(CoreEffectAnalyzer w, TypedExpr.RangeExpr range) {
-        Reachability.Origin leftOrig = w.eval(range.start());
-        Reachability.Origin rightOrig = w.eval(range.end());
+    static ValueRef evalRange(CoreEffectAnalyzer w, TypedExpr.RangeExpr range) {
+        ValueRef leftRef = w.eval(range.start());
+        w.flow.pushOperand(leftRef);
+        ValueRef rightRef;
+        try {
+            rightRef = w.eval(range.end());
+        } finally {
+            w.flow.popOperand();
+        }
         Type res = range.type();
         if (res == Type.ERROR || w.hasPriorDiagnostic(range)) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         Type elem = Type.rangeElement(res);
         if (elem != null
@@ -875,34 +991,38 @@ final class OperatorAndLoopEffectAnalyzer {
                 && elem != Type.CHAR
                 && elem != Type.STRING) {
             w.applyEffects(w.ec.javaResolver.comparisonProfile(elem, elem));
+            w.flow.recordActiveTryUnwinds();
         }
         if (w.ec.javaResolver.isDeeplyImmutable(res)) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
-        Reachability.Origin rangeOrig = Reachability.Origin.ofUnique(range, null, false);
-        boolean staysUnique = true;
+        ValueRef rangeRef = w.flow.allocate(range.nodeId(), Ownership.UNIQUE, null);
         Type leftType = w.effectiveType(range.start());
         if (!w.ec.javaResolver.isDeeplyImmutable(leftType)) {
-            if (!w.isUnattachedUniqueOrImmutable(leftOrig, leftType)) {
-                staysUnique = false;
-                rangeOrig = rangeOrig.absorbElement(leftOrig);
-                if (leftOrig.unique && leftOrig.uniqueOwner != null) {
-                    w.demoteUniqueOwner(leftOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            boolean unattached = w.isUnattachedUniqueOrImmutable(leftRef, leftType, range.start());
+            if (!unattached) {
+                w.flow.heap =
+                        w.flow.heap.writeElement(
+                                rangeRef, null, leftRef, false, w.pinnedNodesAt(range.start()));
+                if (leftRef.sourceBinding() != null && w.flow.heap.isOwnedShell(leftRef)) {
+                    EffectEscapeRules.demoteToShared(w.state, leftRef);
                 }
             }
-            w.markStoredOrigin(leftOrig, "range", range.start());
+            w.markStoredRef(leftRef, "range", range.start());
         }
         Type rightType = w.effectiveType(range.end());
         if (!w.ec.javaResolver.isDeeplyImmutable(rightType)) {
-            if (!w.isUnattachedUniqueOrImmutable(rightOrig, rightType)) {
-                staysUnique = false;
-                rangeOrig = rangeOrig.absorbElement(rightOrig);
-                if (rightOrig.unique && rightOrig.uniqueOwner != null) {
-                    w.demoteUniqueOwner(rightOrig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            boolean unattached = w.isUnattachedUniqueOrImmutable(rightRef, rightType, range.end());
+            if (!unattached) {
+                w.flow.heap =
+                        w.flow.heap.writeElement(
+                                rangeRef, null, rightRef, false, w.pinnedNodesAt(range.end()));
+                if (rightRef.sourceBinding() != null && w.flow.heap.isOwnedShell(rightRef)) {
+                    EffectEscapeRules.demoteToShared(w.state, rightRef);
                 }
             }
-            w.markStoredOrigin(rightOrig, "range", range.end());
+            w.markStoredRef(rightRef, "range", range.end());
         }
-        return staysUnique ? Reachability.Origin.ofUnique(range, null, false) : rangeOrig;
+        return rangeRef;
     }
 }

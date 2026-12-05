@@ -1,19 +1,18 @@
 package org.babblelang.analysis;
 
 import java.util.BitSet;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.RootSummary;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free, reflection-free abstract ownership, mutation, escape, and branch-join transitions over
- * {@link EffectFlowState} and {@link Reachability.Origin} ({@code BIP052-D5}, {@code BIP052-I1}).
- *
- * <p>Unifies {@code StoredValueEscapes}, {@code BranchValueJoins}, and the escape/mutation/move
- * transitions formerly embedded in {@link EffectBodyWalker} so they can be verified algebraically
- * in unit/property tests without an AST.
+ * {@link EffectFlowState} and {@link AliasHeap} ({@code BIP052-D5}, {@code BIP053-P2}).
  */
 final class EffectEscapeRules {
     private EffectEscapeRules() {}
@@ -36,211 +35,125 @@ final class EffectEscapeRules {
     }
 
     static boolean isUnattachedUniqueOrImmutable(
-            Reachability.Origin orig, Type type, EffectDiagnosticPort port) {
-        return orig == Reachability.Origin.IMMUTABLE
-                || port.isDeeplyImmutable(type)
-                || (orig.unique && orig.uniqueOwner == null);
+            EffectFlowState state,
+            ValueRef ref,
+            Type type,
+            Object siteKey,
+            EffectDiagnosticPort port) {
+        if (ref == null || ref.isEmpty() || port.isDeeplyImmutable(type)) {
+            return true;
+        }
+        return ref.sourceBinding() == null
+                && state.flow.heap.isDeeplyUnique(ref, port.pinnedNodesAt(siteKey));
     }
 
     /**
-     * Records a read of mutable state from {@code orig} (BIP019 §4.1): deterministic if frozen,
-     * deeply immutable, or exclusively owned; composed into {@code readParams}/{@code readsThis}
-     * when reached via a parameter or {@code this}; volatile where provenance runs out.
+     * Records a read of mutable state from {@code ref} (BIP019 §4.1): deterministic if frozen,
+     * deeply immutable, or unrooted owned local; composed into {@code readParams}/{@code readsThis}
+     * when owned by a parameter or {@code this}; volatile when reaching external state.
      */
     static void recordTargetRead(
-            EffectFlowState state,
-            Reachability.Origin orig,
-            Type targetType,
-            EffectDiagnosticPort port) {
+            EffectFlowState state, ValueRef ref, Type targetType, EffectDiagnosticPort port) {
         if (targetType == Type.ERROR || targetType == Type.NOTHING || targetType == Type.NULL) {
             return;
         }
         if (containsFrozen(targetType) || port.isDeeplyImmutable(targetType)) {
             return;
         }
-        if (orig == null || orig == Reachability.Origin.IMMUTABLE) {
+        if (ref == null || ref.isEmpty()) {
             return;
         }
-        if (orig.owned() && !orig.external && orig.params.isEmpty() && !orig.aliasesThis) {
+        RootSummary own = state.flow.heap.owners(ref.nodes(), true);
+        if (onlyConsumedUniqueParams(state, own) && state.flow.heap.isOwnedShell(ref)) {
             return;
         }
-        for (int p = orig.params.nextSetBit(0); p >= 0; p = orig.params.nextSetBit(p + 1)) {
-            if (p < state.accum.readParams.length) {
+        for (int p = own.params().nextSetBit(0); p >= 0; p = own.params().nextSetBit(p + 1)) {
+            if (p < state.accum.readParams.length && !isConsumedUniqueParam(state, p)) {
                 state.accum.readParams[p] = true;
             }
         }
-        if (orig.aliasesThis && !state.flow.constructingSelf) {
+        if (own.hasThis() && !state.flow.constructingSelf) {
             state.accum.readsThis = true;
         }
-        if (orig.external) {
+        if (own.hasExternalOrOuter()) {
             state.accum.deterministic = false;
         }
     }
 
-    static void demoteUniqueOwner(
-            EffectFlowState state, Object ownerKey, Reachability.Origin taint) {
-        if (ownerKey != null) {
-            Reachability.Origin cur = state.flow.env.get(ownerKey);
-            if (cur != null && cur.owned()) {
-                state.flow.env.put(ownerKey, cur.demoteAlias(taint));
-            }
+    static void demoteToShared(EffectFlowState state, ValueRef ref) {
+        if (ref != null && !ref.nodes().isEmpty()) {
+            state.flow.heap = state.flow.heap.demoteReachable(ref.nodes(), Ownership.SHARED);
         }
     }
 
-    static void dropUniqueKeepFresh(EffectFlowState state, Object ownerKey) {
-        if (ownerKey != null) {
-            Reachability.Origin cur = state.flow.env.get(ownerKey);
-            if (cur != null && cur.unique) {
-                state.flow.env.put(ownerKey, cur.dropUniqueKeepFresh());
-            }
+    static void demoteKeepLocalFresh(EffectFlowState state, ValueRef ref) {
+        if (ref != null && !ref.nodes().isEmpty()) {
+            state.flow.heap = state.flow.heap.demoteShallow(ref.nodes(), Ownership.LOCAL_FRESH);
         }
     }
 
-    static void absorbElementIntoLocalContainer(
-            EffectFlowState state, Object ownerKey, Reachability.Origin taint) {
-        if (ownerKey != null) {
-            Reachability.Origin cur = state.flow.env.get(ownerKey);
-            if (cur != null
-                    && cur.owned()
-                    && !cur.external
-                    && !cur.aliasesThis
-                    && cur.params.isEmpty()) {
-                state.flow.env.put(ownerKey, cur.absorbElement(taint));
-            }
-        }
-    }
-
-    static void absorbFieldIntoLocalContainer(
-            EffectFlowState state, Object ownerKey, String fieldName, Reachability.Origin taint) {
-        if (ownerKey != null) {
-            Reachability.Origin cur = state.flow.env.get(ownerKey);
-            if (cur != null
-                    && cur.owned()
-                    && !cur.external
-                    && !cur.aliasesThis
-                    && cur.params.isEmpty()) {
-                state.flow.env.put(ownerKey, cur.absorbField(fieldName, taint));
-            }
-        }
-    }
-
-    static Reachability.Origin withLocalAliasKey(
-            Reachability.Origin base, Object localKey, Type type, EffectDiagnosticPort port) {
-        if (port.isDeeplyImmutable(type) && base.capture == null) {
-            return Reachability.Origin.IMMUTABLE;
-        }
-        Set<Object> keys = new HashSet<>(base.directKeys);
-        keys.add(localKey);
-        Set<Reachability.PathKey> nextPaths =
-                base.paths.isEmpty()
-                        ? Set.of(new Reachability.PathKey(localKey, List.of()))
-                        : base.paths;
-        return new Reachability.Origin(
-                (BitSet) base.params.clone(),
-                base.aliasesThis,
-                base.external,
-                false,
-                null,
-                false,
-                null,
-                Set.copyOf(keys),
-                nextPaths,
-                base.elementPaths,
-                base.fieldPaths,
-                base.capture);
-    }
-
-    static Reachability.Origin bindLocalOrigin(
+    /**
+     * Binds {@code rhs} to local declaration {@code declKey} (§5.3 rule 11): an unmoved live local
+     * alias demotes {@code UNIQUE -> SHARED}, whereas a fresh or moved rvalue keeps its ownership.
+     */
+    static ValueRef bindLocalRef(
             EffectFlowState state,
             Object declKey,
-            Reachability.Origin rhs,
+            ValueRef rhs,
             Type localType,
             EffectDiagnosticPort port) {
-        if (port.isDeeplyImmutable(localType) && rhs.capture == null) {
-            return Reachability.Origin.IMMUTABLE;
+        if (rhs == null || rhs.isEmpty()) {
+            return ValueRef.EMPTY;
         }
-        if (touchesReadOnlyNarrowed(state, rhs)) {
-            state.flow.readOnlyNarrowedKeys.add(declKey);
+        if (port.isDeeplyImmutable(localType) && state.flow.heap.captureOf(rhs) == null) {
+            return ValueRef.EMPTY;
         }
-        if (rhs.unique && rhs.uniqueOwner == null) {
-            return Reachability.Origin.ofUnique(declKey, declKey, false).withCapture(rhs.capture);
+        if (rhs.moved()) {
+            return ValueRef.MOVED;
         }
-        if (rhs.localFresh() && rhs.uniqueOwner == null) {
-            return new Reachability.Origin(
-                    (BitSet) rhs.params.clone(),
-                    rhs.aliasesThis,
-                    rhs.external,
-                    false,
-                    rhs.elements(),
-                    false,
-                    declKey,
-                    Set.of(declKey),
-                    Set.of(new Reachability.PathKey(declKey, List.of())),
-                    rhs.elementPaths,
-                    rhs.fieldPaths,
-                    rhs.capture);
-        }
-        if (rhs.owned() && rhs.uniqueOwner != null) {
-            // Aliasing a live unique/localFresh local without move(...) drops uniqueness while
-            // preserving provenance.
-            demoteUniqueOwner(state, rhs.uniqueOwner, Reachability.Origin.IMMUTABLE);
-            return withLocalAliasKey(
-                    rhs.demoteAlias(Reachability.Origin.IMMUTABLE), declKey, localType, port);
-        }
-        return withLocalAliasKey(rhs, declKey, localType, port);
-    }
-
-    static boolean touchesReadOnlyNarrowed(EffectFlowState state, Reachability.Origin origin) {
-        if (origin == null || state.flow.readOnlyNarrowedKeys.isEmpty()) {
-            return false;
-        }
-        for (Object k : origin.directKeys) {
-            if (state.flow.readOnlyNarrowedKeys.contains(k)) {
-                return true;
+        if (rhs.sourceBinding() != null && !Objects.equals(rhs.sourceBinding(), declKey)) {
+            // Local aliasing without move(...) demotes UNIQUE -> SHARED (§5.3 rule 11).
+            if (state.flow.heap.isOwnedShell(rhs)) {
+                state.flow.heap = state.flow.heap.demoteReachable(rhs.nodes(), Ownership.SHARED);
             }
         }
-        for (Reachability.PathKey pk : origin.paths) {
-            if (state.flow.readOnlyNarrowedKeys.contains(pk.root())) {
+        return rhs.withoutSourceBinding();
+    }
+
+    static boolean touchesReadOnlyNarrowed(EffectFlowState state, ValueRef ref) {
+        if (ref == null || ref.isEmpty() || state.flow.readOnlyNarrowedNodes.isEmpty()) {
+            return false;
+        }
+        for (NodeId n : ref.nodes()) {
+            if (state.flow.readOnlyNarrowedNodes.contains(n)) {
                 return true;
             }
         }
         return false;
     }
 
-    static boolean mayOverlapIteratedCollection(
-            Reachability.Origin iterOrig, Reachability.Origin target) {
-        if (iterOrig == null || target == null) {
-            return false;
-        }
-        for (Object k : target.directKeys) {
-            if (iterOrig.directKeys.contains(k)) {
-                return true;
-            }
-        }
-        if (target.owned() && !target.external && target.params.isEmpty() && !target.aliasesThis) {
-            return false;
-        }
-        if (iterOrig.owned()
-                && !iterOrig.external
-                && iterOrig.params.isEmpty()
-                && !iterOrig.aliasesThis) {
-            return false;
-        }
-        return iterOrig.params.intersects(target.params)
-                || (iterOrig.aliasesThis && target.aliasesThis)
-                || (iterOrig.external && target.external);
-    }
-
     static void recordTargetMutation(
             EffectFlowState state,
-            Reachability.Origin target,
+            ValueRef target,
             boolean targetIsErrorType,
             String reason,
             Object atKey,
             boolean shallow,
             EffectDiagnosticPort port) {
+        recordTargetMutation(state, target, targetIsErrorType, reason, atKey, shallow, false, port);
+    }
+
+    static void recordTargetMutation(
+            EffectFlowState state,
+            ValueRef target,
+            boolean targetIsErrorType,
+            String reason,
+            Object atKey,
+            boolean shallow,
+            boolean writesRef,
+            EffectDiagnosticPort port) {
         state.accum.stmtHasSideEffect = true;
-        if (targetIsErrorType || target.moved) {
+        if (targetIsErrorType || target == null || target.moved()) {
             return;
         }
         if (touchesReadOnlyNarrowed(state, target)) {
@@ -251,39 +164,47 @@ final class EffectEscapeRules {
         if (!state.flow.activeForIterables.isEmpty()) {
             boolean reported = false;
             for (EffectFlowState.ActiveForLoop loop : state.flow.activeForIterables) {
-                if (mayOverlapIteratedCollection(loop.iterableOrigin, target)) {
+                if (state.flow.heap.mayAlias(loop.iterableRef, target)) {
                     loop.mutated = true;
                 }
                 if (!reported
                         && state.config.constrainedPureOrHermetic()
-                        && !target.directKeys.isEmpty()) {
-                    for (Object k : target.directKeys) {
-                        if (loop.iterableOrigin.directKeys.contains(k)) {
-                            port.report("Cannot mutate collection while iterating over it", atKey);
-                            reported = true;
-                            break;
-                        }
-                    }
+                        && state.flow.heap.staticallyAliases(
+                                loop.iterableRef, true, target, true)) {
+                    port.report("Cannot mutate collection while iterating over it", atKey);
+                    reported = true;
                 }
             }
         }
-        // In BIP007-I2 & BIP016-D9, shallow mutation of a fresh local container (or any mutation of
-        // a unique local/param) stays confined (hermetic/pure) without tainting stored elements.
-        if ((target.unique || (target.localFresh() && shallow))
-                && !target.external
-                && target.params.isEmpty()
-                && !target.aliasesThis) {
+        if (target.nodes().isEmpty()) {
+            // Mutating an unknown/empty target without nodes defaults to non-hermetic external.
+            state.accum.hermetic = false;
+            if (state.config.constrainedPureOrHermetic()) {
+                port.report(
+                        "Cannot mutate external object in "
+                                + (state.config.explicitVolatile() ? "volatile" : "pure")
+                                + " function ("
+                                + reason
+                                + "): mark function as io",
+                        atKey);
+            }
             return;
         }
-        Reachability.Origin effectiveTarget =
-                (!shallow && target.hasElementTaint()) ? target.flattenElements() : target;
-        recordMutatedOuterKeys(state, effectiveTarget, shallow);
+        RootSummary own = state.flow.heap.owners(target.nodes(), shallow);
+        // Confined mutation of an unrooted owned local (or consumed unique param) stays
+        // pure/hermetic.
+        if (onlyConsumedUniqueParams(state, own) && state.flow.heap.isOwnedShell(target)) {
+            return;
+        }
+        recordMutatedOuterDecls(state, own, shallow);
         boolean hitParamOrThis = false;
-        if (effectiveTarget.aliasesThis) {
+        if (own.hasThis()) {
             hitParamOrThis = true;
-            if (!shallow
-                    || (!effectiveTarget.directKeys.contains(Reachability.THIS_KEY)
-                            && !isEncapsulatedPrivateFieldTarget(effectiveTarget, port))) {
+            if (writesRef) {
+                state.accum.mutThisWritesRef = true;
+            }
+            if (!state.flow.heap.isConfinedToEncapsulatedThis(
+                    target.nodes(), shallow, port::isEncapsulatedPrivateField)) {
                 state.accum.deepMutThis = true;
             }
             if (state.flow.constructingSelf) {
@@ -298,13 +219,17 @@ final class EffectEscapeRules {
             }
         }
         int pCount = state.config.paramCount();
-        for (int p = effectiveTarget.params.nextSetBit(0);
-                p >= 0;
-                p = effectiveTarget.params.nextSetBit(p + 1)) {
+        for (int p = own.params().nextSetBit(0); p >= 0; p = own.params().nextSetBit(p + 1)) {
             if (p >= pCount) {
-                continue; // a captured callback (pseudo-parameter): outer state
+                continue; // captured callback (pseudo-parameter): outer state
             }
             hitParamOrThis = true;
+            if (isConsumedUniqueParam(state, p)) {
+                continue; // consumed unique parameter: caller transferred sole ownership
+            }
+            if (writesRef) {
+                state.accum.mutParamWritesRef[p] = true;
+            }
             if (state.accum.mutParams[p]) {
                 // Explicitly declared or already inferred mut parameter.
             } else if (state.config.inferMut()) {
@@ -321,7 +246,7 @@ final class EffectEscapeRules {
                         atKey);
             }
         }
-        if (effectiveTarget.external || !hitParamOrThis) {
+        if (own.hasExternalOrOuter() || !hitParamOrThis) {
             state.accum.hermetic = false;
             if (state.config.constrainedPureOrHermetic()) {
                 port.report(
@@ -335,64 +260,27 @@ final class EffectEscapeRules {
         }
     }
 
-    private static boolean isEncapsulatedPrivateFieldTarget(
-            Reachability.Origin target, EffectDiagnosticPort port) {
-        if (target.external || !target.params.isEmpty() || target.paths.isEmpty()) {
-            return false;
-        }
-        for (Reachability.PathKey pk : target.paths) {
-            if (pk.root() != Reachability.THIS_KEY
-                    || pk.segments().size() != 1
-                    || pk.truncated()
-                    || !port.isEncapsulatedPrivateField(pk.segments().get(0))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Taints every frame local {@code value} reaches with {@code target}'s provenance, when {@code
-     * value} is stored into {@code target} whose provenance is a parameter, {@code this} or
-     * external state (replaces {@code StoredValueEscapes}, {@code BIP032} round 10).
-     */
-    static void taintReachableLocals(
-            EffectFlowState state, Reachability.Origin value, Reachability.Origin target) {
-        if (value == null
-                || value == Reachability.Origin.IMMUTABLE
-                || target == null
-                || target == Reachability.Origin.IMMUTABLE
-                || (target.params.isEmpty() && !target.aliasesThis && !target.external)) {
-            return;
-        }
-        Set<Object> roots = new HashSet<>(value.directKeys);
-        for (Reachability.PathKey pk : value.allReachablePaths()) {
-            roots.add(pk.root());
-        }
-        for (Object root : roots) {
-            if (root != null && !state.config.paramIndex().containsKey(root)) {
-                Reachability.Origin cur = state.flow.env.get(root);
-                if (cur != null
-                        && cur != Reachability.Origin.IMMUTABLE
-                        && cur != Reachability.Origin.MOVED
-                        && cur.params.isEmpty()
-                        && !cur.aliasesThis
-                        && !cur.external) {
-                    state.flow.env.put(root, cur.demoteAlias(target));
-                }
-            }
-        }
-    }
-
-    static void markStoredIntoTarget(
+    static void markStoredIntoField(
             EffectFlowState state,
-            Reachability.Origin target,
-            Reachability.Origin value,
+            ValueRef target,
+            ValueRef value,
             Type valueType,
             String fieldName,
+            boolean encapsulatedThisField,
             Object atKey,
             EffectDiagnosticPort port) {
-        if (value == Reachability.Origin.IMMUTABLE) {
+        if (value == null || value.isEmpty()) {
+            // Still perform strong update clearing the field when storing null/immutable!
+            if (target != null && !target.nodes().isEmpty() && fieldName != null) {
+                state.flow.heap =
+                        state.flow.heap.writeField(
+                                target,
+                                fieldName,
+                                ValueRef.EMPTY,
+                                true,
+                                encapsulatedThisField,
+                                port.pinnedNodesAt(atKey));
+            }
             return;
         }
         if (touchesReadOnlyNarrowed(state, value)) {
@@ -400,116 +288,115 @@ final class EffectEscapeRules {
                     "Type error: cannot escape erased narrowed value via field ." + fieldName,
                     atKey);
         }
-        if (target.owned() && !target.external && target.params.isEmpty() && !target.aliasesThis) {
-            if (!isUnattachedUniqueOrImmutable(value, valueType, port)) {
-                String absorbField =
-                        target.directKeys.isEmpty() ? Reachability.ANY_FIELD : fieldName;
-                absorbFieldIntoLocalContainer(state, target.uniqueOwner, absorbField, value);
-                if (value.owned() && value.uniqueOwner != null) {
-                    demoteUniqueOwner(state, value.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                }
-            }
+        Set<NodeId> pinned = port.pinnedNodesAt(atKey);
+        boolean rhsDeeplyUniqueOrImm =
+                isUnattachedUniqueOrImmutable(state, value, valueType, atKey, port);
+        // If storing a live local alias without move(...), demote the alias out of UNIQUE first.
+        if (!rhsDeeplyUniqueOrImm
+                && value.sourceBinding() != null
+                && state.flow.heap.isOwnedShell(value)) {
+            state.flow.heap = state.flow.heap.demoteReachable(value.nodes(), Ownership.SHARED);
+        }
+        // Check private-field escape BEFORE writing into H[This].fields[fieldName] so updating an
+        // encapsulated private field does not self-disqualify that field.
+        RootSummary targetOwners =
+                target != null ? state.flow.heap.owners(target.nodes(), true) : RootSummary.EMPTY;
+        boolean confinedToLocal =
+                onlyConsumedUniqueParams(state, targetOwners)
+                        && target != null
+                        && state.flow.heap.isOwnedShell(target);
+        boolean storingIntoConstructingThis =
+                state.flow.constructingSelf
+                        && targetOwners.hasThis()
+                        && targetOwners.params().isEmpty()
+                        && !targetOwners.hasExternalOrOuter();
+        boolean storingIntoSelfThis =
+                targetOwners.hasThis()
+                        && targetOwners.params().isEmpty()
+                        && !targetOwners.hasExternalOrOuter();
+        if (!confinedToLocal && !storingIntoConstructingThis) {
+            markStoredRef(
+                    state,
+                    value,
+                    "field ." + fieldName,
+                    atKey,
+                    storingIntoSelfThis,
+                    false,
+                    false,
+                    port);
+        }
+        state.flow.heap =
+                state.flow.heap.writeField(
+                        target,
+                        fieldName,
+                        value,
+                        rhsDeeplyUniqueOrImm,
+                        encapsulatedThisField,
+                        pinned);
+        if (confinedToLocal) {
             return;
         }
         recordCallbackReturnStoreSink(state, target, value);
-        if (fieldName != null && !isUnattachedUniqueOrImmutable(value, valueType, port)) {
-            if (!target.directKeys.isEmpty()) {
-                for (Object key : target.directKeys) {
-                    Reachability.Origin cur = state.flow.env.get(key);
-                    if (cur != null) {
-                        state.flow.env.put(key, cur.withFieldPaths(fieldName, value));
-                    }
-                }
-            } else {
-                for (Reachability.PathKey pk : target.paths) {
-                    Reachability.Origin cur = state.flow.env.get(pk.root());
-                    if (cur != null) {
-                        state.flow.env.put(
-                                pk.root(), cur.withFieldPaths(Reachability.ANY_FIELD, value));
-                    }
-                }
-            }
+        if (storingIntoConstructingThis) {
+            RootSummary exp = state.flow.heap.exposes(value);
+            state.accum.ctorStoredParams.or(exp.params());
         }
-        if (state.flow.constructingSelf
-                && target.aliasesThis
-                && target.params.isEmpty()
-                && !target.external) {
-            Reachability.Origin flat = value.flattenElements();
-            state.accum.ctorStoredParams.or(flat.params);
-            if (value.owned() && value.uniqueOwner != null) {
-                demoteUniqueOwner(state, value.uniqueOwner, Reachability.Origin.IMMUTABLE);
-            }
-            return;
-        }
-        if (value.owned() && value.uniqueOwner != null) {
-            demoteUniqueOwner(state, value.uniqueOwner, target);
-        }
-        taintReachableLocals(state, value, target);
-        boolean storingIntoSelfThis =
-                target.aliasesThis && target.params.isEmpty() && !target.external;
-        markStoredOrigin(
-                state, value, "field ." + fieldName, atKey, storingIntoSelfThis, false, port);
     }
 
     static boolean recordCallbackReturnStoreSink(
-            EffectFlowState state, Reachability.Origin target, Reachability.Origin value) {
-        if (state.symbolic.callbackReturnKeys.isEmpty()
-                || value == null
-                || value == Reachability.Origin.IMMUTABLE) {
+            EffectFlowState state, ValueRef target, ValueRef value) {
+        if (state.symbolic.activeCallbackReturns.isEmpty() || value == null || value.isEmpty()) {
             return false;
         }
-        if (target != null
-                && target.owned()
-                && !target.external
-                && target.params.isEmpty()
-                && !target.aliasesThis) {
+        RootSummary targetOwners =
+                target != null ? state.flow.heap.owners(target.nodes(), true) : RootSummary.EMPTY;
+        if (targetOwners.isEmpty() && target != null && state.flow.heap.isOwnedShell(target)) {
             return false;
         }
         CallContract.CallbackReturnSink sink = null;
-        if (target != null) {
-            if (target.aliasesThis) {
-                sink =
-                        CallContract.CallbackReturnSink.join(
-                                sink, CallContract.CallbackReturnSink.STORED_INTO_RECEIVER);
-            }
-            if (!target.params.isEmpty()) {
-                sink =
-                        CallContract.CallbackReturnSink.join(
-                                sink,
-                                new CallContract.CallbackReturnSink.StoredIntoParams(
-                                        (BitSet) target.params.clone()));
-            }
-            if (target.external) {
-                sink =
-                        CallContract.CallbackReturnSink.join(
-                                sink, CallContract.CallbackReturnSink.ESCAPED);
-            }
+        if (targetOwners.hasThis()) {
+            sink =
+                    CallContract.CallbackReturnSink.join(
+                            sink, CallContract.CallbackReturnSink.STORED_INTO_RECEIVER);
+        }
+        if (!targetOwners.params().isEmpty()) {
+            sink =
+                    CallContract.CallbackReturnSink.join(
+                            sink,
+                            new CallContract.CallbackReturnSink.StoredIntoParams(
+                                    (BitSet) targetOwners.params().clone()));
+        }
+        if (targetOwners.hasExternalOrOuter()) {
+            sink =
+                    CallContract.CallbackReturnSink.join(
+                            sink, CallContract.CallbackReturnSink.ESCAPED);
         }
         if (sink == null) {
             sink = CallContract.CallbackReturnSink.ESCAPED;
         }
-        return state.symbolic.recordOriginSink(value, sink);
+        return state.symbolic.recordRefSink(state.flow.heap, value, sink);
     }
 
-    static void markStoredOrigin(
+    static void markStoredRef(
             EffectFlowState state,
-            Reachability.Origin value,
+            ValueRef value,
             String destination,
             Object atKey,
             boolean ignoreThis,
             EffectDiagnosticPort port) {
-        markStoredOrigin(state, value, destination, atKey, ignoreThis, true, port);
+        markStoredRef(state, value, destination, atKey, ignoreThis, true, true, port);
     }
 
-    static void markStoredOrigin(
+    static void markStoredRef(
             EffectFlowState state,
-            Reachability.Origin value,
+            ValueRef value,
             String destination,
             Object atKey,
             boolean ignoreThis,
             boolean recordCallbackEscape,
+            boolean escapeToExternal,
             EffectDiagnosticPort port) {
-        if (value == Reachability.Origin.IMMUTABLE) {
+        if (value == null || value.isEmpty()) {
             return;
         }
         if (touchesReadOnlyNarrowed(state, value)) {
@@ -518,12 +405,16 @@ final class EffectEscapeRules {
         }
         port.recordPrivateFieldEscape(value);
         if (recordCallbackEscape) {
-            state.symbolic.recordOriginSink(value, CallContract.CallbackReturnSink.ESCAPED);
+            state.symbolic.recordRefSink(
+                    state.flow.heap, value, CallContract.CallbackReturnSink.ESCAPED);
         }
-        Reachability.Origin flat = value.flattenElements();
-        recordEscapedOuterKeys(state, flat);
-        state.flow.recordStoredInActiveTry(flat);
-        if (flat.aliasesThis && !ignoreThis) {
+        RootSummary exp = state.flow.heap.exposes(value);
+        recordEscapedOuterDecls(state, exp);
+        state.flow.recordStoredInActiveTry(value);
+        if (escapeToExternal) {
+            state.flow.heap = state.flow.heap.escapeToExternal(value);
+        }
+        if (exp.hasThis() && !ignoreThis) {
             if (state.accum.borrowThis) {
                 state.accum.borrowThis = false;
             }
@@ -535,47 +426,30 @@ final class EffectEscapeRules {
                         atKey);
             }
         }
-        for (int p = flat.params.nextSetBit(0); p >= 0; p = flat.params.nextSetBit(p + 1)) {
+        for (int p = exp.params().nextSetBit(0); p >= 0; p = exp.params().nextSetBit(p + 1)) {
             markParamEscaped(state, p, destination, atKey, port);
         }
     }
 
-    private static void recordMutatedOuterKeys(
-            EffectFlowState state, Reachability.Origin orig, boolean shallow) {
-        if (orig == null || orig == Reachability.Origin.IMMUTABLE) {
-            return;
-        }
-        for (Object k : orig.directKeys) {
+    private static void recordMutatedOuterDecls(
+            EffectFlowState state, RootSummary own, boolean shallow) {
+        for (Object k : own.outerBindings()) {
             if (isOuterKey(state, k)) {
                 state.accum.mutatedOuterDecls.merge(k, shallow, (a, b) -> a && b);
             }
         }
-        for (Reachability.PathKey pk : orig.allReachablePaths()) {
-            if (pk.root() != null && isOuterKey(state, pk.root())) {
-                state.accum.mutatedOuterDecls.merge(pk.root(), shallow, (a, b) -> a && b);
-            }
-        }
     }
 
-    private static void recordEscapedOuterKeys(EffectFlowState state, Reachability.Origin orig) {
-        if (orig == null || orig == Reachability.Origin.IMMUTABLE) {
-            return;
-        }
-        for (Object k : orig.directKeys) {
+    private static void recordEscapedOuterDecls(EffectFlowState state, RootSummary exp) {
+        for (Object k : exp.outerBindings()) {
             if (isOuterKey(state, k)) {
                 state.accum.escapedOuterDecls.add(k);
-            }
-        }
-        for (Reachability.PathKey pk : orig.allReachablePaths()) {
-            if (pk.root() != null && isOuterKey(state, pk.root())) {
-                state.accum.escapedOuterDecls.add(pk.root());
             }
         }
     }
 
     private static boolean isOuterKey(EffectFlowState state, Object key) {
         return key != null
-                && key != Reachability.THIS_KEY
                 && !state.config.paramIndex().containsKey(key)
                 && !state.config.pseudoForwarded().containsKey(key);
     }
@@ -628,66 +502,66 @@ final class EffectEscapeRules {
         }
     }
 
-    /** Pairwise branch value join (replaces {@code BranchValueJoins.join}, {@code BIP032} R8). */
-    static Reachability.Origin joinBranchValues(
-            EffectFlowState state, Reachability.Origin a, Reachability.Origin b) {
-        return settleBranchValues(state, List.of(a, b), a.join(b));
+    /** Pairwise branch value join ({@code BIP032} R8, §5.3 rule 11). */
+    static ValueRef joinBranchValues(EffectFlowState state, ValueRef a, ValueRef b) {
+        return settleBranchValues(state, List.of(a, b), ValueRef.join(a, b));
     }
 
-    static Reachability.Origin settleBranchValues(
-            EffectFlowState state, List<Reachability.Origin> parts, Reachability.Origin joined) {
+    static ValueRef settleBranchValues(
+            EffectFlowState state, List<ValueRef> parts, ValueRef joined) {
+        AliasHeap preDemotionHeap = state.flow.heap;
         boolean dropped = false;
-        for (Reachability.Origin part : parts) {
+        for (ValueRef part : parts) {
             if (part != null
-                    && part.owned()
-                    && part.uniqueOwner != null
-                    && !Objects.equals(part.uniqueOwner, joined.uniqueOwner)) {
-                demoteUniqueOwner(state, part.uniqueOwner, Reachability.Origin.IMMUTABLE);
+                    && part.sourceBinding() != null
+                    && !Objects.equals(part.sourceBinding(), joined.sourceBinding())
+                    && state.flow.heap.isOwnedShell(part)) {
+                state.flow.heap = state.flow.heap.demoteReachable(part.nodes(), Ownership.SHARED);
                 dropped = true;
             }
         }
-        if (!dropped || !joined.owned()) {
+        if (!dropped) {
             return joined;
         }
-        Reachability.Origin demoted = joined.demoteAlias(Reachability.Origin.IMMUTABLE);
-        if (joined.unique) {
-            state.flow.uniqueBranchJoins.put(demoted, joined);
+        ValueRef demoted = joined.withoutSourceBinding();
+        if (preDemotionHeap.isDeeplyUnique(demoted, Set.of())) {
+            state.flow.uniqueBranchHeaps.put(demoted, preDemotionHeap);
         }
         return demoted;
     }
 
-    static Reachability.Origin atReturn(EffectFlowState state, Reachability.Origin value) {
-        Reachability.Origin unique = state.flow.uniqueBranchJoins.get(value);
-        return unique != null ? unique : value;
-    }
-
-    static void recordReturnOrigin(
+    static void recordReturnRef(
             EffectFlowState state,
-            Reachability.Origin value,
+            ValueRef value,
             boolean isExplicitReturn,
             Object atKey,
             EffectDiagnosticPort port) {
-        Reachability.Origin retOrigin = atReturn(state, value);
-        if (retOrigin == Reachability.Origin.IMMUTABLE) {
+        if (value == null || value.isEmpty()) {
             return;
         }
-        if (touchesReadOnlyNarrowed(state, retOrigin)) {
+        AliasHeap checkHeap = state.flow.uniqueBranchHeaps.getOrDefault(value, state.flow.heap);
+        if (touchesReadOnlyNarrowed(state, value)) {
             port.report("Type error: cannot escape erased narrowed value via return", atKey);
         }
-        port.recordPrivateFieldEscape(retOrigin);
-        state.symbolic.recordOriginSink(retOrigin, CallContract.CallbackReturnSink.RETURNED);
-        Reachability.Origin flat = retOrigin.flattenElements();
-        if (flat.external) {
-            port.recordReturnedFrameLocals(retOrigin);
+        port.recordPrivateFieldEscape(value);
+        state.symbolic.recordRefSink(checkHeap, value, CallContract.CallbackReturnSink.RETURNED);
+        RootSummary exp = checkHeap.exposes(value);
+        if (exp.hasExternalOrOuter()) {
+            port.recordReturnedFrameLocals(value);
         }
-        if (!retOrigin.unique || !flat.params.isEmpty() || flat.aliasesThis || flat.external) {
+        Set<NodeId> pinned = port.pinnedNodesAt(atKey);
+        if (value.sourceBinding() == AliasHeap.ATTACHED_PROJECTION
+                || !checkHeap.isDeeplyUnique(value, pinned)
+                || !onlyConsumedUniqueParams(state, exp)) {
             state.accum.uniqueResult = false;
-        } else if (isExplicitReturn && retOrigin.uniqueOwner != null) {
-            state.flow.env.put(retOrigin.uniqueOwner, Reachability.Origin.MOVED);
+        } else if (isExplicitReturn
+                && value.sourceBinding() != null
+                && value.sourceBinding() != AliasHeap.ATTACHED_PROJECTION) {
+            state.flow.env.put(value.sourceBinding(), ValueRef.MOVED);
         }
         int pCount = state.config.paramCount();
         if (!state.config.inferMut()) {
-            for (int p = flat.params.nextSetBit(0); p >= 0; p = flat.params.nextSetBit(p + 1)) {
+            for (int p = exp.params().nextSetBit(0); p >= 0; p = exp.params().nextSetBit(p + 1)) {
                 String name =
                         p >= pCount
                                 ? state.config.pseudoForwardedName(p)
@@ -703,17 +577,44 @@ final class EffectEscapeRules {
                 }
             }
         }
-        BitSet returned = flat.params;
+        RootSummary own = checkHeap.owners(value.nodes(), false);
+        BitSet returned = (BitSet) exp.params().clone();
+        returned.or(own.params());
         if (returned.length() > pCount) {
-            returned = (BitSet) returned.clone();
             returned.clear(pCount, returned.length());
         }
+        for (int p = returned.nextSetBit(0); p >= 0; p = returned.nextSetBit(p + 1)) {
+            if (isConsumedUniqueParam(state, p)) {
+                returned.clear(p);
+            }
+        }
         state.accum.returnParams.or(returned);
-        if (flat.aliasesThis) {
+        if (exp.hasThis() || own.hasThis()) {
             state.accum.returnThis = true;
         }
-        if (flat.external) {
+        if (exp.hasExternalOrOuter() || own.hasExternalOrOuter()) {
             state.accum.returnExternal = true;
         }
+    }
+
+    private static boolean isConsumedUniqueParam(EffectFlowState state, int p) {
+        return p >= 0
+                && p < state.accum.uniqueParams.length
+                && state.accum.uniqueParams[p]
+                && !state.accum.borrowParams[p];
+    }
+
+    private static boolean onlyConsumedUniqueParams(EffectFlowState state, RootSummary summary) {
+        if (summary.hasThis() || summary.hasExternalOrOuter()) {
+            return false;
+        }
+        for (int p = summary.params().nextSetBit(0);
+                p >= 0;
+                p = summary.params().nextSetBit(p + 1)) {
+            if (!isConsumedUniqueParam(state, p)) {
+                return false;
+            }
+        }
+        return true;
     }
 }

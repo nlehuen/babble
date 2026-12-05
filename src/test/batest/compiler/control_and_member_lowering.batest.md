@@ -298,7 +298,7 @@ assert(run(1) == 11 and run(2) == 22 and run(3) == 33)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (k:int) -> int {pure}
+fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 1:int) (block (throw (call name(TopErrA) 11:int))) (if (==:bool var(k) 2:int) (block (throw (call name(TopErrB) 22:int))) (block (throw (jnew IOException "x"))))))
@@ -313,7 +313,7 @@ fn run (k:int) -> int {pure}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (k:int) -> int {pure}
+fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 1:int) (throw (call name(TopErrA) 11:int)) (if (==:bool var(k) 2:int) (throw (call name(TopErrB) 22:int)) (throw (jnew IOException "x")))))
@@ -327,7 +327,7 @@ fn run (k:int) -> int {pure}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (k:int) -> int {pure}
+fn run (k:int) -> int {pure unique}
   (try
     (block
       (if (==:bool var(k) 1:int) (throw (call name(TopErrA) 11:int)) (if (==:bool var(k) 2:int) (throw (call name(TopErrB) 22:int)) (throw (jnew IOException "x")))))
@@ -355,7 +355,7 @@ assert(run(true) == "a" and run(false) == "b")
 
 ```hir
 ;; hir -O0 fn=run
-fn run (flag:bool) -> obj {pure}
+fn run (flag:bool) -> obj {pure unique}
   (def LocalA (class-ref LocalA))
   (def LocalB (class-ref LocalB))
   (try
@@ -369,7 +369,7 @@ fn run (flag:bool) -> obj {pure}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (flag:bool) -> obj {pure}
+fn run (flag:bool) -> obj {pure unique}
   (def LocalA (class-ref LocalA))
   (def LocalB (class-ref LocalB))
   (try
@@ -383,7 +383,7 @@ fn run (flag:bool) -> obj {pure}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (flag:bool) -> obj {pure}
+fn run (flag:bool) -> obj {pure unique}
   (def LocalA (class-ref LocalA))
   (def LocalB (class-ref LocalB))
   (try

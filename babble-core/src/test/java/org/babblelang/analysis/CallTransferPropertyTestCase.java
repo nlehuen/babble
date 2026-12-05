@@ -8,6 +8,9 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.NodeId;
+import org.babblelang.analysis.AliasHeap.Ownership;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
@@ -102,7 +105,17 @@ class CallTransferPropertyTestCase {
                         false,
                         true,
                         false);
-        return new EffectFlowState(cfg, muts, borrows, uniques, false, true, true);
+        EffectFlowState st = new EffectFlowState(cfg, muts, borrows, uniques, false, true, true);
+        st.flow.heap = st.flow.heap.seedThis();
+        for (int i = 0; i < paramCount; i++) {
+            st.flow.heap = st.flow.heap.seedParam(i, false);
+            st.flow.env.put(keys.get(i), ValueRef.of(new NodeId.Param(i)));
+        }
+        return st;
+    }
+
+    private static ValueRef paramRef(int idx, Object key) {
+        return ValueRef.of(new NodeId.Param(idx)).withSourceBinding(key);
     }
 
     /** Law L1: SlotMode.join is commutative, associative, idempotent, and bounded by UNKNOWN. */
@@ -149,41 +162,43 @@ class CallTransferPropertyTestCase {
         Object k2 = new Object();
         Object k3 = new Object();
         Object k4 = new Object();
-        Reachability.Origin o1 = Reachability.Origin.ofParam(0, k1, false);
-        Reachability.Origin o2 = Reachability.Origin.ofParam(1, k2, false);
-        Reachability.Origin o3 = Reachability.Origin.ofParam(2, k3, false);
-        Reachability.Origin o4 = Reachability.Origin.ofParam(3, k4, false);
+        Set<NodeId> n1 = Set.of(new NodeId.Param(0));
+        Set<NodeId> n2 = Set.of(new NodeId.Param(1));
+        Set<NodeId> n3 = Set.of(new NodeId.Param(2));
+        Set<NodeId> n4 = Set.of(new NodeId.Param(3));
 
-        Reachability.CaptureInfo c1 =
-                Reachability.CaptureInfo.of(
+        CaptureInfo c1 =
+                CaptureInfo.of(
                         List.of(
-                                new Reachability.CapturedSlot(o1, false, false, false),
-                                new Reachability.CapturedSlot(o2, true, true, false)),
+                                new CaptureInfo.CapturedSlot(n1, null, false, false, false, "p0"),
+                                new CaptureInfo.CapturedSlot(n2, null, true, true, false, "p1")),
                         Set.of(k1),
-                        Set.of());
-        Reachability.CaptureInfo c2 =
-                Reachability.CaptureInfo.of(
-                        List.of(
-                                new Reachability.CapturedSlot(o2, true, false, true),
-                                new Reachability.CapturedSlot(o3, true, true, false)),
                         Set.of(),
-                        Set.of(k2));
-        Reachability.CaptureInfo c3 =
-                Reachability.CaptureInfo.of(
+                        Map.of());
+        CaptureInfo c2 =
+                CaptureInfo.of(
                         List.of(
-                                new Reachability.CapturedSlot(o1, true, true, false),
-                                new Reachability.CapturedSlot(o4, false, false, false)),
+                                new CaptureInfo.CapturedSlot(n2, null, true, false, true, "p1"),
+                                new CaptureInfo.CapturedSlot(n3, null, true, true, false, "p2")),
+                        Set.of(),
+                        Set.of(k2),
+                        Map.of());
+        CaptureInfo c3 =
+                CaptureInfo.of(
+                        List.of(
+                                new CaptureInfo.CapturedSlot(n1, null, true, true, false, "p0"),
+                                new CaptureInfo.CapturedSlot(n4, null, false, false, false, "p3")),
                         Set.of(k3),
-                        Set.of(k4));
+                        Set.of(k4),
+                        Map.of());
 
-        assertEquals(c1, Reachability.CaptureInfo.join(c1, c1));
-        assertEquals(Reachability.CaptureInfo.join(c1, c2), Reachability.CaptureInfo.join(c2, c1));
+        assertEquals(c1, CaptureInfo.join(c1, c1));
+        assertEquals(CaptureInfo.join(c1, c2), CaptureInfo.join(c2, c1));
         assertEquals(
-                Reachability.CaptureInfo.join(Reachability.CaptureInfo.join(c1, c2), c3),
-                Reachability.CaptureInfo.join(c1, Reachability.CaptureInfo.join(c2, c3)));
+                CaptureInfo.join(CaptureInfo.join(c1, c2), c3),
+                CaptureInfo.join(c1, CaptureInfo.join(c2, c3)));
 
-        Reachability.CaptureInfo widened =
-                Reachability.CaptureInfo.widen(Reachability.CaptureInfo.widen(c1, c2), c3);
+        CaptureInfo widened = CaptureInfo.widen(CaptureInfo.widen(c1, c2), c3);
         assertTrue(widened.slots().size() <= 3, "widen collapses into <= 3 buckets: " + widened);
     }
 
@@ -210,14 +225,13 @@ class CallTransferPropertyTestCase {
 
         EffectFlowState sWeak = freshState(1, true);
         RecordingPort pWeak = new RecordingPort();
-        Reachability.Origin arg =
-                Reachability.Origin.ofParam(0, sWeak.config.paramKeys().get(0), false);
+        ValueRef arg = paramRef(0, sWeak.config.paramKeys().get(0));
         CallTransfer.CallSiteInput inWeak =
                 CallTransfer.CallSiteInput.receiverless(
                         new Object(),
                         "f",
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
                         List.of(
                                 CallTransfer.CallArg.simple(
                                         0, "p0", "p0", new Object(), MUTABLE_BOX, arg)));
@@ -225,14 +239,13 @@ class CallTransferPropertyTestCase {
 
         EffectFlowState sStrong = freshState(1, true);
         RecordingPort pStrong = new RecordingPort();
-        Reachability.Origin arg2 =
-                Reachability.Origin.ofParam(0, sStrong.config.paramKeys().get(0), false);
+        ValueRef arg2 = paramRef(0, sStrong.config.paramKeys().get(0));
         CallTransfer.CallSiteInput inStrong =
                 CallTransfer.CallSiteInput.receiverless(
                         new Object(),
                         "f",
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
                         List.of(
                                 CallTransfer.CallArg.simple(
                                         0, "p0", "p0", new Object(), MUTABLE_BOX, arg2)));
@@ -274,14 +287,13 @@ class CallTransferPropertyTestCase {
                             false);
             EffectFlowState state = freshState(1, false);
             RecordingPort port = new RecordingPort();
-            Reachability.Origin arg =
-                    Reachability.Origin.ofParam(0, state.config.paramKeys().get(0), false);
+            ValueRef arg = paramRef(0, state.config.paramKeys().get(0));
             CallTransfer.CallSiteInput input =
                     CallTransfer.CallSiteInput.receiverless(
                             new Object(),
                             "g",
                             Type.INT,
-                            Reachability.Origin.IMMUTABLE,
+                            ValueRef.EMPTY,
                             List.of(
                                     CallTransfer.CallArg.simple(
                                             0, "p0", "p0", new Object(), FROZEN_BOX, arg)));
@@ -292,16 +304,22 @@ class CallTransferPropertyTestCase {
         }
 
         // Frozen captured slot on mut bound method must also be rejected in Step 1.
-        Object k = new Object();
-        Reachability.Origin capTarget = Reachability.Origin.ofParam(0, k, false);
-        Reachability.CaptureInfo cap =
-                Reachability.CaptureInfo.of(
-                        List.of(new Reachability.CapturedSlot(capTarget, true, false, true)),
-                        Set.of(),
-                        Set.of());
-        Reachability.Origin callee = Reachability.Origin.IMMUTABLE.withCapture(cap);
         EffectFlowState state = freshState(1, true);
         RecordingPort port = new RecordingPort();
+        CaptureInfo cap =
+                CaptureInfo.of(
+                        List.of(
+                                new CaptureInfo.CapturedSlot(
+                                        Set.of(new NodeId.Param(0)),
+                                        null,
+                                        true,
+                                        false,
+                                        true,
+                                        "p0")),
+                        Set.of(),
+                        Set.of(),
+                        Map.of());
+        ValueRef callee = state.flow.allocate(9001, Ownership.LOCAL_FRESH, cap);
         CallContract contract =
                 new CallContract(
                         MUT_PURE,
@@ -334,15 +352,23 @@ class CallTransferPropertyTestCase {
         EffectFlowState state = freshState(1, true);
         RecordingPort port = new RecordingPort();
         Object k = state.config.paramKeys().get(0);
-        Reachability.Origin box = Reachability.Origin.ofParam(0, k, false);
+        ValueRef box = paramRef(0, k);
 
         // Case 1: callee captures `mut box`, and `box` is also passed as an argument (`f(box)`).
-        Reachability.CaptureInfo cap =
-                Reachability.CaptureInfo.of(
-                        List.of(new Reachability.CapturedSlot(box, true, false, false)),
+        CaptureInfo cap =
+                CaptureInfo.of(
+                        List.of(
+                                new CaptureInfo.CapturedSlot(
+                                        Set.of(new NodeId.Param(0)),
+                                        null,
+                                        true,
+                                        false,
+                                        false,
+                                        "box")),
                         Set.of(),
-                        Set.of());
-        Reachability.Origin callee = Reachability.Origin.IMMUTABLE.withCapture(cap);
+                        Set.of(),
+                        Map.of());
+        ValueRef callee = state.flow.allocate(9002, Ownership.LOCAL_FRESH, cap);
         CallContract c =
                 new CallContract(
                         PURE,
@@ -382,8 +408,9 @@ class CallTransferPropertyTestCase {
         EffectFlowState state = freshState(0, true);
         RecordingPort port = new RecordingPort();
         Object localKey = new Object();
-        Reachability.Origin uniq = Reachability.Origin.ofUnique(localKey, localKey, false);
+        ValueRef uniq = state.flow.allocate(9003, Ownership.UNIQUE, null);
         state.flow.env.put(localKey, uniq);
+        ValueRef uniqArg = uniq.withSourceBinding(localKey);
 
         EffectFlowState.TryFrame frame =
                 new EffectFlowState.TryFrame(
@@ -411,17 +438,16 @@ class CallTransferPropertyTestCase {
                         new Object(),
                         "consume",
                         Type.INT,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
                         List.of(
                                 CallTransfer.CallArg.simple(
-                                        0, "u", "u", new Object(), MUTABLE_BOX, uniq))),
+                                        0, "u", "u", new Object(), MUTABLE_BOX, uniqArg))),
                 state,
                 port);
 
-        assertEquals(Reachability.Origin.MOVED, state.flow.env.get(localKey));
-        assertEquals(
-                Reachability.Origin.MOVED,
-                frame.scope.thrownState().get(localKey),
+        assertEquals(ValueRef.MOVED, state.flow.env.get(localKey));
+        assertTrue(
+                frame.scope.thrownState().env().get(localKey).moved(),
                 "Law L8: throwing call must propagate MOVED into active TryFrame unwindEnv");
     }
 
@@ -430,8 +456,7 @@ class CallTransferPropertyTestCase {
     void lawL6_borrowedNonEscape() {
         EffectFlowState state = freshState(1, false);
         RecordingPort port = new RecordingPort();
-        Reachability.Origin p0 =
-                Reachability.Origin.ofParam(0, state.config.paramKeys().get(0), false);
+        ValueRef p0 = paramRef(0, state.config.paramKeys().get(0));
         CallContract store =
                 new CallContract(
                         PURE,
@@ -453,7 +478,7 @@ class CallTransferPropertyTestCase {
                         new Object(),
                         "store",
                         Type.INT,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
                         List.of(
                                 CallTransfer.CallArg.simple(
                                         0, "x", "p0", new Object(), MUTABLE_BOX, p0))),
@@ -474,10 +499,8 @@ class CallTransferPropertyTestCase {
         // 1. Escaping borrowed p1 into receiver p0 via StoredIntoReceiver must report escape.
         EffectFlowState s1 = freshState(2, false);
         RecordingPort p1 = new RecordingPort();
-        Reachability.Origin recv =
-                Reachability.Origin.ofParam(0, s1.config.paramKeys().get(0), false);
-        Reachability.Origin borrowed =
-                Reachability.Origin.ofParam(1, s1.config.paramKeys().get(1), false);
+        ValueRef recv = paramRef(0, s1.config.paramKeys().get(0));
+        ValueRef borrowed = paramRef(1, s1.config.paramKeys().get(1));
         CallTransfer.CallbackCandidate returningBorrowed =
                 new CallTransfer.CallbackCandidate(
                         false,
@@ -520,8 +543,8 @@ class CallTransferPropertyTestCase {
                         "op",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -551,8 +574,7 @@ class CallTransferPropertyTestCase {
         // 2. Identity callback returning its own receiver element stays borrowed (no false escape).
         EffectFlowState s2 = freshState(1, false);
         RecordingPort p2 = new RecordingPort();
-        Reachability.Origin recv2 =
-                Reachability.Origin.ofParam(0, s2.config.paramKeys().get(0), false);
+        ValueRef recv2 = paramRef(0, s2.config.paramKeys().get(0));
         BitSet retParam0 = new BitSet();
         retParam0.set(0);
         CallTransfer.CallbackCandidate identity =
@@ -567,7 +589,7 @@ class CallTransferPropertyTestCase {
                         false,
                         null,
                         false,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
                         true,
                         retParam0);
         CallTransfer.CallArg idArg =
@@ -577,8 +599,8 @@ class CallTransferPropertyTestCase {
                         "op",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -649,7 +671,7 @@ class CallTransferPropertyTestCase {
                         false,
                         null,
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        ValueRef.EMPTY);
         CallTransfer.CallArg unionArg =
                 new CallTransfer.CallArg(
                         0,
@@ -657,8 +679,8 @@ class CallTransferPropertyTestCase {
                         "f",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -669,11 +691,7 @@ class CallTransferPropertyTestCase {
         CallTransfer.apply(
                 hof,
                 CallTransfer.CallSiteInput.receiverless(
-                        new Object(),
-                        "run",
-                        Type.INT,
-                        Reachability.Origin.IMMUTABLE,
-                        List.of(unionArg)),
+                        new Object(), "run", Type.INT, ValueRef.EMPTY, List.of(unionArg)),
                 s1,
                 p1);
         assertFalse(s1.accum.hermetic, "UNKNOWN callback member must clear hermetic");
@@ -722,7 +740,7 @@ class CallTransferPropertyTestCase {
                         false,
                         null,
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        ValueRef.EMPTY);
         EffectFlowState s2 = freshState(0, true);
         RecordingPort p2 = new RecordingPort();
         CallTransfer.CallArg keptArg =
@@ -732,8 +750,8 @@ class CallTransferPropertyTestCase {
                         "key",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -744,11 +762,7 @@ class CallTransferPropertyTestCase {
         CallTransfer.apply(
                 keeper,
                 CallTransfer.CallSiteInput.receiverless(
-                        new Object(),
-                        "comparing",
-                        MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        List.of(keptArg)),
+                        new Object(), "comparing", MUTABLE_BOX, ValueRef.EMPTY, List.of(keptArg)),
                 s2,
                 p2);
         assertTrue(
@@ -764,14 +778,20 @@ class CallTransferPropertyTestCase {
     void lawL4_sameSlotCaptureDoesNotSelfConflict() {
         EffectFlowState s = freshState(1, true);
         RecordingPort port = new RecordingPort();
-        Object k = s.config.paramKeys().get(0);
-        Reachability.Origin box = Reachability.Origin.ofParam(0, k, false);
-        Reachability.CaptureInfo cap =
-                Reachability.CaptureInfo.of(
-                        List.of(new Reachability.CapturedSlot(box, true, false, false, "box")),
+        CaptureInfo cap =
+                CaptureInfo.of(
+                        List.of(
+                                new CaptureInfo.CapturedSlot(
+                                        Set.of(new NodeId.Param(0)),
+                                        null,
+                                        true,
+                                        false,
+                                        false,
+                                        "box")),
                         Set.of(),
-                        Set.of());
-        Reachability.Origin boundMethod = box.deriveMember("inc", false).withCapture(cap);
+                        Set.of(),
+                        Map.of());
+        ValueRef boundMethod = s.flow.allocate(9004, Ownership.LOCAL_FRESH, cap);
         CallContract runOne =
                 new CallContract(
                         PURE,
@@ -806,7 +826,7 @@ class CallTransferPropertyTestCase {
                         false,
                         null,
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        ValueRef.EMPTY);
         CallTransfer.CallArg cbArg =
                 new CallTransfer.CallArg(
                         0,
@@ -826,11 +846,7 @@ class CallTransferPropertyTestCase {
         CallTransfer.apply(
                 runOne,
                 CallTransfer.CallSiteInput.receiverless(
-                        new Object(),
-                        "run",
-                        Type.INT,
-                        Reachability.Origin.IMMUTABLE,
-                        List.of(cbArg)),
+                        new Object(), "run", Type.INT, ValueRef.EMPTY, List.of(cbArg)),
                 s,
                 port);
         assertTrue(
@@ -866,7 +882,7 @@ class CallTransferPropertyTestCase {
                         true,
                         "apply",
                         false,
-                        Reachability.Origin.IMMUTABLE);
+                        ValueRef.EMPTY);
         CallTransfer.CallArg emptyCandsArg =
                 new CallTransfer.CallArg(
                         0,
@@ -874,8 +890,8 @@ class CallTransferPropertyTestCase {
                         "f",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -890,8 +906,8 @@ class CallTransferPropertyTestCase {
                         "f",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -944,7 +960,7 @@ class CallTransferPropertyTestCase {
                         false);
         CallTransfer.CallArg nullCb =
                 CallTransfer.CallArg.simple(
-                        0, "f", "null", new Object(), Type.NULL, Reachability.Origin.IMMUTABLE);
+                        0, "f", "null", new Object(), Type.NULL, ValueRef.EMPTY);
         CallTransfer.apply(
                 syncAndRet,
                 new CallTransfer.CallSiteInput(
@@ -957,8 +973,8 @@ class CallTransferPropertyTestCase {
                         null,
                         null,
                         null,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         List.of(nullCb),
                         Map.of(1, List.of(CallTransfer.CallbackCandidate.UNKNOWN))),
@@ -1013,8 +1029,8 @@ class CallTransferPropertyTestCase {
                         "f0",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -1029,8 +1045,8 @@ class CallTransferPropertyTestCase {
                         "f1",
                         new Object(),
                         MUTABLE_BOX,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -1050,8 +1066,8 @@ class CallTransferPropertyTestCase {
                         new Object(),
                         "r",
                         MUTABLE_BOX,
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.THIS,
+                        ValueRef.EMPTY,
                         false,
                         List.of(fwd0, fwd1),
                         Map.of()),
@@ -1065,7 +1081,7 @@ class CallTransferPropertyTestCase {
         EffectFlowState s4 = freshState(1, true);
         RecordingPort p4 = new RecordingPort();
         Object param0Key = s4.config.paramKeys().get(0);
-        Reachability.Origin param0Orig = Reachability.Origin.ofParam(0, param0Key, false);
+        ValueRef param0Ref = paramRef(0, param0Key);
         CallTransfer.CallbackCandidate samEscaping =
                 new CallTransfer.CallbackCandidate(
                         false,
@@ -1082,7 +1098,7 @@ class CallTransferPropertyTestCase {
                         true,
                         "run",
                         true,
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        ValueRef.THIS,
                         false,
                         new BitSet());
         CallContract flowContract =
@@ -1118,8 +1134,8 @@ class CallTransferPropertyTestCase {
                         "cb",
                         new Object(),
                         MUTABLE_BOX,
-                        param0Orig,
-                        param0Orig,
+                        param0Ref,
+                        param0Ref,
                         false,
                         false,
                         false,
@@ -1127,6 +1143,9 @@ class CallTransferPropertyTestCase {
                         false,
                         -1,
                         List.of(samEscaping));
+        ValueRef freshWithExt = s4.flow.allocate(9005, Ownership.UNIQUE, null);
+        s4.flow.heap =
+                s4.flow.heap.writeElement(freshWithExt, null, ValueRef.EXTERNAL, false, Set.of());
         CallTransfer.apply(
                 flowContract,
                 new CallTransfer.CallSiteInput(
@@ -1139,9 +1158,8 @@ class CallTransferPropertyTestCase {
                         null,
                         null,
                         new Type.Frozen(MUTABLE_BOX),
-                        Reachability.Origin.ofUnique(new Object(), null, false)
-                                .absorbElement(Reachability.Origin.ofExternal(null, false)),
-                        Reachability.Origin.IMMUTABLE,
+                        freshWithExt,
+                        ValueRef.EMPTY,
                         false,
                         List.of(cbArg4),
                         Map.of()),
@@ -1161,7 +1179,7 @@ class CallTransferPropertyTestCase {
         s1.flow.constructingSelf = true;
         RecordingPort p1 = new RecordingPort();
         Object p0Key = s1.config.paramKeys().get(0);
-        Reachability.Origin p0Orig = Reachability.Origin.ofParam(0, p0Key, false);
+        ValueRef p0Ref = paramRef(0, p0Key);
         CallContract c1 =
                 new CallContract(
                         PURE,
@@ -1188,8 +1206,8 @@ class CallTransferPropertyTestCase {
                         "this",
                         new Object(),
                         new Type.Frozen(MUTABLE_BOX),
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        ValueRef.THIS,
+                        ValueRef.THIS,
                         false,
                         false,
                         true,
@@ -1204,8 +1222,8 @@ class CallTransferPropertyTestCase {
                         "fb",
                         new Object(),
                         new Type.Frozen(MUTABLE_BOX),
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         false,
                         false,
                         false,
@@ -1214,7 +1232,7 @@ class CallTransferPropertyTestCase {
                         -1,
                         List.of());
         CallTransfer.CallArg a2 =
-                CallTransfer.CallArg.simple(2, "v", "p0", new Object(), MUTABLE_BOX, p0Orig);
+                CallTransfer.CallArg.simple(2, "v", "p0", new Object(), MUTABLE_BOX, p0Ref);
         CallTransfer.apply(
                 c1,
                 new CallTransfer.CallSiteInput(
@@ -1227,8 +1245,8 @@ class CallTransferPropertyTestCase {
                         null,
                         null,
                         MUTABLE_BOX,
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.THIS,
+                        ValueRef.EMPTY,
                         false,
                         List.of(a0, a1, a2),
                         Map.of()),
@@ -1242,7 +1260,7 @@ class CallTransferPropertyTestCase {
                 "expected frozen shared error: " + p1.diagnostics);
         assertTrue(s1.accum.ctorStoredParams.get(0), "array.set on this records ctorStoredParams");
 
-        // 2. Callee capture with mutThis + lexicallyEnclosed vs calleeOrig.aliasesThis.
+        // 2. Callee capture with mutThis + lexicallyEnclosed vs calleeRef exposing this.
         EffectFlowState s2 = freshState(0, true);
         RecordingPort p2 = new RecordingPort();
         CallContract mutThisCallee =
@@ -1272,8 +1290,8 @@ class CallTransferPropertyTestCase {
                         null,
                         null,
                         null,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
+                        ValueRef.EMPTY,
                         true,
                         List.of(),
                         Map.of()),
@@ -1295,8 +1313,8 @@ class CallTransferPropertyTestCase {
                         null,
                         null,
                         null,
-                        Reachability.Origin.IMMUTABLE,
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        ValueRef.EMPTY,
+                        ValueRef.THIS,
                         false,
                         List.of(),
                         Map.of()),
@@ -1304,11 +1322,11 @@ class CallTransferPropertyTestCase {
                 p3);
         assertTrue(s3.accum.mutThis);
 
-        // 3. External return recipe demotes unique arg and strips unique from return origin.
+        // 3. External return recipe demotes unique arg and strips unique from return ref.
         EffectFlowState s4 = freshState(0, true);
         RecordingPort p4 = new RecordingPort();
         Object localKey = new Object();
-        Reachability.Origin uniqueLocal = Reachability.Origin.ofUnique(localKey, localKey, false);
+        ValueRef uniqueLocal = s4.flow.allocate(9006, Ownership.UNIQUE, null);
         s4.flow.env.put(localKey, uniqueLocal);
         BitSet join0 = new BitSet();
         join0.set(0);
@@ -1327,14 +1345,14 @@ class CallTransferPropertyTestCase {
                         List.of(),
                         new CallContract.ReturnRecipe.External(false, join0),
                         false);
-        Reachability.Origin out =
+        ValueRef out =
                 CallTransfer.apply(
                         extRet,
                         CallTransfer.CallSiteInput.receiverless(
                                 new Object(),
                                 "ext",
                                 MUTABLE_BOX,
-                                Reachability.Origin.IMMUTABLE,
+                                ValueRef.EMPTY,
                                 List.of(
                                         CallTransfer.CallArg.simple(
                                                 0,
@@ -1342,10 +1360,12 @@ class CallTransferPropertyTestCase {
                                                 "x",
                                                 new Object(),
                                                 MUTABLE_BOX,
-                                                uniqueLocal))),
+                                                uniqueLocal.withSourceBinding(localKey)))),
                         s4,
                         p4);
-        assertFalse(out.owned(), "External return must not be owned/unique");
-        assertFalse(s4.flow.env.get(localKey).owned(), "unique local arg must be demoted");
+        assertFalse(s4.flow.heap.isOwnedShell(out), "External return must not be owned/unique");
+        assertFalse(
+                s4.flow.heap.isOwnedShell(s4.flow.env.get(localKey)),
+                "unique local arg must be demoted");
     }
 }

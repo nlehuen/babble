@@ -195,19 +195,19 @@ assert(fFltDup(1.0f) == 4.0f and fCharMin('A') == 'a' and fByteMin(byte(-1)) == 
 
 ```hir
 ;; hir -O0 fn=fIntCond
-fn fIntCond (a:int, b:int) -> int {nothrow associative monotone}
+fn fIntCond (a:int, b:int) -> int {nothrow associative monotone unique}
   (if 1:int (block var(a)) (block var(b)))
 ```
 
 ```hir
 ;; hir -O1 fn=fIntCond
-fn fIntCond (a:int, b:int) -> int {nothrow associative monotone}
+fn fIntCond (a:int, b:int) -> int {nothrow associative monotone unique}
   var(a)
 ```
 
 ```hir
 ;; hir -O2 fn=fIntCond
-fn fIntCond (a:int, b:int) -> int {nothrow associative monotone}
+fn fIntCond (a:int, b:int) -> int {nothrow associative monotone unique}
   var(a)
 ```
 
@@ -374,19 +374,19 @@ assert(sameBr(2, 3) == 5 and absPos(-4) == 4 and notAbs(-4) == 0)
 
 ```hir
 ;; hir -O0 fn=sameBr
-fn sameBr (a:int, b:int) -> int {nothrow commutative associative}
+fn sameBr (a:int, b:int) -> int {nothrow commutative associative unique}
   (if (<:bool var(a) var(b)) (block (+:int var(a) var(b))) (block (+:int var(b) var(a))))
 ```
 
 ```hir
 ;; hir -O1 fn=sameBr
-fn sameBr (a:int, b:int) -> int {nothrow commutative associative}
+fn sameBr (a:int, b:int) -> int {nothrow commutative associative unique}
   (if (<:bool var(a) var(b)) (+:int var(a) var(b)) (+:int var(b) var(a)))
 ```
 
 ```hir
 ;; hir -O2 fn=sameBr
-fn sameBr (a:int, b:int) -> int {nothrow commutative associative}
+fn sameBr (a:int, b:int) -> int {nothrow commutative associative unique}
   (if (<:bool var(a) var(b)) (+:int var(a) var(b)) (+:int var(b) var(a)))
 ```
 
@@ -400,21 +400,21 @@ assert(nestT(-2) == 0 and nestT(3) == 3 and band(15) == 10 and band(-2) == 0)
 
 ```hir
 ;; hir -O0 fn=band
-fn band (x:int) -> int {nothrow idempotent monotone}
+fn band (x:int) -> int {nothrow idempotent monotone unique}
   (def lo (if (<:bool var(x) 0:int) (block 0:int) (block var(x))))
   (if (>:bool var(lo) 10:int) (block 10:int) (block var(lo)))
 ```
 
 ```hir
 ;; hir -O1 fn=band
-fn band (x:int) -> int {nothrow idempotent monotone}
+fn band (x:int) -> int {nothrow idempotent monotone unique}
   (def lo (if (<:bool var(x) 0:int) 0:int var(x)))
   (if (>:bool var(lo) 10:int) 10:int var(lo))
 ```
 
 ```hir
 ;; hir -O2 fn=band
-fn band (x:int) -> int {nothrow idempotent monotone}
+fn band (x:int) -> int {nothrow idempotent monotone unique}
   (def lo (if (<:bool var(x) 0:int) 0:int var(x)))
   (if (>:bool var(lo) 10:int) 10:int var(lo))
 ```

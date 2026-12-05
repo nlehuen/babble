@@ -5,6 +5,7 @@ import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
@@ -40,36 +41,41 @@ final class CollectionEffectAnalyzer {
             EffectSet.ofInferred(
                     EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC), false, true, false, true);
 
-    static Reachability.Origin evalCoreCollectionCall(
+    static ValueRef evalCoreCollectionCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             String kind,
             TypedExpr call,
             List<TypedExpr.CallArg> paramsList) {
         TypedExpr[] argExprs = new TypedExpr[paramsList.size()];
-        Reachability.Origin[] argOrigins = new Reachability.Origin[paramsList.size()];
+        ValueRef[] argRefs = new ValueRef[paramsList.size()];
         for (int i = 0; i < paramsList.size(); i++) {
             argExprs[i] = paramsList.get(i).expr();
-            argOrigins[i] = w.eval(argExprs[i]);
+            argRefs[i] = w.eval(argExprs[i]);
+            w.flow.pushOperand(argRefs[i]);
         }
-        if ("array".equals(kind)) {
-            return evalArrayFactoryCall(ec, w, call, paramsList, argExprs, argOrigins);
+        try {
+            if ("array".equals(kind)) {
+                return evalArrayFactoryCall(ec, w, call, paramsList, argExprs, argRefs);
+            }
+            CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
+            if (spec == CoreCollectionSpec.ENTRY) {
+                return evalEntryCall(ec, w, call, paramsList, argExprs, argRefs);
+            }
+            return evalMutableCollectionFactoryCall(
+                    ec, w, spec, call, paramsList, argExprs, argRefs);
+        } finally {
+            w.flow.popOperands(paramsList.size());
         }
-        CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
-        if (spec == CoreCollectionSpec.ENTRY) {
-            return evalEntryCall(ec, w, call, paramsList, argExprs, argOrigins);
-        }
-        return evalMutableCollectionFactoryCall(
-                ec, w, spec, call, paramsList, argExprs, argOrigins);
     }
 
-    private static Reachability.Origin evalEntryCall(
+    private static ValueRef evalEntryCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
             List<TypedExpr.CallArg> paramsList,
             TypedExpr[] argExprs,
-            Reachability.Origin[] argOrigins) {
+            ValueRef[] argRefs) {
         boolean immutableEntry = true;
         CallContract.SlotMode[] modes = new CallContract.SlotMode[argExprs.length];
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(argExprs.length);
@@ -92,7 +98,7 @@ final class CollectionEffectAnalyzer {
                             w.tree.textOf(paramsList.get(i).argSpan()),
                             argExprs[i],
                             argType,
-                            argOrigins[i],
+                            argRefs[i],
                             List.of()));
         }
         CallContract contract =
@@ -118,19 +124,19 @@ final class CollectionEffectAnalyzer {
                         call,
                         "entry",
                         immutableEntry ? Type.INT : Type.ANY,
-                        Reachability.Origin.IMMUTABLE,
+                        ValueRef.EMPTY,
                         callArgs),
                 w.state,
                 w);
     }
 
-    private static Reachability.Origin evalArrayFactoryCall(
+    private static ValueRef evalArrayFactoryCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
             List<TypedExpr.CallArg> paramsList,
             TypedExpr[] argExprs,
-            Reachability.Origin[] argOrigins) {
+            ValueRef[] argRefs) {
         EffectSet eff = ALLOC_THROWING;
         boolean terminating = true;
         CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
@@ -169,8 +175,7 @@ final class CollectionEffectAnalyzer {
                         staysUnique = false;
                     }
                 } else if (fromType instanceof Type.Instance inst) {
-                    applyBabbleIteratorFromEffects(
-                            ec, w, inst, rawType, argOrigins[i], argExprs[i]);
+                    applyBabbleIteratorFromEffects(ec, w, inst, rawType, argRefs[i], argExprs[i]);
                     staysUnique = false;
                     terminating = false;
                 } else {
@@ -190,7 +195,7 @@ final class CollectionEffectAnalyzer {
                             w.tree.textOf(p.argSpan()),
                             argExprs[i],
                             rawType,
-                            argOrigins[i],
+                            argRefs[i],
                             List.of()));
         }
         if (!terminating) {
@@ -220,19 +225,19 @@ final class CollectionEffectAnalyzer {
         return CallTransfer.apply(
                 contract,
                 CallTransfer.CallSiteInput.receiverless(
-                        call, "array", Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
+                        call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
                 w.state,
                 w);
     }
 
-    private static Reachability.Origin evalMutableCollectionFactoryCall(
+    private static ValueRef evalMutableCollectionFactoryCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CoreCollectionSpec spec,
             TypedExpr call,
             List<TypedExpr.CallArg> paramsList,
             TypedExpr[] argExprs,
-            Reachability.Origin[] argOrigins) {
+            ValueRef[] argRefs) {
         EffectSet eff = ALLOC_NOTHROW;
         boolean throwsJavaError = false;
         boolean terminating = true;
@@ -279,7 +284,7 @@ final class CollectionEffectAnalyzer {
                                         "Cannot mutate frozen value via " + spec.kind, argExprs[i]);
                             }
                             w.recordTargetMutation(
-                                    argOrigins[i], argExprs[i], "iterator", argExprs[i], false);
+                                    argRefs[i], argExprs[i], "iterator", argExprs[i], false);
                         }
                         if (!iterProf.effects().isNothrow()) {
                             throwsJavaError = true;
@@ -304,8 +309,7 @@ final class CollectionEffectAnalyzer {
                         }
                     }
                 } else if (fromType instanceof Type.Instance inst) {
-                    applyBabbleIteratorFromEffects(
-                            ec, w, inst, rawType, argOrigins[i], argExprs[i]);
+                    applyBabbleIteratorFromEffects(ec, w, inst, rawType, argRefs[i], argExprs[i]);
                     eff = stripNothrow(eff);
                     throwsJavaError = true;
                     terminating = false;
@@ -385,7 +389,7 @@ final class CollectionEffectAnalyzer {
                             w.tree.textOf(p.argSpan()),
                             argExprs[i],
                             rawType,
-                            argOrigins[i],
+                            argRefs[i],
                             candidates));
         }
         if (hasCapacity || ((hasFrom || hasElements) && spec.throwsOnElements)) {
@@ -418,7 +422,7 @@ final class CollectionEffectAnalyzer {
         return CallTransfer.apply(
                 contract,
                 CallTransfer.CallSiteInput.receiverless(
-                        call, spec.kind, Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
+                        call, spec.kind, Type.ANY, ValueRef.EMPTY, callArgs),
                 w.state,
                 w);
     }
@@ -548,7 +552,7 @@ final class CollectionEffectAnalyzer {
             String argText,
             TypedExpr expr,
             Type type,
-            Reachability.Origin orig,
+            ValueRef ref,
             List<CallTransfer.CallbackCandidate> candidates) {
         String label = argText != null ? argText : w.tree.exprLabel(expr);
         return new CallTransfer.CallArg(
@@ -557,8 +561,8 @@ final class CollectionEffectAnalyzer {
                 label,
                 expr,
                 type,
-                orig,
-                orig,
+                ref,
+                ref,
                 false,
                 false,
                 false,
@@ -573,7 +577,7 @@ final class CollectionEffectAnalyzer {
             CoreEffectAnalyzer w,
             Type.Instance inst,
             Type rawFrom,
-            Reachability.Origin fromOrig,
+            ValueRef fromRef,
             TypedExpr fromExpr) {
         TypeDescriptor.Member iterMem = ec.host.findMember(inst.descriptor(), "iterator");
         if (iterMem == null) {
@@ -602,7 +606,7 @@ final class CollectionEffectAnalyzer {
             iterReturnsAlias = !iterEff.uniqueResult() || !iterEff.borrowThis();
         }
         if (!iterEff.borrowThis()) {
-            w.markStoredOrigin(fromOrig, "iterator", fromExpr);
+            w.markStoredRef(fromRef, "iterator", fromExpr);
         }
         boolean mutReceiver = iterEff.mutThis();
         boolean sharedIter = false;
@@ -622,13 +626,13 @@ final class CollectionEffectAnalyzer {
             }
         }
         if (sharedIter) {
-            w.markStoredOrigin(fromOrig, "collection from iterator", fromExpr);
+            w.markStoredRef(fromRef, "collection from iterator", fromExpr);
         }
         if (mutReceiver) {
             if (CoreEffectAnalyzer.containsFrozen(rawFrom)) {
                 w.reportOnce("Cannot mutate frozen value via iterator", fromExpr);
             }
-            w.recordTargetMutation(fromOrig, fromExpr, "iterator", fromExpr, false);
+            w.recordTargetMutation(fromRef, fromExpr, "iterator", fromExpr, false);
         }
     }
 
@@ -676,19 +680,20 @@ final class CollectionEffectAnalyzer {
         return false;
     }
 
-    static Reachability.Origin evalArrayOfCall(
+    static ValueRef evalArrayOfCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
             List<TypedExpr.CallArg> paramsList) {
         TypedExpr[] argExprs = new TypedExpr[paramsList.size()];
-        Reachability.Origin[] argOrigins = new Reachability.Origin[paramsList.size()];
+        ValueRef[] argRefs = new ValueRef[paramsList.size()];
         CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(paramsList.size());
         BitSet absorbed = new BitSet(paramsList.size());
         for (int i = 0; i < paramsList.size(); i++) {
             argExprs[i] = paramsList.get(i).expr();
-            argOrigins[i] = w.eval(argExprs[i]);
+            argRefs[i] = w.eval(argExprs[i]);
+            w.flow.pushOperand(argRefs[i]);
             Type argType = w.effectiveType(argExprs[i]);
             boolean imm = ec.javaResolver.isDeeplyImmutable(argType);
             modes[i] =
@@ -705,47 +710,51 @@ final class CollectionEffectAnalyzer {
                             w.tree.textOf(paramsList.get(i).argSpan()),
                             argExprs[i],
                             argType,
-                            argOrigins[i],
+                            argRefs[i],
                             List.of()));
         }
-        CallContract contract =
-                new CallContract(
-                        ALLOC_NOTHROW,
-                        false,
-                        true,
-                        false,
-                        false,
-                        Set.of(),
-                        Set.of(),
-                        null,
-                        modes,
-                        false,
-                        List.of(),
-                        new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
-                        false);
-        return CallTransfer.apply(
-                contract,
-                CallTransfer.CallSiteInput.receiverless(
-                        call, "array", Type.ANY, Reachability.Origin.IMMUTABLE, callArgs),
-                w.state,
-                w);
+        try {
+            CallContract contract =
+                    new CallContract(
+                            ALLOC_NOTHROW,
+                            false,
+                            true,
+                            false,
+                            false,
+                            Set.of(),
+                            Set.of(),
+                            null,
+                            modes,
+                            false,
+                            List.of(),
+                            new CallContract.ReturnRecipe.Fresh(absorbed, false, false),
+                            false);
+            return CallTransfer.apply(
+                    contract,
+                    CallTransfer.CallSiteInput.receiverless(
+                            call, "array", Type.ANY, ValueRef.EMPTY, callArgs),
+                    w.state,
+                    w);
+        } finally {
+            w.flow.popOperands(paramsList.size());
+        }
     }
 
-    static Reachability.Origin evalArrayMethodCall(
+    static ValueRef evalArrayMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr call,
             TypedExpr receiverExpr,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             Type recvType,
             Type.Array arr,
             String methodName,
             List<TypedExpr.CallArg> args,
             TypedExpr[] argExprs,
-            Reachability.Origin[] argOrigins,
+            ValueRef[] argRefs,
             Type resType) {
         if (resType == Type.ERROR) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         CallContract contract;
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(argExprs.length);
@@ -796,7 +805,7 @@ final class CollectionEffectAnalyzer {
                                     w.tree.textOf(args.get(i).argSpan()),
                                     argExprs[i],
                                     w.effectiveType(argExprs[i]),
-                                    argOrigins[i],
+                                    argRefs[i],
                                     List.of()));
                 }
             }
@@ -826,7 +835,7 @@ final class CollectionEffectAnalyzer {
                                     w.tree.textOf(args.get(i).argSpan()),
                                     argExprs[i],
                                     t,
-                                    argOrigins[i],
+                                    argRefs[i],
                                     List.of()));
                 }
                 contract =
@@ -838,7 +847,7 @@ final class CollectionEffectAnalyzer {
                                 false,
                                 Set.of(),
                                 Set.of(),
-                                CallContract.SlotMode.SHALLOW_MUT,
+                                new CallContract.SlotMode(true, true, true, false, true, false),
                                 pModes,
                                 false,
                                 List.of(),
@@ -858,7 +867,7 @@ final class CollectionEffectAnalyzer {
                                     w.tree.textOf(args.get(i).argSpan()),
                                     argExprs[i],
                                     w.effectiveType(argExprs[i]),
-                                    argOrigins[i],
+                                    argRefs[i],
                                     List.of()));
                 }
                 contract =
@@ -910,7 +919,7 @@ final class CollectionEffectAnalyzer {
                                     CallContract.ReturnRecipe.IMMUTABLE,
                                     false);
             default -> {
-                return Reachability.Origin.IMMUTABLE;
+                return ValueRef.EMPTY;
             }
         }
         return CallTransfer.apply(
@@ -923,25 +932,25 @@ final class CollectionEffectAnalyzer {
                         receiverExpr,
                         w.tree.exprLabel(receiverExpr),
                         recvType,
-                        recvOrig,
+                        recvRef,
                         callArgs),
                 w.state,
                 w);
     }
 
-    static Reachability.Origin evalCollectionMethodCall(
+    static ValueRef evalCollectionMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             CallTargetResolver resolver,
             TypedExpr.CallCollection cc,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             TypedExpr[] argExprs,
             String[] argLabels,
-            Reachability.Origin[] argOrigins) {
+            ValueRef[] argRefs) {
         java.lang.reflect.Method backing =
                 cc.backingMethod() != null ? cc.backingMethod().method() : null;
         if (backing == null) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         boolean opaqueSlotStore =
                 cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST
@@ -956,25 +965,25 @@ final class CollectionEffectAnalyzer {
                 cc.isVarArgs(),
                 opaqueSlotStore,
                 cc.receiver(),
-                recvOrig,
+                recvRef,
                 argExprs,
                 argLabels,
-                argOrigins,
+                argRefs,
                 cc.type());
     }
 
-    static Reachability.Origin evalRangeMethodCall(
+    static ValueRef evalRangeMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
             TypedExpr.CallJava call,
             TypedExpr receiverExpr,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             Type elemType,
             String methodName,
             TypedExpr[] argExprs,
             Type resType) {
         if (resType == Type.ERROR) {
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         java.lang.reflect.Method resolvedMethod =
                 call.member() != null ? call.member().method() : null;
@@ -1039,14 +1048,10 @@ final class CollectionEffectAnalyzer {
                                 receiverExpr,
                                 w.tree.exprLabel(receiverExpr),
                                 w.effectiveType(receiverExpr),
-                                recvOrig,
+                                recvRef,
                                 List.of())
                         : CallTransfer.CallSiteInput.receiverless(
-                                call,
-                                methodName,
-                                resType,
-                                Reachability.Origin.IMMUTABLE,
-                                List.of());
+                                call, methodName, resType, ValueRef.EMPTY, List.of());
         return CallTransfer.apply(contract, input, w.state, w);
     }
 

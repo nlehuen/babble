@@ -161,7 +161,7 @@ println(g(5))
 
 ```hir
 ;; hir -O0 fn=g
-fn g (x:int) -> int {nothrow}
+fn g (x:int) -> int {nothrow unique}
   (def a (call-static (export name(sb).Box).big sbox.ba#Box.big var(x)))
   (def b (call-static (export name(sb).Box).big sbox.ba#Box.big var(x)))
   (def c (call-static (export name(sb).Box).bounded sbox.ba#Box.bounded var(x)))
@@ -170,7 +170,7 @@ fn g (x:int) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=g
-fn g (x:int) -> int {nothrow}
+fn g (x:int) -> int {nothrow unique}
   (def a (call-static (export name(sb).Box).big sbox.ba#Box.big var(x)))
   (def b (call-static (export name(sb).Box).big sbox.ba#Box.big var(x)))
   (def c (call-static (export name(sb).Box).bounded sbox.ba#Box.bounded var(x)))
@@ -179,7 +179,7 @@ fn g (x:int) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=g
-fn g (x:int) -> int {nothrow}
+fn g (x:int) -> int {nothrow unique}
   (block
     (def $cse0 (export name(sb).Box))
     (def a (call-static var($cse0).big sbox.ba#Box.big var(x)))

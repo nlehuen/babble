@@ -202,7 +202,7 @@ assert(run() == 1)
 
 ```hir
 ;; hir -O0 fn=run
-fn run () -> int {pure}
+fn run () -> int {pure unique}
   (def e (record-new Empty))
   (def f (call-method (record-new Empty).getFn))
   (if (==:bool var(e) (record-new Empty)) (block (call var(f))) (block 0:int))
@@ -210,7 +210,7 @@ fn run () -> int {pure}
 
 ```hir
 ;; hir -O1 fn=run
-fn run () -> int {pure}
+fn run () -> int {pure unique}
   (def e (record-new Empty))
   (def f
     (block
@@ -221,7 +221,7 @@ fn run () -> int {pure}
 
 ```hir
 ;; hir -O2 fn=run
-fn run () -> int {pure}
+fn run () -> int {pure unique}
   (def e (record-new Empty))
   (def f
     (block
@@ -329,7 +329,7 @@ assert(run(true) == 4.0 and run(false) == 2.0)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (fl:bool) -> double {nothrow}
+fn run (fl:bool) -> double {nothrow unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 0.0:double 0.0:double))
   (def cap (fn-ref cap))
@@ -340,7 +340,7 @@ fn run (fl:bool) -> double {nothrow}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (fl:bool) -> double {nothrow}
+fn run (fl:bool) -> double {nothrow unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 0.0:double 0.0:double))
   (def cap (fn-ref cap))
@@ -351,7 +351,7 @@ fn run (fl:bool) -> double {nothrow}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (fl:bool) -> double {nothrow}
+fn run (fl:bool) -> double {nothrow unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 0.0:double 0.0:double))
   (def cap (fn-ref cap))

@@ -34,7 +34,7 @@ assert(Sub(4).calc(5) == 11 and recVal(3) == 3)
 
 ```hir
 ;; hir -O0 fn=recVal
-fn recVal (n:int) -> int {nothrow}
+fn recVal (n:int) -> int {nothrow unique}
   (def step 1:int)
   (if (<=:bool var(n) 0:int)
     (block 0:int)
@@ -45,7 +45,7 @@ fn recVal (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=recVal
-fn recVal (n:int) -> int {nothrow}
+fn recVal (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int)
     0:int
     (block
@@ -55,7 +55,7 @@ fn recVal (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=recVal
-fn recVal (n:int) -> int {nothrow}
+fn recVal (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int)
     0:int
     (block
@@ -132,19 +132,19 @@ fn run (xs:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O0 fn=recN
-fn recN (n:int) -> int {nothrow}
+fn recN (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) (block 0:int) (block (+:int 1:int (self-recurse recN (-:int var(n) (+:int 1:int 0:int))))))
 ```
 
 ```hir
 ;; hir -O1 fn=recN
-fn recN (n:int) -> int {nothrow}
+fn recN (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse recN (-:int var(n) 1:int))))
 ```
 
 ```hir
 ;; hir -O2 fn=recN
-fn recN (n:int) -> int {nothrow}
+fn recN (n:int) -> int {nothrow unique}
   (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse recN (-:int var(n) 1:int))))
 ```
 

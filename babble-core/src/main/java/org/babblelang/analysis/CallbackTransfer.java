@@ -1,31 +1,31 @@
 package org.babblelang.analysis;
 
 import java.util.List;
+import java.util.Set;
+import org.babblelang.analysis.AliasHeap.ReadResult;
+import org.babblelang.analysis.AliasHeap.RootSummary;
+import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 
 /**
  * AST-free, reflection-free unified callback transfer engine executed during Step 5 of {@link
- * CallTransfer#apply} ({@code BIP052-D3}, {@code BIP052-D13}, {@code BIP052-D14}).
- *
- * <p>Handles explicit {@code fn calling f} forwarding, implicit parametric {@link
- * SymbolicEffectSummary} higher-order calls, and Java SAM callbacks (synchronous + retained) in one
- * place, iterating every member of {@code Type.membersOf(argType)} with a strict {@code ⊤}-default
- * on unknown members ({@code BIP052-D4}).
+ * CallTransfer#apply} ({@code BIP052-D3}, {@code BIP052-D13}, {@code BIP052-D14}, {@code
+ * BIP053-P2}).
  */
 final class CallbackTransfer {
     private CallbackTransfer() {}
 
-    static Reachability.Origin applyCallbacks(
+    static ValueRef applyCallbacks(
             CallContract contract,
             CallTransfer.CallSiteInput input,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             boolean effectiveMutRecv,
             EffectFlowState state,
             EffectDiagnosticPort port,
             List<CallTransfer.ExclusivityParticipant> participants,
             int nextOrder) {
-        Reachability.Origin cbReturned = Reachability.Origin.IMMUTABLE;
+        ValueRef cbReturned = ValueRef.EMPTY;
         List<CallTransfer.CallArg> args = input.args();
         for (CallContract.CallbackClause cb : contract.callbacks()) {
             int argIndex = -1;
@@ -52,7 +52,7 @@ final class CallbackTransfer {
                 continue;
             }
             if (matched.ownerSymbolicCallbackIdx() >= 0 && !cb.explicitForwarding()) {
-                forwardSymbolicCallback(cb, matched, input, recvOrig, state);
+                forwardSymbolicCallback(cb, matched, input, recvRef, state);
                 if (cb.invocation().isRetained() && cb.retainedContract() != null) {
                     checkRetainedCallbackCandidates(matched, cb.retainedContract(), port);
                 }
@@ -68,24 +68,22 @@ final class CallbackTransfer {
                             : matched.callbackCandidates();
             if (cb.invocation().isSynchronous()) {
                 for (CallTransfer.CallbackCandidate cand : candidates) {
-                    Reachability.Origin candRet =
+                    ValueRef candRet =
                             applySynchronousCandidate(
                                     cb,
                                     matched,
                                     argIndex,
                                     cand,
                                     input,
-                                    recvOrig,
+                                    recvRef,
                                     effectiveMutRecv,
                                     state,
                                     port,
                                     participants,
                                     nextOrder++);
-                    if (candRet != Reachability.Origin.IMMUTABLE) {
+                    if (!candRet.isEmpty()) {
                         cbReturned =
-                                cbReturned == Reachability.Origin.IMMUTABLE
-                                        ? candRet
-                                        : cbReturned.join(candRet);
+                                cbReturned.isEmpty() ? candRet : ValueRef.join(cbReturned, candRet);
                     }
                 }
             }
@@ -117,7 +115,7 @@ final class CallbackTransfer {
             CallContract.CallbackClause cb,
             CallTransfer.CallArg matched,
             CallTransfer.CallSiteInput input,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             EffectFlowState state) {
         int ownerIdx = matched.ownerSymbolicCallbackIdx();
         state.symbolic.calledCallbacks.set(ownerIdx);
@@ -132,43 +130,46 @@ final class CallbackTransfer {
                 for (CallTransfer.CallArg a : input.args()) {
                     int fi = a.formalIndex();
                     if (fi >= 0 && fi < 64 && (mask & (1L << fi)) != 0L) {
-                        state.symbolic.recordCallbackArgFlow(ownerIdx, m, a.effectiveOrigin());
+                        state.symbolic.recordCallbackArgFlow(
+                                ownerIdx, m, state.flow.heap, a.effectiveRef());
                     }
                 }
             }
             if (input.hasReceiver() && m < flow.thisFlow().length && flow.thisFlow()[m]) {
-                state.symbolic.recordCallbackArgFlow(ownerIdx, m, recvOrig);
+                state.symbolic.recordCallbackArgFlow(ownerIdx, m, state.flow.heap, recvRef);
             }
             if (m < flow.extFlow().length && flow.extFlow()[m]) {
                 state.symbolic.recordCallbackArgFlow(
-                        ownerIdx, m, Reachability.Origin.ofExternal(null, false));
+                        ownerIdx, m, state.flow.heap, ValueRef.EXTERNAL);
             }
             if (input.hasReceiver() && m < flow.recvElemFlow().length && flow.recvElemFlow()[m]) {
-                state.symbolic.recordCallbackArgFlow(ownerIdx, m, recvOrig.flattenElements());
+                state.symbolic.recordCallbackArgFlow(ownerIdx, m, state.flow.heap, recvRef);
             }
         }
     }
 
-    private static Reachability.Origin applySynchronousCandidate(
+    private static ValueRef applySynchronousCandidate(
             CallContract.CallbackClause cb,
             CallTransfer.CallArg arg,
             int argIndex,
             CallTransfer.CallbackCandidate cand,
             CallTransfer.CallSiteInput input,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             boolean effectiveMutRecv,
             EffectFlowState state,
             EffectDiagnosticPort port,
             List<CallTransfer.ExclusivityParticipant> participants,
             int orderKey) {
+        CaptureInfo argCapture = state.flow.heap.captureOf(arg.effectiveRef());
         if (cand.unknown()) {
             state.accum.applyEffects(EffectSet.IO_DECLARED);
             state.accum.throwsJavaError = true;
             state.accum.stmtHasSideEffect = true;
-            if (arg.effectiveOrigin().capture != null) {
-                applyArgCaptureSlots(arg, argIndex, input, state, port, participants, orderKey);
+            if (argCapture != null) {
+                applyArgCaptureSlots(
+                        argCapture, arg, argIndex, input, state, port, participants, orderKey);
             }
-            return Reachability.Origin.IMMUTABLE;
+            return ValueRef.EMPTY;
         }
         state.accum.applyEffects(cand.effects());
         if (cand.throwsJavaError() || (!cand.effects().isNothrow() && cb.explicitForwarding())) {
@@ -186,15 +187,16 @@ final class CallbackTransfer {
                 }
                 EffectEscapeRules.recordTargetMutation(
                         state,
-                        arg.effectiveOrigin(),
+                        arg.effectiveRef(),
                         false,
                         "SAM callback " + cand.samMethodName(),
                         input.callKey(),
                         cand.receiverMode().shallow(),
+                        cand.receiverMode().mayWriteRef(),
                         port);
                 participants.add(
                         new CallTransfer.ExclusivityParticipant(
-                                arg.effectiveOrigin(),
+                                arg.effectiveRef(),
                                 true,
                                 cand.receiverMode().shallow(),
                                 arg.siteKey(),
@@ -203,26 +205,30 @@ final class CallbackTransfer {
                                 orderKey));
             }
             if (cand.receiverMode() != null && !cand.receiverMode().borrow()) {
-                EffectEscapeRules.markStoredOrigin(
+                EffectEscapeRules.markStoredRef(
                         state,
-                        arg.effectiveOrigin(),
+                        arg.effectiveRef(),
                         "SAM callback " + cand.samMethodName(),
                         input.callKey(),
                         false,
                         port);
             }
-        } else if (arg.effectiveOrigin().capture != null) {
-            applyArgCaptureSlots(arg, argIndex, input, state, port, participants, orderKey);
+        } else if (argCapture != null) {
+            applyArgCaptureSlots(
+                    argCapture, arg, argIndex, input, state, port, participants, orderKey);
         } else if (cand.effects().mutThis()) {
             if (cand.lexicallyEnclosed()) {
                 boolean shallow = cand.receiverMode() == null || cand.receiverMode().shallow();
+                boolean writesRef =
+                        cand.receiverMode() == null || cand.receiverMode().mayWriteRef();
                 EffectEscapeRules.recordTargetMutation(
                         state,
-                        Reachability.Origin.ofThis(Reachability.THIS_KEY, false),
+                        ValueRef.THIS,
                         false,
                         "mut callback " + arg.label(),
                         input.callKey(),
                         shallow,
+                        writesRef,
                         port);
             } else {
                 state.accum.hermetic = false;
@@ -231,31 +237,31 @@ final class CallbackTransfer {
             }
         }
 
-        Reachability.Origin effectiveCbRet = cand.returnOrigin();
+        ValueRef effectiveCbRet = cand.returnRef() != null ? cand.returnRef() : ValueRef.EMPTY;
         if (cb.argFlow() != null) {
-            Reachability.Origin flowedRet =
+            ValueRef flowedRet =
                     applyCallbackArgFlow(
                             cb.argFlow(),
                             cand,
                             input,
-                            recvOrig,
+                            recvRef,
                             arg,
                             state,
                             port,
                             participants,
                             orderKey);
-            if (flowedRet != Reachability.Origin.IMMUTABLE) {
+            if (!flowedRet.isEmpty()) {
                 effectiveCbRet =
-                        effectiveCbRet == Reachability.Origin.IMMUTABLE
+                        effectiveCbRet.isEmpty()
                                 ? flowedRet
-                                : effectiveCbRet.join(flowedRet);
+                                : ValueRef.join(effectiveCbRet, flowedRet);
             }
         }
         return applyCallbackReturnSink(
                 cb.returnSink(),
                 effectiveCbRet,
                 input,
-                recvOrig,
+                recvRef,
                 effectiveMutRecv,
                 arg,
                 state,
@@ -263,6 +269,7 @@ final class CallbackTransfer {
     }
 
     private static void applyArgCaptureSlots(
+            CaptureInfo cap,
             CallTransfer.CallArg arg,
             int argIndex,
             CallTransfer.CallSiteInput input,
@@ -270,26 +277,28 @@ final class CallbackTransfer {
             EffectDiagnosticPort port,
             List<CallTransfer.ExclusivityParticipant> participants,
             int orderKey) {
-        Reachability.CaptureInfo cap = arg.effectiveOrigin().capture;
         state.accum.applyFrameOwners(
                 state.config, cap.frameReadOwners(), cap.frameWriteOwners(), port);
-        for (Reachability.CapturedSlot slot : cap.slots()) {
+        for (CaptureInfo.CapturedSlot slot : cap.slots()) {
+            ValueRef slotRef =
+                    ValueRef.of(AliasHeap.resolveCapturedSlotNodes(slot, state.flow.env));
             if (slot.mut()) {
                 if (slot.frozen()) {
                     port.report("Cannot call mut method on frozen value", input.callKey());
                 } else {
                     EffectEscapeRules.recordTargetMutation(
                             state,
-                            slot.origin(),
+                            slotRef,
                             false,
                             "forwarded mut callback " + arg.label(),
                             input.callKey(),
                             slot.shallow(),
+                            true,
                             port);
                 }
                 participants.add(
                         new CallTransfer.ExclusivityParticipant(
-                                slot.origin(),
+                                slotRef,
                                 true,
                                 slot.shallow(),
                                 arg.siteKey(),
@@ -297,10 +306,10 @@ final class CallbackTransfer {
                                 argIndex,
                                 orderKey));
             } else {
-                EffectEscapeRules.recordTargetRead(state, slot.origin(), Type.ANY, port);
+                EffectEscapeRules.recordTargetRead(state, slotRef, Type.ANY, port);
                 participants.add(
                         new CallTransfer.ExclusivityParticipant(
-                                slot.origin(),
+                                slotRef,
                                 false,
                                 false,
                                 arg.siteKey(),
@@ -309,19 +318,20 @@ final class CallbackTransfer {
                                 orderKey));
             }
         }
+        CallTransfer.applyAssignedVars(cap.assignedVars(), input, state);
     }
 
-    private static Reachability.Origin applyCallbackArgFlow(
+    private static ValueRef applyCallbackArgFlow(
             CallContract.CallbackArgFlow flow,
             CallTransfer.CallbackCandidate cand,
             CallTransfer.CallSiteInput input,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             CallTransfer.CallArg cbArg,
             EffectFlowState state,
             EffectDiagnosticPort port,
             List<CallTransfer.ExclusivityParticipant> participants,
             int orderKey) {
-        Reachability.Origin returnedFromArgs = Reachability.Origin.IMMUTABLE;
+        ValueRef returnedFromArgs = ValueRef.EMPTY;
         int arity = flow.arity();
         for (int m = 0; m < arity; m++) {
             CallContract.SlotMode cbPm =
@@ -337,9 +347,9 @@ final class CallbackTransfer {
                     CallTransfer.CallArg src = input.args().get(i);
                     int fi = src.formalIndex();
                     if (fi >= 0 && fi < 64 && (mask & (1L << fi)) != 0L) {
-                        applySlotToFlowOrigin(
+                        applySlotToFlowRef(
                                 cbPm,
-                                src.effectiveOrigin(),
+                                src.effectiveRef(),
                                 src.type(),
                                 src.siteKey(),
                                 src.label(),
@@ -350,20 +360,19 @@ final class CallbackTransfer {
                                 port,
                                 participants,
                                 orderKey);
-                        if (returnedM && src.effectiveOrigin() != Reachability.Origin.IMMUTABLE) {
+                        if (returnedM && !src.effectiveRef().isEmpty()) {
                             returnedFromArgs =
-                                    returnedFromArgs == Reachability.Origin.IMMUTABLE
-                                            ? src.effectiveOrigin().flattenElements()
-                                            : returnedFromArgs.join(
-                                                    src.effectiveOrigin().flattenElements());
+                                    returnedFromArgs.isEmpty()
+                                            ? src.effectiveRef().withoutSourceBinding()
+                                            : ValueRef.join(returnedFromArgs, src.effectiveRef());
                         }
                     }
                 }
             }
             if (input.hasReceiver() && m < flow.thisFlow().length && flow.thisFlow()[m]) {
-                applySlotToFlowOrigin(
+                applySlotToFlowRef(
                         cbPm,
-                        recvOrig,
+                        recvRef,
                         input.receiverType(),
                         input.receiverSiteKey() != null ? input.receiverSiteKey() : input.callKey(),
                         input.receiverLabel() != null ? input.receiverLabel() : "this",
@@ -374,17 +383,19 @@ final class CallbackTransfer {
                         port,
                         participants,
                         orderKey);
-                if (returnedM && recvOrig != Reachability.Origin.IMMUTABLE) {
+                if (returnedM && !recvRef.isEmpty()) {
                     returnedFromArgs =
-                            returnedFromArgs == Reachability.Origin.IMMUTABLE
-                                    ? recvOrig.flattenElements()
-                                    : returnedFromArgs.join(recvOrig.flattenElements());
+                            returnedFromArgs.isEmpty()
+                                    ? recvRef.withoutSourceBinding()
+                                    : ValueRef.join(returnedFromArgs, recvRef);
                 }
             }
             if (input.hasReceiver() && m < flow.recvElemFlow().length && flow.recvElemFlow()[m]) {
-                Reachability.Origin elemOrig = recvOrig.deriveProjection(false);
+                ReadResult rr = state.flow.heap.readElement(recvRef, null, Set.of());
+                state.flow.heap = rr.heap();
+                ValueRef elemRef = rr.value();
                 if (cbPm.read()) {
-                    EffectEscapeRules.recordTargetRead(state, elemOrig, Type.ANY, port);
+                    EffectEscapeRules.recordTargetRead(state, elemRef, Type.ANY, port);
                 }
                 if (cbPm.mut()) {
                     if (EffectEscapeRules.containsFrozen(input.receiverType())) {
@@ -392,22 +403,23 @@ final class CallbackTransfer {
                     }
                     EffectEscapeRules.recordTargetMutation(
                             state,
-                            elemOrig,
+                            elemRef,
                             false,
                             "callback element parameter",
                             cbArg.siteKey(),
                             cbPm.shallow(),
+                            cbPm.mayWriteRef(),
                             port);
                 }
                 if (!cbPm.borrow()) {
-                    EffectEscapeRules.markStoredOrigin(
-                            state, elemOrig, "callback argument", cbArg.siteKey(), false, port);
+                    EffectEscapeRules.markStoredRef(
+                            state, elemRef, "callback argument", cbArg.siteKey(), false, port);
                 }
-                if (returnedM && elemOrig != Reachability.Origin.IMMUTABLE) {
+                if (returnedM && !elemRef.isEmpty()) {
                     returnedFromArgs =
-                            returnedFromArgs == Reachability.Origin.IMMUTABLE
-                                    ? elemOrig.flattenElements()
-                                    : returnedFromArgs.join(elemOrig.flattenElements());
+                            returnedFromArgs.isEmpty()
+                                    ? elemRef.withoutSourceBinding()
+                                    : ValueRef.join(returnedFromArgs, elemRef);
                 }
             }
             if (m < flow.extFlow().length && flow.extFlow()[m]) {
@@ -422,34 +434,33 @@ final class CallbackTransfer {
         return returnedFromArgs;
     }
 
-    private static boolean originContainedIn(
-            Reachability.Origin value, Reachability.Origin container) {
-        if (value == null || value == Reachability.Origin.IMMUTABLE) {
+    private static boolean refContainedIn(AliasHeap heap, ValueRef value, ValueRef container) {
+        if (value == null || value.isEmpty()) {
             return true;
         }
-        if (container == null || container == Reachability.Origin.IMMUTABLE) {
+        if (container == null || container.isEmpty()) {
             return false;
         }
-        Reachability.Origin flatVal = value.flattenElements();
-        Reachability.Origin flatDst = container.flattenElements();
-        if (flatVal.external && !flatDst.external) {
+        RootSummary valExp = heap.exposes(value);
+        RootSummary dstExp = heap.exposes(container);
+        if (valExp.hasExternalOrOuter() && !dstExp.hasExternalOrOuter()) {
             return false;
         }
-        if (flatVal.aliasesThis && !flatDst.aliasesThis) {
+        if (valExp.hasThis() && !dstExp.hasThis()) {
             return false;
         }
-        for (int p = flatVal.params.nextSetBit(0); p >= 0; p = flatVal.params.nextSetBit(p + 1)) {
-            if (!flatDst.params.get(p)) {
+        for (int p = valExp.params().nextSetBit(0); p >= 0; p = valExp.params().nextSetBit(p + 1)) {
+            if (!dstExp.params().get(p)) {
                 return false;
             }
         }
         return true;
     }
 
-    private static void applySlotToFlowOrigin(
+    private static void applySlotToFlowRef(
             CallContract.SlotMode cbPm,
-            Reachability.Origin orig,
-            Type type,
+            ValueRef srcRef,
+            Type srcType,
             Object siteKey,
             String label,
             String mutReason,
@@ -460,108 +471,118 @@ final class CallbackTransfer {
             List<CallTransfer.ExclusivityParticipant> participants,
             int orderKey) {
         if (cbPm.read()) {
-            EffectEscapeRules.recordTargetRead(state, orig, type, port);
+            EffectEscapeRules.recordTargetRead(state, srcRef, srcType, port);
         }
-        boolean effMut = cbPm.mut() && type != Type.STRING;
-        if (EffectEscapeRules.containsFrozen(type) && !cbPm.allowsFrozen()) {
-            if (effMut) {
+        boolean effectiveMut = cbPm.mut() && srcType != Type.STRING;
+        if (effectiveMut) {
+            if (EffectEscapeRules.containsFrozen(srcType)) {
                 port.report(
                         sourceSlot == -1
                                 ? "Cannot call mut method on frozen value"
                                 : "Cannot pass frozen value to mut parameter",
                         siteKey);
-            } else if (cbPm.unique()) {
-                port.report("Argument for unique parameter cannot be frozen", siteKey);
-            } else if (!cbPm.borrow()) {
-                port.report("Cannot pass frozen value to shared parameter", siteKey);
             }
-        }
-        if (effMut) {
             EffectEscapeRules.recordTargetMutation(
-                    state, orig, type == Type.ERROR, mutReason, siteKey, cbPm.shallow(), port);
-            participants.add(
-                    new CallTransfer.ExclusivityParticipant(
-                            orig, true, cbPm.shallow(), siteKey, label, sourceSlot, orderKey));
+                    state,
+                    srcRef,
+                    srcType == Type.ERROR,
+                    mutReason,
+                    siteKey,
+                    cbPm.shallow(),
+                    cbPm.mayWriteRef(),
+                    port);
         }
         if (!cbPm.borrow()) {
-            if (orig.owned() && orig.uniqueOwner != null) {
-                EffectEscapeRules.demoteUniqueOwner(
-                        state, orig.uniqueOwner, Reachability.Origin.IMMUTABLE);
+            if (EffectEscapeRules.containsFrozen(srcType)) {
+                port.report(
+                        sourceSlot == -1
+                                ? "Cannot call shared method on frozen value"
+                                : "Cannot pass frozen value to shared parameter",
+                        siteKey);
             }
-            EffectEscapeRules.markStoredOrigin(state, orig, escapeDest, siteKey, false, port);
+            if (srcRef.sourceBinding() != null && state.flow.heap.isOwnedShell(srcRef)) {
+                EffectEscapeRules.demoteToShared(state, srcRef);
+            }
+            EffectEscapeRules.markStoredRef(state, srcRef, escapeDest, siteKey, false, port);
+        }
+        if (effectiveMut || cbPm.unique()) {
+            ValueRef excl = srcType == Type.STRING ? ValueRef.EMPTY : srcRef;
+            participants.add(
+                    new CallTransfer.ExclusivityParticipant(
+                            excl, true, cbPm.shallow(), siteKey, label, sourceSlot, orderKey));
         }
     }
 
-    private static boolean storeCallbackReturnIntoTarget(
-            Reachability.Origin dstOrig,
-            Reachability.Origin cbRet,
-            boolean allowAbsorb,
-            EffectFlowState state) {
-        if (dstOrig.owned() && allowAbsorb) {
-            EffectEscapeRules.absorbElementIntoLocalContainer(state, dstOrig.uniqueOwner, cbRet);
-        }
-        if (cbRet.owned() && cbRet.uniqueOwner != null) {
-            EffectEscapeRules.demoteUniqueOwner(
-                    state,
-                    cbRet.uniqueOwner,
-                    allowAbsorb ? dstOrig : Reachability.Origin.IMMUTABLE);
-        }
-        EffectEscapeRules.taintReachableLocals(state, cbRet, dstOrig);
-        boolean dstLocalFresh =
-                dstOrig.owned()
-                        && !dstOrig.external
-                        && dstOrig.params.isEmpty()
-                        && !dstOrig.aliasesThis;
-        return !dstLocalFresh && !originContainedIn(cbRet, dstOrig);
-    }
-
-    private static Reachability.Origin applyCallbackReturnSink(
+    private static ValueRef applyCallbackReturnSink(
             CallContract.CallbackReturnSink sink,
-            Reachability.Origin cbRet,
+            ValueRef cbRet,
             CallTransfer.CallSiteInput input,
-            Reachability.Origin recvOrig,
+            ValueRef recvRef,
             boolean effectiveMutRecv,
             CallTransfer.CallArg cbArg,
             EffectFlowState state,
             EffectDiagnosticPort port) {
-        if (sink == null || cbRet == null || cbRet == Reachability.Origin.IMMUTABLE) {
-            return Reachability.Origin.IMMUTABLE;
+        if (cbRet == null
+                || cbRet.isEmpty()
+                || sink == null
+                || sink instanceof CallContract.CallbackReturnSink.Discarded) {
+            return ValueRef.EMPTY;
         }
         return switch (sink) {
-            case CallContract.CallbackReturnSink.Discarded ignored -> Reachability.Origin.IMMUTABLE;
+            case CallContract.CallbackReturnSink.Discarded ignored -> ValueRef.EMPTY;
             case CallContract.CallbackReturnSink.Returned ignored -> cbRet;
             case CallContract.CallbackReturnSink.StoredIntoReceiver ignored -> {
-                if (input.hasReceiver()
-                        && storeCallbackReturnIntoTarget(
-                                recvOrig, cbRet, effectiveMutRecv, state)) {
-                    EffectEscapeRules.markStoredOrigin(
+                boolean alreadyContained = refContainedIn(state.flow.heap, cbRet, recvRef);
+                if (effectiveMutRecv && !recvRef.isEmpty()) {
+                    state.flow.heap =
+                            state.flow.heap.writeElement(recvRef, null, cbRet, false, Set.of());
+                }
+                RootSummary recvOwners =
+                        !recvRef.isEmpty()
+                                ? state.flow.heap.owners(recvRef.nodes(), true)
+                                : RootSummary.EMPTY;
+                boolean localFreshRecvOnly =
+                        effectiveMutRecv
+                                && state.flow.heap.isOwnedShell(recvRef)
+                                && recvOwners.isEmpty();
+                if (!localFreshRecvOnly && !alreadyContained) {
+                    EffectEscapeRules.markStoredRef(
                             state, cbRet, "callback return", cbArg.siteKey(), false, port);
                 }
-                yield Reachability.Origin.IMMUTABLE;
+                yield ValueRef.EMPTY;
             }
             case CallContract.CallbackReturnSink.StoredIntoParams sp -> {
-                boolean escapes = false;
-                for (CallTransfer.CallArg dst : input.args()) {
-                    if (dst.formalIndex() >= 0 && sp.paramIndices().get(dst.formalIndex())) {
-                        escapes |=
-                                storeCallbackReturnIntoTarget(
-                                        dst.effectiveOrigin(), cbRet, true, state);
+                boolean anyNonLocal = false;
+                for (CallTransfer.CallArg a : input.args()) {
+                    int fi = a.formalIndex();
+                    if (fi >= 0 && sp.paramIndices().get(fi)) {
+                        ValueRef dst = a.effectiveRef();
+                        boolean alreadyContained = refContainedIn(state.flow.heap, cbRet, dst);
+                        if (!dst.isEmpty()) {
+                            state.flow.heap =
+                                    state.flow.heap.writeElement(dst, null, cbRet, false, Set.of());
+                        }
+                        RootSummary dstOwners =
+                                !dst.isEmpty()
+                                        ? state.flow.heap.owners(dst.nodes(), true)
+                                        : RootSummary.EMPTY;
+                        boolean dstLocalFresh =
+                                state.flow.heap.isOwnedShell(dst) && dstOwners.isEmpty();
+                        if (!dstLocalFresh && !alreadyContained) {
+                            anyNonLocal = true;
+                        }
                     }
                 }
-                if (escapes) {
-                    EffectEscapeRules.markStoredOrigin(
+                if (anyNonLocal) {
+                    EffectEscapeRules.markStoredRef(
                             state, cbRet, "callback return", cbArg.siteKey(), false, port);
                 }
-                yield Reachability.Origin.IMMUTABLE;
+                yield ValueRef.EMPTY;
             }
             case CallContract.CallbackReturnSink.Escaped ignored -> {
-                if (cbRet.owned() && cbRet.uniqueOwner != null) {
-                    EffectEscapeRules.demoteUniqueOwner(
-                            state, cbRet.uniqueOwner, Reachability.Origin.IMMUTABLE);
-                }
-                EffectEscapeRules.markStoredOrigin(
+                EffectEscapeRules.markStoredRef(
                         state, cbRet, "callback return", cbArg.siteKey(), false, port);
-                yield Reachability.Origin.IMMUTABLE;
+                yield ValueRef.EMPTY;
             }
         };
     }

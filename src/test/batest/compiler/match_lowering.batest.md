@@ -18,7 +18,7 @@ assert(classify(0) == 10 and classify(2) == 30 and classify(9) == 0)
 
 ```hir
 ;; hir -O0 fn=classify
-fn classify (n:int) -> int {nothrow}
+fn classify (n:int) -> int {nothrow unique}
   (match var(n)
     (case 0:int (block 10:int))
     (case 1:int (block 20:int))
@@ -29,7 +29,7 @@ fn classify (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=classify
-fn classify (n:int) -> int {nothrow}
+fn classify (n:int) -> int {nothrow unique}
   (match var(n)
     (case 0:int 10:int)
     (case 1:int 20:int)
@@ -40,7 +40,7 @@ fn classify (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=classify
-fn classify (n:int) -> int {nothrow}
+fn classify (n:int) -> int {nothrow unique}
   (match var(n)
     (case 0:int 10:int)
     (case 1:int 20:int)
@@ -68,7 +68,7 @@ assert(pick() == 42)
 
 ```hir
 ;; hir -O0 fn=pick
-fn pick () -> int {nothrow}
+fn pick () -> int {nothrow unique}
   (match 2:int
     (case (range-pat .. 0:int 1:int) (block 10:int))
     (case 2:int if true:bool (block 42:int))
@@ -77,13 +77,13 @@ fn pick () -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=pick
-fn pick () -> int {nothrow}
+fn pick () -> int {nothrow unique}
   42:int
 ```
 
 ```hir
 ;; hir -O2 fn=pick
-fn pick () -> int {nothrow}
+fn pick () -> int {nothrow unique}
   42:int
 ```
 
@@ -101,7 +101,7 @@ assert(guarded(1) == 0 and guarded(2) == 20 and guarded(5) == 0)
 
 ```hir
 ;; hir -O0 fn=guarded
-fn guarded (n:int) -> int {nothrow}
+fn guarded (n:int) -> int {nothrow unique}
   (match var(n)
     (case 1:int if false:bool (block 99:int))
     (case 2:int if true:bool (block 20:int))
@@ -110,7 +110,7 @@ fn guarded (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O1 fn=guarded
-fn guarded (n:int) -> int {nothrow}
+fn guarded (n:int) -> int {nothrow unique}
   (match var(n)
     (case 2:int 20:int)
     (else 0:int))
@@ -118,7 +118,7 @@ fn guarded (n:int) -> int {nothrow}
 
 ```hir
 ;; hir -O2 fn=guarded
-fn guarded (n:int) -> int {nothrow}
+fn guarded (n:int) -> int {nothrow unique}
   (match var(n)
     (case 2:int 20:int)
     (else 0:int))
