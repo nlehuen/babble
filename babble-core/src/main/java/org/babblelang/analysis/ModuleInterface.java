@@ -12,8 +12,8 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Front-end wrapper around an AST-free {@link ModuleDescriptor}: pairs the module's export and
- * compilation metadata with its front-end {@link TypeChecks} and {@link TypedModuleSummary}
- * (docs/design/bip005_modules.md §8.1, {@code BIP053} §6.4).
+ * compilation metadata with its front-end {@link TypeChecks} and {@link TypedModuleSummary} (BIP005
+ * §8.1, {@code BIP053} §6.4).
  *
  * <p>An interface is complete once the file's {@link TypeChecks} have run. Before that, which a
  * file importing it back in a cycle observes, only its exported names are known.

@@ -15,8 +15,8 @@ import org.babblelang.runtime.jvm.Namespace;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
- * An interactive session (docs/design/bip004_repl.md): successive inputs, each a small script that
- * sees what the previous ones defined. It runs in the engine's mode, interpreted or compiled.
+ * An interactive session (BIP004): successive inputs, each a small script that sees what the
+ * previous ones defined. It runs in the engine's mode, interpreted or compiled.
  *
  * <p>Each input that defines names runs in a namespace nested in the previous one's, and is
  * analysed the same way. So defining a name again shadows the earlier definition for the inputs
@@ -133,8 +133,8 @@ public final class BabbleSession {
     /**
      * The static type of an input's value, as type diagnostics show it ({@code list of int}, {@code
      * fn (n: int): int}), or null when it has none: the input is analysed as {@link #eval} would,
-     * but it does not run, and the session stays as it was (docs/design/bip004_repl.md §9). Its
-     * syntax and type errors are reported as {@code eval}'s.
+     * but it does not run, and the session stays as it was (BIP004 §9). Its syntax and type errors
+     * are reported as {@code eval}'s.
      */
     public String typeOf(String source) throws ScriptException {
         String sourceName = BabbleScriptEngine.sourceName(context);

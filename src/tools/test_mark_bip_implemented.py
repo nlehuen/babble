@@ -148,6 +148,19 @@ class MarkBipImplementedTest(unittest.TestCase):
             self.assertIn("BIP999-P3", out)
             self.assertIn("BIP998-P1", out)
 
+    def test_bare_phase_hints_in_lifecycle_subfolders(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bip_dir = root / "docs" / "design" / "03-in-progress"
+            bip_dir.mkdir(parents=True)
+            bip_doc = bip_dir / "bip999_demo.md"
+            bip_doc.write_text("Implements BIP999-P1 (see P1 details).\n", encoding="utf-8")
+
+            hints = tool.find_bare_phase_hints(root, {("BIP999", "1")}, {})
+            self.assertEqual(len(hints), 1)
+            self.assertIn("docs/design/03-in-progress/bip999_demo.md", hints[0])
+            self.assertIn("P1", hints[0])
+
 
 if __name__ == "__main__":
     unittest.main()

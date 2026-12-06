@@ -15,11 +15,11 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * The type checker (docs/design/bip008_static-typing.md): the fourth pass of the analysis, after
- * {@link Resolver}. It types every expression of the file and reports, as errors, what contradicts
- * the annotations, leaves a declaration without a static type, or is bound to fail at runtime: a
- * value of the wrong type where a type is declared, calls that don't match a known signature,
- * members that don't exist, operators applied to values they reject.
+ * The type checker (BIP008): the fourth pass of the analysis, after {@link Resolver}. It types
+ * every expression of the file and reports, as errors, what contradicts the annotations, leaves a
+ * declaration without a static type, or is bound to fail at runtime: a value of the wrong type
+ * where a type is declared, calls that don't match a known signature, members that don't exist,
+ * operators applied to values they reject.
  *
  * <p>Typing is static: an unannotated def takes the type of its value and widens along
  * reassignments via {@code join}, unannotated function literals infer their result from their body
@@ -733,8 +733,7 @@ final class TypeChecker {
     }
 
     /**
-     * The type of the file's last statement, for {@code :type} in the interactive mode
-     * (docs/design/bip004_repl.md §9).
+     * The type of the file's last statement, for {@code :type} in the interactive mode (BIP004 §9).
      */
     private void publishResultType(BabbleParser.FileContext file) {
         List<BabbleParser.ExpressionContext> statements = file.expression();

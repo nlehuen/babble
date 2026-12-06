@@ -32,11 +32,11 @@ public final class FileModuleSource implements ModuleSource {
     }
 
     /**
-     * The modules under a directory (docs/design/bip006_module-sources-and-aot.md §4.2), for a host
-     * that confines imports, and for ahead-of-time compilation. Names are resolved as by {@link
-     * MapModuleSource}: relative to the importing module's directory, or from the root when they
-     * start with "/"; an import that would leave the directory, through ".." or a symbolic link,
-     * finds nothing. Keys and display names are "/"-separated paths relative to the root.
+     * The modules under a directory (BIP006 §4.2), for a host that confines imports, and for
+     * ahead-of-time compilation. Names are resolved as by {@link MapModuleSource}: relative to the
+     * importing module's directory, or from the root when they start with "/"; an import that would
+     * leave the directory, through ".." or a symbolic link, finds nothing. Keys and display names
+     * are "/"-separated paths relative to the root.
      */
     public static FileModuleSource rooted(Path root) throws IOException {
         return new FileModuleSource(root.toRealPath());

@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Golden tests of the type checker (docs/design/bip003_type-system.md): for each snippet, the
- * diagnostics expected, as {@code line:column message}.
+ * Golden tests of the type checker (BIP003): for each snippet, the diagnostics expected, as {@code
+ * line:column message}.
  */
 public class TypeCheckerTestCase {
     private static List<String> diagnostics(String source) {
@@ -758,7 +758,7 @@ public class TypeCheckerTestCase {
     }
 
     // ---------------------------------------------------------------- static typing rules
-    // (docs/design/bip008_static-typing.md)
+    // (BIP008)
 
     @Test
     public void testStrictS1UnannotatedParametersAndDefaults() {

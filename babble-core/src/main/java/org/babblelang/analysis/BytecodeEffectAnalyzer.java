@@ -48,7 +48,7 @@ import org.objectweb.asm.tree.analysis.Value;
 
 /**
  * ASM bytecode static effect, alias, reads, and nullness analyzer for Java methods and constructors
- * ({@code docs/design/bip019_refactoring-axioms.md} §5).
+ * ({@code BIP019} §5).
  *
  * <p>Runs lazily on demand as tier 7 (below curated axioms, on by default), uses an ASM {@link
  * Analyzer} provenance + nullness value lattice over a budget-bounded Tarjan SCC call-graph fixed

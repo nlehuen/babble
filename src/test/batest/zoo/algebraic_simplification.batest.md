@@ -1,14 +1,14 @@
 # BIP045 zoo: Enclosure 2 — Algebraic Simplification & E-Graph Saturation
 
-[← Enclosure 1 — Constant Evaluation & Control-Flow Pruning](constant_evaluation.batest.md) · [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) · [Enclosure 3 — Value Numbering, CSE & Store Forwarding (`-O2`) →](value_numbering.batest.md)
+[← Enclosure 1 — Constant Evaluation & Control-Flow Pruning](constant_evaluation.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 3 — Value Numbering, CSE & Store Forwarding (`-O2`) →](value_numbering.batest.md)
 
-The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §4 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
+The exhibits of [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §4 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z2.1"></a>
 
 ## Z2.1 — Integer Arithmetic Identities & Annihilators
 
-Exhibit [Z2.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z2.1) of BIP045.
+Exhibit [Z2.1](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.1) of BIP045.
 
 ```babble
 def arith = fn (x: int, y: int): int -> (
@@ -30,7 +30,7 @@ def arith = fn (x: int, y: int): int -> (
 
 ## Z2.2 — Floored Division (`//`) & Modulo (`mod`) Algebraic Laws
 
-Exhibit [Z2.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z2.2) of BIP045.
+Exhibit [Z2.2](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.2) of BIP045.
 
 ```babble
 def mods = fn (x: int, b: int): int -> (
@@ -53,7 +53,7 @@ def mods = fn (x: int, b: int): int -> (
 
 ## Z2.3 — Integer & String Associative / Commutative Reassociation
 
-Exhibit [Z2.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z2.3) of BIP045.
+Exhibit [Z2.3](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.3) of BIP045.
 
 ```babble
 def combine = fn (x: int, name: string): string -> (
@@ -76,7 +76,7 @@ def combine = fn (x: int, name: string): string -> (
 
 ## Z2.4 — Boolean Negation, Comparison Flipping & Reflexive Equality
 
-Exhibit [Z2.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z2.4) of BIP045.
+Exhibit [Z2.4](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.4) of BIP045.
 
 ```babble
 def check = fn (a: int, b: int, x: double, flag: bool): bool -> (
@@ -95,7 +95,7 @@ def check = fn (a: int, b: int, x: double, flag: bool): bool -> (
 
 ## Z2.5 — `idempotent` Call Collapsing
 
-Exhibit [Z2.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z2.5) of BIP045.
+Exhibit [Z2.5](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.5) of BIP045.
 
 ```babble
 def norm = fn idempotent (x: int): int -> (
@@ -125,7 +125,7 @@ def clean = fn (n: int, s: string): string -> (
 
 ## Z2.6 — `injective` & `monotone` Comparison Cancellation
 
-Exhibit [Z2.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z2.6) of BIP045.
+Exhibit [Z2.6](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.6) of BIP045.
 
 ```babble
 def score = fn axiom pure nothrow monotone injective (raw: int): double -> (
@@ -150,7 +150,7 @@ def better = fn (a: int, b: int): bool -> (
 
 ## Z2.7 — Redundant Conversion, Widening, Cast & Box/Unbox Elimination
 
-Exhibit [Z2.7](../../../../docs/design/bip045_the-optimization-zoo.md#Z2.7) of BIP045.
+Exhibit [Z2.7](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.7) of BIP045.
 
 ```babble
 def roundtrip = fn (x: int): int -> (
@@ -167,4 +167,4 @@ def roundtrip = fn (x: int): int -> (
 )
 ```
 
-[← Enclosure 1 — Constant Evaluation & Control-Flow Pruning](constant_evaluation.batest.md) · [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) · [Enclosure 3 — Value Numbering, CSE & Store Forwarding (`-O2`) →](value_numbering.batest.md)
+[← Enclosure 1 — Constant Evaluation & Control-Flow Pruning](constant_evaluation.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 3 — Value Numbering, CSE & Store Forwarding (`-O2`) →](value_numbering.batest.md)

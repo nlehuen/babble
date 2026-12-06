@@ -16,9 +16,9 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * The interactive mode (docs/design/bip004_repl.md): sessions, whose inputs see the definitions of
- * the previous ones, and the read-eval-print loop on top. Like the rest of the suite, it runs
- * interpreted, then compiled.
+ * The interactive mode (BIP004): sessions, whose inputs see the definitions of the previous ones,
+ * and the read-eval-print loop on top. Like the rest of the suite, it runs interpreted, then
+ * compiled.
  */
 public class ReplTestCase {
     private static BabbleSession session(StringWriter output) {

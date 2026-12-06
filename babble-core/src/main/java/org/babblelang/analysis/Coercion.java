@@ -4,11 +4,10 @@ import java.util.List;
 import org.babblelang.analysis.model.Type;
 
 /**
- * The evidence of an assignability derivation ({@code
- * docs/design/bip010_type-checker-simplification.md} §4.1): what a value of the source type goes
- * through at run time to become a value of the target type. {@link TypeAlgebra#coercion} builds it
- * together with its verdict, so the conversion the backends perform is the one the derivation
- * chose, never a second guess.
+ * The evidence of an assignability derivation ({@code BIP010} §4.1): what a value of the source
+ * type goes through at run time to become a value of the target type. {@link TypeAlgebra#coercion}
+ * builds it together with its verdict, so the conversion the backends perform is the one the
+ * derivation chose, never a second guess.
  *
  * <p>Only the top of a value is coerced: a function, array, or generic argument relates by {@link
  * #IDENTITY} (a callee widens its own parameters, a container's elements keep their

@@ -7,11 +7,11 @@ import org.jline.reader.EOFError;
 import org.jline.reader.Parser;
 
 /**
- * How the line editor reads Babble (docs/design/bip004_repl.md §9, {@code BIP004-D3}): Enter
- * accepts an input only when it is complete, as {@link BabbleSession#classify} tells, so an
- * unfinished input goes on in the same buffer, on a new line after the {@code ..} prompt, and is
- * recalled and edited whole. Commands are always complete. For completion, the word is what {@link
- * Completions} completes: a chain of names, a command, or a file name after {@code :load}.
+ * How the line editor reads Babble (BIP004 §9, {@code BIP004-D3}): Enter accepts an input only when
+ * it is complete, as {@link BabbleSession#classify} tells, so an unfinished input goes on in the
+ * same buffer, on a new line after the {@code ..} prompt, and is recalled and edited whole.
+ * Commands are always complete. For completion, the word is what {@link Completions} completes: a
+ * chain of names, a command, or a file name after {@code :load}.
  */
 public final class BabbleLineParser implements Parser {
     private final BabbleSession session;

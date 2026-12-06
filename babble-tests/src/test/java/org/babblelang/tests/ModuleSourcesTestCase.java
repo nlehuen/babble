@@ -21,9 +21,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Module sources (docs/design/bip006_module-sources-and-aot.md §4): where imports read modules
- * from, when it is not the file system. The source here keeps modules in memory, by "/"-separated
- * path, and records what the engine asks it.
+ * Module sources (BIP006 §4): where imports read modules from, when it is not the file system. The
+ * source here keeps modules in memory, by "/"-separated path, and records what the engine asks it.
  */
 public class ModuleSourcesTestCase {
     /** Modules in memory: keys are normalised absolute paths, display names "mem:" + key. */

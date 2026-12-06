@@ -1,6 +1,6 @@
 # `literally (...)`: syntax, scoping, types and effects
 
-References: `BIP048-D1`–`D4`, `D9`, `D10` ([bip048](../../../../docs/design/bip048_literally-optimization-guard.md)). `literally (...)` guards a block against the `-O1`/`-O2` optimizer (its HIR goldens are in `compiler/literally_barrier.batest.md`); to everything else it is the block itself: same value, type, scope and effects, in every backend.
+References: `BIP048-D1`–`D4`, `D9`, `D10` ([bip048](../../../../docs/design/04-implemented/bip048_literally-optimization-guard.md)). `literally (...)` guards a block against the `-O1`/`-O2` optimizer (its HIR goldens are in `compiler/literally_barrier.batest.md`); to everything else it is the block itself: same value, type, scope and effects, in every backend.
 
 ## The value of literally is the value of its block
 

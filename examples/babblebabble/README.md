@@ -1,6 +1,6 @@
 # `babblebabble`: Self-Hosted Pure-Babble Interpreter (`examples/babblebabble`)
 
-`babblebabble` is a complete Babble interpreter written in **100% portable pure Babble** ([`BIP035`](../../docs/design/bip035_babblebabble.md), `BIP035-I1`–`I5`) and packaged as a standalone Maven project dogfooding `org.babblelang:babble-maven-plugin` ([`BIP055`](../../docs/design/bip055_multi-module-maven-and-babble-plugin.md)).
+`babblebabble` is a complete Babble interpreter written in **100% portable pure Babble** ([`BIP035`](../../docs/design/03-in-progress/bip035_babblebabble.md), `BIP035-I1`–`I5`) and packaged as a standalone Maven project dogfooding `org.babblelang:babble-maven-plugin` ([`BIP055`](../../docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md)).
 
 Its 19 core modules have **zero `java.*` imports**, pass `WasmPortabilityChecker` (`WASM_BARE`-clean), dogfood `std/text`, and run unmodified on both the JVM (pre-compiled at `-O2` to bytecode) and WebAssembly 3.0 (`WasmGC`) directly in the browser or Node.js.
 

@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The command line (docs/design/bip004_repl.md): a script given as an argument runs, without the
- * interactive mode unless {@code -keep-alive} asks for it.
+ * The command line (BIP004): a script given as an argument runs, without the interactive mode
+ * unless {@code -keep-alive} asks for it.
  */
 public class MainTestCase {
     @TempDir Path directory;
@@ -84,10 +84,7 @@ public class MainTestCase {
                 List.of("loaded", "4"), run("twice(2)\n", "--keep-alive", definitions).out());
     }
 
-    /**
-     * After a script, the interactive mode's :type and :load see what it defined
-     * (docs/design/bip004_repl.md §9).
-     */
+    /** After a script, the interactive mode's :type and :load see what it defined (BIP004 §9). */
     @Test
     public void testKeepAliveWithTypeAndLoad() throws Exception {
         String definitions = script("definitions.ba", "def twice = fn (n: int): int -> ( n * 2 )");

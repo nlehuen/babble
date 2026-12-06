@@ -18,9 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * What is particular to modules in files and in the class path: the default source's real paths, a
- * rooted source confining imports to a directory, and modules shipped as resources
- * (docs/design/bip006_module-sources-and-aot.md §4.2). Everything else about modules is
- * BabbleModulesTestCase's, in memory.
+ * rooted source confining imports to a directory, and modules shipped as resources (BIP006 §4.2).
+ * Everything else about modules is BabbleModulesTestCase's, in memory.
  */
 public class FileModulesTestCase {
     @TempDir Path directory;

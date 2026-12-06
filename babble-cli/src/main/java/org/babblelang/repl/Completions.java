@@ -24,11 +24,11 @@ import org.babblelang.runtime.jvm.Module;
 import org.babblelang.runtime.jvm.natives.java.JavaClass;
 
 /**
- * What Tab offers in the interactive mode (docs/design/bip004_repl.md §9, {@code BIP004-D5}):
- * commands, file names after {@code :load}, the names an input can use and the keywords, and the
- * members after a chain of plain names ({@code p.}, {@code java.lang.Math.}). Completion never runs
- * code: a chain is followed by looking names and members up, never by calling, so nothing is
- * offered after a call ({@code f().}).
+ * What Tab offers in the interactive mode (BIP004 §9, {@code BIP004-D5}): commands, file names
+ * after {@code :load}, the names an input can use and the keywords, and the members after a chain
+ * of plain names ({@code p.}, {@code java.lang.Math.}). Completion never runs code: a chain is
+ * followed by looking names and members up, never by calling, so nothing is offered after a call
+ * ({@code f().}).
  */
 public final class Completions {
     /** The commands of the loop, as {@code :help} lists them. */

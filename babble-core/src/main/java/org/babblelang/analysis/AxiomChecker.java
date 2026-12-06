@@ -29,8 +29,8 @@ import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.babblelang.runtime.jvm.Slot;
 
 /**
- * Property-based axiom fuzzing for {@code axiom}-declared Babble functions ({@code
- * docs/design/bip007_effects.md §5.4}, {@code BIP007-I3}).
+ * Property-based axiom fuzzing for {@code axiom}-declared Babble functions ({@code BIP007 §5.4},
+ * {@code BIP007-I3}).
  *
  * <p>Activated via {@code babble.checkAxioms=true} (engine attribute or system property) or invoked
  * programmatically via {@link #check(ScopeAnalysis, BabbleParser.FileContext, ScriptRuntime)}.

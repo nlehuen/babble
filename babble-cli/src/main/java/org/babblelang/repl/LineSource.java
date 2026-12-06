@@ -3,9 +3,9 @@ package org.babblelang.repl;
 import java.io.IOException;
 
 /**
- * Where the interactive mode reads what is typed (docs/design/bip004_repl.md §9): plain lines
- * ({@link PlainInput}), or a line editor on a terminal ({@link TerminalInput}), which hands over a
- * whole multi-line input at once.
+ * Where the interactive mode reads what is typed (BIP004 §9): plain lines ({@link PlainInput}), or
+ * a line editor on a terminal ({@link TerminalInput}), which hands over a whole multi-line input at
+ * once.
  */
 public interface LineSource extends AutoCloseable {
     /**

@@ -19,11 +19,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.babblelang.common.LogicalPaths;
 
 /**
- * The main class of a program {@code babblec} compiled into a jar
- * (docs/design/bip006_module-sources-and-aot.md §5.3): it runs the main module the jar's {@link
- * ProgramIndex} names, with the program's arguments in {@code args}, as {@code java -jar babble.jar
- * script.ba} would, but with nothing to parse, analyse or compile. It exits with status 1 when the
- * program fails, the message on standard error.
+ * The main class of a program {@code babblec} compiled into a jar (BIP006 §5.3): it runs the main
+ * module the jar's {@link ProgramIndex} names, with the program's arguments in {@code args}, as
+ * {@code java -jar babble.jar script.ba} would, but with nothing to parse, analyse or compile. It
+ * exits with status 1 when the program fails, the message on standard error.
  *
  * <p>A module the jar doesn't hold, imported dynamically, is compiled from the program's root by a
  * {@link ModuleCompiler} when Babble is on the class path ({@code java -cp app.jar:babble.jar

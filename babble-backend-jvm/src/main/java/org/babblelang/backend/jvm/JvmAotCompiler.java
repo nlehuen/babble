@@ -38,9 +38,9 @@ import org.babblelang.runtime.jvm.ProgramIndex;
  * JVM ahead-of-time compiler ({@code babblec -target jvm}): compiles a Babble program into a
  * reproducible executable jar containing the compiled module classes, their {@link ProgramIndex}, a
  * tree-shaken copy of the JVM runtime ({@code org/babblelang/runtime/jvm/**} and {@code
- * org/babblelang/common/**}), and a manifest naming {@link Launcher}
- * (docs/design/bip006_module-sources-and-aot.md §5), or compiles a source tree of {@code .ba}
- * modules into loose {@code .class} files and {@code babble/modules.index} ({@code BIP055} §4.3).
+ * org/babblelang/common/**}), and a manifest naming {@link Launcher} (BIP006 §5), or compiles a
+ * source tree of {@code .ba} modules into loose {@code .class} files and {@code
+ * babble/modules.index} ({@code BIP055} §4.3).
  */
 public final class JvmAotCompiler {
     /** Every entry's time: what makes two compilations of one program the same bytes. */

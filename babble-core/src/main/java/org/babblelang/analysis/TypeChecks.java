@@ -815,8 +815,8 @@ final class TypeChecks {
 
     /**
      * {@code m.x} on a module known statically: a missing export, or an assignment to one, is bound
-     * to fail at runtime. Like the type checker's bound-to-fail diagnostics, it is an error
-     * (docs/design/bip005_modules.md §8.1).
+     * to fail at runtime. Like the type checker's bound-to-fail diagnostics, it is an error (BIP005
+     * §8.1).
      */
     private void checkExport(BlockScopes.PendingAccess access, ModuleInterface module) {
         String member = access.member();

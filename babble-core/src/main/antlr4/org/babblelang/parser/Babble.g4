@@ -89,10 +89,10 @@ nonOrExpr:
           | WHILE test=expression THEN NL* whileBlock=block   # whileExpression
           | FOR name=(ID | IO) (':' type)? IN NL* iterable=expression THEN NL* forBlock=block # forExpression
           // "forever (...)" acknowledges a block that never ends (a loop or a recursion
-          // without an exit, docs/design/bip024_tail-calls.md): its value is the block's.
+          // without an exit, BIP024): its value is the block's.
           | FOREVER NL* block                                 # foreverExpression
           // "literally (...)" keeps its block at its -O0 HIR under -O1/-O2 and makes its value
-          // opaque to the optimizer (docs/design/bip048_literally-optimization-guard.md).
+          // opaque to the optimizer (BIP048).
           | LITERALLY NL* block                               # literallyExpression
           | TRY NL* tryBlock=block
             ( (NL* catchClause)+ (NL* FINALLY NL* finallyBlock=block)?

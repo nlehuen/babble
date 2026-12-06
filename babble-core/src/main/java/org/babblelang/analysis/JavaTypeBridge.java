@@ -30,10 +30,10 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * Reflection and JLS type-bridge helpers ({@code docs/design/bip010_type-checker-simplification.md}
- * §4.6): {@code java.lang.reflect} translation (with F-bounded wildcard cycle guards), generic
- * supertype environments, wildcard bound checks, SAM extraction, JPMS/bytecode accessibility, and
- * single-walk boxed/widening overload applicability and {@code mostSpecific} selection.
+ * Reflection and JLS type-bridge helpers ({@code BIP010} §4.6): {@code java.lang.reflect}
+ * translation (with F-bounded wildcard cycle guards), generic supertype environments, wildcard
+ * bound checks, SAM extraction, JPMS/bytecode accessibility, and single-walk boxed/widening
+ * overload applicability and {@code mostSpecific} selection.
  */
 final class JavaTypeBridge {
     private JavaTypeBridge() {}
