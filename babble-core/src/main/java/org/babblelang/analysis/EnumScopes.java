@@ -427,15 +427,20 @@ final class EnumScopes {
                                         && rsel.nonOrExpr() == null
                                         && rsel.ident() != null
                                         && enumName.equals(rsel.ident().getText()));
-                if (isSelfEnum
-                        && ((allConstNames.contains(member) && !declaredSoFar.containsKey(member))
-                                || "values".equals(member)
-                                || "valueOf".equals(member)
-                                || "fromValue".equals(member))) {
-                    throw BlockScopes.error(
-                            "Cannot reference enum member before constants are initialized: "
-                                    + member,
-                            sel);
+                if (isSelfEnum) {
+                    if (allConstNames.contains(member) && !declaredSoFar.containsKey(member)) {
+                        throw BlockScopes.error(
+                                "Cannot reference enum constant before its declaration: " + member,
+                                sel);
+                    }
+                    if ("values".equals(member)
+                            || "valueOf".equals(member)
+                            || "fromValue".equals(member)) {
+                        throw BlockScopes.error(
+                                "Cannot reference enum member before constants are initialized: "
+                                        + member,
+                                sel);
+                    }
                 }
             }
         }
