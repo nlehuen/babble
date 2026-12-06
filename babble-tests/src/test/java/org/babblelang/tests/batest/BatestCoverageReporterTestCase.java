@@ -2203,4 +2203,195 @@ public class BatestCoverageReporterTestCase {
         Assertions.assertFalse(gatedConsole.contains("(not gated)"), gatedConsole);
         Assertions.assertTrue(gatedConsole.contains("Stdlib (std/**/*.ba)"), gatedConsole);
     }
+
+    @Test
+    public void testScopedCoverageGateAllowsSingleModeOutcomesAndEnforcesOnlySelectedScopes(
+            @TempDir Path tmp) throws Exception {
+        Assertions.assertEquals(
+                java.util.Set.of(
+                        BatestCoverageReporter.Scope.INTERPRETER,
+                        BatestCoverageReporter.Scope.COMPILER,
+                        BatestCoverageReporter.Scope.OPTIMIZER,
+                        BatestCoverageReporter.Scope.OPTIMIZER_O2,
+                        BatestCoverageReporter.Scope.FRONT_END,
+                        BatestCoverageReporter.Scope.SHARED_RUNTIME,
+                        BatestCoverageReporter.Scope.STDLIB),
+                BatestCoverageReporter.parseScopes("interpret,O0,opt,O2,frontEnd,runtime,stdlib"));
+        Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> BatestCoverageReporter.parseScopes("no-such-scope"));
+
+        Path reportDir = tmp.resolve("report");
+        Files.createDirectories(reportDir);
+        // Only compile-O2 outcomes exist (no outcomes-interpret.jsonl or outcomes-compile.jsonl).
+        String ok =
+                "{\"file\":\"a.batest\",\"index\":1,\"line\":1,\"expected\":\"5\",\"kind\":\"OK\",\"text\":\"5\",\"passed\":true}\n";
+        Files.writeString(
+                reportDir.resolve("outcomes-compile-O2.jsonl"), ok, StandardCharsets.UTF_8);
+
+        // Optimizer (-O2) has 100% coverage; Interpreter has 0% (missing XML).
+        String optO2Xml =
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <report name="opt-O2">
+                  <package name="org/babblelang/opt/hir">
+                    <class name="org/babblelang/opt/hir/HirSccpPass" sourcefilename="HirSccpPass.java">
+                      <method name="run" desc="()V" line="10">
+                        <counter type="LINE" missed="0" covered="5"/>
+                        <counter type="BRANCH" missed="0" covered="4"/>
+                      </method>
+                    </class>
+                    <sourcefile name="HirSccpPass.java">
+                      <line nr="10" mi="0" ci="5" mb="0" cb="4"/>
+                      <counter type="LINE" missed="0" covered="5"/>
+                      <counter type="BRANCH" missed="0" covered="4"/>
+                    </sourcefile>
+                  </package>
+                </report>
+                """;
+        Path xmlOptO2 = tmp.resolve("opt-O2.xml");
+        Files.writeString(xmlOptO2, optO2Xml, StandardCharsets.UTF_8);
+
+        BatestCoverageReporter.UnitCoverageInputs unitInputs =
+                new BatestCoverageReporter.UnitCoverageInputs(
+                        xmlOptO2,
+                        tmp.resolve("missing-interp.xml"),
+                        tmp.resolve("missing-compile.xml"),
+                        tmp.resolve("missing-o0.xml"),
+                        tmp.resolve("missing-opt.xml"),
+                        xmlOptO2,
+                        null,
+                        null,
+                        90.0,
+                        90.0,
+                        null,
+                        false);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        BatestCoverageReporter.run(
+                reportDir,
+                tmp.resolve("missing-interp.xml"),
+                tmp.resolve("missing-compile.xml"),
+                tmp.resolve("missing-o0.xml"),
+                tmp.resolve("missing-opt.xml"),
+                xmlOptO2,
+                null,
+                tmp.resolve("src"),
+                null,
+                "",
+                "",
+                80.0,
+                80.0,
+                10,
+                BatestCoverageReporter.SortMode.SCORE,
+                new PrintStream(out, true, StandardCharsets.UTF_8),
+                unitInputs,
+                java.util.Set.of(BatestCoverageReporter.Scope.OPTIMIZER_O2));
+        Assertions.assertTrue(
+                out.toString(StandardCharsets.UTF_8)
+                        .contains("Scoped coverage gate: [Optimizer (-O2)]"));
+
+        // Selecting INTERPRETER when its XML is missing fails loudly instead of silently passing.
+        AssertionError missingErr =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () ->
+                                BatestCoverageReporter.run(
+                                        reportDir,
+                                        tmp.resolve("missing-interp.xml"),
+                                        tmp.resolve("missing-compile.xml"),
+                                        tmp.resolve("missing-o0.xml"),
+                                        tmp.resolve("missing-opt.xml"),
+                                        xmlOptO2,
+                                        null,
+                                        tmp.resolve("src"),
+                                        null,
+                                        "",
+                                        "",
+                                        80.0,
+                                        80.0,
+                                        10,
+                                        BatestCoverageReporter.SortMode.SCORE,
+                                        new PrintStream(
+                                                new ByteArrayOutputStream(),
+                                                true,
+                                                StandardCharsets.UTF_8),
+                                        unitInputs,
+                                        java.util.Set.of(
+                                                BatestCoverageReporter.Scope.INTERPRETER)));
+        Assertions.assertTrue(
+                missingErr.getMessage().contains("Coverage data missing"), missingErr.getMessage());
+
+        // With 50% Interpreter coverage present: Optimizer (-O2) scoped run still passes,
+        // while Interpreter scoped run fails the 80% gate.
+        String lowInterpXml =
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <report name="interpret">
+                  <package name="org/babblelang/engine/impl">
+                    <class name="org/babblelang/engine/impl/Interpreter" sourcefilename="Interpreter.java">
+                      <method name="eval" desc="()V" line="10">
+                        <counter type="LINE" missed="2" covered="2"/>
+                        <counter type="BRANCH" missed="2" covered="2"/>
+                      </method>
+                    </class>
+                    <sourcefile name="Interpreter.java">
+                      <line nr="10" mi="2" ci="2" mb="2" cb="2"/>
+                      <counter type="LINE" missed="2" covered="2"/>
+                      <counter type="BRANCH" missed="2" covered="2"/>
+                    </sourcefile>
+                  </package>
+                </report>
+                """;
+        Path xmlLowInterp = tmp.resolve("low-interp.xml");
+        Files.writeString(xmlLowInterp, lowInterpXml, StandardCharsets.UTF_8);
+        BatestCoverageReporter.run(
+                reportDir,
+                xmlLowInterp,
+                tmp.resolve("missing-compile.xml"),
+                tmp.resolve("missing-o0.xml"),
+                tmp.resolve("missing-opt.xml"),
+                xmlOptO2,
+                null,
+                tmp.resolve("src"),
+                null,
+                "",
+                "",
+                80.0,
+                80.0,
+                10,
+                BatestCoverageReporter.SortMode.SCORE,
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                unitInputs,
+                java.util.Set.of(BatestCoverageReporter.Scope.OPTIMIZER_O2));
+        AssertionError lowErr =
+                Assertions.assertThrows(
+                        AssertionError.class,
+                        () ->
+                                BatestCoverageReporter.run(
+                                        reportDir,
+                                        xmlLowInterp,
+                                        tmp.resolve("missing-compile.xml"),
+                                        tmp.resolve("missing-o0.xml"),
+                                        tmp.resolve("missing-opt.xml"),
+                                        xmlOptO2,
+                                        null,
+                                        tmp.resolve("src"),
+                                        null,
+                                        "",
+                                        "",
+                                        80.0,
+                                        80.0,
+                                        10,
+                                        BatestCoverageReporter.SortMode.SCORE,
+                                        new PrintStream(
+                                                new ByteArrayOutputStream(),
+                                                true,
+                                                StandardCharsets.UTF_8),
+                                        unitInputs,
+                                        java.util.Set.of(
+                                                BatestCoverageReporter.Scope.INTERPRETER)));
+        Assertions.assertTrue(
+                lowErr.getMessage().contains("Interpreter (impl.*)"), lowErr.getMessage());
+    }
 }

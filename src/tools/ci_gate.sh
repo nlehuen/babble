@@ -65,10 +65,25 @@
 #   --batest-only        Run only batest in parallel (interpret, O1, O2, wasm-O1 in fast mode;
 #                        all 4 JVM modes with JaCoCo + Wasm O1/O2 + unit-coverage + Phase 3
 #                        coverage gate with --full).
+#   --coverage-scope <scopes>
+#                        Hill-climb a single (or comma-separated) JaCoCo coverage scope(s):
+#                        interpreter, compiler (O0), optimizer (opt/O1), optimizerO2 (opt-O2/O2),
+#                        frontEnd, sharedRuntime (runtime), stdlib (alias: --scope). Runs only
+#                        the required JaCoCo batest mode(s) (+ unit-coverage if missing or stale),
+#                        then enforces the gate on the selected scope(s) only.
+#   --refresh-unit-coverage
+#                        With --coverage-scope, force re-running unit-coverage even when
+#                        babble-tests/target/jacoco-unit.exec is newer than babble-*/src.
+#   --plugin-its         Run babble-maven-plugin invoker integration tests (standalone unless
+#                        combined with --full/--unit-only/--batest-only/--mode).
+#   --dogfood            Build and verify both standalone dogfood examples: examples/raytracer
+#                        (JVM + Wasm scene.ppm byte identity) and examples/babblebabble
+#                        (standalone unless combined with --full/--unit-only/--batest-only/--mode).
 #   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 22).
 #   --protect-batest     Fail if src/test/batest has any working-tree or branch diff vs origin/master.
-#   --argon, --raytracer Also compile and render examples/raytracer/raytracer_ppm.ba and check
-#                        byte-for-byte identity against examples/raytracer/assets/scene.ppm.
+#   --argon, --raytracer Build and render examples/raytracer/raytracer_ppm.ba and check
+#                        byte-for-byte identity against examples/raytracer/assets/scene.ppm
+#                        (standalone unless combined with --full/--unit-only/--batest-only/--mode).
 #   --format-apply       Run `mvn spotless:apply` before the build gate.
 #   --jobs <N>           Max concurrent Maven test JVMs (default: auto from CPU count, up to queued jobs).
 #   --threads <T>        JUnit Jupiter threads per test JVM (default: auto = CPUS / jobs).
@@ -104,6 +119,10 @@ REPORT_ONLY=0
 INSPECT_CLASSES=""
 UNIT_ONLY=0
 BATEST_ONLY=0
+COVERAGE_SCOPES=""
+REFRESH_UNIT_COVERAGE=0
+RUN_PLUGIN_ITS=0
+RUN_DOGFOOD=0
 SKIP_WASM=0
 PROTECT_BATEST=0
 RUN_ARGON=0
@@ -253,6 +272,35 @@ while [[ $# -gt 0 ]]; do
             FORWARD_ARGS+=("$1")
             shift
             ;;
+        --coverage-scope|--scope)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: $1 requires a comma-separated scope list (interpreter,compiler,optimizer,optimizerO2,frontEnd,sharedRuntime,stdlib)" >&2
+                exit 2
+            fi
+            if [[ -n "${COVERAGE_SCOPES}" ]]; then
+                COVERAGE_SCOPES="${COVERAGE_SCOPES},$2"
+            else
+                COVERAGE_SCOPES="$2"
+            fi
+            FORWARD_ARGS+=("$1" "$2")
+            shift 2
+            ;;
+        --refresh-unit-coverage)
+            REFRESH_UNIT_COVERAGE=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --plugin-its)
+            RUN_PLUGIN_ITS=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --dogfood)
+            RUN_DOGFOOD=1
+            RUN_ARGON=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
         --skip-wasm)
             SKIP_WASM=1
             FORWARD_ARGS+=("$1")
@@ -310,8 +358,13 @@ if [[ "${UNIT_ONLY}" -eq 1 && "${BATEST_ONLY}" -eq 1 ]]; then
     exit 2
 fi
 
-if [[ "${REPORT_ONLY}" -eq 1 && ( "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" ) ]]; then
-    echo "Error: --report-only cannot be combined with --unit-only, --batest-only, --batest-filter, --test, or --mode" >&2
+if [[ "${REPORT_ONLY}" -eq 1 && ( "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 ) ]]; then
+    echo "Error: --report-only cannot be combined with --unit-only, --batest-only, --batest-filter, --test, --mode, --coverage-scope, --plugin-its, --dogfood, or --argon" >&2
+    exit 2
+fi
+
+if [[ -n "${COVERAGE_SCOPES}" && ( "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" ) ]]; then
+    echo "Error: --coverage-scope cannot be combined with --fast, --unit-only, --batest-filter, --test, or --mode" >&2
     exit 2
 fi
 
@@ -326,16 +379,20 @@ if [[ "${DELEGATE_GITHUB}" -eq 1 && "${FORCE_LOCAL}" -eq 1 ]]; then
 fi
 
 IS_NARROWED=0
-if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
+if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
     IS_NARROWED=1
 fi
 
 # Effective coverage/full-gate flags:
-# - Default (no --full) runs fast local mode on the host without JaCoCo/Phase 3.
+# - Default (no --full and no --coverage-scope) runs fast local mode on the host without JaCoCo/Phase 3.
+# - --coverage-scope runs only the required JaCoCo batest mode(s) (+ unit-coverage if missing/stale)
+#   and Phase 3 scoped to those coverage scopes.
 # - --full (without --fast or narrowing filters) enables container default, all 11
 #   jobs, JaCoCo instrumentation, and Phase 3 coverage & parity reporting.
 RUN_COVERAGE=0
-if [[ "${FULL_MODE}" -eq 1 && "${FAST_MODE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && -z "${BATEST_FILTER}" && -z "${UNIT_TEST_FILTER}" && -z "${MODE_FILTER}" && "${REPORT_ONLY}" -eq 0 ]]; then
+if [[ -n "${COVERAGE_SCOPES}" ]]; then
+    RUN_COVERAGE=1
+elif [[ "${FULL_MODE}" -eq 1 && "${FAST_MODE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && -z "${BATEST_FILTER}" && -z "${UNIT_TEST_FILTER}" && -z "${MODE_FILTER}" && "${REPORT_ONLY}" -eq 0 ]]; then
     RUN_COVERAGE=1
 fi
 
@@ -348,6 +405,15 @@ if [[ -n "${USER_CONTAINER}" ]]; then
     USE_CONTAINER="${USER_CONTAINER}"
 elif [[ "${FULL_MODE}" -eq 1 && "${REPORT_ONLY}" -eq 0 ]]; then
     USE_CONTAINER=1
+elif [[ "${RUN_PLUGIN_ITS}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
+    # maven-invoker-plugin's bundled Groovy verifier fails on JDK 27+ (class file version 71);
+    # use the JDK 21 CI container automatically unless --host was explicitly requested.
+    _host_java_major="$(java -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -n 1)"
+    if [[ -n "${_host_java_major}" && "${_host_java_major}" -gt 25 ]]; then
+        USE_CONTAINER=1
+    else
+        USE_CONTAINER=0
+    fi
 else
     USE_CONTAINER=0
 fi
@@ -670,18 +736,80 @@ mode_enabled() {
     [[ -n "${ALLOWED_MODES[${m}]:-}" ]]
 }
 
+# Parse --coverage-scope into required JaCoCo batest modes.
+declare -A SCOPED_BATEST_MODES=()
+if [[ -n "${COVERAGE_SCOPES}" ]]; then
+    IFS=',' read -r -a _raw_scopes <<< "${COVERAGE_SCOPES}"
+    for _s in "${_raw_scopes[@]}"; do
+        [[ -z "${_s}" ]] && continue
+        _norm="$(printf '%s' "${_s}" | tr '[:upper:]' '[:lower:]' | tr -d '_-')"
+        case "${_norm}" in
+            interpreter|interpret|interp)
+                SCOPED_BATEST_MODES[interpret]=1
+                ;;
+            compiler|compile|o0|compileo0)
+                SCOPED_BATEST_MODES[O0]=1
+                ;;
+            optimizer|opt|o1|compileo1|stdlib|std)
+                SCOPED_BATEST_MODES[O1]=1
+                ;;
+            optimizero2|opto2|o2|compileo2)
+                SCOPED_BATEST_MODES[O2]=1
+                ;;
+            frontend|analysis|sharedruntime|runtime)
+                SCOPED_BATEST_MODES[interpret]=1
+                SCOPED_BATEST_MODES[O0]=1
+                SCOPED_BATEST_MODES[O1]=1
+                ;;
+            *)
+                echo "Error: unknown --coverage-scope '${_s}' (expected interpreter, compiler/O0, optimizer/O1, optimizerO2/O2, frontEnd, sharedRuntime, or stdlib)" >&2
+                exit 2
+                ;;
+        esac
+    done
+    if [[ "${#SCOPED_BATEST_MODES[@]}" -eq 0 ]]; then
+        echo "Error: --coverage-scope requires at least one scope name" >&2
+        exit 2
+    fi
+fi
+
+# Determine whether unit-coverage needs to run when RUN_COVERAGE=1.
+NEED_UNIT_COVERAGE=0
+REUSED_UNIT_COVERAGE=0
+if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+    if [[ -z "${COVERAGE_SCOPES}" || "${REFRESH_UNIT_COVERAGE}" -eq 1 ]]; then
+        NEED_UNIT_COVERAGE=1
+    elif [[ ! -f babble-tests/target/jacoco-unit.exec || ! -f babble-tests/target/jacoco-unit-part.exec || ! -f babble-tests/target/site/jacoco-unit/jacoco.xml ]]; then
+        NEED_UNIT_COVERAGE=1
+    elif [[ -n "$(find babble-*/src babble-*/target/classes -type f -newer babble-tests/target/jacoco-unit.exec -print -quit 2>/dev/null)" ]]; then
+        NEED_UNIT_COVERAGE=1
+    else
+        REUSED_UNIT_COVERAGE=1
+    fi
+fi
+
 # Count how many parallel jobs will run in Phase 2 so we budget CPU/RAM cleanly.
 PLANNED_JOBS=()
 if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     RUN_UNIT_JOBS=0
     RUN_BATEST_JOBS=0
-    if [[ -n "${UNIT_TEST_FILTER}" && -n "${BATEST_FILTER}" ]]; then
+    HAS_STANDALONE_EXTRAS=0
+    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 ]]; then
+        HAS_STANDALONE_EXTRAS=1
+    fi
+    if [[ -n "${COVERAGE_SCOPES}" ]]; then
+        RUN_BATEST_JOBS=1
+    elif [[ -n "${UNIT_TEST_FILTER}" && -n "${BATEST_FILTER}" ]]; then
         RUN_UNIT_JOBS=1
         RUN_BATEST_JOBS=1
     elif [[ -n "${UNIT_TEST_FILTER}" ]]; then
         RUN_UNIT_JOBS=1
     elif [[ -n "${BATEST_FILTER}" ]]; then
         RUN_BATEST_JOBS=1
+    elif [[ "${HAS_STANDALONE_EXTRAS}" -eq 1 && "${FULL_MODE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${MODE_FILTER}" ]]; then
+        # Standalone --plugin-its / --dogfood / --argon runs only those requested targets.
+        RUN_UNIT_JOBS=0
+        RUN_BATEST_JOBS=0
     else
         [[ "${BATEST_ONLY}" -eq 0 ]] && RUN_UNIT_JOBS=1
         [[ "${UNIT_ONLY}" -eq 0 ]] && RUN_BATEST_JOBS=1
@@ -703,9 +831,17 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
         fi
     fi
     if [[ "${RUN_BATEST_JOBS}" -eq 1 ]]; then
-        if [[ "${FULL_MODE}" -eq 1 || -n "${MODE_FILTER}" ]]; then
+        if [[ -n "${COVERAGE_SCOPES}" ]]; then
+            if [[ "${NEED_UNIT_COVERAGE}" -eq 1 ]]; then
+                PLANNED_JOBS=(unit-coverage "${PLANNED_JOBS[@]}")
+            fi
+            [[ -n "${SCOPED_BATEST_MODES[O2]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O2)
+            [[ -n "${SCOPED_BATEST_MODES[O1]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O1)
+            [[ -n "${SCOPED_BATEST_MODES[O0]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O0)
+            [[ -n "${SCOPED_BATEST_MODES[interpret]:-}" ]] && PLANNED_JOBS+=(batest-interpreter)
+        elif [[ "${FULL_MODE}" -eq 1 || -n "${MODE_FILTER}" ]]; then
             # Start the heaviest coverage shard first (LPT) when running the full gate.
-            if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+            if [[ "${NEED_UNIT_COVERAGE}" -eq 1 ]]; then
                 PLANNED_JOBS=(unit-coverage "${PLANNED_JOBS[@]}")
             fi
             mode_enabled O2 && PLANNED_JOBS+=(batest-compiler-jvm-O2)
@@ -724,7 +860,9 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
             fi
         fi
     fi
+    [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && PLANNED_JOBS+=(plugin-its)
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
+    [[ "${RUN_DOGFOOD}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble)
 fi
 
 TOTAL_JOBS="${#PLANNED_JOBS[@]}"
@@ -776,7 +914,9 @@ LOG_DIR="${REPO_ROOT}/target/ci-local"
 mkdir -p "${LOG_DIR}"
 
 GATE_LABEL="fast local (pass --full for container + 7-scope JaCoCo gate)"
-if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+if [[ -n "${COVERAGE_SCOPES}" ]]; then
+    GATE_LABEL="scoped JaCoCo coverage (${COVERAGE_SCOPES})"
+elif [[ "${RUN_COVERAGE}" -eq 1 ]]; then
     GATE_LABEL="full CI parity (11 jobs + 7-scope JaCoCo coverage gate)"
 elif [[ "${FULL_MODE}" -eq 1 ]]; then
     GATE_LABEL="full matrix (no JaCoCo coverage gate)"
@@ -789,6 +929,9 @@ echo "  Hardware: ${NUM_CPUS} CPUs, $(( RAM_MB / 1024 )) GiB RAM"
 echo "  Budget:   ${MAX_CONCURRENT} concurrent JVMs x ${THREADS_PER_JOB} JUnit threads, -Xmx${HEAP_MB}m each"
 echo "  Runtime:  ${JAVA_VER_LINE} | node ${NODE_VERSION}"
 echo "  Jobs (${TOTAL_JOBS}): ${PLANNED_JOBS[*]}"
+if [[ "${REUSED_UNIT_COVERAGE}" -eq 1 ]]; then
+    echo "  Unit cov: reusing fresh babble-tests/target/jacoco-unit.exec (pass --refresh-unit-coverage to re-run)"
+fi
 
 NODE_MAJOR=0
 if [[ "${NODE_VERSION}" =~ ^v([0-9]+)\. ]]; then
@@ -856,8 +999,16 @@ fi
 
 # Clean stale coverage/outcomes before parallel fan-out (preserve when --report-only).
 if [[ "${REPORT_ONLY}" -eq 0 ]]; then
-    if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+    if [[ "${RUN_COVERAGE}" -eq 1 && -z "${COVERAGE_SCOPES}" ]]; then
         rm -rf babble-*/target/jacoco-*.exec babble-tests/target/batest-report babble-tests/target/batest-shards "${LOG_DIR}"
+        mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
+    elif [[ -n "${COVERAGE_SCOPES}" ]]; then
+        rm -rf babble-tests/target/batest-report babble-tests/target/batest-shards "${LOG_DIR}"
+        [[ "${NEED_UNIT_COVERAGE}" -eq 1 ]] && rm -f babble-*/target/jacoco-unit-part.exec babble-tests/target/jacoco-unit.exec
+        [[ -n "${SCOPED_BATEST_MODES[interpret]:-}" ]] && rm -f babble-tests/target/jacoco-interpret.exec
+        [[ -n "${SCOPED_BATEST_MODES[O0]:-}" ]] && rm -f babble-tests/target/jacoco-compile-O0.exec
+        [[ -n "${SCOPED_BATEST_MODES[O1]:-}" ]] && rm -f babble-tests/target/jacoco-compile.exec
+        [[ -n "${SCOPED_BATEST_MODES[O2]:-}" ]] && rm -f babble-tests/target/jacoco-compile-O2.exec
         mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
     else
         rm -rf "${LOG_DIR}"
@@ -1003,6 +1154,10 @@ run_job_cmd() {
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
+        plugin-its)
+            "${MVN_BASE[@]}" -pl babble-maven-plugin \
+                -DskipTests -Dinvoker.skip=false -Dspotless.check.skip=true verify >"${log}" 2>&1 || rc=$?
+            ;;
         argon)
             (
                 local ray_mvn=(mvn -B -f examples/raytracer/pom.xml)
@@ -1013,9 +1168,22 @@ run_job_cmd() {
                 java -jar examples/raytracer/target/raytracer-ppm.jar > "${LOG_DIR}/raytracer-jar.ppm"
                 cmp -s "${LOG_DIR}/raytracer-jar.ppm" examples/raytracer/assets/scene.ppm
                 if [[ "${SKIP_WASM}" -eq 0 ]]; then
-                    node examples/raytracer/target/raytracer-ppm.mjs > "${LOG_DIR}/raytracer-wasm.ppm"
+                    local node_args=()
+                    if node --experimental-wasm-exnref -e "" >/dev/null 2>&1; then
+                        node_args+=(--experimental-wasm-exnref)
+                    fi
+                    node "${node_args[@]}" examples/raytracer/target/raytracer-ppm.mjs > "${LOG_DIR}/raytracer-wasm.ppm"
                     cmp -s "${LOG_DIR}/raytracer-wasm.ppm" examples/raytracer/assets/scene.ppm
                 fi
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        babblebabble)
+            (
+                local bb_mvn=(mvn -B -f examples/babblebabble/pom.xml)
+                if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+                    bb_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+                fi
+                "${bb_mvn[@]}" package
             ) >"${log}" 2>&1 || rc=$?
             ;;
         *)
@@ -1083,12 +1251,19 @@ fi
 REPORT_RC=0
 P3_DUR=0
 if [[ "${RUN_REPORT}" -eq 1 ]]; then
-    banner "Phase 3: 7-scope JaCoCo coverage (.batest >= 80%, combined >= 90%) & 4-way batest parity gate"
+    if [[ -n "${COVERAGE_SCOPES}" ]]; then
+        banner "Phase 3: Scoped JaCoCo coverage gate (${COVERAGE_SCOPES})"
+    else
+        banner "Phase 3: 7-scope JaCoCo coverage (.batest >= 80%, combined >= 90%) & 4-way batest parity gate"
+    fi
     P3_START="$(now_s)"
     REPORT_LOG="${LOG_DIR}/batest-report.log"
     REPORT_CMD=("${MVN_BASE[@]}" -Pbatest -DskipTests -Dspotless.check.skip=true)
     if [[ -n "${INSPECT_CLASSES}" ]]; then
         REPORT_CMD+=(-Dbatest.inspect="${INSPECT_CLASSES}")
+    fi
+    if [[ -n "${COVERAGE_SCOPES}" ]]; then
+        REPORT_CMD+=(-Dbatest.scopes="${COVERAGE_SCOPES}")
     fi
     if [[ "${REPORT_ONLY}" -eq 1 ]]; then
         REPORT_CMD+=(-pl babble-tests exec:java@batest-report)

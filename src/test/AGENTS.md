@@ -77,6 +77,11 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 ./src/tools/ci_gate.sh --modules babble-core,babble-tests --test TypeCheckerTestCase --skip-spotless
 ./src/tools/ci_gate.sh --report-only --inspect HirEmitter,ClassGen
 
+# Hill-climb a single remote CI failure (single coverage scope, plugin ITs, or dogfood examples)
+./src/tools/ci_gate.sh --coverage-scope optimizerO2 --inspect HirSccpPass
+./src/tools/ci_gate.sh --plugin-its
+./src/tools/ci_gate.sh --dogfood
+
 # Fast filtered .batest.md loop on host across interpret, -O0, -O1 (add -PO2 for -O2, add WasmBatestTestCase for Wasm)
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=types/arrays.batest.md
 mvn -q -pl babble-tests test -PO2 -Dspotless.check.skip=true -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md
