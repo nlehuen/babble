@@ -423,6 +423,9 @@
                                         <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
@@ -453,6 +456,9 @@
                                         <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
@@ -504,6 +510,9 @@
                                         <include>org/babblelang/opt/hir/HirRangeBounds*</include>
                                         <include>org/babblelang/opt/hir/HirAeGraphPass*</include>
                                         <include>org/babblelang/opt/hir/AeGraph*</include>
+                                        <include>org/babblelang/ir/egraph/AeGraph*</include>
+                                        <include>org/babblelang/ir/egraph/ScopedHashMap*</include>
+                                        <include>org/babblelang/ir/egraph/ConversionRules*</include>
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
@@ -583,6 +592,9 @@
                                         <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
@@ -613,6 +625,9 @@
                                         <exclude>org/babblelang/opt/hir/HirRangeBounds*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirAeGraphPass*</exclude>
                                         <exclude>org/babblelang/opt/hir/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/AeGraph*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ScopedHashMap*</exclude>
+                                        <exclude>org/babblelang/ir/egraph/ConversionRules*</exclude>
                                         <exclude>org/babblelang/ir/egraph/PipelineRules*</exclude>
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
@@ -664,6 +679,9 @@
                                         <include>org/babblelang/opt/hir/HirRangeBounds*</include>
                                         <include>org/babblelang/opt/hir/HirAeGraphPass*</include>
                                         <include>org/babblelang/opt/hir/AeGraph*</include>
+                                        <include>org/babblelang/ir/egraph/AeGraph*</include>
+                                        <include>org/babblelang/ir/egraph/ScopedHashMap*</include>
+                                        <include>org/babblelang/ir/egraph/ConversionRules*</include>
                                         <include>org/babblelang/ir/egraph/PipelineRules*</include>
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>

@@ -10,6 +10,8 @@ import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.egraph.ScopedHashMap;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 /**
  * Tier-3 white-box property tests for {@link ScopedHashMap} and Cranelift-style {@link AeGraph}
@@ -235,6 +237,48 @@ public class AeGraphPropertyTestCase {
         int b = bare.addConst(3, PrimitiveKind.INT);
         int sum = bare.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, a, b), true);
         Assertions.assertEquals(5, bare.constantOf(sum).literal());
+        Assertions.assertTrue(bare.areEquivalent(sum, sum));
+        Assertions.assertFalse(bare.areEquivalent(a, b));
+        bare.recordBounds(a, null);
+        bare.markNonNull(a);
         bare.verifyAcyclicityInvariants();
+
+        // ENode equality, toString, and raw float/double NaN/signed-zero bits
+        ENode n0 = ENode.constVal(-0.0, PrimitiveKind.DOUBLE);
+        ENode p0 = ENode.constVal(0.0, PrimitiveKind.DOUBLE);
+        ENode nf0 = ENode.constVal(-0.0f, PrimitiveKind.FLOAT);
+        ENode pf0 = ENode.constVal(0.0f, PrimitiveKind.FLOAT);
+        Assertions.assertNotEquals(n0, p0);
+        Assertions.assertNotEquals(nf0, pf0);
+        Assertions.assertNotEquals(n0, "not-an-enode");
+        Assertions.assertNotNull(n0.toString());
+        Assertions.assertNotNull(ENode.opaque("x", PrimitiveKind.INT).toString());
+        Assertions.assertNotNull(ENode.call("f", PrimitiveKind.INT, a).toString());
+        Assertions.assertNotNull(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, a, b).toString());
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
+    public void testConfiguredMaxNodesProperty() {
+        String prev = System.getProperty("babble.aegraph.maxNodes");
+        try {
+            System.setProperty("babble.aegraph.maxNodes", "256");
+            Assertions.assertEquals(256, AeGraph.configuredMaxNodes());
+            System.setProperty("babble.aegraph.maxNodes", "0");
+            Assertions.assertEquals(
+                    AeGraph.DEFAULT_MAX_FUNCTION_NODES, AeGraph.configuredMaxNodes());
+            System.setProperty("babble.aegraph.maxNodes", "not-a-number");
+            Assertions.assertEquals(
+                    AeGraph.DEFAULT_MAX_FUNCTION_NODES, AeGraph.configuredMaxNodes());
+            System.clearProperty("babble.aegraph.maxNodes");
+            Assertions.assertEquals(
+                    AeGraph.DEFAULT_MAX_FUNCTION_NODES, AeGraph.configuredMaxNodes());
+        } finally {
+            if (prev == null) {
+                System.clearProperty("babble.aegraph.maxNodes");
+            } else {
+                System.setProperty("babble.aegraph.maxNodes", prev);
+            }
+        }
     }
 }

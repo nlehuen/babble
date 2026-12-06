@@ -846,6 +846,9 @@ final class AeGraphBuilder {
                     return Res.pure(better.expr(), id, better.cost(), better.maxLeafId());
                 }
             }
+            if (cur.narrowKind() == HirExpr.NarrowKind.NON_NULL) {
+                state.graph.markNonNull(op.operandValId());
+            }
             return Res.impureSameVal(cur, id);
         }
         return freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -880,9 +883,13 @@ final class AeGraphBuilder {
                 return Res.pure(better.expr(), id, better.cost(), better.maxLeafId());
             }
             noteEffect(fx.shallowEffectOf(cur), state);
+            state.graph.markNonNull(op.operandValId());
             return Res.impureSameVal(cur, id);
         }
         noteEffect(fx.shallowEffectOf(cur), state);
+        if (op.operandValId() >= 0) {
+            state.graph.markNonNull(op.operandValId());
+        }
         int id =
                 state.graph.addOpaque(
                         null,
