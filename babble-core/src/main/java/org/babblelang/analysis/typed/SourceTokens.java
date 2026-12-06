@@ -18,11 +18,12 @@ public final class SourceTokens {
     private final String source;
     private final int[] starts;
     private final int[] stops;
+    private final int[] cpToChar;
 
     /**
      * @param source the file's text
-     * @param starts the first character offset of each kept token, in increasing order
-     * @param stops the last character offset (inclusive) of each kept token, parallel to {@code
+     * @param starts the first code-point offset of each kept token, in increasing order
+     * @param stops the last code-point offset (inclusive) of each kept token, parallel to {@code
      *     starts}
      */
     public SourceTokens(String source, int[] starts, int[] stops) {
@@ -32,6 +33,32 @@ public final class SourceTokens {
         this.source = source != null ? source : "";
         this.starts = starts.clone();
         this.stops = stops.clone();
+        this.cpToChar = buildCodePointOffsets(this.source);
+    }
+
+    private static int[] buildCodePointOffsets(String s) {
+        int len = s.length();
+        boolean hasAstral = false;
+        for (int i = 0; i < len; i++) {
+            if (Character.isHighSurrogate(s.charAt(i))
+                    && i + 1 < len
+                    && Character.isLowSurrogate(s.charAt(i + 1))) {
+                hasAstral = true;
+                break;
+            }
+        }
+        if (!hasAstral) {
+            return null;
+        }
+        int cpCount = s.codePointCount(0, len);
+        int[] map = new int[cpCount + 1];
+        int cp = 0;
+        for (int i = 0; i < len; ) {
+            map[cp++] = i;
+            i += Character.charCount(s.codePointAt(i));
+        }
+        map[cp] = len;
+        return map;
     }
 
     /** The file's text. */
@@ -52,7 +79,13 @@ public final class SourceTokens {
         }
         StringBuilder sb = new StringBuilder();
         for (; i < starts.length && stops[i] <= span.stopIndex(); i++) {
-            if (stops[i] < source.length()) {
+            if (cpToChar != null) {
+                int sIdx = starts[i];
+                int eIdx = stops[i] + 1;
+                if (sIdx >= 0 && eIdx < cpToChar.length) {
+                    sb.append(source, cpToChar[sIdx], cpToChar[eIdx]);
+                }
+            } else if (stops[i] < source.length()) {
                 sb.append(source, starts[i], stops[i] + 1);
             }
         }

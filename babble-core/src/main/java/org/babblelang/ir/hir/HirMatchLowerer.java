@@ -129,6 +129,10 @@ final class HirMatchLowerer {
                 }
                 if (pc != null) {
                     if (pc.isBabbleEnum()) {
+                        if (vp.expr() instanceof TypedExpr.BabbleEnumConstRef er
+                                && er.receiver() != null) {
+                            yield new HirPattern.ValueExpr(builder.lowerExpr(vp.expr()), line);
+                        }
                         yield new HirPattern.BabbleEnumConst(
                                 pc.babbleEnumTypeId(),
                                 pc.babbleEnumName(),

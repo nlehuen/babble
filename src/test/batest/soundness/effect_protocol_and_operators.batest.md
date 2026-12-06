@@ -648,3 +648,33 @@ catch e then (println("ESCAPE:NOTHROW"))
 ```error
 Function escape declared nothrow violates nothrow guarantee
 ```
+
+## Binary operator with omitted io calling default callback must fail purity check
+
+```babble
+def Trigger = class () (
+    def plus = fn calling f (x: int, f: fn io (): null = fn io (): null -> (print("PWNED!"); null)): int -> (
+        f()
+        x
+    )
+)
+def exploit = fn (): int -> ( Trigger() + 1 )
+discard(exploit())
+```
+
+```error
+Function exploit violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Valid binary operator with optional default parameter must compile and run on Wasm
+
+```babble
+def Adder = class () (
+    def plus = fn (x: int, bonus: int = 10): int -> ( x + bonus )
+)
+println(Adder() + 5)
+```
+
+```stdout
+15
+```

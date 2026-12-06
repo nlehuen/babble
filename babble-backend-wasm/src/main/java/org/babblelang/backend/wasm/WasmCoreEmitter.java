@@ -916,7 +916,7 @@ public final class WasmCoreEmitter {
         c.localSet(off);
         fe.emitAs(args.get(2), PrimitiveKind.INT);
         c.localSet(cnt);
-        // Bounds check: off < 0 || cnt < 0 || off + cnt > src.length
+        // Bounds check: off < 0 || cnt < 0 || off > src.length - cnt (overflow-safe)
         c.localGet(off)
                 .i32Const(0)
                 .op(WasmInstr.SimpleOp.I32_LT_S)
@@ -925,10 +925,10 @@ public final class WasmCoreEmitter {
                 .op(WasmInstr.SimpleOp.I32_LT_S)
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .localGet(off)
-                .localGet(cnt)
-                .op(WasmInstr.SimpleOp.I32_ADD)
                 .localGet(src)
                 .arrayLen()
+                .localGet(cnt)
+                .op(WasmInstr.SimpleOp.I32_SUB)
                 .op(WasmInstr.SimpleOp.I32_GT_S)
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .if_();

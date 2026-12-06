@@ -189,7 +189,9 @@ final class TypeVariance {
                     return false;
                 }
             }
-            return isBabbleTypeCovariantIn(fn.result(), tv, 1, readOnly, active, hitCycle);
+            boolean retReadOnly =
+                    readOnly && (fn.returnCapability() == null || fn.returnCapability().isConst());
+            return isBabbleTypeCovariantIn(fn.result(), tv, 1, retReadOnly, active, hitCycle);
         }
         if (mt instanceof Type.Overloaded ov) {
             for (Type.Function alt : ov.alternatives()) {
@@ -242,8 +244,12 @@ final class TypeVariance {
                     return false;
                 }
             }
+            boolean retReadOnly =
+                    readOnly
+                            && polarity > 0
+                            && (fn.returnCapability() == null || fn.returnCapability().isConst());
             return isBabbleTypeCovariantIn(
-                    fn.result(), tv, polarity, readOnly && polarity > 0, active, hitCycle);
+                    fn.result(), tv, polarity, retReadOnly, active, hitCycle);
         }
         if (t instanceof Type.Overloaded ov) {
             for (Type.Function alt : ov.alternatives()) {

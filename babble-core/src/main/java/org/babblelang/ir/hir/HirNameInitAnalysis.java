@@ -246,6 +246,19 @@ final class HirNameInitAnalysis {
             return rewriteExpr(stmt, guaranteed);
         }
 
+        private boolean isNonEscapingEnumInits(HirEnumInfo enumInfo, Set<String> knownDefs) {
+            if (enumInfo == null) {
+                return true;
+            }
+            for (HirEnumInfo.HirEnumConstant c : enumInfo.constants()) {
+                if (c.initExpr() != null
+                        && !isNonEscapingHeaderExpr(c.initExpr(), knownDefs, true)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         private boolean isNonEscapingStaticBlock(HirStaticBlock sb, Set<String> knownDefs) {
             if (sb == null) {
                 return true;
@@ -374,7 +387,8 @@ final class HirNameInitAnalysis {
                     HirClass cls = classes.get(ce.classId());
                     yield cls != null
                             && !cls.isObject()
-                            && isNonEscapingStaticBlock(cls.staticBlock(), knownDefs);
+                            && isNonEscapingStaticBlock(cls.staticBlock(), knownDefs)
+                            && isNonEscapingEnumInits(cls.enumInfo(), knownDefs);
                 }
                 case HirExpr.InterfaceExpr ie -> {
                     HirInterface iface = interfaces.get(ie.interfaceId());
@@ -419,6 +433,17 @@ final class HirNameInitAnalysis {
                 case HirPattern.TypeTest t -> t;
                 case HirPattern.ValueExpr v -> {
                     HirExpr ne = fn.apply(v.expr());
+                    if (ne instanceof HirExpr.EnumConstRef ecr
+                            && (ecr.receiver() == null
+                                    || (ecr.receiver() instanceof HirExpr.NameRead nr
+                                            && nr.definitelyDefined()))) {
+                        yield new HirPattern.BabbleEnumConst(
+                                ecr.typeId(),
+                                ecr.enumName(),
+                                ecr.constantName(),
+                                ecr.ordinal(),
+                                v.line());
+                    }
                     yield ne == v.expr() ? v : new HirPattern.ValueExpr(ne, v.line());
                 }
                 case HirPattern.Bind b -> {

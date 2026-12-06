@@ -420,19 +420,22 @@ final class EnumScopes {
                 }
             } else if (sel.nonOrExpr() != null && sel.memberName() != null) {
                 String member = sel.memberName().getText();
-                if (allConstNames.contains(member) && !declaredSoFar.containsKey(member)) {
-                    ParserRuleContext recv = ScopeAnalysis.unwrap(sel.nonOrExpr());
-                    boolean isSelfEnum =
-                            recv instanceof BabbleParser.ThisExpressionContext
-                                    || (recv instanceof BabbleParser.SelectorContext rsel
-                                            && rsel.nonOrExpr() == null
-                                            && rsel.ident() != null
-                                            && enumName.equals(rsel.ident().getText()));
-                    if (isSelfEnum) {
-                        throw BlockScopes.error(
-                                "Cannot reference enum constant before its declaration: " + member,
-                                sel);
-                    }
+                ParserRuleContext recv = ScopeAnalysis.unwrap(sel.nonOrExpr());
+                boolean isSelfEnum =
+                        recv instanceof BabbleParser.ThisExpressionContext
+                                || (recv instanceof BabbleParser.SelectorContext rsel
+                                        && rsel.nonOrExpr() == null
+                                        && rsel.ident() != null
+                                        && enumName.equals(rsel.ident().getText()));
+                if (isSelfEnum
+                        && ((allConstNames.contains(member) && !declaredSoFar.containsKey(member))
+                                || "values".equals(member)
+                                || "valueOf".equals(member)
+                                || "fromValue".equals(member))) {
+                    throw BlockScopes.error(
+                            "Cannot reference enum member before constants are initialized: "
+                                    + member,
+                            sel);
                 }
             }
         }

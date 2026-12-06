@@ -711,6 +711,7 @@ final class JavaCallLowering {
         boolean capHasReceiver = receiverExpr != null;
         Type capRecvType = recvType;
         Capability capRecvCap = recvCap;
+        ValueRef capRecvRef = recvRef;
         if (!capHasReceiver
                 && calleeType instanceof Type.JavaMethod jm
                 && !jm.typeArgCapabilities().isEmpty()) {
@@ -721,10 +722,11 @@ final class JavaCallLowering {
             if (calleeRef != null && !calleeRef.isEmpty()) {
                 CaptureInfo ci = w.flow.heap.captureOf(calleeRef);
                 if (ci != null && !ci.slots().isEmpty()) {
-                    Capability slotCap = ci.slots().iterator().next().capability();
-                    if (slotCap != null) {
-                        capRecvCap = slotCap;
+                    CaptureInfo.CapturedSlot slot = ci.slots().iterator().next();
+                    if (slot.capability() != null) {
+                        capRecvCap = slot.capability();
                     }
+                    capRecvRef = ValueRef.of(AliasHeap.resolveCapturedSlotNodes(slot, w.flow.env));
                 }
             }
         }
@@ -741,6 +743,7 @@ final class JavaCallLowering {
                         capHasReceiver,
                         capRecvType,
                         capRecvCap,
+                        capRecvRef,
                         argExprs,
                         resType);
         return EvalResult.of(out, retCap);
@@ -967,6 +970,7 @@ final class JavaCallLowering {
             boolean hasReceiver,
             Type recvType,
             Capability recvCap,
+            ValueRef recvRef,
             TypedExpr[] argExprs,
             Type resType) {
         if (resType == null
@@ -981,7 +985,9 @@ final class JavaCallLowering {
         if (hasReceiver && recvType != null && genericReturnType != null) {
             Capability elemCap = resolveJavaReceiverTypeVarCap(recvType, owner, genericReturnType);
             if (elemCap != null) {
-                Capability retCap = Capability.adapt(recvCap, elemCap);
+                Capability cursorBackingCap = w.flow.constBackedCursorCap(recvRef);
+                Capability effectiveRecvCap = cursorBackingCap != null ? cursorBackingCap : recvCap;
+                Capability retCap = Capability.adapt(effectiveRecvCap, elemCap);
                 if (genericParamTypes != null && argExprs != null) {
                     int n = Math.min(argExprs.length, genericParamTypes.length);
                     for (int i = 0; i < n; i++) {
@@ -996,25 +1002,29 @@ final class JavaCallLowering {
             }
         }
         if (profile.view()) {
-            if ("subList".equals(methodName)
-                    || "entrySet".equals(methodName)
-                    || "keySet".equals(methodName)
-                    || "values".equals(methodName)
-                    || "headSet".equals(methodName)
-                    || "tailSet".equals(methodName)
-                    || "subSet".equals(methodName)
-                    || "headMap".equals(methodName)
-                    || "tailMap".equals(methodName)
-                    || "subMap".equals(methodName)
-                    || "reversed".equals(methodName)) {
+            if (hasReceiver
+                    && ("subList".equals(methodName)
+                            || "entrySet".equals(methodName)
+                            || "keySet".equals(methodName)
+                            || "values".equals(methodName)
+                            || "headSet".equals(methodName)
+                            || "tailSet".equals(methodName)
+                            || "subSet".equals(methodName)
+                            || "headMap".equals(methodName)
+                            || "tailMap".equals(methodName)
+                            || "subMap".equals(methodName)
+                            || "reversed".equals(methodName))) {
                 return recvCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
             }
-            Capability base =
-                    recvCap.isUnique()
-                            ? (recvCap.isMut()
-                                    ? Capability.MUT_BORROWED
-                                    : Capability.CONST_BORROWED)
-                            : recvCap;
+            Capability base = null;
+            if (hasReceiver) {
+                base =
+                        recvCap.isUnique()
+                                ? (recvCap.isMut()
+                                        ? Capability.MUT_BORROWED
+                                        : Capability.CONST_BORROWED)
+                                : recvCap;
+            }
             if (argExprs != null) {
                 for (TypedExpr argExpr : argExprs) {
                     Type at = w.effectiveType(argExpr);
@@ -1023,11 +1033,11 @@ final class JavaCallLowering {
                         if (ac.isUnique()) {
                             ac = ac.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
                         }
-                        base = Capability.join(base, ac);
+                        base = base == null ? ac : Capability.join(base, ac);
                     }
                 }
             }
-            return base;
+            return base != null ? base : Capability.CONST_SHARED;
         }
         if (profile.fresh()
                 || profile.effects().uniqueResult()

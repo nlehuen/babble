@@ -585,8 +585,14 @@ final class WasmMatchEmitter {
         }
         WasmEnumSystem.EnumInfo ei = linker.enums().byTypeId(bec.typeId());
         c.localGet(valLocal)
+                .op(WasmInstr.SimpleOp.REF_IS_NULL)
+                .if_(WasmValType.I32)
+                .i32Const(0)
+                .else_()
+                .localGet(valLocal)
                 .globalGet(ei.constGlobals[bec.ordinal()])
-                .op(WasmInstr.SimpleOp.REF_EQ);
+                .op(WasmInstr.SimpleOp.REF_EQ)
+                .end();
     }
 
     private void emitRecordDestructure(

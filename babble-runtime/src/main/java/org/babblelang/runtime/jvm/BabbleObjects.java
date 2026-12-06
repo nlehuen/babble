@@ -243,6 +243,17 @@ public final class BabbleObjects {
                         babbleClass.javaDefaultMethods(name),
                         babbleClass.name() + "." + name);
             }
+            if (instance instanceof Enum<?> en) {
+                if ("toString".equals(name)) {
+                    return new BoundMethod((thiz, rt, args, names, site) -> en.toString(), en);
+                }
+                if ("compareTo".equals(name)) {
+                    return new BoundMethod(
+                            (thiz, rt, args, names, site) ->
+                                    enumCompareToArg(en, babbleClass, args),
+                            en);
+                }
+            }
             throw Members.noSuchMember(name);
         }
         if (shape.isPrivate(index) && !own) {
@@ -388,6 +399,17 @@ public final class BabbleObjects {
         return true;
     }
 
+    private static int enumCompareToArg(Enum<?> en, BabbleClass babbleClass, Object[] args) {
+        if (args.length != 1) {
+            throw new BabbleException("compareTo expects 1 argument");
+        }
+        if (args[0] == null || args[0].getClass() != en.getClass()) {
+            throw new BabbleException(
+                    "Cannot compare " + babbleClass.name() + " and " + Types.describe(args[0]));
+        }
+        return en.ordinal() - ((Enum<?>) args[0]).ordinal();
+    }
+
     /** Generated {@code toString()} target for plain compiled classes. */
     public static String toString(Object instance) {
         if (instance instanceof DynamicInstance interpreted) {
@@ -398,11 +420,19 @@ public final class BabbleObjects {
             return String.valueOf(instance);
         }
         BabbleClass babbleClass = babbleClass(instance, info);
-        BabbleFunction toString = method(instance, info, babbleClass, "toString");
-        if (toString != null && toString.minArity() == 0) {
+        Object ts = methodOrOverload(instance, "toString");
+        if (ts instanceof BabbleFunction toString && toString.minArity() == 0) {
             return String.valueOf(
                     toString.invoke(
                             instance, runtime(instance, info), Arguments.NONE, null, TO_STRING));
+        }
+        if (ts instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
+            return String.valueOf(
+                    ov.bind(instance)
+                            .call(runtime(instance, info), Arguments.NONE, null, TO_STRING));
+        }
+        if (instance instanceof Enum<?> en) {
+            return en.name();
         }
         ClassShape shape = babbleClass.shape();
         if (!shape.isValue()) {

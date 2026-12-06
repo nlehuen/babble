@@ -62,6 +62,7 @@ public final class BuiltinAxioms {
     private final Map<Class<?>, Boolean> nullMarkedCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> immutableCache = new ConcurrentHashMap<>();
     private final Map<ClassPair, Boolean> effectLiskovViolationCache = new ConcurrentHashMap<>();
+    private final Map<Class<?>, Boolean> curatedSupertypeViolationCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Optional<AxiomData.MemberAxiom>> retainedCallbackContractCache =
             new ConcurrentHashMap<>();
     private volatile Map<String, Type.Function> builtinsCache;
@@ -431,6 +432,89 @@ public final class BuiltinAxioms {
         }
         return effectLiskovViolationCache.computeIfAbsent(
                 new ClassPair(sub, sup), p -> computeViolatesSupertypeEffects(p.sub(), p.sup()));
+    }
+
+    /**
+     * Whether a curated Java subclass {@code sub} declares any instance method axiom whose effects
+     * are strictly weaker than the curated contract of any of its supertypes (e.g. {@code Scanner}
+     * vs {@code Iterator}, {@code ServiceLoader} vs {@code Iterable}, {@code LinkedHashMap}/ {@code
+     * WeakHashMap}/{@code IdentityHashMap} vs {@code Map}). Widening such a class to {@code any}
+     * would allow two-step {@code any -> is/as Supertype} effect laundering ({@code BIP032} J3).
+     */
+    public boolean violatesAnyCuratedSupertypeEffects(Class<?> sub) {
+        if (isEmpty() || sub == null || sub == Object.class) {
+            return false;
+        }
+        return curatedSupertypeViolationCache.computeIfAbsent(
+                sub, this::computeCuratedViolatesAnySupertypeEffects);
+    }
+
+    private boolean computeCuratedViolatesAnySupertypeEffects(Class<?> sub) {
+        Set<Class<?>> sups = new java.util.HashSet<>();
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        queue.add(sub);
+        while (!queue.isEmpty()) {
+            Class<?> cur = queue.poll();
+            Class<?> sc = cur.getSuperclass();
+            if (sc != null && sups.add(sc)) {
+                queue.add(sc);
+            }
+            for (Class<?> itf : cur.getInterfaces()) {
+                if (sups.add(itf)) {
+                    queue.add(itf);
+                }
+            }
+        }
+        for (Class<?> sup : sups) {
+            if (computeCuratedViolatesSupertypeEffects(sub, sup)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean computeCuratedViolatesSupertypeEffects(Class<?> sub, Class<?> sup) {
+        Set<Class<?>> visited = new java.util.HashSet<>();
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        queue.add(sub);
+        visited.add(sub);
+        while (!queue.isEmpty()) {
+            Class<?> cur = queue.poll();
+            if (cur == sup || !sup.isAssignableFrom(cur)) {
+                continue;
+            }
+            List<AxiomData.MemberAxiom> members = directMembers(cur);
+            if (members != null) {
+                for (AxiomData.MemberAxiom subAx : members) {
+                    if (subAx.kind() != AxiomData.MemberKind.INSTANCE || subAx.inferredEffects()) {
+                        continue;
+                    }
+                    AxiomData.MemberAxiom supAx =
+                            subAx.hasSignature()
+                                    ? inheritedContract(
+                                            List.of(sup),
+                                            subAx.name(),
+                                            subAx.paramDescriptors().size())
+                                    : methodAxiom(sup, subAx.name(), null);
+                    if (supAx == null || supAx.inferredEffects()) {
+                        continue;
+                    }
+                    if (isStrictlyWeaker(subAx, supAx)) {
+                        return true;
+                    }
+                }
+            }
+            Class<?> sc = cur.getSuperclass();
+            if (sc != null && visited.add(sc)) {
+                queue.add(sc);
+            }
+            for (Class<?> itf : cur.getInterfaces()) {
+                if (visited.add(itf)) {
+                    queue.add(itf);
+                }
+            }
+        }
+        return false;
     }
 
     private boolean computeViolatesSupertypeEffects(Class<?> sub, Class<?> sup) {

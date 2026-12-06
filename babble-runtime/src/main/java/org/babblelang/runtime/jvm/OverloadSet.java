@@ -150,6 +150,16 @@ public final class OverloadSet implements Callable {
         return new OverloadSet(bound, metas);
     }
 
+    /** Whether any alternative in this overload set accepts zero arguments. */
+    public boolean acceptsZeroArgs() {
+        for (OverloadAltMeta m : metas) {
+            if (m.minArity == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Selects the most specific alternative matching a Java interface method's parameter types, or
      * {@code null} if none matches (used by {@link Faces} for interpreted Java interface proxies).

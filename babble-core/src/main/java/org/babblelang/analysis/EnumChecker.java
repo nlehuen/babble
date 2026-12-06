@@ -269,7 +269,7 @@ final class EnumChecker {
             checker.walk.types.put(aliasDef, self);
         }
 
-        desc.enumNeedsRuntimeDuplicateCheck = anyNonConst;
+        desc.enumNeedsRuntimeDuplicateCheck = anyNonConst && desc.enumConstants.size() > 1;
         desc.enumValueOrder =
                 anyNonConst ? TypeDescriptor.ValueOrder.NONE : computeValueOrder(desc);
     }

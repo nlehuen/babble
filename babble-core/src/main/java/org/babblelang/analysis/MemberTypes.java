@@ -782,10 +782,6 @@ final class MemberTypes {
                                     : Map.of();
             for (java.lang.reflect.Method jm :
                     org.babblelang.runtime.jvm.JavaTypes.abstractMethods(javaIface)) {
-                if (type.isEnum()
-                        && ("compareTo".equals(jm.getName()) || "toString".equals(jm.getName()))) {
-                    continue;
-                }
                 String sigKey = jm.getName() + "#" + org.objectweb.asm.Type.getMethodDescriptor(jm);
                 if (!checked.add(sigKey)) {
                     continue;
@@ -799,6 +795,26 @@ final class MemberTypes {
                     if (impl.declaration != null) {
                         errorSite = impl.declaration;
                     }
+                } else if (type.isEnum() && "compareTo".equals(jm.getName())) {
+                    implType =
+                            new Type.Function(
+                                    List.of(),
+                                    List.of(
+                                            new Type.Parameter(
+                                                    "other",
+                                                    selfInst,
+                                                    false,
+                                                    false,
+                                                    false,
+                                                    org.babblelang.analysis.model.Capability
+                                                            .CONST_SHARED)),
+                                    Type.INT,
+                                    org.babblelang.analysis.model.Capability.CONST_SHARED,
+                                    EnumChecker.PURE_NOTHROW_TERMINATING,
+                                    Set.of(),
+                                    Set.of());
+                } else if (type.isEnum() && "toString".equals(jm.getName())) {
+                    continue;
                 } else {
                     TypeChecks.Provider provider = defaults.get(jm.getName());
                     if (provider != null && provider.owner() instanceof TypeNode owner) {

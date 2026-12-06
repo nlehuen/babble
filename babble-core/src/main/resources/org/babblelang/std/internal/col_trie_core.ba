@@ -314,6 +314,9 @@ export def newEntryIterator = fn of V (
         )
 
         init (
+            if modCnt.value != expectedMod then (
+                throw exception("ConcurrentModificationException")
+            )
             var i = 0
             while i < prefixUsedLen then (
                 this.keyBuf.set(i, prefixBytes.get(i))
@@ -427,6 +430,9 @@ export def newCommonPrefixIterator = fn of V (
         )
 
         init (
+            if modCnt.value != expectedMod then (
+                throw exception("ConcurrentModificationException")
+            )
             this.advance()
         )
 

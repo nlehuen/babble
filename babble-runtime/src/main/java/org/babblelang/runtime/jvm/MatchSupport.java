@@ -146,8 +146,8 @@ public final class MatchSupport {
                 return false;
             }
             if (stepObj != null) {
-                int step = ((Number) stepObj).intValue();
-                return Math.floorMod(vo - loOrd, step) == 0;
+                long step = ((Number) stepObj).longValue();
+                return Math.floorMod((long) vo - (long) loOrd, step) == 0L;
             }
             return true;
         }

@@ -468,6 +468,28 @@ final class InitEffectAnalyzer {
                         c.initExpr());
             }
         }
+        if (enumDecl.typeDescriptor() != null
+                && enumDecl.typeDescriptor().enumNeedsRuntimeDuplicateCheck) {
+            w.accum.nothrow = false;
+        }
+        if (enumDecl.hasStaticBlock() && !enumDecl.staticStatements().isEmpty()) {
+            boolean prevHerm = w.accum.hermetic;
+            boolean prevDet = w.accum.deterministic;
+            boolean prevMutThis = w.accum.mutThis;
+            boolean prevNothrow = w.accum.nothrow;
+            boolean prevTerm = w.accum.terminating;
+            w.accum.hermetic = true;
+            w.accum.deterministic = true;
+            w.accum.mutThis = false;
+            w.accum.nothrow = true;
+            w.accum.terminating = true;
+            w.evalStatements(enumDecl.staticStatements(), true);
+            w.accum.hermetic = prevHerm && w.accum.hermetic;
+            w.accum.deterministic = prevDet && w.accum.deterministic;
+            w.accum.mutThis = prevMutThis || w.accum.mutThis;
+            w.accum.nothrow = prevNothrow && w.accum.nothrow;
+            w.accum.terminating = prevTerm && w.accum.terminating;
+        }
         return EvalResult.EMPTY_CONST_SHARED;
     }
 
@@ -1367,6 +1389,9 @@ final class InitEffectAnalyzer {
             ec.host.effectDiagnostic(
                     "static block inside deterministic function violates deterministic guarantee",
                     blockSpan);
+        } else if (constraints.contains(Effect.NOTHROW) && !ba.accum.nothrow) {
+            ec.host.effectDiagnostic(
+                    "static block inside nothrow function violates nothrow guarantee", blockSpan);
         } else if (requireHermeticTop && !ba.accum.hermetic) {
             ec.host.effectDiagnostic(
                     "Top-level static block io is disabled on this engine", blockSpan);
@@ -1396,7 +1421,11 @@ final class InitEffectAnalyzer {
     }
 
     static void applyErasedNarrowCaps(CoreEffectAnalyzer w, TypedExpr expr) {
-        applyErasedNarrowCapsInto(w, expr);
+        applyErasedNarrowCapsInto(w, expr, false);
+    }
+
+    static void applyErasedNarrowCapsNegated(CoreEffectAnalyzer w, TypedExpr expr) {
+        applyErasedNarrowCapsInto(w, expr, true);
     }
 
     static boolean hasBorrowedCaptureOrOwner(CoreEffectAnalyzer w, ValueRef ref) {
@@ -1612,17 +1641,27 @@ final class InitEffectAnalyzer {
         return Capability.CONST_SHARED;
     }
 
-    private static void applyErasedNarrowCapsInto(CoreEffectAnalyzer w, TypedExpr raw) {
+    private static void applyErasedNarrowCapsInto(
+            CoreEffectAnalyzer w, TypedExpr raw, boolean negated) {
         if (raw == null) {
             return;
         }
         TypedExpr u = CoreEffectAnalyzer.unwrapParens(raw);
-        if (u instanceof TypedExpr.BooleanOp bo && bo.isAnd()) {
-            applyErasedNarrowCapsInto(w, bo.left());
-            applyErasedNarrowCapsInto(w, bo.right());
+        if (u instanceof TypedExpr.UnaryOp uo && "not".equals(uo.op())) {
+            applyErasedNarrowCapsInto(w, uo.operand(), !negated);
             return;
         }
-        if (u instanceof TypedExpr.TypeTest isExpr) {
+        if (u instanceof TypedExpr.BooleanOp bo) {
+            if (!negated && bo.isAnd()) {
+                applyErasedNarrowCapsInto(w, bo.left(), false);
+                applyErasedNarrowCapsInto(w, bo.right(), false);
+            } else if (negated && !bo.isAnd()) {
+                applyErasedNarrowCapsInto(w, bo.left(), true);
+                applyErasedNarrowCapsInto(w, bo.right(), true);
+            }
+            return;
+        }
+        if (!negated && u instanceof TypedExpr.TypeTest isExpr) {
             Type target = isExpr.targetType();
             Type before = w.effectiveType(isExpr.expr());
             if (target != null

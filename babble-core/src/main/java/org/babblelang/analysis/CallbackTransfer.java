@@ -285,9 +285,14 @@ final class CallbackTransfer {
             ValueRef slotRef =
                     ValueRef.of(AliasHeap.resolveCapturedSlotNodes(slot, state.flow.env));
             if (slot.mut()) {
+                var cursorCap = slot.shallow() ? null : state.flow.constBackedCursorCap(slotRef);
                 if (!slot.capability().isMut()) {
                     port.report(
                             "Cannot call mut method on " + slot.capability().display() + " value",
+                            input.callKey());
+                } else if (cursorCap != null && !cursorCap.isMut()) {
+                    port.report(
+                            "Cannot call mut method on " + cursorCap.display() + " value",
                             input.callKey());
                 } else {
                     EffectEscapeRules.recordTargetMutation(

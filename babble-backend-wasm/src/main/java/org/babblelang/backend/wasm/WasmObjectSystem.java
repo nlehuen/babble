@@ -1014,6 +1014,64 @@ public final class WasmObjectSystem {
                 ci.boundMethodGenericFns.put(defName, bm.funcIndex());
             }
         }
+        if (ci.hir.isEnum()) {
+            if (!ci.boundMethodGenericFns.containsKey("toString")
+                    && !hasShapeMember(ci.shape, "toString")) {
+                WasmModule.FuncDef bmTs =
+                        mod.addFunction(
+                                "C" + ci.classId + "_bm_enum_toString",
+                                ts.genericCallSigType,
+                                List.of("self", "args", "names"));
+                mod.declareFuncRef(bmTs.funcIndex());
+                WasmCodeBuilder tsCode = bmTs.code();
+                tsCode.localGet(1).arrayLen().if_();
+                rt.emitStringLit(tsCode, "toString expects 0 arguments");
+                tsCode.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
+                tsCode.localGet(0)
+                        .refCast(ts.boundMethodType)
+                        .structGet(ts.boundMethodType, 3)
+                        .refCast(ts.objectType)
+                        .call(ci.toStringDef.funcIndex());
+                ci.boundMethodGenericFns.put("toString", bmTs.funcIndex());
+            }
+            if (!ci.boundMethodGenericFns.containsKey("compareTo")
+                    && !hasShapeMember(ci.shape, "compareTo")) {
+                WasmModule.FuncDef bmCmp =
+                        mod.addFunction(
+                                "C" + ci.classId + "_bm_enum_compareTo",
+                                ts.genericCallSigType,
+                                List.of("self", "args", "names"));
+                mod.declareFuncRef(bmCmp.funcIndex());
+                WasmCodeBuilder c = bmCmp.code();
+                int arg0 = bmCmp.addLocal("arg0", ts.anyRef(), 3);
+                c.localGet(1).arrayLen().i32Const(1).op(WasmInstr.SimpleOp.I32_NE).if_();
+                rt.emitStringLit(c, "compareTo expects 1 argument");
+                c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
+                c.localGet(1).i32Const(0).arrayGet(ts.anyArrType).localTee(arg0);
+                c.refTest(ci.structTypeIdx).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+                rt.emitStringLit(c, "Cannot compare " + ci.shape.name() + " and ");
+                c.localGet(arg0)
+                        .call(rt.fnFormat)
+                        .call(rt.fnStrConcat)
+                        .i32Const(ci.hir.line())
+                        .call(rt.fnThrowMsg)
+                        .unreachable()
+                        .end();
+                int ordIdx = ci.shape.memberIndex("ordinal");
+                int ordField = ordIdx >= 0 ? ci.memberToStructField[ordIdx] : 2;
+                c.localGet(0)
+                        .refCast(ts.boundMethodType)
+                        .structGet(ts.boundMethodType, 3)
+                        .refCast(ci.structTypeIdx)
+                        .structGet(ci.structTypeIdx, ordField)
+                        .localGet(arg0)
+                        .refCast(ci.structTypeIdx)
+                        .structGet(ci.structTypeIdx, ordField)
+                        .op(WasmInstr.SimpleOp.I32_SUB)
+                        .call(rt.fnBoxInt);
+                ci.boundMethodGenericFns.put("compareTo", bmCmp.funcIndex());
+            }
+        }
     }
 
     private static boolean hasShapeMember(ClassShape shape, String name) {
@@ -1143,19 +1201,34 @@ public final class WasmObjectSystem {
 
     private void emitToStringHook(ClassInfo ci) {
         WasmCodeBuilder c = ci.toStringDef.code();
+        WasmProgramLinker.FuncInfo tsMfi = null;
         Integer tsMethodId = ci.hir.methodFunctionIds().get("toString");
         if (tsMethodId != null) {
-            WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(tsMethodId);
-            if (mfi != null && mfi.hir.params().isEmpty()) {
-                c.localGet(0).refCast(ci.structTypeIdx);
-                if (mfi.hasOptMaskParam) c.i32Const(0);
-                c.call(mfi.directFuncIdx);
-                if (mfi.hir.returnKind().isPrimitive()) {
-                    c.call(rt.boxFuncFor(mfi.hir.returnKind()));
-                }
-                c.call(rt.fnFormat);
-                return;
+            WasmProgramLinker.FuncInfo cand = ci.modInfo.functions.get(tsMethodId);
+            if (cand != null && WasmObjectOpHooks.acceptsArity(cand, 0)) {
+                tsMfi = cand;
             }
+        } else {
+            List<Integer> ovIds = ci.hir.overloadMethodFunctionIds().get("toString");
+            if (ovIds != null) {
+                for (int altId : ovIds) {
+                    WasmProgramLinker.FuncInfo cand = ci.modInfo.functions.get(altId);
+                    if (cand != null && WasmObjectOpHooks.acceptsArity(cand, 0)) {
+                        tsMfi = cand;
+                        break;
+                    }
+                }
+            }
+        }
+        if (tsMfi != null) {
+            c.localGet(0).refCast(ci.structTypeIdx);
+            WasmObjectOpHooks.emitTrailingMissingParams(ts, rt, c, tsMfi, 0);
+            c.call(tsMfi.directFuncIdx);
+            if (tsMfi.hir.returnKind().isPrimitive()) {
+                c.call(rt.boxFuncFor(tsMfi.hir.returnKind()));
+            }
+            c.call(rt.fnFormat);
+            return;
         }
         if (ci.hir.isEnum()) {
             c.localGet(0)

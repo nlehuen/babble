@@ -540,6 +540,10 @@ final class MatchTyper {
                 checker.warn("Not an integer: " + extracted.step().getText(), extracted.step());
                 return new PatternTyping(Type.ERROR, remaining);
             }
+            if (enumTypeId != null && stepType == Type.LONG) {
+                checker.warn("Enum range step must be int, got long", extracted.step());
+                return new PatternTyping(Type.ERROR, remaining);
+            }
             if (!Type.isDiscreteRangeElement(effectiveElem)) {
                 checker.warn("Cannot step non-discrete range pattern: " + effectiveElem, vp);
                 return new PatternTyping(Type.ERROR, remaining);
@@ -1418,7 +1422,7 @@ final class MatchTyper {
                 || !loC.babbleEnumTypeId().equals(hiC.babbleEnumTypeId())) {
             return null;
         }
-        int step = 1;
+        long step = 1L;
         if (rps.step() != null) {
             Type st = checker.walk.types.get(rps.step());
             LoweringTargets.PatternConst stC =
@@ -1426,8 +1430,8 @@ final class MatchTyper {
             if (stC == null || !(stC.value() instanceof Number sn)) {
                 return null;
             }
-            step = sn.intValue();
-            if (step <= 0) {
+            step = sn.longValue();
+            if (step <= 0L) {
                 return null;
             }
         }
@@ -1435,9 +1439,9 @@ final class MatchTyper {
         int hi = hiC.babbleEnumOrdinal();
         List<Integer> out = new ArrayList<>();
         if (rps.inclusive() ? lo <= hi : lo < hi) {
-            int limit = rps.inclusive() ? hi : hi - 1;
-            for (int ord = lo; ord <= limit; ord += step) {
-                out.add(ord);
+            long limit = rps.inclusive() ? hi : hi - 1;
+            for (long ord = lo; ord <= limit; ord += step) {
+                out.add((int) ord);
             }
         }
         return out;

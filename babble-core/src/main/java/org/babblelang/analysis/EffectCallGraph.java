@@ -74,12 +74,23 @@ final class EffectCallGraph {
                 }
                 return;
             }
-            case TypedExpr.TypeDeclExpr ignored -> {
+            case TypedExpr.TypeDeclExpr tdExpr -> {
+                TypedTypeDecl td = tree.typeDecl(tdExpr.typeDeclId());
+                if (td != null) {
+                    for (TypedTypeDecl.TypedEnumConstant ec : td.enumConstants()) {
+                        if (ec.initExpr() != null) {
+                            collectInExpr(ctx, ec.initExpr(), owner, callableSet, frameLocals, out);
+                        }
+                    }
+                    for (TypedExpr st : td.staticStatements()) {
+                        collectInExpr(ctx, st, owner, callableSet, frameLocals, out);
+                    }
+                }
                 return;
             }
             case TypedExpr.BabbleEnumConstRef er -> {
                 if (er.receiver() != null) {
-                    collectInExpr(ctx, er.receiver(), owner, frameLocals, callableSet, out);
+                    collectInExpr(ctx, er.receiver(), owner, callableSet, frameLocals, out);
                 }
                 return;
             }

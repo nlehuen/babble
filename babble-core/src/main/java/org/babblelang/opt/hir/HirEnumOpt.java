@@ -289,21 +289,21 @@ final class HirEnumOpt {
                         || !(hi instanceof HirExpr.EnumConstRef hc)) {
                     yield HirConstFolder.ConstMatch.UNKNOWN;
                 }
-                int step = 1;
+                long step = 1L;
                 if (rt.step() != null) {
                     HirExpr st = HirRewriter.unwrapTransparent(rt.step());
                     if (!(st instanceof HirExpr.Const stc)
                             || !(stc.value() instanceof Number sn)
-                            || sn.intValue() <= 0) {
+                            || sn.longValue() <= 0L) {
                         yield HirConstFolder.ConstMatch.UNKNOWN;
                     }
-                    step = sn.intValue();
+                    step = sn.longValue();
                 }
                 int o = sc.ordinal();
                 boolean in =
                         o >= lc.ordinal()
                                 && (rt.inclusive() ? o <= hc.ordinal() : o < hc.ordinal())
-                                && (step == 1 || (o - lc.ordinal()) % step == 0);
+                                && (step == 1L || ((long) o - (long) lc.ordinal()) % step == 0L);
                 yield in ? HirConstFolder.ConstMatch.YES : HirConstFolder.ConstMatch.NO;
             }
             case HirPattern.Relational rel -> {

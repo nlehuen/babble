@@ -644,6 +644,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             Object siteKey) {
         EffectEscapeRules.recordReturnRef(state, value, isExplicitReturn, siteKey, this);
         if (valueCap != null) {
+            Capability cursorBackedCap = flow.constBackedCursorCap(value);
+            if (cursorBackedCap != null && !cursorBackedCap.isMut()) {
+                ec.recordReturnedConstBackedCursor(ownerCallableId, cursorBackedCap);
+            }
             Capability declaredRet =
                     ownerCallable != null ? ownerCallable.declaredReturnCapability() : null;
             Type valType = valueExpr != null ? effectiveType(valueExpr) : Type.ANY;
@@ -1827,14 +1831,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     EvalResult evalIf(TypedExpr.If ctx) {
         evalIgnored(ctx.condition());
         EffectFlowState.FlowSnapshot snapshot = flow.snapshot();
-        Map<Object, Capability> savedNarrowCaps = flow.snapshotNarrowCaps();
         InitEffectAnalyzer.applyErasedNarrowCaps(this, ctx.condition());
-        EvalResult thenRes;
-        try {
-            thenRes = eval(ctx.thenBranch());
-        } finally {
-            flow.restoreNarrowCaps(savedNarrowCaps);
-        }
+        EvalResult thenRes = eval(ctx.thenBranch());
         ValueRef thenRef = thenRes.ref();
         Capability thenCap =
                 EffectEscapeRules.adaptSamBranchCap(
@@ -1843,6 +1841,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         EffectFlowState.FlowSnapshot afterThen = flow.snapshot();
 
         flow.restore(snapshot);
+        InitEffectAnalyzer.applyErasedNarrowCapsNegated(this, ctx.condition());
         EvalResult elseRes =
                 ctx.elseBranch() != null ? eval(ctx.elseBranch()) : EvalResult.EMPTY_CONST_SHARED;
         ValueRef elseRef = elseRes.ref();
@@ -1896,7 +1895,14 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             cur -> {
                                 flow.restore(cur);
                                 evalIgnored(ctx.condition());
-                                EvalResult bodyRes = eval(ctx.body());
+                                Map<Object, Capability> savedNarrowCaps = flow.snapshotNarrowCaps();
+                                InitEffectAnalyzer.applyErasedNarrowCaps(this, ctx.condition());
+                                EvalResult bodyRes;
+                                try {
+                                    bodyRes = eval(ctx.body());
+                                } finally {
+                                    flow.restoreNarrowCaps(savedNarrowCaps);
+                                }
                                 bodyRef[0] = bodyRes.ref();
                                 bodyCap[0] =
                                         EffectEscapeRules.joinBranchCap(
@@ -1927,6 +1933,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     EvalResult evalBooleanOp(TypedExpr.BooleanOp ctx) {
         evalIgnored(ctx.left());
         EffectFlowState.FlowSnapshot before = flow.snapshot();
+        if (ctx.isAnd()) {
+            InitEffectAnalyzer.applyErasedNarrowCaps(this, ctx.left());
+        } else {
+            InitEffectAnalyzer.applyErasedNarrowCapsNegated(this, ctx.left());
+        }
         evalIgnored(ctx.right());
         flow.restore(EffectFlowState.FlowSnapshot.join(before, flow.snapshot(), false));
         return EvalResult.EMPTY_CONST_SHARED;

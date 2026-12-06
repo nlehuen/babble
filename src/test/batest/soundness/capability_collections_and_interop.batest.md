@@ -328,3 +328,104 @@ xs.replaceAll(fn volatile (old: Box) -> (s))
 ```error
 Cannot store mut shared callback return value into const shared element
 ```
+
+## Arrays.asList must not yield a mutable wrapper over a frozen array
+
+```babble
+def a: shared array of string = freeze(array.of("hello"))
+def xs = java.util.Arrays.asList(a)
+xs.set(0, "MUTATED")
+println(a.get(0))
+```
+
+```error
+Cannot call mut method set on const shared value
+```
+
+## Collections.synchronizedList must not yield a mutable wrapper over a frozen list
+
+```babble
+def fl: shared list of int = freeze(list of int (1, 2))
+def sl = java.util.Collections.synchronizedList(fl)
+sl.add(3)
+println(fl.size())
+```
+
+```error
+Cannot call mut method add on const shared value
+```
+
+## Frozen map entry from entrySet().iterator().next() must not allow setValue
+
+```babble
+def fm: shared map of (string, int) = freeze(map(entry("a", 1)))
+def e = fm.entrySet().iterator().next()
+e.setValue(999)
+println(fm.get("a"))
+```
+
+```error
+Cannot call mut method setValue on const borrowed value
+```
+
+## Frozen list of mut Box must not yield mutable elements via iterator().next()
+
+```babble
+def fl: shared list of (mut Box) = freeze(list of (mut Box) (Box(1)))
+def b = fl.iterator().next()
+b.v = 999
+println(fl.get(0).v)
+```
+
+```error
+Cannot assign to field .v through const shared reference
+```
+
+## Returning listIterator from helper must not allow mutating frozen list
+
+```babble
+def getIter = fn (xs: shared list of int): mut borrowed java.util.ListIterator of int -> (xs.listIterator())
+def fl: shared list of int = freeze(list of int (1, 2))
+def it = getIter(fl)
+it.add(99)
+println(fl.size())
+```
+
+```error
+Cannot call mut method it.add on iterator over const shared value
+```
+
+## Bound listIterator().add passed to calling f must not mutate frozen list
+
+```babble
+def run = fn calling f (f: fn (int): null) -> (f(999))
+def fl: shared list of int = freeze(list of int (1, 2))
+def it = fl.listIterator()
+run(it.add)
+println(fl.size())
+```
+
+```error
+Cannot call mut method on const shared value
+```
+
+## For-loop element capability must respect iterator().next() return capability
+
+```babble
+def FIter of T = class (def fb: shared Box, def d: T) (
+    def iterator = fn () -> (
+        def s = this.fb
+        object (
+            var done = false
+            def hasNext = fn (): bool -> (not this.done)
+            def next = fn mut (): shared Box -> (this.done = true; s)
+        )
+    )
+)
+def f: shared Box = freeze(Box(1))
+for x in FIter of (mut shared Box) (f, Box(2)) then (x.v = 999)
+```
+
+```error
+Cannot assign to field .v through const shared reference
+```

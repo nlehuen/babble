@@ -273,3 +273,243 @@ def cmpWithTry = fn (a: T, fail: bool): int -> (
 assert(cmpWithTry(T.A, false) == -2)
 assert(cmpWithTry(T.A, true) == -1)
 ```
+
+## Local enum with runtime duplicate check must not be certified nothrow
+
+```babble
+def id = fn nothrow (x: int): int -> ( x )
+def boom = fn nothrow (): int -> (
+    def E = enum of int ( def A = id(1); def B = id(1) )
+    E.A.value
+)
+try ( discard(boom()) ) catch e: java.lang.Throwable then ( println(e.getMessage()) )
+```
+
+```error
+Function boom declared nothrow violates nothrow guarantee
+```
+
+## Local enum with throwing static block must not be certified nothrow
+
+```babble
+def boom = fn nothrow (): int -> (
+    def E = enum ( def A ) static ( throw exception("boom") )
+    E.A.ordinal
+)
+try ( discard(boom()) ) catch e: java.lang.Throwable then ( println(e.getMessage()) )
+```
+
+```error
+Function boom declared nothrow violates nothrow guarantee
+```
+
+## Try inside EnumRange start bound must pass bytecode verification and preserve parity
+
+```babble
+def E = enum ( def A; def B; def C )
+def makeRange = fn (fail: bool): range of E -> (
+    (try ( if fail then (throw exception("x")) else (E.A) ) catch e then ( E.B ))..E.C
+)
+println(makeRange(true))
+```
+
+```stdout
+B..C
+```
+
+## Bound enum compareTo and toString must behave identically across all backends
+
+```babble
+def E = enum ( def A; def B )
+def f = E.A.compareTo
+def g = E.A.toString
+println("" + f(E.B) + ":" + g())
+```
+
+```stdout
+-1:A
+```
+
+## Enum custom toString with default parameter must work identically on Wasm
+
+```babble
+def E = enum (
+    def A
+    def toString = fn (p: string = "p:"): string -> ( p + this.name )
+)
+println("" + E.A)
+```
+
+```stdout
+p:A
+```
+
+## Enum custom overloaded toString must work identically across backends
+
+```babble
+def E = enum (
+    def A
+    def toString = overload (
+        fn (): string -> ( "ov:" + this.name ),
+        fn (p: string): string -> ( p + this.name )
+    )
+)
+println("" + E.A)
+```
+
+```stdout
+ov:A
+```
+
+## Max-int step in enum range pattern must not overflow and crash compiler
+
+```babble
+def D = enum ( def A; def B; def C )
+def f = fn (d: D): int -> (
+    match d
+    case (D.B..D.C).step(2147483647) then ( 1 )
+    else ( 2 )
+)
+println(f(D.B))
+```
+
+```stdout
+1
+```
+
+## Negative long step in enum range pattern must be rejected consistently across modes
+
+```babble
+def D = enum ( def A; def B; def C )
+def f = fn (d: D): int -> (
+    match d
+    case (D.A..D.C).step(-4294967295L) then ( 1 )
+    else ( 2 )
+)
+println(f(D.B))
+```
+
+```error
+Enum range step must be int, got long
+```
+
+## 2^32 long step in enum range pattern must be rejected consistently across modes
+
+```babble
+def D = enum ( def A; def B; def C )
+def f = fn (d: D): int -> (
+    match d
+    case (D.A..D.B).step(4294967296L) then ( 1 )
+    else ( 2 )
+)
+println(f(D.C))
+println(f(D.B))
+```
+
+```error
+Enum range step must be int, got long
+```
+
+## Enum implementing Comparable of incompatible type must be rejected at compile time
+
+```babble
+def E = enum implements java.lang.Comparable of string ( def A; def B )
+def f = fn (c: java.lang.Comparable of string): int -> ( c.compareTo("hello") )
+println(f(E.A))
+```
+
+```error
+Type error: expected (p0: string): int, got nothrow (other: shared E): int
+```
+
+## Forward enum constant read via helper must not leak null or diverge across modes
+
+```babble
+def leak = fn (): string -> ( E.B.value )
+def E = enum of string (
+    def A = leak()
+    def B = "hello"
+)
+println(E.A.value.length())
+```
+
+```error
+Name used before definition: E
+```
+
+## Forward enum constant read via this.values() must not leak null or diverge across modes
+
+```babble
+def E = enum of string (
+    def A = this.values().get(1).value
+    def B = "hello"
+)
+println(E.A.value.length())
+```
+
+```error
+Cannot reference enum member before constants are initialized: values
+```
+
+## Top-level enum TDZ must not be skipped by pure-receiver fast path
+
+```babble
+def getA = fn (): E -> ( E.A )
+def x = getA()
+def id = fn (s: string): string -> ( s )
+def E = enum of string ( def A = id("hello") )
+println(x.value.length())
+```
+
+```error
+Name used before definition: E
+```
+
+## Matching null against uninitialized enum must preserve TDZ parity
+
+```babble
+def f = fn (x: E?): string -> (
+    match x
+    case E.A then ( "MATCHED_A:" + x.name )
+    case null then ( "null" )
+    else ( "other" )
+)
+println(f(null))
+def E = enum ( def A; def B )
+```
+
+```error
+Name used before definition: E
+```
+
+## Recursion inside local enum constant initializer must not be certified terminating
+
+```babble
+def loop = fn nothrow (): int -> (
+    def E = enum of int (
+        def A = loop()
+    )
+    E.A.value
+)
+discard(loop())
+println("ESCAPED")
+```
+
+```error
+Stack overflow
+```
+
+## Recursion inside local enum static block must not be certified terminating
+
+```babble
+def loop = fn nothrow (): int -> (
+    def E = enum ( def A ) static ( discard(loop()) )
+    E.A.ordinal
+)
+discard(loop())
+println("ESCAPED")
+```
+
+```error
+Stack overflow
+```
