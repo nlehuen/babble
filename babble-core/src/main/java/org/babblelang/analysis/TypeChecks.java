@@ -85,35 +85,56 @@ final class TypeChecks {
         this.analysis = pass.analysis;
     }
 
+    private void recordError(String message, ParserRuleContext ctx) {
+        String src = analysis.sourceName();
+        analysis.recordError(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        AstSpans.of(src, ctx),
+                        org.babblelang.diagnostics.Severity.ERROR,
+                        src));
+    }
+
+    private void recordError(String message, int line) {
+        String src = analysis.sourceName();
+        analysis.recordError(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        org.babblelang.common.SourceSpan.lineOnly(src, line),
+                        org.babblelang.diagnostics.Severity.ERROR,
+                        src));
+    }
+
     void run() {
         for (BlockScopes.PendingAssignment assignment : pass.assignments) {
             ParserRuleContext definition = resolveName(assignment.name(), assignment.scope());
             if (definition instanceof BabbleParser.ForExpressionContext) {
-                throw new AnalysisException(
+                recordError(
                         "Cannot assign to loop variable: " + assignment.name(),
-                        assignment.ctx().lhs.getStart().getLine());
+                        assignment.ctx().lhs);
+                continue;
             }
             if (definition instanceof BabbleParser.CatchClauseContext) {
-                throw new AnalysisException(
+                recordError(
                         "Cannot assign to catch parameter: " + assignment.name(),
-                        assignment.ctx().lhs.getStart().getLine());
+                        assignment.ctx().lhs);
+                continue;
             }
             if (definition instanceof BabbleParser.BindingPatternContext
                     || definition instanceof BabbleParser.RestPatternContext
                     || definition instanceof BabbleParser.ElseClauseContext) {
-                throw new AnalysisException(
+                recordError(
                         "Cannot assign to pattern variable: " + assignment.name(),
-                        assignment.ctx().lhs.getStart().getLine());
+                        assignment.ctx().lhs);
+                continue;
             }
             if (definition instanceof BabbleParser.DefExpressionContext def && def.VAR() == null) {
-                throw new AnalysisException(
-                        "Cannot assign to def: " + assignment.name(),
-                        assignment.ctx().lhs.getStart().getLine());
+                recordError("Cannot assign to def: " + assignment.name(), assignment.ctx().lhs);
+                continue;
             }
             if (ScopeAnalysis.isParamDecl(definition) && !ScopeAnalysis.isVar(definition)) {
-                throw new AnalysisException(
-                        "Cannot assign to parameter: " + assignment.name(),
-                        assignment.ctx().lhs.getStart().getLine());
+                recordError(
+                        "Cannot assign to parameter: " + assignment.name(), assignment.ctx().lhs);
             }
         }
         for (TypeNode type : pass.types) {
@@ -520,13 +541,14 @@ final class TypeChecks {
             TypeNode.Member member = type.members.get(requirement.name());
             if (member != null) {
                 if (member.isPrivate()) {
-                    throw new AnalysisException(
+                    recordError(
                             type.name
                                     + "."
                                     + member.name
                                     + " is private and cannot implement "
                                     + required,
-                            member.declaration.getStart().getLine());
+                            member.declaration);
+                    continue;
                 }
                 // A Java method needs a Babble method: a field holding a function doesn't count.
                 if (requirement.java() == null || member.isMethod()) {
@@ -535,7 +557,7 @@ final class TypeChecks {
             } else if (defaults.containsKey(requirement.name())) {
                 continue;
             }
-            throw new AnalysisException(type.name + " does not implement " + required, type.line());
+            recordError(type.name + " does not implement " + required, type.ctx);
         }
 
         Map<String, BabbleParser.FunctionLiteralContext> methods = new LinkedHashMap<>();
@@ -610,7 +632,7 @@ final class TypeChecks {
                             max == Integer.MAX_VALUE
                                     ? "at least " + min
                                     : (min == max ? String.valueOf(min) : min + " to " + max);
-                    throw new AnalysisException(
+                    recordError(
                             owner
                                     + "."
                                     + method.getName()
@@ -631,7 +653,6 @@ final class TypeChecks {
     private void resolveSuper(BlockScopes.PendingSuper pending) {
         TypeNode owner = pending.owner();
         String member = pending.member();
-        int line = pending.ctx().getStart().getLine();
         BabbleParser.TypeContext qualifier = pending.ctx().qualifier;
         String relation = owner.isInterface() ? "extended" : "implemented";
 
@@ -639,12 +660,15 @@ final class TypeChecks {
             Object target = resolveType(qualifier, pending.scope(), owner.isInterface());
             int index = indexOf(owner.parents, target);
             if (index < 0) {
-                throw new AnalysisException(
-                        name(target) + " is not " + relation + " directly by " + owner.name, line);
+                recordError(
+                        name(target) + " is not " + relation + " directly by " + owner.name,
+                        pending.ctx());
+                return;
             }
             Provider provider = defaultsOf(target).get(member);
             if (provider == null) {
-                throw noDefault(target, member, line);
+                recordError(noDefaultMessage(target, member), pending.ctx());
+                return;
             }
             pass.superProviders.put(pending.ctx(), provider);
             analysis.hierarchy().setSuperTarget(pending.ctx(), qualifier);
@@ -664,17 +688,19 @@ final class TypeChecks {
         if (providers.isEmpty()) {
             for (Object parent : owner.parents) {
                 if (declares(parent, member)) {
-                    throw noDefault(parent, member, line);
+                    recordError(noDefaultMessage(parent, member), pending.ctx());
+                    return;
                 }
             }
-            throw new AnalysisException("No default " + member + " to call", line);
+            recordError("No default " + member + " to call", pending.ctx());
+            return;
         }
         if (providers.size() > 1) {
             List<String> names = new ArrayList<>();
             for (int index : providers.values()) {
                 names.add(owner.parentTypes.get(index).getText());
             }
-            throw new AnalysisException(
+            recordError(
                     "Ambiguous super."
                             + member
                             + ": "
@@ -684,7 +710,8 @@ final class TypeChecks {
                             + ")."
                             + member
                             + "()",
-                    line);
+                    pending.ctx());
+            return;
         }
         Map.Entry<Provider, Integer> chosen = providers.entrySet().iterator().next();
         pass.superProviders.put(pending.ctx(), chosen.getKey());
@@ -712,11 +739,11 @@ final class TypeChecks {
                 memberName);
     }
 
-    private AnalysisException noDefault(Object parent, String member, int line) {
+    private String noDefaultMessage(Object parent, String member) {
         if (declares(parent, member)) {
-            return new AnalysisException(name(parent) + "." + member + " has no default", line);
+            return name(parent) + "." + member + " has no default";
         }
-        return new AnalysisException("No default " + member + " to call", line);
+        return "No default " + member + " to call";
     }
 
     private static int indexOf(List<Object> parents, Object target) {
@@ -737,23 +764,23 @@ final class TypeChecks {
      * runtime reports it with the same message.
      */
     private void checkAccess(BlockScopes.PendingAccess access) {
-        int line = access.ctx().getStart().getLine();
         if (ScopeAnalysis.unwrap(access.receiver()) instanceof BabbleParser.ThisExpressionContext) {
             ScopeNode thisScope = BlockScopes.thisScope(access.scope());
             if (thisScope.kind == ScopeNode.Kind.INTERFACE_BODY) {
                 if (!isInterfaceMember(thisScope.type, access.member())) {
-                    throw new AnalysisException(
-                            access.member() + " is not a member of " + thisScope.type.name, line);
+                    recordError(
+                            access.member() + " is not a member of " + thisScope.type.name,
+                            access.ctx());
+                    return;
                 }
                 if (access.assignment()) {
                     org.babblelang.analysis.model.TypeDescriptor.Member member =
                             MemberTypes.findMember(thisScope.type.descriptor, access.member());
                     if (member == null || member.isMethod()) {
-                        throw new AnalysisException(
-                                "Cannot assign method: " + access.member(), line);
+                        recordError("Cannot assign method: " + access.member(), access.ctx());
+                        return;
                     }
-                    throw new AnalysisException(
-                            "Cannot assign to def member: " + access.member(), line);
+                    recordError("Cannot assign to def member: " + access.member(), access.ctx());
                 }
             } else if (access.assignment()
                     && (thisScope.kind == ScopeNode.Kind.CLASS_BODY
@@ -761,7 +788,8 @@ final class TypeChecks {
                             || thisScope.kind == ScopeNode.Kind.INIT_BODY)) {
                 TypeNode.Member member = thisScope.type.members.get(access.member());
                 if (member != null && member.isMethod()) {
-                    throw new AnalysisException("Cannot assign method: " + access.member(), line);
+                    recordError("Cannot assign method: " + access.member(), access.ctx());
+                    return;
                 }
                 boolean inDirectInit = BlockScopes.isInDirectInit(access.scope());
                 boolean isUninitializedField =
@@ -769,23 +797,20 @@ final class TypeChecks {
                                 && thisScope.type.uninitializedFields.contains(access.member());
                 if (thisScope.type.kind == ClassShape.Kind.VALUE_CLASS) {
                     if (!isUninitializedField) {
-                        throw new AnalysisException(
-                                "Value members are read-only: " + access.member(), line);
+                        recordError(
+                                "Value members are read-only: " + access.member(), access.ctx());
                     }
                 } else if (member != null && !member.isMutable() && !isUninitializedField) {
-                    throw new AnalysisException(
-                            "Cannot assign to def member: " + access.member(), line);
+                    recordError("Cannot assign to def member: " + access.member(), access.ctx());
                 }
             } else if (access.assignment() && thisScope.kind == ScopeNode.Kind.STATIC_BODY) {
                 TypeNode.Member member = thisScope.type.statics.get(access.member());
                 if (member != null) {
                     if (member.isMethod()) {
-                        throw new AnalysisException(
-                                "Cannot assign method: " + access.member(), line);
-                    }
-                    if (!member.isMutable()) {
-                        throw new AnalysisException(
-                                "Cannot assign to def member: " + access.member(), line);
+                        recordError("Cannot assign method: " + access.member(), access.ctx());
+                    } else if (!member.isMutable()) {
+                        recordError(
+                                "Cannot assign to def member: " + access.member(), access.ctx());
                     }
                 }
             }
@@ -809,19 +834,16 @@ final class TypeChecks {
             return;
         }
         if (member.isPrivate()) {
-            throw new AnalysisException(access.member() + " is private", line);
+            recordError(access.member() + " is private", access.ctx());
+            return;
         }
         if (access.assignment()) {
             if (member.isMethod()) {
-                throw new AnalysisException("Cannot assign method: " + access.member(), line);
-            }
-            if (type.kind == ClassShape.Kind.VALUE_CLASS) {
-                throw new AnalysisException(
-                        "Value members are read-only: " + access.member(), line);
-            }
-            if (!member.isMutable()) {
-                throw new AnalysisException(
-                        "Cannot assign to def member: " + access.member(), line);
+                recordError("Cannot assign method: " + access.member(), access.ctx());
+            } else if (type.kind == ClassShape.Kind.VALUE_CLASS) {
+                recordError("Value members are read-only: " + access.member(), access.ctx());
+            } else if (!member.isMutable()) {
+                recordError("Cannot assign to def member: " + access.member(), access.ctx());
             }
         }
     }

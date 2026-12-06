@@ -184,4 +184,79 @@ public class DiagnosticRendererTestCase {
         Assertions.assertTrue(ColorMode.ALWAYS.useColor(false, "1"));
         Assertions.assertFalse(ColorMode.NEVER.useColor(true, null));
     }
+
+    @Test
+    public void richSyntaxDiagnosticsAndPerPassAccumulation() throws Exception {
+        var engine =
+                (org.babblelang.engine.BabbleScriptEngine)
+                        org.babblelang.engine.BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+
+        // 1. Unclosed '(' produces E0011 with secondary opening-delimiter span.
+        String unclosedSrc = "def f = fn (x: int): int -> (\n  x + 1\n";
+        var unclosedEx =
+                Assertions.assertThrows(
+                        org.babblelang.engine.DiagnosticScriptException.class,
+                        () ->
+                                org.babblelang.engine.BabbleScriptEngine.parseSource(
+                                        unclosedSrc, "m.ba"));
+        Assertions.assertEquals(1, unclosedEx.diagnostics().size());
+        Diagnostic unclosedDiag = unclosedEx.diagnostics().get(0);
+        Assertions.assertEquals(DiagnosticCode.E0011, unclosedDiag.code());
+        Assertions.assertEquals(1, unclosedDiag.secondary().size());
+        Assertions.assertTrue(unclosedDiag.secondary().get(0).label().contains("'(' opened here"));
+
+        // 2. Common mistake: `def x == 1` gets actionable help hint.
+        var eqEx =
+                Assertions.assertThrows(
+                        org.babblelang.engine.DiagnosticScriptException.class,
+                        () ->
+                                org.babblelang.engine.BabbleScriptEngine.parseSource(
+                                        "def x == 1", "m.ba"));
+        Assertions.assertTrue(
+                eqEx.diagnostics().get(0).helps().stream().anyMatch(h -> h.contains("not '=='")),
+                eqEx.diagnostics().toString());
+
+        // 3. Per-pass multi-error accumulation in BlockScopes (Pass 1).
+        var scopeCtx = new javax.script.SimpleScriptContext();
+        scopeCtx.setErrorWriter(new java.io.StringWriter());
+        var scopeEx =
+                Assertions.assertThrows(
+                        org.babblelang.engine.TypeCheckException.class,
+                        () -> engine.eval("def x = 1\ndef x = 2\nreturn 1\nbreak\n", scopeCtx));
+        Assertions.assertTrue(
+                scopeEx.diagnostics().size() >= 3,
+                "Expected >= 3 accumulated Pass-1 errors, got " + scopeEx.diagnostics());
+
+        // 4. Per-pass multi-error accumulation in TypeChecks (Pass 2).
+        var checkEx =
+                Assertions.assertThrows(
+                        org.babblelang.engine.TypeCheckException.class,
+                        () -> engine.eval("def a = 1\ndef b = 2\na = 3\nb = 4\n", scopeCtx));
+        Assertions.assertEquals(2, checkEx.diagnostics().size(), checkEx.diagnostics().toString());
+
+        // 5. Levenshtein suggestion on undefined name + cross-module provenance span.
+        var typoEx =
+                Assertions.assertThrows(
+                        org.babblelang.engine.TypeCheckException.class,
+                        () -> engine.eval("pritnln(1)", scopeCtx));
+        Assertions.assertTrue(
+                typoEx.diagnostics().get(0).helps().stream().anyMatch(h -> h.contains("println")),
+                typoEx.diagnostics().toString());
+
+        engine.put(
+                org.babblelang.engine.BabbleScriptEngine.MODULE_SOURCE,
+                new org.babblelang.engine.MapModuleSource(
+                        Map.of("lib.ba", "export def greet = fn (n: int): int -> ( n + 1 )\n")));
+        var xmodEx =
+                Assertions.assertThrows(
+                        org.babblelang.engine.TypeCheckException.class,
+                        () ->
+                                engine.eval(
+                                        "def lib = import(\"lib.ba\")\nlib.greet(\"hi\")\n",
+                                        scopeCtx));
+        Assertions.assertTrue(
+                xmodEx.diagnostics().get(0).secondary().stream()
+                        .anyMatch(ls -> "lib.ba".equals(ls.span().sourceName())),
+                xmodEx.diagnostics().toString());
+    }
 }

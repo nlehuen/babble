@@ -10,6 +10,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.parser.BabbleParser;
 
 /**
@@ -63,14 +64,18 @@ final class TypedModuleSummary {
                     Map.of(),
                     Map.of(),
                     Map.of(),
+                    Map.of(),
+                    Map.of(),
                     AxiomData.AxiomTable.EMPTY,
                     null);
 
     private final Map<String, Type> exports;
+    private final Map<String, SourceSpan> exportSpans;
     private final Map<String, Object> staticSingletons;
     private final Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars;
     private final Map<TypeDescriptor, List<Type>> parentTypes;
     private final Map<TypeDescriptor, Map<String, Type>> memberTypes;
+    private final Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans;
     private final Map<TypeDescriptor, List<Type.Parameter>> constructorParams;
     private final Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries;
     private final Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures;
@@ -80,10 +85,12 @@ final class TypedModuleSummary {
 
     TypedModuleSummary(
             Map<String, Type> exports,
+            Map<String, SourceSpan> exportSpans,
             Map<String, Object> staticSingletons,
             Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars,
             Map<TypeDescriptor, List<Type>> parentTypes,
             Map<TypeDescriptor, Map<String, Type>> memberTypes,
+            Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans,
             Map<TypeDescriptor, List<Type.Parameter>> constructorParams,
             Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries,
             Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures,
@@ -92,10 +99,12 @@ final class TypedModuleSummary {
             Session session) {
         this.session = session;
         this.exports = exports != null ? Map.copyOf(exports) : Map.of();
+        this.exportSpans = exportSpans != null ? Map.copyOf(exportSpans) : Map.of();
         this.staticSingletons = staticSingletons != null ? Map.copyOf(staticSingletons) : Map.of();
         this.typeNodeVars = typeNodeVars != null ? typeNodeVars : Map.of();
         this.parentTypes = parentTypes != null ? parentTypes : Map.of();
         this.memberTypes = memberTypes != null ? memberTypes : Map.of();
+        this.memberSpans = memberSpans != null ? memberSpans : Map.of();
         this.constructorParams = constructorParams != null ? constructorParams : Map.of();
         this.constructorSummaries = constructorSummaries != null ? constructorSummaries : Map.of();
         this.constructorSignatures =
@@ -110,7 +119,9 @@ final class TypedModuleSummary {
      * the following inputs read of its declarations.
      */
     static TypedModuleSummary build(BlockScopes pass, TypeChecker checker, StaticRefs refs) {
+        String sourceName = pass.analysis.sourceName();
         Map<String, Type> exports = new LinkedHashMap<>();
+        Map<String, SourceSpan> exportSpans = new LinkedHashMap<>();
         Map<String, Object> staticSingletons = new LinkedHashMap<>();
         for (Map.Entry<String, ParserRuleContext> entry : pass.fileScope.names.entrySet()) {
             String name = entry.getKey();
@@ -118,6 +129,12 @@ final class TypedModuleSummary {
             Type t = checker.typeOfDeclaration(decl);
             if (t != null) {
                 exports.put(name, t);
+            }
+            if (decl != null) {
+                SourceSpan sp = AstSpans.of(sourceName, decl);
+                if (sp.hasLocation()) {
+                    exportSpans.put(name, sp);
+                }
             }
             if (decl instanceof BabbleParser.DefExpressionContext def
                     && !checker.isReassigned(def)) {
@@ -130,6 +147,7 @@ final class TypedModuleSummary {
         Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars = new IdentityHashMap<>();
         Map<TypeDescriptor, List<Type>> parentTypes = new IdentityHashMap<>();
         Map<TypeDescriptor, Map<String, Type>> memberTypes = new IdentityHashMap<>();
+        Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans = new IdentityHashMap<>();
         Map<TypeDescriptor, List<Type.Parameter>> constructorParams = new IdentityHashMap<>();
         Map<TypeDescriptor, EffectChecker.CallableSummary> constructorSummaries =
                 new IdentityHashMap<>();
@@ -149,10 +167,18 @@ final class TypedModuleSummary {
                 parentTypes.put(desc, List.copyOf(parents));
             }
             Map<String, Type> members = new LinkedHashMap<>();
+            Map<String, SourceSpan> mSpans = new LinkedHashMap<>();
             for (TypeDescriptor.Member m : desc.members.values()) {
                 Type t = checker.memberType(desc, m);
                 if (t != null) {
                     members.put(m.name, t);
+                }
+                TypeNode.Member astMember = node.members.get(m.name);
+                if (astMember != null && astMember.declaration != null) {
+                    SourceSpan sp = AstSpans.of(sourceName, astMember.declaration);
+                    if (sp.hasLocation()) {
+                        mSpans.put(m.name, sp);
+                    }
                 }
             }
             for (TypeDescriptor.Member m : desc.statics.values()) {
@@ -160,9 +186,19 @@ final class TypedModuleSummary {
                 if (t != null) {
                     members.put(m.name, t);
                 }
+                TypeNode.Member astMember = node.statics.get(m.name);
+                if (astMember != null && astMember.declaration != null) {
+                    SourceSpan sp = AstSpans.of(sourceName, astMember.declaration);
+                    if (sp.hasLocation()) {
+                        mSpans.put(m.name, sp);
+                    }
+                }
             }
             if (!members.isEmpty()) {
                 memberTypes.put(desc, Map.copyOf(members));
+            }
+            if (!mSpans.isEmpty()) {
+                memberSpans.put(desc, Map.copyOf(mSpans));
             }
             if (node.ctx instanceof BabbleParser.ClassExpressionContext) {
                 List<Type.Parameter> params = checker.constructorParameters(desc, 0);
@@ -221,10 +257,12 @@ final class TypedModuleSummary {
         }
         return new TypedModuleSummary(
                 exports,
+                exportSpans,
                 staticSingletons,
                 typeNodeVars,
                 parentTypes,
                 memberTypes,
+                memberSpans,
                 constructorParams,
                 constructorSummaries,
                 constructorSignatures,
@@ -303,6 +341,15 @@ final class TypedModuleSummary {
 
     Type exportType(String name) {
         return exports.get(name);
+    }
+
+    SourceSpan exportSpan(String name) {
+        return exportSpans.get(name);
+    }
+
+    SourceSpan memberSpan(TypeDescriptor node, String member) {
+        Map<String, SourceSpan> spans = memberSpans.get(node);
+        return spans != null ? spans.get(member) : null;
     }
 
     Object staticSingleton(String name) {

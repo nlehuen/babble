@@ -397,7 +397,7 @@ final class TypedTreeEmitter {
                             TypedExpr.NoOpKind.AXIOM,
                             initBlockCallableIds.getOrDefault(c, -1),
                             Type.NULL,
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.TypeAliasExpressionContext c ->
                     noOp(c, TypedExpr.NoOpKind.TYPE_ALIAS);
@@ -430,7 +430,7 @@ final class TypedTreeEmitter {
                             List.of(),
                             results.overloadSelections.get(c),
                             typeOf(c),
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.CallContext c -> callsAndPatterns.buildCall(c);
             case BabbleParser.BlockExpressionContext c -> buildBlock(c.block(), c);
@@ -446,7 +446,7 @@ final class TypedTreeEmitter {
                             buildExpr(c.left),
                             buildExpr(c.right),
                             typeOf(c),
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.RangeExpressionContext c -> buildRangeExpr(c);
             case BabbleParser.IsExpressionContext c ->
@@ -456,7 +456,7 @@ final class TypedTreeEmitter {
                             results.isTargetTypes.get(c),
                             pass.analysis.lowering().isBuiltin(c),
                             Type.BOOL,
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.InExpressionContext c ->
                     new TypedExpr.In(
@@ -466,7 +466,7 @@ final class TypedTreeEmitter {
                             c.negated != null,
                             checker.matchTyper.membershipTargets().get(c),
                             Type.BOOL,
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.AsExpressionContext c ->
                     new TypedExpr.TypeCast(
@@ -476,7 +476,7 @@ final class TypedTreeEmitter {
                             results.declaredCapabilities.get(c),
                             results.asSamTargets.get(c),
                             typeOf(c),
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.AssignExpressionContext c -> buildAssign(c);
             case BabbleParser.NullContext c -> literal(c, TypedExpr.LiteralKind.NULL, null);
@@ -493,7 +493,7 @@ final class TypedTreeEmitter {
                         val,
                         c.getText(),
                         typeOf(c),
-                        spanOf(c),
+                        span(c),
                         origin(c));
             }
             case BabbleParser.FloatLiteralContext c ->
@@ -512,21 +512,21 @@ final class TypedTreeEmitter {
                             currentCallableId(),
                             buildExpr(c.expression()),
                             Type.NOTHING,
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.ForeverExpressionContext c ->
                     new TypedExpr.Forever(
                             nextNodeId++,
                             buildBlock(c.block(), null),
                             typeOf(c),
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.LiterallyExpressionContext c ->
                     new TypedExpr.Literally(
                             nextNodeId++,
                             buildBlock(c.block(), null),
                             typeOf(c),
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.BreakExpressionContext c ->
                     new TypedExpr.Break(
@@ -534,17 +534,17 @@ final class TypedTreeEmitter {
                             loopStack.peek(),
                             c.expression() != null ? buildExpr(c.expression()) : null,
                             Type.NOTHING,
-                            spanOf(c),
+                            span(c),
                             origin(c));
             case BabbleParser.ContinueExpressionContext c ->
                     new TypedExpr.Continue(
-                            nextNodeId++, loopStack.peek(), Type.NOTHING, spanOf(c), origin(c));
+                            nextNodeId++, loopStack.peek(), Type.NOTHING, span(c), origin(c));
             case BabbleParser.ThrowExpressionContext c ->
                     new TypedExpr.Throw(
                             nextNodeId++,
                             buildExpr(c.expression()),
                             Type.NOTHING,
-                            spanOf(c),
+                            span(c),
                             origin(c));
             default -> literal(ctx, TypedExpr.LiteralKind.NULL, null);
         };
@@ -567,7 +567,7 @@ final class TypedTreeEmitter {
                         false,
                         false,
                         typeOf(ctx),
-                        spanOf(ctx),
+                        span(ctx),
                         origin(ctx));
             }
         }
@@ -579,7 +579,7 @@ final class TypedTreeEmitter {
                 pass.analysis.isDefinitelyDefinedFromSessionOrPrelude(ctx, name),
                 pass.analysis.resolvesToFileScope(ctx, name),
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -643,7 +643,7 @@ final class TypedTreeEmitter {
                         pass.analysis.declaredFinals(block),
                         resolution != null && resolution.isNamespaceScope(block),
                         t,
-                        spanOf(originCtx),
+                        span(originCtx),
                         origin(originCtx));
         if (wrapperCtx == null) {
             recordExprFacts(block, blk);
@@ -662,7 +662,7 @@ final class TypedTreeEmitter {
         Type t = typeOf(originCtx);
         TypedExpr.If node =
                 new TypedExpr.If(
-                        nextNodeId++, cond, thenB, elseB, t, spanOf(originCtx), origin(originCtx));
+                        nextNodeId++, cond, thenB, elseB, t, span(originCtx), origin(originCtx));
         if (outer == null) {
             recordExprFacts(ctx, node);
         }
@@ -683,7 +683,7 @@ final class TypedTreeEmitter {
                 body,
                 isAcknowledgedByForever(ctx),
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -740,7 +740,7 @@ final class TypedTreeEmitter {
                 null,
                 body,
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -761,12 +761,12 @@ final class TypedTreeEmitter {
                             cc.type() != null,
                             results.catchTargetTypes.get(cc),
                             buildBlock(cc.catchBlock, null),
-                            spanOf(cc),
+                            span(cc),
                             origin(cc)));
         }
         TypedExpr fin = ctx.finallyBlock != null ? buildBlock(ctx.finallyBlock, null) : null;
         return new TypedExpr.Try(
-                nextNodeId++, tryBody, catches, fin, typeOf(ctx), spanOf(ctx), origin(ctx));
+                nextNodeId++, tryBody, catches, fin, typeOf(ctx), span(ctx), origin(ctx));
     }
 
     private TypedExpr buildMatch(BabbleParser.MatchExpressionContext ctx) {
@@ -779,7 +779,7 @@ final class TypedTreeEmitter {
                             bindings.resolveFrameBindings(cc),
                             cc.guard != null ? buildExpr(cc.guard) : null,
                             buildBlock(cc.armBlock, null),
-                            spanOf(cc),
+                            span(cc),
                             origin(cc)));
         }
         TypedExpr.TypedMatchElse elseArm = null;
@@ -792,7 +792,7 @@ final class TypedTreeEmitter {
                             : null;
             elseArm =
                     new TypedExpr.TypedMatchElse(
-                            eb, buildBlock(ec.elseBlock, null), spanOf(ec), origin(ec));
+                            eb, buildBlock(ec.elseBlock, null), span(ec), origin(ec));
         }
         boolean exhaustive = Boolean.TRUE.equals(checker.matchTyper.matchExhaustive().get(ctx));
         return new TypedExpr.Match(
@@ -802,7 +802,7 @@ final class TypedTreeEmitter {
                 elseArm,
                 exhaustive,
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -855,9 +855,9 @@ final class TypedTreeEmitter {
                 ctx.EXPORT() != null,
                 ctx.PRIVATE() != null,
                 init,
-                ctx.value != null ? spanOf(ctx.value) : null,
+                ctx.value != null ? span(ctx.value) : null,
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -873,8 +873,8 @@ final class TypedTreeEmitter {
         String compoundOp = Operators.compound(ctx.op.getText());
         String name = ScopeAnalysis.assignName(ctx);
         ParserRuleContext recvCtx = ScopeAnalysis.assignReceiver(ctx);
-        SourceSpan valueSpan = spanOf(ctx.value);
-        SourceSpan recvSpan = recvCtx != null ? spanOf(recvCtx) : null;
+        SourceSpan valueSpan = span(ctx.value);
+        SourceSpan recvSpan = recvCtx != null ? span(recvCtx) : null;
         TypedExpr rhs = buildExpr(ctx.value);
         if (compoundOp == null) {
             int assignWiden = results.widened.getOrDefault(ctx, 0);
@@ -898,7 +898,7 @@ final class TypedTreeEmitter {
                     rhs,
                     valueSpan,
                     typeOf(ctx),
-                    spanOf(ctx),
+                    span(ctx),
                     origin(ctx));
         }
         TypedExpr recv = buildExpr(recvCtx);
@@ -916,7 +916,7 @@ final class TypedTreeEmitter {
                     recvSpan,
                     valueSpan,
                     typeOf(ctx),
-                    spanOf(ctx),
+                    span(ctx),
                     origin(ctx));
         }
         int ownerTid = -1;
@@ -954,7 +954,7 @@ final class TypedTreeEmitter {
                 recvSpan,
                 valueSpan,
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -969,7 +969,7 @@ final class TypedTreeEmitter {
                 binding,
                 insideFunctionDepth > 0,
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -998,7 +998,7 @@ final class TypedTreeEmitter {
                 info,
                 decls.buildTypeRef(pass.analysis.hierarchy().superTarget(ctx), ctx),
                 t,
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1008,7 +1008,7 @@ final class TypedTreeEmitter {
                 currentCallableId(),
                 bindings.resolveRefBinding(ctx, "recurse"),
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1028,7 +1028,7 @@ final class TypedTreeEmitter {
                             ecb.canonicalName(),
                             ecb.ordinal(),
                             typeOf(ctx),
-                            spanOf(ctx),
+                            span(ctx),
                             origin(ctx));
                 }
             }
@@ -1054,12 +1054,12 @@ final class TypedTreeEmitter {
                     !isFrame && pass.analysis.resolvesToFileScope(ctx, name),
                     axiomCap,
                     typeOf(ctx),
-                    spanOf(ctx),
+                    span(ctx),
                     origin(ctx));
         }
         TypedExpr recv = buildExpr(ctx.nonOrExpr());
         boolean safe = ctx.safe != null;
-        SourceSpan recvSpan = spanOf(ctx.nonOrExpr());
+        SourceSpan recvSpan = span(ctx.nonOrExpr());
         if (!safe) {
             LoweringTargets.JavaFieldTarget jft =
                     LoweringAnalyzer.fieldReadTarget(recv.type(), name, checker.algebra);
@@ -1073,7 +1073,7 @@ final class TypedTreeEmitter {
                         jft.isStatic(),
                         recvSpan,
                         typeOf(ctx),
-                        spanOf(ctx),
+                        span(ctx),
                         origin(ctx));
             }
         }
@@ -1100,7 +1100,7 @@ final class TypedTreeEmitter {
                             ec.name(),
                             ec.ordinal(),
                             typeOf(ctx),
-                            spanOf(ctx),
+                            span(ctx),
                             origin(ctx));
                 }
             }
@@ -1127,7 +1127,7 @@ final class TypedTreeEmitter {
                     isStatic,
                     recvSpan,
                     typeOf(ctx),
-                    spanOf(ctx),
+                    span(ctx),
                     origin(ctx));
         }
         int ownerTid = ownerNode != null ? typeNodeIds.getOrDefault(ownerNode, -1) : -1;
@@ -1155,7 +1155,7 @@ final class TypedTreeEmitter {
                 isPrivate,
                 recvSpan,
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1165,7 +1165,7 @@ final class TypedTreeEmitter {
                 buildExpr(ctx.nonOrExpr()),
                 pass.analysis.lowering().nonNullAssertionTarget(ctx),
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1190,7 +1190,7 @@ final class TypedTreeEmitter {
                         parsed,
                         negText,
                         typeOf(ctx),
-                        spanOf(ctx),
+                        span(ctx),
                         origin(ctx));
             }
         }
@@ -1212,9 +1212,9 @@ final class TypedTreeEmitter {
                 kind,
                 operand,
                 bindings.resolveOperatorDispatch(ctx, opMethod, operand.type()),
-                spanOf(operandCtx),
+                span(operandCtx),
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1228,10 +1228,10 @@ final class TypedTreeEmitter {
                 left,
                 right,
                 bindings.resolveOperatorDispatch(ctx, Operators.method(op), left.type()),
-                spanOf(ctx.left),
-                spanOf(ctx.right),
+                span(ctx.left),
+                span(ctx.right),
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1244,10 +1244,10 @@ final class TypedTreeEmitter {
                 left,
                 right,
                 bindings.resolveOperatorDispatch(ctx, Operators.method("|"), left.type()),
-                spanOf(ctx.left),
-                spanOf(ctx.right),
+                span(ctx.left),
+                span(ctx.right),
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1261,7 +1261,7 @@ final class TypedTreeEmitter {
                 ctx.op.getText().equals("..<"),
                 elem != null ? elem : Type.INT,
                 t,
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
@@ -1270,7 +1270,7 @@ final class TypedTreeEmitter {
         if (!callablesById.containsKey(cid)) {
             decls.buildFunctionCallable(ctx, -1, null, false);
         }
-        return new TypedExpr.Lambda(nextNodeId++, cid, typeOf(ctx), spanOf(ctx), origin(ctx));
+        return new TypedExpr.Lambda(nextNodeId++, cid, typeOf(ctx), span(ctx), origin(ctx));
     }
 
     private TypedExpr buildOverloadLiteral(BabbleParser.OverloadExpressionContext ctx) {
@@ -1282,13 +1282,13 @@ final class TypedTreeEmitter {
             altIds.add(alt instanceof TypedExpr.Lambda lam ? lam.callableId() : -1);
         }
         return new TypedExpr.OverloadLiteral(
-                nextNodeId++, alts, altIds, typeOf(ctx), spanOf(ctx), origin(ctx));
+                nextNodeId++, alts, altIds, typeOf(ctx), span(ctx), origin(ctx));
     }
 
     private TypedExpr buildTypeDeclExpr(ParserRuleContext ctx) {
         TypeNode node = pass.typeNodes.get(ctx);
         int tid = node != null ? decls.ensureTypeDeclBuilt(node) : -1;
-        return new TypedExpr.TypeDeclExpr(nextNodeId++, tid, typeOf(ctx), spanOf(ctx), origin(ctx));
+        return new TypedExpr.TypeDeclExpr(nextNodeId++, tid, typeOf(ctx), span(ctx), origin(ctx));
     }
 
     int currentCallableId() {
@@ -1408,25 +1408,17 @@ final class TypedTreeEmitter {
                 value,
                 ctx != null ? ctx.getText() : null,
                 typeOf(ctx),
-                spanOf(ctx),
+                span(ctx),
                 origin(ctx));
     }
 
     private TypedExpr noOp(ParserRuleContext ctx, TypedExpr.NoOpKind kind) {
-        return new TypedExpr.NoOp(nextNodeId++, kind, -1, Type.NULL, spanOf(ctx), origin(ctx));
+        return new TypedExpr.NoOp(nextNodeId++, kind, -1, Type.NULL, span(ctx), origin(ctx));
     }
 
     private TypedExpr coreRef(ParserRuleContext ctx, TypedExpr.CoreRefKind kind, String name) {
         return new TypedExpr.CoreTypeRef(
-                nextNodeId++,
-                kind,
-                name,
-                false,
-                false,
-                false,
-                typeOf(ctx),
-                spanOf(ctx),
-                origin(ctx));
+                nextNodeId++, kind, name, false, false, false, typeOf(ctx), span(ctx), origin(ctx));
     }
 
     private static TypedExpr.ForProtocol mapForProtocol(TypeChecker.ForIterableInfo info) {
@@ -1478,6 +1470,10 @@ final class TypedTreeEmitter {
             stops[i] = tokens.get(i).getStopIndex();
         }
         return new SourceTokens(source, starts, stops);
+    }
+
+    SourceSpan span(ParserRuleContext ctx) {
+        return AstSpans.of(pass.analysis.sourceName(), ctx);
     }
 
     static SourceSpan spanOf(ParserRuleContext ctx) {

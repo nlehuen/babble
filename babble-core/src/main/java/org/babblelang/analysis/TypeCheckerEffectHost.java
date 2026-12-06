@@ -201,6 +201,11 @@ final class TypeCheckerEffectHost implements EffectHost {
         if (at == null || !at.hasLocation()) {
             return;
         }
-        checker.diagSink.warnings.add(new TypeChecker.Diagnostic(at.line(), at.column(), message));
+        checker.diagSink.addWarning(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        at,
+                        org.babblelang.diagnostics.Severity.WARNING,
+                        checker.pass.analysis.sourceName()));
     }
 }

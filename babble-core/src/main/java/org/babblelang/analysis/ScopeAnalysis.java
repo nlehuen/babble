@@ -31,6 +31,10 @@ public final class ScopeAnalysis {
     private final Set<String> exports = new LinkedHashSet<>();
     private final List<Warning> warnings = new ArrayList<>();
     private final List<Warning> typeDiagnostics = new ArrayList<>();
+    private final List<org.babblelang.diagnostics.Diagnostic> structuredWarnings =
+            new ArrayList<>();
+    private final List<org.babblelang.diagnostics.Diagnostic> structuredErrors = new ArrayList<>();
+    private String sourceName;
     private String resultType;
     private AnalysisSession session;
     private List<ModuleInterface> importedModules = List.of();
@@ -160,6 +164,15 @@ public final class ScopeAnalysis {
         return names != null && names.length > 0;
     }
 
+    void setSourceName(String sourceName) {
+        this.sourceName = sourceName;
+    }
+
+    /** Canonical display source name of the analysed file, if known. */
+    public String sourceName() {
+        return sourceName;
+    }
+
     void warn(String message, int line) {
         warn(message, line, -1);
     }
@@ -179,6 +192,47 @@ public final class ScopeAnalysis {
     /** The type checker's diagnostics, reported as errors before execution. */
     public List<Warning> typeDiagnostics() {
         return typeDiagnostics;
+    }
+
+    void addStructuredDiagnostic(org.babblelang.diagnostics.Diagnostic diagnostic) {
+        if (diagnostic == null) {
+            return;
+        }
+        org.babblelang.diagnostics.Diagnostic normalized =
+                sourceName != null ? diagnostic.withDefaultSourceName(sourceName) : diagnostic;
+        if (normalized.severity() == org.babblelang.diagnostics.Severity.WARNING) {
+            structuredWarnings.add(normalized);
+        } else {
+            structuredErrors.add(normalized);
+        }
+    }
+
+    /** Structured warnings carrying full {@link org.babblelang.common.SourceSpan}s and codes. */
+    public List<org.babblelang.diagnostics.Diagnostic> structuredWarnings() {
+        return structuredWarnings;
+    }
+
+    /** Structured errors carrying full {@link org.babblelang.common.SourceSpan}s and codes. */
+    public List<org.babblelang.diagnostics.Diagnostic> structuredErrors() {
+        return structuredErrors;
+    }
+
+    /**
+     * Records an error in both legacy {@link #typeDiagnostics()} and {@link #structuredErrors()}.
+     */
+    void recordError(org.babblelang.diagnostics.Diagnostic diagnostic) {
+        if (diagnostic == null) {
+            return;
+        }
+        org.babblelang.diagnostics.Diagnostic normalized =
+                sourceName != null ? diagnostic.withDefaultSourceName(sourceName) : diagnostic;
+        structuredErrors.add(normalized);
+        org.babblelang.common.SourceSpan sp = normalized.primarySpan();
+        typeDiagnostics.add(
+                new Warning(
+                        normalized.message(),
+                        sp.hasLocation() ? sp.line() : 0,
+                        sp.hasColumn() ? sp.column() : -1));
     }
 
     void setResultType(String type) {

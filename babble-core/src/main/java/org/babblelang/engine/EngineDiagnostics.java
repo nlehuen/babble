@@ -69,12 +69,24 @@ public final class EngineDiagnostics {
     public static List<Diagnostic> report(
             ScopeAnalysis scopes, String sourceName, ScriptContext context) {
         List<Diagnostic> warnings = new ArrayList<>();
-        for (ScopeAnalysis.Warning w : scopes.warnings()) {
-            warnings.add(fromWarning(w, Severity.WARNING, sourceName));
+        if (!scopes.structuredWarnings().isEmpty()) {
+            for (Diagnostic d : scopes.structuredWarnings()) {
+                warnings.add(d.withDefaultSourceName(sourceName));
+            }
+        } else {
+            for (ScopeAnalysis.Warning w : scopes.warnings()) {
+                warnings.add(fromWarning(w, Severity.WARNING, sourceName));
+            }
         }
         List<Diagnostic> errors = new ArrayList<>();
-        for (ScopeAnalysis.Warning d : scopes.typeDiagnostics()) {
-            errors.add(fromWarning(d, Severity.ERROR, sourceName));
+        if (!scopes.structuredErrors().isEmpty()) {
+            for (Diagnostic d : scopes.structuredErrors()) {
+                errors.add(d.withDefaultSourceName(sourceName));
+            }
+        } else {
+            for (ScopeAnalysis.Warning d : scopes.typeDiagnostics()) {
+                errors.add(fromWarning(d, Severity.ERROR, sourceName));
+            }
         }
         if (warnings.isEmpty() && errors.isEmpty()) {
             return List.of();

@@ -51,7 +51,15 @@ final class TypeChecker {
         }
     }
 
-    record Diagnostic(int line, int column, String message) {}
+    record Diagnostic(
+            int line,
+            int column,
+            String message,
+            org.babblelang.diagnostics.Diagnostic structured) {
+        Diagnostic(int line, int column, String message) {
+            this(line, column, message, null);
+        }
+    }
 
     record Widening(Type type, int line) {}
 
@@ -1949,15 +1957,19 @@ final class TypeChecker {
         if (!inFile(at)) {
             return;
         }
-        diagSink.addEffectDiagnostic(
-                at.getStart().getLine(), at.getStart().getCharPositionInLine() + 1, message);
+        diagSink.addEffectDiagnostic(DiagnosticHints.effectDiagnostic(message, at, this));
     }
 
     void effectDiagnostic(String message, org.babblelang.common.SourceSpan at) {
         if (at == null || !at.hasLocation()) {
             return;
         }
-        diagSink.addEffectDiagnostic(at.line(), at.column(), message);
+        diagSink.addEffectDiagnostic(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        at,
+                        org.babblelang.diagnostics.Severity.ERROR,
+                        pass.analysis.sourceName()));
     }
 
     ScopeNode occurrenceScopeOf(ParserRuleContext ctx) {
