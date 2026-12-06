@@ -50,6 +50,7 @@ public final class WasmFuncEmitter {
         public final Deque<LoopFrame> loops = new ArrayDeque<>();
         public final Deque<FinallyFrame> finallies = new ArrayDeque<>();
         public PrimitiveKind stackKind = PrimitiveKind.NONE;
+        public org.babblelang.ir.hir.ExprMeta currentExprMeta;
 
         EmitCtx(
                 WasmProgramLinker.ModuleLinkInfo modInfo,
@@ -529,10 +530,62 @@ public final class WasmFuncEmitter {
         varDefs.allocateLocalVar(v);
     }
 
+    public int siteId(HirExpr expr) {
+        return expr != null ? siteId(expr.meta()) : 0;
+    }
+
+    public int siteId(org.babblelang.ir.hir.ExprMeta meta) {
+        if (meta == null || ctx == null) {
+            return 0;
+        }
+        String modName = ctx.modInfo != null ? ctx.modInfo.input.displayName() : "<input>";
+        String sym = ctx.fn != null ? linker.userFuncSymbol(ctx.fn.funcIndex()) : "<module>";
+        return linker.spanTable().recordSite(meta, modName, sym);
+    }
+
+    public int siteIdForLine(int line) {
+        if (ctx == null) {
+            return 0;
+        }
+        if (ctx.currentExprMeta != null && (line <= 0 || ctx.currentExprMeta.line() == line)) {
+            return siteId(ctx.currentExprMeta);
+        }
+        String modName = ctx.modInfo != null ? ctx.modInfo.input.displayName() : "<input>";
+        return linker.spanTable().recordLine(modName, line);
+    }
+
     // ---------------------------------------------------------------- expression dispatch
 
     public void emitExpr(HirExpr expr) {
         ctx.stackKind = PrimitiveKind.NONE;
+        org.babblelang.ir.hir.ExprMeta prevMeta = ctx.currentExprMeta;
+        ctx.currentExprMeta = expr != null ? expr.meta() : null;
+        if (linker.isDebug()
+                && expr != null
+                && !(expr instanceof HirExpr.Block
+                        || expr instanceof HirExpr.Move
+                        || expr instanceof HirExpr.Freeze
+                        || expr instanceof HirExpr.Literally
+                        || expr instanceof HirExpr.Narrow
+                        || expr instanceof HirExpr.Convert
+                        || expr instanceof HirExpr.Widen
+                        || expr instanceof HirExpr.TypeApply)) {
+            org.babblelang.common.SourceSpan span = expr.meta().span();
+            if (span != null && span.hasLocation()) {
+                if (span.sourceName() == null && ctx.modInfo != null) {
+                    span = span.withSourceName(ctx.modInfo.input.displayName());
+                }
+                ctx.code.mark(span);
+            }
+        }
+        try {
+            emitExprSwitch(expr);
+        } finally {
+            ctx.currentExprMeta = prevMeta;
+        }
+    }
+
+    private void emitExprSwitch(HirExpr expr) {
         switch (expr) {
             case HirExpr.Const c -> emitConst(c);
             case HirExpr.IntParseFallback f -> emitIntParseFallback(f);
@@ -609,7 +662,7 @@ public final class WasmFuncEmitter {
                 rt.emitStringLit(
                         ctx.code,
                         "Not yet implemented in Wasm backend: " + expr.getClass().getSimpleName());
-                ctx.code.i32Const(expr.meta().line()).call(rt.fnThrowMsg).unreachable();
+                ctx.code.i32Const(siteId(expr)).call(rt.fnThrowMsg).unreachable();
                 ctx.stackKind = PrimitiveKind.NONE;
             }
         }
@@ -776,14 +829,14 @@ public final class WasmFuncEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
         } else {
             rt.emitStringLit(b, "Unsupported constant: " + v);
-            b.i32Const(line).call(rt.fnThrowMsg).unreachable();
+            b.i32Const(siteIdForLine(line)).call(rt.fnThrowMsg).unreachable();
             ctx.stackKind = PrimitiveKind.NONE;
         }
     }
 
     private void emitIntParseFallback(HirExpr.IntParseFallback f) {
         rt.emitStringLit(ctx.code, "For input string: \"" + f.text() + "\"");
-        ctx.code.i32Const(f.meta().line()).call(rt.fnThrowMsg).unreachable();
+        ctx.code.i32Const(siteId(f)).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -1085,7 +1138,7 @@ public final class WasmFuncEmitter {
                 return;
             }
             emitAs(rhs, target);
-            c.i32Const(line);
+            c.i32Const(siteIdForLine(line));
             if (target == PrimitiveKind.LONG) {
                 c.call(op == HirExpr.BinaryOp.MOD ? ops.fnFloorModLong : ops.fnFloorDivLong);
             } else {

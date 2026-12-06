@@ -19,6 +19,25 @@ public final class WasmWriter {
         0x01, 0x00, 0x00, 0x00
     };
 
+    /**
+     * Controls which subsections of the Wasm {@code name} custom section are emitted ({@code
+     * BIP062-D9}).
+     */
+    public enum NameSectionMode {
+        /** Omit the {@code name} custom section completely. */
+        NONE,
+        /** Release default: emit subsection 1 (function names) only for readable stack traces. */
+        FUNCTIONS_ONLY,
+        /** Debug ({@code -dbg}): emit all six subsections (0, 1, 2, 4, 7, 10). */
+        FULL
+    }
+
+    /**
+     * Encoded {@code .wasm} binary together with exact code-section byte-offset source mappings.
+     */
+    public record EncodedBinary(
+            byte[] wasmBytes, List<WasmSourceMapBuilder.CodeMapping> codeMappings) {}
+
     private WasmWriter() {}
 
     @TestOnly
@@ -27,12 +46,21 @@ public final class WasmWriter {
     }
 
     public static byte[] encode(WasmModule module, boolean includeDebugNames) {
+        return encodeWithMetadata(
+                        module,
+                        includeDebugNames ? NameSectionMode.FULL : NameSectionMode.NONE,
+                        null)
+                .wasmBytes();
+    }
+
+    public static EncodedBinary encodeWithMetadata(
+            WasmModule module, NameSectionMode nameMode, String sourceMappingUrl) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(4096);
         out.write(MAGIC_AND_VERSION, 0, MAGIC_AND_VERSION.length);
 
         // Wasm 3.0 strict section order:
         // 1 Type, 2 Import, 3 Function, 13 Tag, 6 Global, 7 Export, 8 Start, 9 Element, 12
-        // DataCount, 10 Code, 11 Data, 0 Custom(name)
+        // DataCount, 10 Code, 11 Data, 0 Custom(name, sourceMappingURL)
         if (!module.recGroups().isEmpty()) {
             writeSection(out, 1, encodeTypeSection(module));
         }
@@ -65,19 +93,49 @@ public final class WasmWriter {
             WasmLeb128.writeU32(sec, module.passiveDatas().size());
             writeSection(out, 12, sec.toByteArray());
         }
+        List<WasmSourceMapBuilder.CodeMapping> mappings = new ArrayList<>();
         if (!module.definedFuncs().isEmpty()) {
-            writeSection(out, 10, encodeCodeSection(module));
+            List<WasmSourceMapBuilder.CodeMapping> relMappings = new ArrayList<>();
+            byte[] codePayload = encodeCodeSection(module, relMappings);
+            int payloadStart = out.size() + 1 + uleb128Length(codePayload.length);
+            writeSection(out, 10, codePayload);
+            for (WasmSourceMapBuilder.CodeMapping m : relMappings) {
+                mappings.add(
+                        new WasmSourceMapBuilder.CodeMapping(
+                                payloadStart + m.wasmByteOffset(), m.span()));
+            }
         }
         if (!module.passiveDatas().isEmpty()) {
             writeSection(out, 11, encodeDataSection(module));
         }
-        if (includeDebugNames) {
-            byte[] nameSec = encodeNameSection(module);
+        NameSectionMode effectiveNameMode = nameMode != null ? nameMode : NameSectionMode.NONE;
+        if (effectiveNameMode != NameSectionMode.NONE) {
+            byte[] nameSec = encodeNameSection(module, effectiveNameMode);
             if (nameSec.length > 0) {
                 writeSection(out, 0, nameSec);
             }
         }
-        return out.toByteArray();
+        if (sourceMappingUrl != null && !sourceMappingUrl.isEmpty()) {
+            writeSection(out, 0, encodeSourceMappingUrlSection(sourceMappingUrl));
+        }
+        return new EncodedBinary(out.toByteArray(), List.copyOf(mappings));
+    }
+
+    private static int uleb128Length(int value) {
+        int v = value;
+        int len = 0;
+        do {
+            v >>>= 7;
+            len++;
+        } while (v != 0);
+        return len;
+    }
+
+    private static byte[] encodeSourceMappingUrlSection(String url) {
+        ByteArrayOutputStream sec = new ByteArrayOutputStream();
+        WasmLeb128.writeName(sec, "sourceMappingURL");
+        WasmLeb128.writeName(sec, url);
+        return sec.toByteArray();
     }
 
     private static void writeSection(ByteArrayOutputStream out, int id, byte[] payload) {
@@ -217,18 +275,30 @@ public final class WasmWriter {
         return sec.toByteArray();
     }
 
-    private static byte[] encodeCodeSection(WasmModule module) {
+    private static byte[] encodeCodeSection(
+            WasmModule module, List<WasmSourceMapBuilder.CodeMapping> relMappings) {
         ByteArrayOutputStream sec = new ByteArrayOutputStream();
         List<WasmModule.FuncDef> funcs = module.definedFuncs();
         WasmLeb128.writeU32(sec, funcs.size());
         for (WasmModule.FuncDef fn : funcs) {
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             encodeLocals(body, fn.locals());
-            encodeInstructions(body, fn.code().build());
+            List<WasmCodeBuilder.SourceMark> marks = fn.code().sourceMarks();
+            List<WasmSourceMapBuilder.CodeMapping> bodyMappings =
+                    marks.isEmpty() ? null : new ArrayList<>(marks.size());
+            encodeInstructions(body, fn.code().build(), marks, bodyMappings);
             body.write(0x0B); // end func
             byte[] bytes = body.toByteArray();
+            int bodyStartInSec = sec.size() + uleb128Length(bytes.length);
             WasmLeb128.writeU32(sec, bytes.length);
             sec.write(bytes, 0, bytes.length);
+            if (bodyMappings != null) {
+                for (WasmSourceMapBuilder.CodeMapping m : bodyMappings) {
+                    relMappings.add(
+                            new WasmSourceMapBuilder.CodeMapping(
+                                    bodyStartInSec + m.wasmByteOffset(), m.span()));
+                }
+            }
         }
         return sec.toByteArray();
     }
@@ -273,16 +343,17 @@ public final class WasmWriter {
         return sec.toByteArray();
     }
 
-    private static byte[] encodeNameSection(WasmModule module) {
+    private static byte[] encodeNameSection(WasmModule module, NameSectionMode mode) {
         ByteArrayOutputStream sec = new ByteArrayOutputStream();
         WasmLeb128.writeName(sec, "name");
         int headerLen = sec.size();
-        if (module.moduleName() != null && !module.moduleName().isEmpty()) {
+        boolean full = mode == NameSectionMode.FULL;
+        if (full && module.moduleName() != null && !module.moduleName().isEmpty()) {
             ByteArrayOutputStream sub = new ByteArrayOutputStream();
             WasmLeb128.writeName(sub, module.moduleName());
             writeSubSection(sec, 0, sub.toByteArray());
         }
-        // Subsection 1: function names
+        // Subsection 1: function names (emitted in both FUNCTIONS_ONLY and FULL)
         ByteArrayOutputStream fnSub = new ByteArrayOutputStream();
         int totalFuncs = module.totalFuncCount();
         List<Integer> namedFuncs = new ArrayList<>();
@@ -299,6 +370,9 @@ public final class WasmWriter {
                 WasmLeb128.writeName(fnSub, module.funcName(idx));
             }
             writeSubSection(sec, 1, fnSub.toByteArray());
+        }
+        if (!full) {
+            return sec.size() == headerLen ? new byte[0] : sec.toByteArray();
         }
         // Subsection 2: local names (indirect name map: funcIdx -> localIdx -> name)
         List<WasmModule.FuncDef> funcsWithNamedLocals = new ArrayList<>();
@@ -440,7 +514,29 @@ public final class WasmWriter {
     }
 
     private static void encodeInstructions(ByteArrayOutputStream out, List<WasmInstr> instrs) {
-        for (WasmInstr ins : instrs) {
+        encodeInstructions(out, instrs, List.of(), null);
+    }
+
+    private static void encodeInstructions(
+            ByteArrayOutputStream out,
+            List<WasmInstr> instrs,
+            List<WasmCodeBuilder.SourceMark> marks,
+            List<WasmSourceMapBuilder.CodeMapping> outMappings) {
+        int markPos = 0;
+        int markCount = marks != null ? marks.size() : 0;
+        for (int idx = 0; idx < instrs.size(); idx++) {
+            while (markPos < markCount && marks.get(markPos).instrIndex() < idx) {
+                markPos++;
+            }
+            if (outMappings != null
+                    && markPos < markCount
+                    && marks.get(markPos).instrIndex() == idx) {
+                outMappings.add(
+                        new WasmSourceMapBuilder.CodeMapping(
+                                out.size(), marks.get(markPos).span()));
+                markPos++;
+            }
+            WasmInstr ins = instrs.get(idx);
             switch (ins) {
                 case WasmInstr.Simple s -> {
                     if (s.op().prefix() != 0) {

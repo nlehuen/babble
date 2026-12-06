@@ -30,7 +30,18 @@ import java.util.concurrent.TimeoutException;
 public final class WasmExecWorker implements Closeable {
 
     public record RunOutcome(
-            boolean ok, boolean timedOut, String stdout, String stderr, String error) {}
+            boolean ok,
+            boolean timedOut,
+            String stdout,
+            String stderr,
+            String error,
+            String errorCode,
+            List<org.babblelang.common.BabbleFrame> frames) {
+        public RunOutcome(
+                boolean ok, boolean timedOut, String stdout, String stderr, String error) {
+            this(ok, timedOut, stdout, stderr, error, null, List.of());
+        }
+    }
 
     private static final String WORKER_JS =
             """
@@ -75,6 +86,8 @@ public final class WasmExecWorker implements Closeable {
                   stdout: stdoutChunks.join(''),
                   stderr: stderrChunks.join(''),
                   error: msg,
+                  errorCode: (err && err.babbleCode) ? String(err.babbleCode) : null,
+                  frames: (err && Array.isArray(err.babbleFrames)) ? err.babbleFrames : [],
                 };
               }
             }
@@ -217,7 +230,23 @@ public final class WasmExecWorker implements Closeable {
             String stdout = map.get("stdout") instanceof String s ? s : "";
             String stderr = map.get("stderr") instanceof String s ? s : "";
             String error = map.get("error") instanceof String s ? s : null;
-            return new RunOutcome(ok, false, stdout, stderr, error);
+            String errorCode = map.get("errorCode") instanceof String s ? s : null;
+            List<org.babblelang.common.BabbleFrame> frames = List.of();
+            if (map.get("frames") instanceof List<?> rawFrames && !rawFrames.isEmpty()) {
+                List<org.babblelang.common.BabbleFrame> parsed =
+                        new java.util.ArrayList<>(rawFrames.size());
+                for (Object item : rawFrames) {
+                    if (item instanceof Map<?, ?> fm) {
+                        String mod = fm.get("module") instanceof String ms ? ms : "<input>";
+                        String sym = fm.get("symbol") instanceof String ss ? ss : "<module>";
+                        int frameLine = fm.get("line") instanceof Number ln ? ln.intValue() : 0;
+                        boolean inl = Boolean.TRUE.equals(fm.get("inlined"));
+                        parsed.add(new org.babblelang.common.BabbleFrame(mod, sym, frameLine, inl));
+                    }
+                }
+                frames = List.copyOf(parsed);
+            }
+            return new RunOutcome(ok, false, stdout, stderr, error, errorCode, frames);
         } catch (IOException e) {
             destroyProcess();
             return new RunOutcome(false, false, "", "", "Wasm worker I/O error: " + e.getMessage());

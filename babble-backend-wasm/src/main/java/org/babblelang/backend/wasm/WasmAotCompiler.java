@@ -50,10 +50,38 @@ public final class WasmAotCompiler {
             List<Path> searchPath,
             Boolean allowStdOverride)
             throws ScriptException, IOException {
+        return compile(
+                main,
+                root,
+                outWasm,
+                target,
+                context,
+                optLevel,
+                false,
+                true,
+                wasmOpt,
+                searchPath,
+                allowStdOverride);
+    }
+
+    public static int compile(
+            Path main,
+            Path root,
+            Path outWasm,
+            CompilationTarget target,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            boolean wasmOpt,
+            List<Path> searchPath,
+            Boolean allowStdOverride)
+            throws ScriptException, IOException {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.setContext(context);
         engine.put(BabbleScriptEngine.MODE, "compile");
+        engine.put(BabbleCompiler.DEBUG, debug);
         if (optLevel != null) {
             engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
         }
@@ -68,23 +96,42 @@ public final class WasmAotCompiler {
                 engine.compileProgramToHir(
                         source, main.toAbsolutePath().normalize().toString(), target);
 
-        List<WasmProgramLinker.ModuleInput> inputs =
-                hirMods.stream()
-                        .map(m ->
-                                new WasmProgramLinker.ModuleInput(
-                                        m.id().key(),
-                                        m.id().displayName(),
-                                        m.hir(),
-                                        m.staticImportKeys()))
-                        .toList();
+        org.babblelang.diagnostics.SourceLookup stdLookup =
+                org.babblelang.engine.EngineDiagnostics.standardLibrarySourceLookup();
+        List<WasmProgramLinker.ModuleInput> inputs = new java.util.ArrayList<>(hirMods.size());
+        for (BabbleScriptEngine.HirProgramModule m : hirMods) {
+            String srcText = null;
+            if (debug && embedSourcesContent) {
+                try {
+                    var read = source.read(m.id());
+                    if (read != null) {
+                        srcText = read.text();
+                    }
+                } catch (IOException | RuntimeException ignored) {
+                    // Fall back to embedded stdlib source lookup below.
+                }
+                if (srcText == null) {
+                    srcText = stdLookup.sourceText(m.id().displayName()).orElse(null);
+                }
+            }
+            inputs.add(
+                    new WasmProgramLinker.ModuleInput(
+                            m.id().key(),
+                            m.id().displayName(),
+                            m.hir(),
+                            m.staticImportKeys(),
+                            srcText));
+        }
         WasmCompiler.Options defaults = WasmCompiler.Options.defaults(target);
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
                         target,
                         defaults.verify(),
-                        defaults.debugNames(),
+                        defaults.debugNames() || debug,
                         defaults.dumpWat(),
-                        wasmOpt);
+                        wasmOpt,
+                        debug,
+                        embedSourcesContent);
         WasmCompiler.CompileResult result =
                 WasmCompiler.compile(inputs, opts, outWasm.getFileName().toString());
         if (!result.ok()) {

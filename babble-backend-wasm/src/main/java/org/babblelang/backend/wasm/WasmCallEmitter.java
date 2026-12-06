@@ -787,7 +787,7 @@ public final class WasmCallEmitter {
             case "assert", "suppose" -> {
                 if (args.isEmpty()) {
                     rt.emitStringLit(c, "assert() called without parameters");
-                    c.i32Const(line).call(rt.fnThrowMsg).unreachable();
+                    c.i32Const(fe.siteIdForLine(line)).call(rt.fnThrowMsg).unreachable();
                     ctx.stackKind = PrimitiveKind.BOOL;
                     return true;
                 }
@@ -802,7 +802,7 @@ public final class WasmCallEmitter {
                     c.refNull(ts.anyType);
                 }
                 rt.emitStringLit(c, exprText);
-                c.i32Const(line).call(rt.fnAssert);
+                c.i32Const(fe.siteIdForLine(line)).call(rt.fnAssert);
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return true;
             }

@@ -1,14 +1,23 @@
 package org.babblelang.backend.wasm;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.common.TestOnly;
 
 /**
  * Fluent builder for WebAssembly 3.0 function bodies and constant expressions ({@code BIP025-I0}).
  */
 public final class WasmCodeBuilder {
+    /**
+     * Source-location mark attached to an instruction index in this function body ({@code
+     * BIP062-D9}).
+     */
+    public record SourceMark(int instrIndex, SourceSpan span) {}
+
     private final List<WasmInstr> instructions = new ArrayList<>();
+    private List<SourceMark> sourceMarks;
 
     public List<WasmInstr> build() {
         return List.copyOf(instructions);
@@ -16,6 +25,28 @@ public final class WasmCodeBuilder {
 
     public int size() {
         return instructions.size();
+    }
+
+    /** Records a source-location mark at the next emitted instruction index. */
+    public WasmCodeBuilder mark(SourceSpan span) {
+        if (span != null && span.hasLocation()) {
+            if (sourceMarks == null) {
+                sourceMarks = new ArrayList<>();
+            }
+            int idx = instructions.size();
+            if (!sourceMarks.isEmpty()
+                    && sourceMarks.get(sourceMarks.size() - 1).instrIndex() == idx) {
+                sourceMarks.set(sourceMarks.size() - 1, new SourceMark(idx, span));
+            } else {
+                sourceMarks.add(new SourceMark(idx, span));
+            }
+        }
+        return this;
+    }
+
+    /** Returns recorded source marks in instruction-index order (empty when none recorded). */
+    public List<SourceMark> sourceMarks() {
+        return sourceMarks != null ? Collections.unmodifiableList(sourceMarks) : List.of();
     }
 
     public WasmCodeBuilder add(WasmInstr instr) {

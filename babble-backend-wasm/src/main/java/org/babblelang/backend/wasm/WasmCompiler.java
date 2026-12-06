@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.runtime.wasm.WasmJsGlueGen;
@@ -13,8 +15,8 @@ import org.babblelang.runtime.wasm.WasmJsGlueGen;
  * Orchestrates WebAssembly 3.0 compilation from target-neutral {@link HirModule}s: portability
  * checking ({@link WasmPortabilityChecker}), closed-world linking ({@link WasmProgramLinker}),
  * structural verification ({@link WasmVerifier}), WAT rendering ({@link WatPrinter}), binary
- * encoding ({@link WasmWriter}), and JS ES module glue emission ({@link WasmJsGlueGen}) ({@code
- * BIP025-I1}).
+ * encoding ({@link WasmWriter}), Source Map v3 emission ({@link WasmSourceMapBuilder}), and JS ES
+ * module glue emission ({@link WasmJsGlueGen}) ({@code BIP025-I1}, {@code BIP062-D9}).
  */
 public final class WasmCompiler {
     public record Options(
@@ -22,13 +24,24 @@ public final class WasmCompiler {
             boolean verify,
             boolean debugNames,
             boolean dumpWat,
-            boolean wasmOpt) {
+            boolean wasmOpt,
+            boolean debug,
+            boolean embedSourcesContent) {
+        public Options(
+                CompilationTarget target,
+                boolean verify,
+                boolean debugNames,
+                boolean dumpWat,
+                boolean wasmOpt) {
+            this(target, verify, debugNames, dumpWat, wasmOpt, false, true);
+        }
+
         public static Options defaults(CompilationTarget target) {
             boolean verify = Boolean.getBoolean("babble.verify");
             boolean debugNames = Boolean.getBoolean("babble.wasmDebugNames");
             String dumpWasm = System.getProperty("babble.dumpWasm", "");
             boolean dumpWat = "wat".equalsIgnoreCase(dumpWasm) || "true".equalsIgnoreCase(dumpWasm);
-            return new Options(target, verify, debugNames, dumpWat, false);
+            return new Options(target, verify, debugNames, dumpWat, false, false, true);
         }
     }
 
@@ -37,7 +50,18 @@ public final class WasmCompiler {
             byte[] wasmBytes,
             String wat,
             String jsGlue,
+            String sourceMapJson,
+            List<WasmSpanTableGen.SiteEntry> siteEntries,
             List<WasmPortabilityChecker.Diagnostic> portabilityErrors) {
+        public CompileResult(
+                WasmModule module,
+                byte[] wasmBytes,
+                String wat,
+                String jsGlue,
+                List<WasmPortabilityChecker.Diagnostic> portabilityErrors) {
+            this(module, wasmBytes, wat, jsGlue, null, List.of(), portabilityErrors);
+        }
+
         public boolean ok() {
             return portabilityErrors.isEmpty();
         }
@@ -46,7 +70,8 @@ public final class WasmCompiler {
     private WasmCompiler() {}
 
     /**
-     * Compiles linked HIR modules into a verified WebAssembly 3.0 binary (plus optional JS glue).
+     * Compiles linked HIR modules into a verified WebAssembly 3.0 binary (plus optional Source Map
+     * v3 and JS glue).
      */
     public static CompileResult compile(
             List<WasmProgramLinker.ModuleInput> modules, Options options, String wasmFileName) {
@@ -58,10 +83,12 @@ public final class WasmCompiler {
         List<WasmPortabilityChecker.Diagnostic> diags =
                 WasmPortabilityChecker.check(hirs, options.target());
         if (!diags.isEmpty()) {
-            return new CompileResult(null, null, null, null, diags);
+            return new CompileResult(null, null, null, null, null, List.of(), diags);
         }
 
-        WasmModule wasmMod = WasmProgramLinker.link(modules, options.target());
+        WasmProgramLinker.LinkResult linked =
+                WasmProgramLinker.linkWithMetadata(modules, options.target(), options.debug());
+        WasmModule wasmMod = linked.module();
         if (options.verify()) {
             WasmVerifier.verify(wasmMod);
         }
@@ -71,32 +98,93 @@ public final class WasmCompiler {
             System.err.println(wat);
         }
 
-        byte[] bytes = WasmWriter.encode(wasmMod, options.debugNames());
-        String jsGlue =
-                options.target() == CompilationTarget.WASM_JS
-                        ? WasmJsGlueGen.generate(wasmFileName != null ? wasmFileName : "app.wasm")
-                        : null;
-        return new CompileResult(wasmMod, bytes, wat, jsGlue, List.of());
+        String effectiveWasmName = wasmFileName != null ? wasmFileName : "app.wasm";
+        String sourceMapFile = options.debug() ? effectiveWasmName + ".map" : null;
+        WasmWriter.NameSectionMode nameMode =
+                (options.debug() || options.debugNames())
+                        ? WasmWriter.NameSectionMode.FULL
+                        : WasmWriter.NameSectionMode.FUNCTIONS_ONLY;
+        WasmWriter.EncodedBinary encoded =
+                WasmWriter.encodeWithMetadata(wasmMod, nameMode, sourceMapFile);
+
+        String sourceMapJson = null;
+        if (options.debug()) {
+            Map<String, String> sourceTexts = new LinkedHashMap<>();
+            for (WasmProgramLinker.ModuleInput mi : modules) {
+                if (mi.sourceText() != null && mi.displayName() != null) {
+                    sourceTexts.put(mi.displayName(), mi.sourceText());
+                }
+            }
+            sourceMapJson =
+                    WasmSourceMapBuilder.buildJson(
+                            encoded.codeMappings(), sourceTexts, options.embedSourcesContent());
+        }
+
+        String jsGlue = null;
+        if (options.target() == CompilationTarget.WASM_JS) {
+            WasmJsGlueGen.DebugMetadata debugMeta =
+                    new WasmJsGlueGen.DebugMetadata(
+                            linked.spanTable().toJson(),
+                            encodeFuncSymbolsJson(linked.userFuncSymbols()),
+                            sourceMapFile);
+            jsGlue = WasmJsGlueGen.generate(effectiveWasmName, debugMeta);
+        }
+        return new CompileResult(
+                wasmMod,
+                encoded.wasmBytes(),
+                wat,
+                jsGlue,
+                sourceMapJson,
+                linked.spanTable().entries(),
+                List.of());
+    }
+
+    private static String encodeFuncSymbolsJson(Map<Integer, String[]> symbols) {
+        if (symbols == null || symbols.isEmpty()) {
+            return "{}";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append('{');
+        boolean first = true;
+        for (Map.Entry<Integer, String[]> e : symbols.entrySet()) {
+            if (!first) {
+                sb.append(',');
+            }
+            first = false;
+            sb.append('"').append(e.getKey()).append("\":[");
+            WasmSourceMapBuilder.appendJsonString(sb, e.getValue()[0]);
+            sb.append(',');
+            WasmSourceMapBuilder.appendJsonString(sb, e.getValue()[1]);
+            sb.append(']');
+        }
+        sb.append('}');
+        return sb.toString();
     }
 
     /**
-     * Writes {@code outWasm} (and sibling {@code .mjs} on {@code wasm-js}), running optional {@code
-     * wasm-opt}.
+     * Writes {@code outWasm} (plus sibling {@code .wasm.map} under {@code -dbg} and {@code .mjs} on
+     * {@code wasm-js}), running optional {@code wasm-opt}.
      */
     public static void writeOutputs(CompileResult result, Path outWasm, Options options)
             throws IOException {
-        if (outWasm.toAbsolutePath().getParent() != null) {
-            Files.createDirectories(outWasm.toAbsolutePath().getParent());
+        Path normalized = outWasm.toAbsolutePath().normalize();
+        if (normalized.getParent() != null) {
+            Files.createDirectories(normalized.getParent());
         }
-        Files.write(outWasm, result.wasmBytes());
+        Files.write(normalized, result.wasmBytes());
         if (options.wasmOpt()) {
-            runWasmOpt(outWasm);
+            runWasmOpt(normalized);
+        }
+        if (result.sourceMapJson() != null) {
+            Path outMap =
+                    normalized.getParent().resolve(normalized.getFileName().toString() + ".map");
+            Files.writeString(outMap, result.sourceMapJson(), StandardCharsets.UTF_8);
         }
         if (result.jsGlue() != null) {
-            String base = outWasm.getFileName().toString();
+            String base = normalized.getFileName().toString();
             String mjsName =
                     (base.endsWith(".wasm") ? base.substring(0, base.length() - 5) : base) + ".mjs";
-            Path outMjs = outWasm.toAbsolutePath().normalize().getParent().resolve(mjsName);
+            Path outMjs = normalized.getParent().resolve(mjsName);
             Files.writeString(outMjs, result.jsGlue(), StandardCharsets.UTF_8);
         }
     }
