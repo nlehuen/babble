@@ -54,7 +54,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
 
     private List<HirExpr> simplifyStatements(
             List<HirExpr> stmts,
-            Map<Integer, HirExpr.Const> env,
+            Map<Integer, HirExpr> env,
             Set<Integer> assigned,
             HirModule module,
             int[] rewrites) {
@@ -71,12 +71,17 @@ public final class HirEGraphSimplifyPass implements HirPass {
             if (nw instanceof HirExpr.Def d
                     && d.var() != null
                     && !d.var().isCaptured()
-                    && !assigned.contains(d.var().id())
-                    && d.value() instanceof HirExpr.Const c) {
-                HirExpr.Const bound =
-                        HirConstFolder.coerceConstForVar(c, d.var(), d.meta().wideningRank());
-                if (bound != null) {
-                    env.put(d.var().id(), bound);
+                    && !assigned.contains(d.var().id())) {
+                if (d.value() instanceof HirExpr.Const c) {
+                    HirExpr.Const bound =
+                            HirConstFolder.coerceConstForVar(c, d.var(), d.meta().wideningRank());
+                    if (bound != null) {
+                        env.put(d.var().id(), bound);
+                    }
+                } else if (d.value() instanceof HirExpr.EnumConstRef ecr
+                        && d.var().primitiveKind() == PrimitiveKind.NONE
+                        && HirEnumOpt.isPureEnumRef(ecr, module)) {
+                    env.put(d.var().id(), ecr);
                 }
             }
         }
@@ -85,7 +90,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
 
     private HirExpr simplifyExpr(
             HirExpr expr,
-            Map<Integer, HirExpr.Const> env,
+            Map<Integer, HirExpr> env,
             Set<Integer> assigned,
             HirModule module,
             int[] rewrites) {
@@ -96,7 +101,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
             return expr; // BIP048-D5, D6: its body keeps its -O0 HIR, outer constants stay out
         }
         if (expr instanceof HirExpr.Block b) {
-            Map<Integer, HirExpr.Const> innerEnv = new HashMap<>(env);
+            Map<Integer, HirExpr> innerEnv = new HashMap<>(env);
             List<HirExpr> ns =
                     simplifyStatements(b.statements(), innerEnv, assigned, module, rewrites);
             HirExpr.Block nb =
@@ -232,17 +237,31 @@ public final class HirEGraphSimplifyPass implements HirPass {
 
         // Propagate known non-reassigned constant local variables
         if (expr instanceof HirExpr.VarRead v) {
-            HirExpr.Const bound = env.get(v.var().id());
-            if (bound != null
+            HirExpr bound = env.get(v.var().id());
+            if (bound instanceof HirExpr.Const c
                     && v.meta().checkedType() == null
                     && (!v.var().mayBeUndefined() || v.var().definitelyDefined())
-                    && bound.meta().kind() == v.var().primitiveKind()) {
+                    && c.meta().kind() == v.var().primitiveKind()) {
                 HirExpr.Const folded =
-                        HirConstFolder.applyWidening(bound.value(), bound.meta().kind(), v.meta());
+                        HirConstFolder.applyWidening(c.value(), c.meta().kind(), v.meta());
                 if (folded != null) {
                     rewrites[0]++;
                     return folded;
                 }
+            } else if (bound instanceof HirExpr.EnumConstRef ecr
+                    && v.meta().checkedType() == null
+                    && v.meta().kind() == PrimitiveKind.NONE
+                    && v.meta().wideningRank() < 0
+                    && (!v.var().mayBeUndefined() || v.var().definitelyDefined())) {
+                rewrites[0]++;
+                return new HirExpr.EnumConstRef(
+                        null,
+                        ecr.classId(),
+                        ecr.typeId(),
+                        ecr.enumName(),
+                        ecr.constantName(),
+                        ecr.ordinal(),
+                        v.meta());
             }
             return v;
         }
@@ -299,6 +318,14 @@ public final class HirEGraphSimplifyPass implements HirPass {
         // Whitelisted pure deterministic JDK calls (Math.*, String.*, Range deforestation)
         if (cur instanceof HirExpr.JavaMethodCall jm) {
             HirExpr folded = HirConstFolder.tryFoldJavaCall(jm, module);
+            if (folded != null) {
+                rewrites[0]++;
+                return folded;
+            }
+        }
+
+        if (cur instanceof HirExpr.EnumOp eo) {
+            HirExpr folded = HirEnumOpt.tryFoldEnumOp(eo, module);
             if (folded != null) {
                 rewrites[0]++;
                 return folded;
@@ -471,7 +498,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
 
     private HirExpr simplifyMatch(
             HirExpr.Match m,
-            Map<Integer, HirExpr.Const> env,
+            Map<Integer, HirExpr> env,
             Set<Integer> assigned,
             HirModule module,
             int[] rewrites) {
@@ -483,7 +510,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
                     HirRewriter.rewritePattern(
                             arm.pattern(),
                             child -> simplifyExpr(child, env, assigned, module, rewrites));
-            Map<Integer, HirExpr.Const> armEnv = new HashMap<>(env);
+            Map<Integer, HirExpr> armEnv = new HashMap<>(env);
             for (HirVar bv : arm.boundVars()) {
                 armEnv.remove(bv.id());
             }
@@ -518,7 +545,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
         }
         HirExpr.MatchElse ne = m.elseArm();
         if (ne != null) {
-            Map<Integer, HirExpr.Const> elseEnv = new HashMap<>(env);
+            Map<Integer, HirExpr> elseEnv = new HashMap<>(env);
             if (ne.var() != null) {
                 elseEnv.remove(ne.var().id());
             }
@@ -538,6 +565,14 @@ public final class HirEGraphSimplifyPass implements HirPass {
         HirExpr unwrappedScrut = HirRewriter.unwrapTransparent(rebuilt.scrutinee());
         if (unwrappedScrut instanceof HirExpr.Const sc && rebuilt.meta().checkedType() == null) {
             HirExpr folded = HirConstFolder.tryFoldConstMatch(sc, rebuilt, module);
+            if (folded != null) {
+                rewrites[0]++;
+                return folded;
+            }
+        }
+        if (unwrappedScrut instanceof HirExpr.EnumConstRef ecr
+                && rebuilt.meta().checkedType() == null) {
+            HirExpr folded = HirEnumOpt.tryFoldEnumMatch(ecr, rebuilt, module);
             if (folded != null) {
                 rewrites[0]++;
                 return folded;

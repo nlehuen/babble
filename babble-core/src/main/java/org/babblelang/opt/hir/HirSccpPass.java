@@ -236,6 +236,17 @@ public final class HirSccpPass implements HirPass {
                 case HirExpr.DirectThisMethodCall mc ->
                         evalDirectThisMethodCall(mc, flow, rewriting);
                 case HirExpr.ModuleExportGet meg -> evalModuleExportGet(meg, flow, rewriting);
+                case HirExpr.EnumOp eo -> {
+                    HirExpr.EnumOp cur = (HirExpr.EnumOp) evalChildren(eo, flow, rewriting);
+                    HirExpr f = rewriting ? HirEnumOpt.tryFoldEnumOp(cur, module) : null;
+                    if (f != null) {
+                        rewrites[0]++;
+                        yield eval(f, flow, true);
+                    }
+                    IntBounds eb = HirEnumOpt.enumOpBounds(cur, module);
+                    yield new Eval(
+                            cur, eb != null ? Lat.ofBounds(eb, cur.meta().kind()) : Lat.BOTTOM);
+                }
                 case HirExpr.Literally l -> evalLiterally(l, flow);
                 default -> new Eval(evalChildren(expr, flow, rewriting), Lat.BOTTOM);
             };
