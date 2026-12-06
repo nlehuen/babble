@@ -2,6 +2,7 @@
 
 export def Vec3 = import("vec3.ba").Vec3
 export def Ray = import("ray.ba").Ray
+export def Axis = import("aabb.ba").Axis
 export def Interval = import("aabb.ba").Interval
 export def AABB = import("aabb.ba").AABB
 export def Describable = import("interfaces.ba").Describable

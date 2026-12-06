@@ -1,4 +1,4 @@
-;; Pure-Babble scene registry dispatching by name (`cover`, `three-spheres`, `triceratops`, `cornell-box`, `sdf-cube`).
+;; Pure-Babble scene registry dispatching by SceneId (`cover`, `three-spheres`, `triceratops`, `cornell-box`, `sdf-cube`).
 
 def Scene = import("../core/scene.ba").Scene
 def threeSpheres = import("three_spheres.ba")
@@ -7,19 +7,35 @@ def triceratops = import("triceratops.ba")
 def cornellBox = import("cornell_box.ba")
 def sdfCube = import("sdf_cube.ba")
 
+export def SceneId = enum of string (
+    def COVER = "cover"
+    def THREE_SPHERES = "three-spheres"
+    def TRICERATOPS = "triceratops"
+    def CORNELL_BOX = "cornell-box"
+    def SDF_CUBE = "sdf-cube"
+) static (
+    def parse = fn (name: string): SceneId? -> (
+        match name
+            case "weekend" then (SceneId.COVER)
+            case "cornell" then (SceneId.CORNELL_BOX)
+            case "cube" then (SceneId.SDF_CUBE)
+            else (SceneId.fromValue(name))
+    )
+)
+
 def orDefault = fn (value: int, fallback: int): int -> (
     if value > 0 then (value) else (fallback)
 )
 
 export def buildScene = fn (
-    name: string = "cover",
+    sceneId: SceneId = SceneId.COVER,
     imageWidth: int = 0,
     samplesPerPixel: int = 0,
     maxDepth: int = 0,
     gridRadius: int = 11
 ): Scene -> (
-    match name
-        case "cover" | "weekend" then (
+    match sceneId
+        case SceneId.COVER then (
             weekendCover.build(
                 imageWidth: orDefault(imageWidth, 400),
                 samplesPerPixel: orDefault(samplesPerPixel, 20),
@@ -27,35 +43,32 @@ export def buildScene = fn (
                 gridRadius: gridRadius
             )
         )
-        case "three-spheres" then (
+        case SceneId.THREE_SPHERES then (
             threeSpheres.build(
                 imageWidth: orDefault(imageWidth, 400),
                 samplesPerPixel: orDefault(samplesPerPixel, 20),
                 maxDepth: orDefault(maxDepth, 12)
             )
         )
-        case "triceratops" then (
+        case SceneId.TRICERATOPS then (
             triceratops.build(
                 imageWidth: orDefault(imageWidth, 400),
                 samplesPerPixel: orDefault(samplesPerPixel, 16),
                 maxDepth: orDefault(maxDepth, 5)
             )
         )
-        case "cornell" | "cornell-box" then (
+        case SceneId.CORNELL_BOX then (
             cornellBox.build(
                 imageWidth: orDefault(imageWidth, 400),
                 samplesPerPixel: orDefault(samplesPerPixel, 64),
                 maxDepth: orDefault(maxDepth, 10)
             )
         )
-        case "sdf-cube" | "cube" then (
+        case SceneId.SDF_CUBE then (
             sdfCube.build(
                 imageWidth: orDefault(imageWidth, 400),
                 samplesPerPixel: orDefault(samplesPerPixel, 24),
                 maxDepth: orDefault(maxDepth, 10)
             )
-        )
-        else (
-            throw exception("Unknown scene: " + name + " (expected cover, three-spheres, triceratops, cornell-box, or sdf-cube)")
         )
 )

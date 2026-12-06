@@ -4,300 +4,307 @@
 
 export def Span = record (line: int, col: int, start: int, end: int) ()
 
-export def Token = record (kind: int, text: string, line: int, col: int, start: int, end: int) (
+export def TokenKind = enum (
+    ;; Special tokens
+    def TK_EOF
+    def TK_NL
+
+    ;; Literals & identifiers
+    def TK_ID
+    def TK_INT
+    def TK_LONG
+    def TK_FLOAT
+    def TK_DOUBLE
+    def TK_CHAR
+    def TK_STRING
+    def TK_RAW_STRING
+    def TK_MULTILINE_STRING
+    def TK_RAW_MULTILINE_STRING
+    def TK_BOOLEAN
+
+    ;; Operators & punctuation
+    def TK_PLUS
+    def TK_MINUS
+    def TK_MUL
+    def TK_DIV
+    def TK_FLOOR_DIV
+    def TK_FLOOR_DIV_ASSIGN
+    def TK_SHL
+    def TK_SHR
+    def TK_USHR
+    def TK_SHL_ASSIGN
+    def TK_SHR_ASSIGN
+    def TK_USHR_ASSIGN
+    def TK_LT
+    def TK_LTE
+    def TK_EQ
+    def TK_NEQ
+    def TK_GTE
+    def TK_GT
+    def TK_BANG
+    def TK_COLON
+    def TK_SEMICOLON
+    def TK_ASSIGN
+    def TK_PLUS_ASSIGN
+    def TK_MINUS_ASSIGN
+    def TK_MUL_ASSIGN
+    def TK_DIV_ASSIGN
+    def TK_AMP_ASSIGN
+    def TK_PIPE_ASSIGN
+    def TK_CARET_ASSIGN
+    def TK_Q_ELLIPSIS
+    def TK_ELLIPSIS
+    def TK_RANGE_EXCL
+    def TK_RANGE
+    def TK_DOT
+    def TK_SAFE_DOT
+    def TK_ARROW
+    def TK_PIPE
+    def TK_AMP
+    def TK_CARET
+    def TK_TILDE
+    def TK_QUESTION
+    def TK_LPAREN
+    def TK_RPAREN
+    def TK_COMMA
+
+    ;; Control flow & expression keywords
+    def TK_IF
+    def TK_MATCH
+    def TK_CASE
+    def TK_THEN
+    def TK_ELSE
+    def TK_DEF
+    def TK_VAR
+    def TK_RETURN
+    def TK_FOREVER
+    def TK_LITERALLY
+    def TK_BREAK
+    def TK_CONTINUE
+    def TK_TRY
+    def TK_CATCH
+    def TK_FINALLY
+    def TK_THROW
+    def TK_WHILE
+    def TK_FOR
+    def TK_IN
+    def TK_MOD
+    def TK_AND
+    def TK_OR
+    def TK_NULL
+    def TK_NOT
+    def TK_RECURSE
+    def TK_OBJECT
+    def TK_CLASS
+    def TK_RECORD
+    def TK_INIT
+    def TK_TYPE
+    def TK_INTERFACE
+    def TK_IMPLEMENTS
+    def TK_EXTENDS
+    def TK_IS
+    def TK_AS
+    def TK_THIS
+    def TK_SUPER
+    def TK_PRIVATE
+    def TK_STATIC
+    def TK_EXPORT
+    def TK_FN
+    def TK_OVERLOAD
+    def TK_OF
+    def TK_CALLING
+    def TK_AXIOM
+    def TK_ENUM
+
+    ;; Effect & capability modifiers
+    def TK_PURE
+    def TK_VOLATILE
+    def TK_IO
+    def TK_MUT
+    def TK_SHARED
+    def TK_UNIQUE
+    def TK_CONST
+    def TK_BORROWED
+    def TK_NOTHROW
+    def TK_IDEMPOTENT
+    def TK_COMMUTATIVE
+    def TK_ASSOCIATIVE
+    def TK_MONOTONE
+    def TK_INJECTIVE
+
+    ;; Core scalar keywords (contiguous declaration order for isCoreScalarKeyword)
+    def TK_BYTE
+    def TK_SHORT
+    def TK_INT_KW
+    def TK_LONG_KW
+    def TK_FLOAT_KW
+    def TK_DOUBLE_KW
+    def TK_BOOL_KW
+    def TK_CHAR_KW
+    def TK_STRING_KW
+
+    ;; Core collection & other core type keywords (TK_LIST..TK_ARRAY contiguous for isCoreCollectionKeyword)
+    def TK_LIST
+    def TK_SET
+    def TK_SORTEDSET
+    def TK_MAP
+    def TK_SORTEDMAP
+    def TK_ENTRY
+    def TK_ARRAY
+    def TK_RANGE_KW
+    def TK_EXCEPTION
+    def TK_ANY
+    def TK_VOID
+)
+
+export def Token = record (kind: TokenKind, text: string, line: int, col: int, start: int, end: int) (
     def span = fn (): Span -> (Span(this.line, this.col, this.start, this.end))
 )
 
-;; Special tokens
-export def TK_EOF = 0
-export def TK_NL = 1
-
-;; Literals & identifiers
-export def TK_ID = 10
-export def TK_INT = 11
-export def TK_LONG = 12
-export def TK_FLOAT = 13
-export def TK_DOUBLE = 14
-export def TK_CHAR = 15
-export def TK_STRING = 16
-export def TK_RAW_STRING = 17
-export def TK_MULTILINE_STRING = 18
-export def TK_RAW_MULTILINE_STRING = 19
-export def TK_BOOLEAN = 20
-
-;; Operators & punctuation
-export def TK_PLUS = 30
-export def TK_MINUS = 31
-export def TK_MUL = 32
-export def TK_DIV = 33
-export def TK_FLOOR_DIV = 34
-export def TK_FLOOR_DIV_ASSIGN = 35
-export def TK_SHL = 36
-export def TK_SHR = 37
-export def TK_USHR = 38
-export def TK_SHL_ASSIGN = 39
-export def TK_SHR_ASSIGN = 40
-export def TK_USHR_ASSIGN = 41
-export def TK_LT = 42
-export def TK_LTE = 43
-export def TK_EQ = 44
-export def TK_NEQ = 45
-export def TK_GTE = 46
-export def TK_GT = 47
-export def TK_BANG = 48
-export def TK_COLON = 49
-export def TK_SEMICOLON = 50
-export def TK_ASSIGN = 51
-export def TK_PLUS_ASSIGN = 52
-export def TK_MINUS_ASSIGN = 53
-export def TK_MUL_ASSIGN = 54
-export def TK_DIV_ASSIGN = 55
-export def TK_AMP_ASSIGN = 56
-export def TK_PIPE_ASSIGN = 57
-export def TK_CARET_ASSIGN = 58
-export def TK_Q_ELLIPSIS = 59
-export def TK_ELLIPSIS = 60
-export def TK_RANGE_EXCL = 61
-export def TK_RANGE = 62
-export def TK_DOT = 63
-export def TK_SAFE_DOT = 64
-export def TK_ARROW = 65
-export def TK_PIPE = 66
-export def TK_AMP = 67
-export def TK_CARET = 68
-export def TK_TILDE = 69
-export def TK_QUESTION = 70
-export def TK_LPAREN = 71
-export def TK_RPAREN = 72
-export def TK_COMMA = 73
-
-;; Control flow & expression keywords
-export def TK_IF = 100
-export def TK_MATCH = 101
-export def TK_CASE = 102
-export def TK_THEN = 103
-export def TK_ELSE = 104
-export def TK_DEF = 105
-export def TK_VAR = 106
-export def TK_RETURN = 107
-export def TK_FOREVER = 108
-export def TK_LITERALLY = 109
-export def TK_BREAK = 110
-export def TK_CONTINUE = 111
-export def TK_TRY = 112
-export def TK_CATCH = 113
-export def TK_FINALLY = 114
-export def TK_THROW = 115
-export def TK_WHILE = 116
-export def TK_FOR = 117
-export def TK_IN = 118
-export def TK_MOD = 119
-export def TK_AND = 120
-export def TK_OR = 121
-export def TK_NULL = 122
-export def TK_NOT = 123
-export def TK_RECURSE = 124
-export def TK_OBJECT = 125
-export def TK_CLASS = 126
-export def TK_RECORD = 127
-export def TK_INIT = 128
-export def TK_TYPE = 129
-export def TK_INTERFACE = 130
-export def TK_IMPLEMENTS = 131
-export def TK_EXTENDS = 132
-export def TK_IS = 133
-export def TK_AS = 134
-export def TK_THIS = 135
-export def TK_SUPER = 136
-export def TK_PRIVATE = 137
-export def TK_STATIC = 138
-export def TK_EXPORT = 139
-export def TK_FN = 140
-export def TK_OVERLOAD = 141
-export def TK_OF = 142
-export def TK_CALLING = 143
-export def TK_AXIOM = 144
-export def TK_ENUM = 145
-
-;; Effect & capability modifiers
-export def TK_PURE = 150
-export def TK_VOLATILE = 151
-export def TK_IO = 152
-export def TK_MUT = 153
-export def TK_SHARED = 154
-export def TK_UNIQUE = 155
-export def TK_CONST = 156
-export def TK_BORROWED = 163
-export def TK_NOTHROW = 157
-export def TK_IDEMPOTENT = 158
-export def TK_COMMUTATIVE = 159
-export def TK_ASSOCIATIVE = 160
-export def TK_MONOTONE = 161
-export def TK_INJECTIVE = 162
-
-;; Core scalar keywords
-export def TK_BYTE = 170
-export def TK_SHORT = 171
-export def TK_INT_KW = 172
-export def TK_LONG_KW = 173
-export def TK_FLOAT_KW = 174
-export def TK_DOUBLE_KW = 175
-export def TK_BOOL_KW = 176
-export def TK_CHAR_KW = 177
-export def TK_STRING_KW = 178
-
-;; Core collection & other core type keywords
-export def TK_LIST = 180
-export def TK_SET = 181
-export def TK_SORTEDSET = 182
-export def TK_MAP = 183
-export def TK_SORTEDMAP = 184
-export def TK_ENTRY = 185
-export def TK_ARRAY = 186
-export def TK_RANGE_KW = 187
-export def TK_EXCEPTION = 188
-export def TK_ANY = 189
-export def TK_VOID = 190
-
-export def lookupKeyword = fn (word: string): int -> (
+export def lookupKeyword = fn (word: string): TokenKind -> (
     match word
-        case "if" then (TK_IF)
-        case "match" then (TK_MATCH)
-        case "case" then (TK_CASE)
-        case "then" then (TK_THEN)
-        case "else" then (TK_ELSE)
-        case "def" then (TK_DEF)
-        case "var" then (TK_VAR)
-        case "return" then (TK_RETURN)
-        case "forever" then (TK_FOREVER)
-        case "literally" then (TK_LITERALLY)
-        case "break" then (TK_BREAK)
-        case "continue" then (TK_CONTINUE)
-        case "try" then (TK_TRY)
-        case "catch" then (TK_CATCH)
-        case "finally" then (TK_FINALLY)
-        case "throw" then (TK_THROW)
-        case "while" then (TK_WHILE)
-        case "for" then (TK_FOR)
-        case "in" then (TK_IN)
-        case "mod" then (TK_MOD)
-        case "and" then (TK_AND)
-        case "or" then (TK_OR)
-        case "null" then (TK_NULL)
-        case "not" then (TK_NOT)
-        case "true" | "false" then (TK_BOOLEAN)
-        case "recurse" then (TK_RECURSE)
-        case "object" then (TK_OBJECT)
-        case "class" then (TK_CLASS)
-        case "record" then (TK_RECORD)
-        case "enum" then (TK_ENUM)
-        case "init" then (TK_INIT)
-        case "type" then (TK_TYPE)
-        case "interface" then (TK_INTERFACE)
-        case "implements" then (TK_IMPLEMENTS)
-        case "extends" then (TK_EXTENDS)
-        case "is" then (TK_IS)
-        case "as" then (TK_AS)
-        case "this" then (TK_THIS)
-        case "super" then (TK_SUPER)
-        case "private" then (TK_PRIVATE)
-        case "static" then (TK_STATIC)
-        case "export" then (TK_EXPORT)
-        case "fn" then (TK_FN)
-        case "overload" then (TK_OVERLOAD)
-        case "of" then (TK_OF)
-        case "calling" then (TK_CALLING)
-        case "axiom" then (TK_AXIOM)
-        case "pure" then (TK_PURE)
-        case "volatile" then (TK_VOLATILE)
-        case "io" then (TK_IO)
-        case "mut" then (TK_MUT)
-        case "shared" then (TK_SHARED)
-        case "unique" then (TK_UNIQUE)
-        case "const" then (TK_CONST)
-        case "borrowed" then (TK_BORROWED)
-        case "nothrow" then (TK_NOTHROW)
-        case "idempotent" then (TK_IDEMPOTENT)
-        case "commutative" then (TK_COMMUTATIVE)
-        case "associative" then (TK_ASSOCIATIVE)
-        case "monotone" then (TK_MONOTONE)
-        case "injective" then (TK_INJECTIVE)
-        case "byte" then (TK_BYTE)
-        case "short" then (TK_SHORT)
-        case "int" then (TK_INT_KW)
-        case "long" then (TK_LONG_KW)
-        case "float" then (TK_FLOAT_KW)
-        case "double" then (TK_DOUBLE_KW)
-        case "bool" then (TK_BOOL_KW)
-        case "char" then (TK_CHAR_KW)
-        case "string" then (TK_STRING_KW)
-        case "list" then (TK_LIST)
-        case "set" then (TK_SET)
-        case "sortedset" then (TK_SORTEDSET)
-        case "map" then (TK_MAP)
-        case "sortedmap" then (TK_SORTEDMAP)
-        case "entry" then (TK_ENTRY)
-        case "array" then (TK_ARRAY)
-        case "range" then (TK_RANGE_KW)
-        case "exception" then (TK_EXCEPTION)
-        case "any" then (TK_ANY)
-        case "void" then (TK_VOID)
-        else (TK_ID)
+        case "if" then (TokenKind.TK_IF)
+        case "match" then (TokenKind.TK_MATCH)
+        case "case" then (TokenKind.TK_CASE)
+        case "then" then (TokenKind.TK_THEN)
+        case "else" then (TokenKind.TK_ELSE)
+        case "def" then (TokenKind.TK_DEF)
+        case "var" then (TokenKind.TK_VAR)
+        case "return" then (TokenKind.TK_RETURN)
+        case "forever" then (TokenKind.TK_FOREVER)
+        case "literally" then (TokenKind.TK_LITERALLY)
+        case "break" then (TokenKind.TK_BREAK)
+        case "continue" then (TokenKind.TK_CONTINUE)
+        case "try" then (TokenKind.TK_TRY)
+        case "catch" then (TokenKind.TK_CATCH)
+        case "finally" then (TokenKind.TK_FINALLY)
+        case "throw" then (TokenKind.TK_THROW)
+        case "while" then (TokenKind.TK_WHILE)
+        case "for" then (TokenKind.TK_FOR)
+        case "in" then (TokenKind.TK_IN)
+        case "mod" then (TokenKind.TK_MOD)
+        case "and" then (TokenKind.TK_AND)
+        case "or" then (TokenKind.TK_OR)
+        case "null" then (TokenKind.TK_NULL)
+        case "not" then (TokenKind.TK_NOT)
+        case "true" | "false" then (TokenKind.TK_BOOLEAN)
+        case "recurse" then (TokenKind.TK_RECURSE)
+        case "object" then (TokenKind.TK_OBJECT)
+        case "class" then (TokenKind.TK_CLASS)
+        case "record" then (TokenKind.TK_RECORD)
+        case "enum" then (TokenKind.TK_ENUM)
+        case "init" then (TokenKind.TK_INIT)
+        case "type" then (TokenKind.TK_TYPE)
+        case "interface" then (TokenKind.TK_INTERFACE)
+        case "implements" then (TokenKind.TK_IMPLEMENTS)
+        case "extends" then (TokenKind.TK_EXTENDS)
+        case "is" then (TokenKind.TK_IS)
+        case "as" then (TokenKind.TK_AS)
+        case "this" then (TokenKind.TK_THIS)
+        case "super" then (TokenKind.TK_SUPER)
+        case "private" then (TokenKind.TK_PRIVATE)
+        case "static" then (TokenKind.TK_STATIC)
+        case "export" then (TokenKind.TK_EXPORT)
+        case "fn" then (TokenKind.TK_FN)
+        case "overload" then (TokenKind.TK_OVERLOAD)
+        case "of" then (TokenKind.TK_OF)
+        case "calling" then (TokenKind.TK_CALLING)
+        case "axiom" then (TokenKind.TK_AXIOM)
+        case "pure" then (TokenKind.TK_PURE)
+        case "volatile" then (TokenKind.TK_VOLATILE)
+        case "io" then (TokenKind.TK_IO)
+        case "mut" then (TokenKind.TK_MUT)
+        case "shared" then (TokenKind.TK_SHARED)
+        case "unique" then (TokenKind.TK_UNIQUE)
+        case "const" then (TokenKind.TK_CONST)
+        case "borrowed" then (TokenKind.TK_BORROWED)
+        case "nothrow" then (TokenKind.TK_NOTHROW)
+        case "idempotent" then (TokenKind.TK_IDEMPOTENT)
+        case "commutative" then (TokenKind.TK_COMMUTATIVE)
+        case "associative" then (TokenKind.TK_ASSOCIATIVE)
+        case "monotone" then (TokenKind.TK_MONOTONE)
+        case "injective" then (TokenKind.TK_INJECTIVE)
+        case "byte" then (TokenKind.TK_BYTE)
+        case "short" then (TokenKind.TK_SHORT)
+        case "int" then (TokenKind.TK_INT_KW)
+        case "long" then (TokenKind.TK_LONG_KW)
+        case "float" then (TokenKind.TK_FLOAT_KW)
+        case "double" then (TokenKind.TK_DOUBLE_KW)
+        case "bool" then (TokenKind.TK_BOOL_KW)
+        case "char" then (TokenKind.TK_CHAR_KW)
+        case "string" then (TokenKind.TK_STRING_KW)
+        case "list" then (TokenKind.TK_LIST)
+        case "set" then (TokenKind.TK_SET)
+        case "sortedset" then (TokenKind.TK_SORTEDSET)
+        case "map" then (TokenKind.TK_MAP)
+        case "sortedmap" then (TokenKind.TK_SORTEDMAP)
+        case "entry" then (TokenKind.TK_ENTRY)
+        case "array" then (TokenKind.TK_ARRAY)
+        case "range" then (TokenKind.TK_RANGE_KW)
+        case "exception" then (TokenKind.TK_EXCEPTION)
+        case "any" then (TokenKind.TK_ANY)
+        case "void" then (TokenKind.TK_VOID)
+        else (TokenKind.TK_ID)
 )
 
 ;; Contextual identifier: ID | IO (BIP051-D13)
-export def isIdent = fn (k: int): bool -> (
-    k == TK_ID or k == TK_IO
+export def isIdent = fn (k: TokenKind): bool -> (
+    k == TokenKind.TK_ID or k == TokenKind.TK_IO
 )
 
 ;; Allowed binding names in def/var declarations (Babble.g4 line 59)
-export def isDefName = fn (k: int): bool -> (
-    k == TK_ID or k == TK_MOD or k == TK_IO or k == TK_MAP or
-        k == TK_SET or k == TK_ANY or k == TK_AND or k == TK_OR
+export def isDefName = fn (k: TokenKind): bool -> (
+    k == TokenKind.TK_ID or k == TokenKind.TK_MOD or k == TokenKind.TK_IO or
+        k == TokenKind.TK_MAP or k == TokenKind.TK_SET or k == TokenKind.TK_ANY or
+        k == TokenKind.TK_AND or k == TokenKind.TK_OR
 )
 
-export def isCoreCollectionKeyword = fn (k: int): bool -> (
-    k >= TK_LIST and k <= TK_ARRAY
+export def isCoreCollectionKeyword = fn (k: TokenKind): bool -> (
+    k >= TokenKind.TK_LIST and k <= TokenKind.TK_ARRAY
 )
 
-export def isCoreScalarKeyword = fn (k: int): bool -> (
-    k >= TK_BYTE and k <= TK_STRING_KW
+export def isCoreScalarKeyword = fn (k: TokenKind): bool -> (
+    k >= TokenKind.TK_BYTE and k <= TokenKind.TK_STRING_KW
 )
 
-export def isCoreTypeKeyword = fn (k: int): bool -> (
+export def isCoreTypeKeyword = fn (k: TokenKind): bool -> (
     isCoreScalarKeyword(k) or isCoreCollectionKeyword(k) or
-        k == TK_RANGE_KW or k == TK_EXCEPTION or k == TK_ANY or k == TK_VOID
+        k == TokenKind.TK_RANGE_KW or k == TokenKind.TK_EXCEPTION or
+        k == TokenKind.TK_ANY or k == TokenKind.TK_VOID
 )
 
-export def isEffectModifier = fn (k: int): bool -> (
-    k == TK_PURE or k == TK_VOLATILE or k == TK_IO or k == TK_MUT or
-        k == TK_SHARED or k == TK_NOTHROW or k == TK_IDEMPOTENT or
-        k == TK_COMMUTATIVE or k == TK_ASSOCIATIVE or k == TK_MONOTONE or
-        k == TK_INJECTIVE
+export def isEffectModifier = fn (k: TokenKind): bool -> (
+    k == TokenKind.TK_PURE or k == TokenKind.TK_VOLATILE or k == TokenKind.TK_IO or
+        k == TokenKind.TK_MUT or k == TokenKind.TK_SHARED or k == TokenKind.TK_NOTHROW or
+        k == TokenKind.TK_IDEMPOTENT or k == TokenKind.TK_COMMUTATIVE or
+        k == TokenKind.TK_ASSOCIATIVE or k == TokenKind.TK_MONOTONE or
+        k == TokenKind.TK_INJECTIVE
 )
 
-export def isEffectWord = fn (k: int): bool -> (
-    k == TK_AXIOM or isEffectModifier(k)
+export def isEffectWord = fn (k: TokenKind): bool -> (
+    k == TokenKind.TK_AXIOM or isEffectModifier(k)
 )
 
-export def isAxiomEffectWord = fn (k: int): bool -> (
-    isEffectModifier(k) or k == TK_UNIQUE or k == TK_ELLIPSIS or k == TK_ID
+export def isAxiomEffectWord = fn (k: TokenKind): bool -> (
+    isEffectModifier(k) or k == TokenKind.TK_UNIQUE or k == TokenKind.TK_ELLIPSIS or k == TokenKind.TK_ID
 )
 
-export def isCapWord = fn (k: int): bool -> (
-    k == TK_CONST or k == TK_MUT or k == TK_UNIQUE or k == TK_BORROWED or k == TK_SHARED
+export def isCapWord = fn (k: TokenKind): bool -> (
+    k == TokenKind.TK_CONST or k == TokenKind.TK_MUT or k == TokenKind.TK_UNIQUE or
+        k == TokenKind.TK_BORROWED or k == TokenKind.TK_SHARED
 )
 
-export def isMemberName = fn (k: int): bool -> (
-    k == TK_ID or
+export def isMemberName = fn (k: TokenKind): bool -> (
+    k == TokenKind.TK_ID or
         isCoreTypeKeyword(k) or
         isEffectModifier(k) or
-        k == TK_AXIOM or k == TK_RECORD or k == TK_ENUM or k == TK_OF or
-        k == TK_UNIQUE or k == TK_CONST or k == TK_BORROWED or k == TK_IN or
-        k == TK_BREAK or k == TK_CONTINUE or k == TK_CALLING or
-        k == TK_TYPE or k == TK_OVERLOAD or k == TK_AND or
-        k == TK_OR or k == TK_NOT or k == TK_FOREVER or
-        k == TK_LITERALLY or k == TK_TRY or k == TK_CATCH or
-        k == TK_FINALLY or k == TK_THROW or k == TK_VAR or
-        k == TK_MOD or k == TK_MATCH or k == TK_CASE or k == TK_INIT
+        k == TokenKind.TK_AXIOM or k == TokenKind.TK_RECORD or k == TokenKind.TK_ENUM or
+        k == TokenKind.TK_OF or k == TokenKind.TK_UNIQUE or k == TokenKind.TK_CONST or
+        k == TokenKind.TK_BORROWED or k == TokenKind.TK_IN or k == TokenKind.TK_BREAK or
+        k == TokenKind.TK_CONTINUE or k == TokenKind.TK_CALLING or k == TokenKind.TK_TYPE or
+        k == TokenKind.TK_OVERLOAD or k == TokenKind.TK_AND or k == TokenKind.TK_OR or
+        k == TokenKind.TK_NOT or k == TokenKind.TK_FOREVER or k == TokenKind.TK_LITERALLY or
+        k == TokenKind.TK_TRY or k == TokenKind.TK_CATCH or k == TokenKind.TK_FINALLY or
+        k == TokenKind.TK_THROW or k == TokenKind.TK_VAR or k == TokenKind.TK_MOD or
+        k == TokenKind.TK_MATCH or k == TokenKind.TK_CASE or k == TokenKind.TK_INIT
 )

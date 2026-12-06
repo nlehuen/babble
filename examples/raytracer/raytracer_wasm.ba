@@ -15,19 +15,29 @@
     Then open http://127.0.0.1:8080/wasm_canvas.html.
 ;;)
 
+def func = import("std/func")
+def text = import("std/text")
 def cli = import("io/cli.ba")
 def registry = import("scenes/registry.ba")
 def sink = import("io/sink.ba")
 def CanvasSink = import("io/wasm/canvas.ba").CanvasSink
 
 def sceneName: string = cli.argStr(0, "cover")
+def parsedScene: registry.SceneId? = registry.SceneId.parse(sceneName)
+def sceneId: registry.SceneId = if parsedScene != null then (parsedScene) else (
+    def valid: string = text.join(
+        func.seq(registry.SceneId.values()).map(fn (s: registry.SceneId): string -> (s.value)),
+        ", "
+    )
+    throw exception("Unknown scene: " + sceneName + " (expected " + valid + ")")
+)
 def width: int = cli.argInt(1, 200)
 def samples: int = cli.argInt(2, 8)
 def maxDepth: int = cli.argInt(3, 12)
 def gridRadius: int = cli.argInt(4, 3)
 
 def scene = registry.buildScene(
-    name: sceneName,
+    sceneId: sceneId,
     imageWidth: width,
     samplesPerPixel: samples,
     maxDepth: maxDepth,

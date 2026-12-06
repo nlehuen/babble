@@ -62,7 +62,7 @@ export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
 
 export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
     if elemType is ast.SimpleTypeAst then (
-        def nullable = elemType.nullMod == ast.NULL_NULLABLE
+        def nullable = elemType.nullMod == ast.NullMod.NULLABLE
         if elemType.name == "array" and not elemType.typeArgs.isEmpty() then (
             def inner = makeArrayCtor(elemType.typeArgs.get(0), env)
             return vals.ArrayCtorVal(elemType, "array of " + inner.elemTag, inner.elemTypeVal, inner.nestedDims + 1, nullable)
@@ -93,7 +93,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
         return v is vals.NullVal
     )
     if t is ast.ParenTypeAst then (
-        if t.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (return true)
+        if t.nullMod == ast.NullMod.NULLABLE and v is vals.NullVal then (return true)
         return checkType(v, t.inner, env)
     )
     if t is ast.UnionTypeAst then (
@@ -112,7 +112,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
         return isCallableVal(v)
     )
     if t is ast.SimpleTypeAst then (
-        if t.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (
+        if t.nullMod == ast.NullMod.NULLABLE and v is vals.NullVal then (
             return true
         )
         if v is vals.NullVal then (
@@ -175,11 +175,11 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     if t is ast.NullTypeAst then (return "null")
     if t is ast.SimpleTypeAst then (
         var s = t.name
-        if t.nullMod == ast.NULL_NULLABLE then (s = s + "?")
+        if t.nullMod == ast.NullMod.NULLABLE then (s = s + "?")
         return s
     )
     if t is ast.ParenTypeAst then (
-        return "(" + typeDisplayName(t.inner) + ")" + (if t.nullMod == ast.NULL_NULLABLE then ("?") else (""))
+        return "(" + typeDisplayName(t.inner) + ")" + (if t.nullMod == ast.NullMod.NULLABLE then ("?") else (""))
     )
     if t is ast.UnionTypeAst then (
         var s = ""
@@ -195,17 +195,17 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
     "type"
 )
 
-def targetNumericRank = fn (t: ast.TypeAst): int -> (
+def targetNumericRank = fn (t: ast.TypeAst): ops.NumericRank? -> (
     if t is ast.SimpleTypeAst then (
         match t.name
-            case "byte" then (0)
-            case "short" then (1)
-            case "int" then (2)
-            case "long" then (3)
-            case "float" then (4)
-            case "double" then (5)
-            else (-1)
-    ) else (-1)
+            case "byte" then (ops.NumericRank.BYTE)
+            case "short" then (ops.NumericRank.SHORT)
+            case "int" then (ops.NumericRank.INT)
+            case "long" then (ops.NumericRank.LONG)
+            case "float" then (ops.NumericRank.FLOAT)
+            case "double" then (ops.NumericRank.DOUBLE)
+            else (null)
+    ) else (null)
 )
 
 export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
@@ -215,7 +215,7 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     ;; Allow widening numeric cast (e.g., int as double) matching Values.widenNumeric / Types.check
     def tr = targetNumericRank(t)
     def vr = ops.numericRank(v)
-    if tr >= 0 and vr >= 0 and vr < tr then (
+    if tr != null and vr != null and vr < tr then (
         return ops.widenNumericToRank(v, tr)
     )
     vals.runtimeError("Type error: expected " + typeDisplayName(t) + ", got " + ops.describeVal(v))
@@ -235,7 +235,7 @@ def findParamIndex = fn (params: list of ast.ParamAst, name: string): int -> (
 def findRestIndex = fn (params: list of ast.ParamAst): int -> (
     var i = 0
     while i < params.size() then (
-        if params.get(i).restKind != ast.REST_NONE then (return i)
+        if params.get(i).restKind != ast.RestKind.NONE then (return i)
         i += 1
     )
     -1
@@ -249,7 +249,7 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
         if ops.isNumber(v) then (
             def vr = ops.numericRank(v)
             def tr = targetNumericRank(t)
-            if tr > vr and vr >= 0 then (
+            if tr != null and vr != null and tr > vr then (
                 return ops.widenNumericToRank(v, tr)
             )
         )
@@ -338,7 +338,7 @@ def unionSize = fn io (t: ast.TypeAst, env: Env): int -> (
 def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
     if pt == null then (return 10)
     if pt is ast.ParenTypeAst then (
-        if pt.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (return 90)
+        if pt.nullMod == ast.NullMod.NULLABLE and v is vals.NullVal then (return 90)
         return scoreArgType(v, pt.inner, env)
     )
     if pt is ast.UnionTypeAst then (
@@ -354,7 +354,7 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
     )
     if pt is ast.SimpleTypeAst then (
         if pt.name == "any" then (
-            if pt.nullMod == ast.NULL_NULLABLE or not (v is vals.NullVal) then (return 10)
+            if pt.nullMod == ast.NullMod.NULLABLE or not (v is vals.NullVal) then (return 10)
             return -1
         )
         if pt.name == "array" then (
@@ -368,11 +368,11 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
         if not isKnownBuiltinTypeName(pt.name) then (
             def resolved = resolveNamedType(pt.name, env)
             if resolved == null then (
-                if pt.nullMod == ast.NULL_NULLABLE or not (v is vals.NullVal) then (return 20)
+                if pt.nullMod == ast.NullMod.NULLABLE or not (v is vals.NullVal) then (return 20)
                 return -1
             )
             if resolved is vals.TypeVal then (
-                if pt.nullMod == ast.NULL_NULLABLE and v is vals.NullVal then (return 90)
+                if pt.nullMod == ast.NullMod.NULLABLE and v is vals.NullVal then (return 90)
                 return scoreArgType(v, resolved.typeAst, envMod.asEnv(resolved.env))
             )
             if resolved is vals.InterfaceVal then (
@@ -407,8 +407,8 @@ def scoreArgType = fn io (v: Val, pt: shared ast.TypeAst?, env: Env): int -> (
         )
         def tr = targetNumericRank(pt)
         def vr = ops.numericRank(v)
-        if tr >= 0 and vr >= 0 and vr < tr then (
-            return 40 - (tr - vr)
+        if tr != null and vr != null and vr < tr then (
+            return 40 - (tr.value - vr.value)
         )
         return -1
     )
@@ -691,13 +691,13 @@ def adaptSpreadToType = fn io (v: shared Val, pt: shared ast.TypeAst, env: Env, 
     def u = unwrapType(pt, env)
     if u is ast.SimpleTypeAst then (
         if u.name == "list" then (
-            return cols.evalCoreCtorMethod("list", "from", list(v), hook)
+            return cols.evalCoreCtorMethod(ast.CoreCollectionKind.LIST, "from", list(v), hook)
         )
         if u.name == "set" then (
-            return cols.evalCoreCtorMethod("set", "from", list(v), hook)
+            return cols.evalCoreCtorMethod(ast.CoreCollectionKind.SET, "from", list(v), hook)
         )
         if u.name == "sortedset" then (
-            return cols.evalCoreCtorMethod("sortedset", "from", list(v), hook)
+            return cols.evalCoreCtorMethod(ast.CoreCollectionKind.SORTED_SET, "from", list(v), hook)
         )
         if u.name == "array" then (
             def ctor = if not u.typeArgs.isEmpty() then (
@@ -711,7 +711,7 @@ def adaptSpreadToType = fn io (v: shared Val, pt: shared ast.TypeAst, env: Env, 
             if v is vals.ListVal or v is vals.SetVal or v is vals.ArrayVal or v is vals.RangeVal or v is vals.InstanceVal then (
                 return v
             )
-            return cols.evalCoreCtorMethod("list", "from", list(v), hook)
+            return cols.evalCoreCtorMethod(ast.CoreCollectionKind.LIST, "from", list(v), hook)
         )
     )
     v
@@ -800,7 +800,7 @@ export def invokeAdaptedFn = fn io (
         var fRestIdx = -1
         var ri = 0
         while ri < n then (
-            if fparams.get(ri).restKind != ast.REST_NONE then (fRestIdx = ri; break)
+            if fparams.get(ri).restKind != ast.RestKind.NONE then (fRestIdx = ri; break)
             ri += 1
         )
         def mappedNames = list of string? ()
@@ -912,7 +912,7 @@ export def resolveOverload = fn io (ov: shared vals.OverloadVal, args: list of V
 def classParamsAsFnParams = fn (cparams: list of ast.ClassParamAst): mut unique list of ast.ParamAst -> (
     def out = list of ast.ParamAst ()
     for cp in cparams then (
-        out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.REST_NONE, cp.defaultValue, cp.span))
+        out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.RestKind.NONE, cp.defaultValue, cp.span))
     )
     out
 )

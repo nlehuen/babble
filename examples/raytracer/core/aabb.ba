@@ -5,6 +5,12 @@ def math = import("std/math")
 def Vec3 = import("vec3.ba").Vec3
 def Ray = import("ray.ba").Ray
 
+export def Axis = enum (
+    def X
+    def Y
+    def Z
+)
+
 export def Interval = record (min: double, max: double) ()
 
 export def AABB = record (
@@ -12,11 +18,11 @@ export def AABB = record (
     minY: double, maxY: double,
     minZ: double, maxZ: double
 ) (
-    def centroid = fn (axis: int): double -> (
+    def centroid = fn (axis: Axis): double -> (
         match axis
-            case 0 then (0.5 * (this.minX + this.maxX))
-            case 1 then (0.5 * (this.minY + this.maxY))
-            else (0.5 * (this.minZ + this.maxZ))
+            case Axis.X then (0.5 * (this.minX + this.maxX))
+            case Axis.Y then (0.5 * (this.minY + this.maxY))
+            case Axis.Z then (0.5 * (this.minZ + this.maxZ))
     )
 
     def center = fn (): Vec3 -> (
@@ -76,11 +82,11 @@ export def AABB = record (
         Interval(t0z, t1z)
     )
 
-    def longestAxis = fn (): int -> (
+    def longestAxis = fn (): Axis -> (
         def sx: double = this.maxX - this.minX
         def sy: double = this.maxY - this.minY
         def sz: double = this.maxZ - this.minZ
-        if sx >= sy and sx >= sz then (0) else if sy >= sz then (1) else (2)
+        if sx >= sy and sx >= sz then (Axis.X) else if sy >= sz then (Axis.Y) else (Axis.Z)
     )
 
     def offset = fn (v: Vec3): AABB -> (

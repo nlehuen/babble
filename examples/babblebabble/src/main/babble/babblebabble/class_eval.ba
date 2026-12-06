@@ -190,10 +190,10 @@ def buildClassMeta = fn io (
     def methodStmts = list of ast.DefExpr ()
     for stmt in body.exprs then (
         if stmt is ast.DefExpr then (
-            if stmt.visibility == ast.VIS_EXPORT then (
+            if stmt.visibility == ast.Visibility.EXPORT then (
                 vals.runtimeErrorAt("Export is not allowed inside a class or record body", stmt.span, sourcePath)
             )
-            if stmt.visibility == ast.VIS_PRIVATE then (
+            if stmt.visibility == ast.Visibility.PRIVATE then (
                 privateMembers.add(stmt.name)
             )
             if not stmt.isVar and stmt.value != null and (stmt.value is ast.FnExpr or stmt.value is ast.OverloadExpr) then (
@@ -203,7 +203,7 @@ def buildClassMeta = fn io (
                     vals.runtimeErrorAt("Duplicate member: " + stmt.name, stmt.span, sourcePath)
                 )
                 def idx = fieldDecls.size()
-                fieldDecls.add(vals.FieldDecl(stmt.name, stmt.isVar, stmt.visibility == ast.VIS_PRIVATE, stmt.typeAnn, stmt.value, false))
+                fieldDecls.add(vals.FieldDecl(stmt.name, stmt.isVar, stmt.visibility == ast.Visibility.PRIVATE, stmt.typeAnn, stmt.value, false))
                 fieldIndex.put(stmt.name, idx)
             )
         ) else if stmt is ast.InitExpr then (
@@ -387,7 +387,7 @@ export def evalEnumExpr = fn io (
     def enumName = if nameHint != null then (nameHint) else ("<enum>")
     def hasValue = ee.valueType != null
     def ifaces = resolveInterfaceList(ee.implementsList, env)
-    def compIfaces = resolveInterfaceList(list(ast.SimpleTypeAst("Comparable", list(), ast.NULL_NONE, ee.span)), env)
+    def compIfaces = resolveInterfaceList(list(ast.SimpleTypeAst("Comparable", list(), ast.NullMod.NONE, ee.span)), env)
     for compIface in compIfaces then (
         var alreadyComp = false
         for iface in ifaces then (
@@ -415,7 +415,7 @@ export def evalEnumExpr = fn io (
     def privateMembers = set of string ()
     for stmt in ee.body.exprs then (
         if stmt is ast.DefExpr then (
-            if stmt.visibility == ast.VIS_PRIVATE then (
+            if stmt.visibility == ast.Visibility.PRIVATE then (
                 privateMembers.add(stmt.name)
             )
             if not stmt.isVar and stmt.value != null and (stmt.value is ast.FnExpr or stmt.value is ast.OverloadExpr) then (
@@ -549,7 +549,7 @@ export def evalEnumExpr = fn io (
 def classParamsToFnParams = fn (cparams: list of ast.ClassParamAst): mut unique list of ast.ParamAst -> (
     def out = list of ast.ParamAst ()
     for cp in cparams then (
-        out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.REST_NONE, cp.defaultValue, cp.span))
+        out.add(ast.ParamAst(cp.isVar, cp.modifiers, cp.name, cp.paramType, ast.RestKind.NONE, cp.defaultValue, cp.span))
     )
     out
 )
