@@ -10,9 +10,9 @@ import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.StructuredFlow;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.common.SourceSpan;
 
 /**
  * AST-free exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally})

@@ -91,7 +91,8 @@ public final class PackageJarMojo extends AbstractBabbleMojo {
             throw new MojoExecutionException("Failed to resolve project classpath", e);
         }
         StringWriter errorBuffer = new StringWriter();
-        ScriptContext context = newDiagnosticContext(errorBuffer);
+        List<org.babblelang.diagnostics.Diagnostic> captured = new java.util.ArrayList<>();
+        ScriptContext context = newDiagnosticContext(errorBuffer, captured, sourceRoot);
         try {
             Files.createDirectories(outJar.getParent());
             AotResult result;
@@ -116,11 +117,11 @@ public final class PackageJarMojo extends AbstractBabbleMojo {
                                 null);
                 result = Babblec.compile(request);
             } catch (ScriptException e) {
-                logCapturedDiagnostics(errorBuffer, true);
+                logCapturedDiagnostics(errorBuffer, captured, sourceRoot, true);
                 throw new MojoFailureException(
                         "Babble standalone JAR build failed: " + e.getMessage(), e);
             }
-            logCapturedDiagnostics(errorBuffer, false);
+            logCapturedDiagnostics(errorBuffer, captured, sourceRoot, false);
             getLog().info(
                             "Packaged Babble standalone JAR ("
                                     + result.moduleCount()

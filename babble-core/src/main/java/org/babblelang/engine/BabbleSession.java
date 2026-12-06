@@ -142,6 +142,11 @@ public final class BabbleSession {
         return engine.analyze(file, sourceName, context, analysis).resultType();
     }
 
+    /** The script context bound to this session. */
+    public ScriptContext context() {
+        return context;
+    }
+
     /**
      * Every name an input could use now: what earlier inputs defined, the bindings, and the
      * implicits.

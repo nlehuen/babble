@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.common.SourceSpan;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for backward {@link Liveness} over {@link TypedExpr} ({@code BIP053-I2}). */

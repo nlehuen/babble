@@ -20,13 +20,13 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoopId;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.SourceTokens;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.StringLiterals;
 import org.babblelang.runtime.jvm.Operators;
@@ -1481,20 +1481,6 @@ final class TypedTreeEmitter {
     }
 
     static SourceSpan spanOf(ParserRuleContext ctx) {
-        if (ctx == null || ctx.getStart() == null) {
-            return SourceSpan.UNKNOWN;
-        }
-        Token s = ctx.getStart();
-        Token e = ctx.getStop() != null ? ctx.getStop() : s;
-        String stopText = e.getText();
-        int endCol =
-                e.getCharPositionInLine() + Math.max(1, stopText != null ? stopText.length() : 1);
-        return new SourceSpan(
-                s.getLine(),
-                s.getCharPositionInLine() + 1,
-                e.getLine(),
-                endCol,
-                s.getStartIndex(),
-                e.getStopIndex());
+        return AstSpans.of(ctx);
     }
 }

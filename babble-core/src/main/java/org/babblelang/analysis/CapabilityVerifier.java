@@ -14,7 +14,6 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoopId;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
@@ -24,6 +23,7 @@ import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.ClassShape;
+import org.babblelang.common.SourceSpan;
 
 /**
  * Independent, fail-closed post-analysis verifier for Babble's 2×3 reference capability invariants

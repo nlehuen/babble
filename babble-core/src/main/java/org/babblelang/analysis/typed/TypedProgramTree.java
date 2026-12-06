@@ -12,6 +12,7 @@ import java.util.function.Function;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.common.SourceSpan;
 
 /**
  * Root canonical, AST-free typed program representation ({@code BIP053-I1}, {@code BIP053-D8}).

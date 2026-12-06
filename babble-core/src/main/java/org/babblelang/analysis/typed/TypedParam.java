@@ -3,6 +3,7 @@ package org.babblelang.analysis.typed;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.common.SourceSpan;
 
 /** A resolved parameter of a {@link TypedCallable} (function, primary ctor, or {@code init}). */
 public record TypedParam(

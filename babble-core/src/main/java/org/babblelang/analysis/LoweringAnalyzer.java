@@ -15,7 +15,6 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoweringSink;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
@@ -28,6 +27,7 @@ import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
+import org.babblelang.common.SourceSpan;
 
 /**
  * AST-free post-convergence lowering pass ({@code BIP010-D5}, {@code BIP053-I1}) publishing {@code

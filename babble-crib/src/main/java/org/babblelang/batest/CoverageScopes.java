@@ -164,6 +164,7 @@ public final class CoverageScopes {
             return Scope.COMPILER;
         }
         if (qualifiedClass.startsWith("org.babblelang.analysis.")
+                || qualifiedClass.startsWith("org.babblelang.diagnostics.")
                 || qualifiedClass.startsWith("org.babblelang.effects.")
                 || qualifiedClass.startsWith("org.babblelang.engine.")) {
             return Scope.FRONT_END;

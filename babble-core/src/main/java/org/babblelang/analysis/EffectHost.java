@@ -5,7 +5,7 @@ import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.LoweringSink;
-import org.babblelang.analysis.typed.SourceSpan;
+import org.babblelang.common.SourceSpan;
 
 /**
  * AST-free host callback interface supplying typing, member-lookup, session/remote summary, and

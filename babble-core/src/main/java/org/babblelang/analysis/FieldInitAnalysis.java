@@ -9,7 +9,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.StructuredFlow;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -18,6 +17,7 @@ import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.common.SourceSpan;
 
 /**
  * AST-free static definite-initialization, single-assignment ({@code def} fields), and acyclic

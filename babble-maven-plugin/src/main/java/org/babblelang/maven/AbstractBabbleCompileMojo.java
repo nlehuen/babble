@@ -189,7 +189,8 @@ abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
             Set<String> modulesToEmit)
             throws IOException, MojoFailureException {
         StringWriter errorBuffer = new StringWriter();
-        ScriptContext context = newDiagnosticContext(errorBuffer);
+        List<org.babblelang.diagnostics.Diagnostic> captured = new ArrayList<>();
+        ScriptContext context = newDiagnosticContext(errorBuffer, captured, sourceDir);
         AotResult result;
         try (URLClassLoader projectLoader = ProjectClassLoaderFactory.create(classpathEntries)) {
             result =
@@ -207,10 +208,10 @@ abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
                             projectLoader,
                             modulesToEmit);
         } catch (ScriptException e) {
-            logCapturedDiagnostics(errorBuffer, true);
+            logCapturedDiagnostics(errorBuffer, captured, sourceDir, true);
             throw new MojoFailureException("Babble compilation failed: " + e.getMessage(), e);
         }
-        logCapturedDiagnostics(errorBuffer, false);
+        logCapturedDiagnostics(errorBuffer, captured, sourceDir, false);
         return result;
     }
 

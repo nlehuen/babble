@@ -39,7 +39,7 @@ final class TypeCheckDiagnostics {
                         message));
     }
 
-    void warn(String message, org.babblelang.analysis.typed.SourceSpan span) {
+    void warn(String message, org.babblelang.common.SourceSpan span) {
         if (span == null || !span.hasLocation()) {
             return;
         }

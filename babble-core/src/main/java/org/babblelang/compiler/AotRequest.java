@@ -19,6 +19,7 @@ public record AotRequest(
         ScriptContext context,
         Integer optLevel,
         boolean debug,
+        boolean embedSourcesContent,
         Boolean verify,
         boolean wasmOpt,
         List<Path> searchPaths,
@@ -46,6 +47,44 @@ public record AotRequest(
         modulesToEmit = modulesToEmit != null ? Set.copyOf(modulesToEmit) : null;
     }
 
+    /** Backwards-compatible constructor defaulting {@code embedSourcesContent} to {@code true}. */
+    public AotRequest(
+            CompilationTarget target,
+            Mode mode,
+            Path mainScript,
+            Path sourceRoot,
+            Path outputPath,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            Boolean verify,
+            boolean wasmOpt,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader,
+            List<String> sourceFiles,
+            String mainModuleKey,
+            Set<String> modulesToEmit) {
+        this(
+                target,
+                mode,
+                mainScript,
+                sourceRoot,
+                outputPath,
+                context,
+                optLevel,
+                debug,
+                true,
+                verify,
+                wasmOpt,
+                searchPaths,
+                allowStdOverride,
+                targetClassLoader,
+                sourceFiles,
+                mainModuleKey,
+                modulesToEmit);
+    }
+
     /** Creates a standalone JVM executable JAR request. */
     public static AotRequest standaloneJar(
             Path mainScript,
@@ -66,6 +105,7 @@ public record AotRequest(
                 context,
                 optLevel,
                 debug,
+                true,
                 null,
                 false,
                 searchPaths,
@@ -99,6 +139,7 @@ public record AotRequest(
                 context,
                 optLevel,
                 debug,
+                true,
                 verify,
                 false,
                 searchPaths,
@@ -109,7 +150,7 @@ public record AotRequest(
                 modulesToEmit);
     }
 
-    /** Creates a WebAssembly 3.0 AOT compilation request. */
+    /** Creates a WebAssembly 3.0 AOT compilation request (Release profile). */
     public static AotRequest wasmModule(
             CompilationTarget target,
             Path mainScript,
@@ -117,6 +158,33 @@ public record AotRequest(
             Path outputWasm,
             ScriptContext context,
             Integer optLevel,
+            boolean wasmOpt,
+            List<Path> searchPaths,
+            Boolean allowStdOverride) {
+        return wasmModule(
+                target,
+                mainScript,
+                sourceRoot,
+                outputWasm,
+                context,
+                optLevel,
+                false,
+                true,
+                wasmOpt,
+                searchPaths,
+                allowStdOverride);
+    }
+
+    /** Creates a WebAssembly 3.0 AOT compilation request with explicit debug/source-map options. */
+    public static AotRequest wasmModule(
+            CompilationTarget target,
+            Path mainScript,
+            Path sourceRoot,
+            Path outputWasm,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
             boolean wasmOpt,
             List<Path> searchPaths,
             Boolean allowStdOverride) {
@@ -128,7 +196,8 @@ public record AotRequest(
                 outputWasm,
                 context,
                 optLevel,
-                false,
+                debug,
+                embedSourcesContent,
                 null,
                 wasmOpt,
                 searchPaths,

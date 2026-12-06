@@ -13,7 +13,6 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
 import org.babblelang.analysis.typed.TypedProgramTree;
@@ -21,6 +20,7 @@ import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypeRef;
 import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.runtime.jvm.Operators;
 
 /**

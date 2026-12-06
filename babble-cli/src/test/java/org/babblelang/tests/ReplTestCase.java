@@ -395,15 +395,7 @@ public class ReplTestCase {
 
     @Test
     public void testErrorsDoNotEndTheLoop() throws Exception {
-        Assertions.assertEquals(
-                List.of(
-                        "Error: No such name: nosuch in <input> at line number 1, column 1",
-                        "Error: Syntax error: unexpected '='",
-                        "Error: Lexical error at line 1:2: token recognition error at: '#'",
-                        "Error: Not a number: true in <input> at line number 2, column 7",
-                        "function r",
-                        "Error: Stack overflow",
-                        "1"),
+        List<String> lines =
                 transcript(
                         "nosuch",
                         "def = 3",
@@ -413,7 +405,16 @@ public class ReplTestCase {
                         ")",
                         "def r = fn (n: int): int -> ( 1 + recurse(n + 1) )",
                         "r(1)",
-                        "1"));
+                        "1");
+        String joined = String.join("\n", lines);
+        Assertions.assertTrue(joined.contains("error[E0101]: No such name: nosuch"), joined);
+        Assertions.assertTrue(
+                joined.contains("error[E0010]: Syntax error: unexpected '='"), joined);
+        Assertions.assertTrue(joined.contains("error[E0001]: Lexical error"), joined);
+        Assertions.assertTrue(joined.contains("Not a number: true"), joined);
+        Assertions.assertTrue(joined.contains("function r"), joined);
+        Assertions.assertTrue(joined.contains("error[E0610]: Stack overflow"), joined);
+        Assertions.assertEquals("1", lines.get(lines.size() - 1));
     }
 
     @Test
@@ -421,12 +422,14 @@ public class ReplTestCase {
         List<String> help = transcript(":help");
         Assertions.assertTrue(
                 help.size() > 3 && help.get(0).startsWith("Type an expression"), help.toString());
-        Assertions.assertEquals(
-                List.of(
-                        "Unknown command: :nope (:help lists them)",
-                        "Error: No such name: f in <input> at line number 1, column 1",
-                        "1"),
-                transcript(":nope", "def f = fn () -> (", ":cancel", "f", "1", ":quit", "2"));
+        List<String> explain = transcript(":explain E0201");
+        Assertions.assertTrue(String.join("\n", explain).contains("E0201"), explain.toString());
+        List<String> out =
+                transcript(":nope", "def f = fn () -> (", ":cancel", "f", "1", ":quit", "2");
+        Assertions.assertEquals("Unknown command: :nope (:help lists them)", out.get(0));
+        Assertions.assertTrue(
+                String.join("\n", out).contains("error[E0101]: No such name: f"), out.toString());
+        Assertions.assertEquals("1", out.get(out.size() - 1));
         Assertions.assertEquals(List.of("1"), transcript("1", "  :q  ", "2"));
     }
 
@@ -456,13 +459,14 @@ public class ReplTestCase {
     @Test
     public void testTypeErrorsInTheLoop() throws Exception {
         // Diagnostics are errors: the bad input doesn't run, the loop keeps going.
-        Assertions.assertEquals(
-                List.of(
-                        "function half",
-                        "Error: Type error: expected int, got string in <input> at line number 1, column 6",
-                        "2.0"),
-                transcript(
-                        "def half = fn (n: int): double -> ( n / 2 )", "half(\"4\")", "half(4)"));
+        List<String> lines =
+                transcript("def half = fn (n: int): double -> ( n / 2 )", "half(\"4\")", "half(4)");
+        Assertions.assertEquals("function half", lines.get(0));
+        String joined = String.join("\n", lines);
+        Assertions.assertTrue(
+                joined.contains("error[E0201]: Type error: expected int, got string"), joined);
+        Assertions.assertTrue(joined.contains("half(\"4\")"), joined);
+        Assertions.assertEquals("2.0", lines.get(lines.size() - 1));
     }
 
     @Test
@@ -631,9 +635,10 @@ public class ReplTestCase {
      */
     @Test
     public void testTypeCommandLeavesTheSessionAlone() throws Exception {
-        Assertions.assertEquals(
-                List.of("int", "Error: No such name: y in <input> at line number 1, column 1"),
-                transcript(":type println(\"ran\"); def y = 3", "y"));
+        List<String> out = transcript(":type println(\"ran\"); def y = 3", "y");
+        Assertions.assertEquals("int", out.get(0));
+        Assertions.assertTrue(
+                String.join("\n", out).contains("error[E0101]: No such name: y"), out.toString());
         List<String> errors =
                 transcript(
                         ":type 1 + true",
@@ -642,16 +647,14 @@ public class ReplTestCase {
                         ":type",
                         ":type (1 +",
                         "1");
-        Assertions.assertEquals(6, errors.size(), errors.toString());
-        Assertions.assertEquals(
-                "Error: Not a number: true in <input> at line number 1, column 5", errors.get(0));
-        // An unknown name is rejected statically by :type as well as eval.
-        Assertions.assertEquals(
-                "Error: No such name: nosuch in <input> at line number 1, column 1", errors.get(1));
-        Assertions.assertEquals("Error: Syntax error: unexpected '='", errors.get(2));
-        Assertions.assertEquals(":type needs a complete expression: :type 1 + 2", errors.get(3));
-        Assertions.assertEquals(":type needs a complete expression: :type 1 + 2", errors.get(4));
-        Assertions.assertEquals("1", errors.get(5));
+        String joined = String.join("\n", errors);
+        Assertions.assertTrue(joined.contains("Not a number: true"), joined);
+        Assertions.assertTrue(joined.contains("error[E0101]: No such name: nosuch"), joined);
+        Assertions.assertTrue(
+                joined.contains("error[E0010]: Syntax error: unexpected '='"), joined);
+        Assertions.assertTrue(
+                joined.contains(":type needs a complete expression: :type 1 + 2"), joined);
+        Assertions.assertEquals("1", errors.get(errors.size() - 1));
     }
 
     /**
@@ -685,18 +688,18 @@ public class ReplTestCase {
                         "1");
         Assertions.assertEquals("loaded", lines.get(0));
         Assertions.assertEquals("9", lines.get(1));
+        String joined = String.join("\n", lines);
         Assertions.assertTrue(
-                lines.get(2).startsWith("Error: ")
-                        && lines.get(2).contains("in " + failing + " at line number 3"),
-                lines.get(2));
-        Assertions.assertEquals("1", lines.get(3));
+                joined.contains("For input string: \"x\"")
+                        && joined.contains("--> " + failing + ":3"),
+                joined);
+        Assertions.assertTrue(joined.contains("\n1\n"), joined);
+        Assertions.assertTrue(joined.contains("Name used before definition: after"), joined);
         Assertions.assertTrue(
-                lines.get(4).startsWith("Error: Name used before definition: after"), lines.get(4));
-        Assertions.assertEquals(
-                "Cannot read " + directory.resolve("nosuch.ba") + ": no such file", lines.get(5));
-        Assertions.assertEquals(":load needs a file: :load script.ba", lines.get(6));
-        Assertions.assertEquals("1", lines.get(7));
-        Assertions.assertEquals(8, lines.size(), lines.toString());
+                joined.contains("Cannot read " + directory.resolve("nosuch.ba") + ": no such file"),
+                joined);
+        Assertions.assertTrue(joined.contains(":load needs a file: :load script.ba"), joined);
+        Assertions.assertEquals("1", lines.get(lines.size() - 1));
     }
 
     @Test

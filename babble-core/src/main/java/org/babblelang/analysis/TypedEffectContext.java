@@ -4,9 +4,9 @@ import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.common.SourceSpan;
 
 /**
  * AST-free effect-query interface consumed by {@link EffectCallGraph}, {@link

@@ -6,6 +6,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.common.SourceSpan;
 
 /**
  * Sealed, AST-free pattern hierarchy for {@code match}/{@code case} ({@code BIP038}, {@code

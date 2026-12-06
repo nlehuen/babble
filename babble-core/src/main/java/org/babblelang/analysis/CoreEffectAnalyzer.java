@@ -21,7 +21,6 @@ import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.Liveness;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedParam;
@@ -29,6 +28,7 @@ import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.Operators;
 

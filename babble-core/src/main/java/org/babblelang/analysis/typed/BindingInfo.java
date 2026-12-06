@@ -3,6 +3,7 @@ package org.babblelang.analysis.typed;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.common.SourceSpan;
 
 /**
  * Resolved declaration and frame-capture metadata for a {@link BindingId}, replacing {@code

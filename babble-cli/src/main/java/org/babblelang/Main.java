@@ -10,16 +10,22 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.script.Bindings;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
+import org.babblelang.diagnostics.ColorMode;
+import org.babblelang.diagnostics.DiagnosticFormat;
+import org.babblelang.diagnostics.SourceLookup;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.TypeCheckException;
 import org.babblelang.repl.TerminalInput;
+import org.babblelang.runtime.jvm.BabbleStackTrace;
 import org.babblelang.runtime.jvm.natives.java.JavaObject;
 
 /**
@@ -42,21 +48,26 @@ import org.babblelang.runtime.jvm.natives.java.JavaObject;
 public final class Main {
     static final String USAGE =
             """
-            Usage: java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [-I dir]... [-path dirs] [--no-std-override] [script.ba [arguments...]]
+            Usage: java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [-I dir]... [-path dirs] [--no-std-override] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [script.ba [arguments...]]
               Without a script, starts the interactive mode.
               With one, runs it. Its arguments are in the list "args": args.size(), args.get(0).
-              -keep-alive        after the script, continue in the interactive mode, with what it defined
-              -O0|-O1|-O2        compiler optimization level
-              -I dir             add a module search path root (babble.path, repeatable)
-              -path d1:d2        add colon/semicolon-separated module search path roots
-              --no-std-override  lock std/... imports to the embedded standard library
-              -help              this text
-            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [-wasm-opt]
+              -keep-alive            after the script, continue in the interactive mode, with what it defined
+              -O0|-O1|-O2            compiler optimization level
+              -I dir                 add a module search path root (babble.path, repeatable)
+              -path d1:d2            add colon/semicolon-separated module search path roots
+              --no-std-override      lock std/... imports to the embedded standard library
+              --error-format=FMT     diagnostic format: rich (default), plain, or json
+              --color=MODE           ANSI color: auto (default), always, or never
+              --max-errors=N         cap reported errors per compile (default 20; 0 = unlimited)
+              --explain CODE         show detailed documentation and examples for a diagnostic code
+              -help                  this text
+            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N]
               Compiles a program, main.ba and the modules it imports, into a jar that runs on a plain JRE
               (java -jar app.jar [arguments...]), or a WebAssembly 3.0 module (-target wasm-js writes app.wasm
               and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone app.wasm).
-              Modules are under -root, by default main.ba's directory; -dbg keeps runtime LocalVariableTable
-              debug info in the jar; -wasm-opt runs Binaryen wasm-opt -O3.
+              Modules are under -root, by default main.ba's directory; -dbg keeps full debug metadata
+              (JVM LocalVariableTable, SMAP, .debug sidecars; Wasm full name section & .wasm.map);
+              --no-embed-sources omits sourcesContent from .wasm.map; -wasm-opt runs Binaryen wasm-opt -O3.
             Or: java -jar babble.jar -format [-w] [-l] [-check] [file.ba | directory]...
               Formats source files: see java -jar babble.jar -format -help.
             Or: java -jar babble.jar -axioms [-O0|-O1|-O2] <class-or-package>
@@ -113,7 +124,10 @@ public final class Main {
             String[] args, BufferedReader in, PrintWriter out, PrintWriter err, boolean console)
             throws IOException {
         if (args.length > 0 && (args[0].equals("-compile") || args[0].equals("--compile"))) {
-            return compile(args, out, err);
+            return compile(args, out, err, console);
+        }
+        if (args.length > 0 && (args[0].equals("-explain") || args[0].equals("--explain"))) {
+            return CliDiagnostics.printExplain(args.length > 1 ? args[1] : null, out, err);
         }
         if (args.length > 0 && (args[0].equals("-format") || args[0].equals("--format"))) {
             return Babblefmt.run(Arrays.copyOfRange(args, 1, args.length), in, out, err);
@@ -129,10 +143,53 @@ public final class Main {
         Integer optLevel = null;
         List<Path> searchPath = new ArrayList<>();
         Boolean allowStdOverride = null;
+        CliDiagnostics defaults = CliDiagnostics.fromDefaults(console);
+        DiagnosticFormat errorFormat = defaults.format();
+        ColorMode colorMode =
+                ColorMode.parseOrDefault(
+                        System.getProperty(org.babblelang.engine.EngineDiagnostics.COLOR_MODE),
+                        ColorMode.AUTO);
+        int maxErrors =
+                CliDiagnostics.parseMaxErrors(
+                        System.getProperty(org.babblelang.engine.EngineDiagnostics.MAX_ERRORS));
         int first = 0;
         // Options come before the script: what follows it is the script's.
         for (; first < args.length && args[first].startsWith("-"); first++) {
-            switch (args[first]) {
+            String opt = args[first];
+            if (opt.startsWith("--error-format=") || opt.startsWith("-error-format=")) {
+                String val = opt.substring(opt.indexOf('=') + 1);
+                try {
+                    errorFormat = DiagnosticFormat.parse(val);
+                } catch (IllegalArgumentException e) {
+                    err.println(e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+                continue;
+            }
+            if (opt.startsWith("--color=") || opt.startsWith("-color=")) {
+                String val = opt.substring(opt.indexOf('=') + 1);
+                try {
+                    colorMode = ColorMode.parse(val);
+                } catch (IllegalArgumentException e) {
+                    err.println(e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+                continue;
+            }
+            if (opt.startsWith("--max-errors=") || opt.startsWith("-max-errors=")) {
+                String val = opt.substring(opt.indexOf('=') + 1);
+                try {
+                    maxErrors = Math.max(0, Integer.parseInt(val.trim()));
+                } catch (NumberFormatException e) {
+                    err.println("Invalid --max-errors value: " + val);
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+                continue;
+            }
+            switch (opt) {
                 case "-keep-alive", "--keep-alive" -> keepAlive = true;
                 case "-O0" -> optLevel = 0;
                 case "-O1" -> optLevel = 1;
@@ -148,7 +205,7 @@ public final class Main {
                 }
                 case "-path", "--path" -> {
                     if (first + 1 >= args.length) {
-                        err.println(args[first] + " needs a path list");
+                        err.println(opt + " needs a path list");
                         err.println(USAGE);
                         err.flush();
                         return USAGE_ERROR;
@@ -162,7 +219,7 @@ public final class Main {
                     return 0;
                 }
                 default -> {
-                    err.println("Unknown option: " + args[first]);
+                    err.println("Unknown option: " + opt);
                     err.println(USAGE);
                     err.flush();
                     return USAGE_ERROR;
@@ -173,6 +230,14 @@ public final class Main {
         List<String> scriptArguments =
                 script == null ? List.of() : Arrays.asList(args).subList(first + 1, args.length);
         boolean interactive = script == null || keepAlive;
+
+        CliDiagnostics diagnostics =
+                new CliDiagnostics(
+                        errorFormat, colorMode, maxErrors, console, BabbleStackTrace.resolveMode());
+        Map<String, String> sourceCache = new LinkedHashMap<>();
+        Path scriptRoot =
+                script != null ? Path.of(script).toAbsolutePath().normalize().getParent() : null;
+        SourceLookup sourceLookup = CliDiagnostics.buildSourceLookup(sourceCache, scriptRoot);
 
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
@@ -194,6 +259,7 @@ public final class Main {
         // shows everything in one place.
         PrintWriter errors = interactive ? out : err;
         context.setErrorWriter(errors);
+        diagnostics.configureContext(context, sourceLookup);
         BabbleSession session = engine.newSession(context);
 
         int status = 0;
@@ -210,12 +276,13 @@ public final class Main {
                 err.flush();
                 return USAGE_ERROR;
             }
-            status = runScript(session, source, script, errors);
+            sourceCache.put(script, source);
+            status = runScript(session, source, script, errors, diagnostics, sourceLookup);
             out.flush();
             errors.flush();
         }
         if (interactive) {
-            interact(session, in, out, console);
+            interact(session, in, out, console, diagnostics, sourceCache);
             return 0;
         }
         return status;
@@ -226,18 +293,23 @@ public final class Main {
      * -Dbabble.lineEditing=false}; with plain lines otherwise, or if the terminal can't be used.
      */
     private static void interact(
-            BabbleSession session, BufferedReader in, PrintWriter out, boolean console)
+            BabbleSession session,
+            BufferedReader in,
+            PrintWriter out,
+            boolean console,
+            CliDiagnostics diagnostics,
+            Map<String, String> sourceCache)
             throws IOException {
         if (console && !"false".equals(System.getProperty("babble.lineEditing"))) {
             TerminalInput terminal = openTerminal(session);
             if (terminal != null) {
                 try (terminal) {
-                    new Repl(session, terminal, out, true).run();
+                    new Repl(session, terminal, out, true, diagnostics, sourceCache).run();
                 }
                 return;
             }
         }
-        new Repl(session, in, out, console).run();
+        new Repl(session, in, out, console, diagnostics, sourceCache).run();
     }
 
     private static TerminalInput openTerminal(BabbleSession session) {
@@ -263,7 +335,8 @@ public final class Main {
      * {@code -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir]
      * [-O0|-O1|-O2] [-dbg] [-wasm-opt]}: babblec.
      */
-    private static int compile(String[] args, PrintWriter out, PrintWriter err) throws IOException {
+    private static int compile(String[] args, PrintWriter out, PrintWriter err, boolean console)
+            throws IOException {
         Path main = null;
         Path output = null;
         Path root = null;
@@ -273,10 +346,47 @@ public final class Main {
         org.babblelang.analysis.CompilationTarget target =
                 org.babblelang.analysis.CompilationTarget.JVM;
         boolean debug = false;
+        boolean embedSourcesContent = true;
         boolean wasmOpt = false;
+        CliDiagnostics defaults = CliDiagnostics.fromDefaults(console);
+        DiagnosticFormat errorFormat = defaults.format();
+        ColorMode colorMode =
+                ColorMode.parseOrDefault(
+                        System.getProperty(org.babblelang.engine.EngineDiagnostics.COLOR_MODE),
+                        ColorMode.AUTO);
+        int maxErrors =
+                CliDiagnostics.parseMaxErrors(
+                        System.getProperty(org.babblelang.engine.EngineDiagnostics.MAX_ERRORS));
         for (int i = 1; i < args.length; i++) {
             String option = args[i];
-            if ((option.equals("-o") || option.equals("-root")) && i + 1 < args.length) {
+            if (option.startsWith("--error-format=") || option.startsWith("-error-format=")) {
+                String val = option.substring(option.indexOf('=') + 1);
+                try {
+                    errorFormat = DiagnosticFormat.parse(val);
+                } catch (IllegalArgumentException e) {
+                    err.println(e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+            } else if (option.startsWith("--color=") || option.startsWith("-color=")) {
+                String val = option.substring(option.indexOf('=') + 1);
+                try {
+                    colorMode = ColorMode.parse(val);
+                } catch (IllegalArgumentException e) {
+                    err.println(e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+            } else if (option.startsWith("--max-errors=") || option.startsWith("-max-errors=")) {
+                String val = option.substring(option.indexOf('=') + 1);
+                try {
+                    maxErrors = Math.max(0, Integer.parseInt(val.trim()));
+                } catch (NumberFormatException e) {
+                    err.println("Invalid --max-errors value: " + val);
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+            } else if ((option.equals("-o") || option.equals("-root")) && i + 1 < args.length) {
                 Path value = Path.of(args[++i]);
                 if (option.equals("-o")) {
                     output = value;
@@ -301,6 +411,8 @@ public final class Main {
                 }
             } else if (option.equals("-dbg") || option.equals("--dbg")) {
                 debug = true;
+            } else if (option.equals("--no-embed-sources") || option.equals("-no-embed-sources")) {
+                embedSourcesContent = false;
             } else if (option.equals("-wasm-opt") || option.equals("--wasm-opt")) {
                 wasmOpt = true;
             } else if (option.equals("-O0")) {
@@ -338,9 +450,14 @@ public final class Main {
             err.flush();
             return USAGE_ERROR;
         }
+        CliDiagnostics diagnostics =
+                new CliDiagnostics(
+                        errorFormat, colorMode, maxErrors, console, BabbleStackTrace.resolveMode());
+        SourceLookup lookup = CliDiagnostics.buildSourceLookup(Map.of(), root);
         ScriptContext context = new SimpleScriptContext();
         context.setWriter(out);
         context.setErrorWriter(err);
+        diagnostics.configureContext(context, lookup);
         try {
             if (target.isWasm()) {
                 int count =
@@ -351,6 +468,8 @@ public final class Main {
                                 target,
                                 context,
                                 optLevel,
+                                debug,
+                                embedSourcesContent,
                                 wasmOpt,
                                 searchPath,
                                 allowStdOverride);
@@ -379,7 +498,7 @@ public final class Main {
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            err.println("Error: " + Repl.withoutClassNames(e.getMessage()));
+            diagnostics.printScriptException(e, lookup, err, false);
         } catch (IOException e) {
             if (wasmOpt) {
                 err.println("Error: " + e.getMessage());
@@ -393,7 +512,12 @@ public final class Main {
 
     /** Runs a script as the first input of a session, and reports its error, if any. */
     private static int runScript(
-            BabbleSession session, String source, String name, PrintWriter errors) {
+            BabbleSession session,
+            String source,
+            String name,
+            PrintWriter errors,
+            CliDiagnostics diagnostics,
+            SourceLookup lookup) {
         if (BabbleSession.classify(source) == BabbleSession.Input.EMPTY) {
             return 0;
         }
@@ -403,9 +527,9 @@ public final class Main {
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            errors.println("Error: " + Repl.withoutClassNames(e.getMessage()));
+            diagnostics.printScriptException(e, lookup, errors, false);
         } catch (StackOverflowError e) {
-            errors.println("Error: Stack overflow in " + name);
+            diagnostics.printStackOverflow(e, name, lookup, errors);
         }
         return FAILED;
     }

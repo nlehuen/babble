@@ -1953,7 +1953,7 @@ final class TypeChecker {
                 at.getStart().getLine(), at.getStart().getCharPositionInLine() + 1, message);
     }
 
-    void effectDiagnostic(String message, org.babblelang.analysis.typed.SourceSpan at) {
+    void effectDiagnostic(String message, org.babblelang.common.SourceSpan at) {
         if (at == null || !at.hasLocation()) {
             return;
         }
