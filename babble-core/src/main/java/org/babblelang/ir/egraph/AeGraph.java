@@ -1,0 +1,610 @@
+package org.babblelang.ir.egraph;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.common.TestOnly;
+
+/**
+ * Cranelift-style Acyclic E-Graph ({@code AEGraph}) for Babble's unified structured {@code HIR}
+ * ({@code BIP057-D1}, {@code BIP057-D6}).
+ *
+ * <p>Guarantees structural acyclicity by construction:
+ *
+ * <ol>
+ *   <li>Every redirect points strictly downward ({@code redirect[id] < id} to a canonical frozen
+ *       class).
+ *   <li>Once {@link #addAndElaborate} returns class {@code id}, its e-node list and redirect are
+ *       permanently frozen.
+ *   <li>Every child of an e-node in class {@code id} points to a strictly older frozen class or a
+ *       frozen helper class created during {@code id}'s elaboration whose children are strictly
+ *       older than {@code id}.
+ * </ol>
+ *
+ * <p>Lexical dominator scoping uses {@link ScopedHashMap} ({@code O(1)} {@link #enterScope()},
+ * {@code O(delta)} {@link #exitScope()}), unifying GVN/CSE, store-to-load forwarding, and scoped
+ * branch facts without copying maps on control-flow branches.
+ */
+public final class AeGraph implements EGraphView {
+    public static final String MAX_NODES_PROP = "babble.aegraph.maxNodes";
+    public static final int DEFAULT_MAX_FUNCTION_NODES = 1024;
+    public static final int DEFAULT_MAX_ECLASS_ENODES = 8;
+    public static final int DEFAULT_MAX_REWRITE_DEPTH = 3;
+
+    private static final class EClassEntry {
+        final int id;
+        int redirect = -1;
+        final List<ENode> enodes = new ArrayList<>(4);
+        ENode constNode;
+        IntBounds baseBounds;
+        boolean nonNull;
+        boolean reflexiveEq;
+        boolean droppable;
+        boolean frozen;
+
+        EClassEntry(int id, boolean droppable) {
+            this.id = id;
+            this.droppable = droppable;
+        }
+    }
+
+    private final List<EClassEntry> arena = new ArrayList<>();
+    private final ScopedHashMap<ENode, Integer> gvn = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, IntBounds> scopedBounds = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, Boolean> scopedNonNull = new ScopedHashMap<>();
+    private final Map<String, EGraph.CallProps> callProps = new HashMap<>();
+    private final List<RewriteRule> rules;
+    private final int maxNodes;
+    private final int maxEClassNodes;
+    private final int maxRewriteDepth;
+
+    private int rewriteDepth = 0;
+    private int activeElaboratingId = -1;
+    private int freshOpaqueCounter = 0;
+
+    public AeGraph(List<RewriteRule> rules) {
+        this(rules, configuredMaxNodes(), DEFAULT_MAX_ECLASS_ENODES, DEFAULT_MAX_REWRITE_DEPTH);
+    }
+
+    public AeGraph(
+            List<RewriteRule> rules, int maxNodes, int maxEClassNodes, int maxRewriteDepth) {
+        this.rules = List.copyOf(rules);
+        this.maxNodes = Math.max(1, maxNodes);
+        this.maxEClassNodes = Math.max(1, maxEClassNodes);
+        this.maxRewriteDepth = Math.max(0, maxRewriteDepth);
+    }
+
+    public static int configuredMaxNodes() {
+        String prop = System.getProperty(MAX_NODES_PROP);
+        if (prop != null && !prop.isBlank()) {
+            try {
+                int parsed = Integer.parseInt(prop.trim());
+                if (parsed > 0) {
+                    return parsed;
+                }
+            } catch (NumberFormatException ignored) {
+                // Fall back to default budget on invalid system property value.
+            }
+        }
+        return DEFAULT_MAX_FUNCTION_NODES;
+    }
+
+    public void enterScope() {
+        gvn.enterScope();
+        scopedBounds.enterScope();
+        scopedNonNull.enterScope();
+    }
+
+    public void exitScope() {
+        scopedNonNull.exitScope();
+        scopedBounds.exitScope();
+        gvn.exitScope();
+    }
+
+    public boolean overBudget() {
+        return arena.size() >= maxNodes;
+    }
+
+    public int classCount() {
+        return arena.size();
+    }
+
+    public void registerCallProps(String symbol, EGraph.CallProps props) {
+        if (symbol != null && props != null) {
+            callProps.put(symbol, props);
+        }
+    }
+
+    @Override
+    public EGraph.CallProps callProps(String symbol) {
+        return callProps.getOrDefault(symbol, EGraph.CallProps.NONE);
+    }
+
+    @Override
+    public int find(int id) {
+        int cur = id;
+        while (true) {
+            int r = arena.get(cur).redirect;
+            if (r < 0) {
+                return cur;
+            }
+            cur = r;
+        }
+    }
+
+    public boolean areEquivalent(int a, int b) {
+        return find(a) == find(b);
+    }
+
+    @Override
+    public Collection<ENode> nodesIn(int classId) {
+        EClassEntry entry = arena.get(find(classId));
+        return entry.frozen ? entry.enodes : new ArrayList<>(entry.enodes);
+    }
+
+    @Override
+    public ENode constantOf(int classId) {
+        return arena.get(find(classId)).constNode;
+    }
+
+    @Override
+    public IntBounds boundsOf(int classId) {
+        int root = find(classId);
+        EClassEntry entry = arena.get(root);
+        if (entry.constNode != null) {
+            Long v = entry.constNode.asIntegralLong();
+            if (v != null) {
+                return IntBounds.exact(v);
+            }
+        }
+        IntBounds scoped = scopedBounds.get(root);
+        return scoped != null ? scoped : entry.baseBounds;
+    }
+
+    /** Records scoped {@link IntBounds} on {@code classId} (popped automatically on scope exit). */
+    public void recordBounds(int classId, IntBounds bounds) {
+        if (bounds == null) {
+            return;
+        }
+        int root = find(classId);
+        IntBounds prev = boundsOf(root);
+        IntBounds merged = prev == null ? bounds : IntBounds.meet(prev, bounds);
+        if (merged == null) {
+            return;
+        }
+        if (scopedBounds.scopeDepth() == 0 && !arena.get(root).frozen) {
+            arena.get(root).baseBounds = merged;
+        } else {
+            scopedBounds.put(root, merged);
+        }
+    }
+
+    @Override
+    public boolean isReflexiveEq(int classId) {
+        return arena.get(find(classId)).reflexiveEq;
+    }
+
+    @Override
+    public boolean isNonNull(int classId) {
+        int root = find(classId);
+        return arena.get(root).nonNull || Boolean.TRUE.equals(scopedNonNull.get(root));
+    }
+
+    /** Marks {@code classId} as guaranteed non-null in the current scope. */
+    public void markNonNull(int classId) {
+        int root = find(classId);
+        if (!arena.get(root).nonNull) {
+            if (scopedNonNull.scopeDepth() == 0 && !arena.get(root).frozen) {
+                arena.get(root).nonNull = true;
+            } else {
+                scopedNonNull.put(root, Boolean.TRUE);
+            }
+        }
+    }
+
+    @Override
+    public boolean isDroppable(int classId) {
+        return arena.get(find(classId)).droppable;
+    }
+
+    @Override
+    public boolean canonicalizesCommutative() {
+        return true;
+    }
+
+    @Override
+    public boolean allowAssociativeExpansion() {
+        return rewriteDepth == 0;
+    }
+
+    /**
+     * Binds {@code key} to {@code targetId} in the current lexical scope's GVN table (used for
+     * epoch-keyed store-to-load forwarding without separate forwarding maps).
+     */
+    public void bindGvn(ENode key, int targetId) {
+        ENode canon = canonicalize(key);
+        gvn.put(canon, find(targetId));
+    }
+
+    /** Allocates a fresh frozen opaque leaf e-class with explicit analysis metadata. */
+    public int addOpaque(
+            String symbol,
+            PrimitiveKind kind,
+            boolean droppable,
+            boolean nonNull,
+            boolean reflexiveEq,
+            IntBounds bounds) {
+        String sym = symbol != null ? symbol : ("$op" + (freshOpaqueCounter++));
+        ENode node = ENode.opaque(sym, kind);
+        EClassEntry entry = allocateEntry(node, droppable);
+        entry.nonNull = nonNull;
+        entry.reflexiveEq = reflexiveEq || node.isReflexiveEq();
+        entry.baseBounds = bounds;
+        entry.frozen = true;
+        return entry.id;
+    }
+
+    /**
+     * Inserts a constant e-node into the graph, reusing any dominating e-class in the current
+     * scope.
+     */
+    public int addConst(Object literal, PrimitiveKind kind) {
+        return addAndElaborate(ENode.constVal(literal, kind), true);
+    }
+
+    /**
+     * Inserts {@code raw} into the acyclic e-graph with canonicalization, eager constant folding,
+     * dominator-scoped GVN lookup, and bounded bottom-up elaboration.
+     */
+    public int addAndElaborate(ENode raw, boolean droppable) {
+        ENode canon = canonicalize(raw);
+        if (canon.isConst()) {
+            return internConst(canon);
+        }
+        ENode folded = ENodeConstFolder.tryFold(this, canon);
+        if (folded != null) {
+            int constId = internConst(folded);
+            if (droppable) {
+                gvn.put(canon, constId);
+            }
+            return constId;
+        }
+        if (droppable) {
+            Integer existing = gvn.get(canon);
+            if (existing != null) {
+                return find(existing);
+            }
+        }
+        if (arena.size() >= maxNodes) {
+            EClassEntry fallback = allocateEntry(canon, droppable);
+            fallback.frozen = true;
+            return fallback.id;
+        }
+        EClassEntry entry = allocateEntry(canon, droppable);
+        int id = entry.id;
+        if (droppable) {
+            gvn.put(canon, id);
+        }
+        int prevActive = activeElaboratingId;
+        activeElaboratingId = id;
+        try {
+            elaborateNode(entry, canon, 0);
+        } finally {
+            activeElaboratingId = prevActive;
+        }
+        entry.frozen = true;
+        return find(id);
+    }
+
+    @Override
+    public int addHelper(ENode raw) {
+        ENode canon = canonicalize(raw);
+        if (canon.isConst()) {
+            return internConst(canon);
+        }
+        ENode folded = ENodeConstFolder.tryFold(this, canon);
+        if (folded != null) {
+            return internConst(folded);
+        }
+        Integer existing = gvn.get(canon);
+        if (existing != null) {
+            return find(existing);
+        }
+        // Helpers must never reference the currently elaborating parent class (acyclicity).
+        for (int i = 0; i < canon.arity(); i++) {
+            if (find(canon.child(i)) == activeElaboratingId) {
+                throw new IllegalStateException(
+                        "Cyclic helper edge to active class #" + activeElaboratingId);
+            }
+        }
+        boolean helperDroppable = allChildrenDroppable(canon);
+        EClassEntry helper = allocateEntry(canon, helperDroppable);
+        if (helperDroppable) {
+            gvn.put(canon, helper.id);
+        }
+        helper.frozen = true;
+        return helper.id;
+    }
+
+    private int internConst(ENode constNode) {
+        Integer existing = gvn.get(constNode);
+        if (existing != null) {
+            return find(existing);
+        }
+        EClassEntry entry = allocateEntry(constNode, true);
+        entry.constNode = constNode;
+        entry.nonNull = constNode.literal() != null;
+        entry.reflexiveEq = constNode.isReflexiveEq();
+        entry.frozen = true;
+        gvn.put(constNode, entry.id);
+        return entry.id;
+    }
+
+    private EClassEntry allocateEntry(ENode node, boolean droppable) {
+        int id = arena.size();
+        EClassEntry entry = new EClassEntry(id, droppable);
+        entry.enodes.add(node);
+        updateEntryMetadata(entry, node);
+        arena.add(entry);
+        return entry;
+    }
+
+    private void updateEntryMetadata(EClassEntry entry, ENode node) {
+        if (node.isConst() && entry.constNode == null) {
+            entry.constNode = node;
+        }
+        if (node.isReflexiveEq()) {
+            entry.reflexiveEq = true;
+        }
+        if (node.isGuaranteedNonNull() || isPrimitiveBoxNode(node)) {
+            entry.nonNull = true;
+        }
+    }
+
+    private boolean isPrimitiveBoxNode(ENode node) {
+        if (node.op() != ENode.Op.CONVERT || node.kind() != PrimitiveKind.NONE || node.arity() != 1) {
+            return false;
+        }
+        for (ENode ch : nodesIn(node.child(0))) {
+            if (ch.kind().isPrimitive()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean allChildrenDroppable(ENode node) {
+        for (int i = 0; i < node.arity(); i++) {
+            if (!isDroppable(node.child(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private ENode canonicalize(ENode node) {
+        int n = node.arity();
+        if (n == 0) {
+            return node;
+        }
+        int[] kids = new int[n];
+        boolean changed = false;
+        for (int i = 0; i < n; i++) {
+            int c = node.child(i);
+            int fc = find(c);
+            kids[i] = fc;
+            if (fc != c) {
+                changed = true;
+            }
+        }
+        if (n == 2 && isCommutative(node)) {
+            int a = kids[0];
+            int b = kids[1];
+            boolean aConst = constantOf(a) != null;
+            boolean bConst = constantOf(b) != null;
+            boolean swap =
+                    (aConst && !bConst) || (aConst == bConst && a > b);
+            if (swap) {
+                kids[0] = b;
+                kids[1] = a;
+                changed = true;
+            }
+        }
+        return changed ? node.withChildren(kids) : node;
+    }
+
+    private boolean isCommutative(ENode node) {
+        if (node.op().isCommutativeBinaryOp()) {
+            return true;
+        }
+        return node.op() == ENode.Op.CALL
+                && node.arity() == 2
+                && callProps(node.symbol()).commutative();
+    }
+
+    private void elaborateNode(EClassEntry entry, ENode node, int depth) {
+        if (entry.redirect >= 0 || depth > maxRewriteDepth) {
+            return;
+        }
+        List<Integer> pendingUnions = new ArrayList<>(2);
+        List<ENode> pendingAdds = new ArrayList<>(4);
+        MatchRecorder recorder =
+                new MatchRecorder() {
+                    @Override
+                    public void union(int classId, int targetClassId) {
+                        if (find(classId) == entry.id) {
+                            pendingUnions.add(targetClassId);
+                        }
+                    }
+
+                    @Override
+                    public void addAndUnion(int classId, ENode replacement) {
+                        if (find(classId) == entry.id) {
+                            pendingAdds.add(replacement);
+                        }
+                    }
+                };
+
+        int prevDepth = rewriteDepth;
+        rewriteDepth = depth;
+        try {
+            for (RewriteRule rule : rules) {
+                rule.apply(this, entry.id, node, recorder);
+                if (!pendingUnions.isEmpty()) {
+                    break;
+                }
+            }
+        } finally {
+            rewriteDepth = prevDepth;
+        }
+
+        for (int target : pendingUnions) {
+            if (tryRedirectDownward(entry, node, target)) {
+                return;
+            }
+        }
+
+        for (ENode altRaw : pendingAdds) {
+            if (entry.redirect >= 0) {
+                return;
+            }
+            ENode altCanon = canonicalize(altRaw);
+            if (referencesSelf(altCanon, entry.id)) {
+                continue;
+            }
+            ENode folded =
+                    altCanon.isConst() ? altCanon : ENodeConstFolder.tryFold(this, altCanon);
+            if (folded != null) {
+                Integer existingConst = gvn.get(folded);
+                if (existingConst != null && find(existingConst) < entry.id) {
+                    if (tryRedirectDownward(entry, node, existingConst)) {
+                        return;
+                    }
+                }
+                if (entry.constNode == null) {
+                    entry.constNode = folded;
+                    entry.nonNull |= folded.literal() != null;
+                    entry.reflexiveEq |= folded.isReflexiveEq();
+                    if (!entry.enodes.contains(folded) && entry.enodes.size() < maxEClassNodes) {
+                        entry.enodes.add(folded);
+                    }
+                    if (entry.droppable) {
+                        gvn.put(folded, entry.id);
+                    }
+                }
+                continue;
+            }
+            if (entry.droppable) {
+                Integer existing = gvn.get(altCanon);
+                if (existing != null && find(existing) < entry.id) {
+                    if (tryRedirectDownward(entry, node, existing)) {
+                        return;
+                    }
+                }
+            }
+            if (entry.enodes.size() < maxEClassNodes && !entry.enodes.contains(altCanon)) {
+                entry.enodes.add(altCanon);
+                updateEntryMetadata(entry, altCanon);
+                if (entry.droppable) {
+                    gvn.put(altCanon, entry.id);
+                }
+                if (depth + 1 <= maxRewriteDepth) {
+                    elaborateNode(entry, altCanon, depth + 1);
+                    if (entry.redirect >= 0) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean tryRedirectDownward(EClassEntry entry, ENode primaryNode, int target) {
+        int t = find(target);
+        if (t == entry.id) {
+            return false;
+        }
+        if (t < entry.id) {
+            entry.redirect = t;
+            if (entry.droppable) {
+                gvn.put(primaryNode, t);
+            }
+            return true;
+        }
+        // Target is a freshly created helper (> entry.id): absorb its enodes without violating
+        // strict downward redirects.
+        EClassEntry helper = arena.get(t);
+        for (ENode hn : helper.enodes) {
+            if (!referencesSelf(hn, entry.id)
+                    && entry.enodes.size() < maxEClassNodes
+                    && !entry.enodes.contains(hn)) {
+                entry.enodes.add(hn);
+                updateEntryMetadata(entry, hn);
+                if (entry.droppable) {
+                    gvn.put(hn, entry.id);
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean referencesSelf(ENode node, int selfId) {
+        for (int i = 0; i < node.arity(); i++) {
+            if (find(node.child(i)) == selfId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Verifies the Cranelift AEGraph structural acyclicity invariant across the entire arena (used
+     * by Tier-3 property tests).
+     */
+    @TestOnly
+    public void verifyAcyclicityInvariants() {
+        int n = arena.size();
+        int[] color = new int[n]; // 0=unvisited, 1=visiting, 2=done
+        for (int id = 0; id < n; id++) {
+            EClassEntry e = arena.get(id);
+            if (!e.frozen) {
+                throw new AssertionError("Class #" + id + " is not frozen");
+            }
+            if (e.redirect >= 0) {
+                if (e.redirect >= id) {
+                    throw new AssertionError(
+                            "Non-downward redirect: #" + id + " -> #" + e.redirect);
+                }
+                if (arena.get(e.redirect).redirect >= 0) {
+                    throw new AssertionError(
+                            "Redirect target #" + e.redirect + " is not canonical");
+                }
+            }
+        }
+        for (int id = 0; id < n; id++) {
+            if (arena.get(id).redirect < 0 && color[id] == 0) {
+                dfsCheckAcyclic(id, color);
+            }
+        }
+    }
+
+    private void dfsCheckAcyclic(int id, int[] color) {
+        color[id] = 1;
+        EClassEntry e = arena.get(id);
+        for (ENode node : e.enodes) {
+            for (int i = 0; i < node.arity(); i++) {
+                int ch = find(node.child(i));
+                if (color[ch] == 1) {
+                    throw new AssertionError("Cycle detected through class #" + ch);
+                }
+                if (color[ch] == 0) {
+                    dfsCheckAcyclic(ch, color);
+                }
+            }
+        }
+        color[id] = 2;
+    }
+}
