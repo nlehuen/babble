@@ -68,4 +68,19 @@ final class CompositeClassLoader extends ClassLoader {
         }
         throw new ClassNotFoundException(name);
     }
+
+    @Override
+    public java.io.InputStream getResourceAsStream(String name) {
+        java.io.InputStream parentStream = super.getResourceAsStream(name);
+        if (parentStream != null) {
+            return parentStream;
+        }
+        for (ClassLoader delegate : delegates) {
+            java.io.InputStream in = delegate.getResourceAsStream(name);
+            if (in != null) {
+                return in;
+            }
+        }
+        return null;
+    }
 }

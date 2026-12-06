@@ -754,6 +754,7 @@ final class MethodEntryEmitter {
                         && !(variable.mayBeUndefined() && !variable.definitelyDefined())
                         && variable.primitiveKind() == param.kind()) {
                     ctx.slots.put(variable.id(), paramSlots[i]);
+                    emitter.localVars.recordParamVar(variable, paramSlots[i], ctx);
                     directParamSlot[i] = true;
                 }
             }

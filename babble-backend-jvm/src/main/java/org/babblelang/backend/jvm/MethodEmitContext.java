@@ -117,6 +117,9 @@ final class MethodEmitContext {
     /** Whether name reads go through caching {@code Bootstrap.name} sites (from {@code -O1}). */
     boolean cacheNameReads;
 
+    Runnable onFinishDebug;
+    int activeLineOverride;
+
     void reset(
             MethodVisitor rawMv,
             int ownerId,
@@ -228,6 +231,7 @@ final class MethodEmitContext {
         this.parameterBase = -1;
         this.nextLocal = firstFreeLocal;
         this.currentLine = -1;
+        this.activeLineOverride = 0;
         this.deferred = new ArrayList<>();
         this.slots = new HashMap<>();
         this.definedSlots = new HashMap<>();
@@ -257,6 +261,10 @@ final class MethodEmitContext {
         for (int i = 0; i < deferred.size(); i++) {
             checkedNonNullVars.clear();
             deferred.get(i).run();
+        }
+        if (onFinishDebug != null) {
+            onFinishDebug.run();
+            onFinishDebug = null;
         }
         mv.visitMaxs(0, 0);
         mv.visitEnd();
@@ -326,7 +334,20 @@ final class MethodEmitContext {
         };
     }
 
+    void visitDebugLabel(Label label) {
+        emittingLineLabel = true;
+        try {
+            mv.visitLabel(label);
+        } finally {
+            emittingLineLabel = false;
+        }
+    }
+
     void line(int lineNumber) {
+        emitRawLine(activeLineOverride > 0 ? activeLineOverride : lineNumber);
+    }
+
+    void emitRawLine(int lineNumber) {
         if (lineNumber > 0 && lineNumber != currentLine) {
             currentLine = lineNumber;
             Label label = new Label();

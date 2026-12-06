@@ -286,8 +286,27 @@ public final class DebugIndex {
     }
 
     /**
-     * Lazily loads the per-module {@code .debug} sidecar for a dotted or internal class name from
-     * {@code loader}.
+     * Registers an in-memory {@link DebugIndex} for dynamically loaded classes under {@code loader}
+     * (weakly keyed by {@code loader} so GC reclaims unloaded scripts automatically).
+     */
+    public static void register(ClassLoader loader, String scriptInternalName, DebugIndex index) {
+        if (loader == null
+                || scriptInternalName == null
+                || scriptInternalName.isEmpty()
+                || index == null
+                || index.isEmpty()) {
+            return;
+        }
+        Map<String, DebugIndex> perLoader;
+        synchronized (LOADER_CACHE) {
+            perLoader = LOADER_CACHE.computeIfAbsent(loader, k -> new ConcurrentHashMap<>());
+        }
+        perLoader.put(scriptInternalName, index);
+    }
+
+    /**
+     * Loads (and caches) the {@link DebugIndex} for {@code className} from {@code loader}, falling
+     * back to dynamically registered script loaders when {@code loader} does not own the class.
      */
     public static DebugIndex loadForClassName(String className, ClassLoader loader) {
         if (className == null || className.isEmpty()) {
@@ -297,14 +316,30 @@ public final class DebugIndex {
         if (scriptInternal == null) {
             return EMPTY;
         }
+        DebugIndex found = EMPTY;
         if (loader == null) {
-            return loadFromClassLoader(className, null);
+            found = loadFromClassLoader(className, null);
+        } else {
+            Map<String, DebugIndex> perLoader;
+            synchronized (LOADER_CACHE) {
+                perLoader = LOADER_CACHE.computeIfAbsent(loader, k -> new ConcurrentHashMap<>());
+            }
+            found =
+                    perLoader.computeIfAbsent(
+                            scriptInternal, k -> readResource(k + EXTENSION, loader));
         }
-        Map<String, DebugIndex> perLoader;
+        if (!found.isEmpty()) {
+            return found;
+        }
         synchronized (LOADER_CACHE) {
-            perLoader = LOADER_CACHE.computeIfAbsent(loader, k -> new ConcurrentHashMap<>());
+            for (Map<String, DebugIndex> map : LOADER_CACHE.values()) {
+                DebugIndex candidate = map.get(scriptInternal);
+                if (candidate != null && !candidate.isEmpty()) {
+                    return candidate;
+                }
+            }
         }
-        return perLoader.computeIfAbsent(scriptInternal, k -> readResource(k + EXTENSION, loader));
+        return EMPTY;
     }
 
     private static DebugIndex loadFromClassLoader(String className, ClassLoader loader) {

@@ -137,6 +137,7 @@ final class CliDiagnostics {
             String msg = replMode ? Repl.message(e) : Repl.withoutClassNames(e.getMessage());
             out.println("Error: " + msg);
             if (e instanceof DiagnosticScriptException dse
+                    && System.getProperty(BabbleStackTrace.PROPERTY) != null
                     && stackTraceMode != BabbleStackTrace.Mode.NONE
                     && !dse.frames().isEmpty()) {
                 out.println(BabbleStackTrace.formatFrames(dse.frames(), true));

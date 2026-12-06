@@ -1,14 +1,22 @@
 package org.babblelang.backend.jvm;
 
 import java.lang.invoke.MethodHandle;
+import java.util.List;
 import java.util.Map;
 import javax.script.ScriptException;
+import org.babblelang.common.BabbleFrame;
+import org.babblelang.common.DebugIndex;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.common.TestOnly;
 import org.babblelang.compiler.AotUsage;
 import org.babblelang.compiler.CompiledJvmScript;
+import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.engine.BabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.engine.DiagnosticScriptException;
+import org.babblelang.engine.EngineDiagnostics;
 import org.babblelang.runtime.jvm.ArraySupport;
+import org.babblelang.runtime.jvm.BabbleStackTrace;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /**
@@ -29,6 +37,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
     private final Map<String, Object> exportedConstants;
     private final Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports;
     private final AotUsage aotUsage;
+    private final DebugIndex debugIndex;
 
     CompiledBabbleScript(
             BabbleScriptEngine engine,
@@ -44,7 +53,8 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
                     exportedFunctions,
             Map<String, Object> exportedConstants,
             Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports,
-            AotUsage aotUsage) {
+            AotUsage aotUsage,
+            DebugIndex debugIndex) {
         super(engine);
         this.exports = exports;
         this.scriptClass = scriptClass;
@@ -62,6 +72,12 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
         this.crossModuleInlineExports =
                 crossModuleInlineExports != null ? Map.copyOf(crossModuleInlineExports) : Map.of();
         this.aotUsage = aotUsage != null ? aotUsage : AotUsage.EMPTY;
+        this.debugIndex = debugIndex != null ? debugIndex : DebugIndex.EMPTY;
+    }
+
+    @Override
+    public DebugIndex debugIndex() {
+        return debugIndex;
     }
 
     /** Static implicit and import usage recorded from the compiled HIR for AOT jar trimming. */
@@ -133,15 +149,50 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
     public Object eval(ScriptRuntime runtime) throws ScriptException {
         try {
             return (Object) run.invokeExact(runtime, runtime.root());
-        } catch (Exception e) {
-            throw new ScriptException(ArraySupport.formatThrowable(e), sourceName, lineOf(e));
         } catch (Error e) {
             throw e;
         } catch (Throwable t) {
-            throw new ScriptException(ArraySupport.formatThrowable(t), sourceName, lineOf(t));
+            throw toDiagnosticException(t);
         } finally {
             BabbleScriptEngine.flush(runtime.writer());
         }
+    }
+
+    private DiagnosticScriptException toDiagnosticException(Throwable t) {
+        SourceSpan span =
+                BabbleStackTrace.extractInnermostSpan(
+                        t,
+                        sourceName,
+                        firstLine,
+                        this::sourceNameForClass,
+                        this::debugIndexForClass);
+        List<BabbleFrame> frames =
+                BabbleStackTrace.extractFrames(
+                        t, this::sourceNameForClass, this::debugIndexForClass);
+        String errFile =
+                span.sourceName() != null && !span.sourceName().isEmpty()
+                        ? span.sourceName()
+                        : sourceName;
+        int errLine = span.hasLocation() ? span.line() : lineOf(t);
+        Diagnostic diag = EngineDiagnostics.runtimeDiagnostic(t, span);
+        return new DiagnosticScriptException(
+                ArraySupport.formatThrowable(t), errFile, errLine, List.of(diag), frames);
+    }
+
+    private String sourceNameForClass(String className) {
+        String ownName = scriptClass.getName();
+        if (className.equals(ownName) || className.startsWith(ownName + "$")) {
+            return sourceName;
+        }
+        return null;
+    }
+
+    private DebugIndex debugIndexForClass(String className) {
+        String ownName = scriptClass.getName();
+        if (className.equals(ownName) || className.startsWith(ownName + "$")) {
+            return debugIndex;
+        }
+        return DebugIndex.loadForClassName(className, scriptClass.getClassLoader());
     }
 
     /**

@@ -1404,11 +1404,12 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         if (!scopes.typeDiagnostics().isEmpty()) {
             // Every diagnostic went to the error writer; the first one fails the compilation.
             ScopeAnalysis.Warning first = scopes.typeDiagnostics().get(0);
+            int col = scopes.resolution() == null ? -1 : first.column();
             throw new TypeCheckException(
                     new BabbleException(first.message()).toString(),
                     sourceName,
                     first.line(),
-                    first.column(),
+                    col,
                     errorDiagnostics);
         }
         return scopes;

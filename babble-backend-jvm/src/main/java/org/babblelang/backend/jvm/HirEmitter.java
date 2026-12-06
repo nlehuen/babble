@@ -60,6 +60,9 @@ final class HirEmitter {
 
     final MethodEmitContext ctx = new MethodEmitContext();
     final ClassWriter classWriter;
+    final JvmDebugEmitter debugEmitter;
+    final JvmLocalVarEmitter localVars;
+    final Map<ClassWriter, String> writerClassNames = new java.util.IdentityHashMap<>();
     final MethodEntryEmitter entries;
     final FrameVarEmitter frameVars;
     final BridgeHelpers bridges;
@@ -82,10 +85,15 @@ final class HirEmitter {
     boolean cacheNameReadsInBodies;
 
     HirEmitter(HirModule module, ClassLoader runtimeLoader) {
-        this(module, runtimeLoader, null);
+        this(module, runtimeLoader, null, true);
     }
 
     HirEmitter(HirModule module, ClassLoader runtimeLoader, String sourceFileOverride) {
+        this(module, runtimeLoader, sourceFileOverride, true);
+    }
+
+    HirEmitter(
+            HirModule module, ClassLoader runtimeLoader, String sourceFileOverride, boolean debug) {
         this.module = module;
         this.className = module.className();
         this.sourceName = module.sourceName();
@@ -98,6 +106,9 @@ final class HirEmitter {
         this.classWriter =
                 new ScriptClassWriter(
                         runtimeLoader, className, generatedClassParents, generatedInterfaceParents);
+        this.writerClassNames.put(classWriter, className);
+        this.debugEmitter = new JvmDebugEmitter(module, sourceFile, debug);
+        this.localVars = new JvmLocalVarEmitter(debug);
         this.entries = new MethodEntryEmitter(this);
         this.frameVars = new FrameVarEmitter(this);
         this.bridges = new BridgeHelpers(this);
@@ -105,6 +116,10 @@ final class HirEmitter {
         this.controlOps = new ControlAndOpEmitter(this);
         this.matchEmitter = new MatchEmitter(this);
         this.calls = new CallEmitter(this);
+    }
+
+    org.babblelang.common.DebugIndex debugIndex() {
+        return debugEmitter.buildDebugIndex();
     }
 
     int nextSuperHelper() {
@@ -129,7 +144,7 @@ final class HirEmitter {
     Map<String, byte[]> generate() {
         prepareTypes();
         classWriter.visit(V21, ACC_PUBLIC | ACC_FINAL | ACC_SUPER, className, null, OBJECT, null);
-        classWriter.visitSource(sourceFile, null);
+        classWriter.visitSource(sourceFile, debugEmitter.smap());
 
         generateRun();
         entries.drainPendingMethods();
@@ -362,6 +377,17 @@ final class HirEmitter {
         MethodVisitor mv = writer.visitMethod(access, name, descriptor, null, null);
         mv.visitCode();
         ctx.reset(mv, ownerId, firstFreeLocal, rt, ns, captured);
+        String ownerClass = writerClassNames.getOrDefault(writer, className);
+        debugEmitter.beginMethod(ownerClass, name);
+        localVars.beginMethod(ctx);
+        if ((access & ACC_STATIC) == 0 && ownerClass != null) {
+            localVars.recordParam("this", "L" + ownerClass + ";", 0, ctx);
+        }
+        ctx.onFinishDebug =
+                () -> {
+                    localVars.finishMethod(ctx);
+                    debugEmitter.endMethod();
+                };
     }
 
     void getStringArray(String[] values) {
@@ -457,23 +483,23 @@ final class HirEmitter {
         switch (expr) {
             case HirExpr.Const ignored -> {}
             case HirExpr.Def d -> {
-                ctx.line(d.meta().line());
+                debugEmitter.emitExprLocation(d, ctx);
                 assigns.emitDef(d, false);
             }
             case HirExpr.VarAssign a -> {
-                ctx.line(a.meta().line());
+                debugEmitter.emitExprLocation(a, ctx);
                 assigns.emitVarAssign(a, false);
             }
             case HirExpr.ThisFieldInit a -> {
-                ctx.line(a.meta().line());
+                debugEmitter.emitExprLocation(a, ctx);
                 assigns.emitThisFieldInit(a, false);
             }
             case HirExpr.ThisFieldAssign a -> {
-                ctx.line(a.meta().line());
+                debugEmitter.emitExprLocation(a, ctx);
                 assigns.emitThisFieldAssign(a, false);
             }
             case HirExpr.JavaFieldAssign a -> {
-                ctx.line(a.meta().line());
+                debugEmitter.emitExprLocation(a, ctx);
                 assigns.emitJavaFieldAssignExpr(a, false);
             }
             case HirExpr.While w -> controlOps.loops.emitWhile(w, false);
@@ -505,6 +531,7 @@ final class HirEmitter {
 
     void emitExpr(HirExpr expr) {
         ctx.stackKind = PrimitiveKind.NONE;
+        int prevOverride = ctx.activeLineOverride;
         if (!(expr instanceof HirExpr.Block
                 || expr instanceof HirExpr.Move
                 || expr instanceof HirExpr.Freeze
@@ -513,8 +540,18 @@ final class HirEmitter {
                 || expr instanceof HirExpr.Convert
                 || expr instanceof HirExpr.Widen
                 || expr instanceof HirExpr.TypeApply)) {
-            ctx.line(expr.meta().line());
+            ctx.activeLineOverride = debugEmitter.emitExprLocation(expr, ctx);
+        } else if (expr.meta().inlineSite() == null) {
+            ctx.activeLineOverride = 0;
         }
+        try {
+            emitExprSwitch(expr);
+        } finally {
+            ctx.activeLineOverride = prevOverride;
+        }
+    }
+
+    private void emitExprSwitch(HirExpr expr) {
         switch (expr) {
             case HirExpr.Const c -> emitConst(c);
             case HirExpr.IntParseFallback f -> emitIntParseFallback(f);

@@ -156,9 +156,17 @@ final class HirConstFolder {
                 && r instanceof HirExpr.Const rc0
                 && rc0.value() instanceof Number rn0
                 && rn0.longValue() == 0L) {
-            int ln = b.meta().line();
+            ExprMeta throwMeta = b.meta().withKind(PrimitiveKind.NONE).withWideningRank(-1);
             ExprMeta strMeta =
-                    new ExprMeta(ln, PrimitiveKind.NONE, -1, null, b.meta().effects(), true, true);
+                    new ExprMeta(
+                                    b.meta().line(),
+                                    PrimitiveKind.NONE,
+                                    -1,
+                                    null,
+                                    b.meta().effects(),
+                                    true,
+                                    true)
+                            .withSpanAndInlineSite(b.meta().span(), b.meta().inlineSite());
             HirExpr msg = new HirExpr.Const("/ by zero", strMeta);
             HirExpr ctorCall =
                     new HirExpr.JavaConstructorCall(
@@ -167,12 +175,8 @@ final class HirConstFolder {
                             true,
                             ARITH_EXN_CTOR,
                             List.of(msg),
-                            ExprMeta.of(ln, PrimitiveKind.NONE));
-            HirExpr throwExpr =
-                    new HirExpr.Throw(
-                            ctorCall,
-                            true,
-                            b.meta().withKind(PrimitiveKind.NONE).withWideningRank(-1));
+                            throwMeta);
+            HirExpr throwExpr = new HirExpr.Throw(ctorCall, true, throwMeta);
             if (HirPurity.isPureNothrowTerminating(b.left(), module)) {
                 return throwExpr;
             }

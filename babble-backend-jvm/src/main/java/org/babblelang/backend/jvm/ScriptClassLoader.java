@@ -1,5 +1,7 @@
 package org.babblelang.backend.jvm;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -31,13 +33,20 @@ final class ScriptClassLoader extends ClassLoader {
     }
 
     private final Map<String, byte[]> classes;
+    private final Map<String, byte[]> resources;
 
     /**
      * @param classes the class files, by binary name
      */
     ScriptClassLoader(ClassLoader parent, Map<String, byte[]> classes) {
+        this(parent, classes, Map.of());
+    }
+
+    ScriptClassLoader(
+            ClassLoader parent, Map<String, byte[]> classes, Map<String, byte[]> resources) {
         super(parent);
         this.classes = classes;
+        this.resources = resources != null ? resources : Map.of();
     }
 
     @Override
@@ -47,5 +56,14 @@ final class ScriptClassLoader extends ClassLoader {
             throw new ClassNotFoundException(name);
         }
         return defineClass(name, bytes, 0, bytes.length, PROTECTION_DOMAIN);
+    }
+
+    @Override
+    public InputStream getResourceAsStream(String name) {
+        byte[] data = resources.get(name);
+        if (data != null) {
+            return new ByteArrayInputStream(data);
+        }
+        return super.getResourceAsStream(name);
     }
 }

@@ -354,7 +354,8 @@ final class ClassGen {
                 null,
                 OBJECT,
                 implementedInterfaces.length == 0 ? null : implementedInterfaces);
-        writer.visitSource(emitter.sourceFile, null);
+        writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
+        emitter.writerClassNames.put(writer, name);
         var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
         typeIdAnn.visit("value", shape.id());
         typeIdAnn.visitEnd();

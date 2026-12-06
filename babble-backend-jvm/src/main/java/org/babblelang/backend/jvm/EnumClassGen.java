@@ -89,7 +89,7 @@ final class EnumClassGen {
                 sig.toString(),
                 JAVA_ENUM,
                 ifaces);
-        writer.visitSource(emitter.sourceFile, null);
+        writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
         var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
         typeIdAnn.visit("value", shape.id());
         typeIdAnn.visitEnd();

@@ -245,6 +245,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                         pass.modules.put(pending.ctx(), imported);
                         self.addDependency(imported);
                     } catch (AnalysisException e) {
+                        pass.analysis.markImportLoadFailed();
                         pass.recordError(e.getMessage(), pending.ctx());
                     }
                 }
