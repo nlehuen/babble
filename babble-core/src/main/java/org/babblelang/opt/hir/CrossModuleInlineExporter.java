@@ -291,7 +291,8 @@ final class CrossModuleInlineExporter {
         }
         List<HirExpr> detachedBody =
                 HirRewriter.rewriteList(fn.body(), e -> detachMethodExprForCrossModule(e, cls));
-        return fn.withBody(detachedBody);
+        String sym = cls.shape().name() + "." + fn.memberName();
+        return fn.withBody(detachedBody).withSourceIdentity(sym, module.sourceName());
     }
 
     private static HirFunction prepareCrossModuleStaticMethod(
@@ -320,7 +321,11 @@ final class CrossModuleInlineExporter {
         List<HirExpr> detachedBody =
                 HirRewriter.rewriteList(
                         fn.body(), e -> detachStaticMethodExprForCrossModule(e, detachCls));
-        return fn.withBody(detachedBody);
+        String sym =
+                ownerCls != null && fn.name() != null
+                        ? ownerCls.shape().name() + "." + fn.name()
+                        : fn.name();
+        return fn.withBody(detachedBody).withSourceIdentity(sym, module.sourceName());
     }
 
     private static HirExpr detachMethodExprForCrossModule(HirExpr expr, HirClass cls) {

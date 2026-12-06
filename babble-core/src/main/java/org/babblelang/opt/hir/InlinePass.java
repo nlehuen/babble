@@ -937,14 +937,16 @@ public final class InlinePass implements HirPass {
                             defMeta));
         }
 
-        // Clone & alpha-rename callee body statements, preserving every ExprMeta.line (BIP014-D5).
+        // Clone & alpha-rename callee body statements, stamping InlineSite provenance (BIP062-D7).
+        String calleeMod = InlineMetaRewriter.calleeModuleOf(calleeFn, module);
+        String calleeSym = InlineMetaRewriter.calleeSymbolOf(calleeFn, module);
         int lastIdx = calleeFn.body().size() - 1;
         for (int i = 0; i < calleeFn.body().size(); i++) {
             HirExpr s = calleeFn.body().get(i);
             if (i == lastIdx && s instanceof HirExpr.Return r) {
                 s = r.value();
             }
-            stmts.add(
+            HirExpr cloned =
                     alphaRename(
                             s,
                             varMap,
@@ -955,7 +957,10 @@ public final class InlinePass implements HirPass {
                             targetThisClassId,
                             module,
                             ownerMethodId,
-                            nextVarId));
+                            nextVarId);
+            stmts.add(
+                    InlineMetaRewriter.stamp(
+                            cloned, calleeMod, calleeSym, callMeta.span(), callMeta.inlineSite()));
         }
 
         if (blockDeclared.isEmpty()

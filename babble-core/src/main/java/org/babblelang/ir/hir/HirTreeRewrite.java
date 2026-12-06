@@ -8,7 +8,7 @@ import java.util.function.UnaryOperator;
  * Package-private structural child/pattern/metadata rewriters for {@code org.babblelang.ir.hir}
  * passes ({@link HirNarrowAnnotator}, {@link HirConvertMaterializer}).
  */
-final class HirTreeRewrite {
+public final class HirTreeRewrite {
     private HirTreeRewrite() {}
 
     static List<HirExpr> rewriteList(List<HirExpr> list, UnaryOperator<HirExpr> fn) {
@@ -809,7 +809,7 @@ final class HirTreeRewrite {
         };
     }
 
-    static HirExpr withMeta(HirExpr expr, ExprMeta meta) {
+    public static HirExpr withMeta(HirExpr expr, ExprMeta meta) {
         return switch (expr) {
             case HirExpr.Const c -> new HirExpr.Const(c.value(), meta);
             case HirExpr.IntParseFallback f -> new HirExpr.IntParseFallback(f.text(), meta);

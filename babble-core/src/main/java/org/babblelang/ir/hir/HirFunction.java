@@ -27,8 +27,52 @@ public record HirFunction(
         int bodyWideningRank,
         EffectSet effects,
         List<HirExpr> body,
-        int line) {
+        int line,
+        String sourceModule) {
     public static final int MAX_SPREAD = 8;
+
+    public HirFunction(
+            int id,
+            String name,
+            String jvmMethodName,
+            int ownerClassId,
+            String memberName,
+            boolean namespaceScope,
+            String[] declaredNames,
+            List<HirVar> declaredVars,
+            List<HirVar> capturedVars,
+            List<HirParam> params,
+            int requiredParams,
+            int keywordOnlyStart,
+            int restIndex,
+            int packRestIndex,
+            PrimitiveKind returnKind,
+            int bodyWideningRank,
+            EffectSet effects,
+            List<HirExpr> body,
+            int line) {
+        this(
+                id,
+                name,
+                jvmMethodName,
+                ownerClassId,
+                memberName,
+                namespaceScope,
+                declaredNames,
+                declaredVars,
+                capturedVars,
+                params,
+                requiredParams,
+                keywordOnlyStart,
+                restIndex,
+                packRestIndex,
+                returnKind,
+                bodyWideningRank,
+                effects,
+                body,
+                line,
+                null);
+    }
 
     public HirFunction(
             int id,
@@ -170,7 +214,32 @@ public record HirFunction(
                 bodyWideningRank,
                 effects,
                 newBody,
-                line);
+                line,
+                sourceModule);
+    }
+
+    public HirFunction withSourceIdentity(String newName, String newSourceModule) {
+        return new HirFunction(
+                id,
+                newName != null ? newName : name,
+                jvmMethodName,
+                ownerClassId,
+                memberName,
+                namespaceScope,
+                declaredNames,
+                declaredVars,
+                capturedVars,
+                params,
+                requiredParams,
+                keywordOnlyStart,
+                restIndex,
+                packRestIndex,
+                returnKind,
+                bodyWideningRank,
+                effects,
+                body,
+                line,
+                newSourceModule);
     }
 
     public HirFunction withBodyAndDeclaredVars(
@@ -194,7 +263,8 @@ public record HirFunction(
                 bodyWideningRank,
                 effects,
                 newBody,
-                line);
+                line,
+                sourceModule);
     }
 
     public HirFunction withParamsAndBody(List<HirParam> newParams, List<HirExpr> newBody) {
@@ -222,6 +292,7 @@ public record HirFunction(
                 newBodyWideningRank,
                 effects,
                 newBody,
-                line);
+                line,
+                sourceModule);
     }
 }
