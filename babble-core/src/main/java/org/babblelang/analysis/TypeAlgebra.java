@@ -701,8 +701,7 @@ final class TypeAlgebra {
                                     return false;
                                 }
                                 if (from instanceof Type.JavaMethod
-                                        && !(env.isDeeplyImmutable(sig.result())
-                                                && env.isDeeplyImmutable(target.result()))
+                                        && !defersCapabilityTransfer(sig.result(), target.result())
                                         && Capability.implicitTransfer(
                                                         sig.returnCapability(),
                                                         target.returnCapability())
@@ -920,12 +919,17 @@ final class TypeAlgebra {
                 return false;
             }
             if (withEffects
-                    && !(env.isDeeplyImmutable(from.result()) && env.isDeeplyImmutable(to.result()))
+                    && !defersCapabilityTransfer(from.result(), to.result())
                     && Capability.implicitTransfer(from.returnCapability(), to.returnCapability())
                             == null) {
                 return false;
             }
             return !withEffects || effectsRelate(from, to);
+        }
+
+        private boolean defersCapabilityTransfer(Type a, Type b) {
+            return (env.isDeeplyImmutable(a) && env.isDeeplyImmutable(b))
+                    || (store != null && (store.mentionsSolving(a) || store.mentionsSolving(b)));
         }
 
         private boolean effectsRelate(Type.Function from, Type.Function to) {
@@ -958,8 +962,7 @@ final class TypeAlgebra {
             // own, which only a type forwarding the same callback accounts for (BIP017-D5).
             EffectSet targetFx =
                     (to.effects().uniqueResult()
-                                    && env.isDeeplyImmutable(from.result())
-                                    && env.isDeeplyImmutable(to.result()))
+                                    && defersCapabilityTransfer(from.result(), to.result()))
                             ? to.effects().withoutUniqueResult()
                             : to.effects();
             return effectiveFromEffects.satisfies(targetFx)
@@ -994,7 +997,7 @@ final class TypeAlgebra {
             if (!withEffects) {
                 return true;
             }
-            if (env.isDeeplyImmutable(toParamType) && env.isDeeplyImmutable(fromParamType)) {
+            if (defersCapabilityTransfer(toParamType, fromParamType)) {
                 return true;
             }
             return Capability.implicitTransfer(tp.capability(), fp.capability()) != null;
