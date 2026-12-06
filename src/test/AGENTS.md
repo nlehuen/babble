@@ -72,7 +72,7 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 **Iterate on one narrow failing scope at a time** — never run the full CI gate on every edit. Skip Spotless during rapid edit/test cycles (`--skip-spotless` or `-Dspotless.check.skip=true`), run `mvn spotless:apply` before committing, and run the broad CI gate only after targeted scopes are green and before milestones or PRs:
 
 ```bash
-# Tight single-mode JDK 21 container inner loop (~1–4s per cycle)
+# Tight single-mode host inner loop (~1–4s per cycle)
 ./src/tools/ci_gate.sh --mode interpret --batest-filter std_collections_core --modules babble-core,babble-tests --skip-spotless
 ./src/tools/ci_gate.sh --modules babble-core,babble-tests --test TypeCheckerTestCase --skip-spotless
 ./src/tools/ci_gate.sh --report-only --inspect HirEmitter,ClassGen
@@ -88,8 +88,11 @@ mvn -q -pl babble-tests test -PO2 -Dspotless.check.skip=true -Dtest=BatestTestCa
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=JvmClassAndInterfaceBytecodeTestCase
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=ParserGrammarTestCase,FormatterTestCase
 
-# Full CI parity build & 4-mode test suite (run once after narrow checks pass)
+# Fast local CI gate (host, 6 parallel jobs, no JaCoCo; catches ~90% of regressions)
 ./src/tools/ci_gate.sh
+
+# Full CI parity gate (JDK 21 + Node 22 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate)
+./src/tools/ci_gate.sh --full
 mvn -B package -PO2
 
 # Full 4-JVM 7-scope JaCoCo aggregate coverage gate (>= 80% line & branch per scope from .batest.md alone,

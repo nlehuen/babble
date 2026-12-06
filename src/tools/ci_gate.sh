@@ -1,35 +1,50 @@
 #!/usr/bin/env bash
 # Local parallel CI gate aligned with .github/workflows/maven.yml.
 #
-# Instead of GitHub Actions' distributed 6-shard fan-out, this script builds
-# once and fans out all independent CI test jobs in parallel across the local
-# machine's CPU cores and RAM (with bounded per-JVM JUnit parallelism and heap
-# to avoid thread oversubscription), then runs the 7-scope JaCoCo coverage gate
-# (>= 80% from .batest.md alone, >= 90% combined with the Java unit-test shard)
-# and the 4-way behavioral parity gate.
+# By default this script runs the fast local iteration gate on the host
+# toolchain (skipping container startup, JaCoCo instrumentation/reporting,
+# redundant -O0/-O2 unit runs, -O0 batest, and wasm-O2 batest) to catch ~90%
+# of regressions quickly:
+#   - Phase 1: file-size audit, Spotless check, full reactor install (-DskipTests),
+#              and Babble formatter check
+#   - Phase 2: 6 parallel test jobs with wider per-JVM JUnit thread budgets:
+#       * unit-modules           (runtime, core, backend-jvm, backend-wasm, crib, maven-plugin)
+#       * unit-compiler-jvm-O1   (cli + tests, compile -O1 + verify)
+#       * batest-interpreter     (all .batest.md specs, no JaCoCo)
+#       * batest-compiler-jvm-O1 (all .batest.md specs, -O1 + verify, no JaCoCo)
+#       * batest-compiler-jvm-O2 (all .batest.md specs, -O2 + verify, no JaCoCo)
+#       * batest-compiler-wasm-O1 (portable .batest.md specs on Wasm 3.0)
 #
-# On underpowered hosts (<= 2 CPUs), a full CI gate automatically delegates to
-# GitHub Actions via `gh workflow run maven.yml --ref <branch>` and watches the
-# run with `gh run watch` (pass --local to force local execution, or --github
-# to delegate explicitly from any host).
+# Pass --full (or --coverage) for the full GitHub CI parity gate inside the
+# cached babble-ci:jdk21-node22 container: all 11 parallel test jobs + the
+# 7-scope JaCoCo coverage gate (>= 80% from .batest.md alone, >= 90% combined
+# with the Java unit-test shard) and 4-way behavioral parity gate. On hosts
+# with <= 2 CPUs, --full automatically delegates to GitHub Actions via
+# `gh workflow run maven.yml --ref <branch>` + `gh run watch` (pass --local
+# to force local execution, or --github to delegate explicitly from any host).
 #
 # Usage:
 #   ./src/tools/ci_gate.sh [options]
 #
 # Options:
+#   --full, --coverage   Run the full CI parity gate: cached JDK 21 + Node 22 container
+#                        (unless --host is also passed), all 11 parallel jobs (4 unit modes,
+#                        4 JVM batest modes with JaCoCo, Wasm -O1 & -O2, unit-coverage), and
+#                        Phase 3 7-scope JaCoCo coverage & 4-way parity gate.
+#   --fast               Fast local mode without JaCoCo/Phase 3 [default]. When combined with
+#                        --full, runs all 10 non-coverage jobs (all 4 unit modes, 4 JVM batest
+#                        modes, and Wasm -O1 & -O2) without JaCoCo instrumentation/reporting.
+#   --host               Run natively on the host toolchain (--no-container) [default for fast mode].
 #   --container          Run inside the CI-parity container (JDK 21 + Maven 3.9 + Node 22)
 #                        using podman (preferred) or docker, building/caching babble-ci:jdk21-node22
-#                        [default].
-#   --host               Bypass the container and run natively on the host toolchain (--no-container).
+#                        [default for --full].
 #   --github             Delegate the full CI gate to GitHub Actions (`gh workflow run` + `gh run watch`),
 #                        even on hosts with > 2 CPUs (--remote).
-#   --local              Force running the full CI gate locally even on hosts with <= 2 CPUs (--force-local).
+#   --local              Force running --full locally even on hosts with <= 2 CPUs (--force-local).
 #   --no-watch           When delegating to GitHub Actions, return after dispatching without watching.
 #   --workflow <file>    GitHub Actions workflow to dispatch when delegating (default: maven.yml).
 #   --ref <branch>       Git branch/ref to dispatch when delegating (default: current branch).
-#   --rebuild-image      Force rebuilding the CI container image.
-#   --fast               Skip JaCoCo instrumentation/coverage report (still runs all 4 unit modes,
-#                        4 JVM batest modes at -PO2, and Wasm 3.0 batest at -O1 and -O2 in parallel).
+#   --rebuild-image      Force rebuilding the CI container image (implies --container).
 #   --batest-filter <pat> Run only JVM + Wasm batest matching <pat> (no coverage gate).
 #   --test <pat>         Run only Java unit test class(es)/method(s) matching <pat> (implies
 #                        --unit-only unless --batest-filter is also given; no coverage gate).
@@ -45,15 +60,17 @@
 #   --inspect <classes>  Pass -Dbatest.inspect=<classes> to Phase 3 batest-report (prints full
 #                        per-class uncovered line/branch report; with --report-only, sets gate
 #                        thresholds to 0 so inspection always succeeds).
-#   --unit-only          Run only the 4 Java unit-test modes in parallel (skip batest).
-#   --batest-only        Run only the 4-mode JVM + Wasm batest, the unit-test coverage shard, and the
-#                        coverage gate (skip the 4 unit-test modes).
-#   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node != 22).
+#   --unit-only          Run only Java unit tests in parallel (single pass across all modules in
+#                        fast mode, or all 4 modes with --full; skips batest).
+#   --batest-only        Run only batest in parallel (interpret, O1, O2, wasm-O1 in fast mode;
+#                        all 4 JVM modes with JaCoCo + Wasm O1/O2 + unit-coverage + Phase 3
+#                        coverage gate with --full).
+#   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 22).
 #   --protect-batest     Fail if src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Also compile and render examples/raytracer/raytracer_ppm.ba and check
 #                        byte-for-byte identity against examples/raytracer/assets/scene.ppm.
 #   --format-apply       Run `mvn spotless:apply` before the build gate.
-#   --jobs <N>           Max concurrent Maven test JVMs (default: auto from CPU count, up to 8).
+#   --jobs <N>           Max concurrent Maven test JVMs (default: auto from CPU count, up to queued jobs).
 #   --threads <T>        JUnit Jupiter threads per test JVM (default: auto = CPUS / jobs).
 #   --heap <MB>          Max heap (-Xmx) per test JVM in MiB (default: auto from RAM, 768..2048).
 #   --quiet-report       Do not print the full batest coverage report on success.
@@ -66,7 +83,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
 # ------------------------------------------------------------------ defaults
-USE_CONTAINER=1
+USER_CONTAINER=""
+FULL_MODE=0
 DELEGATE_GITHUB=0
 FORCE_LOCAL=0
 GH_WATCH=1
@@ -105,12 +123,17 @@ usage() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --full|--coverage)
+            FULL_MODE=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
         --container|--podman|--docker)
-            USE_CONTAINER=1
+            USER_CONTAINER=1
             shift
             ;;
         --host|--no-container)
-            USE_CONTAINER=0
+            USER_CONTAINER=0
             shift
             ;;
         --github|--remote)
@@ -143,7 +166,7 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --rebuild-image)
-            USE_CONTAINER=1
+            USER_CONTAINER=1
             REBUILD_IMAGE=1
             shift
             ;;
@@ -302,12 +325,34 @@ if [[ "${DELEGATE_GITHUB}" -eq 1 && "${FORCE_LOCAL}" -eq 1 ]]; then
     exit 2
 fi
 
-IS_FULL_GATE=1
+IS_NARROWED=0
 if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
-    IS_FULL_GATE=0
+    IS_NARROWED=1
 fi
 
-if [[ "${DELEGATE_GITHUB}" -eq 1 && "${IS_FULL_GATE}" -eq 0 ]]; then
+# Effective coverage/full-gate flags:
+# - Default (no --full) runs fast local mode on the host without JaCoCo/Phase 3.
+# - --full (without --fast or narrowing filters) enables container default, all 11
+#   jobs, JaCoCo instrumentation, and Phase 3 coverage & parity reporting.
+RUN_COVERAGE=0
+if [[ "${FULL_MODE}" -eq 1 && "${FAST_MODE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && -z "${BATEST_FILTER}" && -z "${UNIT_TEST_FILTER}" && -z "${MODE_FILTER}" && "${REPORT_ONLY}" -eq 0 ]]; then
+    RUN_COVERAGE=1
+fi
+
+IS_FULL_GATE=0
+if [[ "${FULL_MODE}" -eq 1 && "${IS_NARROWED}" -eq 0 ]]; then
+    IS_FULL_GATE=1
+fi
+
+if [[ -n "${USER_CONTAINER}" ]]; then
+    USE_CONTAINER="${USER_CONTAINER}"
+elif [[ "${FULL_MODE}" -eq 1 && "${REPORT_ONLY}" -eq 0 ]]; then
+    USE_CONTAINER=1
+else
+    USE_CONTAINER=0
+fi
+
+if [[ "${DELEGATE_GITHUB}" -eq 1 && "${IS_NARROWED}" -eq 1 ]]; then
     echo "Error: --github always runs the full GitHub Actions workflow and cannot be combined with narrowed/inner-loop options" >&2
     exit 2
 fi
@@ -643,23 +688,40 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     fi
 
     if [[ "${RUN_UNIT_JOBS}" -eq 1 ]]; then
-        mode_enabled interpret && PLANNED_JOBS+=(unit-interpreter)
-        mode_enabled O0 && PLANNED_JOBS+=(unit-compiler-jvm-O0)
-        mode_enabled O1 && PLANNED_JOBS+=(unit-compiler-jvm-O1)
-        mode_enabled O2 && PLANNED_JOBS+=(unit-compiler-jvm-O2)
+        if [[ "${FULL_MODE}" -eq 1 || -n "${MODE_FILTER}" ]]; then
+            mode_enabled interpret && PLANNED_JOBS+=(unit-interpreter)
+            mode_enabled O0 && PLANNED_JOBS+=(unit-compiler-jvm-O0)
+            mode_enabled O1 && PLANNED_JOBS+=(unit-compiler-jvm-O1)
+            mode_enabled O2 && PLANNED_JOBS+=(unit-compiler-jvm-O2)
+        elif [[ -n "${BUILD_MODULES}" ]]; then
+            PLANNED_JOBS+=(unit-interpreter)
+        else
+            # Fast local mode runs every unit test class once across all 8 modules:
+            # multi-mode modules (cli, tests) in compile -O1 + single-mode modules in default-test.
+            # Ordered longest-first (LPT) so the heaviest jobs start immediately.
+            PLANNED_JOBS+=(unit-compiler-jvm-O1 unit-modules)
+        fi
     fi
     if [[ "${RUN_BATEST_JOBS}" -eq 1 ]]; then
-        mode_enabled interpret && PLANNED_JOBS+=(batest-interpreter)
-        mode_enabled O0 && PLANNED_JOBS+=(batest-compiler-jvm-O0)
-        mode_enabled O1 && PLANNED_JOBS+=(batest-compiler-jvm-O1)
-        mode_enabled O2 && PLANNED_JOBS+=(batest-compiler-jvm-O2)
-        if [[ "${SKIP_WASM}" -eq 0 ]]; then
-            mode_enabled wasm-O1 && PLANNED_JOBS+=(batest-compiler-wasm-O1)
-            mode_enabled wasm-O2 && PLANNED_JOBS+=(batest-compiler-wasm-O2)
-        fi
-        # The single Java unit-test coverage shard feeding the combined (>= 90%) gate.
-        if [[ "${FAST_MODE}" -eq 0 && -z "${BATEST_FILTER}" && -z "${UNIT_TEST_FILTER}" && -z "${MODE_FILTER}" ]]; then
-            PLANNED_JOBS+=(unit-coverage)
+        if [[ "${FULL_MODE}" -eq 1 || -n "${MODE_FILTER}" ]]; then
+            # Start the heaviest coverage shard first (LPT) when running the full gate.
+            if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+                PLANNED_JOBS=(unit-coverage "${PLANNED_JOBS[@]}")
+            fi
+            mode_enabled O2 && PLANNED_JOBS+=(batest-compiler-jvm-O2)
+            mode_enabled O1 && PLANNED_JOBS+=(batest-compiler-jvm-O1)
+            mode_enabled O0 && PLANNED_JOBS+=(batest-compiler-jvm-O0)
+            mode_enabled interpret && PLANNED_JOBS+=(batest-interpreter)
+            if [[ "${SKIP_WASM}" -eq 0 ]]; then
+                mode_enabled wasm-O2 && PLANNED_JOBS+=(batest-compiler-wasm-O2)
+                mode_enabled wasm-O1 && PLANNED_JOBS+=(batest-compiler-wasm-O1)
+            fi
+        else
+            # Fast local mode: compile -O2/-O1 + interpret + Wasm -O1 (skips -O0 and wasm-O2).
+            PLANNED_JOBS+=(batest-compiler-jvm-O2 batest-compiler-jvm-O1 batest-interpreter)
+            if [[ "${SKIP_WASM}" -eq 0 ]]; then
+                PLANNED_JOBS+=(batest-compiler-wasm-O1)
+            fi
         fi
     fi
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
@@ -677,8 +739,9 @@ EFFECTIVE_JOBS="${TOTAL_JOBS}"
 if [[ -n "${USER_JOBS}" ]]; then
     MAX_CONCURRENT="${USER_JOBS}"
 else
-    # Keep at least 2 cores per concurrent JVM when possible, up to all queued jobs.
-    AUTO_JOBS=$(( NUM_CPUS / 2 ))
+    # Target ~8-10 logical CPUs per concurrent JVM to avoid JIT/GC/L3-cache contention
+    # across too many simultaneous Surefire JVMs (e.g., 3x10 on 32 CPUs, 2x8 on 16 CPUs).
+    AUTO_JOBS=$(( (NUM_CPUS + 4) / 10 ))
     (( AUTO_JOBS < 1 )) && AUTO_JOBS=1
     (( AUTO_JOBS > EFFECTIVE_JOBS )) && AUTO_JOBS="${EFFECTIVE_JOBS}"
     MAX_CONCURRENT="${AUTO_JOBS}"
@@ -712,14 +775,27 @@ START_ALL="$(now_s)"
 LOG_DIR="${REPO_ROOT}/target/ci-local"
 mkdir -p "${LOG_DIR}"
 
-echo "${C_BOLD}Babble Local CI Gate${C_RESET}"
+GATE_LABEL="fast local (pass --full for container + 7-scope JaCoCo gate)"
+if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+    GATE_LABEL="full CI parity (11 jobs + 7-scope JaCoCo coverage gate)"
+elif [[ "${FULL_MODE}" -eq 1 ]]; then
+    GATE_LABEL="full matrix (no JaCoCo coverage gate)"
+elif [[ "${REPORT_ONLY}" -eq 1 ]]; then
+    GATE_LABEL="report-only (existing JaCoCo data)"
+fi
+
+echo "${C_BOLD}Babble Local CI Gate${C_RESET} — ${GATE_LABEL}"
 echo "  Hardware: ${NUM_CPUS} CPUs, $(( RAM_MB / 1024 )) GiB RAM"
 echo "  Budget:   ${MAX_CONCURRENT} concurrent JVMs x ${THREADS_PER_JOB} JUnit threads, -Xmx${HEAP_MB}m each"
 echo "  Runtime:  ${JAVA_VER_LINE} | node ${NODE_VERSION}"
 echo "  Jobs (${TOTAL_JOBS}): ${PLANNED_JOBS[*]}"
 
-if [[ "${SKIP_WASM}" -eq 0 && "${NODE_VERSION}" != v22.* ]]; then
-    echo "${C_YELLOW}  Note:     GitHub CI runs Node 22 for Wasm 3.0 (current: ${NODE_VERSION}). Omit --host for exact JDK 21 + Node 22 container parity, or pass --skip-wasm.${C_RESET}"
+NODE_MAJOR=0
+if [[ "${NODE_VERSION}" =~ ^v([0-9]+)\. ]]; then
+    NODE_MAJOR="${BASH_REMATCH[1]}"
+fi
+if [[ "${SKIP_WASM}" -eq 0 && "${NODE_MAJOR}" -lt 22 ]]; then
+    echo "${C_YELLOW}  Note:     Wasm 3.0 tests require Node 22+ (current: ${NODE_VERSION}). Pass --container for JDK 21 + Node 22 parity, or --skip-wasm.${C_RESET}"
 fi
 
 # ------------------------------------------------------------------ trap cleanup
@@ -780,7 +856,7 @@ fi
 
 # Clean stale coverage/outcomes before parallel fan-out (preserve when --report-only).
 if [[ "${REPORT_ONLY}" -eq 0 ]]; then
-    if [[ "${IS_FULL_GATE}" -eq 1 || "${BATEST_ONLY}" -eq 1 ]]; then
+    if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
         rm -rf babble-*/target/jacoco-*.exec babble-tests/target/batest-report babble-tests/target/batest-shards "${LOG_DIR}"
         mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
     else
@@ -814,6 +890,7 @@ fi
 SUREFIRE_PLUGIN="org.apache.maven.plugins:maven-surefire-plugin"
 JACOCO_PLUGIN="org.jacoco:jacoco-maven-plugin"
 SINGLE_MODE_MODULES="babble-runtime,babble-core,babble-backend-jvm,babble-backend-wasm,babble-crib"
+FAST_SINGLE_MODE_MODULES="${SINGLE_MODE_MODULES},babble-maven-plugin"
 MULTI_MODE_MODULES="babble-cli,babble-tests"
 UNIT_INTERP_PL=()
 [[ -n "${BUILD_MODULES}" ]] && UNIT_INTERP_PL=(-pl "${BUILD_MODULES}")
@@ -825,6 +902,11 @@ run_job_cmd() {
     t0="$(now_s)"
     rc=0
     case "${job}" in
+        unit-modules)
+            "${MVN_BASE[@]}" -pl "${FAST_SINGLE_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@default-test" \
+                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
+                -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+            ;;
         unit-interpreter)
             "${MVN_BASE[@]}" "${UNIT_INTERP_PL[@]}" "${SUREFIRE_PLUGIN}:test@default-test" \
                 -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
@@ -858,7 +940,7 @@ run_job_cmd() {
             ) >"${log}" 2>&1 || rc=$?
             ;;
         batest-interpreter)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
+            if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@default-test" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -871,7 +953,7 @@ run_job_cmd() {
             fi
             ;;
         batest-compiler-jvm-O1)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
+            if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -884,7 +966,7 @@ run_job_cmd() {
             fi
             ;;
         batest-compiler-jvm-O0)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
+            if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -897,7 +979,7 @@ run_job_cmd() {
             fi
             ;;
         batest-compiler-jvm-O2)
-            if [[ "${FAST_MODE}" -eq 1 || -n "${BATEST_FILTER}" || -n "${MODE_FILTER}" ]]; then
+            if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                     -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
@@ -994,9 +1076,7 @@ fi
 
 # ------------------------------------------------------------------ Phase 3: coverage & parity gate
 RUN_REPORT=0
-if [[ "${REPORT_ONLY}" -eq 1 ]]; then
-    RUN_REPORT=1
-elif [[ "${UNIT_ONLY}" -eq 0 && "${FAST_MODE}" -eq 0 && -z "${BATEST_FILTER}" && -z "${UNIT_TEST_FILTER}" && -z "${MODE_FILTER}" ]]; then
+if [[ "${REPORT_ONLY}" -eq 1 || "${RUN_COVERAGE}" -eq 1 ]]; then
     RUN_REPORT=1
 fi
 
