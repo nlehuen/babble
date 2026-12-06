@@ -140,6 +140,10 @@ final class HirConstFolder {
     }
 
     static HirExpr tryFoldBinary(HirExpr.Binary b, HirModule module) {
+        HirExpr enumFolded = HirEnumOpt.tryFoldEnumBinary(b, module);
+        if (enumFolded != null) {
+            return enumFolded;
+        }
         HirExpr l = HirRewriter.unwrapTransparent(b.left());
         HirExpr r = HirRewriter.unwrapTransparent(b.right());
         // Zero-divisor throw folding: a mod 0 / a // 0 -> (eval a if impure; throw
@@ -965,6 +969,7 @@ final class HirConstFolder {
                 }
                 yield constPatternEquals(scrutVal, pc.value()) ? ConstMatch.YES : ConstMatch.NO;
             }
+            case HirPattern.BabbleEnumConst ignored -> ConstMatch.NO;
             case HirPattern.Bind b ->
                     b.inner() == null ? ConstMatch.YES : matchConstPattern(b.inner(), scrutVal);
             case HirPattern.Or o -> {
