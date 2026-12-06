@@ -772,7 +772,7 @@ public final class WasmMemberEmitter {
             WasmProgramLinker.FuncInfo mfi =
                     objects.findClassOrDefaultImpl(
                             onlyImpl, ii, slot.memberName(), slot.overloadAltIndex(), slot.sig());
-            if (mfi != null && mfi.hir.restIndex() == slot.sig().restIndex()) {
+            if (mfi != null && mfi.hir.effectiveRestIndex() == slot.sig().restIndex()) {
                 fe.emitBoxed(call.receiver());
                 int recvLocal =
                         ctx.newLocal(
@@ -1656,8 +1656,8 @@ public final class WasmMemberEmitter {
             for (HirCallArg a : sc.args()) {
                 argVals.add(a.value());
             }
-            String[] kinds = {"list", "set", "map", "entry"};
-            int[] types = {ts.listType, ts.setType, ts.mapType, ts.entryType};
+            String[] kinds = {"list", "set", "map", "entry", "tuple"};
+            int[] types = {ts.listType, ts.setType, ts.mapType, ts.entryType, ts.tupleType};
             for (int k = 0; k < kinds.length; k++) {
                 if (!WasmCollectionEmitter.acceptsArity(kinds[k], m, argVals.size())) {
                     continue;

@@ -46,6 +46,7 @@ public final class WasmCollectionEmitter {
         int line = call.meta().line();
 
         switch (kind) {
+            case "tuple" -> emitTupleCall(args, line);
             case "list$reuse" ->
                     emitReuseCollection(
                             args,
@@ -358,6 +359,13 @@ public final class WasmCollectionEmitter {
                     Map.entry("map.entrySet", "0"),
                     Map.entry("map.firstKey", "0"),
                     Map.entry("map.lastKey", "0"),
+                    Map.entry("tuple.size", "0"),
+                    Map.entry("tuple.get", "1"),
+                    Map.entry("tuple.iterator", "0"),
+                    Map.entry("tuple.equals", "1"),
+                    Map.entry("tuple.hashCode", "0"),
+                    Map.entry("tuple.toString", "0"),
+                    Map.entry("tuple.compareTo", "1"),
                     Map.entry("map.putAll", "1"),
                     Map.entry("entry.getKey", "0"),
                     Map.entry("entry.getValue", "0"),
@@ -810,6 +818,78 @@ public final class WasmCollectionEmitter {
                 fe.emitBoxed(args.get(0));
                 c.i32Const(line).call(cols.fnMapPutAll).refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            default -> {
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+        }
+    }
+
+    private void emitTupleCall(List<HirCallArg> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        if (args.isEmpty()) {
+            c.globalGet(linker.tuples().gTupleEmpty);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        boolean anySpread = false;
+        for (HirCallArg a : args) {
+            if (a.spread()) {
+                anySpread = true;
+                break;
+            }
+        }
+        if (!anySpread) {
+            for (HirCallArg a : args) {
+                fe.emitBoxed(a.value());
+            }
+            c.arrayNewFixed(ts.anyArrType, args.size()).structNew(ts.tupleType);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        int tmp = ctx.newLocal("$tupL", WasmValType.ref(ts.listType));
+        c.i32Const(Math.max(4, args.size())).call(cols.fnListNew).localSet(tmp);
+        for (HirCallArg a : args) {
+            c.localGet(tmp);
+            fe.emitBoxed(a.value());
+            if (a.spread()) {
+                c.i32Const(line).call(cols.fnListAddAll).drop();
+            } else {
+                c.call(cols.fnListAdd).drop();
+            }
+        }
+        c.localGet(tmp).call(linker.tuples().fnTupleFromList);
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    boolean emitTupleMethod(String name, Runnable recv, List<HirExpr> args, int line) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        recv.run();
+        c.refCast(ts.tupleType);
+        switch (name) {
+            case "size" -> {
+                c.call(linker.tuples().fnTupleSize);
+                ctx.stackKind = PrimitiveKind.INT;
+                return true;
+            }
+            case "get" -> {
+                fe.emitAs(args.get(0), PrimitiveKind.INT);
+                c.i32Const(line).call(linker.tuples().fnTupleGet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "iterator" -> {
+                c.call(linker.tuples().fnTupleIter);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "compareTo" -> {
+                fe.emitBoxed(args.get(0));
+                c.refCast(ts.tupleType).i32Const(line).call(linker.tuples().fnTupleCompare);
+                ctx.stackKind = PrimitiveKind.INT;
                 return true;
             }
             default -> {

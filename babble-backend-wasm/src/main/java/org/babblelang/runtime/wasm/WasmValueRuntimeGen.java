@@ -59,7 +59,7 @@ final class WasmValueRuntimeGen {
         c.localGet(0).localGet(1).call(rt.fnEquals);
     }
 
-    void emitEquals(WasmModule.FuncDef fn, int fnArrEq, int fnColEq, int fnRangeEq) {
+    void emitEquals(WasmModule.FuncDef fn, int fnArrEq, int fnColEq, int fnRangeEq, int fnTupleEq) {
         WasmCodeBuilder c = fn.code();
         int ra = fn.addLocal("ra", WasmValType.I32, 2);
         int rb = fn.addLocal("rb", WasmValType.I32, 2);
@@ -220,6 +220,16 @@ final class WasmValueRuntimeGen {
                     .return_()
                     .end();
         }
+        if (fnTupleEq >= 0) {
+            c.localGet(0)
+                    .refTest(ts.tupleType)
+                    .if_()
+                    .localGet(0)
+                    .localGet(1)
+                    .call(fnTupleEq)
+                    .return_()
+                    .end();
+        }
         if (fnRangeEq >= 0) {
             c.localGet(0)
                     .refTest(ts.rangeBaseType)
@@ -257,7 +267,7 @@ final class WasmValueRuntimeGen {
         c.i32Const(0);
     }
 
-    void emitSame(WasmModule.FuncDef fn, int fnRangeEq) {
+    void emitSame(WasmModule.FuncDef fn, int fnRangeEq, int fnTupleSame) {
         WasmCodeBuilder c = fn.code();
         int sameFn = fn.addLocal("sfn", WasmValType.refNull(ts.eqFnSigType), 2);
         c.localGet(0).localGet(1).refEq().if_().i32Const(1).return_().end();
@@ -305,6 +315,16 @@ final class WasmValueRuntimeGen {
                 .return_()
                 .end()
                 .end();
+        if (fnTupleSame >= 0) {
+            c.localGet(0)
+                    .refTest(ts.tupleType)
+                    .if_()
+                    .localGet(0)
+                    .localGet(1)
+                    .call(fnTupleSame)
+                    .return_()
+                    .end();
+        }
         // Ranges compare by value
         if (fnRangeEq >= 0) {
             c.localGet(0)
@@ -406,7 +426,8 @@ final class WasmValueRuntimeGen {
         c.localGet(0).call(rt.fnHashCode);
     }
 
-    void emitHashCode(WasmModule.FuncDef fn, int fnArrHash, int fnColHash, int fnRangeHash) {
+    void emitHashCode(
+            WasmModule.FuncDef fn, int fnArrHash, int fnColHash, int fnRangeHash, int fnTupleHash) {
         WasmCodeBuilder c = fn.code();
         int r = fn.addLocal("r", WasmValType.I32, 1);
         int l = fn.addLocal("l", WasmValType.I64, 1);
@@ -527,6 +548,9 @@ final class WasmValueRuntimeGen {
                     .return_()
                     .end();
         }
+        if (fnTupleHash >= 0) {
+            c.localGet(0).refTest(ts.tupleType).if_().localGet(0).call(fnTupleHash).return_().end();
+        }
         if (fnRangeHash >= 0) {
             c.localGet(0)
                     .refTest(ts.rangeBaseType)
@@ -559,7 +583,7 @@ final class WasmValueRuntimeGen {
         c.i32Const(0);
     }
 
-    void emitCompare(WasmModule.FuncDef fn) {
+    void emitCompare(WasmModule.FuncDef fn, int fnTupleCmp) {
         WasmCodeBuilder c = fn.code();
         int ra = fn.addLocal("ra", WasmValType.I32, 5);
         int rb = fn.addLocal("rb", WasmValType.I32, 5);
@@ -669,6 +693,24 @@ final class WasmValueRuntimeGen {
                 .end()
                 .end();
 
+        if (fnTupleCmp >= 0) {
+            c.localGet(0)
+                    .refTest(ts.tupleType)
+                    .if_()
+                    .localGet(1)
+                    .refTest(ts.tupleType)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ts.tupleType)
+                    .localGet(1)
+                    .refCast(ts.tupleType)
+                    .localGet(4)
+                    .call(fnTupleCmp)
+                    .return_()
+                    .end()
+                    .end();
+        }
+
         c.localGet(0).refTest(ts.objectType).if_();
         int cmpRes = fn.addLocal("$cmpRes", ts.anyRef(), 5);
         c.localGet(0).refCast(ts.objectType);
@@ -703,7 +745,8 @@ final class WasmValueRuntimeGen {
                 .unreachable();
     }
 
-    void emitFormat(WasmModule.FuncDef fn, int fnArrFmt, int fnColFmt, int fnRangeFmt) {
+    void emitFormat(
+            WasmModule.FuncDef fn, int fnArrFmt, int fnColFmt, int fnRangeFmt, int fnTupleFmt) {
         WasmCodeBuilder c = fn.code();
         int toStrFn = fn.addLocal("toStrFn", WasmValType.refNull(ts.toStrFnSigType), 1);
 
@@ -835,6 +878,9 @@ final class WasmValueRuntimeGen {
                     .call(fnColFmt)
                     .return_()
                     .end();
+        }
+        if (fnTupleFmt >= 0) {
+            c.localGet(0).refTest(ts.tupleType).if_().localGet(0).call(fnTupleFmt).return_().end();
         }
         if (fnRangeFmt >= 0) {
             c.localGet(0)

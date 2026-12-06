@@ -86,6 +86,7 @@ public final class WasmTypeSystem {
     public final int setType;
     public final int entryType;
     public final int mapType;
+    public final int tupleType;
     public final int collectionIterType;
     public final int rangeBaseType;
     public final int intRangeType;
@@ -245,6 +246,7 @@ public final class WasmTypeSystem {
         this.stringRangeType = module.reserveTypeIndex();
         this.enumRangeType = module.reserveTypeIndex();
         this.rangeIterType = module.reserveTypeIndex();
+        this.tupleType = module.reserveTypeIndex();
 
         WasmValType refAnyNull = WasmValType.refNull(anyType);
         WasmValType refAnyArr = WasmValType.ref(anyArrType);
@@ -713,6 +715,13 @@ public final class WasmTypeSystem {
                                                 "enumValues",
                                                 WasmValType.refNull(listType),
                                                 false)))));
+        rec.add(
+                new WasmTypeDef.SubType(
+                        tupleType,
+                        "Tuple",
+                        true,
+                        anyType,
+                        new WasmTypeDef.StructType(List.of(field("elements", refAnyArr, false)))));
 
         module.commitRecGroup(rec);
 

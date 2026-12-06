@@ -658,6 +658,8 @@ final class WasmMatchEmitter {
         int boxLocal = toBoxedLocal(valLocal, valKind);
         if (sd.typeTest() != null) {
             emitTypeTestPattern(sd.typeTest(), boxLocal, PrimitiveKind.NONE);
+        } else if (sd.isTuple()) {
+            c.localGet(boxLocal).refTest(ts.tupleType);
         } else if (sd.isArray()) {
             c.localGet(boxLocal).refTest(ts.arrayBaseType);
         } else {
@@ -666,7 +668,22 @@ final class WasmMatchEmitter {
         c.if_(WasmValType.I32);
         ctx.pushBlock("seq_pat");
         int fixed = sd.elemPatterns().size();
-        if (!sd.isArray()) {
+        if (sd.isTuple()) {
+            int tupLocal = ctx.newLocal("$mTup", WasmValType.refNull(ts.tupleType));
+            c.localGet(boxLocal)
+                    .refCast(ts.tupleType)
+                    .localTee(tupLocal)
+                    .refAsNonNull()
+                    .call(linker.tuples().fnTupleSize)
+                    .i32Const(fixed)
+                    .op(sd.hasRest() ? WasmInstr.SimpleOp.I32_GE_S : WasmInstr.SimpleOp.I32_EQ)
+                    .if_(WasmValType.I32);
+            ctx.pushBlock("seq_len");
+            emitTupleElemMatches(sd, tupLocal, 0);
+            c.else_().i32Const(0);
+            ctx.popBlock();
+            c.end();
+        } else if (!sd.isArray()) {
             int listLocal = ctx.newLocal("$mList", WasmValType.refNull(ts.listType));
             c.localGet(boxLocal)
                     .refCast(ts.listType)
@@ -697,6 +714,38 @@ final class WasmMatchEmitter {
             ctx.popBlock();
             c.end();
         }
+        c.else_().i32Const(0);
+        ctx.popBlock();
+        c.end();
+    }
+
+    private void emitTupleElemMatches(HirPattern.SequenceDestructure sd, int tupLocal, int idx) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        if (idx >= sd.elemPatterns().size()) {
+            if (sd.restVar() != null) {
+                int tailLocal = ctx.newLocal("$mTail", ts.anyRef());
+                c.localGet(tupLocal)
+                        .refAsNonNull()
+                        .i32Const(sd.elemPatterns().size())
+                        .call(linker.tuples().fnTupleSlice)
+                        .localSet(tailLocal);
+                bindVar(sd.restVar(), tailLocal, PrimitiveKind.NONE, sd.line());
+            }
+            c.i32Const(1);
+            return;
+        }
+        int eLocal = ctx.newLocal("$mElem", ts.anyRef());
+        c.localGet(tupLocal)
+                .refAsNonNull()
+                .i32Const(idx)
+                .i32Const(sd.line())
+                .call(linker.tuples().fnTupleGet)
+                .localSet(eLocal);
+        emitPatternMatch(sd.elemPatterns().get(idx), eLocal, PrimitiveKind.NONE);
+        c.if_(WasmValType.I32);
+        ctx.pushBlock("tup_el");
+        emitTupleElemMatches(sd, tupLocal, idx + 1);
         c.else_().i32Const(0);
         ctx.popBlock();
         c.end();

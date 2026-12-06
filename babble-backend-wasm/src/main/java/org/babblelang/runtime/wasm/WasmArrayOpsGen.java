@@ -1430,6 +1430,16 @@ public final class WasmArrayOpsGen {
                         .structGet(ts.listType, 1)
                         .localSet(len);
                 c.else_();
+                c.localGet(src)
+                        .refTest(ts.tupleType)
+                        .if_()
+                        .localGet(src)
+                        .refCast(ts.tupleType)
+                        .structGet(ts.tupleType, 0)
+                        .localTee(srcArr)
+                        .arrayLen()
+                        .localSet(len);
+                c.else_();
                 // Only Babble objects (potential Iterables) are accepted here; reject
                 // primitives/maps/etc.
                 c.localGet(src).refTest(ts.objectType).op(WasmInstr.SimpleOp.I32_EQZ).if_();
@@ -1459,7 +1469,7 @@ public final class WasmArrayOpsGen {
                         .refAsNonNull()
                         .structGet(ts.listType, 1)
                         .localSet(len);
-                c.end().end().end();
+                c.end().end().end().end();
                 c.localGet(len).arrayNewDefault(backingType).localSet(dst);
                 emitTypeDesc(fe, c, ek, ac.elementType());
                 c.localGet(dst).refAsNonNull().structNew(wrapType).localSet(dstWrap);

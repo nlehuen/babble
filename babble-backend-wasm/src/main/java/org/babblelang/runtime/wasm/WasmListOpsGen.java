@@ -650,6 +650,19 @@ final class WasmListOpsGen {
         emitLoopPushFromAnyArr(c, isList, srcArr, sz, i, changed);
         c.localGet(changed).return_().end();
 
+        // From $Tuple
+        c.localGet(1)
+                .refTest(ts.tupleType)
+                .if_()
+                .localGet(1)
+                .refCast(ts.tupleType)
+                .structGet(ts.tupleType, 0)
+                .localTee(srcArr)
+                .arrayLen()
+                .localSet(sz);
+        emitLoopPushFromAnyArr(c, isList, srcArr, sz, i, changed);
+        c.localGet(changed).return_().end();
+
         // From $Set
         c.localGet(1)
                 .refTest(ts.setType)

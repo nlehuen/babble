@@ -180,6 +180,7 @@ public final class WasmProgramLinker {
     private final WasmStringOpsGen strOps;
     private final WasmCollectionOpsGen colOps;
     private final WasmRangeOpsGen rangeOps;
+    private final org.babblelang.runtime.wasm.WasmTupleOpsGen tupleOps;
     private final WasmObjectSystem objects;
     private final WasmEnumSystem enums;
     private final List<ModuleLinkInfo> linkedModules = new ArrayList<>();
@@ -199,7 +200,9 @@ public final class WasmProgramLinker {
         this.strOps = new WasmStringOpsGen(mod, ts, rt, arrOps);
         this.colOps = new WasmCollectionOpsGen(mod, ts, rt);
         this.rangeOps = new WasmRangeOpsGen(mod, ts, rt);
+        this.tupleOps = new org.babblelang.runtime.wasm.WasmTupleOpsGen(mod, ts, rt, colOps);
         this.ops.setCollections(colOps);
+        this.ops.setTuples(tupleOps);
         this.rt.emitPolymorphicHelpers(
                 arrOps.fnArrayDeepEquals,
                 arrOps.fnArrayDeepHash,
@@ -209,7 +212,12 @@ public final class WasmProgramLinker {
                 colOps.fnColFmt,
                 rangeOps.fnRangeEq,
                 rangeOps.fnRangeHash,
-                rangeOps.fnRangeFmt);
+                rangeOps.fnRangeFmt,
+                tupleOps.fnTupleEq,
+                tupleOps.fnTupleSame,
+                tupleOps.fnTupleHash,
+                tupleOps.fnTupleCompare,
+                tupleOps.fnTupleFmt);
         this.objects = new WasmObjectSystem(this);
         this.enums = new WasmEnumSystem(this);
         this.arrOps.emitTdSubtypeBody(objects);
@@ -308,6 +316,10 @@ public final class WasmProgramLinker {
 
     public WasmRangeOpsGen ranges() {
         return rangeOps;
+    }
+
+    public org.babblelang.runtime.wasm.WasmTupleOpsGen tuples() {
+        return tupleOps;
     }
 
     public WasmObjectSystem objects() {

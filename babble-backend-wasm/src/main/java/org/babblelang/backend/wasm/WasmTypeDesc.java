@@ -23,7 +23,7 @@ public record WasmTypeDesc(
         String kind = descriptor.substring(0, first);
         String display = descriptor.substring(first + 1, last);
         String payload = descriptor.substring(last + 1);
-        if ("union".equals(kind) || "inter".equals(kind)) {
+        if ("union".equals(kind) || "inter".equals(kind) || "tuple".equals(kind)) {
             String[] parts = payload.split(",", -1);
             List<WasmTypeDesc> ms = new ArrayList<>(parts.length);
             for (String part : parts) {
