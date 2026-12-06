@@ -246,7 +246,7 @@ assert(total == 10)
 
 `lo..hi` (inclusive) and `lo..<hi` (half-open) create first-class immutable covariant `range of T`
 values for any ordered type (`.contains(x)`, `.start()`, `.end()`, `.inclusive()`, `.isEmpty()`).
-Discrete ranges (`byte`, `short`, `int`, `long`, `char`) are `Iterable` progressions supporting
+Discrete ranges (`byte`, `short`, `int`, `long`, `char`, and native `enum`s) are `Iterable` progressions supporting
 `(lo..hi).step(k)` and `.reversed()`, and `for i in lo..hi` / `lo..<hi` / `(lo..<hi).step(k).reversed()`
 compiles to an allocation-free counted primitive loop on both the JVM and WebAssembly 3.0
 (see [BIP031](docs/design/04-implemented/bip031_ranges.md)). `x in c` and `x not in c` test membership in a
@@ -376,6 +376,37 @@ assert(Point(2, 3) * Point(4, 5) == Point(8, 15))
 assert(Point(1, 2) == Point(1.0, 2.0))        ;; ints widen to double
 assert(same(Point(1, 2), Point(1, 2)))        ;; same() is value-based on records and ranges
 assert("" + Point(1, 2) == "Point(x: 1.0, y: 2.0)")
+```
+
+### Enumerations
+
+`enum` declares a closed, immutable nominal enumeration — either symbolic (`enum (...)`) or
+value-backed (`enum of T (...)` for exact-equality `const shared` types, including heterogeneous
+unions like `int | string` and immutable `record`s, excluding `float`/`double`). Constants expose
+`.name`, `.ordinal`, `.value` (when value-backed), `.compareTo(other)`, and static `.values()`,
+`.valueOf(name)`, and `.fromValue(v)`. Aliases (`def ALIAS = CANONICAL`) share the canonical
+singleton, enums support methods, `implements`, `static (...)`, declaration-order comparison and
+discrete `EnumRange` progressions (`E.A..E.B`, `.step(k)`, `.reversed()`, `for`), and exhaustive
+`match` checking (compiled to real `java.lang.Enum` + `TABLESWITCH` on JVM and WasmGC singletons +
+`br_table` on WebAssembly 3.0). See [BIP056](docs/design/03-in-progress/bip056_enums.md).
+
+```
+def Status = enum of int | string (
+    def PENDING = 0
+    def OK = "ok"
+    def FAILED = -1
+    def SUCCESS = OK                        ;; alias of Status.OK
+    def isDone = fn (): bool -> ( this != Status.PENDING )
+)
+
+assert(Status.SUCCESS == Status.OK and Status.OK.value == "ok")
+assert(Status.fromValue(0) == Status.PENDING and Status.values().size() == 3)
+def label = fn (s: Status): string -> (
+    match s
+    case Status.PENDING then ("wait")
+    case Status.OK..Status.FAILED then (s.name)
+)
+assert(label(Status.OK) == "OK")
 ```
 
 ### Variadic parameters, spread and overloads
