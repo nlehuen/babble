@@ -46,6 +46,7 @@
         <batest.filter></batest.filter>
         <batest.shard></batest.shard>
         <batest.inspect></batest.inspect>
+        <batest.scopes></batest.scopes>
         <batest.top>10</batest.top>
         <batest.sort>score</batest.sort>
         <batest.minLinePct>80.0</batest.minLinePct>

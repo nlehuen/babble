@@ -629,6 +629,7 @@ public final class BatestCoverageReporter {
         }
         String filter = System.getProperty("batest.filter", "").trim();
         String inspect = System.getProperty("batest.inspect", "").trim();
+        Set<Scope> gatedScopes = parseScopes(System.getProperty("batest.scopes", ""));
         double minLinePct =
                 Double.parseDouble(
                         System.getProperty(
@@ -704,7 +705,41 @@ public final class BatestCoverageReporter {
                 topPerScope,
                 sortMode,
                 System.out,
-                unitInputs);
+                unitInputs,
+                gatedScopes);
+    }
+
+    static Set<Scope> parseScopes(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Set.of();
+        }
+        Set<Scope> scopes = new LinkedHashSet<>();
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            String norm = trimmed.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "");
+            Scope scope =
+                    switch (norm) {
+                        case "interpreter", "interpret", "interp" -> Scope.INTERPRETER;
+                        case "compiler", "compile", "o0", "compileo0" -> Scope.COMPILER;
+                        case "optimizer", "opt", "o1", "compileo1" -> Scope.OPTIMIZER;
+                        case "optimizero2", "opto2", "o2", "compileo2" -> Scope.OPTIMIZER_O2;
+                        case "frontend", "analysis" -> Scope.FRONT_END;
+                        case "sharedruntime", "runtime" -> Scope.SHARED_RUNTIME;
+                        case "stdlib", "std" -> Scope.STDLIB;
+                        default ->
+                                throw new IllegalArgumentException(
+                                        "Unknown batest.scopes entry: '"
+                                                + trimmed
+                                                + "' (expected interpreter, compiler/O0,"
+                                                + " optimizer/O1, optimizerO2/O2, frontEnd,"
+                                                + " sharedRuntime, or stdlib)");
+                    };
+            scopes.add(scope);
+        }
+        return scopes;
     }
 
     static int parseTop(String raw) {
@@ -1019,12 +1054,63 @@ public final class BatestCoverageReporter {
             PrintStream out,
             UnitCoverageInputs unitInputs)
             throws Exception {
-        Files.createDirectories(reportDir);
+        run(
+                reportDir,
+                xmlInterpret,
+                xmlCompile,
+                xmlCompileO0,
+                xmlOpt,
+                xmlMir,
+                xmlStdlib,
+                sourceRoot,
+                stdlibSourceRoot,
+                filter,
+                inspect,
+                minLinePct,
+                minBranchPct,
+                topPerScope,
+                sortMode,
+                out,
+                unitInputs,
+                Set.of());
+    }
 
+    /**
+     * The full report including optional stdlib ({@code .ba} files under {@code
+     * src/main/resources/org/babblelang}) coverage XML, source root, and optional {@code
+     * gatedScopes} filter for targeted single-scope coverage hill-climbing.
+     */
+    static void run(
+            Path reportDir,
+            Path xmlInterpret,
+            Path xmlCompile,
+            Path xmlCompileO0,
+            Path xmlOpt,
+            Path xmlMir,
+            Path xmlStdlib,
+            Path sourceRoot,
+            Path stdlibSourceRoot,
+            String filter,
+            String inspect,
+            double minLinePct,
+            double minBranchPct,
+            int topPerScope,
+            SortMode sortMode,
+            PrintStream out,
+            UnitCoverageInputs unitInputs,
+            Set<Scope> gatedScopes)
+            throws Exception {
+        Files.createDirectories(reportDir);
+        boolean scopedRun = gatedScopes != null && !gatedScopes.isEmpty();
+
+        Path interpretPath = reportDir.resolve("outcomes-interpret.jsonl");
+        boolean hasInterpretOutcomes = !scopedRun || Files.isRegularFile(interpretPath);
         Map<CaseKey, RecordedOutcome> interpretOutcomes =
-                readOutcomes(reportDir.resolve("outcomes-interpret.jsonl"));
+                hasInterpretOutcomes ? readOutcomes(interpretPath) : Map.of();
+        Path compilePath = reportDir.resolve("outcomes-compile.jsonl");
+        boolean hasCompileOutcomes = !scopedRun || Files.isRegularFile(compilePath);
         Map<CaseKey, RecordedOutcome> compileOutcomes =
-                readOutcomes(reportDir.resolve("outcomes-compile.jsonl"));
+                hasCompileOutcomes ? readOutcomes(compilePath) : Map.of();
         Path compileO0Path = reportDir.resolve("outcomes-compile-O0.jsonl");
         boolean hasCompileO0Outcomes = Files.isRegularFile(compileO0Path);
         Map<CaseKey, RecordedOutcome> compileO0Outcomes =
@@ -1035,8 +1121,12 @@ public final class BatestCoverageReporter {
                 hasCompileO2Outcomes ? readOutcomes(compileO2Path) : Map.of();
 
         Set<CaseKey> allKeys = new LinkedHashSet<>();
-        allKeys.addAll(interpretOutcomes.keySet());
-        allKeys.addAll(compileOutcomes.keySet());
+        if (hasInterpretOutcomes) {
+            allKeys.addAll(interpretOutcomes.keySet());
+        }
+        if (hasCompileOutcomes) {
+            allKeys.addAll(compileOutcomes.keySet());
+        }
         if (hasCompileO0Outcomes) {
             allKeys.addAll(compileO0Outcomes.keySet());
         }
@@ -1056,8 +1146,8 @@ public final class BatestCoverageReporter {
 
         for (CaseKey key : sortedKeys) {
             filesSeen.add(key.file());
-            RecordedOutcome interp = interpretOutcomes.get(key);
-            RecordedOutcome comp = compileOutcomes.get(key);
+            RecordedOutcome interp = hasInterpretOutcomes ? interpretOutcomes.get(key) : null;
+            RecordedOutcome comp = hasCompileOutcomes ? compileOutcomes.get(key) : null;
             RecordedOutcome compO0 = hasCompileO0Outcomes ? compileO0Outcomes.get(key) : null;
             RecordedOutcome compO2 = hasCompileO2Outcomes ? compileO2Outcomes.get(key) : null;
 
@@ -1078,32 +1168,39 @@ public final class BatestCoverageReporter {
             boolean compCrash = comp != null && "INTERNAL_CRASH".equals(comp.kind());
             boolean compO0Crash = compO0 != null && "INTERNAL_CRASH".equals(compO0.kind());
             boolean compO2Crash = compO2 != null && "INTERNAL_CRASH".equals(compO2.kind());
-            boolean parity =
+            RecordedOutcome baseline =
                     interp != null
-                            && comp != null
+                            ? interp
+                            : (comp != null ? comp : (compO0 != null ? compO0 : compO2));
+            boolean parity =
+                    baseline != null
                             && !interpCrash
                             && !compCrash
-                            && interp.kind().equals(comp.kind())
-                            && interp.text().equals(comp.text())
+                            && !compO0Crash
+                            && !compO2Crash
+                            && (!hasInterpretOutcomes
+                                    || (interp != null
+                                            && baseline.kind().equals(interp.kind())
+                                            && baseline.text().equals(interp.text())))
+                            && (!hasCompileOutcomes
+                                    || (comp != null
+                                            && baseline.kind().equals(comp.kind())
+                                            && baseline.text().equals(comp.text())))
                             && (!hasCompileO0Outcomes
                                     || (compO0 != null
-                                            && !compO0Crash
-                                            && interp.kind().equals(compO0.kind())
-                                            && interp.text().equals(compO0.text())))
+                                            && baseline.kind().equals(compO0.kind())
+                                            && baseline.text().equals(compO0.text())))
                             && (!hasCompileO2Outcomes
                                     || (compO2 != null
-                                            && !compO2Crash
-                                            && interp.kind().equals(compO2.kind())
-                                            && interp.text().equals(compO2.text())));
+                                            && baseline.kind().equals(compO2.kind())
+                                            && baseline.text().equals(compO2.text())));
             if (parity) {
                 parityMatched++;
             }
 
             boolean allPass =
-                    interp != null
-                            && comp != null
-                            && interp.passed()
-                            && comp.passed()
+                    (!hasInterpretOutcomes || (interp != null && interp.passed()))
+                            && (!hasCompileOutcomes || (comp != null && comp.passed()))
                             && (!hasCompileO0Outcomes || (compO0 != null && compO0.passed()))
                             && (!hasCompileO2Outcomes || (compO2 != null && compO2.passed()))
                             && parity;
@@ -1119,8 +1216,8 @@ public final class BatestCoverageReporter {
                                         && !compO2.irError().isEmpty());
                 if (interpCrash || compCrash || compO0Crash || compO2Crash) {
                     label = "INTERNAL CRASH";
-                } else if (interp == null
-                        || comp == null
+                } else if ((hasInterpretOutcomes && interp == null)
+                        || (hasCompileOutcomes && comp == null)
                         || (hasCompileO0Outcomes && compO0 == null)
                         || (hasCompileO2Outcomes && compO2 == null)) {
                     label = "MISSING EXECUTION";
@@ -1363,6 +1460,9 @@ public final class BatestCoverageReporter {
                 combinedView,
                 enforceCombined);
 
+        if (scopedRun) {
+            out.println("Scoped coverage gate: " + gatedScopes.stream().map(s -> s.label).toList());
+        }
         if (sortedKeys.isEmpty()) {
             throw new IllegalStateException("No .batest cases were recorded in " + reportDir);
         }
@@ -1373,8 +1473,21 @@ public final class BatestCoverageReporter {
         if (enforceGate) {
             List<String> belowLines = new ArrayList<>();
             List<String> belowBranches = new ArrayList<>();
+            List<String> missingScoped = new ArrayList<>();
+            if (scopedRun) {
+                for (Scope scope : gatedScopes) {
+                    if (scope.gated && scopeLines.get(scope).total() == 0) {
+                        missingScoped.add(scope.label);
+                    }
+                }
+                if (!missingScoped.isEmpty()) {
+                    gateFailures.add(
+                            "Coverage data missing for requested scope(s): "
+                                    + String.join(", ", missingScoped));
+                }
+            }
             for (Scope scope : batest.scopes()) {
-                if (!scope.gated) {
+                if (!scope.gated || (scopedRun && !gatedScopes.contains(scope))) {
                     continue;
                 }
                 if (enforceLineGate) {
@@ -1423,7 +1536,7 @@ public final class BatestCoverageReporter {
                 List<String> belowLines = new ArrayList<>();
                 List<String> belowBranches = new ArrayList<>();
                 for (Scope scope : combinedView.scopes()) {
-                    if (!scope.gated) {
+                    if (!scope.gated || (scopedRun && !gatedScopes.contains(scope))) {
                         continue;
                     }
                     Double target = gate.targets().get(scope);
@@ -1477,6 +1590,10 @@ public final class BatestCoverageReporter {
             }
         }
         if (unitInputs != null && unitInputs.updateFloors() && combinedView != null) {
+            if (scopedRun) {
+                throw new IllegalArgumentException(
+                        "-Dbatest.updateCoverageFloors=true requires a full (unscoped) run");
+            }
             EnumMap<Scope, Double> raised = new EnumMap<>(gate.branchFloors());
             int changed = 0;
             for (Map.Entry<Scope, Double> e : gate.branchFloors().entrySet()) {

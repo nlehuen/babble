@@ -889,6 +889,10 @@
                                             <value>${batest.inspect}</value>
                                         </systemProperty>
                                         <systemProperty>
+                                            <key>batest.scopes</key>
+                                            <value>${batest.scopes}</value>
+                                        </systemProperty>
+                                        <systemProperty>
                                             <key>batest.top</key>
                                             <value>${batest.top}</value>
                                         </systemProperty>
