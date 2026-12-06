@@ -167,4 +167,27 @@ def roundtrip = fn (x: int): int -> (
 )
 ```
 
+<a id="Z2.8"></a>
+
+## Z2.8 — Bitwise Algebraic Simplification & Shift Identities
+
+Exhibit [Z2.8](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.8) of BIP045.
+
+```babble
+def bitClean = fn (x: int, y: int): int -> (
+    def a = (x & -1) + (x | 0) + (x ^ 0) + (~~x)
+    def b = ((x ^ y) ^ y) + (x << 0) + (x & 15 & 7)
+    a + b
+)
+```
+
+```babble
+;; babble equivalent fn=bitClean
+def bitClean = fn (x: int, y: int): int -> (
+    def a = x + x + x + x
+    def b = x + x + (x & 7)
+    a + b
+)
+```
+
 [← Enclosure 1 — Constant Evaluation & Control-Flow Pruning](constant_evaluation.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 3 — Value Numbering, CSE & Store Forwarding (`-O2`) →](value_numbering.batest.md)

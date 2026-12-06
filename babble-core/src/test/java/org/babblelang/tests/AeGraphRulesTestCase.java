@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Unit tests verifying shared {@link AlgebraicRules}, {@link
  * org.babblelang.ir.egraph.BitwiseRules}, and {@link ConversionRules} across cyclic {@link EGraph}
- * and acyclic {@link AeGraph} ({@code BIP057-P2}).
+ * and acyclic {@link AeGraph} ({@code BIP057-I2}).
  */
 public class AeGraphRulesTestCase {
 

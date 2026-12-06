@@ -26,7 +26,7 @@ import org.babblelang.opt.HirRewriter;
 
 /**
  * Dominator-preorder {@link org.babblelang.ir.egraph.AeGraph} builder over structured {@link
- * HirExpr} trees ({@code BIP057-P3}).
+ * HirExpr} trees ({@code BIP057-I3}).
  *
  * <p>Unifies algebraic simplification, {@code BIP051-I0} bitwise rules, GVN/CSE, alias-partitioned
  * GVN store-to-load forwarding, conversion/boxing/narrowing elimination, and lazy {@code $cseN}
@@ -426,7 +426,7 @@ final class AeGraphBuilder {
         if (a.operator() == null
                 && a.classId() >= 0
                 && a.memberIndex() >= 0
-                && a.meta().wideningRank() < 0) {
+                && isNoOpWidening(val.expr().meta().kind(), a.meta().wideningRank())) {
             IrEffect.AliasClass alias = fx.aliasOf(cur.receiver());
             int ep = state.effectiveMemEpochFor(alias);
             String sym =
@@ -469,7 +469,8 @@ final class AeGraphBuilder {
         IrEffect eff = fx.shallowEffectOf(cur);
         state.applyMemoryBarrier(eff);
         currentStmtHasPriorEffect = true;
-        if (a.operator() == null && a.meta().wideningRank() < 0) {
+        if (a.operator() == null
+                && isNoOpWidening(val.expr().meta().kind(), a.meta().wideningRank())) {
             IrEffect.AliasClass alias =
                     a.target().isStatic() ? IrEffect.AliasClass.SHARED : fx.aliasOf(cur.receiver());
             int ep = state.effectiveMemEpochFor(alias);
@@ -1419,10 +1420,14 @@ final class AeGraphBuilder {
         canHoistInCurrentStmt = false;
 
         state.enterScope();
+        state.applyBranchEqualities(cond.expr(), cond.valId(), true, fx);
         HirExpr nt = visitBranchExpr(i.thenBranch(), state);
         AeGraphState.ScopeFrame thenFrame = state.exitScope();
 
         state.enterScope();
+        if (i.elseBranch() != null) {
+            state.applyBranchEqualities(cond.expr(), cond.valId(), false, fx);
+        }
         HirExpr ne = visitBranchExpr(i.elseBranch(), state);
         AeGraphState.ScopeFrame elseFrame = state.exitScope();
 
