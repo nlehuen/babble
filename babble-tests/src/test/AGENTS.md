@@ -69,12 +69,12 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 
 ## Fast inner loop vs full verification
 
-**Iterate on one narrow failing scope at a time** — never run the full CI gate on every edit. Skip Spotless during rapid edit/test cycles (`--skip-spotless` or `-Dspotless.check.skip=true`), run `mvn spotless:apply` before committing, and run the broad CI gate only after targeted scopes are green and before milestones or PRs:
+**Iterate on one narrow failing scope at a time** — never run the full CI gate on every edit. Skip Spotless during rapid edit/test cycles (`--skip-spotless` or `-Dspotless.check.skip=true`), run `mvn spotless:apply` before committing, and run the broad CI gate only after targeted scopes are green and before milestones or PRs. Note that plain `mvn test -pl babble-tests` runs 3 sequential Surefire legs (`interpret`, `-O1`, `-O0`), so prefer single-leg `./src/tools/ci_gate.sh --skip-build --mode O1 --test ...` while iterating, and separate multiple `-Dbatest.filter` patterns with commas (`,`), never `|`. On low-CPU hosts (`<= 2` CPUs), stop local runs after `-crib` (new + neighboring `.batest.md` specs) and fast single-leg unit checks, then push a branch/PR and let GitHub Actions run the parallel 21-job matrix (~9–10 min) instead of timing out locally:
 
 ```bash
 # Tight single-mode host inner loop (~1–4s per cycle)
 ./src/tools/ci_gate.sh --mode interpret --batest-filter std_collections_core --modules babble-core,babble-tests --skip-spotless
-./src/tools/ci_gate.sh --modules babble-core,babble-tests --test TypeCheckerTestCase --skip-spotless
+./src/tools/ci_gate.sh --skip-build --mode O1 --test TypeCheckerTestCase
 ./src/tools/ci_gate.sh --report-only --inspect HirEmitter,ClassGen
 
 # Hill-climb a single remote CI failure (single coverage scope, plugin ITs, or dogfood examples)
@@ -82,21 +82,21 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 ./src/tools/ci_gate.sh --plugin-its
 ./src/tools/ci_gate.sh --dogfood
 
-# Fast filtered .batest.md loop on host across interpret, -O0, -O1 (add -PO2 for -O2, add WasmBatestTestCase for Wasm)
+# Fast filtered .batest.md loop on host across interpret, -O0, -O1 (add -PO2 for -O2, add WasmBatestTestCase for Wasm; comma-separated patterns)
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=types/arrays.batest.md
 mvn -q -pl babble-tests test -PO2 -Dspotless.check.skip=true -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md
 
 # Bless stale exact-golden HIR blocks after intentional changes, then inspect git diff and re-run without flag
 mvn -q -pl babble-tests test -PO2 -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=compiler/jvm_interfaces.batest.md -Dbatest.updateIr=true
 
-# Single Java JUnit class or method
-mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=JvmClassAndInterfaceBytecodeTestCase
+# Single Java JUnit class or method (prefer single-leg --mode O1 during iteration; omit --mode for all 3 Surefire legs)
+./src/tools/ci_gate.sh --skip-build --mode O1 --test JvmClassAndInterfaceBytecodeTestCase
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=ParserGrammarTestCase,FormatterTestCase
 
-# Fast local CI gate (host, 6 parallel jobs, no JaCoCo; catches ~90% of regressions)
+# Fast local CI gate (multi-core host, 6 parallel jobs, no JaCoCo; on <= 2 CPUs push a PR to GitHub Actions instead)
 ./src/tools/ci_gate.sh
 
-# Full CI parity gate (JDK 21 + Node 22 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate)
+# Full CI parity gate (JDK 21 + Node 22 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate; auto-delegates to GitHub Actions on <= 2 CPUs)
 ./src/tools/ci_gate.sh --full
 mvn -B package -PO2
 
