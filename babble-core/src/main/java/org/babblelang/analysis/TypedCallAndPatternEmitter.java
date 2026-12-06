@@ -542,6 +542,7 @@ final class TypedCallAndPatternEmitter {
                             rps.inclusive(),
                             rps.elemKind(),
                             rps.stringElement(),
+                            rps.enumTypeId(),
                             TypedTreeEmitter.spanOf(vp),
                             b.origin(vp));
                 }

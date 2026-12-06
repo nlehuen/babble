@@ -68,7 +68,22 @@ public final class LoweringMetadata {
             ParserRuleContext step,
             boolean inclusive,
             PrimitiveKind elemKind,
-            boolean stringElement) {}
+            boolean stringElement,
+            String enumTypeId) {
+        public RangePatternSource(
+                ParserRuleContext lo,
+                ParserRuleContext hi,
+                ParserRuleContext step,
+                boolean inclusive,
+                PrimitiveKind elemKind,
+                boolean stringElement) {
+            this(lo, hi, step, inclusive, elemKind, stringElement, null);
+        }
+
+        public boolean isEnum() {
+            return enumTypeId != null;
+        }
+    }
 
     LoweringMetadata() {}
 
