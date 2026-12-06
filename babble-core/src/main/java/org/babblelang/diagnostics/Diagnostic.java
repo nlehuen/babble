@@ -20,7 +20,8 @@ public record Diagnostic(
         List<String> helps) {
 
     public Diagnostic {
-        severity = severity != null ? severity : (code != null ? code.severity() : Severity.ERROR);
+        Objects.requireNonNull(code, "code");
+        severity = severity != null ? severity : code.severity();
         message = message != null ? message : "";
         primary = primary != null ? primary : LabeledSpan.primary(SourceSpan.UNKNOWN);
         secondary = secondary != null ? List.copyOf(secondary) : List.of();

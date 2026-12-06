@@ -1,0 +1,386 @@
+# Types, Generics, Members, and Overloads Diagnostics (`E02xx`)
+
+## E0201: Type mismatch
+
+An expression's static type is not assignable to the expected target type in an initializer, assignment, return value, or function argument.
+
+### Failing example
+
+```babble fail=E0201
+var width: int = 800
+width = "wide"
+```
+
+### Fixed example
+
+```babble ok
+var width: int = 800
+width = 1024
+```
+
+## E0202: Missing required type annotation
+
+An exported, escaping, interface, or uncalled callable parameter requires an explicit type annotation because its type cannot be inferred from local call sites.
+
+### Failing example
+
+```babble fail=E0202
+export def inc = fn (x) -> ( x + 1 )
+```
+
+### Fixed example
+
+```babble ok
+export def inc = fn (x: int): int -> ( x + 1 )
+```
+
+## E0203: Unknown type name
+
+A type annotation references a type name that is not defined in scope.
+
+### Failing example
+
+```babble fail=E0203
+def x: strng = "hi"
+```
+
+### Fixed example
+
+```babble ok
+def x: string = "hi"
+```
+
+## E0204: Wrong number of type arguments
+
+A generic type or function was instantiated with a different number of type arguments than it declares.
+
+### Failing example
+
+```babble fail=E0204
+def Box of T = record (v: T) ()
+def b: Box of (int, string) = Box of int (1)
+```
+
+### Fixed example
+
+```babble ok
+def Box of T = record (v: T) ()
+def b: Box of int = Box of int (1)
+```
+
+## E0205: Type argument violates bound
+
+A generic type argument does not satisfy the upper bound declared on its type parameter.
+
+### Failing example
+
+```babble fail=E0205
+def Named = interface ( def name: fn (): string )
+def show of (T: Named) = fn (x: T): string -> ( x.name() )
+show of int (42)
+```
+
+### Fixed example
+
+```babble ok
+def Named = interface ( def name: fn (): string )
+def Person = record (n: string) implements Named (
+    def name = fn (): string -> ( this.n )
+)
+def show of (T: Named) = fn (x: T): string -> ( x.name() )
+show(Person("Ada"))
+```
+
+## E0206: Cannot infer type argument
+
+A generic function's type parameter does not appear in its argument types, so an explicit `of T` type argument is required.
+
+### Failing example
+
+```babble fail=E0206
+def empty of T = fn (): list of T -> ( list of T () )
+empty()
+```
+
+### Fixed example
+
+```babble ok
+def empty of T = fn (): list of T -> ( list of T () )
+empty of int ()
+```
+
+## E0207: Invalid type alias or recursive type
+
+A `type` alias forms a cycle without passing through a nominal type or violates type-alias constraints.
+
+### Failing example
+
+```babble fail=E0207
+def Loop = type Loop
+```
+
+### Fixed example
+
+```babble ok
+def IntAlias = type int
+def x: IntAlias = 1
+```
+
+## E0208: Invalid operator operand type
+
+An arithmetic, bitwise, or comparison operator was applied to operands of an unsupported type.
+
+### Failing example
+
+```babble fail=E0208
+"hello" - 1
+```
+
+### Fixed example
+
+```babble ok
+10 - 1
+```
+
+## E0209: Invalid tuple or variadic type pack
+
+A `tuple of (...)` type or variadic type pack (`Args...`) was constructed or indexed invalidly.
+
+### Failing example
+
+```babble fail=E0209
+def t = tuple(1, "a")
+t._5
+```
+
+### Fixed example
+
+```babble ok
+def t = tuple(1, "a")
+t.get(0)
+```
+
+## E0210: No such member
+
+A field or method selection `.name` does not exist on the static type of the receiver.
+
+### Failing example
+
+```babble fail=E0210
+def Pt = record (x: int, y: int) ()
+Pt(1, 2).z
+```
+
+### Fixed example
+
+```babble ok
+def Pt = record (x: int, y: int) ()
+Pt(1, 2).x
+```
+
+## E0211: Private member access
+
+A `private` field or method was accessed from outside its declaring class or object.
+
+### Failing example
+
+```babble fail=E0211
+def Secret = class (private var code: int) ()
+Secret(7).code
+```
+
+### Fixed example
+
+```babble ok
+def Secret = class (private var code: int) (
+    def get = fn (): int -> ( this.code )
+)
+Secret(7).get()
+```
+
+## E0212: Nullable dereference or call
+
+A nullable value (`T?`) was dereferenced or passed where a non-null `T` is required without narrowing, `?.`, or `!`.
+
+### Failing example
+
+```babble fail=E0212
+def s: string? = null
+s.length()
+```
+
+### Fixed example
+
+```babble ok
+def s: string? = "hi"
+s?.length()
+```
+
+## E0213: Cannot assign to read-only member
+
+Code attempted to assign to an immutable `record` field, `def` field, or `final` Java field.
+
+### Failing example
+
+```babble fail=E0213
+def Pt = record (x: int) ()
+def p = Pt(1)
+p.x = 2
+```
+
+### Fixed example
+
+```babble ok
+def Pt = class (var x: int) ()
+def p = Pt(1)
+p.x = 2
+p.x
+```
+
+## E0214: Value is not callable or indexable
+
+Code attempted to invoke a value that is not a function, class, or overload set.
+
+### Failing example
+
+```babble fail=E0214
+def x = 42
+x(1)
+```
+
+### Fixed example
+
+```babble ok
+def f = fn (n: int): int -> ( n + 1 )
+f(41)
+```
+
+## E0220: Wrong argument count or invalid named argument
+
+A call supplied too few or too many arguments, or referenced an unknown keyword parameter name.
+
+### Failing example
+
+```babble fail=E0220
+def add = fn (a: int, b: int): int -> ( a + b )
+add(1)
+```
+
+### Fixed example
+
+```babble ok
+def add = fn (a: int, b: int): int -> ( a + b )
+add(1, 2)
+```
+
+## E0221: Ambiguous or unmatched overload
+
+No overload alternative matched the given argument types, or multiple alternatives matched equally well.
+
+### Failing example
+
+```babble fail=E0221
+def f = overload (
+    fn (x: int): int -> ( x ),
+    fn (s: string): int -> ( s.length() )
+)
+f(true)
+```
+
+### Fixed example
+
+```babble ok
+def f = overload (
+    fn (x: int): int -> ( x ),
+    fn (s: string): int -> ( s.length() )
+)
+f(42)
+```
+
+## E0222: Invalid spread argument
+
+The spread operator (`...expr`) was applied to a value that is not a supported tuple, list, or array for the call target.
+
+### Failing example
+
+```babble fail=E0222
+def f = fn (a: int): int -> ( a )
+f(...42)
+```
+
+### Fixed example
+
+```babble ok
+def f = fn (a: int, b: int): int -> ( a + b )
+def pair = tuple(1, 2)
+f(...pair)
+```
+
+## E0230: Invalid is or as type target
+
+An `is` type test or `as` cast targets a type that cannot be checked or cast from the operand.
+
+### Failing example
+
+```babble fail=E0230
+def x: any = list(1, 2)
+x as list of int
+```
+
+### Fixed example
+
+```babble ok
+def x: any = "ok"
+x as string
+```
+
+## E0231: Invalid exception or catch type
+
+A `throw` expression threw a non-throwable value (such as a primitive or non-`shared` mutable class) or a `catch` clause specified an invalid catch type.
+
+### Failing example
+
+```babble fail=E0231
+throw 42
+```
+
+### Fixed example
+
+```babble ok
+def Err = record (msg: string) ()
+try ( throw Err("boom") ) catch e: Err then ( e.msg )
+```
+
+## E0232: Invalid collection, range, or array expression
+
+A range (`a..b`) or array construction used incompatible bounds or element types.
+
+### Failing example
+
+```babble fail=E0232
+def r = 1.."z"
+```
+
+### Fixed example
+
+```babble ok
+def r = 1..5
+r.end()
+```
+
+## E0233: Invalid Java interop usage
+
+A Java functional interface (SAM) adaptation or Java interop call did not match the required signature.
+
+### Failing example
+
+```babble fail=E0233
+def bad: java.lang.Runnable = fn (x: int): int -> ( x )
+```
+
+### Fixed example
+
+```babble ok
+def ok: java.lang.Runnable = fn io (): null -> ( null )
+ok
+```

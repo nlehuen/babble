@@ -44,7 +44,8 @@ public final class EngineDiagnostics {
                 warning.column() > 0
                         ? SourceSpan.point(sourceName, warning.line(), warning.column())
                         : SourceSpan.lineOnly(sourceName, warning.line());
-        DiagnosticCode code = inferCode(warning.message(), severity);
+        DiagnosticCode code =
+                org.babblelang.analysis.DiagnosticHints.classify(warning.message(), severity);
         return (severity == Severity.WARNING
                         ? Diagnostic.warning(code, warning.message(), span)
                         : Diagnostic.error(code, warning.message(), span))
@@ -263,87 +264,5 @@ public final class EngineDiagnostics {
             }
             return Optional.empty();
         };
-    }
-
-    /**
-     * Interim message-based classifier until P2/P6 attach explicit codes at every emission site.
-     */
-    static DiagnosticCode inferCode(String message, Severity severity) {
-        if (severity == Severity.WARNING) {
-            if (message != null && message.contains("else")) {
-                return DiagnosticCode.W0002;
-            }
-            if (message != null && message.contains("array")) {
-                return DiagnosticCode.W0003;
-            }
-            if (message != null && (message.contains("null") || message.contains("always"))) {
-                return DiagnosticCode.W0004;
-            }
-            if (message != null && message.contains("catch")) {
-                return DiagnosticCode.W0005;
-            }
-            return DiagnosticCode.W0001;
-        }
-        if (message == null) {
-            return DiagnosticCode.E0201;
-        }
-        if (message.startsWith("No such name:")) {
-            return DiagnosticCode.E0101;
-        }
-        if (message.startsWith("Name already defined:") || message.contains("already defined")) {
-            return DiagnosticCode.E0102;
-        }
-        if (message.startsWith("Cannot assign to def:")) {
-            return DiagnosticCode.E0103;
-        }
-        if (message.startsWith("No such export:")) {
-            return DiagnosticCode.E0111;
-        }
-        if (message.startsWith("Cannot import ")) {
-            return DiagnosticCode.E0110;
-        }
-        if (message.startsWith("Missing type:")) {
-            return DiagnosticCode.E0202;
-        }
-        if (message.startsWith("Unknown type:")) {
-            return DiagnosticCode.E0203;
-        }
-        if (message.startsWith("No such member:")) {
-            return DiagnosticCode.E0210;
-        }
-        if (message.contains(" is private")) {
-            return DiagnosticCode.E0211;
-        }
-        if (message.contains("nullable") || message.contains("may be null")) {
-            return DiagnosticCode.E0212;
-        }
-        if (message.contains("io effect") || message.contains("performs io")) {
-            return DiagnosticCode.E0301;
-        }
-        if (message.contains("volatile")) {
-            return DiagnosticCode.E0302;
-        }
-        if (message.contains("mut")) {
-            return DiagnosticCode.E0303;
-        }
-        if (message.contains("shared")) {
-            return DiagnosticCode.E0304;
-        }
-        if (message.contains("moved") || message.contains("unique")) {
-            return DiagnosticCode.E0305;
-        }
-        if (message.contains("nothrow")) {
-            return DiagnosticCode.E0307;
-        }
-        if (message.contains("TERMINATING") || message.contains("terminate")) {
-            return DiagnosticCode.E0308;
-        }
-        if (message.contains("non-exhaustive") || message.contains("Non-exhaustive")) {
-            return DiagnosticCode.E0410;
-        }
-        if (message.contains("unreachable") || message.contains("Unreachable")) {
-            return DiagnosticCode.E0411;
-        }
-        return DiagnosticCode.E0201;
     }
 }

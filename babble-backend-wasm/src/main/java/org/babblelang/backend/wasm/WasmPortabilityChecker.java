@@ -173,6 +173,29 @@ public final class WasmPortabilityChecker {
                     "wasm");
 
     public record Diagnostic(int line, String detail) {
+        public org.babblelang.diagnostics.DiagnosticCode code() {
+            if (detail != null) {
+                String lower = detail.toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("dynamic import")) {
+                    return org.babblelang.diagnostics.DiagnosticCode.E0503;
+                }
+                if (lower.contains("java") || lower.contains("javax")) {
+                    return org.babblelang.diagnostics.DiagnosticCode.E0502;
+                }
+            }
+            return org.babblelang.diagnostics.DiagnosticCode.E0504;
+        }
+
+        public org.babblelang.diagnostics.Diagnostic toDiagnostic(String sourceName) {
+            org.babblelang.common.SourceSpan span =
+                    line > 0
+                            ? org.babblelang.common.SourceSpan.lineOnly(sourceName, line)
+                            : new org.babblelang.common.SourceSpan(sourceName, 0, 0, 0, 0, -1, -1);
+            return org.babblelang.diagnostics.Diagnostic.error(
+                            code(), "Not supported on target wasm: " + detail, span)
+                    .build();
+        }
+
         public String format() {
             return "Error: Not supported on target wasm: "
                     + detail

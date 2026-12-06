@@ -70,11 +70,16 @@ public final class RuntimeDiagnosticFormat {
                 if (msg.contains("Cannot import ") || msg.startsWith("Use import(")) {
                     return CODE_IMPORT_FAILED;
                 }
+                if (msg.startsWith("Name used before definition:")) {
+                    return "E0105";
+                }
                 if (msg.startsWith("Null ")
+                        || msg.startsWith("Not a scope:")
                         || msg.contains("null value")
                         || msg.contains("Unexpected null")
                         || msg.contains("Cannot unwrap null")
-                        || msg.contains("on null")) {
+                        || msg.contains("on null")
+                        || msg.endsWith(", got null")) {
                     return CODE_NULL_DEREF;
                 }
                 if (msg.startsWith("Type error:") || msg.contains("Cannot cast")) {

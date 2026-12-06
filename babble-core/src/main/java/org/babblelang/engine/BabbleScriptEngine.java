@@ -1395,9 +1395,22 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     ? null
                                     : org.babblelang.analysis.typed.LoweringSink.NOOP);
         } catch (AnalysisException e) {
-            // Reported exactly like the same error found at runtime.
-            throw new ScriptException(
-                    new BabbleException(e.getMessage()).toString(), sourceName, e.getLine());
+            // Reported exactly like the same error found at runtime, with structured Diagnostic.
+            org.babblelang.common.SourceSpan span =
+                    e.getLine() > 0
+                            ? org.babblelang.common.SourceSpan.lineOnly(sourceName, e.getLine())
+                            : new org.babblelang.common.SourceSpan(sourceName, 0, 0, 0, 0, -1, -1);
+            org.babblelang.diagnostics.DiagnosticCode code =
+                    org.babblelang.analysis.DiagnosticHints.classify(
+                            e.getMessage(), org.babblelang.diagnostics.Severity.ERROR);
+            org.babblelang.diagnostics.Diagnostic diag =
+                    org.babblelang.diagnostics.Diagnostic.error(code, e.getMessage(), span).build();
+            throw new DiagnosticScriptException(
+                    new BabbleException(e.getMessage()).toString(),
+                    sourceName,
+                    e.getLine(),
+                    List.of(diag),
+                    List.of());
         }
         List<org.babblelang.diagnostics.Diagnostic> errorDiagnostics =
                 report(scopes, sourceName, context);
