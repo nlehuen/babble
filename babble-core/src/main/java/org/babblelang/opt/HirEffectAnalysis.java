@@ -731,6 +731,7 @@ public final class HirEffectAnalysis {
         }
         return switch (expr) {
             case HirExpr.ThisRef ignored -> true;
+            case HirExpr.EnumConstRef ignored -> true;
             case HirExpr.RecordNew ignored -> true;
             case HirExpr.ArrayCreate ignored -> true;
             case HirExpr.Range ignored -> true;

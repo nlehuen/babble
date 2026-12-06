@@ -1658,4 +1658,33 @@ final class HirSccpBounds {
                         : new HirExpr.If(cond.expr(), nt, ne, i.meta());
         return new HirSccpPass.Eval(rebuilt, resLat);
     }
+
+    /** Exact {@link IntBounds} for enum {@code .ordinal} and integral constant {@code .value}. */
+    static IntBounds enumOpBounds(HirExpr.EnumOp op, HirModule module) {
+        org.babblelang.ir.hir.HirClass cls = HirEnumOpt.findEnumClass(module, op.typeId());
+        if (cls == null) {
+            return null;
+        }
+        org.babblelang.ir.hir.HirEnumInfo info = cls.enumInfo();
+        int n = info.constants().size();
+        if (op.op() == HirExpr.EnumOpKind.ORDINAL) {
+            return IntBounds.of(0L, n - 1L);
+        }
+        if (op.op() == HirExpr.EnumOpKind.VALUE
+                && IntBounds.isDiscreteIntegral(op.valueKind())
+                && HirEnumOpt.allConstValues(info)) {
+            IntBounds acc = null;
+            for (org.babblelang.ir.hir.HirEnumInfo.HirEnumConstant ec : info.constants()) {
+                if (ec.hasConstNull()) {
+                    return null;
+                }
+                Object v = ec.constScalarValue();
+                long lv = v instanceof Character ch ? ch : ((Number) v).longValue();
+                IntBounds single = IntBounds.exact(lv);
+                acc = acc == null ? single : IntBounds.join(acc, single);
+            }
+            return acc;
+        }
+        return null;
+    }
 }

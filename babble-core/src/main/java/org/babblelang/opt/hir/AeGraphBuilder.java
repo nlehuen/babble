@@ -141,6 +141,8 @@ final class AeGraphBuilder {
             case HirExpr.NonNull nn -> visitNonNull(nn, state);
             case HirExpr.Unary u -> visitUnary(u, state);
             case HirExpr.Binary b -> visitBinary(b, state);
+            case HirExpr.EnumConstRef e -> visitEnumConstRef(e, state);
+            case HirExpr.EnumOp eo -> visitEnumOp(eo, state);
             case HirExpr.JavaMethodCall jm -> visitJavaMethodCall(jm, state);
             case HirExpr.DirectBabbleCall dc -> visitDirectBabbleCall(dc, state);
             case HirExpr.DirectStaticMethodCall sc -> visitDirectStaticMethodCall(sc, state);
@@ -174,6 +176,62 @@ final class AeGraphBuilder {
             state.shared.nonNullVals.add(id);
         }
         return new Res(cur, id);
+    }
+
+    private Res visitEnumConstRef(HirExpr.EnumConstRef e, AeGraphState state) {
+        HirExpr.EnumConstRef cur = e;
+        if (e.receiver() != null) {
+            Res recv = visit(e.receiver(), state);
+            if (recv.expr() != e.receiver()) {
+                cur =
+                        new HirExpr.EnumConstRef(
+                                recv.expr(),
+                                e.classId(),
+                                e.typeId(),
+                                e.enumName(),
+                                e.constantName(),
+                                e.ordinal(),
+                                e.meta());
+            }
+        }
+        if (HirEnumOpt.isPureEnumRef(cur, module)) {
+            int id = state.intern(new AeGraphState.EnumConstKey(cur.typeId(), cur.ordinal()));
+            if (cur.meta().wideningRank() < 0 && cur.meta().checkedType() == null) {
+                state.shared.enumConstExprs.putIfAbsent(id, cur);
+            }
+            state.shared.nonNullVals.add(id);
+            return new Res(cur, id);
+        }
+        int id = state.internFresh();
+        state.shared.nonNullVals.add(id);
+        return new Res(cur, id);
+    }
+
+    private Res visitEnumOp(HirExpr.EnumOp eo, AeGraphState state) {
+        Res recv = visit(eo.receiver(), state);
+        Res arg = eo.arg() != null ? visit(eo.arg(), state) : null;
+        HirExpr.EnumOp cur =
+                (recv.expr() != eo.receiver() || (arg != null && arg.expr() != eo.arg()))
+                        ? new HirExpr.EnumOp(
+                                eo.op(),
+                                recv.expr(),
+                                arg != null ? arg.expr() : null,
+                                eo.typeId(),
+                                eo.enumName(),
+                                eo.valueKind(),
+                                eo.valueJvmDesc(),
+                                eo.nothrowOp(),
+                                eo.meta())
+                        : eo;
+        HirExpr folded = HirEnumOpt.tryFoldEnumOp(cur, module);
+        if (folded != null) {
+            rewrites[0]++;
+            return visit(folded, state);
+        }
+        if (!cur.nothrowOp()) {
+            currentStmtHasPriorEffect = true;
+        }
+        return new Res(cur, state.internFresh());
     }
 
     private Res visitVarRead(HirExpr.VarRead v, AeGraphState state) {
@@ -1239,6 +1297,14 @@ final class AeGraphBuilder {
             if (folded != null) {
                 rewrites[0]++;
                 return new Res(folded, state.internFresh());
+            }
+        }
+        if (unwrappedScrut instanceof HirExpr.EnumConstRef ecr
+                && rebuilt.meta().checkedType() == null) {
+            HirExpr folded = HirEnumOpt.tryFoldEnumMatch(ecr, rebuilt, module);
+            if (folded != null) {
+                rewrites[0]++;
+                return visit(folded, state);
             }
         }
         return new Res(rebuilt, state.internFresh());

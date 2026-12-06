@@ -79,6 +79,17 @@ final class AeGraphExtractor {
         if (c != null && c.meta().kind() == wantKind && c.meta().wideningRank() < 0) {
             return new HirExpr.Const(c.value(), wantMeta);
         }
+        HirExpr.EnumConstRef ecr = state.shared.enumConstExprs.get(valId);
+        if (ecr != null && wantKind == PrimitiveKind.NONE) {
+            return new HirExpr.EnumConstRef(
+                    null,
+                    ecr.classId(),
+                    ecr.typeId(),
+                    ecr.enumName(),
+                    ecr.constantName(),
+                    ecr.ordinal(),
+                    wantMeta);
+        }
 
         // 2. Dominating ThisRef
         HirExpr.ThisRef thisRef = state.dominatingThisFor(valId);

@@ -494,6 +494,68 @@ public class BabblecTestCase {
         Assertions.assertEquals(new Run(0, "42\n", ""), out);
     }
 
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void compiledEnumsAreRealJavaEnums() throws Exception {
+        file(
+                "colors.ba",
+                """
+                export def Color = enum of int (
+                    def RED = 1
+                    def GREEN = 2
+                    def BLUE = 3
+                    def CRIMSON = RED
+                )
+                """);
+        file(
+                "main.ba",
+                """
+                def c = import("colors.ba")
+                println(c.Color.CRIMSON.name + ":" + c.Color.BLUE.value)
+                """);
+        compile("main.ba", "enums.jar");
+        Run out = run("enums.jar");
+        Assertions.assertEquals(new Run(0, "RED:3\n", ""), out);
+
+        Path jarPath = directory.resolve("enums.jar");
+        String enumClassName = null;
+        try (JarFile jar = new JarFile(jarPath.toFile())) {
+            var entries = jar.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (name.endsWith(".class") && name.contains("Color")) {
+                    enumClassName = name.substring(0, name.length() - 6).replace('/', '.');
+                    break;
+                }
+            }
+        }
+        Assertions.assertNotNull(enumClassName, "Expected compiled Color enum class in JAR");
+        try (var loader =
+                new java.net.URLClassLoader(
+                        new java.net.URL[] {jarPath.toUri().toURL()},
+                        getClass().getClassLoader())) {
+            Class<?> cls = loader.loadClass(enumClassName);
+            Assertions.assertTrue(cls.isEnum(), "Compiled Babble enum must be a real Java enum");
+            Assertions.assertTrue(Enum.class.isAssignableFrom(cls));
+            Object[] constants = cls.getEnumConstants();
+            Assertions.assertNotNull(constants);
+            Assertions.assertEquals(
+                    3, constants.length, "Aliases must not appear in getEnumConstants");
+            Assertions.assertEquals("RED", ((Enum<?>) constants[0]).name());
+            Assertions.assertEquals("GREEN", ((Enum<?>) constants[1]).name());
+            Assertions.assertEquals("BLUE", ((Enum<?>) constants[2]).name());
+            Assertions.assertSame(constants[1], Enum.valueOf((Class<? extends Enum>) cls, "GREEN"));
+            Assertions.assertInstanceOf(
+                    org.babblelang.runtime.jvm.BabbleEnumConstant.class, constants[0]);
+            Assertions.assertEquals(
+                    3,
+                    ((org.babblelang.runtime.jvm.BabbleEnumConstant) constants[0])
+                            .enumValues()
+                            .size());
+            Assertions.assertEquals(1, cls.getField("f$value").get(constants[0]));
+        }
+    }
+
     private static boolean hasLocalVariableTable(Path jarPath, String entryName) throws Exception {
         boolean[] found = {false};
         try (JarFile jar = new JarFile(jarPath.toFile())) {

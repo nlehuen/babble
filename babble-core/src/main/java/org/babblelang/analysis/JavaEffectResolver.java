@@ -536,6 +536,9 @@ final class JavaEffectResolver {
                     return tf.effects();
                 }
             }
+            if (node.isEnum()) {
+                return PURE_DETERMINISTIC_NOTHROW;
+            }
             if (node.kind != ClassShape.Kind.VALUE_CLASS) {
                 return objectMethodProfile("hashCode");
             }

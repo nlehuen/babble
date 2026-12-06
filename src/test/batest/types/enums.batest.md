@@ -357,3 +357,245 @@ def make = fn (x: int) -> (
 ```error
 Enum cannot capture enclosing variable: x
 ```
+
+## Value-backed `byte` and `short` enums
+
+```babble
+def B = enum of byte ( def Z = byte(0); def O = byte(1) )
+def S = enum of short ( def LO = short(1); def HI = short(9) )
+assert(B.fromValue(byte(1)) == B.O and B.Z.value == byte(0))
+assert(S.fromValue(short(9)) == S.HI and S.LO.value == short(1))
+```
+
+## Value-backed `record` and `list` enums
+
+```babble
+def Pt = record (x: int, y: int) ()
+def V = enum of Pt ( def ORIGIN = Pt(0, 0); def UNIT = Pt(1, 0) )
+def L = enum of list of int ( def EMPTY = list(); def ONE = list(1) )
+assert(V.fromValue(Pt(1, 0)) == V.UNIT and V.fromValue(Pt(2, 2)) == null)
+assert(L.fromValue(list(1)) == L.ONE and L.fromValue(list(2)) == null)
+```
+
+## Chained aliases, overloaded methods, and default interface methods
+
+```babble
+def Base = interface (
+    def tag = fn (): string -> ( "base" )
+)
+def E = enum implements Base (
+    def A; def B = A; def C = B
+    def fmt = overload (
+        fn (): string -> ( this.name ),
+        fn (p: string): string -> ( p + ":" + this.name )
+    )
+)
+assert(E.C == E.A and E.valueOf("C") == E.A)
+assert(E.A.fmt() == "A" and E.A.fmt("k") == "k:A" and E.A.tag() == "base")
+```
+
+## Cross-module exported enum with `match`, `fromValue`, and `EnumRange`
+
+```babble
+;; babble module=colors.ba
+export def Color = enum of string (
+    def RED = "#f00"
+    def GREEN = "#0f0"
+    def BLUE = "#00f"
+)
+```
+
+```babble
+def colors = import("colors.ba")
+def C = colors.Color
+assert(C.values().size() == 3)
+assert(C.fromValue("#0f0") == C.GREEN)
+var out = ""
+for c in C.RED..C.BLUE then ( out = out + c.name + ":" )
+assert(out == "RED:GREEN:BLUE:")
+```
+
+## `EnumRange` inspection (`start`, `end`, `inclusive`, `equals`, `hashCode`, `toString`, empty)
+
+```babble
+def D = enum ( def A; def B; def C; def D )
+def r = D.A..D.C
+def r2 = (D.A..D.C).step(2).reversed()
+assert(r.start() == D.A and r.end() == D.C and r.inclusive())
+assert(r == (D.A..D.C) and r.hashCode() == (D.A..D.C).hashCode())
+assert(r.toString() == "A..C")
+assert(r2.toString() == "(A..C).step(2).reversed()")
+assert((D.C..D.A).isEmpty() and (D.B..<D.B).isEmpty())
+```
+
+## Java interface implementation on an enum
+
+```babble
+def Op = enum of int implements java.util.function.IntUnaryOperator (
+    def ADD1 = 1
+    def ADD10 = 10
+    def applyAsInt = fn (x: int): int -> ( x + this.value )
+)
+assert(Op.ADD1.andThen(Op.ADD10).applyAsInt(5) == 16)
+```
+
+## Compile-time diagnostic: empty enum rejected
+
+```babble
+def Empty = enum ()
+```
+
+```error
+Enum must declare at least one constant
+```
+
+## Compile-time diagnostic: `var` field in enum body rejected
+
+```babble
+def Bad = enum ( def A; var x = 1 )
+```
+
+```error
+Enum cannot declare mutable fields: x
+```
+
+## Compile-time diagnostic: `init` constructor in enum body rejected
+
+```babble
+def Bad = enum ( def A; init () -> ( null ) )
+```
+
+```error
+Enum cannot declare init constructors
+```
+
+## Compile-time diagnostic: `private` constant rejected
+
+```babble
+def Bad = enum ( private def A )
+```
+
+```error
+Enum constant cannot be private: A
+```
+
+## Compile-time diagnostic: type annotation on enum constant rejected
+
+```babble
+def Bad = enum of int ( def A: int = 1 )
+```
+
+```error
+Enum constant cannot have a type annotation: A
+```
+
+## Compile-time diagnostic: reserved member name rejected
+
+```babble
+def Bad = enum ( def ordinal )
+```
+
+```error
+Enum constant cannot use reserved member name: ordinal
+```
+
+## Compile-time diagnostic: overriding built-in `equals` rejected
+
+```babble
+def Bad = enum (
+    def A
+    def equals = fn (o: any?): bool -> ( false )
+)
+```
+
+```error
+Cannot override built-in enum method: equals
+```
+
+## Compile-time diagnostic: `mut` method on enum rejected
+
+```babble
+def Bad = enum (
+    def A
+    def bump = fn mut (): int -> ( 1 )
+)
+```
+
+```error
+Enum method cannot be mut: bump
+```
+
+## Compile-time diagnostic: forward reference to later constant rejected
+
+```babble
+def Bad = enum of int (
+    def A = B.value
+    def B = 2
+)
+```
+
+```error
+Cannot reference enum constant before its declaration: B
+```
+
+## Compile-time diagnostic: mutable backing type rejected
+
+```babble
+def Bad = enum of mut list of int ( def A = list(1) )
+```
+
+```error
+Enum backing type must be const shared: mutlistofint
+```
+
+## Compile-time diagnostic: `any` backing type rejected
+
+```babble
+def Bad = enum of any ( def A = 1 )
+```
+
+```error
+Enum backing type must be deeply immutable: any
+```
+
+## Compile-time diagnostic: symbolic constant with value rejected
+
+```babble
+def Bad = enum ( def A = 1 )
+```
+
+```error
+Symbolic enum constant cannot have a value: A. Add 'of <type>' to the enum declaration or refer to an existing constant to define an alias
+```
+
+## Compile-time diagnostic: value-backed constant without value rejected
+
+```babble
+def Bad = enum of int ( def A )
+```
+
+```error
+Enum constant A must specify a value of type int
+```
+
+## Compile-time diagnostic: direct enum instantiation rejected
+
+```babble
+def Color = enum ( def RED; def BLUE )
+def x = Color()
+```
+
+```error
+Cannot instantiate enum: Color. Use enum constants or Color.fromValue(...)
+```
+
+## Compile-time diagnostic: non-pure constant initializer rejected
+
+```babble
+def side = fn io (): int -> ( println("hi"); 1 )
+def Bad = enum of int ( def A = side() )
+```
+
+```error
+Enum constant initializer must be pure: A
+```

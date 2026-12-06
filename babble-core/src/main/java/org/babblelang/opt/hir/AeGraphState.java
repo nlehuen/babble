@@ -44,6 +44,9 @@ final class AeGraphState {
         /** Constant value recorded for a constant e-class. */
         final Map<Integer, HirExpr.Const> constExprs = new HashMap<>();
 
+        /** Pure Babble enum constant recorded for an enum-constant e-class. */
+        final Map<Integer, HirExpr.EnumConstRef> enumConstExprs = new HashMap<>();
+
         /** Value IDs of expressions guaranteed non-null (from ThisRef/Const/NonNull/CheckCast). */
         final Set<Integer> nonNullVals = new HashSet<>();
 
@@ -348,6 +351,8 @@ final class AeGraphState {
     }
 
     record ConstKey(PrimitiveKind kind, Object normalizedVal) implements ValueKey {}
+
+    record EnumConstKey(String typeId, int ordinal) implements ValueKey {}
 
     record VarKey(int varId, int epoch, PrimitiveKind kind) implements ValueKey {}
 
