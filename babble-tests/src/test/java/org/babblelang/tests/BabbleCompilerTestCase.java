@@ -125,7 +125,7 @@ public class BabbleCompilerTestCase {
                         "def add = fn (a: int, b: int) -> ( a + b ); def twice = fn (f: shared fn (): int) -> ( fn () -> ( f() + f() ) ); add(1, 2)");
         List<String> names = methodNames(script);
         Assertions.assertTrue(
-                names.containsAll(List.of("run", "fn$0$add", "fn$1$twice", "fn$2")),
+                names.containsAll(List.of("run", "fn$0$add", "fn$1$twice", "twice$fn$2")),
                 names.toString());
         Assertions.assertEquals(3, script.eval(new SimpleBindings()));
         assertVerifies(script);

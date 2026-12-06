@@ -30,16 +30,23 @@ public class Function implements BabbleFunction {
     @Override
     public Object invoke(
             Object thiz, ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
-        // A self tail call (BIP024) ends an activation with the arguments of the next one.
-        while (true) {
-            Interpreter.checkInterrupted();
-            Object result = activate(thiz, rt, args, names);
-            if (!(result instanceof TailCall next)) {
-                return result;
-            }
-            args = next.args();
-            names = next.names();
-        }
+        return InterpreterFrames.inFrame(
+                interpreter,
+                InterpreterFrames.symbolFor(definition, thiz, interpreter.sourceName),
+                () -> {
+                    Object[] curArgs = args;
+                    String[] curNames = names;
+                    // A self tail call (BIP024) ends an activation with the next arguments.
+                    while (true) {
+                        Interpreter.checkInterrupted();
+                        Object result = activate(thiz, rt, curArgs, curNames);
+                        if (!(result instanceof TailCall next)) {
+                            return result;
+                        }
+                        curArgs = next.args();
+                        curNames = next.names();
+                    }
+                });
     }
 
     /** One activation of the function: a fresh frame, its parameters bound, and its body run. */

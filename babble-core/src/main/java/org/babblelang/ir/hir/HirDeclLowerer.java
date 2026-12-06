@@ -86,10 +86,47 @@ final class HirDeclLowerer {
                 }
             } else {
                 String name = fn.displayName();
-                builder.functionJvmNames.put(
-                        cid, "fn$" + (builder.functionCount++) + (name != null ? "$" + name : ""));
+                int idx = builder.functionCount++;
+                if (name != null) {
+                    builder.functionJvmNames.put(cid, "fn$" + idx + "$" + name);
+                } else {
+                    String enclosing = enclosingSymbolName(fn);
+                    builder.functionJvmNames.put(
+                            cid, enclosing != null ? enclosing + "$fn$" + idx : "fn$" + idx);
+                }
             }
         }
+    }
+
+    private String enclosingSymbolName(TypedCallable fn) {
+        int parentId = fn.enclosingCallableId();
+        while (parentId >= 0) {
+            TypedCallable parent = builder.tree.callable(parentId);
+            if (parent == null) {
+                break;
+            }
+            if (parent.memberName() != null && !parent.memberName().isEmpty()) {
+                return sanitizeMethodPrefix(parent.memberName());
+            }
+            if (parent.displayName() != null && !parent.displayName().isEmpty()) {
+                return sanitizeMethodPrefix(parent.displayName());
+            }
+            parentId = parent.enclosingCallableId();
+        }
+        return null;
+    }
+
+    private static String sanitizeMethodPrefix(String raw) {
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isJavaIdentifierPart(c) && c != '$') {
+                sb.append(c);
+            } else {
+                sb.append('_');
+            }
+        }
+        return sb.isEmpty() ? null : sb.toString();
     }
 
     private void discoverExpr(TypedExpr expr, Set<Integer> seenTypes, Set<Integer> seenCallables) {
@@ -335,7 +372,8 @@ final class HirDeclLowerer {
                     builder.normalizeWidenRank(HirBuilder.outerWidenRank(fn.body())),
                     builder.lowering.callableEffects(cid),
                     body,
-                    fn.span().line());
+                    fn.span().line(),
+                    builder.sourceName);
         } finally {
             builder.currentCallableId = savedFn;
         }

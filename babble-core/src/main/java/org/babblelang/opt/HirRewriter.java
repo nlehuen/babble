@@ -845,6 +845,10 @@ public final class HirRewriter {
     }
 
     /** Unwraps single-expression transparent blocks (no scope, no locals, no inner widening). */
+    public static HirExpr withMeta(HirExpr expr, org.babblelang.ir.hir.ExprMeta meta) {
+        return org.babblelang.ir.hir.HirTreeRewrite.withMeta(expr, meta);
+    }
+
     public static HirExpr unwrapTransparent(HirExpr expr) {
         while (expr instanceof HirExpr.Block b && b.isTransparentSingleExpr()) {
             expr = b.statements().get(0);

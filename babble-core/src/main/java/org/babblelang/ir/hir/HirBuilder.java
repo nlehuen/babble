@@ -309,8 +309,13 @@ public final class HirBuilder {
         boolean frozen = lowering.isExprFrozen(nodeId);
         boolean unique = lowering.isExprUnique(nodeId);
         boolean valId = kind.isPrimitive() || str || lowering.isExprValueIdentity(nodeId);
+        org.babblelang.common.SourceSpan sp = expr.span();
+        if (sp.sourceName() == null && sourceName != null) {
+            sp = sp.withSourceName(sourceName);
+        }
         return new ExprMeta(
-                expr.span().line(),
+                sp,
+                null,
                 kind,
                 widenRank(nodeId),
                 lowering.checkedType(nodeId),

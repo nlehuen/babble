@@ -38,7 +38,7 @@ import org.babblelang.runtime.jvm.Values;
 
 public class Interpreter extends BabbleBaseVisitor<Object> {
     final ScriptRuntime runtime;
-    private final String sourceName;
+    final String sourceName;
     ScopeAnalysis scopes;
     Namespace namespace;
     private final java.util.Map<String, BabbleClass> enumCache = new java.util.HashMap<>();
@@ -329,6 +329,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             activeCtorClass = babbleClass;
             activeCtorBody = this;
             activeCtorInstance = inst;
+            InterpreterFrames.push(Interpreter.this, babbleClass.shape().name() + ".init");
             try {
                 if (ctx instanceof BabbleParser.ObjectExpressionContext obj) {
                     Namespace scope = Classes.constructorScope(babbleClass, inst);
@@ -409,7 +410,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     runIn(initScope, initCtx.initBlock.expression());
                 }
                 return inst;
+            } catch (Throwable t) {
+                InterpreterFrames.recordFailure(t);
+                throw t;
             } finally {
+                InterpreterFrames.pop();
                 if (outermost) {
                     inst.finishInit();
                 }
