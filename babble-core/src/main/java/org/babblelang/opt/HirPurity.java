@@ -71,6 +71,14 @@ public final class HirPurity {
         }
         return switch (expr) {
             case HirExpr.Const c -> true;
+            case HirExpr.EnumConstRef e ->
+                    e.receiver() == null
+                            || isPureNothrowTerminating(e.receiver(), module, visitingFns);
+            case HirExpr.EnumOp eo ->
+                    eo.nothrowOp()
+                            && isPureNothrowTerminating(eo.receiver(), module, visitingFns)
+                            && (eo.arg() == null
+                                    || isPureNothrowTerminating(eo.arg(), module, visitingFns));
             case HirExpr.CoreCollectionRef r -> true;
             case HirExpr.CoreExceptionRef r -> true;
             case HirExpr.FunctionRef f -> true;
@@ -751,7 +759,7 @@ public final class HirPurity {
                                     || (r.step() instanceof HirExpr.Const sc
                                             && sc.value() instanceof Number sn
                                             && sn.longValue() > 0L))
-                            && (r.elemKind().isPrimitive() || r.stringElement())
+                            && (r.elemKind().isPrimitive() || r.stringElement() || r.isEnum())
                             && isPureNothrowTerminating(r.lo(), module, visitingFns)
                             && isPureNothrowTerminating(r.hi(), module, visitingFns);
             case HirPattern.Membership m -> false;

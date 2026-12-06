@@ -902,6 +902,8 @@ final class BabbleCallContracts {
         }
         EffectSet effects =
                 fn.capturedCallings().isEmpty() ? fn.effects() : withCapturedCallbackEffects(fn);
+        boolean isStaticReceiver =
+                receiverExpr != null && w.effectiveType(receiverExpr) instanceof Type.ClassValue;
         EffectChecker.CallableSummary sigSum =
                 new EffectChecker.CallableSummary(
                         effects,
@@ -917,7 +919,7 @@ final class BabbleCallContracts {
                         false,
                         EffectChecker.EMPTY_SUMMARY_BITS,
                         rp,
-                        true,
+                        !isStaticReceiver,
                         !effects.isNothrow());
         return new ResolvedBabbleTarget(sigSum, null, -1);
     }

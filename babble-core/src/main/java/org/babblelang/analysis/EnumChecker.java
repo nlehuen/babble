@@ -25,8 +25,8 @@ final class EnumChecker {
 
     static final EffectSet PURE_NOTHROW_TERMINATING =
             new EffectSet(
-                    EnumSet.of(Effect.PURE, Effect.NOTHROW),
-                    EnumSet.of(Effect.PURE, Effect.NOTHROW),
+                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
                     false,
                     false,
                     false,
@@ -39,8 +39,8 @@ final class EnumChecker {
 
     static final EffectSet PURE_TERMINATING =
             new EffectSet(
-                    EnumSet.of(Effect.PURE),
-                    EnumSet.of(Effect.PURE),
+                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
                     false,
                     false,
                     false,
@@ -295,7 +295,7 @@ final class EnumChecker {
                     valueTypeCtx);
             return false;
         }
-        if (isDisallowedBackingType(t, enumDesc)) {
+        if (t == Type.NULL || isDisallowedBackingType(t, enumDesc)) {
             checker.warn(
                     "Enum backing type must be deeply immutable: " + TypeDisplay.display(t),
                     valueTypeCtx);
@@ -367,9 +367,6 @@ final class EnumChecker {
                 || t instanceof Type.JavaPackage
                 || t instanceof Type.CoreCollection
                 || t instanceof Type.ArrayOfFactory) {
-            return true;
-        }
-        if (t instanceof Type.Simple s && "void".equals(s.name())) {
             return true;
         }
         if (t instanceof Type.Instance inst) {

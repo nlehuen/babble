@@ -886,6 +886,8 @@ public final class WasmObjectSystem {
                 }
                 yield m.elseArm() != null && exprEscapesThis(m.elseArm().body());
             }
+            case HirExpr.EnumConstRef ec -> exprEscapesThis(ec.receiver());
+            case HirExpr.EnumOp eo -> exprEscapesThis(eo.receiver()) || exprEscapesThis(eo.arg());
             default -> true;
         };
     }

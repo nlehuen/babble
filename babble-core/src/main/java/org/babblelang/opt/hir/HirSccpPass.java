@@ -243,7 +243,7 @@ public final class HirSccpPass implements HirPass {
                         rewrites[0]++;
                         yield eval(f, flow, true);
                     }
-                    IntBounds eb = HirEnumOpt.enumOpBounds(cur, module);
+                    IntBounds eb = HirSccpBounds.enumOpBounds(cur, module);
                     yield new Eval(
                             cur, eb != null ? Lat.ofBounds(eb, cur.meta().kind()) : Lat.BOTTOM);
                 }

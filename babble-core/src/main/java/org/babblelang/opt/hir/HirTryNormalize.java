@@ -552,6 +552,26 @@ public final class HirTryNormalize {
                 }
                 yield r;
             }
+            case HirExpr.EnumOp eo -> {
+                if (eo.arg() != null && containsTry(eo.arg())) {
+                    Spill s = new Spill(ownerId, nextVarId);
+                    HirExpr nr = eo.receiver() != null ? s.hoist(eo.receiver()) : null;
+                    HirExpr na = s.hoist(eo.arg());
+                    yield s.wrap(
+                            new HirExpr.EnumOp(
+                                    eo.op(),
+                                    nr,
+                                    na,
+                                    eo.typeId(),
+                                    eo.enumName(),
+                                    eo.valueKind(),
+                                    eo.valueJvmDesc(),
+                                    eo.nothrowOp(),
+                                    eo.meta()),
+                            eo.meta());
+                }
+                yield eo;
+            }
             default -> expr;
         };
     }

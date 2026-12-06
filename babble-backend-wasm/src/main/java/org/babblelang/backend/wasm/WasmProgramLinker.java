@@ -1076,6 +1076,11 @@ public final class WasmProgramLinker {
                     walkExpr(m.elseArm().body(), visitor);
                 }
             }
+            case HirExpr.EnumConstRef ec -> walkExpr(ec.receiver(), visitor);
+            case HirExpr.EnumOp eo -> {
+                walkExpr(eo.receiver(), visitor);
+                walkExpr(eo.arg(), visitor);
+            }
             default -> {}
         }
     }
@@ -1540,6 +1545,11 @@ public final class WasmProgramLinker {
                 if (m.elseArm() != null) {
                     collectOverloadMetas(m.elseArm().body(), out);
                 }
+            }
+            case HirExpr.EnumConstRef ec -> collectOverloadMetas(ec.receiver(), out);
+            case HirExpr.EnumOp eo -> {
+                collectOverloadMetas(eo.receiver(), out);
+                collectOverloadMetas(eo.arg(), out);
             }
             default -> {}
         }

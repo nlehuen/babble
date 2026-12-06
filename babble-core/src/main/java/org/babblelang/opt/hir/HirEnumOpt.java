@@ -1,7 +1,7 @@
 package org.babblelang.opt.hir;
 
+import java.util.ArrayList;
 import java.util.List;
-import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.ir.hir.ExprMeta;
@@ -17,18 +17,15 @@ import org.babblelang.opt.HirRewriter;
  * Target-neutral HIR optimizations for Babble {@code enum}s ({@code BIP056-D13}): constant folding
  * of {@code .name}/{@code .ordinal}/{@code .value}/{@code valueOf}/{@code fromValue}/{@code
  * compareTo}/{@code ==}/{@code !=}/constant {@code match}, universal {@code .value} injectivity
- * ({@code E.fromValue(e.value) -> e}, {@code a.value == b.value -> a == b}), {@link
- * TypeDescriptor.ValueOrder}-gated monotonicity rewrites, and exact {@link IntBounds} derivation.
+ * ({@code E.fromValue(e.value) -> e}, {@code a.value == b.value -> a == b}), and {@link
+ * TypeDescriptor.ValueOrder}-gated monotonicity rewrites.
  */
 final class HirEnumOpt {
     private HirEnumOpt() {}
 
     static HirClass findEnumClass(HirModule module, String typeId) {
-        if (module == null || typeId == null) {
-            return null;
-        }
         for (HirClass cls : module.classes().values()) {
-            if (cls.isEnum() && cls.enumInfo() != null && typeId.equals(cls.typeId())) {
+            if (cls.isEnum() && typeId.equals(cls.typeId())) {
                 return cls;
             }
         }
@@ -48,19 +45,14 @@ final class HirEnumOpt {
                 }
             }
             case NAME -> {
-                if (recv instanceof HirExpr.EnumConstRef e
-                        && isPureEnumRef(e, module)
-                        && op.meta().kind() == PrimitiveKind.NONE
-                        && op.meta().wideningRank() < 0) {
+                if (recv instanceof HirExpr.EnumConstRef e && isPureEnumRef(e, module)) {
                     return new HirExpr.Const(e.constantName(), op.meta());
                 }
             }
             case VALUE -> {
                 if (recv instanceof HirExpr.EnumConstRef e && isPureEnumRef(e, module)) {
                     HirClass cls = findEnumClass(module, op.typeId());
-                    if (cls != null
-                            && e.ordinal() >= 0
-                            && e.ordinal() < cls.enumInfo().constants().size()) {
+                    if (cls != null) {
                         HirEnumInfo.HirEnumConstant ec =
                                 cls.enumInfo().constants().get(e.ordinal());
                         if (ec.hasConstValue()) {
@@ -68,24 +60,20 @@ final class HirEnumOpt {
                             if (op.meta().kind().isPrimitive()) {
                                 return HirConstFolder.applyWidening(val, op.valueKind(), op.meta());
                             }
-                            if (op.meta().wideningRank() < 0) {
-                                return new HirExpr.Const(val, op.meta());
-                            }
+                            return new HirExpr.Const(val, op.meta());
                         }
                     }
                 }
             }
             case VALUE_OF -> {
                 if (arg instanceof HirExpr.Const sc
-                        && HirPurity.isPureNothrowTerminating(op.receiver(), module)
-                        && op.meta().kind() == PrimitiveKind.NONE
-                        && op.meta().wideningRank() < 0) {
+                        && HirPurity.isPureNothrowTerminating(op.receiver(), module)) {
                     HirClass cls = findEnumClass(module, op.typeId());
                     if (cls != null) {
-                        if (!(sc.value() instanceof String s)) {
-                            return new HirExpr.Const(null, op.meta());
-                        }
-                        int ord = cls.enumInfo().resolveOrdinal(s);
+                        int ord =
+                                sc.value() instanceof String s
+                                        ? cls.enumInfo().resolveOrdinal(s)
+                                        : -1;
                         if (ord >= 0) {
                             String cname = cls.enumInfo().constants().get(ord).name();
                             return new HirExpr.EnumConstRef(
@@ -107,16 +95,11 @@ final class HirEnumOpt {
                         && inner.op() == HirExpr.EnumOpKind.VALUE
                         && op.typeId().equals(inner.typeId())
                         && inner.meta().checkedType() == null
-                        && inner.receiver().meta().kind() == op.meta().kind()
-                        && op.meta().kind() == PrimitiveKind.NONE
-                        && op.meta().wideningRank() < 0
                         && HirPurity.isPureNothrowTerminating(op.receiver(), module)) {
                     return inner.receiver();
                 }
                 if (arg instanceof HirExpr.Const vc
-                        && HirPurity.isPureNothrowTerminating(op.receiver(), module)
-                        && op.meta().kind() == PrimitiveKind.NONE
-                        && op.meta().wideningRank() < 0) {
+                        && HirPurity.isPureNothrowTerminating(op.receiver(), module)) {
                     HirClass cls = findEnumClass(module, op.typeId());
                     if (cls != null && allConstValues(cls.enumInfo())) {
                         for (HirEnumInfo.HirEnumConstant ec : cls.enumInfo().constants()) {
@@ -159,27 +142,17 @@ final class HirEnumOpt {
         HirExpr l = HirRewriter.unwrapTransparent(b.left());
         HirExpr r = HirRewriter.unwrapTransparent(b.right());
 
-        // Constant equality/ordering on two enum constants of the same enum type.
-        if (l instanceof HirExpr.EnumConstRef la
+        // Constant equality/inequality on two enum constants of the same enum type.
+        if ((op == HirExpr.BinaryOp.EQ || op == HirExpr.BinaryOp.NEQ)
+                && l instanceof HirExpr.EnumConstRef la
                 && r instanceof HirExpr.EnumConstRef rb
                 && la.typeId().equals(rb.typeId())
                 && isPureEnumRef(la, module)
                 && isPureEnumRef(rb, module)) {
-            int cmp = Integer.compare(la.ordinal(), rb.ordinal());
-            Boolean res =
-                    switch (op) {
-                        case EQ -> cmp == 0;
-                        case NEQ -> cmp != 0;
-                        case LT -> cmp < 0;
-                        case LTE -> cmp <= 0;
-                        case GT -> cmp > 0;
-                        case GTE -> cmp >= 0;
-                        default -> null;
-                    };
-            if (res != null) {
-                return new HirExpr.Const(
-                        res, b.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
-            }
+            boolean eq = la.ordinal() == rb.ordinal();
+            return new HirExpr.Const(
+                    op == HirExpr.BinaryOp.EQ ? eq : !eq,
+                    b.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
         }
 
         // Universal .value injectivity & ValueOrder-gated monotonicity (BIP056-D13):
@@ -275,7 +248,7 @@ final class HirEnumOpt {
             return new HirExpr.Match(
                     m.scrutinee(),
                     m.scrutineeVar(),
-                    new java.util.ArrayList<>(arms.subList(firstSurviving, arms.size())),
+                    new ArrayList<>(arms.subList(firstSurviving, arms.size())),
                     m.elseArm(),
                     m.exhaustive(),
                     m.meta());
@@ -283,50 +256,14 @@ final class HirEnumOpt {
         return null;
     }
 
-    static IntBounds enumOpBounds(HirExpr.EnumOp op, HirModule module) {
-        HirClass cls = findEnumClass(module, op.typeId());
-        if (cls == null) {
-            return null;
-        }
-        HirEnumInfo info = cls.enumInfo();
-        int n = info.constants().size();
-        if (n == 0) {
-            return null;
-        }
-        if (op.op() == HirExpr.EnumOpKind.ORDINAL) {
-            return IntBounds.of(0L, n - 1L);
-        }
-        if (op.op() == HirExpr.EnumOpKind.VALUE
-                && IntBounds.isDiscreteIntegral(op.valueKind())
-                && allConstValues(info)) {
-            IntBounds acc = null;
-            for (HirEnumInfo.HirEnumConstant ec : info.constants()) {
-                if (ec.hasConstNull() || ec.constScalarValue() == null) {
-                    return null;
-                }
-                Object v = ec.constScalarValue();
-                long lv = v instanceof Character ch ? ch : ((Number) v).longValue();
-                IntBounds single = IntBounds.exact(lv);
-                acc = acc == null ? single : IntBounds.join(acc, single);
-            }
-            return acc;
-        }
-        return null;
-    }
-
     private static HirConstFolder.ConstMatch matchEnumPattern(
             HirPattern pat, HirExpr.EnumConstRef sc) {
         return switch (pat) {
-            case HirPattern.Wildcard ignored -> HirConstFolder.ConstMatch.YES;
             case HirPattern.BabbleEnumConst bec ->
                     bec.typeId().equals(sc.typeId()) && bec.ordinal() == sc.ordinal()
                             ? HirConstFolder.ConstMatch.YES
                             : HirConstFolder.ConstMatch.NO;
-            case HirPattern.Const c -> HirConstFolder.ConstMatch.NO;
-            case HirPattern.Bind b ->
-                    b.inner() == null
-                            ? HirConstFolder.ConstMatch.YES
-                            : matchEnumPattern(b.inner(), sc);
+            case HirPattern.Const ignored -> HirConstFolder.ConstMatch.NO;
             case HirPattern.Or o -> {
                 boolean anyUnknown = false;
                 for (HirPattern alt : o.alternatives()) {
@@ -396,8 +333,7 @@ final class HirEnumOpt {
             case LT -> HirExpr.BinaryOp.GT;
             case LTE -> HirExpr.BinaryOp.GTE;
             case GT -> HirExpr.BinaryOp.LT;
-            case GTE -> HirExpr.BinaryOp.LTE;
-            default -> op;
+            default -> HirExpr.BinaryOp.LTE;
         };
     }
 
@@ -405,10 +341,7 @@ final class HirEnumOpt {
         return e.receiver() == null || HirPurity.isPureNothrowTerminating(e.receiver(), module);
     }
 
-    private static boolean allConstValues(HirEnumInfo info) {
-        if (info == null || !info.hasValue()) {
-            return false;
-        }
+    static boolean allConstValues(HirEnumInfo info) {
         for (HirEnumInfo.HirEnumConstant ec : info.constants()) {
             if (!ec.hasConstValue()) {
                 return false;

@@ -55,42 +55,29 @@ public final class EnumRuntime {
             Function<String, Object> valueOfFn,
             Function<Object, Object> fromValueFn) {
         ClassShape shape = enumClass.shape();
-        int valuesIdx = shape.staticIndex("values");
-        if (valuesIdx >= 0) {
-            BabbleFunction fn = (thiz, rt, args, names, site) -> valuesList;
-            enumClass.initStatic(valuesIdx, fn);
-        }
-        int valueOfIdx = shape.staticIndex("valueOf");
-        if (valueOfIdx >= 0) {
-            BabbleFunction fn =
-                    (thiz, rt, args, names, site) -> {
-                        String key = args.length > 0 && args[0] instanceof String s ? s : null;
-                        return key != null ? valueOfFn.apply(key) : null;
-                    };
-            enumClass.initStatic(valueOfIdx, fn);
-        }
+        enumClass.initStatic(
+                shape.staticIndex("values"),
+                (BabbleFunction) (thiz, rt, args, names, site) -> valuesList);
+        enumClass.initStatic(
+                shape.staticIndex("valueOf"),
+                (BabbleFunction)
+                        (thiz, rt, args, names, site) ->
+                                args.length > 0 && args[0] instanceof String s
+                                        ? valueOfFn.apply(s)
+                                        : null);
         if (fromValueFn != null) {
-            int fromValueIdx = shape.staticIndex("fromValue");
-            if (fromValueIdx >= 0) {
-                BabbleFunction fn =
-                        (thiz, rt, args, names, site) -> {
-                            Object arg = args.length > 0 ? args[0] : null;
-                            return fromValueFn.apply(arg);
-                        };
-                enumClass.initStatic(fromValueIdx, fn);
-            }
+            enumClass.initStatic(
+                    shape.staticIndex("fromValue"),
+                    (BabbleFunction)
+                            (thiz, rt, args, names, site) ->
+                                    fromValueFn.apply(args.length > 0 ? args[0] : null));
         }
         for (int i = 0; i < canonicalNames.length; i++) {
-            int sIdx = shape.staticIndex(canonicalNames[i]);
-            if (sIdx >= 0) {
-                enumClass.initStatic(sIdx, valuesList.get(i));
-            }
+            enumClass.initStatic(shape.staticIndex(canonicalNames[i]), valuesList.get(i));
         }
         for (int i = 0; i < aliasNames.length; i++) {
-            int sIdx = shape.staticIndex(aliasNames[i]);
-            if (sIdx >= 0) {
-                enumClass.initStatic(sIdx, valuesList.get(aliasOrdinals[i]));
-            }
+            enumClass.initStatic(
+                    shape.staticIndex(aliasNames[i]), valuesList.get(aliasOrdinals[i]));
         }
     }
 }

@@ -108,21 +108,7 @@ public final class InterpretedEnumConstant
             return (BabbleFunction) (thiz, rt, args, names, site) -> name;
         }
         if ("compareTo".equals(memberName)) {
-            return (BabbleFunction)
-                    (thiz, rt, args, names, site) -> {
-                        if (args.length != 1) {
-                            throw new BabbleException("compareTo expects 1 argument");
-                        }
-                        if (!(args[0] instanceof InterpretedEnumConstant other)
-                                || other.babbleClass != babbleClass) {
-                            throw new BabbleException(
-                                    "Cannot compare "
-                                            + babbleClass.name()
-                                            + " and "
-                                            + Types.describe(args[0]));
-                        }
-                        return Integer.compare(ordinal, other.ordinal);
-                    };
+            return (BabbleFunction) (thiz, rt, args, names, site) -> compareToArg(args);
         }
         return babbleClass.defaultMethod(memberName);
     }
@@ -170,22 +156,7 @@ public final class InterpretedEnumConstant
             return new BoundMethod((thiz, rt, args, names, site) -> name, this);
         }
         if ("compareTo".equals(memberName)) {
-            return new BoundMethod(
-                    (thiz, rt, args, names, site) -> {
-                        if (args.length != 1) {
-                            throw new BabbleException("compareTo expects 1 argument");
-                        }
-                        if (!(args[0] instanceof InterpretedEnumConstant other)
-                                || other.babbleClass != babbleClass) {
-                            throw new BabbleException(
-                                    "Cannot compare "
-                                            + babbleClass.name()
-                                            + " and "
-                                            + Types.describe(args[0]));
-                        }
-                        return Integer.compare(ordinal, other.ordinal);
-                    },
-                    this);
+            return new BoundMethod((thiz, rt, args, names, site) -> compareToArg(args), this);
         }
         Object def = babbleClass.defaultMethod(memberName);
         if (def instanceof OverloadSet ov) {
@@ -210,13 +181,25 @@ public final class InterpretedEnumConstant
         throw Members.noSuchMember(memberName);
     }
 
+    private int compareToArg(Object[] args) {
+        if (args.length != 1) {
+            throw new BabbleException("compareTo expects 1 argument");
+        }
+        if (!(args[0] instanceof InterpretedEnumConstant other)
+                || other.babbleClass != babbleClass) {
+            throw new BabbleException(
+                    "Cannot compare " + babbleClass.name() + " and " + Types.describe(args[0]));
+        }
+        return this.ordinal - other.ordinal;
+    }
+
     @Override
     public int compareTo(InterpretedEnumConstant other) {
         if (other == null || other.babbleClass != babbleClass) {
             throw new BabbleException(
                     "Cannot compare " + babbleClass.name() + " and " + Types.describe(other));
         }
-        return Integer.compare(this.ordinal, other.ordinal);
+        return this.ordinal - other.ordinal;
     }
 
     @Override

@@ -45,14 +45,7 @@ final class EnumInterpreter {
                         shape,
                         interp.namespace,
                         Arguments.NONE,
-                        (bc, inst, rt, args, names, site) -> {
-                            throw new BabbleException(
-                                    "Cannot instantiate enum: "
-                                            + shape.name()
-                                            + ". Use enum constants or "
-                                            + shape.name()
-                                            + ".fromValue(...)");
-                        },
+                        org.babblelang.runtime.jvm.EnumRuntime.CANNOT_INSTANTIATE,
                         interfaces,
                         InterpretedInstance::new);
 
@@ -62,11 +55,9 @@ final class EnumInterpreter {
         // First evaluate user-defined instance methods (functions/overloads).
         List<BabbleParser.DefExpressionContext> constantDefs = new ArrayList<>();
         for (BabbleParser.ExpressionContext stmt : ctx.enumBlock.expression()) {
-            if (!(stmt instanceof BabbleParser.DefExpressionContext def)) {
-                continue;
-            }
+            BabbleParser.DefExpressionContext def = (BabbleParser.DefExpressionContext) stmt;
             int mIdx = shape.memberIndex(def.name.getText());
-            if (mIdx >= 0 && shape.isMethod(mIdx)) {
+            if (mIdx >= 0) {
                 memberTemplate[mIdx] = interp.visit(def.value);
             } else {
                 constantDefs.add(def);
@@ -85,15 +76,12 @@ final class EnumInterpreter {
             if (bareTarget != null && byName.containsKey(bareTarget)) {
                 InterpretedEnumConstant target = byName.get(bareTarget);
                 byName.put(name, target);
-                int sIdx = shape.staticIndex(name);
-                if (sIdx >= 0) {
-                    enumClass.initStatic(sIdx, target);
-                }
+                enumClass.initStatic(shape.staticIndex(name), target);
                 initScope.defineParameter(name, target, true);
                 continue;
             }
             Object val = null;
-            if (hasValue && def.value != null) {
+            if (hasValue) {
                 Namespace saved = interp.namespace;
                 interp.namespace = initScope;
                 try {
@@ -119,10 +107,7 @@ final class EnumInterpreter {
                             memberTemplate);
             canonical.add(ec);
             byName.put(name, ec);
-            int sIdx = shape.staticIndex(name);
-            if (sIdx >= 0) {
-                enumClass.initStatic(sIdx, ec);
-            }
+            enumClass.initStatic(shape.staticIndex(name), ec);
             initScope.defineParameter(name, ec, true);
         }
 
@@ -133,38 +118,25 @@ final class EnumInterpreter {
         Map<String, InterpretedEnumConstant> lookupMap = Map.copyOf(byName);
 
         // Initialize built-in static methods: values, valueOf, and (if value-backed) fromValue.
-        int valuesIdx = shape.staticIndex("values");
-        if (valuesIdx >= 0) {
+        enumClass.initStatic(
+                shape.staticIndex("values"),
+                (BabbleFunction) (thiz, rt, args, names, site) -> canonicalValues);
+        enumClass.initStatic(
+                shape.staticIndex("valueOf"),
+                (BabbleFunction) (thiz, rt, args, names, site) -> lookupMap.get((String) args[0]));
+        if (hasValue) {
             enumClass.initStatic(
-                    valuesIdx, (BabbleFunction) (thiz, rt, args, names, site) -> canonicalValues);
-        }
-        int valueOfIdx = shape.staticIndex("valueOf");
-        if (valueOfIdx >= 0) {
-            enumClass.initStatic(
-                    valueOfIdx,
+                    shape.staticIndex("fromValue"),
                     (BabbleFunction)
                             (thiz, rt, args, names, site) -> {
-                                String key =
-                                        args.length > 0 && args[0] instanceof String s ? s : null;
-                                return key != null ? lookupMap.get(key) : null;
-                            });
-        }
-        if (hasValue) {
-            int fromValueIdx = shape.staticIndex("fromValue");
-            if (fromValueIdx >= 0) {
-                enumClass.initStatic(
-                        fromValueIdx,
-                        (BabbleFunction)
-                                (thiz, rt, args, names, site) -> {
-                                    Object query = args.length > 0 ? args[0] : null;
-                                    for (InterpretedEnumConstant ec : canonicalValues) {
-                                        if (Operators.equal(ec.value(), query)) {
-                                            return ec;
-                                        }
+                                Object query = args[0];
+                                for (InterpretedEnumConstant ec : canonicalValues) {
+                                    if (Operators.equal(ec.value(), query)) {
+                                        return ec;
                                     }
-                                    return null;
-                                });
-            }
+                                }
+                                return null;
+                            });
         }
 
         if (ctx.staticBlock != null) {
@@ -179,9 +151,7 @@ final class EnumInterpreter {
             return null;
         }
         ParserRuleContext unwrapped = ScopeAnalysis.unwrap(expr);
-        if (unwrapped instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() == null
-                && sel.ident() != null) {
+        if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
             return sel.ident().getText();
         }
         return null;
