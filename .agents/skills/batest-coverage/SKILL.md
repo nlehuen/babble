@@ -79,11 +79,11 @@ Each attempt costs tens of milliseconds: iterate freely, one change at a time. T
 ## Step 4: Land and confirm
 
 1. Move the cases into their feature file (or a new file named after the feature, per `src/test/batest/AGENTS.md`), one property per `##` case, within budgets.
-2. Run the file in every mode and the suite-wide checks:
+2. Run the file in every mode and the suite-wide checks (single-leg `--mode O1` avoids tripling runtime):
 
    ```bash
-   mvn -q -pl babble-tests test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=<dir>/<file>.batest.md
-   mvn -q -pl babble-tests test -Dtest=FormatterTestCase,ParserGrammarTestCase,BatestInteropPolicyTestCase
+   mvn -q -pl babble-tests test -PO2 -Dspotless.check.skip=true -Dtest=BatestTestCase,WasmBatestTestCase -Dbatest.filter=<dir>/<file>.batest.md
+   ./src/tools/ci_gate.sh --skip-build --mode O1 --test FormatterTestCase,ParserGrammarTestCase,BatestInteropPolicyTestCase
    ```
 3. Confirm with JaCoCo that the targeted lines are covered, on that file alone:
 
@@ -114,7 +114,7 @@ Removing dead code changes production code: do it only when the user asks, one s
 
 ## Step 5: Verify and report
 
-Before finishing (or opening a pull request), rerun `mvn -q verify -Pbatest` and check every scope still passes and parity holds. Report:
+Before finishing (or opening a pull request), confirm every scope passes and parity holds: on multi-core workstations run `mvn -q verify -Pbatest`; on low-CPU hosts (`<= 2` CPUs), verify the modified files with the filtered `-Pbatest` check above and let `./src/tools/ci_gate.sh --full` (auto-delegating to GitHub Actions) or the PR's CI run the full 7-scope aggregate gate. Report:
 
 - the per-scope line and branch table, before and after;
 - the specs added, with the classes and lines each one covers;
