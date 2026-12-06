@@ -22,9 +22,10 @@ import org.babblelang.runtime.jvm.Truth;
  * whitelisted pure-JDK folding, and E-graph algebraic simplification pass ({@code BIP027-D1},
  * {@code BIP027-D4}; merges former {@code ConstFoldPass} and {@code AlgebraicSimplifyPass}).
  *
- * <p>Delegates deterministic constant/range/JDK folding to {@link HirConstFolder} and HIR-to-{@code
- * EGraph} lowering/saturation/extraction to {@link HirEGraphCodec}. Strictly enforces IEEE-754
- * floating-point semantics via {@link org.babblelang.ir.egraph.AlgebraicRules#optimizerRules()}.
+ * <p>Delegates deterministic constant/range/JDK folding to {@link HirConstFolder} and
+ * expression-local {@link org.babblelang.ir.egraph.AeGraph} simplification to {@link
+ * HirENodeSupport} ({@code BIP057-D2}). Strictly enforces IEEE-754 floating-point semantics via
+ * {@link org.babblelang.ir.egraph.AlgebraicRules#optimizerRules()}.
  */
 public final class HirEGraphSimplifyPass implements HirPass {
     @Override
@@ -348,149 +349,14 @@ public final class HirEGraphSimplifyPass implements HirPass {
             }
         }
 
-        // E-graph saturation & extraction on eligible pure algebraic / idempotent expressions
-        if (HirEGraphCodec.isEGraphCandidateRoot(cur, module)) {
-            HirExpr simplified = HirEGraphCodec.tryEGraphSimplify(cur, module);
-            if (simplified != null && simplified != cur) {
-                rewrites[0]++;
-                return simplified;
-            }
-        }
-
-        // Order-preserving single-node identities for expressions with potentially impure operands
-        HirExpr single = tryNonDroppingIdentity(cur, module);
-        if (single != null) {
+        // Expression-local AeGraph algebraic, bitwise, and non-dropping simplification (BIP057-D2)
+        HirExpr simplified = HirENodeSupport.trySimplifyExpressionLocal(cur, module);
+        if (simplified != null && simplified != cur) {
             rewrites[0]++;
-            return single;
+            return simplified;
         }
 
         return cur;
-    }
-
-    /**
-     * Single-node order-preserving identities safe even when an operand may throw or have effects.
-     */
-    static HirExpr tryNonDroppingIdentity(HirExpr cur, HirModule module) {
-        if (cur instanceof HirExpr.Unary u
-                && u.op() == HirExpr.UnaryOp.NOT
-                && u.meta().wideningRank() < 0
-                && u.meta().checkedType() == null) {
-            HirExpr inner = HirRewriter.unwrapTransparent(u.operand());
-            if (inner instanceof HirExpr.Unary innerNot && innerNot.op() == HirExpr.UnaryOp.NOT) {
-                HirExpr b = HirRewriter.unwrapTransparent(innerNot.operand());
-                if (b.meta().kind() == PrimitiveKind.BOOL && b.meta().wideningRank() < 0) {
-                    return b;
-                }
-            }
-            if (inner instanceof HirExpr.Binary b
-                    && b.op().isComparison()
-                    && b.meta().wideningRank() < 0
-                    && b.meta().checkedType() == null) {
-                HirExpr.BinaryOp neg =
-                        switch (b.op()) {
-                            case EQ -> HirExpr.BinaryOp.NEQ;
-                            case NEQ -> HirExpr.BinaryOp.EQ;
-                            case LT -> HirExpr.BinaryOp.GTE;
-                            case LTE -> HirExpr.BinaryOp.GT;
-                            case GT -> HirExpr.BinaryOp.LTE;
-                            case GTE -> HirExpr.BinaryOp.LT;
-                            default -> throw new IllegalStateException();
-                        };
-                return new HirExpr.Binary(
-                        neg,
-                        b.left(),
-                        b.right(),
-                        b.leftText(),
-                        b.rightText(),
-                        b.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
-            }
-        }
-        if (cur instanceof HirExpr.Binary b
-                && b.meta().checkedType() == null
-                && b.meta().wideningRank() < 0) {
-            PrimitiveKind rk = b.meta().kind();
-            if (HirPurity.isIntegralKind(rk)
-                    && b.left().meta().kind() == rk
-                    && b.right().meta().kind() == rk
-                    && b.left().meta().wideningRank() < 0
-                    && b.right().meta().wideningRank() < 0) {
-                Long lVal = HirConstFolder.asIntegral(HirRewriter.unwrapTransparent(b.left()));
-                Long rVal = HirConstFolder.asIntegral(HirRewriter.unwrapTransparent(b.right()));
-                if (b.op() == HirExpr.BinaryOp.ADD) {
-                    if (rVal != null && rVal == 0L) return b.left();
-                    if (lVal != null && lVal == 0L) return b.right();
-                } else if (b.op() == HirExpr.BinaryOp.SUB) {
-                    if (rVal != null && rVal == 0L) return b.left();
-                    if (lVal != null && lVal == 0L) {
-                        return new HirExpr.Unary(
-                                HirExpr.UnaryOp.NEGATE, b.right(), b.rightText(), b.meta());
-                    }
-                } else if (b.op() == HirExpr.BinaryOp.MUL) {
-                    if (rVal != null && rVal == 1L) return b.left();
-                    if (lVal != null && lVal == 1L) return b.right();
-                } else if (b.op() == HirExpr.BinaryOp.FLOOR_DIV) {
-                    if (rVal != null && rVal == 1L) return b.left();
-                    if (rVal != null && rVal == -1L) {
-                        return new HirExpr.Unary(
-                                HirExpr.UnaryOp.NEGATE, b.left(), b.leftText(), b.meta());
-                    }
-                } else if (b.op() == HirExpr.BinaryOp.MOD) {
-                    if (rVal != null && (rVal == 1L || rVal == -1L)) {
-                        Object zeroVal =
-                                rk == PrimitiveKind.LONG ? (Object) 0L : Integer.valueOf(0);
-                        HirExpr zero = new HirExpr.Const(zeroVal, b.meta());
-                        if (HirPurity.isPureNothrowTerminating(b.left(), module)) {
-                            return zero;
-                        }
-                        return new HirExpr.Block(
-                                List.of(b.left(), zero),
-                                false,
-                                new String[0],
-                                List.of(),
-                                -1,
-                                b.meta());
-                    }
-                    HirExpr innerL = HirRewriter.unwrapTransparent(b.left());
-                    if (innerL instanceof HirExpr.Binary innerMod
-                            && innerMod.op() == HirExpr.BinaryOp.MOD
-                            && innerMod.meta().kind() == rk
-                            && HirConstFolder.samePureScalarLeaf(
-                                    innerMod.right(), b.right(), module)) {
-                        return innerMod;
-                    }
-                }
-            }
-        }
-        if (cur instanceof HirExpr.DirectBabbleCall outer
-                && HirEGraphCodec.isIdempotentBabbleEligible(outer, module)) {
-            HirExpr arg = HirRewriter.unwrapTransparent(outer.args().get(0));
-            if (arg instanceof HirExpr.DirectBabbleCall inner
-                    && HirEGraphCodec.sameDirectCallTarget(inner, outer)
-                    && HirEGraphCodec.isIdempotentBabbleEligible(inner, module)) {
-                return inner;
-            }
-        }
-        if (cur instanceof HirExpr.JavaMethodCall outer
-                && HirEGraphCodec.isIdempotentJavaEligible(outer, module)) {
-            if (outer.target().isStatic()) {
-                HirExpr arg = HirRewriter.unwrapTransparent(outer.args().get(0));
-                if (arg instanceof HirExpr.JavaMethodCall inner
-                        && HirEGraphCodec.isIdempotentJavaEligible(inner, module)
-                        && inner.target().isStatic()
-                        && inner.target().method().equals(outer.target().method())) {
-                    return inner;
-                }
-            } else {
-                HirExpr recv = HirRewriter.unwrapTransparent(outer.receiver());
-                if (recv instanceof HirExpr.JavaMethodCall inner
-                        && HirEGraphCodec.isIdempotentJavaEligible(inner, module)
-                        && !inner.target().isStatic()
-                        && inner.target().method().equals(outer.target().method())) {
-                    return inner;
-                }
-            }
-        }
-        return null;
     }
 
     // ---------------------------------------------------------------- match folding & guard

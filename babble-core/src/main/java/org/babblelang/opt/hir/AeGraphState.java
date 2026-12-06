@@ -1,94 +1,42 @@
 package org.babblelang.opt.hir;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.egraph.AeGraph;
+import org.babblelang.ir.egraph.AlgebraicRules;
+import org.babblelang.ir.egraph.ENode;
+import org.babblelang.ir.egraph.ScopedHashMap;
+import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
 
 /**
- * Lexical-dominator scoped value-numbering state, variable epochs, alias-partition memory epochs,
- * store-to-load forwarding table, and boxing/idempotence origin metadata for {@link HirAeGraphPass}
- * ({@code BIP039-D6}, {@code BIP039-I4}).
+ * Lexical-dominator scoped state for {@link HirAeGraphPass} backed by {@link AeGraph} and {@link
+ * ScopedHashMap} ({@code BIP057-D1}, {@code BIP057-D6}).
+ *
+ * <p>Replaces per-scope map copying and ad-hoc side tables ({@code boxedOrigins}, {@code
+ * unboxedOrigins}, {@code unaryCallOrigins}, {@code knownFields}, {@code knownJavaFields}) with
+ * {@code O(1)} {@link #enterScope()} and {@code O(delta)} {@link #exitScope()} rollback.
  */
 final class AeGraphState {
-    /** Per-function shared counter and global origin metadata (monotonically grows per fn). */
-    static final class Shared {
-        static final int MAX_VALUE_NODES = 1024;
-
-        int nextValId = 1;
-        int nextVarEpoch = 1;
-        int nextMemEpoch = 1;
-        int nextCseIndex = 0;
-
-        /** Boxed e-class -> primitive source info for {@code unbox/as/narrow(box(x)) -> x}. */
-        final Map<Integer, BoxedOrigin> boxedOrigins = new HashMap<>();
-
-        /** Primitive e-class -> safe boxed source for {@code box(unbox(x)) -> x}. */
-        final Map<Integer, UnboxedOrigin> unboxedOrigins = new HashMap<>();
-
-        /**
-         * Unary algebraic call result e-class -> origin metadata for {@code f(f(x)) -> f(x)} and
-         * cross-statement {@code injective}/{@code monotone} comparison cancellation ({@code
-         * BIP042-I1}).
-         */
-        final Map<Integer, UnaryCallOrigin> unaryCallOrigins = new HashMap<>();
-
-        /** Constant value recorded for a constant e-class. */
-        final Map<Integer, HirExpr.Const> constExprs = new HashMap<>();
-
-        /** Pure Babble enum constant recorded for an enum-constant e-class. */
-        final Map<Integer, HirExpr.EnumConstRef> enumConstExprs = new HashMap<>();
-
-        /** Value IDs of expressions guaranteed non-null (from ThisRef/Const/NonNull/CheckCast). */
-        final Set<Integer> nonNullVals = new HashSet<>();
-
-        int freshValId() {
-            return nextValId++;
-        }
-
-        int freshVarEpoch() {
-            return nextVarEpoch++;
-        }
-
-        int freshMemEpoch() {
-            return nextMemEpoch++;
-        }
-
-        boolean overBudget() {
-            return nextValId > MAX_VALUE_NODES;
-        }
-    }
-
-    record BoxedOrigin(PrimitiveKind primKind, int sourceValId) {}
-
-    record UnboxedOrigin(PrimitiveKind primKind, int sourceValId, HirExpr safeBoxedExpr) {}
-
-    record UnaryCallOrigin(
-            String callSymbol,
-            int argValId,
-            PrimitiveKind argKind,
-            boolean argStringType,
-            boolean idempotent,
-            boolean monotone,
-            boolean injective) {}
-
-    /** A dominating variable binding for an e-class, valid only while {@code varEpoch} matches. */
+    /** A dominating variable binding for an e-class, valid only while {@code epoch} matches. */
     record VarBinding(HirVar var, int epoch, PrimitiveKind kind) {}
 
-    /** A stored field value available for store-to-load forwarding. */
-    record FieldStore(int valId, PrimitiveKind storedKind, IrEffect.AliasClass alias) {}
-
-    record FieldLoc(int recvValId, int classId, int memberIndex) {}
-
-    record JavaFieldLoc(int recvValId, Field field) {}
+    /** Effects accumulated inside a lexical scope, returned by {@link #exitScope()}. */
+    record ScopeFrame(
+            int savedSharedEpoch,
+            int savedImpureEpoch,
+            Set<Integer> modifiedVars,
+            List<IrEffect> writeBarriers) {}
 
     /** A dominating non-leaf expression eligible for lazy {@code $cseN} materialization. */
     static final class CseCandidate {
@@ -113,74 +61,76 @@ final class AeGraphState {
         }
     }
 
-    final Shared shared;
-    private final Map<ValueKey, Integer> valueTable;
-    private final Map<Integer, Integer> varEpoch;
-    private final Map<Integer, Integer> varToValId;
-    private final Map<Integer, VarBinding> valIdToVar;
-    private final Map<Integer, HirExpr.ThisRef> valIdToThis;
-    private final Map<Integer, CseCandidate> cseCandidates;
-    private final Map<FieldLoc, FieldStore> knownFields;
-    private final Map<JavaFieldLoc, FieldStore> knownJavaFields;
-    private int sharedEpoch;
-    private final Map<Integer, Integer> uniqueEpochs;
+    final AeGraph graph;
+    int nextVarEpoch = 1;
+    int nextMemEpoch = 1;
+    int nextCseIndex = 0;
 
-    /** Tracks vars modified and write barriers performed inside this scope (for branch merges). */
-    final Set<Integer> modifiedVars = new HashSet<>();
+    private final ScopedHashMap<Integer, Integer> varEpoch = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, Integer> varToValId = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, VarBinding> valIdToVar = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, HirExpr.ThisRef> valIdToThis = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, HirExpr.NameRead> valIdToName = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, CseCandidate> cseCandidates = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, Integer> uniqueEpochs = new ScopedHashMap<>();
+    private int sharedEpoch = 0;
+    private int impureEpoch = 0;
+    private final Deque<ScopeFrame> scopeStack = new ArrayDeque<>();
 
-    final List<IrEffect> writeBarriers = new ArrayList<>();
+    /** Per-function monotone HIR templates for reconstructing CALL / NARROW / EnumConstRef. */
+    final Map<String, HirExpr> callTemplates = new HashMap<>();
 
-    AeGraphState(Shared shared) {
-        this.shared = shared;
-        this.valueTable = new HashMap<>();
-        this.varEpoch = new HashMap<>();
-        this.varToValId = new HashMap<>();
-        this.valIdToVar = new HashMap<>();
-        this.valIdToThis = new HashMap<>();
-        this.cseCandidates = new HashMap<>();
-        this.knownFields = new HashMap<>();
-        this.knownJavaFields = new HashMap<>();
-        this.sharedEpoch = 0;
-        this.uniqueEpochs = new HashMap<>();
+    final Map<String, HirExpr.Narrow> narrowTemplates = new HashMap<>();
+    final Map<Integer, HirExpr.EnumConstRef> enumConstExprs = new HashMap<>();
+    final Set<Integer> stringClasses = new HashSet<>();
+    private final Map<Field, String> javaFieldSymbols = new HashMap<>();
+
+    AeGraphState(int maxNodes) {
+        this.graph =
+                new AeGraph(
+                        AlgebraicRules.aeGraphRules(),
+                        maxNodes,
+                        AeGraph.DEFAULT_MAX_ECLASS_ENODES,
+                        AeGraph.DEFAULT_MAX_REWRITE_DEPTH);
+        this.scopeStack.push(new ScopeFrame(0, 0, new HashSet<>(), new ArrayList<>()));
     }
 
-    private AeGraphState(AeGraphState parent) {
-        this.shared = parent.shared;
-        this.valueTable = new HashMap<>(parent.valueTable);
-        this.varEpoch = new HashMap<>(parent.varEpoch);
-        this.varToValId = new HashMap<>(parent.varToValId);
-        this.valIdToVar = new HashMap<>(parent.valIdToVar);
-        this.valIdToThis = new HashMap<>(parent.valIdToThis);
-        this.cseCandidates = new HashMap<>(parent.cseCandidates);
-        this.knownFields = new HashMap<>(parent.knownFields);
-        this.knownJavaFields = new HashMap<>(parent.knownJavaFields);
-        this.sharedEpoch = parent.sharedEpoch;
-        this.impureEpoch = parent.impureEpoch;
-        this.uniqueEpochs = new HashMap<>(parent.uniqueEpochs);
+    // ---------------------------------------------------------------- lexical scopes
+
+    void enterScope() {
+        graph.enterScope();
+        varEpoch.enterScope();
+        varToValId.enterScope();
+        valIdToVar.enterScope();
+        valIdToThis.enterScope();
+        valIdToName.enterScope();
+        cseCandidates.enterScope();
+        uniqueEpochs.enterScope();
+        scopeStack.push(
+                new ScopeFrame(sharedEpoch, impureEpoch, new HashSet<>(), new ArrayList<>()));
     }
 
-    AeGraphState childScope() {
-        return new AeGraphState(this);
+    ScopeFrame exitScope() {
+        ScopeFrame popped = scopeStack.pop();
+        sharedEpoch = popped.savedSharedEpoch();
+        impureEpoch = popped.savedImpureEpoch();
+        uniqueEpochs.exitScope();
+        cseCandidates.exitScope();
+        valIdToName.exitScope();
+        valIdToThis.exitScope();
+        valIdToVar.exitScope();
+        varToValId.exitScope();
+        varEpoch.exitScope();
+        graph.exitScope();
+        return popped;
     }
 
-    // ---------------------------------------------------------------- value numbering
-
-    Integer lookup(ValueKey key) {
-        return valueTable.get(key);
-    }
-
-    int intern(ValueKey key) {
-        Integer existing = valueTable.get(key);
-        if (existing != null) {
-            return existing;
+    /** Absorbs variable modifications and memory write barriers from an exited child scope. */
+    void absorbBranchEffects(ScopeFrame child) {
+        bumpVars(child.modifiedVars());
+        for (IrEffect barrier : child.writeBarriers()) {
+            applyMemoryBarrier(barrier);
         }
-        int id = shared.freshValId();
-        valueTable.put(key, id);
-        return id;
-    }
-
-    int internFresh() {
-        return shared.freshValId();
     }
 
     // ---------------------------------------------------------------- variable epochs & bindings
@@ -189,34 +139,61 @@ final class AeGraphState {
         return varEpoch.getOrDefault(varId, 0);
     }
 
-    int lookupVarValId(HirVar var) {
+    int lookupVarValId(HirVar var, ExprMeta meta) {
         Integer existing = varToValId.get(var.id());
         if (existing != null) {
-            return existing;
+            int root = graph.find(existing);
+            if (meta != null && meta.bounds() != null) {
+                graph.recordBounds(root, meta.bounds());
+            }
+            if (meta != null && meta.stringType()) {
+                stringClasses.add(root);
+            }
+            return root;
         }
         int ep = varEpoch(var.id());
-        int id = intern(new VarKey(var.id(), ep, var.primitiveKind()));
+        boolean isString = meta != null && meta.stringType();
+        int id =
+                graph.addOpaque(
+                        "v#" + var.id() + "@" + ep,
+                        var.primitiveKind(),
+                        true,
+                        false,
+                        var.primitiveKind().isPrimitive() || isString,
+                        meta != null ? meta.bounds() : null);
         varToValId.put(var.id(), id);
         valIdToVar.putIfAbsent(id, new VarBinding(var, ep, var.primitiveKind()));
+        if (isString) {
+            stringClasses.add(id);
+        }
         return id;
     }
 
-    void bindVarToVal(HirVar var, int valId) {
-        int ep = shared.freshVarEpoch();
+    void bindVarToVal(HirVar var, int rawValId) {
+        int valId = graph.find(rawValId);
+        int ep = nextVarEpoch++;
         varEpoch.put(var.id(), ep);
-        modifiedVars.add(var.id());
+        scopeStack.peek().modifiedVars().add(var.id());
         varToValId.put(var.id(), valId);
-        // Only register as preferred dominating VarRead if no earlier VarRead already holds valId.
         VarBinding cur = valIdToVar.get(valId);
         if (cur == null || !isBindingLive(cur)) {
             valIdToVar.put(valId, new VarBinding(var, ep, var.primitiveKind()));
         }
     }
 
+    /**
+     * Aliases {@code var} to {@code targetValId} inside the current child scope without bumping its
+     * variable epoch (used by {@code BIP057-D5} scoped branch equality {@code if a == b}).
+     */
+    void aliasVarInBranchScope(HirVar var, int rawTargetValId) {
+        int target = graph.find(rawTargetValId);
+        varToValId.put(var.id(), target);
+    }
+
     void bumpVar(int varId) {
-        varEpoch.put(varId, shared.freshVarEpoch());
+        varEpoch.put(varId, nextVarEpoch++);
         varToValId.remove(varId);
-        modifiedVars.add(varId);
+        scopeStack.peek().modifiedVars().add(varId);
     }
 
     void bumpVars(Set<Integer> varIds) {
@@ -229,38 +206,50 @@ final class AeGraphState {
         return binding != null && varEpoch(binding.var().id()) == binding.epoch();
     }
 
-    VarBinding dominatingVarFor(int valId, PrimitiveKind wantKind) {
-        VarBinding b = valIdToVar.get(valId);
+    VarBinding dominatingVarFor(int rawValId, PrimitiveKind wantKind) {
+        VarBinding b = valIdToVar.get(graph.find(rawValId));
         if (b != null && b.kind() == wantKind && isBindingLive(b)) {
             return b;
         }
         return null;
     }
 
-    void registerThisRef(int valId, HirExpr.ThisRef thisRef) {
-        valIdToThis.putIfAbsent(valId, thisRef);
+    void registerThisRef(int rawValId, HirExpr.ThisRef thisRef) {
+        valIdToThis.putIfAbsent(graph.find(rawValId), thisRef);
     }
 
-    HirExpr.ThisRef dominatingThisFor(int valId) {
-        return valIdToThis.get(valId);
+    HirExpr.ThisRef dominatingThisFor(int rawValId) {
+        return valIdToThis.get(graph.find(rawValId));
+    }
+
+    void registerFinalNameRead(int rawValId, HirExpr.NameRead nr) {
+        valIdToName.putIfAbsent(graph.find(rawValId), nr);
+    }
+
+    HirExpr.NameRead dominatingNameFor(int rawValId, PrimitiveKind wantKind, boolean wantString) {
+        HirExpr.NameRead nr = valIdToName.get(graph.find(rawValId));
+        if (nr != null && nr.meta().kind() == wantKind && (!wantString || nr.meta().stringType())) {
+            return nr;
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- CSE candidates
 
-    CseCandidate cseCandidateFor(int valId) {
-        return cseCandidates.get(valId);
+    CseCandidate cseCandidateFor(int rawValId) {
+        return cseCandidates.get(graph.find(rawValId));
     }
 
     void registerCseCandidate(CseCandidate cand) {
-        cseCandidates.putIfAbsent(cand.valId, cand);
+        cseCandidates.putIfAbsent(graph.find(cand.valId), cand);
     }
 
     /** Removes all CSE candidates bound to a finalized {@link AeGraphExtractor.StmtScope}. */
     void removeCseCandidatesForScope(AeGraphExtractor.StmtScope scope) {
-        cseCandidates.entrySet().removeIf(e -> e.getValue().scope == scope);
+        cseCandidates.removeValuesIf(c -> c.scope == scope);
     }
 
-    // ---------------------------------------------------------------- memory epochs & forwarding
+    // ---------------------------------------------------------------- memory epochs
 
     void applyMemoryBarrier(IrEffect effect) {
         if (effect == null
@@ -273,27 +262,19 @@ final class AeGraphState {
                         || effect.alias() instanceof IrEffect.AliasClass.Frozen)) {
             return;
         }
-        writeBarriers.add(effect);
+        scopeStack.peek().writeBarriers().add(effect);
         if (effect.kind() == IrEffect.Kind.IMPURE) {
-            sharedEpoch = shared.freshMemEpoch();
-            for (Integer idx : new ArrayList<>(uniqueEpochs.keySet())) {
-                uniqueEpochs.put(idx, shared.freshMemEpoch());
+            sharedEpoch = nextMemEpoch++;
+            for (Integer idx : uniqueEpochs.keysSnapshot()) {
+                uniqueEpochs.put(idx, nextMemEpoch++);
             }
-            // Also invalidate any future unique param indices by setting a baseline?
-            // Simpler: bump all currently known unique indices AND clear all non-frozen stores;
-            // to ensure even a unique param not yet in uniqueEpochs gets a fresh epoch, store
-            // a global impure watermark? Handled cleanly below via impureEpoch!
-            impureEpoch = shared.freshMemEpoch();
+            impureEpoch = nextMemEpoch++;
         } else if (effect.alias() instanceof IrEffect.AliasClass.Shared) {
-            sharedEpoch = shared.freshMemEpoch();
+            sharedEpoch = nextMemEpoch++;
         } else if (effect.alias() instanceof IrEffect.AliasClass.UniqueParam u) {
-            uniqueEpochs.put(u.paramIndex(), shared.freshMemEpoch());
+            uniqueEpochs.put(u.paramIndex(), nextMemEpoch++);
         }
-        knownFields.entrySet().removeIf(e -> effect.isMemoryBarrierFor(e.getValue().alias()));
-        knownJavaFields.entrySet().removeIf(e -> effect.isMemoryBarrierFor(e.getValue().alias()));
     }
-
-    private int impureEpoch = 0;
 
     int effectiveMemEpochFor(IrEffect.AliasClass alias) {
         if (alias instanceof IrEffect.AliasClass.Frozen
@@ -307,112 +288,26 @@ final class AeGraphState {
         return Math.max(sharedEpoch, impureEpoch);
     }
 
-    void recordFieldStore(FieldLoc loc, FieldStore store) {
-        knownFields.put(loc, store);
+    // ---------------------------------------------------------------- symbol keys
+
+    String javaFieldSymbol(Field field) {
+        return javaFieldSymbols.computeIfAbsent(field, f -> "jf#" + javaFieldSymbols.size());
     }
 
-    FieldStore lookupFieldStore(FieldLoc loc) {
-        return knownFields.get(loc);
-    }
-
-    void recordJavaFieldStore(JavaFieldLoc loc, FieldStore store) {
-        knownJavaFields.put(loc, store);
-    }
-
-    FieldStore lookupJavaFieldStore(JavaFieldLoc loc) {
-        return knownJavaFields.get(loc);
-    }
-
-    /** Absorbs variable modifications and memory write barriers from a conditional child scope. */
-    void absorbBranchEffects(AeGraphState child) {
-        bumpVars(child.modifiedVars);
-        for (IrEffect barrier : child.writeBarriers) {
-            applyMemoryBarrier(barrier);
+    static String babbleFieldSymbol(
+            int classId, String externalClassJvmName, int memberIndex, String memberName) {
+        if (classId >= 0 && memberIndex >= 0) {
+            return "f#" + classId + "#" + memberIndex;
         }
+        return "ef#" + externalClassJvmName + "#" + memberName;
     }
 
-    // ---------------------------------------------------------------- value keys
-
-    sealed interface ValueKey {}
-
-    private enum NullMarker {
-        INSTANCE
+    boolean isStringClass(int rawValId) {
+        int id = graph.find(rawValId);
+        if (stringClasses.contains(id)) {
+            return true;
+        }
+        ENode c = graph.constantOf(id);
+        return c != null && c.literal() instanceof String;
     }
-
-    private record DoubleBits(long bits) {}
-
-    private record FloatBits(int bits) {}
-
-    static Object normalizeConst(Object v) {
-        if (v == null) return NullMarker.INSTANCE;
-        if (v instanceof Double d) return new DoubleBits(Double.doubleToRawLongBits(d));
-        if (v instanceof Float f) return new FloatBits(Float.floatToRawIntBits(f));
-        return v;
-    }
-
-    record ConstKey(PrimitiveKind kind, Object normalizedVal) implements ValueKey {}
-
-    record EnumConstKey(String typeId, int ordinal) implements ValueKey {}
-
-    record VarKey(int varId, int epoch, PrimitiveKind kind) implements ValueKey {}
-
-    record ThisKey(int varId, int classId) implements ValueKey {}
-
-    record UnaryKey(HirExpr.UnaryOp op, PrimitiveKind kind, int operandValId) implements ValueKey {}
-
-    record BinaryKey(
-            HirExpr.BinaryOp op,
-            boolean stringConcat,
-            PrimitiveKind kind,
-            int leftValId,
-            int rightValId)
-            implements ValueKey {}
-
-    record ConvertKey(PrimitiveKind targetKind, int operandValId) implements ValueKey {}
-
-    record WidenKey(int rank, PrimitiveKind kind, int operandValId) implements ValueKey {}
-
-    record NarrowBoundsKey(int guardId, PrimitiveKind kind, int operandValId) implements ValueKey {}
-
-    record ArrayLenKey(int arrayValId) implements ValueKey {}
-
-    record ArrayGetKey(int arrayValId, int idxValId, PrimitiveKind kind, int memEpoch)
-            implements ValueKey {}
-
-    record FieldKey(
-            int recvValId,
-            int classId,
-            String externalClassJvmName,
-            int memberIndex,
-            String memberName,
-            PrimitiveKind kind,
-            int memEpoch)
-            implements ValueKey {}
-
-    record JavaFieldKey(int recvValId, Field field, PrimitiveKind kind, int memEpoch)
-            implements ValueKey {}
-
-    record ModuleExportKey(int recvValId, int exportIndex, String name) implements ValueKey {}
-
-    record PureNameReadKey(String name, PrimitiveKind kind) implements ValueKey {}
-
-    record NameReadKey(String name, PrimitiveKind kind, int memEpoch) implements ValueKey {}
-
-    record CallBabbleKey(int fnId, String externalKey, PrimitiveKind kind, List<Integer> argValIds)
-            implements ValueKey {}
-
-    record CallJavaKey(int recvValId, Method method, PrimitiveKind kind, List<Integer> argValIds)
-            implements ValueKey {}
-
-    record CallMethodKey(int recvValId, int fnId, PrimitiveKind kind, List<Integer> argValIds)
-            implements ValueKey {}
-
-    record CallInterfaceKey(
-            int recvValId,
-            String interfaceTypeId,
-            String memberName,
-            List<PrimitiveKind> paramKinds,
-            PrimitiveKind kind,
-            List<Integer> argValIds)
-            implements ValueKey {}
 }

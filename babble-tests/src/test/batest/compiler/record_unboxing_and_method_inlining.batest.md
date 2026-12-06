@@ -230,9 +230,7 @@ fn run (x:int) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=run
 fn run (x:int) -> int {nothrow unique}
-  (block
-    (def $sr_$this_0 (+:int var(x) 3:int))
-    (def $sr_b_0 (+:int var($sr_$this_0) 4:int)))
+  (block (def $sr_b_0 (+:int var(x) 7:int)))
   var($sr_b_0)
 ```
 
@@ -341,9 +339,7 @@ fn run () -> double {nothrow unique}
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
   (def c (call name(C) 10:int))
-  (block
-    (def $cse0 (get-field var(c).x))
-    (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int var($cse0) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int)))
+  (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
 ## Class method inlining with constructor statements: safe this.field init vs leaking this

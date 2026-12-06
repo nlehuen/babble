@@ -224,7 +224,10 @@ fn C.run () -> bool {mut unique}
   (def loc (box 9:int))
   (set loc /= 2:int)
   (block
-    (def $cse0 (box 2:int))
+    (def $cse0
+      (block
+        (def v (box 2:int))
+        var(v)))
     (set loc += var($cse0))
     (set-this-field n *= 2:int)
     (set-this-field n -= 1:int)

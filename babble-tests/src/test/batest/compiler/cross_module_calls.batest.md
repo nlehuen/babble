@@ -459,12 +459,7 @@ fn f (k:int) -> int {nothrow unique}
     (def $cse0 (export name(geo).D))
     (def d1 (record-new geo$ba$C1$D var(k)))
     (def $sr_d2_2 false:bool))
-  (block
-    (def $cse1 (get-field var(d1).c))
-    (def $cse2 (get-field var(d1).a))
-    (def $cse3 (get-field var(d1).b))
-    (def $cse4 (+:int var($cse2) var($cse3)))
-    (+:int (+:int (if var($cse1) 1:int 0:int) var($cse4)) 2:int))
+  (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) 2:int) (if (get-field var(d1).c) 1:int 0:int))
 ```
 
 ## Cross-module std/math constant propagation

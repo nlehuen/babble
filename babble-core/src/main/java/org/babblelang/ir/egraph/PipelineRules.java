@@ -291,8 +291,7 @@ public final class PipelineRules {
                             g.addHelper(ENode.binary(pNode.op(), PrimitiveKind.BOOL, mapExpr, rhs));
                     int pushed = g.addHelper(ENode.pipeFilter(false, s, subst));
                     out.addAndUnion(id, ENode.pipeMap(outBinder, inner.kind(), pushed, mapExpr));
-                } else if (isBinderClass(g, rhs, outBinder)
-                        && isIndependentOf(g, lhs, outBinder)) {
+                } else if (isBinderClass(g, rhs, outBinder) && isIndependentOf(g, lhs, outBinder)) {
                     int subst =
                             g.addHelper(ENode.binary(pNode.op(), PrimitiveKind.BOOL, lhs, mapExpr));
                     int pushed = g.addHelper(ENode.pipeFilter(false, s, subst));
@@ -375,28 +374,32 @@ public final class PipelineRules {
                 switch (normOp) {
                     case LTE -> {
                         if (incl) {
-                            int newHi = g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
+                            int newHi =
+                                    g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
                             out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                         } else {
                             Long c = constantIntegral(g, bound);
                             if (c != null && c < maxVal(rk)) {
                                 int adj = g.addHelper(integralConst(rk, c + 1L));
                                 int newHi =
-                                        g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
+                                        g.addHelper(
+                                                ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
                                 out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                             }
                         }
                     }
                     case LT -> {
                         if (!incl) {
-                            int newHi = g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
+                            int newHi =
+                                    g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
                             out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                         } else {
                             Long c = constantIntegral(g, bound);
                             if (c != null && c > minVal(rk)) {
                                 int adj = g.addHelper(integralConst(rk, c - 1L));
                                 int newHi =
-                                        g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
+                                        g.addHelper(
+                                                ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
                                 out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                             }
                         }
@@ -409,7 +412,8 @@ public final class PipelineRules {
                         Long c = constantIntegral(g, bound);
                         if (c != null && c < maxVal(rk)) {
                             int adj = g.addHelper(integralConst(rk, c + 1L));
-                            int newLo = g.addHelper(ENode.call(AlgebraicRules.SYM_MAX, rk, lo, adj));
+                            int newLo =
+                                    g.addHelper(ENode.call(AlgebraicRules.SYM_MAX, rk, lo, adj));
                             out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, newLo, hi));
                         }
                     }
@@ -506,7 +510,8 @@ public final class PipelineRules {
                         g.addHelper(ENode.binary(normOp, PrimitiveKind.BOOL, fHi, limSide));
                 int guard =
                         g.addHelper(
-                                ENode.binary(ENode.Op.AND, PrimitiveKind.BOOL, nonEmpty, boundCheck));
+                                ENode.binary(
+                                        ENode.Op.AND, PrimitiveKind.BOOL, nonEmpty, boundCheck));
                 out.addAndUnion(
                         filterClassId, ENode.pipeGuardRange(rangeClassId, predClassId, guard));
                 return;

@@ -1,6 +1,7 @@
 package org.babblelang.opt.hir;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -9,20 +10,27 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.ir.hir.IrEffect;
+import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 
 /**
- * Dominating-value extraction and lazy {@code $cseN} materializer for {@link HirAeGraphPass}
- * ({@code BIP039-D6}, {@code BIP039-I4}).
+ * Dominator-aware memoized cost-based extractor and lazy {@code $cseN} materializer for {@link
+ * HirAeGraphPass} ({@code BIP057-D1}, {@code BIP057-P3}).
  *
- * <p>Prefers zero-cost constants and already-live dominating {@link HirExpr.VarRead}s; only
- * allocates a fresh {@code $cseN} local and hoists {@code (def $cseN expr)} before the dominating
- * first occurrence's statement when a dominated second hit actually reuses the value.
+ * <p>Uses a two-phase Plan → Materialize strategy over {@link org.babblelang.ir.egraph.AeGraph}:
+ * Phase 1 searches frozen e-classes without mutating scope hoists; Phase 2 materializes {@code
+ * $cseN} bindings only for candidates actually selected by the winning plan, and {@link
+ * #finalizeScope} prunes any hoist whose consumers were folded away by enclosing rewrites.
  */
 final class AeGraphExtractor {
+    private static final int MAX_EXTRACT_DEPTH = 6;
 
     /** Tracks pending lazy {@code $cseN} hoists for one enclosing statement list. */
     static final class StmtScope {
@@ -55,75 +63,602 @@ final class AeGraphExtractor {
 
     record HoistEntry(HirVar var, HirExpr origExpr) {}
 
+    record SubExpr(HirExpr expr, int cost, boolean droppable) {}
+
+    private sealed interface Plan
+            permits ConstPlan,
+                    EnumConstPlan,
+                    SubExprPlan,
+                    ThisPlan,
+                    NamePlan,
+                    VarPlan,
+                    CsePlan,
+                    NodePlan {
+        int cost();
+
+        int maxLeafId();
+
+        int priority();
+    }
+
+    private record ConstPlan(Object value, PrimitiveKind kind, boolean isString) implements Plan {
+        @Override
+        public int cost() {
+            return 0;
+        }
+
+        @Override
+        public int maxLeafId() {
+            return -1;
+        }
+
+        @Override
+        public int priority() {
+            return 0;
+        }
+    }
+
+    private record EnumConstPlan(HirExpr.EnumConstRef ref) implements Plan {
+        @Override
+        public int cost() {
+            return 0;
+        }
+
+        @Override
+        public int maxLeafId() {
+            return -1;
+        }
+
+        @Override
+        public int priority() {
+            return 0;
+        }
+    }
+
+    private record SubExprPlan(int valId, HirExpr expr, int cost, boolean droppable)
+            implements Plan {
+        @Override
+        public int maxLeafId() {
+            return valId;
+        }
+
+        @Override
+        public int priority() {
+            return 2;
+        }
+    }
+
+    private record ThisPlan(int valId, HirExpr.ThisRef ref) implements Plan {
+        @Override
+        public int cost() {
+            return 1;
+        }
+
+        @Override
+        public int maxLeafId() {
+            return valId;
+        }
+
+        @Override
+        public int priority() {
+            return 1;
+        }
+    }
+
+    private record NamePlan(int valId, HirExpr.NameRead ref) implements Plan {
+        @Override
+        public int cost() {
+            return 1;
+        }
+
+        @Override
+        public int maxLeafId() {
+            return valId;
+        }
+
+        @Override
+        public int priority() {
+            return 1;
+        }
+    }
+
+    private record VarPlan(int valId, HirVar var) implements Plan {
+        @Override
+        public int cost() {
+            return 1;
+        }
+
+        @Override
+        public int maxLeafId() {
+            return valId;
+        }
+
+        @Override
+        public int priority() {
+            return 1;
+        }
+    }
+
+    private record CsePlan(int valId, AeGraphState.CseCandidate cand) implements Plan {
+        @Override
+        public int cost() {
+            return 1;
+        }
+
+        @Override
+        public int maxLeafId() {
+            return valId;
+        }
+
+        @Override
+        public int priority() {
+            return 2;
+        }
+    }
+
+    private record NodePlan(int cost, int maxLeafId, ENode node, List<Plan> kids) implements Plan {
+        @Override
+        public int priority() {
+            return 3;
+        }
+    }
+
     private AeGraphExtractor() {}
 
+    record Extracted(HirExpr expr, int cost, int maxLeafId) {}
+
     /**
-     * Attempts to extract a dominating zero-cost or already-computed HIR expression for {@code
-     * valId} matching {@code wantMeta}. Allocates a lazy {@code $cseN} binding only if a dominating
-     * {@link AeGraphState.CseCandidate} exists and no cheaper constant/var is available.
+     * Attempts to extract a strictly better (or canonicalized / shorter-dependency) HIR expression
+     * for {@code valId} than {@code origExpr}.
      */
-    static HirExpr tryExtractDominating(
-            int valId,
+    static Extracted tryExtractBetter(
+            int rawValId,
             ExprMeta wantMeta,
+            HirExpr origExpr,
+            int origCost,
+            int origMaxLeafId,
             AeGraphState state,
+            Map<Integer, SubExpr> stmtSubExprs,
             int[] nextVarId,
             int[] rewrites,
-            boolean allowCseMaterialize) {
-        if (wantMeta.checkedType() != null || wantMeta.wideningRank() >= 0) {
+            boolean allowCse,
+            boolean allowReconstruct) {
+        if (wantMeta.wideningRank() >= 0) {
             return null;
         }
-        PrimitiveKind wantKind = wantMeta.kind();
+        if (wantMeta.checkedType() != null && !(origExpr instanceof HirExpr.JavaMethodCall)) {
+            return null;
+        }
+        int id = state.graph.find(rawValId);
+        Plan best =
+                planBest(
+                        id,
+                        wantMeta.kind(),
+                        wantMeta.stringType(),
+                        wantMeta.checkedType(),
+                        origExpr,
+                        allowCse,
+                        allowReconstruct,
+                        0,
+                        state,
+                        stmtSubExprs,
+                        new HashMap<>());
+        if (best == null) {
+            return null;
+        }
+        if (best instanceof VarPlan vp
+                && origExpr instanceof HirExpr.VarRead vr
+                && vp.var().id() == vr.var().id()) {
+            return null;
+        }
+        if (best instanceof NamePlan np
+                && origExpr instanceof HirExpr.NameRead nr
+                && np.ref().name().equals(nr.name())) {
+            return null;
+        }
+        if (best instanceof SubExprPlan sp && sp.expr() == origExpr) {
+            return null;
+        }
+        boolean accept = best.cost() < origCost;
+        if (!accept && best.cost() == origCost) {
+            if (best instanceof ConstPlan
+                    || best instanceof EnumConstPlan
+                    || best instanceof ThisPlan
+                    || best instanceof NamePlan
+                    || best instanceof VarPlan
+                    || best instanceof CsePlan) {
+                accept = !(origExpr instanceof HirExpr.Const);
+            } else if (best instanceof NodePlan np) {
+                if (origMaxLeafId >= 0 && np.maxLeafId() < origMaxLeafId) {
+                    accept = true;
+                } else if (isConstRightFlip(origExpr, np)) {
+                    accept = true;
+                }
+            }
+        }
+        if (!accept) {
+            return null;
+        }
+        HirExpr built = materialize(best, wantMeta, state, nextVarId, rewrites);
+        if (built == null || built == origExpr) {
+            return null;
+        }
+        rewrites[0]++;
+        return new Extracted(built, best.cost(), best.maxLeafId());
+    }
+
+    private static boolean isConstRightFlip(HirExpr origExpr, NodePlan np) {
+        if (!(origExpr instanceof HirExpr.Binary b) || np.kids().size() != 2) {
+            return false;
+        }
+        if (b.op() != HirExpr.BinaryOp.ADD && b.op() != HirExpr.BinaryOp.MUL) {
+            return false;
+        }
+        if (b.meta().kind() != PrimitiveKind.INT && b.meta().kind() != PrimitiveKind.LONG) {
+            return false;
+        }
+        return HirRewriter.unwrapTransparent(b.left()) instanceof HirExpr.Const
+                && !(HirRewriter.unwrapTransparent(b.right()) instanceof HirExpr.Const)
+                && np.kids().get(1) instanceof ConstPlan
+                && !(np.kids().get(0) instanceof ConstPlan);
+    }
+
+    private static Plan planBest(
+            int rawId,
+            PrimitiveKind wantKind,
+            boolean wantString,
+            String wantCheckedType,
+            HirExpr rootOrigExpr,
+            boolean allowCse,
+            boolean allowReconstruct,
+            int depth,
+            AeGraphState state,
+            Map<Integer, SubExpr> stmtSubExprs,
+            Map<Long, Plan> memo) {
+        int id = state.graph.find(rawId);
+        long key =
+                (((long) id) << 6)
+                        | ((long) wantKind.ordinal() << 2)
+                        | (wantString ? 2L : 0L)
+                        | (allowCse ? 1L : 0L);
+        if (depth > 0 && wantCheckedType == null && memo.containsKey(key)) {
+            return memo.get(key);
+        }
 
         // 1. Constant (cost 0)
-        HirExpr.Const c = state.shared.constExprs.get(valId);
-        if (c != null && c.meta().kind() == wantKind && c.meta().wideningRank() < 0) {
-            return new HirExpr.Const(c.value(), wantMeta);
-        }
-        HirExpr.EnumConstRef ecr = state.shared.enumConstExprs.get(valId);
-        if (ecr != null && wantKind == PrimitiveKind.NONE) {
-            return new HirExpr.EnumConstRef(
-                    null,
-                    ecr.classId(),
-                    ecr.typeId(),
-                    ecr.enumName(),
-                    ecr.constantName(),
-                    ecr.ordinal(),
-                    wantMeta);
+        ENode c = state.graph.constantOf(id);
+        if (c != null && c.kind() == wantKind && (!wantString || c.literal() instanceof String)) {
+            Plan p = new ConstPlan(c.literal(), wantKind, c.literal() instanceof String);
+            if (depth > 0 && wantCheckedType == null) memo.put(key, p);
+            return p;
         }
 
-        // 2. Dominating ThisRef
-        HirExpr.ThisRef thisRef = state.dominatingThisFor(valId);
-        if (thisRef != null && wantKind == PrimitiveKind.NONE) {
-            return new HirExpr.ThisRef(thisRef.var(), thisRef.enclosingClassId(), wantMeta);
+        // 2. Pure enum constant (cost 0)
+        HirExpr.EnumConstRef ecr = state.enumConstExprs.get(id);
+        if (ecr != null && wantKind == PrimitiveKind.NONE && !wantString) {
+            Plan p = new EnumConstPlan(ecr);
+            if (depth > 0 && wantCheckedType == null) memo.put(key, p);
+            return p;
         }
 
-        // 3. Dominating live VarRead of matching kind
-        AeGraphState.VarBinding binding = state.dominatingVarFor(valId, wantKind);
-        if (binding != null
-                && !binding.var().isCaptured()
-                && !binding.var().cell()
-                && (!binding.var().mayBeUndefined() || binding.var().definitelyDefined())) {
-            return new HirExpr.VarRead(binding.var(), wantMeta);
+        // 3. Dominating ThisRef (cost 1)
+        HirExpr.ThisRef tr = state.dominatingThisFor(id);
+        if (tr != null && wantKind == PrimitiveKind.NONE && !wantString) {
+            Plan p = new ThisPlan(id, tr);
+            if (depth > 0 && wantCheckedType == null) memo.put(key, p);
+            return p;
         }
 
-        // 4. Lazy $cseN materialization on dominated second hit
-        if (allowCseMaterialize) {
-            AeGraphState.CseCandidate cand = state.cseCandidateFor(valId);
-            if (cand != null
-                    && cand.expr.meta().kind() == wantKind
-                    && cand.expr.meta().wideningRank() < 0
-                    && cand.expr.meta().checkedType() == null
-                    && cand.scope != null) {
+        // 4. Dominating live epoch-checked VarRead (cost 1; preferred over NameRead / GETSTATIC)
+        AeGraphState.VarBinding vb = state.dominatingVarFor(id, wantKind);
+        if (vb != null
+                && !vb.var().isCaptured()
+                && !vb.var().cell()
+                && (!vb.var().mayBeUndefined() || vb.var().definitelyDefined())) {
+            Plan p = new VarPlan(id, vb.var());
+            if (depth > 0 && wantCheckedType == null) memo.put(key, p);
+            return p;
+        }
+
+        // 5. Dominating final NameRead (cost 1)
+        HirExpr.NameRead nr = state.dominatingNameFor(id, wantKind, wantString);
+        if (nr != null) {
+            Plan p = new NamePlan(id, nr);
+            if (depth > 0 && wantCheckedType == null) memo.put(key, p);
+            return p;
+        }
+
+        // 5b. Already-materialized $cseN variable in the current dominating scope (cost 1)
+        AeGraphState.CseCandidate cand = state.cseCandidateFor(id);
+        if (wantCheckedType == null
+                && cand != null
+                && cand.cseVar != null
+                && cand.expr.meta().kind() == wantKind
+                && (!wantString || cand.expr.meta().stringType())) {
+            Plan p = new VarPlan(id, cand.cseVar);
+            if (depth > 0) memo.put(key, p);
+            return p;
+        }
+
+        Plan best = null;
+
+        // 6. Dominating unmaterialized CseCandidate (cost 1, never matching our own site or strict
+        // descendant so `f(x) -> x` reuses x in place instead of hoisting $cseN).
+        if (allowCse
+                && wantCheckedType == null
+                && cand != null
+                && cand.expr != rootOrigExpr
+                && !isStrictDescendant(cand.expr, rootOrigExpr)
+                && cand.expr.meta().kind() == wantKind
+                && cand.expr.meta().wideningRank() < 0
+                && cand.expr.meta().checkedType() == null
+                && (!wantString || cand.expr.meta().stringType())
+                && cand.scope != null) {
+            best = new CsePlan(id, cand);
+        }
+
+        // 7. Strict descendant sub-expression already evaluated in the current statement (carries
+        // its true cost so we never falsely prefer duplicating an expensive call over $cseN).
+        SubExpr sub = stmtSubExprs != null ? stmtSubExprs.get(id) : null;
+        if (sub != null
+                && sub.expr() != rootOrigExpr
+                && isStrictDescendant(sub.expr(), rootOrigExpr)
+                && sub.expr().meta().kind() == wantKind
+                && sub.expr().meta().wideningRank() < 0
+                && (sub.expr().meta().checkedType() == null
+                        || java.util.Objects.equals(
+                                sub.expr().meta().checkedType(), wantCheckedType))
+                && (!wantString || sub.expr().meta().stringType())) {
+            Plan sp = new SubExprPlan(id, sub.expr(), sub.cost(), sub.droppable());
+            if (isBetter(sp, best)) {
+                best = sp;
+            }
+        }
+
+        // 8. Reconstructible e-nodes in this frozen e-class
+        if (allowReconstruct && depth < MAX_EXTRACT_DEPTH) {
+            for (ENode node : state.graph.nodesIn(id)) {
+                if (node.kind() != wantKind || !isReconstructible(node, state)) {
+                    continue;
+                }
+                if (wantString
+                        && node.op() != ENode.Op.STR_ADD
+                        && !(node.op() == ENode.Op.CALL && callTemplateIsString(node, state))) {
+                    continue;
+                }
+                Plan candPlan =
+                        planNode(node, rootOrigExpr, allowCse, depth, state, stmtSubExprs, memo);
+                if (candPlan != null && isBetter(candPlan, best)) {
+                    best = candPlan;
+                }
+            }
+        }
+
+        if (depth > 0 && wantCheckedType == null) {
+            memo.put(key, best);
+        }
+        return best;
+    }
+
+    private static boolean callTemplateIsString(ENode node, AeGraphState state) {
+        HirExpr tmpl = state.callTemplates.get(node.symbol());
+        return tmpl != null && tmpl.meta().stringType();
+    }
+
+    private static boolean isReconstructible(ENode node, AeGraphState state) {
+        return switch (node.op()) {
+            case NOT,
+                    NEG,
+                    BIT_NOT,
+                    ADD,
+                    SUB,
+                    MUL,
+                    FLOOR_DIV,
+                    MOD,
+                    BIT_AND,
+                    BIT_OR,
+                    BIT_XOR,
+                    SHL,
+                    SHR,
+                    USHR,
+                    EQ,
+                    NEQ,
+                    LT,
+                    LTE,
+                    GT,
+                    GTE,
+                    STR_ADD,
+                    CONVERT,
+                    WIDEN ->
+                    true;
+            case NARROW -> state.narrowTemplates.containsKey(node.symbol());
+            case CALL -> state.callTemplates.containsKey(node.symbol());
+            default -> false;
+        };
+    }
+
+    private static Plan planNode(
+            ENode node,
+            HirExpr rootOrigExpr,
+            boolean allowCse,
+            int depth,
+            AeGraphState state,
+            Map<Integer, SubExpr> stmtSubExprs,
+            Map<Long, Plan> memo) {
+        int arity = node.arity();
+        List<Plan> kids = new ArrayList<>(arity);
+        int sumCost = HirENodeSupport.opCost(node.op());
+        int maxLeaf = -1;
+        for (int i = 0; i < arity; i++) {
+            int childId = state.graph.find(node.child(i));
+            PrimitiveKind childKind = expectedChildKind(node, i, childId, state);
+            if (childKind == null) {
+                return null;
+            }
+            boolean childStr =
+                    node.op() == ENode.Op.STR_ADD
+                            || (childKind == PrimitiveKind.NONE && state.isStringClass(childId));
+            Plan kp =
+                    planBest(
+                            childId,
+                            childKind,
+                            childStr,
+                            null,
+                            rootOrigExpr,
+                            false,
+                            true,
+                            depth + 1,
+                            state,
+                            stmtSubExprs,
+                            memo);
+            if (kp == null) {
+                return null;
+            }
+            kids.add(kp);
+            sumCost += kp.cost();
+            maxLeaf = Math.max(maxLeaf, kp.maxLeafId());
+        }
+        NodePlan np = new NodePlan(sumCost, maxLeaf, node, kids);
+        if (depth == 0 && hasDuplicateNonDroppableSubExpr(np, new HashSet<>())) {
+            return null;
+        }
+        return np;
+    }
+
+    private static boolean hasDuplicateNonDroppableSubExpr(Plan plan, Set<HirExpr> seen) {
+        if (plan instanceof SubExprPlan sp) {
+            return !sp.droppable() && !seen.add(sp.expr());
+        }
+        if (plan instanceof NodePlan np) {
+            for (Plan k : np.kids()) {
+                if (hasDuplicateNonDroppableSubExpr(k, seen)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static PrimitiveKind expectedChildKind(
+            ENode node, int childIdx, int childId, AeGraphState state) {
+        return switch (node.op()) {
+            case NOT -> PrimitiveKind.BOOL;
+            case NEG, BIT_NOT, ADD, SUB, MUL, FLOOR_DIV, MOD, BIT_AND, BIT_OR, BIT_XOR ->
+                    node.kind();
+            case SHL, SHR, USHR -> childIdx == 0 ? node.kind() : inferChildKind(childId, state);
+            case STR_ADD -> PrimitiveKind.NONE;
+            case EQ, NEQ, LT, LTE, GT, GTE, CONVERT, WIDEN -> inferChildKind(childId, state);
+            case NARROW -> PrimitiveKind.NONE;
+            case CALL -> {
+                HirExpr tmpl = state.callTemplates.get(node.symbol());
+                if (tmpl instanceof HirExpr.DirectBabbleCall dc && childIdx < dc.args().size()) {
+                    yield dc.args().get(childIdx).meta().kind();
+                }
+                if (tmpl instanceof HirExpr.JavaMethodCall jc) {
+                    if (jc.target().isStatic() && childIdx < jc.args().size()) {
+                        yield jc.args().get(childIdx).meta().kind();
+                    }
+                    if (!jc.target().isStatic() && childIdx == 0 && jc.receiver() != null) {
+                        yield jc.receiver().meta().kind();
+                    }
+                }
+                yield inferChildKind(childId, state);
+            }
+            default -> null;
+        };
+    }
+
+    private static PrimitiveKind inferChildKind(int childId, AeGraphState state) {
+        ENode c = state.graph.constantOf(childId);
+        if (c != null) {
+            return c.kind();
+        }
+        for (ENode n : state.graph.nodesIn(childId)) {
+            return n.kind();
+        }
+        return null;
+    }
+
+    private static boolean isBetter(Plan cand, Plan prev) {
+        if (prev == null) {
+            return true;
+        }
+        if (cand.cost() != prev.cost()) {
+            return cand.cost() < prev.cost();
+        }
+        if (cand.priority() != prev.priority()) {
+            return cand.priority() < prev.priority();
+        }
+        if (cand.maxLeafId() != prev.maxLeafId()) {
+            return cand.maxLeafId() < prev.maxLeafId();
+        }
+        if (cand instanceof NodePlan cn
+                && prev instanceof NodePlan pn
+                && cn.kids().size() == 2
+                && pn.kids().size() == 2) {
+            boolean candCR =
+                    cn.kids().get(1) instanceof ConstPlan
+                            && !(cn.kids().get(0) instanceof ConstPlan);
+            boolean prevCR =
+                    pn.kids().get(1) instanceof ConstPlan
+                            && !(pn.kids().get(0) instanceof ConstPlan);
+            if (candCR != prevCR) {
+                return candCR;
+            }
+        }
+        return false;
+    }
+
+    private static HirExpr materialize(
+            Plan plan, ExprMeta wantMeta, AeGraphState state, int[] nextVarId, int[] rewrites) {
+        return switch (plan) {
+            case ConstPlan cp -> {
+                ExprMeta m =
+                        cp.isString()
+                                ? new ExprMeta(
+                                        wantMeta.line(),
+                                        PrimitiveKind.NONE,
+                                        -1,
+                                        null,
+                                        wantMeta.effects(),
+                                        true,
+                                        true)
+                                : wantMeta.withKind(cp.kind()).withWideningRank(-1);
+                yield new HirExpr.Const(cp.value(), m);
+            }
+            case EnumConstPlan ecp -> {
+                HirExpr.EnumConstRef ecr = ecp.ref();
+                yield new HirExpr.EnumConstRef(
+                        null,
+                        ecr.classId(),
+                        ecr.typeId(),
+                        ecr.enumName(),
+                        ecr.constantName(),
+                        ecr.ordinal(),
+                        wantMeta);
+            }
+            case SubExprPlan sp -> sp.expr();
+            case ThisPlan tp ->
+                    new HirExpr.ThisRef(tp.ref().var(), tp.ref().enclosingClassId(), wantMeta);
+            case NamePlan np ->
+                    new HirExpr.NameRead(
+                            np.ref().name(),
+                            np.ref().finalBinding(),
+                            np.ref().definitelyDefined(),
+                            wantMeta);
+            case VarPlan vp -> new HirExpr.VarRead(vp.var(), wantMeta);
+            case CsePlan cp -> {
+                AeGraphState.CseCandidate cand = cp.cand();
                 if (cand.cseVar == null) {
                     int id = nextVarId[0]++;
-                    int idx = state.shared.nextCseIndex++;
+                    int idx = state.nextCseIndex++;
                     cand.cseVar =
                             new HirVar(
                                     id,
                                     "$cse" + idx,
                                     VariableKind.DEFINITION,
                                     cand.scope.ownerMethodId,
-                                    wantKind,
+                                    wantMeta.kind(),
                                     false,
                                     true,
                                     false,
@@ -131,20 +666,194 @@ final class AeGraphExtractor {
                     cand.scope.addHoist(cand.stmtIndex, cand.cseVar, cand.expr);
                     rewrites[0]++;
                 }
-                return new HirExpr.VarRead(cand.cseVar, wantMeta);
+                yield new HirExpr.VarRead(cand.cseVar, wantMeta);
             }
-        }
-        return null;
+            case NodePlan np -> materializeNode(np, wantMeta, state, nextVarId, rewrites);
+        };
     }
 
+    private static HirExpr materializeNode(
+            NodePlan np, ExprMeta wantMeta, AeGraphState state, int[] nextVarId, int[] rewrites) {
+        ENode n = np.node();
+        int line = wantMeta.line();
+        return switch (n.op()) {
+            case NOT, NEG, BIT_NOT -> {
+                PrimitiveKind ck = n.op() == ENode.Op.NOT ? PrimitiveKind.BOOL : n.kind();
+                HirExpr op =
+                        materialize(
+                                np.kids().get(0),
+                                ExprMeta.of(line, ck),
+                                state,
+                                nextVarId,
+                                rewrites);
+                HirExpr.UnaryOp uop =
+                        switch (n.op()) {
+                            case NOT -> HirExpr.UnaryOp.NOT;
+                            case NEG -> HirExpr.UnaryOp.NEGATE;
+                            case BIT_NOT -> HirExpr.UnaryOp.BIT_NOT;
+                            default -> throw new IllegalStateException();
+                        };
+                yield new HirExpr.Unary(
+                        uop, op, "", wantMeta.withKind(n.kind()).withWideningRank(-1));
+            }
+            case ADD,
+                    SUB,
+                    MUL,
+                    FLOOR_DIV,
+                    MOD,
+                    BIT_AND,
+                    BIT_OR,
+                    BIT_XOR,
+                    SHL,
+                    SHR,
+                    USHR,
+                    EQ,
+                    NEQ,
+                    LT,
+                    LTE,
+                    GT,
+                    GTE -> {
+                PrimitiveKind lk = expectedChildKind(n, 0, state.graph.find(n.child(0)), state);
+                PrimitiveKind rk = expectedChildKind(n, 1, state.graph.find(n.child(1)), state);
+                boolean ls = lk == PrimitiveKind.NONE && state.isStringClass(n.child(0));
+                boolean rs = rk == PrimitiveKind.NONE && state.isStringClass(n.child(1));
+                HirExpr l =
+                        materialize(
+                                np.kids().get(0),
+                                ExprMeta.of(line, lk, ls || lk.isPrimitive(), ls),
+                                state,
+                                nextVarId,
+                                rewrites);
+                HirExpr r =
+                        materialize(
+                                np.kids().get(1),
+                                ExprMeta.of(line, rk, rs || rk.isPrimitive(), rs),
+                                state,
+                                nextVarId,
+                                rewrites);
+                yield new HirExpr.Binary(
+                        HirENodeSupport.toHirBinaryOp(n.op()),
+                        l,
+                        r,
+                        "",
+                        "",
+                        wantMeta.withKind(n.kind()).withWideningRank(-1));
+            }
+            case STR_ADD -> {
+                ExprMeta sm =
+                        new ExprMeta(
+                                line, PrimitiveKind.NONE, -1, null, wantMeta.effects(), true, true);
+                HirExpr l = materialize(np.kids().get(0), sm, state, nextVarId, rewrites);
+                HirExpr r = materialize(np.kids().get(1), sm, state, nextVarId, rewrites);
+                yield new HirExpr.Binary(HirExpr.BinaryOp.ADD, l, r, "", "", sm);
+            }
+            case CONVERT -> {
+                PrimitiveKind ck = inferChildKind(state.graph.find(n.child(0)), state);
+                HirExpr op =
+                        materialize(
+                                np.kids().get(0),
+                                ExprMeta.of(line, ck),
+                                state,
+                                nextVarId,
+                                rewrites);
+                yield new HirExpr.Convert(
+                        op, n.kind(), wantMeta.withKind(n.kind()).withWideningRank(-1));
+            }
+            case WIDEN -> {
+                PrimitiveKind ck = inferChildKind(state.graph.find(n.child(0)), state);
+                HirExpr op =
+                        materialize(
+                                np.kids().get(0),
+                                ExprMeta.of(line, ck),
+                                state,
+                                nextVarId,
+                                rewrites);
+                yield new HirExpr.Widen(
+                        op, n.intTag(), wantMeta.withKind(n.kind()).withWideningRank(-1));
+            }
+            case NARROW -> {
+                HirExpr.Narrow tmpl = state.narrowTemplates.get(n.symbol());
+                HirExpr op =
+                        materialize(
+                                np.kids().get(0),
+                                ExprMeta.of(line, PrimitiveKind.NONE),
+                                state,
+                                nextVarId,
+                                rewrites);
+                yield new HirExpr.Narrow(
+                        op,
+                        tmpl.narrowKind(),
+                        tmpl.guardId(),
+                        tmpl.targetDesc(),
+                        wantMeta.withKind(n.kind()).withWideningRank(-1));
+            }
+            case CALL -> {
+                HirExpr tmpl = state.callTemplates.get(n.symbol());
+                if (tmpl instanceof HirExpr.DirectBabbleCall dc) {
+                    List<HirExpr> args = new ArrayList<>(np.kids().size());
+                    for (int i = 0; i < np.kids().size(); i++) {
+                        args.add(
+                                materialize(
+                                        np.kids().get(i),
+                                        dc.args().get(i).meta().withLine(line),
+                                        state,
+                                        nextVarId,
+                                        rewrites));
+                    }
+                    yield new HirExpr.DirectBabbleCall(
+                            dc.callee(),
+                            dc.targetFunctionId(),
+                            dc.externalTarget(),
+                            args,
+                            dc.binding(),
+                            dc.meta().withLine(line));
+                }
+                HirExpr.JavaMethodCall jc = (HirExpr.JavaMethodCall) tmpl;
+                if (jc.target().isStatic()) {
+                    List<HirExpr> args = new ArrayList<>(np.kids().size());
+                    for (int i = 0; i < np.kids().size(); i++) {
+                        args.add(
+                                materialize(
+                                        np.kids().get(i),
+                                        jc.args().get(i).meta().withLine(line),
+                                        state,
+                                        nextVarId,
+                                        rewrites));
+                    }
+                    yield new HirExpr.JavaMethodCall(
+                            jc.receiver(),
+                            jc.receiverText(),
+                            jc.selectorLine(),
+                            jc.pureStaticReceiver(),
+                            jc.target(),
+                            args,
+                            jc.meta().withLine(line));
+                }
+                HirExpr recv =
+                        materialize(
+                                np.kids().get(0),
+                                jc.receiver().meta().withLine(line),
+                                state,
+                                nextVarId,
+                                rewrites);
+                yield new HirExpr.JavaMethodCall(
+                        recv,
+                        jc.receiverText(),
+                        jc.selectorLine(),
+                        jc.pureStaticReceiver(),
+                        jc.target(),
+                        jc.args(),
+                        jc.meta().withLine(line));
+            }
+            default -> throw new IllegalStateException("Cannot materialize op: " + n.op());
+        };
+    }
+
+    // ---------------------------------------------------------------- lazy $cseN finalization
+
     /**
-     * Applies any materialized {@code $cseN} definitions to {@code stmts}: rewrites each first
-     * occurrence to {@code VarRead($cseN)} and splices {@code Def($cseN, origExpr)} immediately
-     * before its host statement.
-     *
-     * @param wrapInBlockIfHoisted when {@code true} (for function/catch/for/try bodies that cannot
-     *     add directly to {@code Block.declaredVars}), wraps the spliced list starting at the first
-     *     hoist into a {@link HirExpr.Block} owning {@code scope.allHoistedVars}.
+     * Applies materialized {@code $cseN} definitions to {@code stmts}, pruning any hoist whose
+     * consumers were completely eliminated by enclosing algebraic rewrites.
      */
     static List<HirExpr> finalizeScope(
             List<HirExpr> stmts,
@@ -154,9 +863,48 @@ final class AeGraphExtractor {
         if (!scope.hasHoists()) {
             return stmts;
         }
+        // Compute live hoists: a hoist is live iff its $cseN var is actually read in `stmts` (or in
+        // another live hoist's origExpr).
+        Set<Integer> liveHoistIds = new HashSet<>();
+        for (HirVar v : scope.allHoistedVars) {
+            for (HirExpr s : stmts) {
+                if (readsAnyVar(s, Set.of(v.id()))) {
+                    liveHoistIds.add(v.id());
+                    break;
+                }
+            }
+        }
+        boolean added = true;
+        while (added) {
+            added = false;
+            for (List<HoistEntry> list : scope.hoistsByStmt) {
+                if (list == null) continue;
+                for (HoistEntry h : list) {
+                    if (!liveHoistIds.contains(h.var().id())) continue;
+                    for (HirVar cand : scope.allHoistedVars) {
+                        if (!liveHoistIds.contains(cand.id())
+                                && readsAnyVar(h.origExpr(), Set.of(cand.id()))) {
+                            liveHoistIds.add(cand.id());
+                            added = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (liveHoistIds.isEmpty()) {
+            return stmts;
+        }
+
+        List<HirVar> liveVars = new ArrayList<>();
+        for (HirVar v : scope.allHoistedVars) {
+            if (liveHoistIds.contains(v.id())) {
+                liveVars.add(v);
+            }
+        }
+
         int firstHoistIdx = -1;
         for (int i = 0; i < stmts.size(); i++) {
-            if (scope.hoistsByStmt.get(i) != null) {
+            if (hasLiveHoist(scope.hoistsByStmt.get(i), liveHoistIds)) {
                 firstHoistIdx = i;
                 break;
             }
@@ -165,21 +913,17 @@ final class AeGraphExtractor {
             return stmts;
         }
 
-        List<HirExpr> spliced = new ArrayList<>(stmts.size() + scope.allHoistedVars.size());
+        List<HirExpr> spliced = new ArrayList<>(stmts.size() + liveVars.size());
         IdentityHashMap<HirExpr, HirVar> activeReplacements = new IdentityHashMap<>();
         if (!wrapInBlockIfHoisted) {
-            outExtraDeclaredVars.addAll(scope.allHoistedVars);
+            outExtraDeclaredVars.addAll(liveVars);
             for (int i = 0; i < stmts.size(); i++) {
-                appendHoistsAndStmt(
-                        spliced, stmts.get(i), scope.hoistsByStmt.get(i), activeReplacements);
+                appendHoists(spliced, scope.hoistsByStmt.get(i), liveHoistIds, activeReplacements);
+                spliced.add(replaceFirstOccurrences(stmts.get(i), activeReplacements, null));
             }
             return spliced;
         }
 
-        // Prefix statements before the first hoist remain untouched in the outer list, and so do
-        // the statements after the last one reading a hoisted var: the block spans only the
-        // hoists' live range, so a module's top level stays a list of statements the emitter can
-        // split into several run$N methods.
         for (int i = 0; i < firstHoistIdx; i++) {
             spliced.add(stmts.get(i));
         }
@@ -187,23 +931,19 @@ final class AeGraphExtractor {
         List<List<HirExpr>> hoistedDefsByRelIdx = new ArrayList<>(stmts.size() - firstHoistIdx);
         for (int i = firstHoistIdx; i < stmts.size(); i++) {
             List<HirExpr> defs = new ArrayList<>();
-            appendHoists(defs, scope.hoistsByStmt.get(i), activeReplacements);
+            appendHoists(defs, scope.hoistsByStmt.get(i), liveHoistIds, activeReplacements);
             hoistedDefsByRelIdx.add(defs);
             rewritten.add(replaceFirstOccurrences(stmts.get(i), activeReplacements, null));
-        }
-        Set<Integer> hoistedIds = new HashSet<>();
-        for (HirVar v : scope.allHoistedVars) {
-            hoistedIds.add(v.id());
         }
         int lastUse = 0;
         for (int i = rewritten.size() - 1; i > 0; i--) {
             if (!hoistedDefsByRelIdx.get(i).isEmpty()
-                    || readsAnyVar(rewritten.get(i), hoistedIds)) {
+                    || readsAnyVar(rewritten.get(i), liveHoistIds)) {
                 lastUse = i;
                 break;
             }
         }
-        List<HirExpr> tail = new ArrayList<>(lastUse + 1 + scope.allHoistedVars.size());
+        List<HirExpr> tail = new ArrayList<>(lastUse + 1 + liveVars.size());
         for (int i = 0; i <= lastUse; i++) {
             tail.addAll(hoistedDefsByRelIdx.get(i));
             tail.add(rewritten.get(i));
@@ -212,17 +952,23 @@ final class AeGraphExtractor {
         ExprMeta blockMeta = last.meta().withWideningRank(-1);
         spliced.add(
                 new HirExpr.Block(
-                        tail,
-                        false,
-                        new String[0],
-                        List.copyOf(scope.allHoistedVars),
-                        -1,
-                        blockMeta));
+                        tail, false, new String[0], List.copyOf(liveVars), -1, blockMeta));
         spliced.addAll(rewritten.subList(lastUse + 1, rewritten.size()));
         return spliced;
     }
 
-    /** Whether {@code expr} reads one of the vars {@code ids} names. */
+    private static boolean hasLiveHoist(List<HoistEntry> hoists, Set<Integer> liveIds) {
+        if (hoists == null) {
+            return false;
+        }
+        for (HoistEntry h : hoists) {
+            if (liveIds.contains(h.var().id())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean readsAnyVar(HirExpr expr, Set<Integer> ids) {
         if (expr == null) {
             return false;
@@ -242,22 +988,16 @@ final class AeGraphExtractor {
         return found[0];
     }
 
-    private static void appendHoistsAndStmt(
-            List<HirExpr> out,
-            HirExpr stmt,
-            List<HoistEntry> hoists,
-            IdentityHashMap<HirExpr, HirVar> activeReplacements) {
-        appendHoists(out, hoists, activeReplacements);
-        out.add(replaceFirstOccurrences(stmt, activeReplacements, null));
-    }
-
     private static void appendHoists(
             List<HirExpr> out,
             List<HoistEntry> hoists,
+            Set<Integer> liveIds,
             IdentityHashMap<HirExpr, HirVar> activeReplacements) {
         if (hoists != null) {
             for (HoistEntry h : hoists) {
-                // Rewrite nested earlier hoists inside h.origExpr() if any, then activate h.
+                if (!liveIds.contains(h.var().id())) {
+                    continue;
+                }
                 HirExpr rhs =
                         replaceFirstOccurrences(h.origExpr(), activeReplacements, h.origExpr());
                 out.add(
@@ -275,7 +1015,7 @@ final class AeGraphExtractor {
     private static HirExpr replaceFirstOccurrences(
             HirExpr expr, Map<HirExpr, HirVar> map, HirExpr skipRoot) {
         if (expr == null || map.isEmpty() || expr instanceof HirExpr.Literally) {
-            return expr; // BIP048-D5: nothing inside literally (...) is replaced
+            return expr;
         }
         if (expr != skipRoot) {
             HirVar replacement = map.get(expr);
@@ -287,31 +1027,31 @@ final class AeGraphExtractor {
                 expr, child -> replaceFirstOccurrences(child, map, null));
     }
 
-    static boolean isSafeBoxedOriginLive(AeGraphState.UnboxedOrigin uo, AeGraphState state) {
-        HirExpr e = uo.safeBoxedExpr();
-        HirExpr inner = e instanceof HirExpr.Narrow n ? n.operand() : e;
-        if (inner instanceof HirExpr.VarRead vr) {
-            AeGraphState.VarBinding b =
-                    state.dominatingVarFor(uo.sourceValId(), PrimitiveKind.NONE);
-            return b != null && b.var().id() == vr.var().id();
+    // ---------------------------------------------------------------- predicates & helpers
+
+    private static boolean isStrictDescendant(HirExpr needle, HirExpr haystack) {
+        if (haystack == null || needle == haystack || haystack instanceof HirExpr.Literally) {
+            return false;
         }
-        return false;
+        boolean[] found = {false};
+        HirRewriter.rewriteChildren(
+                haystack,
+                child -> {
+                    if (!found[0] && (child == needle || isStrictDescendant(needle, child))) {
+                        found[0] = true;
+                    }
+                    return child;
+                });
+        return found[0];
     }
 
     static boolean isWorthCse(HirExpr expr) {
         return !(expr instanceof HirExpr.Const
+                || expr instanceof HirExpr.EnumConstRef
                 || expr instanceof HirExpr.VarRead
                 || expr instanceof HirExpr.ThisRef);
     }
 
-    /**
-     * Returns {@code true} when a pure expression's value is referentially transparent for CSE: a
-     * primitive, string, or value-identity type (top-level deeply immutable record or range whose
-     * components also have value identity), which {@code same} compares by value. A mutable object,
-     * {@code frozen} mutable collection/class, or record holding one retains reference identity
-     * under {@code same}, so reusing the first result would merge distinct allocations (BIP032
-     * round 16).
-     */
     static boolean isCseReturnable(ExprMeta meta) {
         return meta.kind().isPrimitive() || meta.stringType() || meta.valueIdentity();
     }
@@ -329,301 +1069,10 @@ final class AeGraphExtractor {
         return found[0];
     }
 
-    static boolean isCommutative(HirExpr.BinaryOp op, boolean strConcat) {
-        if (strConcat) return false;
-        return op == HirExpr.BinaryOp.ADD
-                || op == HirExpr.BinaryOp.MUL
-                || op == HirExpr.BinaryOp.EQ
-                || op == HirExpr.BinaryOp.NEQ;
-    }
-
-    static List<Integer> canonicalArgs(List<Integer> argIds, boolean commutative) {
-        if (commutative && argIds.size() == 2) {
-            int a = argIds.get(0);
-            int b = argIds.get(1);
-            return a <= b ? List.of(a, b) : List.of(b, a);
-        }
-        return List.copyOf(argIds);
-    }
-
-    static String exactPrimitiveDescriptor(PrimitiveKind kind) {
-        return switch (kind) {
-            case BYTE -> "byte|byte|";
-            case SHORT -> "short|short|";
-            case INT -> "int|int|";
-            case LONG -> "long|long|";
-            case FLOAT -> "float|float|";
-            case DOUBLE -> "double|double|";
-            case BOOL -> "bool|bool|";
-            case CHAR -> "char|char|";
-            case NONE -> "";
-        };
-    }
-
-    static boolean matchesExactPrimitiveNarrow(PrimitiveKind expected, String desc) {
-        if (desc == null) return false;
-        if (exactPrimitiveDescriptor(expected).equals(desc)) return true;
-        return switch (expected) {
-            case BYTE -> "byte".equals(desc);
-            case SHORT -> "short".equals(desc);
-            case INT -> "int".equals(desc);
-            case LONG -> "long".equals(desc);
-            case FLOAT -> "float".equals(desc);
-            case DOUBLE -> "double".equals(desc);
-            case BOOL -> "bool".equals(desc);
-            case CHAR -> "char".equals(desc);
-            case NONE -> false;
-        };
-    }
-
-    /**
-     * Simplifies {@code unbox(box(a)) -> a} and sound {@code box(unbox(a)) -> a} across statements.
-     */
-    static AeGraphBuilder.Res trySimplifyConvert(
-            HirExpr.Convert cur,
-            AeGraphBuilder.Res op,
-            AeGraphState state,
-            org.babblelang.opt.HirEffectAnalysis fx,
-            int[] nextVarId,
-            int[] rewrites) {
-        PrimitiveKind to = cur.targetKind();
-        if (to.isPrimitive() && cur.meta().checkedType() == null && cur.meta().wideningRank() < 0) {
-            AeGraphState.BoxedOrigin bo = state.shared.boxedOrigins.get(op.valId());
-            if (bo != null && bo.primKind() == to) {
-                HirExpr dom =
-                        tryExtractDominating(
-                                bo.sourceValId(), cur.meta(), state, nextVarId, rewrites, false);
-                if (dom != null) {
-                    rewrites[0]++;
-                    return new AeGraphBuilder.Res(dom, bo.sourceValId());
-                }
-            }
-        }
-        if (to == PrimitiveKind.NONE
-                && cur.meta().checkedType() == null
-                && cur.meta().wideningRank() < 0) {
-            AeGraphState.UnboxedOrigin uo = state.shared.unboxedOrigins.get(op.valId());
-            if (uo != null
-                    && uo.primKind() == cur.operand().meta().kind()
-                    && uo.safeBoxedExpr() != null
-                    && isSafeBoxedOriginLive(uo, state)) {
-                org.babblelang.ir.hir.IrEffect opEff = fx.effectOf(cur.operand());
-                if (opEff.nothrow()
-                        && opEff.terminates()
-                        && (opEff.kind() == org.babblelang.ir.hir.IrEffect.Kind.PURE
-                                || opEff.alias()
-                                        instanceof
-                                        org.babblelang.ir.hir.IrEffect.AliasClass.None)) {
-                    rewrites[0]++;
-                    return new AeGraphBuilder.Res(uo.safeBoxedExpr(), uo.sourceValId());
-                }
-            }
-        }
-        return null;
-    }
-
-    /** Simplifies {@code As(box(x), exactPrimDesc) -> x}. */
-    static AeGraphBuilder.Res trySimplifyAs(
-            HirExpr.As cur,
-            AeGraphBuilder.Res op,
-            AeGraphState state,
-            int[] nextVarId,
-            int[] rewrites) {
-        if (cur.samTarget() == null
-                && cur.targetDescriptor() != null
-                && cur.meta().kind().isPrimitive()
-                && cur.meta().wideningRank() < 0
-                && exactPrimitiveDescriptor(cur.meta().kind()).equals(cur.targetDescriptor())) {
-            AeGraphState.BoxedOrigin bo = state.shared.boxedOrigins.get(op.valId());
-            if (bo != null && bo.primKind() == cur.meta().kind()) {
-                ExprMeta cleanMeta = ExprMeta.of(cur.meta().line(), cur.meta().kind());
-                HirExpr dom =
-                        tryExtractDominating(
-                                bo.sourceValId(), cleanMeta, state, nextVarId, rewrites, false);
-                if (dom != null) {
-                    rewrites[0]++;
-                    return new AeGraphBuilder.Res(dom, bo.sourceValId());
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Simplifies {@code narrow(box(x)) -> x} and records safe boxed origins for {@code
-     * box(unbox(narrow(x))) -> narrow(x):obj}.
-     */
-    static AeGraphBuilder.Res handleNarrow(
-            HirExpr.Narrow cur,
-            AeGraphBuilder.Res op,
-            AeGraphState state,
-            int[] nextVarId,
-            int[] rewrites) {
-        if (cur.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
-            int id =
-                    state.intern(
-                            new AeGraphState.NarrowBoundsKey(
-                                    cur.guardId(), cur.meta().kind(), op.valId()));
-            return new AeGraphBuilder.Res(cur, id);
-        }
-        if (cur.meta().kind().isPrimitive() && cur.meta().wideningRank() < 0) {
-            AeGraphState.BoxedOrigin bo = state.shared.boxedOrigins.get(op.valId());
-            boolean kindOk =
-                    bo != null
-                            && bo.primKind() == cur.meta().kind()
-                            && (cur.narrowKind() == HirExpr.NarrowKind.NON_NULL
-                                    || matchesExactPrimitiveNarrow(
-                                            cur.meta().kind(), cur.targetDesc()));
-            if (kindOk) {
-                ExprMeta cleanMeta = ExprMeta.of(cur.meta().line(), cur.meta().kind());
-                HirExpr dom =
-                        tryExtractDominating(
-                                bo.sourceValId(), cleanMeta, state, nextVarId, rewrites, false);
-                if (dom != null) {
-                    rewrites[0]++;
-                    return new AeGraphBuilder.Res(dom, bo.sourceValId());
-                }
-            }
-            int id = state.internFresh();
-            if (cur.operand() instanceof HirExpr.VarRead vr
-                    && vr.var().primitiveKind() == PrimitiveKind.NONE
-                    && !vr.var().isCaptured()
-                    && !vr.var().cell()) {
-                HirExpr boxedRead =
-                        new HirExpr.VarRead(
-                                vr.var(), ExprMeta.of(cur.meta().line(), PrimitiveKind.NONE));
-                HirExpr boxedNarrow =
-                        new HirExpr.Narrow(
-                                boxedRead,
-                                cur.narrowKind(),
-                                cur.guardId(),
-                                cur.targetDesc(),
-                                ExprMeta.of(cur.meta().line(), PrimitiveKind.NONE));
-                state.shared.unboxedOrigins.put(
-                        id,
-                        new AeGraphState.UnboxedOrigin(cur.meta().kind(), op.valId(), boxedNarrow));
-            }
-            return new AeGraphBuilder.Res(cur, id);
-        }
-        return new AeGraphBuilder.Res(cur, state.internFresh());
-    }
-
-    /** Records safe boxed origin for {@code NonNull} on a nullable primitive local variable. */
-    static void recordNonNullOrigin(
-            HirExpr.NonNull cur, AeGraphBuilder.Res op, int id, AeGraphState state) {
-        if (cur.meta().kind().isPrimitive()
-                && cur.operand() instanceof HirExpr.VarRead vr
-                && vr.var().primitiveKind() == PrimitiveKind.NONE
-                && !vr.var().isCaptured()
-                && !vr.var().cell()) {
-            HirExpr safeBoxed =
-                    new HirExpr.VarRead(
-                            vr.var(), ExprMeta.of(cur.meta().line(), PrimitiveKind.NONE));
-            state.shared.unboxedOrigins.put(
-                    id, new AeGraphState.UnboxedOrigin(cur.meta().kind(), op.valId(), safeBoxed));
-        }
-    }
-
-    /** Attempts store-to-load forwarding on {@link HirExpr.ThisFieldGet}. */
-    static AeGraphBuilder.Res tryForwardThisField(
-            HirExpr.ThisFieldGet cur,
-            int recvValId,
-            AeGraphState state,
-            int[] nextVarId,
-            int[] rewrites) {
-        if (cur.classId() < 0
-                || cur.memberIndex() < 0
-                || cur.meta().checkedType() != null
-                || cur.meta().wideningRank() >= 0) {
-            return null;
-        }
-        AeGraphState.FieldStore store =
-                state.lookupFieldStore(
-                        new AeGraphState.FieldLoc(recvValId, cur.classId(), cur.memberIndex()));
-        if (store == null) {
-            return null;
-        }
-        if (store.storedKind() == cur.meta().kind()) {
-            HirExpr dom =
-                    tryExtractDominating(
-                            store.valId(), cur.meta(), state, nextVarId, rewrites, true);
-            if (dom != null) {
-                rewrites[0]++;
-                return new AeGraphBuilder.Res(dom, store.valId());
-            }
-            return null;
-        }
-        if (store.storedKind().isPrimitive() && cur.meta().kind() == PrimitiveKind.NONE) {
-            int boxedId =
-                    state.intern(new AeGraphState.ConvertKey(PrimitiveKind.NONE, store.valId()));
-            state.shared.boxedOrigins.putIfAbsent(
-                    boxedId, new AeGraphState.BoxedOrigin(store.storedKind(), store.valId()));
-            state.shared.nonNullVals.add(boxedId);
-            HirExpr domBoxed =
-                    tryExtractDominating(boxedId, cur.meta(), state, nextVarId, rewrites, false);
-            if (domBoxed != null) {
-                rewrites[0]++;
-                return new AeGraphBuilder.Res(domBoxed, boxedId);
-            }
-            HirExpr domPrim =
-                    tryExtractDominating(
-                            store.valId(),
-                            ExprMeta.of(cur.meta().line(), store.storedKind()),
-                            state,
-                            nextVarId,
-                            rewrites,
-                            false);
-            if (domPrim != null) {
-                rewrites[0]++;
-                return new AeGraphBuilder.Res(
-                        new HirExpr.Convert(domPrim, PrimitiveKind.NONE, cur.meta()), boxedId);
-            }
-            return new AeGraphBuilder.Res(cur, boxedId);
-        }
-        return null;
-    }
-
-    /** Attempts store-to-load forwarding on {@link HirExpr.JavaFieldGet}. */
-    static AeGraphBuilder.Res tryForwardJavaField(
-            HirExpr.JavaFieldGet cur,
-            int recvId,
-            AeGraphState state,
-            int[] nextVarId,
-            int[] rewrites) {
-        if (cur.meta().checkedType() != null || cur.meta().wideningRank() >= 0) {
-            return null;
-        }
-        AeGraphState.FieldStore store =
-                state.lookupJavaFieldStore(
-                        new AeGraphState.JavaFieldLoc(recvId, cur.target().field()));
-        if (store != null && store.storedKind() == cur.meta().kind()) {
-            HirExpr dom =
-                    tryExtractDominating(
-                            store.valId(), cur.meta(), state, nextVarId, rewrites, true);
-            if (dom != null) {
-                rewrites[0]++;
-                return new AeGraphBuilder.Res(dom, store.valId());
-            }
-        }
-        return null;
-    }
-
-    static HirExpr tryAlgebraicAndIdentity(HirExpr cur, org.babblelang.ir.hir.HirModule module) {
-        if (HirEGraphCodec.isEGraphCandidateRoot(cur, module)) {
-            HirExpr simplified = HirEGraphCodec.tryEGraphSimplify(cur, module);
-            if (simplified != null && simplified != cur) {
-                return simplified;
-            }
-        }
-        return HirEGraphSimplifyPass.tryNonDroppingIdentity(cur, module);
-    }
-
-    static void applySubtreeWriteBarriers(
-            HirExpr expr, org.babblelang.opt.HirEffectAnalysis fx, AeGraphState state) {
+    static void applySubtreeWriteBarriers(HirExpr expr, HirEffectAnalysis fx, AeGraphState state) {
         if (expr == null) return;
-        org.babblelang.ir.hir.IrEffect eff = fx.shallowEffectOf(expr);
-        if (eff.kind() == org.babblelang.ir.hir.IrEffect.Kind.WRITE
-                || eff.kind() == org.babblelang.ir.hir.IrEffect.Kind.IMPURE) {
+        IrEffect eff = fx.shallowEffectOf(expr);
+        if (eff.kind() == IrEffect.Kind.WRITE || eff.kind() == IrEffect.Kind.IMPURE) {
             state.applyMemoryBarrier(eff);
         }
         HirRewriter.rewriteChildren(
@@ -634,15 +1083,14 @@ final class AeGraphExtractor {
                 });
     }
 
-    static boolean isCommutativeBabbleCall(
-            HirExpr.DirectBabbleCall c, org.babblelang.ir.hir.HirModule module) {
+    static boolean isCommutativeBabbleCall(HirExpr.DirectBabbleCall c, HirModule module) {
         if (c.meta().isCommutative()) return true;
         if (c.externalTarget() != null
                 && c.externalTarget().effects().has(org.babblelang.effects.Effect.COMMUTATIVE)) {
             return true;
         }
         if (c.targetFunctionId() >= 0) {
-            org.babblelang.ir.hir.HirFunction fn = module.function(c.targetFunctionId());
+            HirFunction fn = module.function(c.targetFunctionId());
             if (fn != null && fn.effects().has(org.babblelang.effects.Effect.COMMUTATIVE)) {
                 return true;
             }
@@ -650,82 +1098,11 @@ final class AeGraphExtractor {
         return false;
     }
 
-    /**
-     * Cross-statement {@code injective} / {@code monotone + injective} comparison cancellation
-     * ({@code BIP042-I1}): rewrites {@code a <op> b} to {@code x <op> y} when both operands come
-     * from the same pure deterministic unary call and both arguments have dominating zero-cost live
-     * values.
-     */
-    static HirExpr.Binary tryCancelUnaryComparison(
-            HirExpr.Binary cur,
-            int leftValId,
-            int rightValId,
-            AeGraphState state,
-            int[] nextVarId,
-            int[] rewrites) {
-        if (!cur.op().isComparison()
-                || cur.meta().checkedType() != null
-                || cur.meta().wideningRank() >= 0) {
-            return null;
+    static int[] toIntArray(List<Integer> list) {
+        int[] out = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            out[i] = list.get(i);
         }
-        AeGraphState.UnaryCallOrigin lo = state.shared.unaryCallOrigins.get(leftValId);
-        AeGraphState.UnaryCallOrigin ro = state.shared.unaryCallOrigins.get(rightValId);
-        if (lo == null || ro == null || !lo.callSymbol().equals(ro.callSymbol())) {
-            return null;
-        }
-        boolean isEq = cur.op() == HirExpr.BinaryOp.EQ || cur.op() == HirExpr.BinaryOp.NEQ;
-        if (!lo.injective() || (!isEq && !lo.monotone())) {
-            return null;
-        }
-        if (lo.argKind() != ro.argKind()) {
-            return null;
-        }
-        PrimitiveKind ak = lo.argKind();
-        boolean typeOk =
-                isEq
-                        ? (ak.isPrimitive() || (lo.argStringType() && ro.argStringType()))
-                        : (ak.isNumeric() || ak == PrimitiveKind.CHAR);
-        if (!typeOk) {
-            return null;
-        }
-        ExprMeta argMetaL =
-                new ExprMeta(
-                        cur.meta().line(),
-                        ak,
-                        -1,
-                        null,
-                        cur.meta().effects(),
-                        true,
-                        lo.argStringType());
-        ExprMeta argMetaR =
-                new ExprMeta(
-                        cur.meta().line(),
-                        ak,
-                        -1,
-                        null,
-                        cur.meta().effects(),
-                        true,
-                        ro.argStringType());
-        HirExpr domL =
-                tryExtractDominating(lo.argValId(), argMetaL, state, nextVarId, rewrites, false);
-        if (domL == null) {
-            return null;
-        }
-        HirExpr domR =
-                tryExtractDominating(ro.argValId(), argMetaR, state, nextVarId, rewrites, false);
-        if (domR == null) {
-            return null;
-        }
-        return new HirExpr.Binary(
-                cur.op(),
-                domL,
-                domR,
-                "",
-                "",
-                cur.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
-    }
-
-    static boolean sameVarRead(HirExpr dom, HirExpr.VarRead v) {
-        return dom instanceof HirExpr.VarRead dv && dv.var().id() == v.var().id();
+        return out;
     }
 }

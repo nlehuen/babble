@@ -305,7 +305,7 @@ fn run (x:obj, arr:obj) -> int {pure unique}
   (def acc 0:int)
   (while (<:bool var(i) 4:int)
     (block
-      (set acc += (+:int (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) (array-op SIZE var(arr))) 3:int) 3:int))
+      (set acc += (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) (array-op SIZE var(arr))) 6:int))
       (set i += 1:int)))
   var(acc)
 ```
@@ -317,7 +317,7 @@ fn run (x:obj, arr:obj) -> int {pure unique}
   (def acc 0:int)
   (while (<:bool var(i) 4:int)
     (block
-      (set acc += (+:int (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) (array-op SIZE var(arr))) 3:int) 3:int))
+      (set acc += (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) (array-op SIZE var(arr))) 6:int))
       (set i += 1:int)))
   var(acc)
 ```

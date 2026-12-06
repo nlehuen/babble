@@ -80,14 +80,12 @@ fn march (n:int, k:double) -> double {nothrow unique}
     (def $sr_pos_0 0.0:double)
     (def $sr_pos_1 0.0:double))
   (block
-    (def $licm0 (jcall Math.sqrt var(k#1)))
+    (def $licm0 (jcall Math.sqrt var(k)))
     (for-range i ..< 0:int var(n)
       (block
         (block
-          (def k#2 var($licm0))
-          (block
-            (def $sr_step_0 (*:double 1.0:double var(k#2)))
-            (def $sr_step_1 (*:double 2.0:double var(k#2)))))
+          (def $sr_step_0 (*:double 1.0:double var($licm0)))
+          (def $sr_step_1 (*:double 2.0:double var($licm0))))
         (block
           (def $sr_t0 (+:double var($sr_pos_0) var($sr_step_0)))
           (def $sr_t1 (+:double var($sr_pos_1) var($sr_step_1)))

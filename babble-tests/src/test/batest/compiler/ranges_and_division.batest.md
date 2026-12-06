@@ -25,7 +25,7 @@ fn arith (x:int) -> int {nothrow unique}
 ;; hir -O1 fn=arith
 fn arith (x:int) -> int {nothrow unique}
   (def id (+:int (+:int var(x) (mod:int var(x) 5:int)) 1:int))
-  (+:int (+:int var(id) -1:int) (neg var(x)))
+  (-:int (+:int var(id) -1:int) var(x))
 ```
 
 ```hir
@@ -33,9 +33,7 @@ fn arith (x:int) -> int {nothrow unique}
 fn arith (x:int) -> int {nothrow unique}
   (block
     (def $cse0 (mod:int var(x) 5:int))
-    (def $cse1 (+:int var(x) var($cse0)))
-    (def id (+:int var($cse1) 1:int)))
-  (+:int (+:int var(id) -1:int) (neg var(x)))
+    var($cse0))
 ```
 
 ## Zero-divisor throw folding and dead-code pruning
@@ -323,9 +321,7 @@ fn longOps (flag:bool, x:int) -> long {nothrow unique}
 ;; hir -O2 fn=longOps
 fn longOps (flag:bool, x:int) -> long {nothrow unique}
   (def same1 (if var(flag) var(x) var(x)))
-  (block
-    (def $cse0 (convert[long] var(same1)))
-    (+:long var($cse0) 7:long))
+  (+:long (convert[long] var(same1)) 7:long)
 ```
 
 ## Impure zero-divisor preserves side effect before throwing

@@ -300,7 +300,7 @@ fn run (k:int) -> obj {pure unique}
     (call name(double) var(k))
     (def $sr_p_6 (>:bool var(k) 0:int))
     (def $sr_p_8 "ok"))
-  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" var($sr_p_0)) ":") var($sr_p_1)) ":") var($sr_p_2)) ":") var($sr_p_3)) ":") var($sr_p_6)) ":") 'A') ":") "ok")
+  (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" var($sr_p_0)) ":") var($sr_p_1)) ":") var($sr_p_2)) ":") var($sr_p_3)) ":") var($sr_p_6)) ":") 'A') ":ok")
 ```
 
 ## Escaping records must stay boxed for return, equality, identity, and collections

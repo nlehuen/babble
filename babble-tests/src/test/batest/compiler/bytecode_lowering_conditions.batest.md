@@ -75,7 +75,7 @@ top-level:
 top-level:
   (def dynNum (fn-ref dynNum))
   (def x 4:int)
-  (def z (+:int (+:int (neg name(x)) -2147483624:int) name(x)))
+  (def z (+:int (-:int -2147483624:int name(x)) name(x)))
   (def dm 3.0:double)
   (def dmin -2.147483648E9:double)
   (call name(assert) (==:bool name(z) -2147483624:int))
@@ -88,9 +88,7 @@ top-level:
 top-level:
   (def dynNum (fn-ref dynNum))
   (def x 4:int)
-  (block
-    (def $cse0 (neg name(x)))
-    (def z (+:int (+:int var($cse0) -2147483624:int) (neg var($cse0)))))
+  (def z -2147483624:int)
   (def dm 3.0:double)
   (def dmin -2.147483648E9:double)
   (call name(assert) (==:bool name(z) -2147483624:int))
@@ -146,7 +144,8 @@ top-level:
   (def y 9:int)
   (block
     (def $cse0 (<>:bool name(b1) name(b2)))
-    (call name(assert) (and var($cse0) var($cse0)))
+    (call name(assert) (and var($cse0) var($cse0))))
+  (block
     (def $cse1 (<:bool name(x) 5:int))
     (call name(assert) (if (>=:bool name(x) 5:int) true:bool false:bool))
     (call name(assert) (if (or var($cse1) (<:bool name(y) 5:int)) false:bool true:bool)))

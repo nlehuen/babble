@@ -155,7 +155,7 @@ top-level:
   (call name(assert) (==:bool (block
         (def o (record-new ext_ops$ba$C0$Vec 3:int))
         (+:int (get-field name(v).x) (get-field var(o).x))) 13:int))
-  (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (+:int (get-field name(v).x) 2:int) 1:int) 13:int)))
+  (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (get-field name(v).x) 3:int) 13:int)))
   (call name(assert) (==:bool (+:obj "v:" (get-field name(v).x)) "v:10"))
   (call name(assert) (==:bool (call (select name(v).sum9) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
 ```
@@ -175,7 +175,7 @@ top-level:
     (call name(assert) (==:bool (block
           (def o (record-new ext_ops$ba$C0$Vec 3:int))
           (+:int var($cse1) (get-field var(o).x))) 13:int)))
-  (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (+:int (get-field name(v).x) 2:int) 1:int) 13:int)))
+  (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (get-field name(v).x) 3:int) 13:int)))
   (call name(assert) (==:bool (+:obj "v:" (get-field name(v).x)) "v:10"))
   (call name(assert) (==:bool (call (select name(v).sum9) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
 ```

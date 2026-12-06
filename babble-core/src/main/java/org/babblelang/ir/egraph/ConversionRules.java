@@ -89,8 +89,7 @@ public final class ConversionRules {
         return -1;
     }
 
-    private static void convertRules(
-            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+    private static void convertRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.CONVERT || n.arity() != 1) {
             return;
         }
@@ -221,8 +220,7 @@ public final class ConversionRules {
         String narrowKind = key.substring(0, sep1);
         String targetDesc = key.substring(sep2 + 1);
         boolean kindOk =
-                "NON_NULL".equals(narrowKind)
-                        || matchesExactPrimitiveNarrow(n.kind(), targetDesc);
+                "NON_NULL".equals(narrowKind) || matchesExactPrimitiveNarrow(n.kind(), targetDesc);
         if (!kindOk) {
             return;
         }
@@ -232,8 +230,7 @@ public final class ConversionRules {
         }
     }
 
-    private static void nonNullRules(
-            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+    private static void nonNullRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.NON_NULL || n.arity() != 1) {
             return;
         }

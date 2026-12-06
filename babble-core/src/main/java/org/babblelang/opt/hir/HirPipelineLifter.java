@@ -673,7 +673,7 @@ final class HirPipelineLifter {
                     && c.target().isStatic()
                     && c.args().size() == 2) {
                 Method m = c.target().method();
-                opSym = HirEGraphCodec.javaMethodSymbol(true, m);
+                opSym = HirENodeSupport.javaMethodSymbol(true, m);
                 args = c.args();
             } else {
                 return -1;
@@ -786,27 +786,24 @@ final class HirPipelineLifter {
                                 ENode.binary(op, rk, lowerExpr(b.left()), lowerExpr(b.right())));
                     }
                 }
-                if (HirEGraphCodec.isLowerableComparison(b)) {
+                if (HirENodeSupport.isLowerableComparison(b)) {
                     return graph.add(
                             ENode.binary(
-                                    HirEGraphCodec.toComparisonOp(b.op()),
+                                    HirENodeSupport.toComparisonOp(b.op()),
                                     PrimitiveKind.BOOL,
                                     lowerExpr(b.left()),
                                     lowerExpr(b.right())));
                 }
             }
             if (expr instanceof HirExpr.DirectBabbleCall c
-                    && HirEGraphCodec.isAlgebraicUnaryBabbleEligible(c, module)) {
-                String sym =
-                        c.externalTarget() != null
-                                ? "babble-ext#" + c.externalTarget().canonicalKey()
-                                : "babble#" + c.targetFunctionId();
+                    && HirENodeSupport.isAlgebraicUnaryBabbleEligible(c, module)) {
+                String sym = HirENodeSupport.babbleCallSymbol(c);
                 return lowerUnaryAlgebraicCall(sym, c, c.args().get(0));
             }
             if (expr instanceof HirExpr.JavaMethodCall c
-                    && HirEGraphCodec.isAlgebraicUnaryJavaEligible(c, module)) {
+                    && HirENodeSupport.isAlgebraicUnaryJavaEligible(c, module)) {
                 Method m = c.target().method();
-                String sym = HirEGraphCodec.javaMethodSymbol(c.target().isStatic(), m);
+                String sym = HirENodeSupport.javaMethodSymbol(c.target().isStatic(), m);
                 HirExpr arg = c.target().isStatic() ? c.args().get(0) : c.receiver();
                 return lowerUnaryAlgebraicCall(sym, c, arg);
             }
