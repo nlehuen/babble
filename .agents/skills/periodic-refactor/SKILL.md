@@ -72,15 +72,15 @@ Estimate the expected per-file LOC and **net `src/main` LOC** impact for each pr
 
 1. Ensure work happens on a dedicated branch created from fresh `origin/master` (never directly on `master`).
 2. Execute the roadmap one step at a time:
-   - After each step, run targeted `.batest.md` and JUnit tests plus `ArchitectureBoundaryTestCase` and `RuntimeBoundaryTestCase` (see [references/babble-invariants.md](./references/babble-invariants.md)).
+   - After each step, run targeted `.batest.md` specs (via `-crib` or filtered `BatestTestCase`) and single-leg JUnit checks (`./src/tools/ci_gate.sh --skip-build --mode O1 --test ArchitectureBoundaryTestCase,RuntimeBoundaryTestCase,<TargetedTest>`) — see [references/babble-invariants.md](./references/babble-invariants.md).
    - Verify `git status -- src/test/batest` is completely empty.
    - Run `mvn spotless:apply` (Spotless + `google-java-format` AOSP is gated in `validate` on all Java files), then check `audit_file_sizes.py --check-hard-limit` and tighten/remove any `ArchitectureBoundaryTestCase.GRANDFATHERED_CEILINGS` entry for shrunk files in the same commit.
    - Review your diff to confirm reductions came from real factoring—not removed blank lines or stripped comments.
    - Commit each green step with a clear message (no space before the colon, e.g., `Refactor: decompose MirLowerer control-flow lowering`).
-3. Before opening a PR / finishing the session, run the full verification gate (either via `./src/tools/ci_gate.sh --full --protect-batest` — which runs inside the cached JDK 21 + Node 22 CI container with the 7-scope JaCoCo coverage gate; add `--argon` when compiler/IR/runtime hot paths were touched — or manually):
+3. Before opening a PR / finishing the session, run the full verification gate (via `./src/tools/ci_gate.sh --full --protect-batest`, which runs inside the cached JDK 21 + Node 22 CI container on multi-core workstations and auto-delegates to GitHub Actions on `<= 2` CPU hosts; add `--argon` when compiler/IR/runtime hot paths were touched—or push a PR directly on `<= 2` CPU hosts once targeted single-leg checks, `-format -check`, and `scene.ppm` pass):
    - `python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit` (and report before/after per-file and **net `src/main` LOC**).
    - `git status -- src/test/batest` (must be empty).
-   - `mvn -B package -PO2` (full 4-mode JVM + Wasm suite with verifiers).
-   - `mvn -q verify -Pbatest` (7-scope JaCoCo aggregate coverage gate: `>= 80%` line and branch from `.batest.md` alone, `>= 90%` combined with the unit-test shard).
+   - `mvn -B package -PO2` (full 4-mode JVM + Wasm suite with verifiers; via GitHub Actions on `<= 2` CPUs).
+   - `mvn -q verify -Pbatest` (7-scope JaCoCo aggregate coverage gate: `>= 80%` line and branch from `.batest.md` alone, `>= 90%` combined with the unit-test shard; via GitHub Actions on `<= 2` CPUs).
    - `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std`.
-   - If compiler/IR/runtime hot paths were touched, run the argon raytracer byte-for-byte check (`mvn -B -f examples/raytracer/pom.xml package` and `examples/raytracer/assets/scene.ppm`) and spot-check `org.babblelang.bench.Benchmarks` if warranted.
+   - If compiler/IR/runtime hot paths were touched, run the argon raytracer byte-for-byte check (`examples/raytracer/raytracer_ppm.ba` against `examples/raytracer/assets/scene.ppm`, plus `mvn -B -f examples/raytracer/pom.xml package` on multi-core hosts or in PR CI) and spot-check `org.babblelang.bench.Benchmarks` if warranted.
