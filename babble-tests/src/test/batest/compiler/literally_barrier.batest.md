@@ -1,6 +1,6 @@
 # `literally (...)`: the `-O1`/`-O2` optimization barrier
 
-References: `BIP048-D4`–`D9` ([bip048](../../../../docs/design/04-implemented/bip048_literally-optimization-guard.md)), `org.babblelang.ir.hir.HirExpr.Literally`, `org.babblelang.opt.HirLiterally`. Inside `literally (...)`, `-O1` and `-O2` leave the `-O0` HIR as is; outside, it is an opaque value that is never folded, CSE'd, hoisted or dropped; it costs nothing at run time. Its language-level behaviour is in `control/literally.batest.md`.
+References: `BIP048-D4`–`D9` ([bip048](../../../../../docs/design/04-implemented/bip048_literally-optimization-guard.md)), `org.babblelang.ir.hir.HirExpr.Literally`, `org.babblelang.opt.HirLiterally`. Inside `literally (...)`, `-O1` and `-O2` leave the `-O0` HIR as is; outside, it is an opaque value that is never folded, CSE'd, hoisted or dropped; it costs nothing at run time. Its language-level behaviour is in `control/literally.batest.md`.
 
 ## Nothing is folded inside, and its value is opaque outside
 

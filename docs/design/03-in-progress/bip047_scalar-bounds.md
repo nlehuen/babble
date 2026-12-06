@@ -558,7 +558,7 @@ All open questions (`BIP047-Q1`–`Q7`) have been settled (`BIP047-D11`–`D17`)
    For every `IntBounds` transfer function (`add`, `sub`, `mul`, `negate`, `floorDiv`, `floorMod`, `convert`, `evalCmp`, `refineLeft`, `join`, `meet`, `widen`, `mulCannotOverflow`, plus range-literal derivation), verify the fundamental soundness invariant across all boundary values (`MIN_VALUE`, `MIN_VALUE + 1`, `-2`, `-1`, `0`, `1`, `2`, `MAX_VALUE - 1`, `MAX_VALUE`, `65535`) and randomized concrete samples:
    $$\forall x \in A,\; \forall y \in B:\quad \text{op}(x, y) \in \text{abstractOp}(A, B)$$
    paying special attention to two's-complement wraparound, `INT_MIN // -1`, `LONG_MIN // -1`, `0..<INT_MIN`, and `2^16 * 2^16 == 0 (mod 2^32)`.
-2. **Differential `.batest.md` Specifications + `hir` & `wat` Goldens (`src/test/batest/compiler/bounds.batest.md`):**
+2. **Differential `.batest.md` Specifications + `hir` & `wat` Goldens (`babble-tests/src/test/batest/compiler/bounds.batest.md`):**
    - Positive proofs: `if x == 1 then (5) else (10 // (x - 1))`, `match` arm pruning, range-literal bounds (`0..<100`, `(3..<10).step(5)`, `(-1..<n).step(2)`, `(0..<5).reversed()`), LICM hoisting of invariant `nothrow` `//`/`mod`, Wasm BCE (`wat` golden with zero `$arr_check_bounds`), Wasm `i32.div_u`/`i32.rem_u`, and `validateStep` elision.
    - Negative / soundness-boundary tests: guarded `if d != 0 then (a // d)` inside a loop must NEVER hoist above the guard when `d = 0`; out-of-bounds array accesses (`arr.get(arr.size())`, `arr.get(-1)`) must still throw `ArrayIndexOutOfBoundsException` with exact line numbers; `(0..<10).end()` and `(1..(-5)).end()` must never be mis-bounded; `Math.abs(Integer.MIN_VALUE)` must stay `Integer.MIN_VALUE`.
 3. **End-to-End Parity & Benchmarks:**

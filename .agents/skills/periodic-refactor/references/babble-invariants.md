@@ -62,8 +62,8 @@ mvn -q -pl babble-tests test -PO2 -Dtest=BatestTestCase,WasmBatestTestCase -Dbat
 # Affected focused JUnit tests
 mvn -q -pl babble-tests test -Dtest=<AffectedTestCase>
 
-# Confirm src/test/batest is completely untouched
-git status -- src/test/batest
+# Confirm babble-tests/src/test/batest is completely untouched
+git status -- babble-tests/src/test/batest
 ```
 
 ### Milestone / PR gate (end of weekly session)
@@ -77,7 +77,7 @@ git status -- src/test/batest
 python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
 
 # Immutable oracle check (must produce no output)
-git status -- src/test/batest
+git status -- babble-tests/src/test/batest
 
 # Full 4-mode JVM + Wasm build & test suite
 mvn -B package -PO2

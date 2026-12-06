@@ -80,7 +80,7 @@
 #                        (JVM + Wasm scene.ppm byte identity) and examples/babblebabble
 #                        (standalone unless combined with --full/--unit-only/--batest-only/--mode).
 #   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 22).
-#   --protect-batest     Fail if src/test/batest has any working-tree or branch diff vs origin/master.
+#   --protect-batest     Fail if babble-tests/src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Build and render examples/raytracer/raytracer_ppm.ba and check
 #                        byte-for-byte identity against examples/raytracer/assets/scene.ppm
 #                        (standalone unless combined with --full/--unit-only/--batest-only/--mode).
@@ -467,20 +467,20 @@ detect_ram_mb() {
 }
 
 check_protect_batest() {
-    banner "Phase 0: Protecting src/test/batest"
+    banner "Phase 0: Protecting babble-tests/src/test/batest"
     git config --global --add safe.directory "${REPO_ROOT}" >/dev/null 2>&1 || true
     local wt_diff br_diff=""
-    wt_diff="$(git status --porcelain -- src/test/batest)"
+    wt_diff="$(git status --porcelain -- babble-tests/src/test/batest)"
     if git rev-parse --verify origin/master >/dev/null 2>&1; then
-        br_diff="$(git diff --name-only origin/master..HEAD -- src/test/batest)"
+        br_diff="$(git diff --name-only origin/master..HEAD -- babble-tests/src/test/batest)"
     fi
     if [[ -n "${wt_diff}" || -n "${br_diff}" ]]; then
-        echo "${C_RED}FAILED: src/test/batest was modified!${C_RESET}" >&2
+        echo "${C_RED}FAILED: babble-tests/src/test/batest was modified!${C_RESET}" >&2
         [[ -n "${wt_diff}" ]] && echo "${wt_diff}" >&2
         [[ -n "${br_diff}" ]] && echo "${br_diff}" >&2
         exit 1
     fi
-    echo "${C_GREEN}✓${C_RESET} src/test/batest is untouched"
+    echo "${C_GREEN}✓${C_RESET} babble-tests/src/test/batest is untouched"
 }
 
 run_github_ci_gate() {

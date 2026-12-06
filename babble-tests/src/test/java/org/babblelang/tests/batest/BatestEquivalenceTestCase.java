@@ -13,8 +13,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Parsing and checking of {@code ;; babble equivalent} blocks ({@code BIP029-D12}): the passing
- * specs live in {@code src/test/batest/compiler/babble_equivalent_blocks.batest.md}; this class
- * covers what a passing spec cannot show, the rejected blocks and the detected mismatches.
+ * specs live in {@code babble-tests/src/test/batest/compiler/babble_equivalent_blocks.batest.md};
+ * this class covers what a passing spec cannot show, the rejected blocks and the detected
+ * mismatches.
  */
 public class BatestEquivalenceTestCase {
 

@@ -502,11 +502,16 @@ public class CribServerTestCase {
         String repoRoot = System.getProperty("babble.repoRoot");
         Path realFile =
                 repoRoot != null && !repoRoot.isBlank()
-                        ? Path.of(repoRoot, "src/test/batest/types/type_aliases.batest.md")
+                        ? Path.of(
+                                repoRoot,
+                                "babble-tests/src/test/batest/types/type_aliases.batest.md")
                         : Files.isRegularFile(
-                                        Path.of("src/test/batest/types/type_aliases.batest.md"))
-                                ? Path.of("src/test/batest/types/type_aliases.batest.md")
-                                : Path.of("../src/test/batest/types/type_aliases.batest.md");
+                                        Path.of(
+                                                "babble-tests/src/test/batest/types/type_aliases.batest.md"))
+                                ? Path.of(
+                                        "babble-tests/src/test/batest/types/type_aliases.batest.md")
+                                : Path.of(
+                                        "../babble-tests/src/test/batest/types/type_aliases.batest.md");
         Assertions.assertTrue(Files.isRegularFile(realFile), "Missing " + realFile);
         String content = Files.readString(realFile, StandardCharsets.UTF_8);
         HttpResponse<String> http =

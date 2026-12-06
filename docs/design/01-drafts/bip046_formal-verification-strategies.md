@@ -461,7 +461,7 @@ flowchart LR
     subgraph BABBLE["Existing Babble Verification Infrastructure"]
         CRIB["BIP041 -crib HTTP Runner\n(interpret, O0, O1, O2, Wasm)"]
         ESCAPE["BIP032 The Great Escape\n(generators + delta-minimizer)"]
-        BATEST["src/test/batest/soundness/\n(permanent CI regressions)"]
+        BATEST["babble-tests/src/test/batest/soundness/\n(permanent CI regressions)"]
     end
 
     ORACLE <-->|"differential comparison\n(Cedar-style VGD)"| ESCAPE
@@ -519,7 +519,7 @@ Rather than locking into one rollout order prematurely, `BIP046` compares three 
 Exact ordering depends on settling `BIP046-Q1` and `BIP046-Q2`; the tool-agnostic capability milestones are:
 
 - **`BIP046-P1` — Toolchain Decision, Pilot & Tier 1 `BIP044` Lattices:** Settle `BIP046-Q1`–`Q3` (optionally via a Strategy C comparative pilot), establish a reproducible containerized verification workspace with zero-`sorry`/zero-`admit` enforcement, and verify Babble's Layer 1 lattices (`Purity`, `EffectSet`, `SymbolicEffectSummary`, `ModalKindTable` greatest fixpoint, `TypeVariance` cycle-guarded covariance, and core `TypeAlgebra` subtyping + `frozen` isolation).
-- **`BIP046-P2` — SMT / Bitvector Verification of Rewrite Rules, Verifiers & Bounds:** Verify `AlgebraicRules` (`BIP014`/`BIP031`/`BIP042` wrapping `int`/`long`, floored `mod`/`//`, IEEE-754 edge cases), `AlgebraicVerifier`'s `Sign`/`RelVal` monotonicity/injectivity transfer functions, `BIP042` `PipelineRules` `R1`–`R8`, and `BIP047` `IntBounds` / `IntBoundsArithmetic` wraparound-sound transfer functions, locking any discovered counterexamples into `src/test/batest/soundness/`.
+- **`BIP046-P2` — SMT / Bitvector Verification of Rewrite Rules, Verifiers & Bounds:** Verify `AlgebraicRules` (`BIP014`/`BIP031`/`BIP042` wrapping `int`/`long`, floored `mod`/`//`, IEEE-754 edge cases), `AlgebraicVerifier`'s `Sign`/`RelVal` monotonicity/injectivity transfer functions, `BIP042` `PipelineRules` `R1`–`R8`, and `BIP047` `IntBounds` / `IntBoundsArithmetic` wraparound-sound transfer functions, locking any discovered counterexamples into `babble-tests/src/test/batest/soundness/`.
 - **`BIP046-P3` — "Featherweight Babble" Core Calculus (`BIP044` 7 Bridges) & VGD Differential Oracle:** Mechanize a small-step heap calculus covering `BIP044`'s three hierarchies and seven cross-hierarchy bridges (including `BIP028` exceptions and closure captures), prove Progress, Preservation, Deep Immutability Preservation, Heap-Frame Non-Interference, and No Heap Pollution, and wire an executable formal oracle into `BIP032` / `-crib` differential testing.
 - **`BIP046-P4` — Pre-Implementation Data-Race Freedom & Runtime Protocol Verification for Draft `BIP043`:** Extend the core calculus with structured fork-join (`parallel (...)`), `Send`/`Sync` (`PORTABILITY`/`CONTENTION`), `@THREADSAFE`, scoped `unique` read-only borrowing, and disjoint `move(...)`, proving Data-Race Freedom before `BIP043`'s multi-threaded runtime and compiler implementation lands, and (optionally) model-check `BIP043`'s adaptive chunk-claiming and fail-fast cancellation runtime protocol in TLA+ / PlusCal.
 

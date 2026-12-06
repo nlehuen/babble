@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
  * .batest.md} cannot reach: {@code wasm-bare} output (the Wasm parity runs use {@code wasm-js}),
  * host imports (an {@code axiom wasm.*} program runs neither on the JVM nor without a host), and
  * degenerate programs. Linking of real programs (module init guards, function labels, generic
- * entries) is specified in {@code src/test/batest/compiler/wasm_lowering.batest.md}.
+ * entries) is specified in {@code babble-tests/src/test/batest/compiler/wasm_lowering.batest.md}.
  */
 public class WasmProgramLinkerTestCase {
 

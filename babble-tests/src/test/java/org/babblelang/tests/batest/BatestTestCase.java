@@ -32,14 +32,14 @@ import org.junit.jupiter.api.TestFactory;
 import org.opentest4j.AssertionFailedError;
 
 /**
- * Discovers and executes all {@code src/test/batest/**&#47;*.batest} (v1, {@code BIP009}) and
- * {@code src/test/batest/**&#47;*.batest.md} (v2, {@code BIP029}) specification files in JUnit 5.
- * Automatically runs in {@code interpret}, {@code compile -O1}, and {@code compile -O0} Surefire
- * executions.
+ * Discovers and executes all {@code babble-tests/src/test/batest/**&#47;*.batest} (v1, {@code
+ * BIP009}) and {@code babble-tests/src/test/batest/**&#47;*.batest.md} (v2, {@code BIP029})
+ * specification files in JUnit 5. Automatically runs in {@code interpret}, {@code compile -O1}, and
+ * {@code compile -O0} Surefire executions.
  */
 public class BatestTestCase {
     public static final Path BATEST_ROOT =
-            org.babblelang.tests.RepoPaths.resolve("src/test/batest");
+            org.babblelang.tests.RepoPaths.resolve("babble-tests/src/test/batest");
 
     private static final BatestIrUpdater IR_UPDATER = new BatestIrUpdater();
 
@@ -150,9 +150,9 @@ public class BatestTestCase {
     public static final String JAILBREAKS_DIR = "jailbreaks";
 
     /**
-     * Returns {@code true} if {@code path} lives under {@code src/test/batest/jailbreaks/} ({@code
-     * BIP032} quarantined unfixed jailbreaks, explicitly excluded from normal CI {@code batest},
-     * Wasm, formatter, and grammar runners).
+     * Returns {@code true} if {@code path} lives under {@code
+     * babble-tests/src/test/batest/jailbreaks/} ({@code BIP032} quarantined unfixed jailbreaks,
+     * explicitly excluded from normal CI {@code batest}, Wasm, formatter, and grammar runners).
      */
     public static boolean isQuarantinedJailbreak(Path path) {
         if (path == null) {
@@ -172,9 +172,9 @@ public class BatestTestCase {
     }
 
     /**
-     * Returns {@code true} for portable standard-library specs under {@code src/test/batest/std/}
-     * (excluding JVM-only specs under {@code std/jvm/}), which run under both default JVM overlays
-     * and {@code forcePortable = true} ({@code BIP051-D18}).
+     * Returns {@code true} for portable standard-library specs under {@code
+     * babble-tests/src/test/batest/std/} (excluding JVM-only specs under {@code std/jvm/}), which
+     * run under both default JVM overlays and {@code forcePortable = true} ({@code BIP051-D18}).
      */
     public static boolean isPortableStdFile(String relativePath) {
         return relativePath != null

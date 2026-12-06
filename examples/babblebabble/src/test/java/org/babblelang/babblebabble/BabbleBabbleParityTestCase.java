@@ -25,7 +25,8 @@ import org.junit.jupiter.api.Test;
  * BabbleScriptEngine.Mode#INTERPRET} on portable {@code .batest.md} suites ({@code BIP035-I4}).
  */
 public class BabbleBabbleParityTestCase {
-    private static final Path BATEST_ROOT = BabbleBabblePaths.resolve("src/test/batest");
+    private static final Path BATEST_ROOT =
+            BabbleBabblePaths.resolve("babble-tests/src/test/batest");
 
     private static final Set<String> NON_PORTABLE_DIRS =
             Set.of(

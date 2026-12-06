@@ -49,7 +49,7 @@ import org.objectweb.asm.util.CheckClassAdapter;
  * and ASM bytecode inspection tests for the {@code BIP014} / {@code BIP027-I2} HIR optimizer
  * ({@code HirEGraphSimplifyPass}, {@code InlinePass}, {@code HirDcePass}, {@code HirLicmPass},
  * {@code ScalarReplacePass}, {@code FbipReusePass}). Canonical {@code -O0} vs. {@code -O1} HIR
- * goldens live in {@code src/test/batest/compiler/*.batest.md} ({@code BIP029}).
+ * goldens live in {@code babble-tests/src/test/batest/compiler/*.batest.md} ({@code BIP029}).
  */
 public class OptimizerTestCase {
 

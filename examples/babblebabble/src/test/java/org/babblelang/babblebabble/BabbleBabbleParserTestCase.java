@@ -95,7 +95,7 @@ public class BabbleBabbleParserTestCase {
 
     @Test
     public void matchesAntlrOnAllBatestSnippets() throws Exception {
-        Path batestRoot = BabbleBabblePaths.resolve("src/test/batest");
+        Path batestRoot = BabbleBabblePaths.resolve("babble-tests/src/test/batest");
         List<String> failures = new ArrayList<>();
         int checked = 0;
         try (Stream<Path> walk = Files.walk(batestRoot)) {

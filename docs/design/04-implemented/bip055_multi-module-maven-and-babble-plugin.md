@@ -88,9 +88,7 @@ Directory layout at repository root:
 - `babble-cli/` — `org.babblelang:babble-cli`
 - `babble-crib/` — `org.babblelang:babble-crib`
 - `babble-maven-plugin/` — `org.babblelang:babble-maven-plugin`
-- `babble-tests/` — `org.babblelang:babble-tests`
-- `src/test/batest/` — kept at the repository root (referenced by `babble-tests` and `babble-crib`) so existing `.batest.md` paths, `git log` history, `--protect-batest`, and contributor documentation remain unchanged.
-- `src/test/coverage-gate.properties` — kept at the repository root and read by `babble-tests`.
+- `babble-tests/` — `org.babblelang:babble-tests`, owning `babble-tests/src/test/batest/` (`.batest.md` specs), `babble-tests/src/test/coverage-gate.properties`, `babble-tests/src/test/AGENTS.md`, and the cross-module JUnit runners.
 - `examples/raytracer/pom.xml` — standalone Maven dogfood project outside `<modules>` (§6.1).
 - `examples/babblebabble/pom.xml` — standalone Maven dogfood project outside `<modules>` (`org.babblelang:babblebabble`, §6.2).
 
@@ -391,7 +389,7 @@ Incremental builds land in two clean phases:
     - `incremental-skip-and-prune`: verifying no-op skip on unchanged rebuild and stale `.class` deletion when a `.ba` file is removed;
     - `format-check-failure`: verifying `babble:format-check` fails cleanly on unformatted `.ba` code.
 - **`babble-tests` aggregator module:**
-  - Owns `BatestTestCase` and `WasmBatestTestCase` reading `${session.executionRootDirectory}/src/test/batest`.
+  - Owns `BatestTestCase` and `WasmBatestTestCase` reading `babble-tests/src/test/batest`.
   - Owns cross-module differential tests, `ExamplesTestCase`, and `ArchitectureBoundaryTestCase`.
   - `ArchitectureBoundaryTestCase` retires cross-module checks now guaranteed by Maven's compile-time DAG (`backend.jvm` ↔ `backend.wasm` isolation, `runtime` ↔ `compiler` isolation) while scanning **all reactor modules** for:
     - universal ≤ 2,000-LOC physical source-file ceilings;
@@ -401,7 +399,7 @@ Incremental builds land in two clean phases:
 
 ### 5.2 Multi-Module `-Pbatest` 7-Scope JaCoCo Coverage Gate
 
-Maven's `jacoco:report` only inspects one module's `target/classes`, whereas `jacoco:report-aggregate` inspects every reactor module that the aggregating module depends on. Under `BIP055`, the `-Pbatest` profile keeps **all 7 scopes**, the exact `>= 80%` batest-only / `>= 90%` combined thresholds, and `src/test/coverage-gate.properties` (`98%` Interpreter target + ratcheted branch floors) intact:
+Maven's `jacoco:report` only inspects one module's `target/classes`, whereas `jacoco:report-aggregate` inspects every reactor module that the aggregating module depends on. Under `BIP055`, the `-Pbatest` profile keeps **all 7 scopes**, the exact `>= 80%` batest-only / `>= 90%` combined thresholds, and `babble-tests/src/test/coverage-gate.properties` (`98%` Interpreter target + ratcheted branch floors) intact:
 
 ```mermaid
 flowchart LR
@@ -414,7 +412,7 @@ flowchart LR
     B0["babble-tests batest\ninterpret / -O0 / -O1 / -O2\njacoco-*.exec"]
 
     AGG["babble-tests\njacoco:report-aggregate\n(7 scopes: batest, unit, combined)"]
-    REP["BatestCoverageReporter\nsrc/test/coverage-gate.properties"]
+    REP["BatestCoverageReporter\nbabble-tests/src/test/coverage-gate.properties"]
 
     U1 --> UM
     U2 --> UM
@@ -529,7 +527,7 @@ Convert `pom.xml` to `org.babblelang:babble-parent` and move sources into:
 - `babble-backend-wasm` (with Wasm unit tests),
 - `babble-cli` (dropping `-crib`, keeping manifest-classpath JAR + `target/lib/`),
 - `babble-crib` (standalone runnable JAR + `batest`/`crib` tests),
-- `babble-tests` (owning `.batest.md` runners reading repo-root `src/test/batest`, `ArchitectureBoundaryTestCase` across all modules including zero-split-package check, `ExamplesTestCase`, `-Pbatest` `jacoco:report-aggregate`, and holding `babblebabble` temporarily under `BIP035-D2` lazy loading until `BIP055-I4` extracts it to `examples/babblebabble/pom.xml`).
+- `babble-tests` (owning `babble-tests/src/test/batest` and `.batest.md` runners, `ArchitectureBoundaryTestCase` across all modules including zero-split-package check, `ExamplesTestCase`, `-Pbatest` `jacoco:report-aggregate`, and holding `babblebabble` temporarily under `BIP035-D2` lazy loading until `BIP055-I4` extracts it to `examples/babblebabble/pom.xml`).
 
 Update `src/tools/ci_gate.sh`, `.github/workflows/maven.yml`, `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `BIP041`, and `.agents/skills/batest-coverage/SKILL.md` for the new module paths and standalone `babble-crib` invocation.
 

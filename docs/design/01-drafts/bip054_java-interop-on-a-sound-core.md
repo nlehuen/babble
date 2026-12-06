@@ -104,7 +104,7 @@ A trusted fact never overrides a verified one. Each remains reviewable as one ax
 - **`BIP054-Q4` — Exact receivers.** How Babble learns a Java object's exact class: allocation in Babble, an `exact` class axiom, flow from a verified return, or a runtime `getClass()` guard with a top-contract fallback.
 - **`BIP054-Q5` — Callback lifetime.** How a pocket states that Java invokes a callback only during the call (frame-local `calling`) rather than retaining it, and how that is verified (bytecode shows no store of the argument) or trusted.
 - **`BIP054-Q6` — Threads.** Java may invoke callbacks on other threads (`Executor`, `CompletableFuture`). The top contract should say so once `BIP043` defines `Send`/`Sync`; until then, should a callback passed to top Java require `Send`?
-- **`BIP054-Q7` — Migration cost.** How much of `examples/` and `src/test/batest/` loses purity or precision under top-by-default before pockets land, and which pockets must land with `BIP054-P3` so that the ray tracer stays pure where it is today.
+- **`BIP054-Q7` — Migration cost.** How much of `examples/` and `babble-tests/src/test/batest/` loses purity or precision under top-by-default before pockets land, and which pockets must land with `BIP054-P3` so that the ray tracer stays pure where it is today.
 - **`BIP054-Q8` — Exceptions.** Whether `throwsJavaError` (`BIP054-D2`) generalizes into a verified "throws only these types" fact usable by `catch` exhaustiveness.
 
 ---

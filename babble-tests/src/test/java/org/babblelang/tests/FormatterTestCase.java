@@ -537,7 +537,7 @@ public class FormatterTestCase {
         List<String> failures = new ArrayList<>();
         int checked = 0;
 
-        Path batestRoot = RepoPaths.resolve("src/test/batest");
+        Path batestRoot = RepoPaths.resolve("babble-tests/src/test/batest");
         try (Stream<Path> stream = Files.walk(batestRoot)) {
             for (Path file :
                     stream.filter(p -> p.toString().endsWith(".batest.md"))

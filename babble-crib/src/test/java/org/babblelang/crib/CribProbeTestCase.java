@@ -783,7 +783,8 @@ public class CribProbeTestCase {
     public void baselineInvalidQueriesReturn400() throws Exception {
         String body = batest("assert(F.classify(1) == 1)");
         // probeBaseline without probe=
-        HttpResponse<String> noProbe = post("modes=O1&probeBaseline=src/test/batest/**", body);
+        HttpResponse<String> noProbe =
+                post("modes=O1&probeBaseline=babble-tests/src/test/batest/**", body);
         Assertions.assertEquals(400, noProbe.statusCode(), noProbe.body());
         Assertions.assertTrue(
                 noProbe.body().contains("requires at least one probe="), noProbe.body());

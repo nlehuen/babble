@@ -34,8 +34,8 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
 /**
- * 4th-mode WebAssembly 3.0 parity runner for {@code src/test/batest/**&#47;*.batest.md} ({@code
- * BIP025-I5}, {@code BIP025-D10}).
+ * 4th-mode WebAssembly 3.0 parity runner for {@code
+ * babble-tests/src/test/batest/**&#47;*.batest.md} ({@code BIP025-I5}, {@code BIP025-D10}).
  *
  * <p>Automatically discovers every {@code .batest.md} case, lowers it to target-neutral HIR,
  * filters by {@link org.babblelang.backend.wasm.WasmPortabilityChecker}, compiles portable cases to

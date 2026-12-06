@@ -3,7 +3,7 @@ name: periodic-refactor
 description: >-
   Guides periodical (weekly) large-scale structural refactorings of Babble's
   src/main production codebase to enforce the 1,250-line soft limit and
-  2,000-line hard physical-LOC limit while strictly protecting src/test/batest.
+  2,000-line hard physical-LOC limit while strictly protecting babble-tests/src/test/batest.
   Use when auditing src/main file sizes, planning or executing a weekly
   refactoring session, or bringing oversized production files below threshold.
 ---
@@ -22,7 +22,7 @@ Physical line count is a **signal for spotting insufficiently factored code** (c
 
 ## Hard Constraints
 
-1. **Strictly protect `src/test/batest`.** Do not modify, move, or delete anything under `src/test/batest` (and never run `-Dbatest.updateIr=true`). These black-box specs and IR/WAT goldens are the immutable behavioral oracle.
+1. **Strictly protect `babble-tests/src/test/batest`.** Do not modify, move, or delete anything under `babble-tests/src/test/batest` (and never run `-Dbatest.updateIr=true`). These black-box specs and IR/WAT goldens are the immutable behavioral oracle.
 2. **Adapt `src/test/java` only as needed.** Unit tests under `src/test/java` are out of scope for the 1,250-line limit, but should be updated or reorganized in lockstep with production changes (imports, signatures, splitting a test class when its production class is split). Never weaken assertions or drop coverage.
 3. **No mechanical splitting or line-count gaming.**
    - Never satisfy a line limit by slicing files into `FooPart1`/`FooPart2` or dumping functions into generic `*Utils`/`*Helpers` buckets.
@@ -60,7 +60,7 @@ Estimate the expected per-file LOC and **net `src/main` LOC** impact for each pr
 
 ## Phase 3: Incremental Execution Roadmap
 
-1. Sequence the approved scope into small, independent steps where **every step compiles cleanly and passes both `src/test/batest` (untouched) and `src/test/java` (updated to match structural changes)** before moving on.
+1. Sequence the approved scope into small, independent steps where **every step compiles cleanly and passes both `babble-tests/src/test/batest` (untouched) and `src/test/java` (updated to match structural changes)** before moving on.
 2. List which `src/test/java` test classes will need corresponding updates or reorganization in each step.
 3. Highlight high-risk areas: implicit ordering dependencies, reflection/bytecode assumptions, `ArchitectureBoundaryTestCase` / `RuntimeBoundaryTestCase` constraints, and performance-sensitive hot paths.
 
@@ -73,13 +73,13 @@ Estimate the expected per-file LOC and **net `src/main` LOC** impact for each pr
 1. Ensure work happens on a dedicated branch created from fresh `origin/master` (never directly on `master`).
 2. Execute the roadmap one step at a time:
    - After each step, run targeted `.batest.md` and JUnit tests plus `ArchitectureBoundaryTestCase` and `RuntimeBoundaryTestCase` (see [references/babble-invariants.md](./references/babble-invariants.md)).
-   - Verify `git status -- src/test/batest` is completely empty.
+   - Verify `git status -- babble-tests/src/test/batest` is completely empty.
    - Run `mvn spotless:apply` (Spotless + `google-java-format` AOSP is gated in `validate` on all Java files), then check `audit_file_sizes.py --check-hard-limit` and tighten/remove any `ArchitectureBoundaryTestCase.GRANDFATHERED_CEILINGS` entry for shrunk files in the same commit.
    - Review your diff to confirm reductions came from real factoring—not removed blank lines or stripped comments.
    - Commit each green step with a clear message (no space before the colon, e.g., `Refactor: decompose MirLowerer control-flow lowering`).
 3. Before opening a PR / finishing the session, run the full verification gate (either via `./src/tools/ci_gate.sh --full --protect-batest` — which runs inside the cached JDK 21 + Node 22 CI container with the 7-scope JaCoCo coverage gate; add `--argon` when compiler/IR/runtime hot paths were touched — or manually):
    - `python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit` (and report before/after per-file and **net `src/main` LOC**).
-   - `git status -- src/test/batest` (must be empty).
+   - `git status -- babble-tests/src/test/batest` (must be empty).
    - `mvn -B package -PO2` (full 4-mode JVM + Wasm suite with verifiers).
    - `mvn -q verify -Pbatest` (7-scope JaCoCo aggregate coverage gate: `>= 80%` line and branch from `.batest.md` alone, `>= 90%` combined with the unit-test shard).
    - `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std`.

@@ -26,7 +26,10 @@ public final class BatestParser {
      * BIP041-D4}).
      */
     public record ParseOptions(boolean enforceBudgets) {
-        /** Enforces full repository readability budgets (default for {@code src/test/batest/}). */
+        /**
+         * Enforces full repository readability budgets (default for {@code
+         * babble-tests/src/test/batest/}).
+         */
         public static final ParseOptions STRICT = new ParseOptions(true);
 
         /** Relaxes file-line and code-character budgets for exploratory {@code -crib} probes. */

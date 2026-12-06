@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Verifies {@code forcePortable = true} stdlib overlay selection ({@code BIP051-D18}). Full 4-mode
- * behavioral parity across every {@code src/test/batest/std/*.batest.md} spec runs directly in
- * {@link BatestTestCase} (under both default JVM overlays and {@code [portable]}).
+ * behavioral parity across every {@code babble-tests/src/test/batest/std/*.batest.md} spec runs
+ * directly in {@link BatestTestCase} (under both default JVM overlays and {@code [portable]}).
  */
 public class StdPortableParityTestCase {
     private static final ClassPathModuleSource EMBEDDED_STD =

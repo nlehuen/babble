@@ -370,7 +370,7 @@ java -jar target/babble-1.0-SNAPSHOT.jar -compile -target native \
 1. **IR Structural Validation (`babble.verify=true`):** Every emitted `.ll` module passes LLVM's `opt -passes=verify` (matching `CheckClassAdapter` and `WasmVerifier`).
 2. **`.batest.md` Multi-Mode Parity & `ll` Goldens (`BIP029`):**
    * Portable specs (classified by the generalized `PortabilityChecker`) run on native alongside `interpret`, JVM `-O0`/`-O1`/`-O2`, and Wasm `-O1`/`-O2`, asserting identical `stdout`, `stderr`, return values, and error messages.
-   * Compiler specs under `src/test/batest/compiler/` can carry `ll` golden/`check` blocks verifying `nounwind` on `nothrow`, `noalias` on `unique`, `!invariant.load` on `frozen`, `switch` jump tables, Compact String layout, and elided bounds checks.
+   * Compiler specs under `babble-tests/src/test/batest/compiler/` can carry `ll` golden/`check` blocks verifying `nounwind` on `nothrow`, `noalias` on `unique`, `!invariant.load` on `frozen`, `switch` jump tables, Compact String layout, and elided bounds checks.
    * CI runs inside [`src/tools/Containerfile.ci`](../../../src/tools/Containerfile.ci) extended with `clang`/`lld`/`libgc` (gracefully skipped locally if `clang` is absent, matching `BIP025-D10`'s `node` policy).
 3. **Flagship End-to-End Acceptance Milestone — Argon Ray Tracer:**
 
