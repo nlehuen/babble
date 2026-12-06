@@ -56,6 +56,7 @@ public final class AeGraph implements EGraphView {
     private final ScopedHashMap<ENode, Integer> gvn = new ScopedHashMap<>();
     private final ScopedHashMap<Integer, IntBounds> scopedBounds = new ScopedHashMap<>();
     private final ScopedHashMap<Integer, Boolean> scopedNonNull = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, Boolean> scopedDroppable = new ScopedHashMap<>();
     private final Map<String, EGraph.CallProps> callProps = new HashMap<>();
     private final List<RewriteRule> rules;
     private final int maxNodes;
@@ -70,8 +71,7 @@ public final class AeGraph implements EGraphView {
         this(rules, configuredMaxNodes(), DEFAULT_MAX_ECLASS_ENODES, DEFAULT_MAX_REWRITE_DEPTH);
     }
 
-    public AeGraph(
-            List<RewriteRule> rules, int maxNodes, int maxEClassNodes, int maxRewriteDepth) {
+    public AeGraph(List<RewriteRule> rules, int maxNodes, int maxEClassNodes, int maxRewriteDepth) {
         this.rules = List.copyOf(rules);
         this.maxNodes = Math.max(1, maxNodes);
         this.maxEClassNodes = Math.max(1, maxEClassNodes);
@@ -97,9 +97,11 @@ public final class AeGraph implements EGraphView {
         gvn.enterScope();
         scopedBounds.enterScope();
         scopedNonNull.enterScope();
+        scopedDroppable.enterScope();
     }
 
     public void exitScope() {
+        scopedDroppable.exitScope();
         scopedNonNull.exitScope();
         scopedBounds.exitScope();
         gvn.exitScope();
@@ -208,7 +210,20 @@ public final class AeGraph implements EGraphView {
 
     @Override
     public boolean isDroppable(int classId) {
-        return arena.get(find(classId)).droppable;
+        int root = find(classId);
+        return arena.get(root).droppable || Boolean.TRUE.equals(scopedDroppable.get(root));
+    }
+
+    /**
+     * Marks an already-evaluated throw-only e-class (e.g. a {@code NonNull} or {@code Narrow}
+     * already executed in a dominating statement) as droppable for the remainder of the current
+     * scope.
+     */
+    public void markDroppableInScope(int classId) {
+        int root = find(classId);
+        if (!arena.get(root).droppable) {
+            scopedDroppable.put(root, Boolean.TRUE);
+        }
     }
 
     @Override
@@ -261,6 +276,15 @@ public final class AeGraph implements EGraphView {
      * dominator-scoped GVN lookup, and bounded bottom-up elaboration.
      */
     public int addAndElaborate(ENode raw, boolean droppable) {
+        return addAndElaborate(raw, droppable, droppable);
+    }
+
+    /**
+     * Inserts {@code raw} with independent drop-safety ({@code droppable}) and GVN participation
+     * ({@code allowGvn}, e.g. for deterministic terminating {@code READ}s whose dominating first
+     * load or store already proved non-nullability and initialization).
+     */
+    public int addAndElaborate(ENode raw, boolean droppable, boolean allowGvn) {
         ENode canon = canonicalize(raw);
         if (canon.isConst()) {
             return internConst(canon);
@@ -268,12 +292,12 @@ public final class AeGraph implements EGraphView {
         ENode folded = ENodeConstFolder.tryFold(this, canon);
         if (folded != null) {
             int constId = internConst(folded);
-            if (droppable) {
+            if (allowGvn) {
                 gvn.put(canon, constId);
             }
             return constId;
         }
-        if (droppable) {
+        if (allowGvn) {
             Integer existing = gvn.get(canon);
             if (existing != null) {
                 return find(existing);
@@ -286,13 +310,13 @@ public final class AeGraph implements EGraphView {
         }
         EClassEntry entry = allocateEntry(canon, droppable);
         int id = entry.id;
-        if (droppable) {
+        if (allowGvn) {
             gvn.put(canon, id);
         }
         int prevActive = activeElaboratingId;
         activeElaboratingId = id;
         try {
-            elaborateNode(entry, canon, 0);
+            elaborateNode(entry, canon, 0, allowGvn);
         } finally {
             activeElaboratingId = prevActive;
         }
@@ -366,7 +390,9 @@ public final class AeGraph implements EGraphView {
     }
 
     private boolean isPrimitiveBoxNode(ENode node) {
-        if (node.op() != ENode.Op.CONVERT || node.kind() != PrimitiveKind.NONE || node.arity() != 1) {
+        if (node.op() != ENode.Op.CONVERT
+                || node.kind() != PrimitiveKind.NONE
+                || node.arity() != 1) {
             return false;
         }
         for (ENode ch : nodesIn(node.child(0))) {
@@ -401,13 +427,12 @@ public final class AeGraph implements EGraphView {
                 changed = true;
             }
         }
-        if (n == 2 && isCommutative(node)) {
+        if (n == 2 && isCommutative(node) && isDroppable(kids[0]) && isDroppable(kids[1])) {
             int a = kids[0];
             int b = kids[1];
             boolean aConst = constantOf(a) != null;
             boolean bConst = constantOf(b) != null;
-            boolean swap =
-                    (aConst && !bConst) || (aConst == bConst && a > b);
+            boolean swap = (aConst && !bConst) || (aConst == bConst && a > b);
             if (swap) {
                 kids[0] = b;
                 kids[1] = a;
@@ -426,7 +451,7 @@ public final class AeGraph implements EGraphView {
                 && callProps(node.symbol()).commutative();
     }
 
-    private void elaborateNode(EClassEntry entry, ENode node, int depth) {
+    private void elaborateNode(EClassEntry entry, ENode node, int depth, boolean allowGvn) {
         if (entry.redirect >= 0 || depth > maxRewriteDepth) {
             return;
         }
@@ -463,7 +488,7 @@ public final class AeGraph implements EGraphView {
         }
 
         for (int target : pendingUnions) {
-            if (tryRedirectDownward(entry, node, target)) {
+            if (tryRedirectDownward(entry, node, target, allowGvn)) {
                 return;
             }
         }
@@ -476,12 +501,11 @@ public final class AeGraph implements EGraphView {
             if (referencesSelf(altCanon, entry.id)) {
                 continue;
             }
-            ENode folded =
-                    altCanon.isConst() ? altCanon : ENodeConstFolder.tryFold(this, altCanon);
+            ENode folded = altCanon.isConst() ? altCanon : ENodeConstFolder.tryFold(this, altCanon);
             if (folded != null) {
                 Integer existingConst = gvn.get(folded);
                 if (existingConst != null && find(existingConst) < entry.id) {
-                    if (tryRedirectDownward(entry, node, existingConst)) {
+                    if (tryRedirectDownward(entry, node, existingConst, allowGvn)) {
                         return;
                     }
                 }
@@ -492,16 +516,16 @@ public final class AeGraph implements EGraphView {
                     if (!entry.enodes.contains(folded) && entry.enodes.size() < maxEClassNodes) {
                         entry.enodes.add(folded);
                     }
-                    if (entry.droppable) {
+                    if (allowGvn) {
                         gvn.put(folded, entry.id);
                     }
                 }
                 continue;
             }
-            if (entry.droppable) {
+            if (allowGvn) {
                 Integer existing = gvn.get(altCanon);
                 if (existing != null && find(existing) < entry.id) {
-                    if (tryRedirectDownward(entry, node, existing)) {
+                    if (tryRedirectDownward(entry, node, existing, allowGvn)) {
                         return;
                     }
                 }
@@ -509,11 +533,11 @@ public final class AeGraph implements EGraphView {
             if (entry.enodes.size() < maxEClassNodes && !entry.enodes.contains(altCanon)) {
                 entry.enodes.add(altCanon);
                 updateEntryMetadata(entry, altCanon);
-                if (entry.droppable) {
+                if (allowGvn) {
                     gvn.put(altCanon, entry.id);
                 }
                 if (depth + 1 <= maxRewriteDepth) {
-                    elaborateNode(entry, altCanon, depth + 1);
+                    elaborateNode(entry, altCanon, depth + 1, allowGvn);
                     if (entry.redirect >= 0) {
                         return;
                     }
@@ -522,14 +546,15 @@ public final class AeGraph implements EGraphView {
         }
     }
 
-    private boolean tryRedirectDownward(EClassEntry entry, ENode primaryNode, int target) {
+    private boolean tryRedirectDownward(
+            EClassEntry entry, ENode primaryNode, int target, boolean allowGvn) {
         int t = find(target);
         if (t == entry.id) {
             return false;
         }
         if (t < entry.id) {
             entry.redirect = t;
-            if (entry.droppable) {
+            if (allowGvn) {
                 gvn.put(primaryNode, t);
             }
             return true;
@@ -543,7 +568,7 @@ public final class AeGraph implements EGraphView {
                     && !entry.enodes.contains(hn)) {
                 entry.enodes.add(hn);
                 updateEntryMetadata(entry, hn);
-                if (entry.droppable) {
+                if (allowGvn) {
                     gvn.put(hn, entry.id);
                 }
             }

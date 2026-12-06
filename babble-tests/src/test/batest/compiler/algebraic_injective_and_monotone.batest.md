@@ -99,7 +99,9 @@ fn cmpStr (a:obj, b:obj) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O2 fn=cmpStr
 fn cmpStr (a:obj, b:obj) -> bool {nothrow commutative unique}
-  (and (==:bool var(a) var(b)) (==:bool var(a) var(b)))
+  (block
+    (def $cse0 (==:bool var(a) var(b)))
+    (and var($cse0) var($cse0)))
 ```
 
 ## Cross-statement injective and monotone cancellation in -O2 HirAeGraphPass

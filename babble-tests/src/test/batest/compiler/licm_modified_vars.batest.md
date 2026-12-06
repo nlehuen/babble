@@ -220,7 +220,7 @@ fn MC.run (n:int) -> int {io mut}
     (block
       (set-name topM += 1:int)
       (set-this-field mf += 1:int)
-      (set s += (+:int (+:int (get-this-field mf) (jcall String.length (nonnull "ab"))) (call (type-apply name(bigId)) 4:int)))
+      (set s += (+:int (+:int (get-this-field mf) 2:int) (call (type-apply name(bigId)) 4:int)))
       (set i += 1:int)))
   (+:int var(s) name(topM))
 ```

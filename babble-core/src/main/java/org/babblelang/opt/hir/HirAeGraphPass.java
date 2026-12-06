@@ -1,6 +1,7 @@
 package org.babblelang.opt.hir;
 
 import java.util.List;
+import org.babblelang.ir.egraph.AeGraph;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
@@ -10,9 +11,10 @@ import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
 /**
- * Dominator-scoped Acyclic E-Graph ({@code HirAeGraphPass}) unifying algebraic simplification,
- * GVN/CSE, alias-partitioned store-to-load forwarding, idempotent call collapsing, and conversion
- * simplification directly on structured {@link HirModule} ({@code BIP039-D6}, {@code BIP039-I4}).
+ * Cranelift-style Acyclic E-Graph ({@code HirAeGraphPass}) unifying algebraic simplification,
+ * {@code BIP051-I0} bitwise rules, GVN/CSE, alias-partitioned store-to-load forwarding, idempotent
+ * call collapsing, conversion simplification, and scoped branch equality propagation directly on
+ * structured {@link HirModule} ({@code BIP057}).
  *
  * <p>Replaces expression-local {@link HirEGraphSimplifyPass} at {@code -O2}.
  */
@@ -26,6 +28,7 @@ public final class HirAeGraphPass implements HirPass {
     public Result run(HirModule module, PassContext context) {
         int[] nextVarId = {module.nextVarId()};
         int[] rewrites = {0};
+        int maxNodes = AeGraph.configuredMaxNodes();
         HirEffectAnalysis moduleFx = HirEffectAnalysis.forModule(module);
 
         HirModule updated =
@@ -37,13 +40,13 @@ public final class HirAeGraphPass implements HirPass {
                                     fn != null
                                             ? HirEffectAnalysis.forFunction(fn, module)
                                             : moduleFx;
-                            AeGraphState state = new AeGraphState(new AeGraphState.Shared());
+                            AeGraphState state = new AeGraphState(maxNodes);
                             AeGraphBuilder builder =
                                     new AeGraphBuilder(module, fx, ownerId, nextVarId, rewrites);
                             return builder.rewriteBody(stmts, state, true);
                         },
                         expr -> {
-                            AeGraphState state = new AeGraphState(new AeGraphState.Shared());
+                            AeGraphState state = new AeGraphState(maxNodes);
                             AeGraphBuilder builder =
                                     new AeGraphBuilder(module, moduleFx, 0, nextVarId, rewrites);
                             List<HirExpr> r = builder.rewriteBody(List.of(expr), state, true);

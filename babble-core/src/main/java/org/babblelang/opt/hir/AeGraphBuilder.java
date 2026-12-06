@@ -2,12 +2,17 @@ package org.babblelang.opt.hir;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.effects.Effect;
+import org.babblelang.ir.egraph.ConversionRules;
+import org.babblelang.ir.egraph.EGraph;
+import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -20,13 +25,12 @@ import org.babblelang.opt.HirPurity;
 import org.babblelang.opt.HirRewriter;
 
 /**
- * Dominator-preorder AEGraph builder and simplifier over structured {@link HirExpr} trees ({@code
- * BIP039-D6}, {@code BIP039-I4}).
+ * Dominator-preorder {@link org.babblelang.ir.egraph.AeGraph} builder over structured {@link
+ * HirExpr} trees ({@code BIP057-P3}).
  *
- * <p>Unifies algebraic E-graph simplification, dominator-scoped GVN/CSE (with commutative operand
- * canonicalization, idempotent call collapsing, {@code ArrayOp.SIZE} CSE, and lazy {@code $cseN}
- * materialization), alias-partitioned store-to-load forwarding, and sound {@code Convert}/{@code
- * As}/{@code Narrow}/{@code NonNull}/{@code Widen} elimination.
+ * <p>Unifies algebraic simplification, {@code BIP051-I0} bitwise rules, GVN/CSE, alias-partitioned
+ * GVN store-to-load forwarding, conversion/boxing/narrowing elimination, and lazy {@code $cseN}
+ * materialization inside one acyclic e-graph pass.
  */
 final class AeGraphBuilder {
     private final HirModule module;
@@ -40,6 +44,7 @@ final class AeGraphBuilder {
     private boolean canHoistInCurrentStmt = false;
     private boolean currentStmtHasPriorEffect = false;
     private boolean mutatedVarInStmt = false;
+    private final Map<Integer, AeGraphExtractor.SubExpr> stmtSubExprs = new HashMap<>();
 
     AeGraphBuilder(
             HirModule module,
@@ -54,7 +59,43 @@ final class AeGraphBuilder {
         this.rewrites = rewrites;
     }
 
-    record Res(HirExpr expr, int valId) {}
+    /**
+     * Result of visiting one HIR node:
+     *
+     * <ul>
+     *   <li>{@code expr}: rewritten HIR expression for this site.
+     *   <li>{@code valId}: canonical e-class of the produced value (used for bindings/forwarding).
+     *   <li>{@code operandValId}: e-class exposed to an enclosing expression (a fresh non-droppable
+     *       pinned opaque when {@code expr} performs a statement-level side effect like {@code
+     *       VarAssign} so enclosing rules cannot drop it).
+     *   <li>{@code exprDroppable}: {@code true} iff replacing {@code expr} itself cannot drop any
+     *       side effect, throw, or non-termination.
+     * </ul>
+     */
+    record Res(
+            HirExpr expr,
+            int valId,
+            int operandValId,
+            boolean exprDroppable,
+            int exprCost,
+            int maxLeafId) {
+        static Res pure(HirExpr expr, int valId, int exprCost, int maxLeafId) {
+            return new Res(expr, valId, valId, true, exprCost, maxLeafId);
+        }
+
+        static Res pure(HirExpr expr, int valId) {
+            boolean isConst = expr instanceof HirExpr.Const || expr instanceof HirExpr.EnumConstRef;
+            return new Res(expr, valId, valId, true, isConst ? 0 : 1, isConst ? -1 : valId);
+        }
+
+        static Res impureSameVal(HirExpr expr, int valId, int exprCost, int maxLeafId) {
+            return new Res(expr, valId, valId, false, exprCost, maxLeafId);
+        }
+
+        static Res impureSameVal(HirExpr expr, int valId) {
+            return new Res(expr, valId, valId, false, 1, valId);
+        }
+    }
 
     private List<HirExpr> rewriteStmtList(
             List<HirExpr> stmts,
@@ -80,6 +121,7 @@ final class AeGraphBuilder {
             canHoistInCurrentStmt = true;
             currentStmtHasPriorEffect = false;
             mutatedVarInStmt = false;
+            stmtSubExprs.clear();
             HirExpr old = stmts.get(i);
             Res r = visit(old, state);
             anyMutated |= mutatedVarInStmt;
@@ -90,6 +132,7 @@ final class AeGraphBuilder {
                 copy.set(i, r.expr());
             }
         }
+        stmtSubExprs.clear();
         if (outLastValId != null) {
             outLastValId[0] = lastValId;
         }
@@ -112,47 +155,58 @@ final class AeGraphBuilder {
 
     Res visit(HirExpr expr, AeGraphState state) {
         if (expr == null) {
-            return new Res(null, state.internFresh());
+            return freshOpaqueRes(null, PrimitiveKind.NONE, false, state);
         }
-        return switch (expr) {
-            case HirExpr.Const c -> visitConst(c, state);
-            case HirExpr.VarRead v -> visitVarRead(v, state);
-            case HirExpr.ThisRef t -> visitThisRef(t, state);
-            case HirExpr.Def d -> visitDef(d, state);
-            case HirExpr.VarAssign a -> visitVarAssign(a, state);
-            case HirExpr.ThisFieldInit a -> visitGeneric(a, state);
-            case HirExpr.ThisFieldAssign a -> visitThisFieldAssign(a, state);
-            case HirExpr.JavaFieldAssign a -> visitJavaFieldAssign(a, state);
-            case HirExpr.ThisFieldGet g -> visitThisFieldGet(g, state);
-            case HirExpr.JavaFieldGet g -> visitJavaFieldGet(g, state);
-            case HirExpr.ArrayOp op -> visitArrayOp(op, state);
-            case HirExpr.ModuleExportGet g -> visitModuleExportGet(g, state);
-            case HirExpr.NameRead nr -> visitNameRead(nr, state);
-            case HirExpr.Block b -> visitBlock(b, state);
-            case HirExpr.If i -> visitIf(i, state);
-            case HirExpr.Match m -> visitMatch(m, state);
-            case HirExpr.While w -> visitWhile(w, state);
-            case HirExpr.For f -> visitFor(f, state);
-            case HirExpr.Try t -> visitTry(t, state);
-            case HirExpr.Logic l -> visitLogic(l, state);
-            case HirExpr.SafeCall sc -> visitSafeCall(sc, state);
-            case HirExpr.Convert cv -> visitConvert(cv, state);
-            case HirExpr.Widen w -> visitWiden(w, state);
-            case HirExpr.As a -> visitAs(a, state);
-            case HirExpr.Narrow n -> visitNarrow(n, state);
-            case HirExpr.NonNull nn -> visitNonNull(nn, state);
-            case HirExpr.Unary u -> visitUnary(u, state);
-            case HirExpr.Binary b -> visitBinary(b, state);
-            case HirExpr.EnumConstRef e -> visitEnumConstRef(e, state);
-            case HirExpr.EnumOp eo -> visitEnumOp(eo, state);
-            case HirExpr.JavaMethodCall jm -> visitJavaMethodCall(jm, state);
-            case HirExpr.DirectBabbleCall dc -> visitDirectBabbleCall(dc, state);
-            case HirExpr.DirectStaticMethodCall sc -> visitDirectStaticMethodCall(sc, state);
-            case HirExpr.DirectThisMethodCall mc -> visitDirectThisMethodCall(mc, state);
-            case HirExpr.InterfaceCall ic -> visitInterfaceCall(ic, state);
-            case HirExpr.Literally l -> visitLiterally(l, state);
-            default -> visitGeneric(expr, state);
-        };
+        Res res =
+                switch (expr) {
+                    case HirExpr.Const c -> visitConst(c, state);
+                    case HirExpr.EnumConstRef e -> visitEnumConstRef(e, state);
+                    case HirExpr.EnumOp eo -> visitEnumOp(eo, state);
+                    case HirExpr.VarRead v -> visitVarRead(v, state);
+                    case HirExpr.ThisRef t -> visitThisRef(t, state);
+                    case HirExpr.Def d -> visitDef(d, state);
+                    case HirExpr.VarAssign a -> visitVarAssign(a, state);
+                    case HirExpr.ThisFieldInit a -> visitGeneric(a, state);
+                    case HirExpr.ThisFieldAssign a -> visitThisFieldAssign(a, state);
+                    case HirExpr.JavaFieldAssign a -> visitJavaFieldAssign(a, state);
+                    case HirExpr.ThisFieldGet g -> visitThisFieldGet(g, state);
+                    case HirExpr.JavaFieldGet g -> visitJavaFieldGet(g, state);
+                    case HirExpr.ArrayOp op -> visitArrayOp(op, state);
+                    case HirExpr.ModuleExportGet g -> visitModuleExportGet(g, state);
+                    case HirExpr.NameRead nr -> visitNameRead(nr, state);
+                    case HirExpr.Block b -> visitBlock(b, state);
+                    case HirExpr.If i -> visitIf(i, state);
+                    case HirExpr.Match m -> visitMatch(m, state);
+                    case HirExpr.While w -> visitWhile(w, state);
+                    case HirExpr.For f -> visitFor(f, state);
+                    case HirExpr.Try t -> visitTry(t, state);
+                    case HirExpr.Logic l -> visitLogic(l, state);
+                    case HirExpr.SafeCall sc -> visitSafeCall(sc, state);
+                    case HirExpr.Convert cv -> visitConvert(cv, state);
+                    case HirExpr.Widen w -> visitWiden(w, state);
+                    case HirExpr.As a -> visitAs(a, state);
+                    case HirExpr.Narrow n -> visitNarrow(n, state);
+                    case HirExpr.NonNull nn -> visitNonNull(nn, state);
+                    case HirExpr.Unary u -> visitUnary(u, state);
+                    case HirExpr.Binary b -> visitBinary(b, state);
+                    case HirExpr.JavaMethodCall jm -> visitJavaMethodCall(jm, state);
+                    case HirExpr.DirectBabbleCall dc -> visitDirectBabbleCall(dc, state);
+                    case HirExpr.DirectStaticMethodCall sc ->
+                            visitDirectStaticMethodCall(sc, state);
+                    case HirExpr.DirectThisMethodCall mc -> visitDirectThisMethodCall(mc, state);
+                    case HirExpr.InterfaceCall ic -> visitInterfaceCall(ic, state);
+                    case HirExpr.Literally l -> visitLiterally(l, state);
+                    default -> visitGeneric(expr, state);
+                };
+        if (res.expr() != null) {
+            if (res.expr().meta().bounds() != null) {
+                state.graph.recordBounds(res.valId(), res.expr().meta().bounds());
+            }
+            if (res.expr().meta().stringType()) {
+                state.stringClasses.add(state.graph.find(res.valId()));
+            }
+        }
+        return res;
     }
 
     // ---------------------------------------------------------------- leaves & locals
@@ -167,17 +221,11 @@ final class AeGraphBuilder {
                 cur = widened;
             }
         }
-        int id =
-                state.intern(
-                        new AeGraphState.ConstKey(
-                                cur.meta().kind(), AeGraphState.normalizeConst(cur.value())));
-        if (cur.meta().wideningRank() < 0 && cur.meta().checkedType() == null) {
-            state.shared.constExprs.putIfAbsent(id, cur);
+        if (cur.meta().wideningRank() >= 0 || cur.meta().checkedType() != null) {
+            return freshOpaqueRes(cur, cur.meta().kind(), false, state);
         }
-        if (cur.value() != null) {
-            state.shared.nonNullVals.add(id);
-        }
-        return new Res(cur, id);
+        int id = state.graph.addConst(cur.value(), cur.meta().kind());
+        return Res.pure(cur, id);
     }
 
     private Res visitEnumConstRef(HirExpr.EnumConstRef e, AeGraphState state) {
@@ -197,16 +245,24 @@ final class AeGraphBuilder {
             }
         }
         if (HirEnumOpt.isPureEnumRef(cur, module)) {
-            int id = state.intern(new AeGraphState.EnumConstKey(cur.typeId(), cur.ordinal()));
+            int id =
+                    state.graph.addAndElaborate(
+                            ENode.read(
+                                    ENode.Op.ENUM_CONST,
+                                    cur.typeId(),
+                                    cur.ordinal(),
+                                    PrimitiveKind.NONE),
+                            true);
             if (cur.meta().wideningRank() < 0 && cur.meta().checkedType() == null) {
-                state.shared.enumConstExprs.putIfAbsent(id, cur);
+                state.enumConstExprs.putIfAbsent(id, cur);
             }
-            state.shared.nonNullVals.add(id);
-            return new Res(cur, id);
+            return Res.pure(cur, id, 0, -1);
         }
-        int id = state.internFresh();
-        state.shared.nonNullVals.add(id);
-        return new Res(cur, id);
+        int id =
+                state.graph.addOpaque(
+                        null, PrimitiveKind.NONE, false, true, true, cur.meta().bounds());
+        stmtSubExprs.put(id, new AeGraphExtractor.SubExpr(cur, 1, false));
+        return Res.impureSameVal(cur, id);
     }
 
     private Res visitEnumOp(HirExpr.EnumOp eo, AeGraphState state) {
@@ -233,62 +289,83 @@ final class AeGraphBuilder {
         if (!cur.nothrowOp()) {
             currentStmtHasPriorEffect = true;
         }
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(
+                cur,
+                cur.meta().kind(),
+                cur.nothrowOp() && fx.effectOf(cur).isRemovableIfUnused(),
+                state);
     }
 
     private Res visitVarRead(HirExpr.VarRead v, AeGraphState state) {
         if (v.var().isCaptured() || v.var().cell()) {
             noteEffect(fx.shallowEffectOf(v), state);
-            return new Res(v, state.internFresh());
+            return freshOpaqueRes(v, v.meta().kind(), false, state);
         }
-        int id = state.lookupVarValId(v.var());
-        if (v.meta().checkedType() == null
-                && v.meta().wideningRank() < 0
-                && (!v.var().mayBeUndefined() || v.var().definitelyDefined())) {
-            HirExpr dom =
-                    AeGraphExtractor.tryExtractDominating(
-                            id, v.meta(), state, nextVarId, rewrites, false);
-            if (dom != null && !AeGraphExtractor.sameVarRead(dom, v)) {
-                rewrites[0]++;
-                return new Res(dom, id);
+        int id = state.lookupVarValId(v.var(), v.meta());
+        boolean defDefined = !v.var().mayBeUndefined() || v.var().definitelyDefined();
+        if (v.meta().checkedType() == null && v.meta().wideningRank() < 0 && defDefined) {
+            AeGraphExtractor.Extracted better =
+                    AeGraphExtractor.tryExtractBetter(
+                            id,
+                            v.meta(),
+                            v,
+                            1,
+                            id,
+                            state,
+                            stmtSubExprs,
+                            nextVarId,
+                            rewrites,
+                            false,
+                            false);
+            if (better != null) {
+                return Res.pure(better.expr(), id, better.cost(), better.maxLeafId());
             }
+            return Res.pure(v, id);
         }
-        return new Res(v, id);
+        return pinNonDroppable(v, id, state);
     }
 
     private Res visitThisRef(HirExpr.ThisRef t, AeGraphState state) {
         int id =
-                state.intern(
-                        new AeGraphState.ThisKey(
-                                t.var() != null ? t.var().id() : -1, t.enclosingClassId()));
+                state.graph.addAndElaborate(
+                        ENode.read(
+                                ENode.Op.THIS_REF,
+                                (t.var() != null ? t.var().id() : -1) + "#" + t.enclosingClassId(),
+                                0,
+                                PrimitiveKind.NONE),
+                        true);
         state.registerThisRef(id, t);
-        state.shared.nonNullVals.add(id);
-        return new Res(t, id);
+        return Res.pure(t, id);
     }
 
     private Res visitDef(HirExpr.Def d, AeGraphState state) {
         boolean prevHoist = canHoistInCurrentStmt;
-        Res rhs = d.value() != null ? visit(d.value(), state) : new Res(null, state.internFresh());
+        Res rhs =
+                d.value() != null
+                        ? visit(d.value(), state)
+                        : freshOpaqueRes(null, PrimitiveKind.NONE, false, state);
         canHoistInCurrentStmt = prevHoist && canHoistInCurrentStmt;
         HirExpr.Def cur =
                 rhs.expr() != d.value()
                         ? new HirExpr.Def(d.name(), d.target(), d.var(), rhs.expr(), d.meta())
                         : d;
         if (d.var() != null && !d.var().isCaptured() && !d.var().cell()) {
+            boolean noOpWiden = isNoOpWidening(d.var().primitiveKind(), d.meta().wideningRank());
             boolean kindMatches =
                     rhs.expr() != null
-                            && d.meta().wideningRank() < 0
+                            && noOpWiden
                             && rhs.expr().meta().kind() == d.var().primitiveKind()
                             && rhs.expr().meta().wideningRank() < 0;
             if (kindMatches) {
                 state.bindVarToVal(d.var(), rhs.valId());
+                state.graph.markDroppableInScope(rhs.valId());
             } else {
                 state.bumpVar(d.var().id());
             }
         } else {
             noteEffect(fx.shallowEffectOf(cur), state);
         }
-        return new Res(cur, rhs.valId());
+        return pinStatementResult(cur, rhs.valId(), state);
     }
 
     private Res visitVarAssign(HirExpr.VarAssign a, AeGraphState state) {
@@ -304,26 +381,25 @@ final class AeGraphBuilder {
                                 a.meta())
                         : a;
         HirVar var = a.var();
-        // Any expression evaluated later in the same statement may read the newly assigned value
-        // of `var` and must not be hoisted ahead of this statement (BIP032 R5).
         canHoistInCurrentStmt = false;
         mutatedVarInStmt = true;
         if (var.isCaptured() || var.cell()) {
             noteEffect(fx.shallowEffectOf(cur), state);
-            return new Res(cur, state.internFresh());
+            return freshOpaqueRes(cur, cur.meta().kind(), false, state);
         }
         if (a.operator() == null
-                && a.meta().wideningRank() < 0
+                && isNoOpWidening(var.primitiveKind(), a.meta().wideningRank())
                 && rhs.expr().meta().kind() == var.primitiveKind()
                 && rhs.expr().meta().wideningRank() < 0) {
             state.bindVarToVal(var, rhs.valId());
-            return new Res(cur, rhs.valId());
+            state.graph.markDroppableInScope(rhs.valId());
+            return pinStatementResult(cur, rhs.valId(), state);
         }
         state.bumpVar(var.id());
         if (a.operator() != null) {
             currentStmtHasPriorEffect = true;
         }
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     // ---------------------------------------------------------------- heap fields & alias RLE
@@ -352,18 +428,30 @@ final class AeGraphBuilder {
                 && a.memberIndex() >= 0
                 && a.meta().wideningRank() < 0) {
             IrEffect.AliasClass alias = fx.aliasOf(cur.receiver());
-            state.recordFieldStore(
-                    new AeGraphState.FieldLoc(recv.valId(), a.classId(), a.memberIndex()),
-                    new AeGraphState.FieldStore(val.valId(), val.expr().meta().kind(), alias));
+            int ep = state.effectiveMemEpochFor(alias);
+            String sym =
+                    AeGraphState.babbleFieldSymbol(
+                            a.classId(), null, a.memberIndex(), a.memberName());
+            PrimitiveKind storedKind = val.expr().meta().kind();
+            state.graph.bindGvn(
+                    ENode.read(ENode.Op.FIELD_GET, sym, ep, storedKind, recv.valId()), val.valId());
+            if (storedKind.isPrimitive()) {
+                int boxedId =
+                        state.graph.addAndElaborate(
+                                ENode.convert(PrimitiveKind.NONE, val.valId()), true);
+                state.graph.bindGvn(
+                        ENode.read(ENode.Op.FIELD_GET, sym, ep, PrimitiveKind.NONE, recv.valId()),
+                        boxedId);
+            }
         }
-        return new Res(cur, val.valId());
+        return pinStatementResult(cur, val.valId(), state);
     }
 
     private Res visitJavaFieldAssign(HirExpr.JavaFieldAssign a, AeGraphState state) {
         Res recv =
                 a.receiver() != null && (!a.target().isStatic() || !a.pureStaticReceiver())
                         ? visit(a.receiver(), state)
-                        : new Res(a.receiver(), -1);
+                        : Res.pure(a.receiver(), -1);
         Res val = visit(a.value(), state);
         HirExpr.JavaFieldAssign cur =
                 (recv.expr() != a.receiver() || val.expr() != a.value())
@@ -384,12 +472,17 @@ final class AeGraphBuilder {
         if (a.operator() == null && a.meta().wideningRank() < 0) {
             IrEffect.AliasClass alias =
                     a.target().isStatic() ? IrEffect.AliasClass.SHARED : fx.aliasOf(cur.receiver());
-            int recvId = a.target().isStatic() ? -1 : recv.valId();
-            state.recordJavaFieldStore(
-                    new AeGraphState.JavaFieldLoc(recvId, a.target().field()),
-                    new AeGraphState.FieldStore(val.valId(), val.expr().meta().kind(), alias));
+            int ep = state.effectiveMemEpochFor(alias);
+            String sym = state.javaFieldSymbol(a.target().field());
+            PrimitiveKind storedKind = val.expr().meta().kind();
+            ENode key =
+                    a.target().isStatic()
+                            ? ENode.read(ENode.Op.JAVA_FIELD_GET, sym, ep, storedKind)
+                            : ENode.read(
+                                    ENode.Op.JAVA_FIELD_GET, sym, ep, storedKind, recv.valId());
+            state.graph.bindGvn(key, val.valId());
         }
-        return new Res(cur, val.valId());
+        return pinStatementResult(cur, val.valId(), state);
     }
 
     private Res visitThisFieldGet(HirExpr.ThisFieldGet g, AeGraphState state) {
@@ -408,11 +501,6 @@ final class AeGraphBuilder {
                                 g.definitelyDefined(),
                                 g.meta())
                         : g;
-        Res forwarded =
-                AeGraphExtractor.tryForwardThisField(cur, recv.valId(), state, nextVarId, rewrites);
-        if (forwarded != null) {
-            return forwarded;
-        }
         IrEffect eff = fx.shallowEffectOf(cur);
         boolean hasKnownField =
                 (cur.classId() >= 0 && cur.memberIndex() >= 0)
@@ -425,28 +513,26 @@ final class AeGraphBuilder {
                                 || (eff.kind() == IrEffect.Kind.READ
                                         && eff.deterministic()
                                         && eff.terminates()));
-        if (!eligible || state.shared.overBudget()) {
+        if (!eligible || state.graph.overBudget()) {
             noteEffect(eff, state);
-            return new Res(cur, state.internFresh());
+            return freshOpaqueRes(cur, cur.meta().kind(), false, state);
         }
         int epoch = state.effectiveMemEpochFor(eff.alias());
-        AeGraphState.ValueKey key =
-                new AeGraphState.FieldKey(
-                        recv.valId(),
+        String sym =
+                AeGraphState.babbleFieldSymbol(
                         cur.classId(),
                         cur.externalClassJvmName(),
                         cur.memberIndex(),
-                        cur.memberName(),
-                        cur.meta().kind(),
-                        epoch);
-        return finishValueNumbered(cur, key, eff, state);
+                        cur.memberName());
+        ENode node = ENode.read(ENode.Op.FIELD_GET, sym, epoch, cur.meta().kind(), recv.valId());
+        return finishAeGraphNode(cur, node, eff, 5, recv.valId(), state, true, true);
     }
 
     private Res visitJavaFieldGet(HirExpr.JavaFieldGet g, AeGraphState state) {
         Res recv =
                 g.receiver() != null && (!g.target().isStatic() || !g.pureStaticReceiver())
                         ? visit(g.receiver(), state)
-                        : new Res(g.receiver(), -1);
+                        : Res.pure(g.receiver(), -1);
         HirExpr.JavaFieldGet cur =
                 recv.expr() != g.receiver()
                         ? new HirExpr.JavaFieldGet(
@@ -456,12 +542,6 @@ final class AeGraphBuilder {
                                 g.target(),
                                 g.meta())
                         : g;
-        int recvId = cur.target().isStatic() ? -1 : recv.valId();
-        Res forwarded =
-                AeGraphExtractor.tryForwardJavaField(cur, recvId, state, nextVarId, rewrites);
-        if (forwarded != null) {
-            return forwarded;
-        }
         IrEffect eff = fx.shallowEffectOf(cur);
         boolean eligible =
                 cur.meta().checkedType() == null
@@ -470,15 +550,22 @@ final class AeGraphBuilder {
                                 || (eff.kind() == IrEffect.Kind.READ
                                         && eff.deterministic()
                                         && eff.terminates()));
-        if (!eligible || state.shared.overBudget()) {
+        if (!eligible || state.graph.overBudget()) {
             noteEffect(eff, state);
-            return new Res(cur, state.internFresh());
+            return freshOpaqueRes(cur, cur.meta().kind(), false, state);
         }
         int epoch = state.effectiveMemEpochFor(eff.alias());
-        AeGraphState.ValueKey key =
-                new AeGraphState.JavaFieldKey(
-                        recvId, cur.target().field(), cur.meta().kind(), epoch);
-        return finishValueNumbered(cur, key, eff, state);
+        String sym = state.javaFieldSymbol(cur.target().field());
+        ENode node =
+                cur.target().isStatic()
+                        ? ENode.read(ENode.Op.JAVA_FIELD_GET, sym, epoch, cur.meta().kind())
+                        : ENode.read(
+                                ENode.Op.JAVA_FIELD_GET,
+                                sym,
+                                epoch,
+                                cur.meta().kind(),
+                                recv.valId());
+        return finishAeGraphNode(cur, node, eff, 5, recv.valId(), state, true, false);
     }
 
     private Res visitArrayOp(HirExpr.ArrayOp op, AeGraphState state) {
@@ -488,11 +575,9 @@ final class AeGraphBuilder {
         for (int i = 0; i < op.args().size(); i++) {
             HirExpr old = op.args().get(i);
             Res r = visit(old, state);
-            argValIds.add(r.valId());
+            argValIds.add(r.operandValId());
             if (r.expr() != old) {
-                if (newArgs == null) {
-                    newArgs = new ArrayList<>(op.args());
-                }
+                if (newArgs == null) newArgs = new ArrayList<>(op.args());
                 newArgs.set(i, r.expr());
             }
         }
@@ -514,8 +599,10 @@ final class AeGraphBuilder {
         if (cur.kind() == LoweringTargets.ArrayOpKind.SIZE
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
-                && !state.shared.overBudget()) {
-            return finishValueNumbered(cur, new AeGraphState.ArrayLenKey(recv.valId()), eff, state);
+                && !state.graph.overBudget()) {
+            ENode node =
+                    ENode.read(ENode.Op.ARRAY_LEN, null, 0, PrimitiveKind.INT, recv.operandValId());
+            return finishAeGraphNode(cur, node, eff, 5, recv.operandValId(), state, true, false);
         }
         if (cur.kind() == LoweringTargets.ArrayOpKind.GET
                 && cur.inBounds()
@@ -523,17 +610,28 @@ final class AeGraphBuilder {
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
                 && eff.isReadFloatable()
-                && !state.shared.overBudget()) {
+                && !state.graph.overBudget()) {
             int epoch = state.effectiveMemEpochFor(eff.alias());
-            return finishValueNumbered(
+            ENode node =
+                    ENode.read(
+                            ENode.Op.ARRAY_GET,
+                            null,
+                            epoch,
+                            cur.meta().kind(),
+                            recv.operandValId(),
+                            argValIds.get(0));
+            return finishAeGraphNode(
                     cur,
-                    new AeGraphState.ArrayGetKey(
-                            recv.valId(), argValIds.get(0), cur.meta().kind(), epoch),
+                    node,
                     eff,
-                    state);
+                    5,
+                    Math.max(recv.operandValId(), argValIds.get(0)),
+                    state,
+                    true,
+                    false);
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitModuleExportGet(HirExpr.ModuleExportGet g, AeGraphState state) {
@@ -545,42 +643,48 @@ final class AeGraphBuilder {
         IrEffect eff = fx.shallowEffectOf(cur);
         if (cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
-                && !state.shared.overBudget()) {
-            AeGraphState.ValueKey key =
-                    new AeGraphState.ModuleExportKey(
-                            recv.valId(), cur.target().index(), cur.target().name());
-            return finishValueNumbered(cur, key, eff, state);
+                && !state.graph.overBudget()) {
+            String sym = cur.target().index() + "#" + cur.target().name();
+            ENode node =
+                    ENode.read(
+                            ENode.Op.MODULE_EXPORT_GET,
+                            sym,
+                            0,
+                            cur.meta().kind(),
+                            recv.operandValId());
+            return finishAeGraphNode(cur, node, eff, 5, recv.operandValId(), state, true, false);
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitNameRead(HirExpr.NameRead nr, AeGraphState state) {
         IrEffect eff = fx.shallowEffectOf(nr);
         if (nr.meta().checkedType() != null
                 || nr.meta().wideningRank() >= 0
-                || state.shared.overBudget()) {
+                || state.graph.overBudget()) {
             noteEffect(eff, state);
-            return new Res(nr, state.internFresh());
+            return freshOpaqueRes(nr, nr.meta().kind(), false, state);
         }
-        AeGraphState.ValueKey key;
         if (nr.finalBinding()) {
-            // A final name (a top-level function, a builtin such as byte or println) is numbered
-            // but never replaced by a dominating var or a $cseN temp: reading it is free, and
-            // backends dispatch calls on the name itself (direct calls, builtin conversions whose
-            // errors quote the call site's argument text).
-            return new Res(
-                    nr,
-                    state.intern(new AeGraphState.PureNameReadKey(nr.name(), nr.meta().kind())));
-        } else if (eff.isReadFloatable()) {
-            key =
-                    new AeGraphState.NameReadKey(
-                            nr.name(), nr.meta().kind(), state.effectiveMemEpochFor(eff.alias()));
-        } else {
-            noteEffect(eff, state);
-            return new Res(nr, state.internFresh());
+            // Final top-level names are value-numbered for call CSE & algebraic extraction.
+            int id =
+                    state.graph.addAndElaborate(
+                            ENode.read(ENode.Op.NAME_READ, nr.name(), -1, nr.meta().kind()), true);
+            state.registerFinalNameRead(id, nr);
+            return Res.pure(nr, id);
         }
-        return finishValueNumbered(nr, key, eff, state);
+        if (eff.isReadFloatable()) {
+            int ep = state.effectiveMemEpochFor(eff.alias());
+            ENode node = ENode.read(ENode.Op.NAME_READ, nr.name(), ep, nr.meta().kind());
+            return finishAeGraphNode(curName(nr), node, eff, 5, -1, state, true, false);
+        }
+        noteEffect(eff, state);
+        return freshOpaqueRes(nr, nr.meta().kind(), false, state);
+    }
+
+    private static HirExpr.NameRead curName(HirExpr.NameRead nr) {
+        return nr;
     }
 
     // ---------------------------------------------------------------- conversions & guards
@@ -596,26 +700,23 @@ final class AeGraphBuilder {
             rewrites[0]++;
             return visit(folded, state);
         }
-        Res simp = AeGraphExtractor.trySimplifyConvert(cur, op, state, fx, nextVarId, rewrites);
-        if (simp != null) {
-            return simp;
-        }
-        PrimitiveKind to = cur.targetKind();
         IrEffect eff = fx.shallowEffectOf(cur);
-        AeGraphState.ValueKey key = new AeGraphState.ConvertKey(to, op.valId());
-        Res res =
-                (cur.meta().checkedType() == null
-                                && cur.meta().wideningRank() < 0
-                                && !state.shared.overBudget())
-                        ? finishValueNumbered(cur, key, eff, state)
-                        : new Res(cur, state.internFresh());
-        if (to == PrimitiveKind.NONE && cur.operand().meta().kind().isPrimitive()) {
-            state.shared.boxedOrigins.putIfAbsent(
-                    res.valId(),
-                    new AeGraphState.BoxedOrigin(cur.operand().meta().kind(), op.valId()));
-            state.shared.nonNullVals.add(res.valId());
+        if (cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && !state.graph.overBudget()) {
+            ENode node = ENode.convert(cur.targetKind(), op.operandValId());
+            return finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    HirENodeSupport.opCost(ENode.Op.CONVERT) + op.exprCost(),
+                    op.maxLeafId(),
+                    state,
+                    true,
+                    true);
         }
-        return res;
+        noteEffect(eff, state);
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitWiden(HirExpr.Widen w, AeGraphState state) {
@@ -632,15 +733,20 @@ final class AeGraphBuilder {
         IrEffect eff = fx.shallowEffectOf(cur);
         if (cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
-                && !state.shared.overBudget()) {
-            return finishValueNumbered(
+                && !state.graph.overBudget()) {
+            ENode node = ENode.widen(cur.wideningRank(), cur.meta().kind(), op.operandValId());
+            return finishAeGraphNode(
                     cur,
-                    new AeGraphState.WidenKey(cur.wideningRank(), cur.meta().kind(), op.valId()),
+                    node,
                     eff,
-                    state);
+                    HirENodeSupport.opCost(ENode.Op.WIDEN) + op.exprCost(),
+                    op.maxLeafId(),
+                    state,
+                    true,
+                    true);
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitAs(HirExpr.As a, AeGraphState state) {
@@ -654,12 +760,35 @@ final class AeGraphBuilder {
                                 a.targetDescriptor(),
                                 a.meta())
                         : a;
-        Res simp = AeGraphExtractor.trySimplifyAs(cur, op, state, nextVarId, rewrites);
-        if (simp != null) {
-            return simp;
+        if (cur.samTarget() == null
+                && cur.targetDescriptor() != null
+                && cur.meta().kind().isPrimitive()
+                && cur.meta().wideningRank() < 0
+                && !state.graph.overBudget()) {
+            int id =
+                    state.graph.addAndElaborate(
+                            ENode.asCast(
+                                    cur.targetDescriptor(), cur.meta().kind(), op.operandValId()),
+                            false);
+            AeGraphExtractor.Extracted better =
+                    AeGraphExtractor.tryExtractBetter(
+                            id,
+                            org.babblelang.ir.hir.ExprMeta.of(cur.meta().line(), cur.meta().kind()),
+                            cur,
+                            3,
+                            op.maxLeafId(),
+                            state,
+                            stmtSubExprs,
+                            nextVarId,
+                            rewrites,
+                            false,
+                            false);
+            if (better != null) {
+                return Res.pure(better.expr(), id, better.cost(), better.maxLeafId());
+            }
         }
         noteEffect(fx.shallowEffectOf(cur), state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitNarrow(HirExpr.Narrow n, AeGraphState state) {
@@ -669,7 +798,56 @@ final class AeGraphBuilder {
                         ? new HirExpr.Narrow(
                                 op.expr(), n.narrowKind(), n.guardId(), n.targetDesc(), n.meta())
                         : n;
-        return AeGraphExtractor.handleNarrow(cur, op, state, nextVarId, rewrites);
+        String narrowKey =
+                ConversionRules.narrowKey(cur.narrowKind().name(), cur.guardId(), cur.targetDesc());
+        state.narrowTemplates.putIfAbsent(narrowKey, cur);
+        if (cur.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
+            if (cur.meta().bounds() != null) {
+                state.graph.recordBounds(op.valId(), cur.meta().bounds());
+            }
+            return op.exprDroppable()
+                    ? Res.pure(cur, op.valId(), op.exprCost(), op.maxLeafId())
+                    : new Res(
+                            cur,
+                            op.valId(),
+                            op.operandValId(),
+                            false,
+                            op.exprCost(),
+                            op.maxLeafId());
+        }
+        if (cur.meta().wideningRank() < 0 && !state.graph.overBudget()) {
+            boolean safeBoxedVar =
+                    cur.meta().kind().isPrimitive()
+                            && cur.operand() instanceof HirExpr.VarRead vr
+                            && vr.var().primitiveKind() == PrimitiveKind.NONE
+                            && !vr.var().isCaptured()
+                            && !vr.var().cell();
+            int id =
+                    state.graph.addAndElaborate(
+                            ENode.narrow(narrowKey, cur.meta().kind(), op.operandValId()),
+                            safeBoxedVar);
+            if (cur.meta().kind().isPrimitive()) {
+                AeGraphExtractor.Extracted better =
+                        AeGraphExtractor.tryExtractBetter(
+                                id,
+                                org.babblelang.ir.hir.ExprMeta.of(
+                                        cur.meta().line(), cur.meta().kind()),
+                                cur,
+                                3,
+                                op.maxLeafId(),
+                                state,
+                                stmtSubExprs,
+                                nextVarId,
+                                rewrites,
+                                false,
+                                false);
+                if (better != null) {
+                    return Res.pure(better.expr(), id, better.cost(), better.maxLeafId());
+                }
+            }
+            return Res.impureSameVal(cur, id);
+        }
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitNonNull(HirExpr.NonNull nn, AeGraphState state) {
@@ -678,11 +856,42 @@ final class AeGraphBuilder {
                 op.expr() != nn.operand()
                         ? new HirExpr.NonNull(op.expr(), nn.expectedType(), nn.meta())
                         : nn;
+        if (cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && !state.graph.overBudget()) {
+            int id =
+                    state.graph.addAndElaborate(
+                            ENode.nonNull(cur.meta().kind(), op.operandValId()), false);
+            AeGraphExtractor.Extracted better =
+                    AeGraphExtractor.tryExtractBetter(
+                            id,
+                            org.babblelang.ir.hir.ExprMeta.of(cur.meta().line(), cur.meta().kind()),
+                            cur,
+                            3,
+                            op.maxLeafId(),
+                            state,
+                            stmtSubExprs,
+                            nextVarId,
+                            rewrites,
+                            false,
+                            false);
+            if (better != null) {
+                return Res.pure(better.expr(), id, better.cost(), better.maxLeafId());
+            }
+            noteEffect(fx.shallowEffectOf(cur), state);
+            return Res.impureSameVal(cur, id);
+        }
         noteEffect(fx.shallowEffectOf(cur), state);
-        int id = state.internFresh();
-        state.shared.nonNullVals.add(id);
-        AeGraphExtractor.recordNonNullOrigin(cur, op, id, state);
-        return new Res(cur, id);
+        int id =
+                state.graph.addOpaque(
+                        null,
+                        cur.meta().kind(),
+                        false,
+                        true,
+                        cur.meta().kind().isPrimitive(),
+                        null);
+        stmtSubExprs.put(id, new AeGraphExtractor.SubExpr(cur, 2, false));
+        return Res.impureSameVal(cur, id);
     }
 
     // ---------------------------------------------------------------- unary, binary & calls
@@ -698,25 +907,18 @@ final class AeGraphBuilder {
             rewrites[0]++;
             return visit(folded, state);
         }
-        HirExpr alg = AeGraphExtractor.tryAlgebraicAndIdentity(cur, module);
-        if (alg != null) {
-            rewrites[0]++;
-            return visit(alg, state);
-        }
         IrEffect eff = fx.shallowEffectOf(cur);
-        if (eff.isPureFloatable()
-                && AeGraphExtractor.isCseReturnable(cur.meta())
+        ENode.Op uop = HirENodeSupport.toUnaryOp(cur);
+        if (uop != null
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
-                && !state.shared.overBudget()) {
-            return finishValueNumbered(
-                    cur,
-                    new AeGraphState.UnaryKey(cur.op(), cur.meta().kind(), op.valId()),
-                    eff,
-                    state);
+                && !state.graph.overBudget()) {
+            ENode node = ENode.unary(uop, cur.meta().kind(), op.operandValId());
+            int origCost = HirENodeSupport.opCost(uop) + op.exprCost();
+            return finishAeGraphNode(cur, node, eff, origCost, op.maxLeafId(), state, true, true);
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitBinary(HirExpr.Binary b, AeGraphState state) {
@@ -732,57 +934,95 @@ final class AeGraphBuilder {
             rewrites[0]++;
             return visit(folded, state);
         }
-        HirExpr.Binary canceled =
-                (HirPurity.isPureNothrowTerminating(cur.left(), module)
-                                && HirPurity.isPureNothrowTerminating(cur.right(), module))
-                        ? AeGraphExtractor.tryCancelUnaryComparison(
-                                cur, l.valId(), r.valId(), state, nextVarId, rewrites)
-                        : null;
-        if (canceled != null) {
-            rewrites[0]++;
-            return visit(canceled, state);
-        }
-        HirExpr alg = AeGraphExtractor.tryAlgebraicAndIdentity(cur, module);
-        if (alg != null) {
-            rewrites[0]++;
-            return visit(alg, state);
-        }
-        IrEffect eff = fx.shallowEffectOf(cur);
-        if (eff.isPureFloatable()
-                && AeGraphExtractor.isCseReturnable(cur.meta())
+        // Preserve `impure mod 1 -> (impure; 0)` / `impure mod -1 -> (impure; 0)`
+        if (cur.op() == HirExpr.BinaryOp.MOD
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
-                && !state.shared.overBudget()) {
-            boolean strConcat =
-                    cur.op() == HirExpr.BinaryOp.ADD
-                            && cur.left().meta().stringType()
-                            && cur.right().meta().stringType();
-            int lid = l.valId();
-            int rid = r.valId();
-            if (AeGraphExtractor.isCommutative(cur.op(), strConcat) && lid > rid) {
-                int t = lid;
-                lid = rid;
-                rid = t;
+                && HirPurity.isIntegralKind(cur.meta().kind())
+                && cur.left().meta().kind() == cur.meta().kind()
+                && cur.right().meta().kind() == cur.meta().kind()
+                && !l.exprDroppable()) {
+            Long rVal = HirConstFolder.asIntegral(HirRewriter.unwrapTransparent(cur.right()));
+            if (rVal != null && (rVal == 1L || rVal == -1L)) {
+                Object zeroVal =
+                        cur.meta().kind() == PrimitiveKind.LONG ? (Object) 0L : Integer.valueOf(0);
+                HirExpr zero = new HirExpr.Const(zeroVal, cur.meta());
+                rewrites[0]++;
+                return visit(
+                        new HirExpr.Block(
+                                List.of(cur.left(), zero),
+                                false,
+                                new String[0],
+                                List.of(),
+                                -1,
+                                cur.meta()),
+                        state);
             }
-            AeGraphState.ValueKey key =
-                    new AeGraphState.BinaryKey(cur.op(), strConcat, cur.meta().kind(), lid, rid);
-            return finishValueNumbered(cur, key, eff, state);
+        }
+        IrEffect eff = fx.shallowEffectOf(cur);
+        if (cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && !state.graph.overBudget()) {
+            ENode node = buildBinaryENode(cur, l.operandValId(), r.operandValId());
+            if (node != null) {
+                int origCost = HirENodeSupport.opCost(node.op()) + l.exprCost() + r.exprCost();
+                int maxLeaf = Math.max(l.maxLeafId(), r.maxLeafId());
+                return finishAeGraphNode(cur, node, eff, origCost, maxLeaf, state, true, true);
+            }
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
+    }
+
+    private ENode buildBinaryENode(HirExpr.Binary cur, int lid, int rid) {
+        ENode.Op algOp = HirENodeSupport.toArithmeticOrBitwiseOp(cur);
+        if (algOp != null) {
+            return ENode.binary(algOp, cur.meta().kind(), lid, rid);
+        }
+        if (HirENodeSupport.isLowerableComparison(cur)) {
+            return ENode.binary(
+                    HirENodeSupport.toComparisonOp(cur.op()), PrimitiveKind.BOOL, lid, rid);
+        }
+        if (cur.op() == HirExpr.BinaryOp.ADD
+                && cur.left().meta().stringType()
+                && cur.right().meta().stringType()
+                && cur.left().meta().wideningRank() < 0
+                && cur.right().meta().wideningRank() < 0) {
+            return ENode.binary(ENode.Op.STR_ADD, PrimitiveKind.NONE, lid, rid);
+        }
+        if ((cur.meta().kind() == PrimitiveKind.FLOAT || cur.meta().kind() == PrimitiveKind.DOUBLE)
+                && cur.left().meta().kind() == cur.meta().kind()
+                && cur.right().meta().kind() == cur.meta().kind()
+                && cur.left().meta().wideningRank() < 0
+                && cur.right().meta().wideningRank() < 0) {
+            ENode.Op fop =
+                    switch (cur.op()) {
+                        case ADD -> ENode.Op.ADD;
+                        case SUB -> ENode.Op.SUB;
+                        case MUL -> ENode.Op.MUL;
+                        case DIV -> ENode.Op.DIV;
+                        default -> null;
+                    };
+            if (fop != null) {
+                return ENode.binary(fop, cur.meta().kind(), lid, rid);
+            }
+        }
+        return null;
     }
 
     private Res visitJavaMethodCall(HirExpr.JavaMethodCall jm, AeGraphState state) {
         Res recv =
                 jm.receiver() != null && (!jm.target().isStatic() || !jm.pureStaticReceiver())
                         ? visit(jm.receiver(), state)
-                        : new Res(jm.receiver(), -1);
+                        : Res.pure(jm.receiver(), -1);
         List<Integer> argIds = new ArrayList<>(jm.args().size());
+        int argCostSum = curCostOfRecv(jm, recv);
         List<HirExpr> newArgs = null;
         for (int i = 0; i < jm.args().size(); i++) {
             HirExpr old = jm.args().get(i);
             Res ar = visit(old, state);
-            argIds.add(ar.valId());
+            argIds.add(ar.operandValId());
+            argCostSum += ar.exprCost();
             if (ar.expr() != old) {
                 if (newArgs == null) newArgs = new ArrayList<>(jm.args());
                 newArgs.set(i, ar.expr());
@@ -804,84 +1044,64 @@ final class AeGraphBuilder {
             rewrites[0]++;
             return visit(folded, state);
         }
-        HirExpr alg = AeGraphExtractor.tryAlgebraicAndIdentity(cur, module);
-        if (alg != null) {
-            rewrites[0]++;
-            return visit(alg, state);
-        }
         IrEffect eff = fx.shallowEffectOf(cur);
         Method m = cur.target().method();
-        boolean algUnary = HirEGraphCodec.isAlgebraicUnaryJavaEligible(cur, module);
-        boolean idem = algUnary && HirPurity.isIdempotentCall(cur, module);
-        boolean mono = algUnary && HirPurity.isMonotoneCall(cur, module);
-        boolean inj = algUnary && HirPurity.isInjectiveCall(cur, module);
-        String unarySym =
-                algUnary ? HirEGraphCodec.javaMethodSymbol(cur.target().isStatic(), m) : null;
-        int unaryArgId = algUnary ? (cur.target().isStatic() ? argIds.get(0) : recv.valId()) : -1;
-        HirExpr unaryArgExpr =
-                algUnary ? (cur.target().isStatic() ? cur.args().get(0) : cur.receiver()) : null;
-        if (idem && eff.isPureFloatable()) {
-            AeGraphState.UnaryCallOrigin io = state.shared.unaryCallOrigins.get(unaryArgId);
-            if (io != null && io.idempotent() && unarySym.equals(io.callSymbol())) {
-                HirExpr dom =
-                        AeGraphExtractor.tryExtractDominating(
-                                unaryArgId, cur.meta(), state, nextVarId, rewrites, false);
-                if (dom != null) {
-                    rewrites[0]++;
-                    return new Res(dom, unaryArgId);
-                }
-            }
+        String sym = HirENodeSupport.javaMethodSymbol(cur.target().isStatic(), m);
+        boolean algUnary = HirENodeSupport.isAlgebraicUnaryJavaEligible(cur, module);
+        if (algUnary) {
+            state.callTemplates.putIfAbsent(sym, cur);
+            state.graph.registerCallProps(
+                    sym,
+                    new EGraph.CallProps(
+                            HirPurity.isIdempotentCall(cur, module),
+                            false,
+                            cur.meta().isCommutative(),
+                            false,
+                            HirPurity.isMonotoneCall(cur, module),
+                            HirPurity.isInjectiveCall(cur, module)));
+        } else if (cur.meta().isCommutative() && argIds.size() == 2 && cur.target().isStatic()) {
+            state.graph.registerCallProps(
+                    sym, new EGraph.CallProps(false, false, true, false, false, false));
         }
-        if (eff.isPureFloatable()
-                && AeGraphExtractor.isCseReturnable(cur.meta())
-                && cur.meta().checkedType() == null
+        boolean canValueNumber =
+                (eff.isPureFloatable() && AeGraphExtractor.isCseReturnable(cur.meta())) || algUnary;
+        if (canValueNumber
                 && cur.meta().wideningRank() < 0
-                && !state.shared.overBudget()) {
-            boolean comm = cur.meta().isCommutative();
-            List<Integer> canonArgs = AeGraphExtractor.canonicalArgs(argIds, comm);
-            int recvId = cur.target().isStatic() ? -1 : recv.valId();
-            AeGraphState.ValueKey key =
-                    new AeGraphState.CallJavaKey(recvId, m, cur.meta().kind(), canonArgs);
-            Res res = finishValueNumbered(cur, key, eff, state);
-            if (algUnary && unaryArgExpr != null) {
-                state.shared.unaryCallOrigins.putIfAbsent(
-                        res.valId(),
-                        new AeGraphState.UnaryCallOrigin(
-                                unarySym,
-                                unaryArgId,
-                                unaryArgExpr.meta().kind(),
-                                unaryArgExpr.meta().stringType(),
-                                idem,
-                                mono,
-                                inj));
-            }
-            return res;
+                && (cur.meta().checkedType() == null || algUnary)
+                && !state.graph.overBudget()) {
+            int[] callArgs =
+                    cur.target().isStatic()
+                            ? AeGraphExtractor.toIntArray(argIds)
+                            : prepend(recv.operandValId(), argIds);
+            ENode node = ENode.call(sym, cur.meta().kind(), callArgs);
+            boolean allowCse =
+                    eff.isPureFloatable()
+                            && AeGraphExtractor.isCseReturnable(cur.meta())
+                            && cur.meta().checkedType() == null;
+            return finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    HirENodeSupport.opCost(ENode.Op.CALL) + argCostSum,
+                    maxOf(callArgs),
+                    state,
+                    allowCse,
+                    algUnary);
         }
         noteEffect(eff, state);
-        int freshId = state.internFresh();
-        if (algUnary && unaryArgExpr != null) {
-            state.shared.unaryCallOrigins.putIfAbsent(
-                    freshId,
-                    new AeGraphState.UnaryCallOrigin(
-                            unarySym,
-                            unaryArgId,
-                            unaryArgExpr.meta().kind(),
-                            unaryArgExpr.meta().stringType(),
-                            idem,
-                            mono,
-                            inj));
-        }
-        return new Res(cur, freshId);
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitDirectBabbleCall(HirExpr.DirectBabbleCall dc, AeGraphState state) {
         HirExpr newCallee = visit(dc.callee(), state).expr();
         List<Integer> argIds = new ArrayList<>(dc.args().size());
+        int argCostSum = 0;
         List<HirExpr> newArgs = null;
         for (int i = 0; i < dc.args().size(); i++) {
             HirExpr old = dc.args().get(i);
             Res ar = visit(old, state);
-            argIds.add(ar.valId());
+            argIds.add(ar.operandValId());
+            argCostSum += ar.exprCost();
             if (ar.expr() != old) {
                 if (newArgs == null) newArgs = new ArrayList<>(dc.args());
                 newArgs.set(i, ar.expr());
@@ -897,80 +1117,47 @@ final class AeGraphBuilder {
                                 dc.binding(),
                                 dc.meta())
                         : dc;
-        HirExpr alg = AeGraphExtractor.tryAlgebraicAndIdentity(cur, module);
-        if (alg != null) {
-            rewrites[0]++;
-            return visit(alg, state);
-        }
         IrEffect eff = fx.shallowEffectOf(cur);
-        boolean algUnary = HirEGraphCodec.isAlgebraicUnaryBabbleEligible(cur, module);
-        boolean idem = algUnary && HirPurity.isIdempotentCall(cur, module);
-        boolean mono = algUnary && HirPurity.isMonotoneCall(cur, module);
-        boolean inj = algUnary && HirPurity.isInjectiveCall(cur, module);
-        String unarySym =
-                algUnary
-                        ? (cur.externalTarget() != null
-                                ? "babble-ext#" + cur.externalTarget().canonicalKey()
-                                : "babble#" + cur.targetFunctionId())
-                        : null;
-        if (idem && eff.isPureFloatable()) {
-            int argId = argIds.get(0);
-            AeGraphState.UnaryCallOrigin io = state.shared.unaryCallOrigins.get(argId);
-            if (io != null && io.idempotent() && unarySym.equals(io.callSymbol())) {
-                HirExpr dom =
-                        AeGraphExtractor.tryExtractDominating(
-                                argId, cur.meta(), state, nextVarId, rewrites, false);
-                if (dom != null) {
-                    rewrites[0]++;
-                    return new Res(dom, argId);
-                }
+        String sym = HirENodeSupport.babbleCallSymbol(cur);
+        boolean algUnary = HirENodeSupport.isAlgebraicUnaryBabbleEligible(cur, module);
+        boolean comm = AeGraphExtractor.isCommutativeBabbleCall(cur, module);
+        if (algUnary || comm) {
+            if (algUnary) {
+                state.callTemplates.putIfAbsent(sym, cur);
             }
+            state.graph.registerCallProps(
+                    sym,
+                    new EGraph.CallProps(
+                            algUnary && HirPurity.isIdempotentCall(cur, module),
+                            false,
+                            comm,
+                            false,
+                            algUnary && HirPurity.isMonotoneCall(cur, module),
+                            algUnary && HirPurity.isInjectiveCall(cur, module)));
         }
-        if (eff.isPureFloatable()
-                && AeGraphExtractor.isCseReturnable(cur.meta())
+        boolean canValueNumber =
+                (eff.isPureFloatable() && AeGraphExtractor.isCseReturnable(cur.meta())) || algUnary;
+        if (canValueNumber
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
                 && (cur.binding() == null || cur.binding().isIdentityPositional())
-                && !state.shared.overBudget()) {
-            boolean comm = AeGraphExtractor.isCommutativeBabbleCall(cur, module);
-            List<Integer> canonArgs = AeGraphExtractor.canonicalArgs(argIds, comm);
-            String extKey =
-                    cur.externalTarget() != null ? cur.externalTarget().canonicalKey() : null;
-            AeGraphState.ValueKey key =
-                    new AeGraphState.CallBabbleKey(
-                            cur.targetFunctionId(), extKey, cur.meta().kind(), canonArgs);
-            Res res = finishValueNumbered(cur, key, eff, state);
-            if (algUnary) {
-                HirExpr a0 = cur.args().get(0);
-                state.shared.unaryCallOrigins.putIfAbsent(
-                        res.valId(),
-                        new AeGraphState.UnaryCallOrigin(
-                                unarySym,
-                                argIds.get(0),
-                                a0.meta().kind(),
-                                a0.meta().stringType(),
-                                idem,
-                                mono,
-                                inj));
-            }
-            return res;
+                && !state.graph.overBudget()) {
+            int[] callArgs = AeGraphExtractor.toIntArray(argIds);
+            ENode node = ENode.call(sym, cur.meta().kind(), callArgs);
+            boolean allowCse =
+                    eff.isPureFloatable() && AeGraphExtractor.isCseReturnable(cur.meta());
+            return finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    HirENodeSupport.opCost(ENode.Op.CALL) + argCostSum,
+                    maxOf(callArgs),
+                    state,
+                    allowCse,
+                    algUnary);
         }
         noteEffect(eff, state);
-        int freshId = state.internFresh();
-        if (algUnary) {
-            HirExpr a0 = cur.args().get(0);
-            state.shared.unaryCallOrigins.putIfAbsent(
-                    freshId,
-                    new AeGraphState.UnaryCallOrigin(
-                            unarySym,
-                            argIds.get(0),
-                            a0.meta().kind(),
-                            a0.meta().stringType(),
-                            idem,
-                            mono,
-                            inj));
-        }
-        return new Res(cur, freshId);
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitDirectStaticMethodCall(HirExpr.DirectStaticMethodCall sc, AeGraphState state) {
@@ -980,7 +1167,7 @@ final class AeGraphBuilder {
         for (int i = 0; i < sc.args().size(); i++) {
             HirExpr old = sc.args().get(i);
             Res ar = visit(old, state);
-            argIds.add(ar.valId());
+            argIds.add(ar.operandValId());
             if (ar.expr() != old) {
                 if (newArgs == null) newArgs = new ArrayList<>(sc.args());
                 newArgs.set(i, ar.expr());
@@ -1004,18 +1191,22 @@ final class AeGraphBuilder {
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
                 && (cur.binding() == null || cur.binding().isIdentityPositional())
-                && !state.shared.overBudget()) {
-            boolean comm = HirPurity.isCommutativeCall(cur, module);
-            List<Integer> canonArgs = AeGraphExtractor.canonicalArgs(argIds, comm);
-            String extKey =
-                    cur.externalTarget() != null ? cur.externalTarget().canonicalKey() : null;
-            AeGraphState.ValueKey key =
-                    new AeGraphState.CallBabbleKey(
-                            cur.targetFunctionId(), extKey, cur.meta().kind(), canonArgs);
-            return finishValueNumbered(cur, key, eff, state);
+                && !state.graph.overBudget()) {
+            String sym =
+                    cur.externalTarget() != null
+                            ? "static-ext#" + cur.externalTarget().canonicalKey()
+                            : "static#" + cur.targetFunctionId();
+            if (HirPurity.isCommutativeCall(cur, module)) {
+                state.graph.registerCallProps(
+                        sym, new EGraph.CallProps(false, false, true, false, false, false));
+            }
+            int[] callArgs = AeGraphExtractor.toIntArray(argIds);
+            ENode node = ENode.call(sym, cur.meta().kind(), callArgs);
+            return finishAeGraphNode(
+                    cur, node, eff, 10 + callArgs.length, maxOf(callArgs), state, true, false);
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitDirectThisMethodCall(HirExpr.DirectThisMethodCall mc, AeGraphState state) {
@@ -1025,7 +1216,7 @@ final class AeGraphBuilder {
         for (int i = 0; i < mc.args().size(); i++) {
             HirCallArg old = mc.args().get(i);
             Res ar = visit(old.value(), state);
-            argIds.add(ar.valId());
+            argIds.add(ar.operandValId());
             if (ar.expr() != old.value()) {
                 if (newArgs == null) newArgs = new ArrayList<>(mc.args());
                 newArgs.set(i, old.withValue(ar.expr()));
@@ -1055,21 +1246,21 @@ final class AeGraphBuilder {
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
                 && (cur.binding() == null || cur.binding().isIdentityPositional())
-                && !state.shared.overBudget()) {
+                && !state.graph.overBudget()) {
             HirFunction fn = module.function(cur.targetFunctionId());
             boolean comm =
                     cur.meta().isCommutative()
                             || (fn != null && fn.effects().has(Effect.COMMUTATIVE));
-            AeGraphState.ValueKey key =
-                    new AeGraphState.CallMethodKey(
-                            recv.valId(),
-                            cur.targetFunctionId(),
-                            cur.meta().kind(),
-                            AeGraphExtractor.canonicalArgs(argIds, comm));
-            return finishValueNumbered(cur, key, eff, state);
+            int[] args =
+                    comm && argIds.size() == 2 && argIds.get(0) > argIds.get(1)
+                            ? new int[] {recv.operandValId(), argIds.get(1), argIds.get(0)}
+                            : prepend(recv.operandValId(), argIds);
+            ENode node = ENode.call("meth#" + cur.targetFunctionId(), cur.meta().kind(), args);
+            return finishAeGraphNode(
+                    cur, node, eff, 10 + args.length, maxOf(args), state, true, false);
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitInterfaceCall(HirExpr.InterfaceCall ic, AeGraphState state) {
@@ -1079,7 +1270,7 @@ final class AeGraphBuilder {
         for (int i = 0; i < ic.args().size(); i++) {
             HirExpr old = ic.args().get(i);
             Res ar = visit(old, state);
-            argIds.add(ar.valId());
+            argIds.add(ar.operandValId());
             if (ar.expr() != old) {
                 if (newArgs == null) newArgs = new ArrayList<>(ic.args());
                 newArgs.set(i, ar.expr());
@@ -1100,7 +1291,7 @@ final class AeGraphBuilder {
                         : ic;
         IrEffect eff = fx.shallowEffectOf(cur);
         boolean nonNullRecv =
-                state.shared.nonNullVals.contains(recv.valId())
+                state.graph.isNonNull(recv.valId())
                         || cur.receiver() instanceof HirExpr.VarRead
                         || cur.receiver() instanceof HirExpr.Narrow;
         if (eff.kind() == IrEffect.Kind.PURE
@@ -1111,22 +1302,25 @@ final class AeGraphBuilder {
                 && cur.meta().wideningRank() < 0
                 && (cur.binding() == null || cur.binding().isIdentityPositional())
                 && allImmutableInputs(cur.receiver(), cur.args())
-                && !state.shared.overBudget()) {
+                && !state.graph.overBudget()) {
             boolean comm = cur.meta().isCommutative();
-            List<PrimitiveKind> paramKinds =
-                    cur.signature() != null ? List.of(cur.signature().parameterKinds()) : List.of();
-            AeGraphState.ValueKey key =
-                    new AeGraphState.CallInterfaceKey(
-                            recv.valId(),
-                            cur.interfaceTypeId(),
-                            cur.memberName(),
-                            paramKinds,
-                            cur.meta().kind(),
-                            AeGraphExtractor.canonicalArgs(argIds, comm));
-            return finishValueNumbered(cur, key, eff, state);
+            int[] args =
+                    comm && argIds.size() == 2 && argIds.get(0) > argIds.get(1)
+                            ? new int[] {recv.operandValId(), argIds.get(1), argIds.get(0)}
+                            : prepend(recv.operandValId(), argIds);
+            StringBuilder sym = new StringBuilder("iface#");
+            sym.append(cur.interfaceTypeId()).append('#').append(cur.memberName());
+            if (cur.signature() != null) {
+                for (PrimitiveKind pk : cur.signature().parameterKinds()) {
+                    sym.append(':').append(pk.ordinal());
+                }
+            }
+            ENode node = ENode.call(sym.toString(), cur.meta().kind(), args);
+            return finishAeGraphNode(
+                    cur, node, eff, 10 + args.length, maxOf(args), state, true, false);
         }
         noteEffect(eff, state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private boolean allImmutableInputs(HirExpr recv, List<HirExpr> args) {
@@ -1147,12 +1341,13 @@ final class AeGraphBuilder {
         if (b.isTransparentSingleExpr()) {
             return visit(b.statements().get(0), state);
         }
-        // Scope block-local declarations so they never leak to sibling/following statements!
-        AeGraphState blockState = state.childScope();
+        state.enterScope();
         List<HirVar> extraVars = new ArrayList<>();
         int[] lastVal = {-1};
-        List<HirExpr> ns = rewriteStmtList(b.statements(), blockState, false, extraVars, lastVal);
-        state.absorbBranchEffects(blockState);
+        List<HirExpr> ns = rewriteStmtList(b.statements(), state, false, extraVars, lastVal);
+        AeGraphState.ScopeFrame blockFrame = state.exitScope();
+        state.absorbBranchEffects(blockFrame);
+
         List<HirVar> allDecl = b.declaredVars();
         if (!extraVars.isEmpty()) {
             allDecl = new ArrayList<>(b.declaredVars().size() + extraVars.size());
@@ -1197,25 +1392,25 @@ final class AeGraphBuilder {
                 break;
             }
         }
-        int resId =
-                (prefixPure
-                                && lastVal[0] >= 0
-                                && nb.innerWideningRank() < 0
-                                && nb.meta().wideningRank() < 0
-                                && !nb.statements().isEmpty()
-                                && nb.statements().get(nb.statements().size() - 1).meta().kind()
-                                        == nb.meta().kind())
-                        ? lastVal[0]
-                        : state.internFresh();
-        return new Res(nb, resId);
+        if (prefixPure
+                && lastVal[0] >= 0
+                && nb.innerWideningRank() < 0
+                && nb.meta().wideningRank() < 0
+                && !nb.statements().isEmpty()
+                && nb.statements().get(nb.statements().size() - 1).meta().kind()
+                        == nb.meta().kind()) {
+            boolean drop = fx.effectOf(nb).isRemovableIfUnused();
+            return drop ? Res.pure(nb, lastVal[0]) : pinStatementResult(nb, lastVal[0], state);
+        }
+        return freshOpaqueRes(nb, nb.meta().kind(), false, state);
     }
 
-    private HirExpr visitBranchExpr(HirExpr branch, AeGraphState branchState) {
+    private HirExpr visitBranchExpr(HirExpr branch, AeGraphState state) {
         if (branch == null) return null;
         if (branch instanceof HirExpr.Block b && !b.isTransparentSingleExpr()) {
-            return visitBlock(b, branchState).expr();
+            return visitBlock(b, state).expr();
         }
-        List<HirExpr> wrapped = rewriteBody(List.of(branch), branchState, true);
+        List<HirExpr> wrapped = rewriteBody(List.of(branch), state, true);
         return wrapped.size() == 1 ? wrapped.get(0) : branch;
     }
 
@@ -1223,16 +1418,16 @@ final class AeGraphBuilder {
         Res cond = visit(i.cond(), state);
         canHoistInCurrentStmt = false;
 
-        AeGraphState thenState = state.childScope();
-        HirExpr nt = visitBranchExpr(i.thenBranch(), thenState);
-        AeGraphState elseState = state.childScope();
-        HirExpr ne = visitBranchExpr(i.elseBranch(), elseState);
+        state.enterScope();
+        HirExpr nt = visitBranchExpr(i.thenBranch(), state);
+        AeGraphState.ScopeFrame thenFrame = state.exitScope();
 
-        // Keep canHoistInCurrentStmt = false for the remainder of the current statement so a
-        // subsequent pure expression cannot be hoisted ahead of mutations in either branch
-        // (BIP032 round 20).
-        state.absorbBranchEffects(thenState);
-        state.absorbBranchEffects(elseState);
+        state.enterScope();
+        HirExpr ne = visitBranchExpr(i.elseBranch(), state);
+        AeGraphState.ScopeFrame elseFrame = state.exitScope();
+
+        state.absorbBranchEffects(thenFrame);
+        state.absorbBranchEffects(elseFrame);
         currentStmtHasPriorEffect = true;
 
         HirExpr.If rebuilt =
@@ -1242,9 +1437,9 @@ final class AeGraphBuilder {
         HirExpr pruned = HirConstFolder.tryPruneIf(rebuilt);
         if (pruned != null) {
             rewrites[0]++;
-            return new Res(pruned, state.internFresh());
+            return freshOpaqueRes(pruned, pruned.meta().kind(), false, state);
         }
-        return new Res(rebuilt, state.internFresh());
+        return freshOpaqueRes(rebuilt, rebuilt.meta().kind(), false, state);
     }
 
     private Res visitMatch(HirExpr.Match m, AeGraphState state) {
@@ -1253,16 +1448,15 @@ final class AeGraphBuilder {
 
         boolean changed = scrut.expr() != m.scrutinee();
         List<HirExpr.MatchArm> narms = new ArrayList<>(m.arms().size());
-        List<AeGraphState> branchStates = new ArrayList<>();
+        List<AeGraphState.ScopeFrame> branchFrames = new ArrayList<>();
         for (HirExpr.MatchArm arm : m.arms()) {
-            AeGraphState armState = state.childScope();
+            state.enterScope();
             HirPattern np =
-                    HirRewriter.rewritePattern(
-                            arm.pattern(), child -> visit(child, armState).expr());
-            for (HirVar bv : arm.boundVars()) armState.bumpVar(bv.id());
-            HirExpr ng = arm.guard() != null ? visit(arm.guard(), armState).expr() : null;
-            HirExpr nb = visit(arm.body(), armState).expr();
-            branchStates.add(armState);
+                    HirRewriter.rewritePattern(arm.pattern(), child -> visit(child, state).expr());
+            for (HirVar bv : arm.boundVars()) state.bumpVar(bv.id());
+            HirExpr ng = arm.guard() != null ? visit(arm.guard(), state).expr() : null;
+            HirExpr nb = visit(arm.body(), state).expr();
+            branchFrames.add(state.exitScope());
             if (np != arm.pattern() || ng != arm.guard() || nb != arm.body()) {
                 changed = true;
                 narms.add(
@@ -1274,17 +1468,17 @@ final class AeGraphBuilder {
         }
         HirExpr.MatchElse ne = m.elseArm();
         if (ne != null) {
-            AeGraphState elseState = state.childScope();
-            if (ne.var() != null) elseState.bumpVar(ne.var().id());
-            HirExpr neb = visit(ne.body(), elseState).expr();
-            branchStates.add(elseState);
+            state.enterScope();
+            if (ne.var() != null) state.bumpVar(ne.var().id());
+            HirExpr neb = visit(ne.body(), state).expr();
+            branchFrames.add(state.exitScope());
             if (neb != ne.body()) {
                 changed = true;
                 ne = new HirExpr.MatchElse(ne.var(), neb, ne.bodyWideningRank(), ne.line());
             }
         }
-        for (AeGraphState bs : branchStates) {
-            state.absorbBranchEffects(bs);
+        for (AeGraphState.ScopeFrame bf : branchFrames) {
+            state.absorbBranchEffects(bf);
         }
         currentStmtHasPriorEffect = true;
 
@@ -1298,7 +1492,7 @@ final class AeGraphBuilder {
             HirExpr folded = HirConstFolder.tryFoldConstMatch(sc, rebuilt, module);
             if (folded != null) {
                 rewrites[0]++;
-                return new Res(folded, state.internFresh());
+                return freshOpaqueRes(folded, folded.meta().kind(), false, state);
             }
         }
         if (unwrappedScrut instanceof HirExpr.EnumConstRef ecr
@@ -1309,7 +1503,7 @@ final class AeGraphBuilder {
                 return visit(folded, state);
             }
         }
-        return new Res(rebuilt, state.internFresh());
+        return freshOpaqueRes(rebuilt, rebuilt.meta().kind(), false, state);
     }
 
     private Res visitWhile(HirExpr.While w, AeGraphState state) {
@@ -1321,15 +1515,16 @@ final class AeGraphBuilder {
         AeGraphExtractor.applySubtreeWriteBarriers(w.body(), fx, state);
 
         canHoistInCurrentStmt = false;
-        AeGraphState loopState = state.childScope();
-        HirExpr nc = visit(w.cond(), loopState).expr();
-        HirExpr nb = visit(w.body(), loopState).expr();
-        state.absorbBranchEffects(loopState);
+        state.enterScope();
+        HirExpr nc = visit(w.cond(), state).expr();
+        HirExpr nb = visit(w.body(), state).expr();
+        AeGraphState.ScopeFrame loopFrame = state.exitScope();
+        state.absorbBranchEffects(loopFrame);
         currentStmtHasPriorEffect = true;
 
         HirExpr.While rebuilt =
                 (nc == w.cond() && nb == w.body()) ? w : new HirExpr.While(nc, nb, w.meta());
-        return new Res(rebuilt, state.internFresh());
+        return freshOpaqueRes(rebuilt, rebuilt.meta().kind(), false, state);
     }
 
     private Res visitFor(HirExpr.For f, AeGraphState state) {
@@ -1352,20 +1547,18 @@ final class AeGraphBuilder {
         state.bumpVars(loopMod);
         if (f.countedRange() == null
                 && f.target() != null
-                && f.target().kind() != org.babblelang.analysis.model.LoweringTargets.ForKind.ARRAY
-                && f.target().kind()
-                        != org.babblelang.analysis.model.LoweringTargets.ForKind.COUNTED_RANGE
+                && f.target().kind() != LoweringTargets.ForKind.ARRAY
+                && f.target().kind() != LoweringTargets.ForKind.COUNTED_RANGE
                 && (!f.meta().effects().isHermetic()
-                        || f.target().kind()
-                                != org.babblelang.analysis.model.LoweringTargets.ForKind
-                                        .JAVA_ITERABLE)) {
+                        || f.target().kind() != LoweringTargets.ForKind.JAVA_ITERABLE)) {
             noteEffect(IrEffect.IMPURE_THROW, state);
         }
         for (HirExpr s : f.body()) AeGraphExtractor.applySubtreeWriteBarriers(s, fx, state);
 
-        AeGraphState loopState = state.childScope();
-        List<HirExpr> nb = rewriteBody(f.body(), loopState, true);
-        state.absorbBranchEffects(loopState);
+        state.enterScope();
+        List<HirExpr> nb = rewriteBody(f.body(), state, true);
+        AeGraphState.ScopeFrame loopFrame = state.exitScope();
+        state.absorbBranchEffects(loopFrame);
         currentStmtHasPriorEffect = true;
 
         HirExpr.For rebuilt =
@@ -1381,28 +1574,27 @@ final class AeGraphBuilder {
                                 f.elemSamTarget(),
                                 ncr,
                                 f.meta());
-        return new Res(rebuilt, state.internFresh());
+        return freshOpaqueRes(rebuilt, rebuilt.meta().kind(), false, state);
     }
 
     private Res visitTry(HirExpr.Try t, AeGraphState state) {
-        // Exception-handler dominance safety: nothing computed inside tryBody dominates catches or
-        // finallyBody!
-        AeGraphState tryState = state.childScope();
-        List<HirExpr> ntb = rewriteBody(t.tryBody(), tryState, true);
+        state.enterScope();
+        List<HirExpr> ntb = rewriteBody(t.tryBody(), state, true);
+        AeGraphState.ScopeFrame tryFrame = state.exitScope();
 
         Set<Integer> tryMod = new HashSet<>();
         for (HirExpr s : t.tryBody()) HirPurity.collectModifiedVars(s, tryMod);
 
         List<HirExpr.HirCatch> ncs = null;
-        List<AeGraphState> catchStates = new ArrayList<>();
+        List<AeGraphState.ScopeFrame> catchFrames = new ArrayList<>();
         for (int idx = 0; idx < t.catches().size(); idx++) {
             HirExpr.HirCatch cc = t.catches().get(idx);
-            AeGraphState catchState = state.childScope();
-            catchState.bumpVars(tryMod);
-            for (IrEffect b : tryState.writeBarriers) catchState.applyMemoryBarrier(b);
-            if (cc.var() != null) catchState.bumpVar(cc.var().id());
-            List<HirExpr> ncb = rewriteBody(cc.body(), catchState, true);
-            catchStates.add(catchState);
+            state.enterScope();
+            state.bumpVars(tryMod);
+            for (IrEffect b : tryFrame.writeBarriers()) state.applyMemoryBarrier(b);
+            if (cc.var() != null) state.bumpVar(cc.var().id());
+            List<HirExpr> ncb = rewriteBody(cc.body(), state, true);
+            catchFrames.add(state.exitScope());
             if (ncb != cc.body()) {
                 if (ncs == null) ncs = new ArrayList<>(t.catches());
                 ncs.set(
@@ -1419,14 +1611,15 @@ final class AeGraphBuilder {
             }
         }
 
-        state.absorbBranchEffects(tryState);
-        for (AeGraphState cs : catchStates) state.absorbBranchEffects(cs);
+        state.absorbBranchEffects(tryFrame);
+        for (AeGraphState.ScopeFrame cf : catchFrames) state.absorbBranchEffects(cf);
 
         List<HirExpr> nfb = t.finallyBody();
         if (t.hasFinally()) {
-            AeGraphState finState = state.childScope();
-            nfb = rewriteBody(t.finallyBody(), finState, true);
-            state.absorbBranchEffects(finState);
+            state.enterScope();
+            nfb = rewriteBody(t.finallyBody(), state, true);
+            AeGraphState.ScopeFrame finFrame = state.exitScope();
+            state.absorbBranchEffects(finFrame);
         }
         currentStmtHasPriorEffect = true;
 
@@ -1447,15 +1640,16 @@ final class AeGraphBuilder {
                                 t.finallyNothrow(),
                                 t.hasFinally(),
                                 t.meta());
-        return new Res(rebuilt, state.internFresh());
+        return freshOpaqueRes(rebuilt, rebuilt.meta().kind(), false, state);
     }
 
     private Res visitLogic(HirExpr.Logic l, AeGraphState state) {
         Res left = visit(l.left(), state);
         canHoistInCurrentStmt = false;
-        AeGraphState rightState = state.childScope();
-        HirExpr nr = visit(l.right(), rightState).expr();
-        state.absorbBranchEffects(rightState);
+        state.enterScope();
+        HirExpr nr = visit(l.right(), state).expr();
+        AeGraphState.ScopeFrame rightFrame = state.exitScope();
+        state.absorbBranchEffects(rightFrame);
         HirExpr.Logic cur =
                 (left.expr() == l.left() && nr == l.right())
                         ? l
@@ -1465,23 +1659,24 @@ final class AeGraphBuilder {
             rewrites[0]++;
             return visit(folded, state);
         }
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitSafeCall(HirExpr.SafeCall sc, AeGraphState state) {
         Res recv = visit(sc.receiver(), state);
         canHoistInCurrentStmt = false;
-        AeGraphState argState = state.childScope();
+        state.enterScope();
         List<HirCallArg> newArgs = null;
         for (int i = 0; i < sc.args().size(); i++) {
             HirCallArg a = sc.args().get(i);
-            HirExpr nv = visit(a.value(), argState).expr();
+            HirExpr nv = visit(a.value(), state).expr();
             if (nv != a.value()) {
                 if (newArgs == null) newArgs = new ArrayList<>(sc.args());
                 newArgs.set(i, a.withValue(nv));
             }
         }
-        state.absorbBranchEffects(argState);
+        AeGraphState.ScopeFrame argFrame = state.exitScope();
+        state.absorbBranchEffects(argFrame);
         noteEffect(IrEffect.IMPURE_THROW, state);
         HirExpr.SafeCall rebuilt =
                 (recv.expr() == sc.receiver() && newArgs == null)
@@ -1497,14 +1692,9 @@ final class AeGraphBuilder {
                                 sc.babbleSig(),
                                 sc.callSite(),
                                 sc.meta());
-        return new Res(rebuilt, state.internFresh());
+        return freshOpaqueRes(rebuilt, rebuilt.meta().kind(), false, state);
     }
 
-    /**
-     * {@code literally (...)} ({@code BIP048-D5}): never entered nor value-numbered (a fresh value
-     * each time, so never CSE'd); everything it may write is forgotten, and a full memory barrier
-     * stands where it runs.
-     */
     private Res visitLiterally(HirExpr.Literally l, AeGraphState state) {
         Set<Integer> mod = new HashSet<>();
         HirPurity.collectModifiedVars(l.body(), mod);
@@ -1515,53 +1705,138 @@ final class AeGraphBuilder {
         if (!mod.isEmpty()) {
             mutatedVarInStmt = true;
         }
-        return new Res(l, state.internFresh());
+        return freshOpaqueRes(l, l.meta().kind(), false, state);
     }
 
     private Res visitGeneric(HirExpr expr, AeGraphState state) {
         HirExpr cur = HirRewriter.rewriteChildren(expr, child -> visit(child, state).expr());
         noteEffect(fx.shallowEffectOf(cur), state);
-        return new Res(cur, state.internFresh());
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
-    // ---------------------------------------------------------------- shared helpers
+    // ---------------------------------------------------------------- shared AeGraph helpers
 
-    private Res finishValueNumbered(
-            HirExpr cur, AeGraphState.ValueKey key, IrEffect eff, AeGraphState state) {
+    private Res finishAeGraphNode(
+            HirExpr cur,
+            ENode node,
+            IrEffect shallowEff,
+            int origCost,
+            int origMaxLeafId,
+            AeGraphState state,
+            boolean allowCse,
+            boolean allowReconstruct) {
         IrEffect fullEff = fx.effectOf(cur);
-        boolean subtreeSafe =
+        boolean subtreeSafeForGvn =
                 fullEff.kind() == IrEffect.Kind.PURE || fullEff.kind() == IrEffect.Kind.READ;
-        if (!subtreeSafe) {
-            noteEffect(eff, state);
-            return new Res(cur, state.internFresh());
-        }
-        Integer existing = state.lookup(key);
-        if (existing != null) {
-            HirExpr dom =
-                    AeGraphExtractor.tryExtractDominating(
-                            existing, cur.meta(), state, nextVarId, rewrites, true);
-            if (dom != null) {
-                rewrites[0]++;
-                return new Res(dom, existing);
+        boolean droppable =
+                fullEff.isRemovableIfUnused()
+                        || (fullEff.kind() == IrEffect.Kind.PURE
+                                && HirPurity.isPureNothrowTerminating(cur, module));
+        boolean allKidsDroppable = true;
+        for (int i = 0; i < node.arity(); i++) {
+            if (!state.graph.isDroppable(node.child(i))) {
+                allKidsDroppable = false;
+                break;
             }
-            noteEffect(eff, state);
-            return new Res(cur, existing);
         }
-        int id = state.intern(key);
-        boolean safeToHoist =
-                canHoistInCurrentStmt
-                        && currentScope != null
-                        && currentStmtIndex >= 0
-                        && AeGraphExtractor.isWorthCse(cur)
-                        && !AeGraphExtractor.containsNarrow(cur)
-                        && (fullEff.isPureFloatable() || !currentStmtHasPriorEffect);
-        if (safeToHoist) {
+        boolean nodeDroppable = droppable && allKidsDroppable;
+        boolean allowGvn =
+                subtreeSafeForGvn
+                        && fullEff.deterministic()
+                        && (nodeDroppable
+                                || fullEff.terminates()
+                                || cur instanceof HirExpr.InterfaceCall);
+
+        int id = state.graph.addAndElaborate(node, nodeDroppable, allowGvn);
+        if (cur.meta().bounds() != null) {
+            state.graph.recordBounds(id, cur.meta().bounds());
+        }
+        if (cur.meta().stringType()) {
+            state.stringClasses.add(id);
+        }
+
+        AeGraphExtractor.Extracted better =
+                AeGraphExtractor.tryExtractBetter(
+                        id,
+                        cur.meta(),
+                        cur,
+                        origCost,
+                        origMaxLeafId,
+                        state,
+                        stmtSubExprs,
+                        nextVarId,
+                        rewrites,
+                        allowCse && allowGvn,
+                        allowReconstruct);
+        if (better != null) {
+            boolean betterDrop =
+                    fx.effectOf(better.expr()).isRemovableIfUnused()
+                            || HirPurity.isPureNothrowTerminating(better.expr(), module);
+            return betterDrop
+                    ? Res.pure(better.expr(), id, better.cost(), better.maxLeafId())
+                    : Res.impureSameVal(better.expr(), id, better.cost(), better.maxLeafId());
+        }
+
+        if (allowCse
+                && allowGvn
+                && canHoistInCurrentStmt
+                && currentScope != null
+                && currentStmtIndex >= 0
+                && AeGraphExtractor.isWorthCse(cur)
+                && !AeGraphExtractor.containsNarrow(cur)
+                && (fullEff.isPureFloatable() || !currentStmtHasPriorEffect)) {
             state.registerCseCandidate(
                     new AeGraphState.CseCandidate(
                             id, cur, currentScope, currentStmtIndex, fullEff));
         }
-        noteEffect(eff, state);
-        return new Res(cur, id);
+        noteEffect(shallowEff, state);
+        stmtSubExprs.put(id, new AeGraphExtractor.SubExpr(cur, origCost, nodeDroppable));
+        if (!nodeDroppable) {
+            return Res.impureSameVal(cur, id, origCost, origMaxLeafId);
+        }
+        return Res.pure(cur, id, origCost, origMaxLeafId);
+    }
+
+    private static boolean isNoOpWidening(PrimitiveKind kind, int rank) {
+        return rank < 0 || (rank >= 1 && kind.numericRank() == rank);
+    }
+
+    private static int curCostOfRecv(HirExpr.JavaMethodCall jm, Res recv) {
+        return (!jm.target().isStatic() && jm.receiver() != null) ? recv.exprCost() : 0;
+    }
+
+    private Res freshOpaqueRes(
+            HirExpr expr, PrimitiveKind kind, boolean droppable, AeGraphState state) {
+        boolean isStr = expr != null && expr.meta().stringType();
+        int id =
+                state.graph.addOpaque(
+                        null,
+                        kind,
+                        droppable,
+                        false,
+                        kind.isPrimitive() || isStr,
+                        expr != null ? expr.meta().bounds() : null);
+        if (expr != null) {
+            stmtSubExprs.put(id, new AeGraphExtractor.SubExpr(expr, 1, droppable));
+        }
+        return droppable ? Res.pure(expr, id) : Res.impureSameVal(expr, id);
+    }
+
+    private Res pinNonDroppable(HirExpr expr, int valId, AeGraphState state) {
+        int pinnedId =
+                state.graph.addOpaque(
+                        null,
+                        expr.meta().kind(),
+                        false,
+                        false,
+                        expr.meta().kind().isPrimitive() || expr.meta().stringType(),
+                        expr.meta().bounds());
+        stmtSubExprs.put(pinnedId, new AeGraphExtractor.SubExpr(expr, 1, false));
+        return new Res(expr, valId, pinnedId, false, 1, pinnedId);
+    }
+
+    private Res pinStatementResult(HirExpr expr, int valId, AeGraphState state) {
+        return pinNonDroppable(expr, valId, state);
     }
 
     private void noteEffect(IrEffect eff, AeGraphState state) {
@@ -1572,16 +1847,20 @@ final class AeGraphBuilder {
         }
     }
 
-    private List<HirExpr> visitExprList(List<HirExpr> exprs, AeGraphState state) {
-        List<HirExpr> copy = null;
-        for (int i = 0; i < exprs.size(); i++) {
-            HirExpr old = exprs.get(i);
-            HirExpr nw = visit(old, state).expr();
-            if (nw != old) {
-                if (copy == null) copy = new ArrayList<>(exprs);
-                copy.set(i, nw);
-            }
+    private static int[] prepend(int first, List<Integer> rest) {
+        int[] out = new int[rest.size() + 1];
+        out[0] = first;
+        for (int i = 0; i < rest.size(); i++) {
+            out[i + 1] = rest.get(i);
         }
-        return copy != null ? copy : exprs;
+        return out;
+    }
+
+    private static int maxOf(int[] arr) {
+        int m = -1;
+        for (int v : arr) {
+            if (v > m) m = v;
+        }
+        return m;
     }
 }

@@ -127,7 +127,8 @@ public final class AlgebraicRules {
                 out.addAndUnion(id, ENode.binary(ENode.Op.SUB, n.kind(), b, ln.child(0)));
             }
         }
-        // Constant-gathering reassociation: (x + c1) + c2 -> x + (c1 + c2), (x - c1) + c2 -> x + (c2 - c1)
+        // Constant-gathering reassociation: (x + c1) + c2 -> x + (c1 + c2), (x - c1) + c2 -> x +
+        // (c2 - c1)
         Long vb = integralValue(g, b);
         if (vb != null) {
             for (ENode left : g.nodesIn(a)) {
@@ -143,7 +144,8 @@ public final class AlgebraicRules {
                             return;
                         }
                         int cId = g.addHelper(integralConst(n.kind(), sum));
-                        out.addAndUnion(id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
+                        out.addAndUnion(
+                                id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
                     }
                 } else if (left.op() == ENode.Op.SUB) {
                     Long c1 = integralValue(g, left.child(1));
@@ -154,7 +156,52 @@ public final class AlgebraicRules {
                             return;
                         }
                         int cId = g.addHelper(integralConst(n.kind(), diff));
-                        out.addAndUnion(id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
+                        out.addAndUnion(
+                                id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
+                    } else {
+                        Long c0 = integralValue(g, left.child(0));
+                        if (c0 != null) {
+                            long sum = wrapIntegral(n.kind(), c0 + vb);
+                            if (sum == 0L) {
+                                out.addAndUnion(
+                                        id, ENode.unary(ENode.Op.NEG, n.kind(), left.child(1)));
+                            } else {
+                                int cId = g.addHelper(integralConst(n.kind(), sum));
+                                out.addAndUnion(
+                                        id,
+                                        ENode.binary(ENode.Op.SUB, n.kind(), cId, left.child(1)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Two-sided constant-gathering: (x + c1) + (y + c2) -> (x + y) + (c1 + c2)
+        for (ENode left : g.nodesIn(a)) {
+            if (left.op() == ENode.Op.ADD && left.kind() == n.kind()) {
+                Long c1 = integralValue(g, left.child(1));
+                if (c1 == null) {
+                    continue;
+                }
+                for (ENode right : g.nodesIn(b)) {
+                    if (right.op() == ENode.Op.ADD && right.kind() == n.kind()) {
+                        Long c2 = integralValue(g, right.child(1));
+                        if (c2 != null) {
+                            long sum = wrapIntegral(n.kind(), c1 + c2);
+                            int xy =
+                                    g.addHelper(
+                                            ENode.binary(
+                                                    ENode.Op.ADD,
+                                                    n.kind(),
+                                                    left.child(0),
+                                                    right.child(0)));
+                            if (sum == 0L) {
+                                out.union(id, xy);
+                            } else {
+                                int cId = g.addHelper(integralConst(n.kind(), sum));
+                                out.addAndUnion(id, ENode.binary(ENode.Op.ADD, n.kind(), xy, cId));
+                            }
+                        }
                     }
                 }
             }
@@ -229,7 +276,8 @@ public final class AlgebraicRules {
             out.addAndUnion(id, integralConst(n.kind(), 0L));
             return;
         }
-        // Cross-statement wraparound-sound inverse cancellation: (x + y) - y -> x, (x + y) - x -> y
+        // Cross-statement wraparound-sound inverse cancellation:
+        // (x + y) - y -> x, (x + y) - x -> y, (x - y) - x -> -y
         int fb = g.find(b);
         if (g.isDroppable(b)) {
             for (ENode left : g.nodesIn(a)) {
@@ -242,6 +290,11 @@ public final class AlgebraicRules {
                         out.union(id, left.child(1));
                         return;
                     }
+                } else if (left.op() == ENode.Op.SUB
+                        && left.kind() == n.kind()
+                        && g.find(left.child(0)) == fb) {
+                    out.addAndUnion(id, ENode.unary(ENode.Op.NEG, n.kind(), left.child(1)));
+                    return;
                 }
             }
         }
@@ -267,7 +320,8 @@ public final class AlgebraicRules {
                             return;
                         }
                         int cId = g.addHelper(integralConst(n.kind(), diff));
-                        out.addAndUnion(id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
+                        out.addAndUnion(
+                                id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
                     }
                 } else if (left.op() == ENode.Op.SUB) {
                     Long c1 = integralValue(g, left.child(1));
@@ -278,7 +332,52 @@ public final class AlgebraicRules {
                             return;
                         }
                         int cId = g.addHelper(integralConst(n.kind(), sum));
-                        out.addAndUnion(id, ENode.binary(ENode.Op.SUB, n.kind(), left.child(0), cId));
+                        out.addAndUnion(
+                                id, ENode.binary(ENode.Op.SUB, n.kind(), left.child(0), cId));
+                    } else {
+                        Long c0 = integralValue(g, left.child(0));
+                        if (c0 != null) {
+                            long diff = wrapIntegral(n.kind(), c0 - vb);
+                            if (diff == 0L) {
+                                out.addAndUnion(
+                                        id, ENode.unary(ENode.Op.NEG, n.kind(), left.child(1)));
+                            } else {
+                                int cId = g.addHelper(integralConst(n.kind(), diff));
+                                out.addAndUnion(
+                                        id,
+                                        ENode.binary(ENode.Op.SUB, n.kind(), cId, left.child(1)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Two-sided constant-gathering: (x + c1) - (y + c2) -> (x - y) + (c1 - c2)
+        for (ENode left : g.nodesIn(a)) {
+            if (left.op() == ENode.Op.ADD && left.kind() == n.kind()) {
+                Long c1 = integralValue(g, left.child(1));
+                if (c1 == null) {
+                    continue;
+                }
+                for (ENode right : g.nodesIn(b)) {
+                    if (right.op() == ENode.Op.ADD && right.kind() == n.kind()) {
+                        Long c2 = integralValue(g, right.child(1));
+                        if (c2 != null) {
+                            long diff = wrapIntegral(n.kind(), c1 - c2);
+                            int xy =
+                                    g.addHelper(
+                                            ENode.binary(
+                                                    ENode.Op.SUB,
+                                                    n.kind(),
+                                                    left.child(0),
+                                                    right.child(0)));
+                            if (diff == 0L) {
+                                out.union(id, xy);
+                            } else {
+                                int cId = g.addHelper(integralConst(n.kind(), diff));
+                                out.addAndUnion(id, ENode.binary(ENode.Op.ADD, n.kind(), xy, cId));
+                            }
+                        }
                     }
                 }
             }
@@ -317,7 +416,38 @@ public final class AlgebraicRules {
                     if (c1 != null) {
                         long prod = wrapIntegral(n.kind(), c1 * vb);
                         int cId = g.addHelper(integralConst(n.kind(), prod));
-                        out.addAndUnion(id, ENode.binary(ENode.Op.MUL, n.kind(), left.child(0), cId));
+                        out.addAndUnion(
+                                id, ENode.binary(ENode.Op.MUL, n.kind(), left.child(0), cId));
+                    }
+                }
+            }
+        }
+        // Two-sided constant-gathering: (x * c1) * (y * c2) -> (x * y) * (c1 * c2)
+        for (ENode left : g.nodesIn(a)) {
+            if (left.op() == ENode.Op.MUL && left.kind() == n.kind()) {
+                Long c1 = integralValue(g, left.child(1));
+                if (c1 == null) {
+                    continue;
+                }
+                for (ENode right : g.nodesIn(b)) {
+                    if (right.op() == ENode.Op.MUL && right.kind() == n.kind()) {
+                        Long c2 = integralValue(g, right.child(1));
+                        if (c2 != null) {
+                            long prod = wrapIntegral(n.kind(), c1 * c2);
+                            int xy =
+                                    g.addHelper(
+                                            ENode.binary(
+                                                    ENode.Op.MUL,
+                                                    n.kind(),
+                                                    left.child(0),
+                                                    right.child(0)));
+                            if (prod == 1L) {
+                                out.union(id, xy);
+                            } else {
+                                int cId = g.addHelper(integralConst(n.kind(), prod));
+                                out.addAndUnion(id, ENode.binary(ENode.Op.MUL, n.kind(), xy, cId));
+                            }
+                        }
                     }
                 }
             }
@@ -529,8 +659,7 @@ public final class AlgebraicRules {
 
     // ---------------------------------------------------------------- boolean & string rules
 
-    private static void booleanRules(
-            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+    private static void booleanRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() == ENode.Op.NOT && n.kind() == PrimitiveKind.BOOL) {
             for (ENode inner : g.nodesIn(n.child(0))) {
                 if (inner.op() == ENode.Op.NOT && inner.kind() == PrimitiveKind.BOOL) {
@@ -646,7 +775,8 @@ public final class AlgebraicRules {
             if (left.op() == ENode.Op.STR_ADD) {
                 int yz =
                         g.addHelper(
-                                ENode.binary(ENode.Op.STR_ADD, PrimitiveKind.NONE, left.child(1), b));
+                                ENode.binary(
+                                        ENode.Op.STR_ADD, PrimitiveKind.NONE, left.child(1), b));
                 out.addAndUnion(
                         id, ENode.binary(ENode.Op.STR_ADD, PrimitiveKind.NONE, left.child(0), yz));
             }
@@ -899,7 +1029,8 @@ public final class AlgebraicRules {
             }
             for (ENode left : g.nodesIn(a)) {
                 if (left.op() == n.op()) {
-                    int yz = g.addHelper(ENode.binary(n.op(), PrimitiveKind.BOOL, left.child(1), b));
+                    int yz =
+                            g.addHelper(ENode.binary(n.op(), PrimitiveKind.BOOL, left.child(1), b));
                     out.addAndUnion(
                             id, ENode.binary(n.op(), PrimitiveKind.BOOL, left.child(0), yz));
                 }

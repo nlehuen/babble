@@ -242,12 +242,22 @@ fn f (n:int) -> int {nothrow idempotent monotone injective unique}
 ```
 
 ```hir
-;; hir -O1,-O2 fn=f
+;; hir -O1 fn=f
 fn f (n:int) -> int {nothrow idempotent monotone injective unique}
   (block
     (def n#2 var(n#1))
     (literally (block (*:int var(n#2) 2:int)))
     var(n#2))
+  var(n#1)
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (n:int) -> int {nothrow idempotent monotone injective unique}
+  (block
+    (def n#2 var(n#1))
+    (literally (block (*:int var(n#2) 2:int)))
+    var(n#1))
   var(n#1)
 ```
 
@@ -283,6 +293,6 @@ fn f (n:int) -> int {nothrow idempotent monotone injective unique}
   (block
     (def n#2 var(n#1))
     (literally (block (*:int var(n#2) 2:int)))
-    var(n#2))
+    var(n#1))
   var(n#1)
 ```

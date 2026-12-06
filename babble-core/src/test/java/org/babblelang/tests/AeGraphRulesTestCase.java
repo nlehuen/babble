@@ -26,20 +26,24 @@ public class AeGraphRulesTestCase {
 
         // (x + 10) - 10 == x
         int xPlus10 = g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, x, c1), true);
-        int back = g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, xPlus10, c1), true);
+        int back =
+                g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, xPlus10, c1), true);
         Assertions.assertEquals(x, back);
 
         // (x - y) + y == x and (x + y) - x == y
         int xMinusY = g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, x, y), true);
         Assertions.assertEquals(
-                x, g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, xMinusY, y), true));
+                x,
+                g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, xMinusY, y), true));
         int xPlusY = g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, x, y), true);
         Assertions.assertEquals(
-                y, g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, xPlusY, x), true));
+                y,
+                g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, xPlusY, x), true));
 
         // (x + 10) + 20 == x + 30
         int c30 = g.addConst(30, PrimitiveKind.INT);
-        int xPlus30 = g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, x, c30), true);
+        int xPlus30 =
+                g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, x, c30), true);
         int chain =
                 g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, xPlus10, c2), true);
         Assertions.assertEquals(xPlus30, chain);
@@ -85,19 +89,23 @@ public class AeGraphRulesTestCase {
 
         int notX = ag.addAndElaborate(ENode.unary(ENode.Op.BIT_NOT, PrimitiveKind.INT, x), true);
         Assertions.assertEquals(
-                x, ag.addAndElaborate(ENode.unary(ENode.Op.BIT_NOT, PrimitiveKind.INT, notX), true));
+                x,
+                ag.addAndElaborate(ENode.unary(ENode.Op.BIT_NOT, PrimitiveKind.INT, notX), true));
         Assertions.assertEquals(
                 zero,
-                ag.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, zero), true));
+                ag.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, zero), true));
         Assertions.assertEquals(
                 x,
                 ag.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, m1), true));
         Assertions.assertEquals(
                 zero,
-                ag.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, notX), true));
+                ag.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, notX), true));
         Assertions.assertEquals(
                 m1,
-                ag.addAndElaborate(ENode.binary(ENode.Op.BIT_OR, PrimitiveKind.INT, x, notX), true));
+                ag.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_OR, PrimitiveKind.INT, x, notX), true));
         Assertions.assertEquals(
                 notX,
                 ag.addAndElaborate(ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, x, m1), true));
@@ -105,12 +113,15 @@ public class AeGraphRulesTestCase {
         // (x ^ y) ^ y == x
         int xy = ag.addAndElaborate(ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, x, y), true);
         Assertions.assertEquals(
-                x, ag.addAndElaborate(ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, xy, y), true));
+                x,
+                ag.addAndElaborate(ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, xy, y), true));
 
         // (x & 255) & 15 == x & 15
         int x255 =
-                ag.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, c255), true);
-        int x15 = ag.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, c15), true);
+                ag.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, c255), true);
+        int x15 =
+                ag.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, x, c15), true);
         Assertions.assertEquals(
                 x15,
                 ag.addAndElaborate(
@@ -128,10 +139,12 @@ public class AeGraphRulesTestCase {
         // Long shift by 32 is NOT identity, shift by 64 IS identity
         int lx = ag.addOpaque("lx", PrimitiveKind.LONG, true, false, true, null);
         int c64 = ag.addConst(64, PrimitiveKind.INT);
-        int shl32 = ag.addAndElaborate(ENode.binary(ENode.Op.SHL, PrimitiveKind.LONG, lx, c32), true);
+        int shl32 =
+                ag.addAndElaborate(ENode.binary(ENode.Op.SHL, PrimitiveKind.LONG, lx, c32), true);
         Assertions.assertNotEquals(lx, shl32);
         Assertions.assertEquals(
-                lx, ag.addAndElaborate(ENode.binary(ENode.Op.SHL, PrimitiveKind.LONG, lx, c64), true));
+                lx,
+                ag.addAndElaborate(ENode.binary(ENode.Op.SHL, PrimitiveKind.LONG, lx, c64), true));
 
         // Cyclic EGraph gets the exact same bitwise rules via AlgebraicRules.optimizerRules()
         EGraph cg = new EGraph();
@@ -152,7 +165,8 @@ public class AeGraphRulesTestCase {
         Assertions.assertTrue(g.isNonNull(boxed));
 
         // unbox(box(x)) -> x
-        Assertions.assertEquals(x, g.addAndElaborate(ENode.convert(PrimitiveKind.INT, boxed), true));
+        Assertions.assertEquals(
+                x, g.addAndElaborate(ENode.convert(PrimitiveKind.INT, boxed), true));
         // box(x) as int -> x
         Assertions.assertEquals(
                 x,
@@ -182,7 +196,8 @@ public class AeGraphRulesTestCase {
         // nonnull(box(x)):obj -> box(x); nonnull(box(x)):int -> x
         Assertions.assertEquals(
                 boxed, g.addAndElaborate(ENode.nonNull(PrimitiveKind.NONE, boxed), true));
-        Assertions.assertEquals(x, g.addAndElaborate(ENode.nonNull(PrimitiveKind.INT, boxed), true));
+        Assertions.assertEquals(
+                x, g.addAndElaborate(ENode.nonNull(PrimitiveKind.INT, boxed), true));
 
         // Lossless widen chain: widen[long](widen[int](b:byte)) -> widen[long](b)
         int b = g.addOpaque("b", PrimitiveKind.BYTE, true, false, true, null);
@@ -195,7 +210,9 @@ public class AeGraphRulesTestCase {
         int d = g.addOpaque("d", PrimitiveKind.DOUBLE, true, false, true, null);
         int dZero = g.addConst(0.0, PrimitiveKind.DOUBLE);
         Assertions.assertNotEquals(
-                d, g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.DOUBLE, d, dZero), true));
+                d,
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.DOUBLE, d, dZero), true));
         Assertions.assertNull(
                 g.constantOf(
                         g.addAndElaborate(

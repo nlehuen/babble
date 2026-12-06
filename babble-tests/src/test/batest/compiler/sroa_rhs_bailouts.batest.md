@@ -67,8 +67,7 @@ fn run (fl:bool) -> int {pure unique}
   (def p (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (if var(fl) (set p (record-new Pair 4:int 5:int)))
   (set q (record-new Vec3 2.0:double 3.0:double 4.0:double))
-  (set tmp (box 1:int))
-  (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) (get-field (nonnull var(q)).x))) (nonnull var(tmp))) (if (==:bool null null) 0:int 1:int))
+  (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) (get-field (nonnull var(q)).x))) 1:int) (if (==:bool null null) 0:int 1:int))
 ```
 
 ## SROA verification bailouts: typed def/assign, value-used assign, and statement if/else

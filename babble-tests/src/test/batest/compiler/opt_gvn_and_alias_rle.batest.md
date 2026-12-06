@@ -38,7 +38,7 @@ fn cseComm (a:int, b:int, flag:bool) -> int {nothrow unique}
   (if var(flag)
     (block
       (def $cse0 (*:int var(a) var(b)))
-      (+:int (+:int (+:int var(x) var(x)) var($cse0)) var($cse0)))
+      (+:int var($cse0) (+:int (+:int var(x) var(x)) var($cse0))))
     (+:int var(x) var(x)))
 ```
 
@@ -76,7 +76,7 @@ fn absTwice (x:double, xs:obj) -> double {nothrow unique}
   (block
     (def $cse0 (array-op SIZE var(xs)))
     (def $cse1 (convert[double] var($cse0)))
-    (+:double (+:double var(a) var($cse1)) var($cse1)))
+    (+:double var($cse1) (+:double var(a) var($cse1))))
 ```
 
 ## AliasRLE forwards StoreField to LoadField and preserves frozen reads across writes
@@ -204,13 +204,13 @@ fn gvnCalls (a:int, b:int) -> int {nothrow unique}
           (def r#2 var(a#1))
           (if (<:bool var(r#2) 0:int) (box (set r#2 0:int)))
           (if (>:bool var(r#2) 10:int) (box (set r#2 10:int)))
-          (def a#3 (-:int (+:int var(r#2) 1:int) 1:int))
+          (def a#3 var(r#2))
           (def b#3 var(a#3))
           (if (<:bool var(b#3) 0:int) 0:int var(b#3))))
       (def r#1 var(x))
       (if (<:bool var(r#1) 0:int) (box (set r#1 0:int)))
       (if (>:bool var(r#1) 10:int) (box (set r#1 10:int)))
-      (def a#2 (-:int (+:int var(r#1) 1:int) 1:int))
+      (def a#2 var(r#1))
       (def b#2 var(a#2))
       (if (<:bool var(b#2) 0:int) 0:int var(b#2))))
   (+:int var(m) var(c))
@@ -220,22 +220,20 @@ fn gvnCalls (a:int, b:int) -> int {nothrow unique}
 ;; hir -O2 fn=gvnCalls
 fn gvnCalls (a:int, b:int) -> int {nothrow unique}
   (block
-    (def $cse0 (jcall Math.max var(a#1) var(b)))
+    (def $cse0 (jcall Math.max var(a) var(b)))
     (def m (+:int var($cse0) var($cse0))))
   (def c
     (block
       (def x
         (block
-          (def r#2 var(a#1))
-          (if (<:bool var(a#1) 0:int) (box (set r#2 0:int)))
+          (def r#2 var(a))
+          (if (<:bool var(a) 0:int) (box (set r#2 0:int)))
           (if (>:bool var(r#2) 10:int) (box (set r#2 10:int)))
-          (def a#3 (-:int (+:int var(r#2) 1:int) 1:int))
-          var(a#3)))
+          var(r#2)))
       (def r#1 var(x))
       (if (<:bool var(x) 0:int) (box (set r#1 0:int)))
       (if (>:bool var(r#1) 10:int) (box (set r#1 10:int)))
-      (def a#2 (-:int (+:int var(r#1) 1:int) 1:int))
-      var(a#2)))
+      var(r#1)))
   (+:int var(m) var(c))
 ```
 
@@ -492,12 +490,11 @@ fn run (m:obj, x:int, b:obj) -> int {unique}
 ```hir
 ;; hir -O2 fn=run
 fn run (m:obj, x:int, b:obj) -> int {unique}
+  (def a (call-iface var(m).f (+:int var(x) 1:int)))
+  (set-field var(b).v 9:int)
   (block
-    (def $cse0 (+:int var(x) 1:int))
-    (def a (call-iface var(m).f var($cse0)))
-    (set-field var(b).v 9:int)
-    (def $cse1 (call-iface var(m).s))
-    (+:int (+:int (+:int var(a) var(a)) (jcall String.length (+:obj var($cse1) var($cse1)))) (get-field var(b).v)))
+    (def $cse0 (call-iface var(m).s))
+    (+:int (+:int (+:int var(a) var(a)) (jcall String.length (+:obj var($cse0) var($cse0)))) (get-field var(b).v)))
 ```
 
 ## InterfaceCall GVN: exception order preserved when two throwing calls share a statement

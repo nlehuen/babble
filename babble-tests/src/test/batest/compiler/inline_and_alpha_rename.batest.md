@@ -170,9 +170,9 @@ fn f (x:int) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=f
 fn f (x:int) -> int {nothrow unique}
-  (def a (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int var(x) var(x)) 3:int) var(x)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)))
-  (def b (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int var(x) var(x)) 3:int) var(x)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)))
-  (def c (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int var(x) var(x)) 3:int) var(x)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)) (+:int var(x) 1:int)))
+  (def a (+:int (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) var(x)))))))))))) 12:int))
+  (def b (+:int (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) var(x)))))))))))) 12:int))
+  (def c (+:int (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) (+:int var(x) var(x)))))))))) 10:int))
   (+:int (+:int var(a) var(b)) var(c))
 ```
 
@@ -181,18 +181,9 @@ fn f (x:int) -> int {nothrow unique}
 fn f (x:int) -> int {nothrow unique}
   (block
     (def $cse0 (+:int var(x) 1:int))
-    (def $cse1 (+:int var($cse0) var($cse0)))
-    (def $cse2 (+:int var($cse1) var($cse0)))
-    (def $cse3 (+:int var($cse2) var($cse0)))
-    (def $cse4 (+:int var($cse3) var($cse0)))
-    (def $cse5 (+:int var($cse4) var($cse0)))
-    (def $cse6 (+:int var($cse5) var($cse0)))
-    (def $cse7 (+:int var($cse6) var($cse0)))
-    (def $cse8 (+:int var($cse7) var($cse0)))
-    (def $cse9 (+:int var($cse8) var($cse0)))
-    (def $cse10 (+:int var($cse9) var($cse0)))
-    (def a (+:int var($cse10) var($cse0)))
-    (def c var($cse9)))
+    (def $cse1 (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int (+:int var($cse0) var($cse0)) var($cse0)) var($cse0)) var($cse0)) var($cse0)) var($cse0)) var($cse0)) var($cse0)) var($cse0)))
+    (def a (+:int (+:int var($cse1) var($cse0)) var($cse0)))
+    (def c var($cse1)))
   (+:int (+:int var(a) var(a)) var(c))
 ```
 
@@ -557,9 +548,7 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
 ;; hir -O2 fn=run
 fn run (n:int, fl:bool) -> int {nothrow unique}
   (def cond (fn-ref cond))
-  (block
-    (def $cse0 (+:int var(n) 1:int))
-    (+:int var($cse0) (call-fn cond var(n))))
+  (+:int (+:int var(n) 1:int) (call-fn cond var(n)))
 ```
 
 ## Zero-cost HIR wrappers (`Block`, `Narrow`, `Move`, `Freeze`, `TypeApply`) do not consume inline budget
@@ -593,7 +582,7 @@ fn run (x:obj) -> int {pure unique}
     (def m (move var(a)))
     (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))
-    (def s (+:int (+:int (+:int var(t) var(v)) (+:int var(v) 6:int)) (+:int (jcall List.size var(m)) (jcall List.size var(f)))))
+    (def s (+:int (+:int (+:int var(v) (+:int var(t) var(v))) 6:int) (+:int (jcall List.size var(m)) (jcall List.size var(f)))))
     var(s))
 ```
 
@@ -608,9 +597,7 @@ fn run (x:obj) -> int {pure unique}
     (def m (move var(a)))
     (def v (if (<>:bool var(x#2) null) (+:int (narrow.nonnull var(x#2)) 1:int) 0:int))
     (def t (call (type-apply name(idG)) var(v)))
-    (block
-      (def $cse0 (+:int var(t) var(v)))
-      (def s (+:int (+:int var($cse0) (+:int var(v) 6:int)) (+:int (jcall List.size var(m)) (jcall List.size var(f))))))
+    (def s (+:int (+:int (+:int var(v) (+:int var(v) var(t))) 6:int) (+:int (jcall List.size var(m)) (jcall List.size var(f)))))
     var(s))
 ```
 

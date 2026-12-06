@@ -88,7 +88,7 @@ fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
 fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
   (call name(assert) (==:bool (+:int var(x) var(x)) var(eAdd0)))
   (call name(assert) (==:bool (+:int (+:int var(x) var(x)) 8:int) var(eAddC)))
-  (call name(assert) (==:bool (+:int var(x) (neg var(x))) 0:int))
+  (call name(assert) true:bool)
   (call name(assert) (==:bool (+:int (+:int (+:int var(x) var(x)) (*:int var(x) 3:int)) (*:int var(x) 6:int)) var(eMul)))
 ```
 
@@ -99,9 +99,7 @@ fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
     (def $cse0 (+:int var(x) var(x)))
     (call name(assert) (==:bool var($cse0) var(eAdd0)))
     (call name(assert) (==:bool (+:int var($cse0) 8:int) var(eAddC)))
-    (def $cse1 (neg var(x)))
-    (def $cse2 (+:int var(x) var($cse1)))
-    (call name(assert) (==:bool var($cse2) 0:int))
+    (call name(assert) true:bool)
     (call name(assert) (==:bool (+:int (+:int var($cse0) (*:int var(x) 3:int)) (*:int var(x) 6:int)) var(eMul))))
 ```
 
@@ -132,7 +130,7 @@ fn checkLong (lx:long, eAdd0:long, eAddC:long, eMul:long) -> bool {pure unique}
 fn checkLong (lx:long, eAdd0:long, eAddC:long, eMul:long) -> bool {pure unique}
   (call name(assert) (==:bool (+:long var(lx) var(lx)) var(eAdd0)))
   (call name(assert) (==:bool (+:long (+:long var(lx) var(lx)) 8:long) var(eAddC)))
-  (call name(assert) (==:bool (+:long var(lx) (neg var(lx))) 0:long))
+  (call name(assert) true:bool)
   (call name(assert) (==:bool (+:long (+:long (+:long var(lx) var(lx)) (*:long var(lx) 3:long)) (*:long var(lx) 6:long)) var(eMul)))
 ```
 
@@ -143,9 +141,7 @@ fn checkLong (lx:long, eAdd0:long, eAddC:long, eMul:long) -> bool {pure unique}
     (def $cse0 (+:long var(lx) var(lx)))
     (call name(assert) (==:bool var($cse0) var(eAdd0)))
     (call name(assert) (==:bool (+:long var($cse0) 8:long) var(eAddC)))
-    (def $cse1 (neg var(lx)))
-    (def $cse2 (+:long var(lx) var($cse1)))
-    (call name(assert) (==:bool var($cse2) 0:long))
+    (call name(assert) true:bool)
     (call name(assert) (==:bool (+:long (+:long var($cse0) (*:long var(lx) 3:long)) (*:long var(lx) 6:long)) var(eMul))))
 ```
 

@@ -229,7 +229,7 @@ fn run (n:int, fc:obj) -> int {nothrow unique}
   (def a 0:int)
   (def i 0:int)
   (block
-    (def $licm0 (+:int (+:int (get-field var(fc).v) (neg (get-field var(fc).v))) 1:int))
+    (def $licm0 (+:int (-:int (get-field var(fc).v) (get-field var(fc).v)) 1:int))
     (while (<:bool var(i) var(n))
       (block
         (set a += var($licm0))
@@ -242,14 +242,10 @@ fn run (n:int, fc:obj) -> int {nothrow unique}
 fn run (n:int, fc:obj) -> int {nothrow unique}
   (def a 0:int)
   (def i 0:int)
-  (block
-    (def $licm0 (get-field var(fc).v))
+  (while (<:bool var(i) var(n))
     (block
-      (def $licm1 (+:int (+:int var($licm0) (neg var($licm0))) 1:int))
-      (while (<:bool var(i) var(n))
-        (block
-          (set a += var($licm1))
-          (set i += 1:int)))))
+      (set a += 1:int)
+      (set i += 1:int)))
   var(a)
 ```
 

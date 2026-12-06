@@ -323,8 +323,7 @@ fn run (v:int) -> int {io}
 ;; hir -O2 fn=run
 fn run (v:int) -> int {io}
   (+:int (+:int (block
-        (def x var(v))
-        (set x (+:int var(x) 1:int))
+        (set x (+:int var(v) 1:int))
         (*:int var(x) 2:int)) 10:int) (call-fn selfByName var(v)))
 ```
 

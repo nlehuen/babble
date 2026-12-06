@@ -24,14 +24,14 @@ fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> 
 ```hir
 ;; hir -O1 fn=prims
 fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow unique}
-  (def r (+:double (+:double (*:double (convert[double] (+:long (convert[long] (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) (neg var(i)))) (neg var(l)))) 1.0:double) (convert[double] (neg var(f)))) (neg var(d))))
+  (def r (+:double (+:double (*:double (convert[double] (-:long (convert[long] (-:int (+:int (convert[int] var(b)) (convert[int] var(s))) var(i))) var(l))) 1.0:double) (convert[double] (neg var(f)))) (neg var(d))))
   (if (and (not var(p)) (==:bool var(c) 'a')) var(r) (+:double var(r) 1.0:double))
 ```
 
 ```hir
 ;; hir -O2 fn=prims
 fn prims (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, p:bool) -> double {nothrow unique}
-  (def r (+:double (+:double (*:double (convert[double] (+:long (convert[long] (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) (neg var(i)))) (neg var(l)))) 1.0:double) (convert[double] (neg var(f)))) (neg var(d))))
+  (def r (+:double (+:double (*:double (convert[double] (-:long (convert[long] (-:int (+:int (convert[int] var(b)) (convert[int] var(s))) var(i))) var(l))) 1.0:double) (convert[double] (neg var(f)))) (neg var(d))))
   (if (and (not var(p)) (==:bool var(c) 'a')) var(r) (+:double var(r) 1.0:double))
 ```
 

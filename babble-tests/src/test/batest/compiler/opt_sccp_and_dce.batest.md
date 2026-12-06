@@ -192,15 +192,13 @@ fn sccpNum (p:bool) -> double {nothrow unique}
 ```hir
 ;; hir -O1 fn=sccpNum
 fn sccpNum (p:bool) -> double {nothrow unique}
-  (def i (if var(p) 6:int 6:int))
   (def l (if var(p) 10:long 10:long))
   (def f (if var(p) 4.0:float 4.0:float))
   (def d (if var(p) 8.0:double 8.0:double))
-  (def a (+:int (neg var(i)) (-:int var(i) 2:int)))
-  (def b (+:long (neg var(l)) (*:long (-:long (+:long var(l) 2:long) 1:long) 2:long)))
+  (def b (-:long (*:long (+:long var(l) 1:long) 2:long) var(l)))
   (def c (+:float (neg var(f)) (/:float (*:float (-:float (+:float var(f) 2.0:float) 1.0:float) 2.0:float) 2.0:float)))
   (def e (+:double (neg var(d)) (/:double (-:double var(d) 2.0:double) 2.0:double)))
-  (+:double (convert[double] (+:float (convert[float] (+:long (convert[long] var(a)) var(b))) var(c))) var(e))
+  (+:double (convert[double] (+:float (convert[float] (+:long var(b) -2:long)) var(c))) var(e))
 ```
 
 ```hir

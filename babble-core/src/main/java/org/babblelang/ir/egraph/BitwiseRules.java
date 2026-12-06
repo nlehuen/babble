@@ -44,7 +44,8 @@ public final class BitwiseRules {
         return c != null ? c.asBool() : null;
     }
 
-    private static boolean isBitNotOf(EGraphView g, int classId, int targetClassId, PrimitiveKind k) {
+    private static boolean isBitNotOf(
+            EGraphView g, int classId, int targetClassId, PrimitiveKind k) {
         int t = g.find(targetClassId);
         for (ENode node : g.nodesIn(classId)) {
             if (node.op() == ENode.Op.BIT_NOT && node.kind() == k && g.find(node.child(0)) == t) {
@@ -54,8 +55,7 @@ public final class BitwiseRules {
         return false;
     }
 
-    private static void bitNotRules(
-            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+    private static void bitNotRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.BIT_NOT || !n.isIntegral()) {
             return;
         }
@@ -66,8 +66,7 @@ public final class BitwiseRules {
         }
     }
 
-    private static void bitAndRules(
-            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+    private static void bitAndRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.BIT_AND) {
             return;
         }
@@ -114,6 +113,8 @@ public final class BitwiseRules {
         }
         if (vb != null) {
             foldBitwiseConstChain(g, id, n, a, vb, out);
+        } else {
+            foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
         emitCommutativeAndAssociative(g, id, n, a, b, out);
     }
@@ -165,6 +166,8 @@ public final class BitwiseRules {
         }
         if (vb != null) {
             foldBitwiseConstChain(g, id, n, a, vb, out);
+        } else {
+            foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
         emitCommutativeAndAssociative(g, id, n, a, b, out);
     }
@@ -220,6 +223,8 @@ public final class BitwiseRules {
         }
         if (vb != null) {
             foldBitwiseConstChain(g, id, n, a, vb, out);
+        } else {
+            foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
         emitCommutativeAndAssociative(g, id, n, a, b, out);
     }
@@ -270,6 +275,39 @@ public final class BitwiseRules {
                             };
                     int cId = g.addHelper(integralConst(n.kind(), merged));
                     out.addAndUnion(id, ENode.binary(n.op(), n.kind(), left.child(0), cId));
+                }
+            }
+        }
+    }
+
+    private static void foldTwoSidedBitwiseConst(
+            EGraphView g, int id, ENode n, int a, int b, EGraphView.MatchRecorder out) {
+        for (ENode left : g.nodesIn(a)) {
+            if (left.op() != n.op() || left.kind() != n.kind()) {
+                continue;
+            }
+            Long c1 = integralValue(g, left.child(1));
+            if (c1 == null) {
+                continue;
+            }
+            for (ENode right : g.nodesIn(b)) {
+                if (right.op() != n.op() || right.kind() != n.kind()) {
+                    continue;
+                }
+                Long c2 = integralValue(g, right.child(1));
+                if (c2 != null) {
+                    long merged =
+                            switch (n.op()) {
+                                case BIT_AND -> c1 & c2;
+                                case BIT_OR -> c1 | c2;
+                                case BIT_XOR -> c1 ^ c2;
+                                default -> throw new IllegalStateException();
+                            };
+                    int xy =
+                            g.addHelper(
+                                    ENode.binary(n.op(), n.kind(), left.child(0), right.child(0)));
+                    int cId = g.addHelper(integralConst(n.kind(), merged));
+                    out.addAndUnion(id, ENode.binary(n.op(), n.kind(), xy, cId));
                 }
             }
         }

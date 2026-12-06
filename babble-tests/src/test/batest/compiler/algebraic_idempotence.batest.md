@@ -56,9 +56,7 @@ fn checkIntIdem (x:int, ec:int, ea:int) -> bool {pure unique}
     (call name(assert) (and (and (==:bool (if var($cse0) 0:int var(x)) var(ec)) (==:bool (block
               (def r (if var($cse0) 0:int var(x)))
               var(r)) var(ec))) (==:bool (call var(lc) (call var(lc) var(x))) var(ec)))))
-  (block
-    (def $cse1 (jcall Math.abs var(x)))
-    (call name(assert) (==:bool var($cse1) var(ea))))
+  (call name(assert) (==:bool (jcall Math.abs var(x)) var(ea)))
 ```
 
 ## Idempotent Math.floor preserving NaN and IEEE-754 -0.0 (checked by raw bits since +0.0 == -0.0)
@@ -90,9 +88,7 @@ fn checkFloor (d:double) -> bool {pure unique}
 ```hir
 ;; hir -O2 fn=checkFloor
 fn checkFloor (d:double) -> bool {pure unique}
-  (block
-    (def $cse0 (jcall Math.floor var(d)))
-    (def fl var($cse0)))
+  (def fl (jcall Math.floor var(d)))
   (call name(assert) (if (jcall Double.isNaN var(d)) (jcall Double.isNaN var(fl)) (==:bool (jcall Double.doubleToRawLongBits var(fl)) (jcall Double.doubleToRawLongBits var(d)))))
 ```
 
@@ -164,9 +160,7 @@ fn checkGuard (x:int) -> bool {pure unique}
 ```hir
 ;; hir -O2 fn=checkGuard
 fn checkGuard (x:int) -> bool {pure unique}
-  (block
-    (def $cse0 (jcall Math.abs var(x#1)))
-    (def wd (widen[double] var($cse0))))
+  (def wd (widen[double] (jcall Math.abs var(x#1))))
   (call name(assert) (and (==:bool var(wd) 5.0:double) (==:bool (block
           name(lateClamp)
           (def x#2
@@ -276,8 +270,6 @@ fn checkDet (arr:obj, s:obj, flag:bool) -> int {pure unique}
       (def x (if var(flag) (+:int (array-op SIZE var(arr)) (jcall String.length var(s))) (call (type-apply name(idT)) 1:int)))
       (def r (if (<:bool var(x) 0:int) 0:int var(x)))
       var(r)))
-  (block
-    (def $cse0 (array-op SIZE var(arr)))
-    (def b (jcall Math.abs (call name(int) (as var($cse0) double|double|)))))
+  (def b (jcall Math.abs (call name(int) (as (array-op SIZE var(arr)) double|double|))))
   (+:int var(a) var(b))
 ```

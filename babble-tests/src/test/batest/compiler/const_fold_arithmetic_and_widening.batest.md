@@ -170,9 +170,7 @@ fn f () -> bool {pure unique}
 ;; hir -O2 fn=f
 fn f () -> bool {pure unique}
   (def bConst (call name(byte) 3:int))
-  (def sConst (widen[short] var(bConst)))
-  (def iConst (widen[int] var(sConst)))
-  (def lConst (widen[long] var(iConst)))
+  (def lConst (widen[long] var(bConst)))
   (==:bool var(lConst) 3:long)
 ```
 

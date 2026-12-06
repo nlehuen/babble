@@ -150,18 +150,13 @@ fn negNarrow (b:byte, s:short) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=negNarrow
 fn negNarrow (b:byte, s:short) -> int {nothrow unique}
-  (+:int (neg (convert[int] var(b))) (neg (convert[int] var(s))))
+  (-:int (neg (convert[int] var(b))) (convert[int] var(s)))
 ```
 
 ```hir
 ;; hir -O2 fn=negNarrow
 fn negNarrow (b:byte, s:short) -> int {nothrow unique}
-  (block
-    (def $cse0 (convert[int] var(b)))
-    (def $cse1 (neg var($cse0)))
-    (def $cse2 (convert[int] var(s)))
-    (def $cse3 (neg var($cse2)))
-    (+:int var($cse1) var($cse3)))
+  (-:int (neg (convert[int] var(b))) (convert[int] var(s)))
 ```
 
 ## E-graph rebuild of boolean EQ/NEQ and non-static String.trim receiver
@@ -258,7 +253,7 @@ top-level:
   (def b1 (call-fn bumpBool))
   (def b2 (not (not (call-fn bumpOpt))))
   (def b3 (<>:bool (neg (call-fn bump)) 0:int))
-  (def lv (+:long (+:long (+:long (+:long (+:long (call-fn bumpL) (call-fn bumpL)) (call-fn bumpL)) (neg (call-fn bumpL))) (call-fn bumpL)) (call-fn bumpL)))
+  (def lv (+:long (+:long (-:long (+:long (+:long (call-fn bumpL) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)))
   (call name(assert) (and (and (and (and name(b1) name(b2)) name(b3)) (==:bool name(lv) 8:long)) (==:bool name(tick) 9:int)))
 ```
 
@@ -275,7 +270,7 @@ top-level:
   (def b1 (call-fn bumpBool))
   (def b2 (not (not (call-fn bumpOpt))))
   (def b3 (<>:bool (neg (call-fn bump)) 0:int))
-  (def lv (+:long (+:long (+:long (+:long (+:long (call-fn bumpL) (call-fn bumpL)) (call-fn bumpL)) (neg (call-fn bumpL))) (call-fn bumpL)) (call-fn bumpL)))
+  (def lv (+:long (+:long (-:long (+:long (+:long (call-fn bumpL) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)) (call-fn bumpL)))
   (call name(assert) (and (and (and (and name(b1) name(b2)) name(b3)) (==:bool name(lv) 8:long)) (==:bool name(tick) 9:int)))
 ```
 
@@ -465,8 +460,5 @@ fn checkNegCmp (x:int, y:int, s:obj, t:obj) -> bool {nothrow unique}
 ```hir
 ;; hir -O2 fn=checkNegCmp
 fn checkNegCmp (x:int, y:int, s:obj, t:obj) -> bool {nothrow unique}
-  (block
-    (def $cse0 (<>:bool var(x) var(y)))
-    (def $cse1 (==:bool var(x) var(y)))
-    (==:bool (not var($cse0)) var($cse1)))
+  true:bool
 ```

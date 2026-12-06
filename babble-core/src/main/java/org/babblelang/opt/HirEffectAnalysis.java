@@ -812,7 +812,9 @@ public final class HirEffectAnalysis {
         if (b.op().isComparison() && HirPurity.canLowerComparison(b)) {
             return hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
         }
-        if (b.op() == HirExpr.BinaryOp.ADD
+        if ((b.op() == HirExpr.BinaryOp.ADD
+                        || b.op() == HirExpr.BinaryOp.EQ
+                        || b.op() == HirExpr.BinaryOp.NEQ)
                 && b.left().meta().stringType()
                 && b.right().meta().stringType()) {
             return hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;

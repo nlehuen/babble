@@ -153,35 +153,45 @@ public class AeGraphPropertyTestCase {
 
         // Non-dropping identities MUST still fire on non-droppable operands:
         Assertions.assertEquals(
-                eff, g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, eff, zero), false));
-        Assertions.assertEquals(
-                eff, g.addAndElaborate(ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, eff, one), false));
+                eff,
+                g.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, eff, zero), false));
         Assertions.assertEquals(
                 eff,
-                g.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, eff, minusOne), false));
+                g.addAndElaborate(ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, eff, one), false));
         Assertions.assertEquals(
-                eff, g.addAndElaborate(ENode.binary(ENode.Op.SHL, PrimitiveKind.INT, eff, zero), false));
+                eff,
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, eff, minusOne), false));
+        Assertions.assertEquals(
+                eff,
+                g.addAndElaborate(ENode.binary(ENode.Op.SHL, PrimitiveKind.INT, eff, zero), false));
 
         // Dropping rules MUST NOT fire on non-droppable operands:
-        int mul0 = g.addAndElaborate(ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, eff, zero), false);
+        int mul0 =
+                g.addAndElaborate(ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, eff, zero), false);
         Assertions.assertNull(g.constantOf(mul0));
 
-        int subSelf = g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, eff, eff), false);
+        int subSelf =
+                g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, eff, eff), false);
         Assertions.assertNull(g.constantOf(subSelf));
 
-        int eqSelf = g.addAndElaborate(ENode.binary(ENode.Op.EQ, PrimitiveKind.BOOL, eff, eff), false);
+        int eqSelf =
+                g.addAndElaborate(ENode.binary(ENode.Op.EQ, PrimitiveKind.BOOL, eff, eff), false);
         Assertions.assertNull(g.constantOf(eqSelf));
 
         int and0 =
-                g.addAndElaborate(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, eff, zero), false);
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, eff, zero), false);
         Assertions.assertNull(g.constantOf(and0));
 
         int orM1 =
-                g.addAndElaborate(ENode.binary(ENode.Op.BIT_OR, PrimitiveKind.INT, eff, minusOne), false);
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_OR, PrimitiveKind.INT, eff, minusOne), false);
         Assertions.assertNull(g.constantOf(orM1));
 
         int xorSelf =
-                g.addAndElaborate(ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, eff, eff), false);
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, eff, eff), false);
         Assertions.assertNull(g.constantOf(xorSelf));
         g.verifyAcyclicityInvariants();
     }
