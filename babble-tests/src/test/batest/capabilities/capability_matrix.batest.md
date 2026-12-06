@@ -883,3 +883,45 @@ discard(bad)
 ```error
 Cannot freeze mut shared value: value must be mut unique
 ```
+
+## Generic callback capability transfer deferred during constraint collection (BIP059-D12)
+
+```babble
+def fix = fn of (K, R) (
+    step: shared fn (fn (shared K): shared R, K): shared R
+): shared fn (shared K): shared R -> (
+    def rec: shared fn (shared K): shared R = fn (k: shared K): shared R -> (step(rec, k))
+    rec
+)
+def fib = fix(fn (self: fn (int): long, n: int): long -> (
+    if n <= 1 then (n as long) else (self(n - 1) + self(n - 2))
+))
+assert(fib(10) == 55L)
+```
+
+## Generic overload with shared callback selects matching overload (BIP059-D12)
+
+```babble
+def applyShared = overload (
+    fn of (A, R) (f: shared fn (A): shared R, a: A): shared R -> (f(a)),
+    fn of (A, B, R) (f: shared fn (A, B): shared R, a: A, b: B): shared R -> (f(a, b))
+)
+assert(applyShared(fn (x: int): int -> (x + 1), 41) == 42)
+assert(applyShared(fn (x: int, y: int): int -> (x + y), 20, 22) == 42)
+```
+
+## Generic callback capability transfer still rejected post-substitution for mutable types (BIP059-D12)
+
+```babble
+def acceptShared = fn of (K, R) (
+    f: shared fn (K): shared R,
+    k: K
+): shared R -> (f(k))
+
+def bad = acceptShared(fn (b: Box): Box -> (b), Box(1))
+discard(bad)
+```
+
+```error
+Type error: expected (p0: Box): shared Box, got (b: Box): Box
+```
