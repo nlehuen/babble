@@ -161,6 +161,25 @@ class MarkBipImplementedTest(unittest.TestCase):
             self.assertIn("docs/design/03-in-progress/bip999_demo.md", hints[0])
             self.assertIn("P1", hints[0])
 
+    def test_ignores_archived_bips(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archived = root / "docs" / "design" / "06-archived" / "bip997_old.md"
+            archived.parent.mkdir(parents=True)
+            archived.write_text("Obsolete `BIP997-P1`–`P2`.\n", encoding="utf-8")
+            active = root / "docs" / "design" / "02-decided" / "bip998_new.md"
+            active.parent.mkdir(parents=True)
+            active.write_text("Active `BIP998-P1`.\n", encoding="utf-8")
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = tool.main(["--root", str(root), "--list-planned"])
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertNotIn("BIP997-P1", out)
+            self.assertNotIn("BIP997-P2", out)
+            self.assertIn("BIP998-P1", out)
+
 
 if __name__ == "__main__":
     unittest.main()
