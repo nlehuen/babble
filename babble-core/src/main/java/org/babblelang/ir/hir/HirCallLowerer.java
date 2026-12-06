@@ -969,7 +969,7 @@ final class HirCallLowerer {
 
     /**
      * Unpacks concrete {@code ...tuple} spreads on a direct fixed-arity Babble call directly into
-     * positional arguments ({@code BIP059-P3}), avoiding {@code Object[]} allocation and runtime
+     * positional arguments ({@code BIP059-I3}), avoiding {@code Object[]} allocation and runtime
      * spread expansion (and eliding literal {@code tuple(...)} allocation altogether).
      */
     private HirExpr tryLowerDirectTupleSpreadCall(
