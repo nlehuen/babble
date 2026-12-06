@@ -1,4 +1,4 @@
-;; Pure-Babble Canonical Length-Limited Huffman Codec (RFC 8878 §4.2, BIP060-P2).
+;; Pure-Babble Canonical Length-Limited Huffman Codec (RFC 8878 §4.2, BIP060-I2).
 ;; Supports direct 4-bit and FSE-compressed weight headers, 1-stream and 4-stream
 ;; decoding & encoding, and guaranteed <= 11-bit length-limited tree construction.
 

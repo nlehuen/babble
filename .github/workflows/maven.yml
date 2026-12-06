@@ -369,7 +369,7 @@ jobs:
           -DskipTests -Dinvoker.skip=false -Dspotless.check.skip=true verify
 
   dogfood-examples:
-    name: Dogfood Examples (Raytracer & BabbleBabble)
+    name: Dogfood Examples (Raytracer, BabbleBabble & Zstd)
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -404,6 +404,11 @@ jobs:
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin
       run: |
         mvn -B -f examples/babblebabble/pom.xml package
+    - name: Build and verify standalone babble-zstd via babble-maven-plugin (JVM, CLI, Wasm & libzstd oracle)
+      run: |
+        set -euo pipefail
+        mvn -B -f babble-zstd/pom.xml verify
+        node --no-wasm-opt babble-zstd/target/zstd-selftest.mjs
 
   ci:
     name: CI Gate

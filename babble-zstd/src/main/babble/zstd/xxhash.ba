@@ -1,4 +1,4 @@
-;; Internal XXH64 checksum implementation (RFC 8878 §3.1.1, BIP060-P1).
+;; Internal XXH64 checksum implementation (RFC 8878 §3.1.1, BIP060-I1).
 ;; Pure portable Babble importing only std/math and zstd/common.
 
 def math = import("std/math")

@@ -1,4 +1,4 @@
-;; Pure-Babble Zstandard (RFC 8878) Public Facade (BIP060-P6).
+;; Pure-Babble Zstandard (RFC 8878) Public Facade (BIP060-I6).
 ;; 100% pure portable wasm-bare-clean Babble importing only zstd/* and std/math.
 
 def common = import("common.ba")

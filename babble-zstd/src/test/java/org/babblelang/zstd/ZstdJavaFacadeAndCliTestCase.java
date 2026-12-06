@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Verifies the {@code babble-runtime}-only Java facade isolation (no {@code babble-core} on the
  * runtime classpath) and the standalone {@code babble-zstd-cli.jar} CLI flags against {@code
- * zstd-jni} ({@code BIP060-D9}, {@code BIP060-P7}).
+ * zstd-jni} ({@code BIP060-D9}, {@code BIP060-I7}).
  */
 public class ZstdJavaFacadeAndCliTestCase {
 
