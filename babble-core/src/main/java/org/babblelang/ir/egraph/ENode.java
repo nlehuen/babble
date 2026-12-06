@@ -34,6 +34,26 @@ public final class ENode {
         STR_ADD,
         ITE,
         CALL,
+        BIT_NOT,
+        BIT_AND,
+        BIT_OR,
+        BIT_XOR,
+        SHL,
+        SHR,
+        USHR,
+        CONVERT,
+        WIDEN,
+        AS,
+        NARROW,
+        NON_NULL,
+        ARRAY_LEN,
+        ARRAY_GET,
+        FIELD_GET,
+        JAVA_FIELD_GET,
+        MODULE_EXPORT_GET,
+        NAME_READ,
+        THIS_REF,
+        ENUM_CONST,
         PIPE_SRC,
         PIPE_RANGE,
         PIPE_MATERIALIZE,
@@ -47,7 +67,18 @@ public final class ENode {
         PIPE_FOLD_PAIRWISE;
 
         public boolean isPipelineOp() {
-            return ordinal() >= PIPE_SRC.ordinal();
+            return ordinal() >= PIPE_SRC.ordinal() && ordinal() <= PIPE_FOLD_PAIRWISE.ordinal();
+        }
+
+        public boolean isBitwiseOp() {
+            return ordinal() >= BIT_NOT.ordinal() && ordinal() <= USHR.ordinal();
+        }
+
+        public boolean isCommutativeBinaryOp() {
+            return switch (this) {
+                case ADD, MUL, EQ, NEQ, BIT_AND, BIT_OR, BIT_XOR -> true;
+                default -> false;
+            };
         }
     }
 
@@ -127,6 +158,31 @@ public final class ENode {
 
     public static ENode call(String symbol, PrimitiveKind kind, int... args) {
         return new ENode(Op.CALL, symbol, null, kind, args);
+    }
+
+    public static ENode convert(PrimitiveKind targetKind, int operand) {
+        return new ENode(Op.CONVERT, null, null, targetKind, new int[] {operand});
+    }
+
+    public static ENode widen(int wideningRank, PrimitiveKind targetKind, int operand) {
+        return new ENode(
+                Op.WIDEN, null, Integer.valueOf(wideningRank), targetKind, new int[] {operand});
+    }
+
+    public static ENode asCast(String targetDesc, PrimitiveKind targetKind, int operand) {
+        return new ENode(Op.AS, targetDesc, null, targetKind, new int[] {operand});
+    }
+
+    public static ENode narrow(String narrowKey, PrimitiveKind targetKind, int operand) {
+        return new ENode(Op.NARROW, narrowKey, null, targetKind, new int[] {operand});
+    }
+
+    public static ENode nonNull(PrimitiveKind targetKind, int operand) {
+        return new ENode(Op.NON_NULL, null, null, targetKind, new int[] {operand});
+    }
+
+    public static ENode read(Op op, String symbol, int epoch, PrimitiveKind kind, int... children) {
+        return new ENode(op, symbol, Integer.valueOf(epoch), kind, children);
     }
 
     public static ENode pipeSrc(String srcId, PrimitiveKind elemKind) {
@@ -244,7 +300,20 @@ public final class ENode {
     public boolean isReflexiveEq() {
         return kind.isPrimitive()
                 || op == Op.STR_ADD
+                || op == Op.ENUM_CONST
                 || (op == Op.CONST && literal instanceof String);
+    }
+
+    public boolean isGuaranteedNonNull() {
+        return (op == Op.CONST && literal != null)
+                || op == Op.THIS_REF
+                || op == Op.NON_NULL
+                || op == Op.ENUM_CONST
+                || op == Op.STR_ADD;
+    }
+
+    public int intTag() {
+        return literal instanceof Integer i ? i : -1;
     }
 
     public boolean isFloating() {

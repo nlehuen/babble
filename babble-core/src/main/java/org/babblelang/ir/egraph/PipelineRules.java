@@ -21,7 +21,7 @@ public final class PipelineRules {
 
     public static final String NARROW_TAG = "narrow";
 
-    private static final List<EGraph.RewriteRule> PIPELINE_ONLY_RULES =
+    private static final List<EGraphView.RewriteRule> PIPELINE_ONLY_RULES =
             List.of(
                     PipelineRules::minMaxConstFoldRule,
                     PipelineRules::streamFusionRule,
@@ -32,10 +32,10 @@ public final class PipelineRules {
                     PipelineRules::monotoneRangeRules,
                     PipelineRules::associativePairwiseFoldRule);
 
-    private static final List<EGraph.RewriteRule> ALL_RULES;
+    private static final List<EGraphView.RewriteRule> ALL_RULES;
 
     static {
-        List<EGraph.RewriteRule> combined = new ArrayList<>(AlgebraicRules.optimizerRules());
+        List<EGraphView.RewriteRule> combined = new ArrayList<>(AlgebraicRules.optimizerRules());
         combined.addAll(PIPELINE_ONLY_RULES);
         ALL_RULES = List.copyOf(combined);
     }
@@ -65,7 +65,7 @@ public final class PipelineRules {
     /**
      * Joint rule set combining {@link AlgebraicRules#optimizerRules()} and {@code R1}–{@code R8}.
      */
-    public static List<EGraph.RewriteRule> allRules() {
+    public static List<EGraphView.RewriteRule> allRules() {
         return ALL_RULES;
     }
 
@@ -162,7 +162,8 @@ public final class PipelineRules {
 
     // ---------------------------------------------------------------- $min / $max constant folding
 
-    private static void minMaxConstFoldRule(EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+    private static void minMaxConstFoldRule(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.CALL || n.arity() != 2 || !n.isIntegral()) {
             return;
         }
@@ -190,7 +191,7 @@ public final class PipelineRules {
                     Long v1 = constantIntegral(g, left.child(1));
                     if (v1 != null) {
                         long merged = isMin ? Math.min(v1, vb) : Math.max(v1, vb);
-                        int mergedId = g.add(integralConst(n.kind(), merged));
+                        int mergedId = g.addHelper(integralConst(n.kind(), merged));
                         out.addAndUnion(
                                 id, ENode.call(n.symbol(), n.kind(), left.child(0), mergedId));
                     }
@@ -201,7 +202,8 @@ public final class PipelineRules {
 
     // ---------------------------------------------------------------- R1: Stream fusion
 
-    private static void streamFusionRule(EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+    private static void streamFusionRule(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() == ENode.Op.PIPE_MATERIALIZE) {
             out.union(id, n.child(0));
         }
@@ -211,7 +213,7 @@ public final class PipelineRules {
     // reorder / split
 
     private static void filterFusionAndReorderRules(
-            EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.PIPE_FILTER) {
             return;
         }
@@ -227,10 +229,10 @@ public final class PipelineRules {
             int s = inner.child(0);
             int p = inner.child(1);
             boolean innerNarrow = NARROW_TAG.equals(inner.symbol());
-            int conj = g.add(ENode.binary(ENode.Op.AND, PrimitiveKind.BOOL, p, q));
+            int conj = g.addHelper(ENode.binary(ENode.Op.AND, PrimitiveKind.BOOL, p, q));
             out.addAndUnion(id, ENode.pipeFilter(innerNarrow || outerNarrow, s, conj));
             if (!innerNarrow && !outerNarrow && g.find(p) != g.find(q)) {
-                int swappedInner = g.add(ENode.pipeFilter(false, s, q));
+                int swappedInner = g.addHelper(ENode.pipeFilter(false, s, q));
                 out.addAndUnion(id, ENode.pipeFilter(false, swappedInner, p));
             }
         }
@@ -243,14 +245,15 @@ public final class PipelineRules {
             }
             int pLeft = predNode.child(0);
             int pRight = predNode.child(1);
-            int innerFilter = g.add(ENode.pipeFilter(outerNarrow, stream, pLeft));
+            int innerFilter = g.addHelper(ENode.pipeFilter(outerNarrow, stream, pLeft));
             out.addAndUnion(id, ENode.pipeFilter(outerNarrow, innerFilter, pRight));
         }
     }
 
     // ---------------------------------------------------------------- R4: Map-filter push-down
 
-    private static void mapFilterPushDownRule(EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+    private static void mapFilterPushDownRule(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.PIPE_FILTER) {
             return;
         }
@@ -268,7 +271,7 @@ public final class PipelineRules {
 
             // Case 4a: predicate does not reference outBinder
             if (isIndependentOf(g, pred, outBinder)) {
-                int pushed = g.add(ENode.pipeFilter(narrowed, s, pred));
+                int pushed = g.addHelper(ENode.pipeFilter(narrowed, s, pred));
                 out.addAndUnion(id, ENode.pipeMap(outBinder, inner.kind(), pushed, mapExpr));
                 continue;
             }
@@ -284,12 +287,15 @@ public final class PipelineRules {
                 int lhs = pNode.child(0);
                 int rhs = pNode.child(1);
                 if (isBinderClass(g, lhs, outBinder) && isIndependentOf(g, rhs, outBinder)) {
-                    int subst = g.add(ENode.binary(pNode.op(), PrimitiveKind.BOOL, mapExpr, rhs));
-                    int pushed = g.add(ENode.pipeFilter(false, s, subst));
+                    int subst =
+                            g.addHelper(ENode.binary(pNode.op(), PrimitiveKind.BOOL, mapExpr, rhs));
+                    int pushed = g.addHelper(ENode.pipeFilter(false, s, subst));
                     out.addAndUnion(id, ENode.pipeMap(outBinder, inner.kind(), pushed, mapExpr));
-                } else if (isBinderClass(g, rhs, outBinder) && isIndependentOf(g, lhs, outBinder)) {
-                    int subst = g.add(ENode.binary(pNode.op(), PrimitiveKind.BOOL, lhs, mapExpr));
-                    int pushed = g.add(ENode.pipeFilter(false, s, subst));
+                } else if (isBinderClass(g, rhs, outBinder)
+                        && isIndependentOf(g, lhs, outBinder)) {
+                    int subst =
+                            g.addHelper(ENode.binary(pNode.op(), PrimitiveKind.BOOL, lhs, mapExpr));
+                    int pushed = g.addHelper(ENode.pipeFilter(false, s, subst));
                     out.addAndUnion(id, ENode.pipeMap(outBinder, inner.kind(), pushed, mapExpr));
                 }
             }
@@ -299,7 +305,8 @@ public final class PipelineRules {
     // ---------------------------------------------------------------- R5: Injective distinct
     // push-down
 
-    private static void distinctPushDownRule(EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+    private static void distinctPushDownRule(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.PIPE_DISTINCT) {
             return;
         }
@@ -324,7 +331,7 @@ public final class PipelineRules {
                 }
                 int prev = exprNode.child(0);
                 if (isBinderClass(g, prev, inBinder) && g.isReflexiveEq(prev)) {
-                    int pushedDistinct = g.add(ENode.pipeDistinct(setId, s));
+                    int pushedDistinct = g.addHelper(ENode.pipeDistinct(setId, s));
                     out.addAndUnion(
                             id,
                             ENode.pipeMap(inner.symbol(), inner.kind(), pushedDistinct, mapExpr));
@@ -336,7 +343,8 @@ public final class PipelineRules {
     // ---------------------------------------------------------------- R6: Direct range bound
     // clamping
 
-    private static void rangeBoundClampRule(EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+    private static void rangeBoundClampRule(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.PIPE_FILTER) {
             return;
         }
@@ -367,39 +375,41 @@ public final class PipelineRules {
                 switch (normOp) {
                     case LTE -> {
                         if (incl) {
-                            int newHi = g.add(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
+                            int newHi = g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
                             out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                         } else {
                             Long c = constantIntegral(g, bound);
                             if (c != null && c < maxVal(rk)) {
-                                int adj = g.add(integralConst(rk, c + 1L));
-                                int newHi = g.add(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
+                                int adj = g.addHelper(integralConst(rk, c + 1L));
+                                int newHi =
+                                        g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
                                 out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                             }
                         }
                     }
                     case LT -> {
                         if (!incl) {
-                            int newHi = g.add(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
+                            int newHi = g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, bound));
                             out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                         } else {
                             Long c = constantIntegral(g, bound);
                             if (c != null && c > minVal(rk)) {
-                                int adj = g.add(integralConst(rk, c - 1L));
-                                int newHi = g.add(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
+                                int adj = g.addHelper(integralConst(rk, c - 1L));
+                                int newHi =
+                                        g.addHelper(ENode.call(AlgebraicRules.SYM_MIN, rk, hi, adj));
                                 out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, lo, newHi));
                             }
                         }
                     }
                     case GTE -> {
-                        int newLo = g.add(ENode.call(AlgebraicRules.SYM_MAX, rk, lo, bound));
+                        int newLo = g.addHelper(ENode.call(AlgebraicRules.SYM_MAX, rk, lo, bound));
                         out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, newLo, hi));
                     }
                     case GT -> {
                         Long c = constantIntegral(g, bound);
                         if (c != null && c < maxVal(rk)) {
-                            int adj = g.add(integralConst(rk, c + 1L));
-                            int newLo = g.add(ENode.call(AlgebraicRules.SYM_MAX, rk, lo, adj));
+                            int adj = g.addHelper(integralConst(rk, c + 1L));
+                            int newLo = g.addHelper(ENode.call(AlgebraicRules.SYM_MAX, rk, lo, adj));
                             out.addAndUnion(id, ENode.pipeRange(r.symbol(), rk, newLo, hi));
                         }
                     }
@@ -412,7 +422,8 @@ public final class PipelineRules {
     // ---------------------------------------------------------------- R7: Monotone early exit &
     // whole-range guard
 
-    private static void monotoneRangeRules(EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+    private static void monotoneRangeRules(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.PIPE_FILTER || NARROW_TAG.equals(n.symbol())) {
             return;
         }
@@ -455,7 +466,7 @@ public final class PipelineRules {
     }
 
     private static void tryMonotonePredicate(
-            EGraph g,
+            EGraphView g,
             int filterClassId,
             int rangeClassId,
             int predClassId,
@@ -467,7 +478,7 @@ public final class PipelineRules {
             ENode.Op normOp,
             int callSide,
             int limSide,
-            EGraph.MatchRecorder out) {
+            EGraphView.MatchRecorder out) {
         if (!isIndependentOf(g, limSide, binder)) {
             return;
         }
@@ -489,11 +500,13 @@ public final class PipelineRules {
             }
             // O(1) whole-range guard (PIPE_GUARD_RANGE): ascending inclusive >= / >
             if (asc && incl) {
-                int nonEmpty = g.add(ENode.binary(ENode.Op.LTE, PrimitiveKind.BOOL, lo, hi));
-                int fHi = g.add(ENode.call(call.symbol(), call.kind(), hi));
-                int boundCheck = g.add(ENode.binary(normOp, PrimitiveKind.BOOL, fHi, limSide));
+                int nonEmpty = g.addHelper(ENode.binary(ENode.Op.LTE, PrimitiveKind.BOOL, lo, hi));
+                int fHi = g.addHelper(ENode.call(call.symbol(), call.kind(), hi));
+                int boundCheck =
+                        g.addHelper(ENode.binary(normOp, PrimitiveKind.BOOL, fHi, limSide));
                 int guard =
-                        g.add(ENode.binary(ENode.Op.AND, PrimitiveKind.BOOL, nonEmpty, boundCheck));
+                        g.addHelper(
+                                ENode.binary(ENode.Op.AND, PrimitiveKind.BOOL, nonEmpty, boundCheck));
                 out.addAndUnion(
                         filterClassId, ENode.pipeGuardRange(rangeClassId, predClassId, guard));
                 return;
@@ -505,7 +518,7 @@ public final class PipelineRules {
     // fold
 
     private static void associativePairwiseFoldRule(
-            EGraph g, int id, ENode n, EGraph.MatchRecorder out) {
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() != ENode.Op.PIPE_FOLD) {
             return;
         }
@@ -529,12 +542,12 @@ public final class PipelineRules {
      * Cycle-safe reachability check: returns {@code true} iff e-class {@code classId} has an
      * acyclic representation that does not reference {@code OPAQUE(binderSym)}.
      */
-    public static boolean isIndependentOf(EGraph g, int classId, String binderSym) {
+    public static boolean isIndependentOf(EGraphView g, int classId, String binderSym) {
         return isIndependentRec(g, g.find(classId), binderSym, new HashSet<>(), new HashMap<>());
     }
 
     private static boolean isIndependentRec(
-            EGraph g,
+            EGraphView g,
             int classId,
             String binderSym,
             Set<Integer> visiting,
@@ -568,7 +581,7 @@ public final class PipelineRules {
         return independent;
     }
 
-    private static boolean isBinderClass(EGraph g, int classId, String binderSym) {
+    private static boolean isBinderClass(EGraphView g, int classId, String binderSym) {
         for (ENode node : g.nodesIn(classId)) {
             if (node.op() == ENode.Op.OPAQUE && binderSym.equals(node.symbol())) {
                 return true;
@@ -577,7 +590,7 @@ public final class PipelineRules {
         return false;
     }
 
-    private static String streamBinder(EGraph g, int streamClassId, Set<Integer> visiting) {
+    private static String streamBinder(EGraphView g, int streamClassId, Set<Integer> visiting) {
         int root = g.find(streamClassId);
         if (!visiting.add(root)) {
             return null;
@@ -607,7 +620,7 @@ public final class PipelineRules {
         }
     }
 
-    private static boolean hasMonotoneOrInjectiveUnaryCall(EGraph g, int classId) {
+    private static boolean hasMonotoneOrInjectiveUnaryCall(EGraphView g, int classId) {
         for (ENode node : g.nodesIn(classId)) {
             if (node.op() == ENode.Op.CALL && node.arity() == 1) {
                 EGraph.CallProps props = g.callProps(node.symbol());
@@ -637,7 +650,7 @@ public final class PipelineRules {
         };
     }
 
-    private static ENode.Op normalizeOrderAgainstBinder(EGraph g, ENode p, String binder) {
+    private static ENode.Op normalizeOrderAgainstBinder(EGraphView g, ENode p, String binder) {
         if (!isOrderOp(p.op())) {
             return null;
         }
@@ -650,7 +663,7 @@ public final class PipelineRules {
         return null;
     }
 
-    private static PrimitiveKind inferKind(EGraph g, int classId) {
+    private static PrimitiveKind inferKind(EGraphView g, int classId) {
         for (ENode node : g.nodesIn(classId)) {
             if (node.kind() != PrimitiveKind.NONE) {
                 return node.kind();
@@ -659,7 +672,7 @@ public final class PipelineRules {
         return PrimitiveKind.NONE;
     }
 
-    private static Long constantIntegral(EGraph g, int classId) {
+    private static Long constantIntegral(EGraphView g, int classId) {
         ENode c = g.constantOf(classId);
         return c != null ? c.asIntegralLong() : null;
     }
