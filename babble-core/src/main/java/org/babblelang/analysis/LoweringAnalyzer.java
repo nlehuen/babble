@@ -275,7 +275,7 @@ final class LoweringAnalyzer {
 
         switch (expr) {
             case TypedExpr.LocalDecl def -> recordDefCheck(def);
-            case TypedExpr.Assign assign -> recordAssignCheck(assign);
+            case TypedExpr.Assign ignored -> {}
             case TypedExpr.TypeTest tt -> {
                 Type isTarget = tt.targetType();
                 String desc = descriptor(isTarget);
@@ -383,7 +383,7 @@ final class LoweringAnalyzer {
     private void recordDefCheck(TypedExpr.LocalDecl def) {
         LoweringTargets.DefKind kind = def.defKind();
         lowering.setDefTarget(def.nodeId(), new LoweringTargets.DefTarget(kind, def.memberIndex()));
-        if (kind == LoweringTargets.DefKind.DEFAULT || kind == LoweringTargets.DefKind.REQUIRED) {
+        if (kind != LoweringTargets.DefKind.MEMBER && kind != LoweringTargets.DefKind.STATIC) {
             return;
         }
         String desc = null;
@@ -397,44 +397,13 @@ final class LoweringAnalyzer {
             }
         }
         if (desc != null) {
-            lowering.setCheckedType(def.nodeId(), desc);
-            if (def.binding() != null) {
-                lowering.setBindingCheckedType(def.binding(), desc);
-            }
-            sink.onCheckedType(def.astOrigin(), desc);
-            if (kind == LoweringTargets.DefKind.MEMBER) {
-                TypedTypeDecl owner = tree.typeDecl(def.ownerTypeDeclId());
-                if (owner != null) {
+            TypedTypeDecl owner = tree.typeDecl(def.ownerTypeDeclId());
+            if (owner != null) {
+                if (kind == LoweringTargets.DefKind.MEMBER) {
                     putType(owner.typeDescriptor().memberTypes, def.name(), desc);
-                }
-            } else if (kind == LoweringTargets.DefKind.STATIC) {
-                TypedTypeDecl owner = tree.typeDecl(def.ownerTypeDeclId());
-                if (owner != null) {
+                } else {
                     putType(owner.typeDescriptor().staticTypes, def.name(), desc);
                 }
-            }
-        }
-    }
-
-    private void recordAssignCheck(TypedExpr.Assign assign) {
-        if (assign.binding() == null) {
-            return;
-        }
-        BindingInfo bi = tree.bindingInfo(assign.binding());
-        if (bi == null) {
-            return;
-        }
-        if (bi.declaredType() != null) {
-            String desc = descriptor(bi.declaredType());
-            if (desc != null) {
-                lowering.setCheckedType(assign.nodeId(), desc);
-                sink.onCheckedType(assign.astOrigin(), desc);
-            }
-        } else if (bi.type() != null && TypeAlgebra.singleNumericRank(bi.type()) > 0) {
-            String desc = descriptor(bi.type());
-            if (desc != null) {
-                lowering.setCheckedType(assign.nodeId(), desc);
-                sink.onCheckedType(assign.astOrigin(), desc);
             }
         }
     }
