@@ -1,0 +1,569 @@
+;; Pure-Babble Zstandard Frame/Block Encoder, Zero-Alloc Streaming Encoder, and
+;; One-Shot Compression (RFC 8878 §3.1, BIP060-P5).
+
+def common = import("common.ba")
+def xxhash = import("xxhash.ba")
+def huff = import("huff.ba")
+def dict = import("dict.ba")
+def lz77 = import("lz77.ba")
+
+;; Emit an RFC 8878 Frame Header into out.
+def writeFrameHeader = fn (
+    windowLog: int,
+    contentSize: long,
+    checksum: bool,
+    d: dict.Dictionary?,
+    out: mut common.ByteBuf
+): null -> (
+    out.writeI32LE(common.ZSTD_MAGIC)
+    def windowSize = 1L << windowLog
+    def singleSegment = contentSize >= 0L and contentSize <= windowSize
+    def dictId = if d != null then (d.dictId) else (0)
+    var dictIdFlag = 0
+    if dictId != 0 then (
+        if dictId > 0 and dictId <= 255 then (
+            dictIdFlag = 1
+        ) else if dictId > 0 and dictId <= 65535 then (
+            dictIdFlag = 2
+        ) else (
+            dictIdFlag = 3
+        )
+    )
+
+    var fcsFlag = 0
+    var fcsBytes = 0
+    if contentSize >= 0L then (
+        if singleSegment and contentSize < 256L then (
+            fcsFlag = 0
+            fcsBytes = 1
+        ) else if contentSize >= 256L and contentSize <= 65791L then (
+            fcsFlag = 1
+            fcsBytes = 2
+        ) else if contentSize <= 4294967295L then (
+            fcsFlag = 2
+            fcsBytes = 4
+        ) else (
+            fcsFlag = 3
+            fcsBytes = 8
+        )
+    )
+
+    def fhd = (fcsFlag << 6) | (if singleSegment then (32) else (0)) | (if checksum then (4) else (0)) | dictIdFlag
+    out.writeByte(fhd)
+
+    if not singleSegment then (
+        def wd = (windowLog - common.MIN_WINDOW_LOG) << 3
+        out.writeByte(wd)
+    )
+
+    if dictIdFlag == 1 then (
+        out.writeByte(dictId & 255)
+    ) else if dictIdFlag == 2 then (
+        out.writeU16LE(dictId)
+    ) else if dictIdFlag == 3 then (
+        out.writeI32LE(dictId)
+    )
+
+    if fcsBytes == 1 then (
+        out.writeByte(int(contentSize & 255L))
+    ) else if fcsBytes == 2 then (
+        out.writeU16LE(int((contentSize - 256L) & 65535L))
+    ) else if fcsBytes == 4 then (
+        out.writeI32LE(common.low32(contentSize))
+    ) else if fcsBytes == 8 then (
+        out.writeI64LE(contentSize)
+    )
+    null
+)
+
+;; Write a 3-byte RFC 8878 block header into out.
+def writeBlockHeader = fn (lastBlock: bool, blockType: common.BlockType, blockSize: int, out: mut common.ByteBuf): null -> (
+    def h = (if lastBlock then (1) else (0)) | (blockType.value << 1) | (blockSize << 3)
+    out.writeU24LE(h)
+    null
+)
+
+;; Write raw or RLE literals header (1, 2, or 3 bytes).
+def writeRawOrRleLitHeader = fn (litType: common.LiteralsBlockType, regenSize: int, out: mut common.ByteBuf): null -> (
+    if regenSize < 32 then (
+        out.writeByte(litType.value | (regenSize << 3))
+    ) else if regenSize < 4096 then (
+        def v = litType.value | 4 | (regenSize << 4)
+        out.writeU16LE(v)
+    ) else (
+        def v = litType.value | 12 | (regenSize << 4)
+        out.writeU24LE(v)
+    )
+    null
+)
+
+;; Write compressed or treeless literals header (3, 4, or 5 bytes).
+def writeCompLitHeader = fn (
+    litType: common.LiteralsBlockType,
+    fourStreams: bool,
+    regenSize: int,
+    compSize: int,
+    out: mut common.ByteBuf
+): null -> (
+    if not fourStreams and regenSize < 1024 and compSize < 1024 then (
+        def v = litType.value | (regenSize << 4) | (compSize << 14)
+        out.writeU24LE(v)
+    ) else if fourStreams and regenSize < 1024 and compSize < 1024 then (
+        def v = litType.value | 4 | (regenSize << 4) | (compSize << 14)
+        out.writeU24LE(v)
+    ) else if regenSize < 16384 and compSize < 16384 then (
+        def v = litType.value | 8 | (regenSize << 4) | (compSize << 18)
+        out.writeI32LE(v)
+    ) else (
+        def v = long(litType.value | 12) | (long(regenSize) << 4) | (long(compSize) << 22)
+        out.writeI32LE(common.low32(v))
+        out.writeByte(int((v >>> 32) & 255L))
+    )
+    null
+)
+
+def LitEncodeResult = record (
+    newHuffTable: huff.HuffEncodeTable?
+) ()
+
+;; Encode the Literals Section of a compressed block, choosing cheapest of RLE / Treeless / Huffman / Raw.
+def encodeLiteralsSection = fn (
+    litBuf: array of byte,
+    litLen: int,
+    prevHuff: huff.HuffEncodeTable?,
+    out: mut common.ByteBuf
+): LitEncodeResult -> (
+    if litLen == 0 then (
+        writeRawOrRleLitHeader(common.LiteralsBlockType.RAW, 0, out)
+        return LitEncodeResult(prevHuff)
+    )
+
+    ;; Check RLE literals
+    var allSame = litLen >= 2
+    def first = litBuf.get(0)
+    if allSame then (
+        var i = 1
+        while i < litLen then (
+            if litBuf.get(i) != first then (
+                allSame = false
+                break
+            )
+            i += 1
+        )
+    )
+    if allSame then (
+        writeRawOrRleLitHeader(common.LiteralsBlockType.RLE, litLen, out)
+        out.writeRawByte(first)
+        return LitEncodeResult(prevHuff)
+    )
+
+    def useFourStreams = litLen >= 256
+    var bestKind = common.LiteralsBlockType.RAW
+    var bestTotal = litLen + (if litLen < 32 then (1) else if litLen < 4096 then (2) else (3))
+    var bestPayload: (array of byte)? = null
+    var bestHeader: (array of byte)? = null
+    var bestHuff: huff.HuffEncodeTable? = prevHuff
+
+    ;; Try TREELESS with previous Huffman table (when litLen >= 16)
+    if prevHuff != null and litLen >= 16 then (
+        def stream = if useFourStreams then (huff.encode4Stream(prevHuff, litBuf, 0, litLen)) else (huff.encode1Stream(prevHuff, litBuf, 0, litLen))
+        if stream != null then (
+            def compSize = stream.size()
+            def hdrBytes = if litLen < 1024 and compSize < 1024 then (3) else if litLen < 16384 and compSize < 16384 then (4) else (5)
+            if hdrBytes + compSize < bestTotal then (
+                bestKind = common.LiteralsBlockType.TREELESS
+                bestTotal = hdrBytes + compSize
+                bestPayload = stream
+                bestHeader = null
+                bestHuff = prevHuff
+            )
+        )
+    )
+
+    ;; Try fresh Huffman table (when litLen >= 32)
+    if litLen >= 32 then (
+        def counts = array of int (256)
+        var i = 0
+        while i < litLen then (
+            def b = int(litBuf.get(i)) & 255
+            counts.set(b, counts.get(b) + 1)
+            i += 1
+        )
+        def freshEnc = huff.buildEncodeTable(counts, common.MAX_HUFF_BITS)
+        if freshEnc != null then (
+            def huffHdr = huff.writeHuffHeader(freshEnc)
+            if huffHdr != null then (
+                def stream = if useFourStreams then (huff.encode4Stream(freshEnc, litBuf, 0, litLen)) else (huff.encode1Stream(freshEnc, litBuf, 0, litLen))
+                if stream != null then (
+                    def compSize = huffHdr.size() + stream.size()
+                    def hdrBytes = if litLen < 1024 and compSize < 1024 then (3) else if litLen < 16384 and compSize < 16384 then (4) else (5)
+                    if hdrBytes + compSize < bestTotal then (
+                        bestKind = common.LiteralsBlockType.COMPRESSED
+                        bestTotal = hdrBytes + compSize
+                        bestHeader = huffHdr
+                        bestPayload = stream
+                        bestHuff = freshEnc
+                    )
+                )
+            )
+        )
+    )
+
+    if bestKind == common.LiteralsBlockType.COMPRESSED and bestHeader != null and bestPayload != null then (
+        def compSize = bestHeader.size() + bestPayload.size()
+        writeCompLitHeader(common.LiteralsBlockType.COMPRESSED, useFourStreams, litLen, compSize, out)
+        out.writeBytes(bestHeader, 0, bestHeader.size())
+        out.writeBytes(bestPayload, 0, bestPayload.size())
+        return LitEncodeResult(bestHuff)
+    )
+    if bestKind == common.LiteralsBlockType.TREELESS and bestPayload != null then (
+        writeCompLitHeader(common.LiteralsBlockType.TREELESS, useFourStreams, litLen, bestPayload.size(), out)
+        out.writeBytes(bestPayload, 0, bestPayload.size())
+        return LitEncodeResult(prevHuff)
+    )
+
+    writeRawOrRleLitHeader(common.LiteralsBlockType.RAW, litLen, out)
+    out.writeBytes(litBuf, 0, litLen)
+    LitEncodeResult(prevHuff)
+)
+
+;; Streaming RFC 8878 Encoder with zero-alloc step()/flushStep()/finishStep() + allocating wrappers.
+export def Encoder = class (
+    private def level: int = common.DEFAULT_LEVEL,
+    private def checksum: bool = false,
+    initialDict: dict.Dictionary? = null,
+    initialContentSize: long = -1L
+) (
+    private var activeDict: dict.Dictionary? = initialDict
+    private var declaredContentSize: long = initialContentSize
+    private var params: lz77.LevelParams = lz77.paramsForLevel(this.level, initialContentSize, if initialDict != null then (initialDict.content.size()) else (0))
+    private var blockMaxSize: int = common.MAX_BLOCK_SIZE
+    private var frameInitialized: bool = false
+    private var headerWritten: bool = false
+    private var finished: bool = false
+    private var totalRead: long = 0L
+
+    private var inBuf: mut array of byte = array of byte (1024)
+    private var inLen: int = 0
+
+    private def pendingOut: mut common.ByteBuf = common.ByteBuf(256)
+    private var pendingPos: int = 0
+    private def blockTmp: mut common.ByteBuf = common.ByteBuf(256)
+
+    private def matchFinder: mut lz77.MatchFinder = lz77.MatchFinder()
+    private var huffEncode: huff.HuffEncodeTable? = null
+    private def xxh: mut xxhash.Xxh64State = xxhash.Xxh64State(0L)
+
+    init (
+        if this.declaredContentSize < -1L then (
+            throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "contentSize must be >= -1: " + this.declaredContentSize)
+        )
+        def wSize = 1 << this.params.windowLog
+        this.blockMaxSize = if wSize < common.MAX_BLOCK_SIZE then (wSize) else (common.MAX_BLOCK_SIZE)
+    )
+
+    private def ensureFrameInitialized = fn mut (): null -> (
+        if this.frameInitialized then (return null)
+        def d = this.activeDict
+        def dSize = if d != null then (d.content.size()) else (0)
+        this.params = lz77.paramsForLevel(this.level, this.declaredContentSize, dSize)
+        def wSize = 1 << this.params.windowLog
+        this.blockMaxSize = if wSize < common.MAX_BLOCK_SIZE then (wSize) else (common.MAX_BLOCK_SIZE)
+        this.matchFinder.initFrame(this.params, d)
+        this.huffEncode = if d != null and d.formatted then (d.huffEncode) else (null)
+        this.xxh.reset()
+        this.frameInitialized = true
+        null
+    )
+
+    private def ensureInBuf = fn mut (needed: int): null -> (
+        if needed <= this.inBuf.size() then (return null)
+        var sz = this.inBuf.size() * 2
+        while sz < needed then (sz = sz * 2)
+        if sz > this.blockMaxSize then (sz = this.blockMaxSize)
+        def next = array of byte (sz)
+        if this.inLen > 0 then (
+            common.copyBytes(this.inBuf, 0, next, 0, this.inLen)
+        )
+        this.inBuf = next
+        null
+    )
+
+    def reset = fn mut (d: dict.Dictionary? = null, contentSize: long = -1L): null -> (
+        if contentSize < -1L then (
+            throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "contentSize must be >= -1: " + contentSize)
+        )
+        this.activeDict = d
+        this.declaredContentSize = contentSize
+        this.frameInitialized = false
+        this.headerWritten = false
+        this.finished = false
+        this.totalRead = 0L
+        this.inLen = 0
+        this.pendingOut.reset()
+        this.pendingPos = 0
+        this.ensureFrameInitialized()
+        null
+    )
+
+    def hasPendingOutput = fn (): bool -> (
+        this.pendingPos < this.pendingOut.size()
+    )
+
+    def bytesRead = fn (): long -> (
+        this.totalRead
+    )
+
+    private def drainPending = fn mut (dst: mut array of byte, dstOff: int, dstLen: int): int -> (
+        def pendRem = this.pendingOut.size() - this.pendingPos
+        if pendRem <= 0 or dstLen <= 0 then (return 0)
+        def n = if dstLen < pendRem then (dstLen) else (pendRem)
+        var i = 0
+        while i < n then (
+            dst.set(dstOff + i, this.pendingOut.get(this.pendingPos + i))
+            i += 1
+        )
+        this.pendingPos += n
+        if this.pendingPos == this.pendingOut.size() then (
+            this.pendingOut.reset()
+            this.pendingPos = 0
+        )
+        n
+    )
+
+    private def emitBlock = fn mut (lastBlock: bool): null -> (
+        this.ensureFrameInitialized()
+        if not this.headerWritten then (
+            writeFrameHeader(this.params.windowLog, this.declaredContentSize, this.checksum, this.activeDict, this.pendingOut)
+            this.headerWritten = true
+        )
+        def len = this.inLen
+        this.inLen = 0
+
+        if len == 0 then (
+            writeBlockHeader(lastBlock, common.BlockType.RAW, 0, this.pendingOut)
+            return null
+        )
+
+        if this.checksum then (
+            this.xxh.update(this.inBuf, 0, len)
+        )
+
+        ;; Check RLE block (all bytes equal)
+        var allSame = len >= 2
+        def first = this.inBuf.get(0)
+        if allSame then (
+            var i = 1
+            while i < len then (
+                if this.inBuf.get(i) != first then (
+                    allSame = false
+                    break
+                )
+                i += 1
+            )
+        )
+        if allSame then (
+            this.matchFinder.appendHistoryOnly(this.inBuf, 0, len)
+            writeBlockHeader(lastBlock, common.BlockType.RLE, len, this.pendingOut)
+            this.pendingOut.writeRawByte(first)
+            return null
+        )
+
+        ;; Snapshot state before compressed block attempt (must restore on RAW fallback)
+        def saved = this.matchFinder.snapshotState()
+        this.matchFinder.findSequences(this.inBuf, 0, len)
+        def lits = this.matchFinder.literalBytes()
+        def seqBytes = this.matchFinder.encodeSequences()
+
+        this.blockTmp.reset()
+        def litRes = encodeLiteralsSection(lits, lits.size(), this.huffEncode, this.blockTmp)
+        this.blockTmp.writeBytes(seqBytes, 0, seqBytes.size())
+
+        if this.blockTmp.size() < len then (
+            this.huffEncode = litRes.newHuffTable
+            writeBlockHeader(lastBlock, common.BlockType.COMPRESSED, this.blockTmp.size(), this.pendingOut)
+            var i = 0
+            def sz = this.blockTmp.size()
+            this.pendingOut.ensure(sz)
+            while i < sz then (
+                this.pendingOut.writeRawByte(this.blockTmp.get(i))
+                i += 1
+            )
+        ) else (
+            ;; Fallback to RAW block: restore repeat offsets and FSE table state
+            this.matchFinder.restoreState(saved)
+            writeBlockHeader(lastBlock, common.BlockType.RAW, len, this.pendingOut)
+            this.pendingOut.writeBytes(this.inBuf, 0, len)
+        )
+        null
+    )
+
+    ;; Zero-allocation caller-buffered compression step (BIP060-D5).
+    def step = fn mut (
+        src: array of byte,
+        srcOff: int,
+        srcLen: int,
+        dst: mut array of byte,
+        dstOff: int,
+        dstLen: int
+    ): common.StepResult -> (
+        common.validateSlice(src.size(), srcOff, srcLen, "src")
+        common.validateSlice(dst.size(), dstOff, dstLen, "dst")
+        if this.finished then (
+            throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "Encoder already finished; call reset() first")
+        )
+        var consumed = 0
+        var produced = 0
+
+        while true then (
+            if this.hasPendingOutput() then (
+                def n = this.drainPending(dst, dstOff + produced, dstLen - produced)
+                produced += n
+                if this.hasPendingOutput() or produced == dstLen then (break)
+            )
+            def srcRem = srcLen - consumed
+            if srcRem == 0 then (break)
+
+            def space = this.blockMaxSize - this.inLen
+            def take = if srcRem < space then (srcRem) else (space)
+            if this.declaredContentSize >= 0L and this.totalRead + long(take) > this.declaredContentSize then (
+                throw common.ZstdError(common.ZstdErrorKind.CONTENT_SIZE_MISMATCH, "Input bytes exceed declared contentSize " + this.declaredContentSize)
+            )
+            this.ensureInBuf(this.inLen + take)
+            common.copyBytes(src, srcOff + consumed, this.inBuf, this.inLen, take)
+            this.inLen += take
+            consumed += take
+            this.totalRead += long(take)
+
+            ;; Emit a non-last block when buffer is full AND not strictly at known EOF
+            ;; (if declaredContentSize == totalRead, keep the final block for finishStep!)
+            if this.inLen == this.blockMaxSize and (this.declaredContentSize < 0L or this.totalRead < this.declaredContentSize) then (
+                this.emitBlock(false)
+            )
+        )
+
+        common.StepResult(consumed, produced, false)
+    )
+
+    def flushStep = fn mut (dst: mut array of byte, dstOff: int, dstLen: int): common.StepResult -> (
+        common.validateSlice(dst.size(), dstOff, dstLen, "dst")
+        if this.finished then (
+            throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "Encoder already finished; call reset() first")
+        )
+        if not this.hasPendingOutput() and this.inLen > 0 then (
+            this.emitBlock(false)
+        )
+        def produced = this.drainPending(dst, dstOff, dstLen)
+        def done = not this.hasPendingOutput() and this.inLen == 0
+        common.StepResult(0, produced, done)
+    )
+
+    def finishStep = fn mut (dst: mut array of byte, dstOff: int, dstLen: int): common.StepResult -> (
+        common.validateSlice(dst.size(), dstOff, dstLen, "dst")
+        if not this.finished then (
+            if this.declaredContentSize >= 0L and this.totalRead != this.declaredContentSize then (
+                throw common.ZstdError(common.ZstdErrorKind.CONTENT_SIZE_MISMATCH, "Input size " + this.totalRead + " != declared contentSize " + this.declaredContentSize)
+            )
+            this.emitBlock(true)
+            if this.checksum then (
+                this.pendingOut.writeI32LE(this.xxh.digestLow32())
+            )
+            this.finished = true
+        )
+        def produced = this.drainPending(dst, dstOff, dstLen)
+        def done = this.finished and not this.hasPendingOutput()
+        common.StepResult(0, produced, done)
+    )
+
+    ;; Ergonomic allocating streaming wrappers layered on step()/flushStep()/finishStep()
+    def write = fn mut (src: array of byte, offset: int = 0, len: int = -1): mut unique array of byte -> (
+        def actualLen = common.validateSlice(src.size(), offset, len, "src")
+        def out = common.ByteBuf(if actualLen < 256 then (256) else (actualLen))
+        def scratch = array of byte (16384)
+        var pos = 0
+        while pos < actualLen or this.hasPendingOutput() then (
+            def res = this.step(src, offset + pos, actualLen - pos, scratch, 0, scratch.size())
+            if res.produced > 0 then (
+                out.writeBytes(scratch, 0, res.produced)
+            )
+            pos += res.consumed
+            if res.consumed == 0 and res.produced == 0 then (break)
+        )
+        out.toBytes()
+    )
+
+    def flush = fn mut (): mut unique array of byte -> (
+        def out = common.ByteBuf(256)
+        def scratch = array of byte (16384)
+        while true then (
+            def res = this.flushStep(scratch, 0, scratch.size())
+            if res.produced > 0 then (
+                out.writeBytes(scratch, 0, res.produced)
+            )
+            if res.done then (break)
+        )
+        out.toBytes()
+    )
+
+    def finish = fn mut (): mut unique array of byte -> (
+        def out = common.ByteBuf(256)
+        def scratch = array of byte (16384)
+        while true then (
+            def res = this.finishStep(scratch, 0, scratch.size())
+            if res.produced > 0 then (
+                out.writeBytes(scratch, 0, res.produced)
+            )
+            if res.done then (break)
+        )
+        out.toBytes()
+    )
+)
+
+export def encoder = fn (
+    level: int = common.DEFAULT_LEVEL,
+    checksum: bool = false,
+    d: dict.Dictionary? = null,
+    contentSize: long = -1L
+): mut unique Encoder -> (
+    Encoder(level, checksum, d, contentSize)
+)
+
+export def compressSlice = fn (
+    data: array of byte,
+    offset: int,
+    len: int,
+    level: int = common.DEFAULT_LEVEL,
+    checksum: bool = false,
+    d: dict.Dictionary? = null
+): mut unique array of byte -> (
+    def actualLen = common.validateSlice(data.size(), offset, len, "data")
+    def enc = Encoder(level, checksum, d, long(actualLen))
+    def out = common.ByteBuf(if actualLen < 128 then (128) else (actualLen))
+    def scratch = array of byte (32768)
+    var pos = 0
+    while pos < actualLen or enc.hasPendingOutput() then (
+        def res = enc.step(data, offset + pos, actualLen - pos, scratch, 0, scratch.size())
+        if res.produced > 0 then (
+            out.writeBytes(scratch, 0, res.produced)
+        )
+        pos += res.consumed
+        if res.consumed == 0 and res.produced == 0 then (break)
+    )
+    while true then (
+        def res = enc.finishStep(scratch, 0, scratch.size())
+        if res.produced > 0 then (
+            out.writeBytes(scratch, 0, res.produced)
+        )
+        if res.done then (break)
+    )
+    out.toBytes()
+)
+
+export def compress = fn (
+    data: array of byte,
+    level: int = common.DEFAULT_LEVEL,
+    checksum: bool = false,
+    d: dict.Dictionary? = null
+): mut unique array of byte -> (
+    compressSlice(data, 0, data.size(), level, checksum, d)
+)

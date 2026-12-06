@@ -1,0 +1,602 @@
+;; Pure-Babble Zstandard Frame Parser, Zero-Alloc Streaming Decoder, and One-Shot
+;; Decompression (RFC 8878 §3.1, BIP060-P4).
+
+def common = import("common.ba")
+def xxhash = import("xxhash.ba")
+def dict = import("dict.ba")
+def seq = import("seq.ba")
+
+;; Parse the first frame header from data[offset .. offset + actualLen).
+;; Throws TRUNCATED on 0-byte or incomplete headers, CORRUPTION on invalid headers.
+export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -1): common.FrameInfo -> (
+    def actualLen = common.validateSlice(data.size(), offset, len, "data")
+    if actualLen < 4 then (
+        throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame magic", offset)
+    )
+    def magic = common.readI32LE(data, offset)
+    if (magic & common.SKIPPABLE_MAGIC_MASK) == common.SKIPPABLE_MAGIC_BASE then (
+        if actualLen < 8 then (
+            throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated skippable frame header", offset)
+        )
+        def skipSize = common.readU32LE(data, offset + 4)
+        return common.FrameInfo(common.FrameKind.SKIPPABLE, skipSize, 0L, null, false, 0, 8)
+    )
+    if magic != common.ZSTD_MAGIC then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid Zstandard frame magic", offset)
+    )
+    if actualLen < 5 then (
+        throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame header descriptor", offset + 4)
+    )
+    def fhd = int(data.get(offset + 4)) & 255
+    if (fhd & 8) != 0 or (fhd & 16) != 0 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set", offset + 4)
+    )
+    def dictIdFlag = fhd & 3
+    def dictIdBytes = if dictIdFlag == 0 then (0) else if dictIdFlag == 1 then (1) else if dictIdFlag == 2 then (2) else (4)
+    def hasChecksum = (fhd & 4) != 0
+    def singleSegment = (fhd & 32) != 0
+    def fcsFlag = (fhd >>> 6) & 3
+    def fcsBytes = if fcsFlag == 0 then (if singleSegment then (1) else (0)) else if fcsFlag == 1 then (2) else if fcsFlag == 2 then (4) else (8)
+    def winBytes = if singleSegment then (0) else (1)
+    def headerSize = 5 + winBytes + dictIdBytes + fcsBytes
+    if actualLen < headerSize then (
+        throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame header", offset)
+    )
+
+    var p = offset + 5
+    var windowSize = 0L
+    if not singleSegment then (
+        def wd = int(data.get(p)) & 255
+        p += 1
+        def exp = wd >>> 3
+        def mant = wd & 7
+        def base = 1L << (10 + exp)
+        windowSize = base + (base >>> 3) * long(mant)
+    )
+
+    var dictId = 0
+    if dictIdBytes == 1 then (
+        dictId = int(data.get(p)) & 255
+        p += 1
+    ) else if dictIdBytes == 2 then (
+        dictId = common.readU16LE(data, p)
+        p += 2
+    ) else if dictIdBytes == 4 then (
+        dictId = common.readI32LE(data, p)
+        p += 4
+    )
+
+    var contentSize: long? = null
+    if fcsBytes == 1 then (
+        contentSize = long(int(data.get(p)) & 255)
+    ) else if fcsBytes == 2 then (
+        contentSize = long(common.readU16LE(data, p)) + 256L
+    ) else if fcsBytes == 4 then (
+        contentSize = common.readU32LE(data, p)
+    ) else if fcsBytes == 8 then (
+        contentSize = common.readI64LE(data, p)
+    )
+
+    if singleSegment and contentSize != null then (
+        windowSize = contentSize
+    )
+
+    common.FrameInfo(common.FrameKind.STANDARD, 0L, windowSize, contentSize, hasChecksum, dictId, headerSize)
+)
+
+;; Compute how many total header bytes are required given the first 5 bytes of a standard frame.
+def standardHeaderLength = fn (fhd: int): int -> (
+    def dictIdFlag = fhd & 3
+    def dictIdBytes = if dictIdFlag == 0 then (0) else if dictIdFlag == 1 then (1) else if dictIdFlag == 2 then (2) else (4)
+    def singleSegment = (fhd & 32) != 0
+    def fcsFlag = (fhd >>> 6) & 3
+    def fcsBytes = if fcsFlag == 0 then (if singleSegment then (1) else (0)) else if fcsFlag == 1 then (2) else if fcsFlag == 2 then (4) else (8)
+    def winBytes = if singleSegment then (0) else (1)
+    5 + winBytes + dictIdBytes + fcsBytes
+)
+
+;; Streaming RFC 8878 Decoder with zero-alloc caller-buffered step() core + allocating wrappers.
+export def Decoder = class (
+    initialDict: dict.Dictionary? = null,
+    private def maxOutputSize: long = -1L,
+    private def maxWindowSize: int = common.DEFAULT_MAX_WINDOW_SIZE
+) (
+    private var activeDict: dict.Dictionary? = initialDict
+    private var state: common.DecoderState = common.DecoderState.FRAME_HEADER
+    private def hdrBuf: mut array of byte = array of byte (18)
+    private var hdrLen: int = 0
+    private var hdrNeeded: int = 4
+
+    ;; Current frame metadata
+    private var skipRemaining: long = 0L
+    private var windowSize: long = 0L
+    private var blockMaxSize: int = common.MAX_BLOCK_SIZE
+    private var expectedContentSize: long? = null
+    private var hasChecksum: bool = false
+    private var frameOut: long = 0L
+    private var totalOut: long = 0L
+
+    ;; Current block state
+    private var lastBlock: bool = false
+    private var blockType: common.BlockType = common.BlockType.RAW
+    private var blockSize: int = 0
+    private var payloadNeeded: int = 0
+    private var stageLen: int = 0
+
+    ;; Reusable block & history buffers (allocated lazily once per Decoder)
+    private var blockInBuf: mut array of byte = array of byte (1)
+    private var litBuf: mut array of byte = array of byte (1)
+    private var pendingBuf: mut array of byte = array of byte (1)
+    private var pendingPos: int = 0
+    private var pendingEnd: int = 0
+
+    private def ringWindow: mut seq.RingWindow = seq.RingWindow()
+    private def blockState: mut seq.BlockState = seq.BlockState()
+    private def xxh: mut xxhash.Xxh64State = xxhash.Xxh64State(0L)
+
+    init (
+        if this.maxWindowSize < 1024 then (
+            throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "maxWindowSize must be >= 1024: " + this.maxWindowSize)
+        )
+        if this.maxOutputSize < -1L then (
+            throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "maxOutputSize must be >= -1: " + this.maxOutputSize)
+        )
+    )
+
+    private def ensureBlockIn = fn mut (needed: int): null -> (
+        if needed > this.blockInBuf.size() then (
+            var sz = this.blockInBuf.size()
+            if sz < 4096 then (sz = 4096)
+            while sz < needed then (sz = sz * 2)
+            if sz > common.MAX_BLOCK_SIZE then (sz = common.MAX_BLOCK_SIZE)
+            this.blockInBuf = array of byte (sz)
+        )
+        null
+    )
+
+    private def ensurePending = fn mut (needed: int): null -> (
+        if needed > this.pendingBuf.size() then (
+            var sz = this.pendingBuf.size()
+            if sz < 4096 then (sz = 4096)
+            while sz < needed then (sz = sz * 2)
+            if sz > common.MAX_BLOCK_SIZE then (sz = common.MAX_BLOCK_SIZE)
+            this.pendingBuf = array of byte (sz)
+        )
+        null
+    )
+
+    private def ensureLitBuf = fn mut (needed: int): null -> (
+        if needed > this.litBuf.size() then (
+            var sz = this.litBuf.size()
+            if sz < 4096 then (sz = 4096)
+            while sz < needed then (sz = sz * 2)
+            if sz > common.MAX_BLOCK_SIZE then (sz = common.MAX_BLOCK_SIZE)
+            this.litBuf = array of byte (sz)
+        )
+        null
+    )
+
+    def reset = fn mut (d: dict.Dictionary? = null): null -> (
+        this.activeDict = d
+        this.state = common.DecoderState.FRAME_HEADER
+        this.hdrLen = 0
+        this.hdrNeeded = 4
+        this.skipRemaining = 0L
+        this.windowSize = 0L
+        this.blockMaxSize = common.MAX_BLOCK_SIZE
+        this.expectedContentSize = null
+        this.hasChecksum = false
+        this.frameOut = 0L
+        this.totalOut = 0L
+        this.lastBlock = false
+        this.blockType = common.BlockType.RAW
+        this.blockSize = 0
+        this.payloadNeeded = 0
+        this.stageLen = 0
+        this.pendingPos = 0
+        this.pendingEnd = 0
+        this.ringWindow.reset(0)
+        this.blockState.reset(null)
+        this.xxh.reset()
+        null
+    )
+
+    def hasPendingOutput = fn (): bool -> (
+        this.pendingPos < this.pendingEnd
+    )
+
+    def bytesWritten = fn (): long -> (
+        this.totalOut
+    )
+
+    def isAtFrameBoundary = fn (): bool -> (
+        match this.state
+            case common.DecoderState.FRAME_DONE then (true)
+            case common.DecoderState.FRAME_HEADER then (this.hdrLen == 0)
+            case common.DecoderState.SKIPPABLE_PAYLOAD | common.DecoderState.BLOCK_HEADER | common.DecoderState.BLOCK_PAYLOAD | common.DecoderState.CHECKSUM then (false)
+    )
+
+    private def initStandardFrame = fn mut (info: common.FrameInfo): null -> (
+        ;; Validate dictionary ID rules (BIP060-D6 / libzstd)
+        if info.dictId != 0 then (
+            def d = this.activeDict
+            if d == null then (
+                throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_MISMATCH, "Frame requires dictionary ID " + info.dictId)
+            )
+            if d.dictId != 0 and d.dictId != info.dictId then (
+                throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_MISMATCH, "Dictionary ID mismatch: frame=" + info.dictId + ", provided=" + d.dictId)
+            )
+        )
+
+        ;; Validate window & output size limits (BIP060-D7)
+        if info.windowSize < 0L or info.windowSize > long(this.maxWindowSize) then (
+            throw common.ZstdError(common.ZstdErrorKind.LIMIT_EXCEEDED, "Frame windowSize exceeds maxWindowSize")
+        )
+        def cs = info.contentSize
+        if cs != null then (
+            if cs < 0L then (
+                throw common.ZstdError(common.ZstdErrorKind.LIMIT_EXCEEDED, "Frame contentSize exceeds supported limit")
+            )
+            if this.maxOutputSize >= 0L and (cs > this.maxOutputSize or this.totalOut > this.maxOutputSize - cs) then (
+                throw common.ZstdError(common.ZstdErrorKind.LIMIT_EXCEEDED, "Frame contentSize exceeds maxOutputSize")
+            )
+        )
+
+        this.windowSize = info.windowSize
+        this.blockMaxSize = if info.windowSize < long(common.MAX_BLOCK_SIZE) then (int(info.windowSize)) else (common.MAX_BLOCK_SIZE)
+        this.expectedContentSize = info.contentSize
+        this.hasChecksum = info.hasChecksum
+        this.frameOut = 0L
+        this.lastBlock = false
+        this.ringWindow.reset(int(info.windowSize))
+        this.blockState.reset(this.activeDict)
+        this.xxh.reset()
+        this.hdrLen = 0
+        this.hdrNeeded = 3
+        this.state = common.DecoderState.BLOCK_HEADER
+        null
+    )
+
+    private def decodeStagedBlock = fn mut (): null -> (
+        var decodedLen = 0
+        match this.blockType
+            case common.BlockType.RAW then (
+                decodedLen = this.blockSize
+                if decodedLen > 0 then (
+                    this.ensurePending(decodedLen)
+                    common.copyBytes(this.blockInBuf, 0, this.pendingBuf, 0, decodedLen)
+                )
+            )
+            case common.BlockType.RLE then (
+                decodedLen = this.blockSize
+                if decodedLen > 0 then (
+                    this.ensurePending(decodedLen)
+                    def val = this.blockInBuf.get(0)
+                    var i = 0
+                    while i < decodedLen then (
+                        this.pendingBuf.set(i, val)
+                        i += 1
+                    )
+                )
+            )
+            case common.BlockType.COMPRESSED then (
+                this.ensurePending(this.blockMaxSize)
+                this.ensureLitBuf(this.blockMaxSize)
+                decodedLen = seq.decodeCompressedBlock(
+                    this.blockInBuf,
+                    0,
+                    this.blockSize,
+                    this.blockMaxSize,
+                    this.windowSize,
+                    this.frameOut,
+                    this.ringWindow,
+                    this.activeDict,
+                    this.blockState,
+                    this.litBuf,
+                    this.pendingBuf
+                )
+            )
+            case common.BlockType.RESERVED then (
+                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved block type")
+            )
+
+        if this.maxOutputSize >= 0L and this.totalOut + long(decodedLen) > this.maxOutputSize then (
+            throw common.ZstdError(common.ZstdErrorKind.LIMIT_EXCEEDED, "Decompressed output exceeds maxOutputSize")
+        )
+        def cs = this.expectedContentSize
+        if cs != null and this.frameOut + long(decodedLen) > cs then (
+            throw common.ZstdError(common.ZstdErrorKind.CONTENT_SIZE_MISMATCH, "Decoded size exceeds declared frame contentSize")
+        )
+
+        if decodedLen > 0 then (
+            this.ringWindow.append(this.pendingBuf, 0, decodedLen)
+            if this.hasChecksum then (
+                this.xxh.update(this.pendingBuf, 0, decodedLen)
+            )
+        )
+        this.frameOut += long(decodedLen)
+        this.totalOut += long(decodedLen)
+        this.pendingPos = 0
+        this.pendingEnd = decodedLen
+
+        if this.lastBlock then (
+            if cs != null and this.frameOut != cs then (
+                throw common.ZstdError(common.ZstdErrorKind.CONTENT_SIZE_MISMATCH, "Decoded frame size " + this.frameOut + " != declared " + cs)
+            )
+            if this.hasChecksum then (
+                this.hdrLen = 0
+                this.hdrNeeded = 4
+                this.state = common.DecoderState.CHECKSUM
+            ) else (
+                this.hdrLen = 0
+                this.hdrNeeded = 4
+                this.state = common.DecoderState.FRAME_DONE
+            )
+        ) else (
+            this.hdrLen = 0
+            this.hdrNeeded = 3
+            this.state = common.DecoderState.BLOCK_HEADER
+        )
+        null
+    )
+
+    ;; Zero-allocation caller-buffered decompression step (BIP060-D5).
+    def step = fn mut (
+        src: array of byte,
+        srcOff: int,
+        srcLen: int,
+        dst: mut array of byte,
+        dstOff: int,
+        dstLen: int
+    ): common.StepResult -> (
+        common.validateSlice(src.size(), srcOff, srcLen, "src")
+        common.validateSlice(dst.size(), dstOff, dstLen, "dst")
+        var consumed = 0
+        var produced = 0
+
+        while true then (
+            ;; 1. Always drain pending output first.
+            if this.pendingPos < this.pendingEnd then (
+                def dstRem = dstLen - produced
+                if dstRem == 0 then (break)
+                def pendRem = this.pendingEnd - this.pendingPos
+                def n = if dstRem < pendRem then (dstRem) else (pendRem)
+                common.copyBytes(this.pendingBuf, this.pendingPos, dst, dstOff + produced, n)
+                this.pendingPos += n
+                produced += n
+                if this.pendingPos < this.pendingEnd then (break)
+            )
+
+            ;; 2. Advance decoder state machine.
+            def srcRem = srcLen - consumed
+            match this.state
+                case common.DecoderState.FRAME_DONE then (
+                    if srcRem == 0 then (break)
+                    this.hdrLen = 0
+                    this.hdrNeeded = 4
+                    this.state = common.DecoderState.FRAME_HEADER
+                )
+                case common.DecoderState.FRAME_HEADER then (
+                    if srcRem == 0 then (break)
+                    def need = this.hdrNeeded - this.hdrLen
+                    def take = if srcRem < need then (srcRem) else (need)
+                    common.copyBytes(src, srcOff + consumed, this.hdrBuf, this.hdrLen, take)
+                    consumed += take
+                    this.hdrLen += take
+                    if this.hdrLen < this.hdrNeeded then (break)
+
+                    if this.hdrLen == 4 then (
+                        def magic = common.readI32LE(this.hdrBuf, 0)
+                        if (magic & common.SKIPPABLE_MAGIC_MASK) == common.SKIPPABLE_MAGIC_BASE then (
+                            this.hdrNeeded = 8
+                        ) else if magic == common.ZSTD_MAGIC then (
+                            this.hdrNeeded = 5
+                        ) else (
+                            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid Zstandard frame magic")
+                        )
+                    ) else if this.hdrLen == 5 and common.readI32LE(this.hdrBuf, 0) == common.ZSTD_MAGIC then (
+                        def fhd = int(this.hdrBuf.get(4)) & 255
+                        if (fhd & 8) != 0 or (fhd & 16) != 0 then (
+                            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved or unused frame header bit is set")
+                        )
+                        def totalHdr = standardHeaderLength(fhd)
+                        if totalHdr > 5 then (
+                            this.hdrNeeded = totalHdr
+                        ) else (
+                            def info = inspectFrame(this.hdrBuf, 0, this.hdrLen)
+                            this.initStandardFrame(info)
+                        )
+                    ) else (
+                        def info = inspectFrame(this.hdrBuf, 0, this.hdrLen)
+                        match info.kind
+                            case common.FrameKind.SKIPPABLE then (
+                                this.skipRemaining = info.skippableSize
+                                this.hdrLen = 0
+                                this.state = common.DecoderState.SKIPPABLE_PAYLOAD
+                            )
+                            case common.FrameKind.STANDARD then (
+                                this.initStandardFrame(info)
+                            )
+                    )
+                )
+                case common.DecoderState.SKIPPABLE_PAYLOAD then (
+                    if this.skipRemaining == 0L then (
+                        this.state = common.DecoderState.FRAME_DONE
+                    ) else if srcRem == 0 then (
+                        break
+                    ) else (
+                        def availLong = long(srcRem)
+                        def drop = if availLong < this.skipRemaining then (srcRem) else (int(this.skipRemaining))
+                        consumed += drop
+                        this.skipRemaining -= long(drop)
+                        if this.skipRemaining == 0L then (
+                            this.state = common.DecoderState.FRAME_DONE
+                        )
+                    )
+                )
+                case common.DecoderState.BLOCK_HEADER then (
+                    if srcRem == 0 then (break)
+                    def need = 3 - this.hdrLen
+                    def take = if srcRem < need then (srcRem) else (need)
+                    common.copyBytes(src, srcOff + consumed, this.hdrBuf, this.hdrLen, take)
+                    consumed += take
+                    this.hdrLen += take
+                    if this.hdrLen < 3 then (break)
+
+                    def h = common.readU24LE(this.hdrBuf, 0)
+                    this.lastBlock = (h & 1) != 0
+                    def bt = common.BlockType.fromValue((h >>> 1) & 3)
+                    def bSize = h >>> 3
+                    match bt
+                        case common.BlockType.RAW then (
+                            if bSize > this.blockMaxSize then (
+                                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Raw block size exceeds maximum: " + bSize)
+                            )
+                            this.blockType = common.BlockType.RAW
+                            this.blockSize = bSize
+                            this.payloadNeeded = bSize
+                        )
+                        case common.BlockType.RLE then (
+                            if bSize > this.blockMaxSize then (
+                                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "RLE block size exceeds maximum: " + bSize)
+                            )
+                            this.blockType = common.BlockType.RLE
+                            this.blockSize = bSize
+                            this.payloadNeeded = 1
+                        )
+                        case common.BlockType.COMPRESSED then (
+                            if bSize > this.blockMaxSize or bSize > common.MAX_BLOCK_SIZE then (
+                                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Compressed block size exceeds maximum: " + bSize)
+                            )
+                            this.blockType = common.BlockType.COMPRESSED
+                            this.blockSize = bSize
+                            this.payloadNeeded = bSize
+                        )
+                        case common.BlockType.RESERVED | null then (
+                            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Reserved block type in block header")
+                        )
+                    this.stageLen = 0
+                    this.ensureBlockIn(this.payloadNeeded)
+                    this.state = common.DecoderState.BLOCK_PAYLOAD
+                )
+                case common.DecoderState.BLOCK_PAYLOAD then (
+                    if this.stageLen < this.payloadNeeded then (
+                        if srcRem == 0 then (break)
+                        def need = this.payloadNeeded - this.stageLen
+                        def take = if srcRem < need then (srcRem) else (need)
+                        common.copyBytes(src, srcOff + consumed, this.blockInBuf, this.stageLen, take)
+                        consumed += take
+                        this.stageLen += take
+                        if this.stageLen < this.payloadNeeded then (break)
+                    )
+                    this.decodeStagedBlock()
+                )
+                case common.DecoderState.CHECKSUM then (
+                    if srcRem == 0 then (break)
+                    def need = 4 - this.hdrLen
+                    def take = if srcRem < need then (srcRem) else (need)
+                    common.copyBytes(src, srcOff + consumed, this.hdrBuf, this.hdrLen, take)
+                    consumed += take
+                    this.hdrLen += take
+                    if this.hdrLen < 4 then (break)
+
+                    def expected = common.readI32LE(this.hdrBuf, 0)
+                    def actual = this.xxh.digestLow32()
+                    if expected != actual then (
+                        throw common.ZstdError(common.ZstdErrorKind.CHECKSUM_MISMATCH, "Frame XXH64 checksum mismatch")
+                    )
+                    this.hdrLen = 0
+                    this.hdrNeeded = 4
+                    this.state = common.DecoderState.FRAME_DONE
+                )
+        )
+
+        def done = this.pendingPos == this.pendingEnd and this.isAtFrameBoundary()
+        common.StepResult(consumed, produced, done)
+    )
+
+    ;; Ergonomic allocating streaming wrapper layered directly on step() (BIP060-D5).
+    def feed = fn mut (src: array of byte, offset: int = 0, len: int = -1): mut unique array of byte -> (
+        def actualLen = common.validateSlice(src.size(), offset, len, "src")
+        def out = common.ByteBuf(if actualLen < 256 then (256) else (actualLen))
+        def scratch = array of byte (16384)
+        var pos = 0
+        while pos < actualLen or this.hasPendingOutput() then (
+            def res = this.step(src, offset + pos, actualLen - pos, scratch, 0, scratch.size())
+            if res.produced > 0 then (
+                out.writeBytes(scratch, 0, res.produced)
+            )
+            pos += res.consumed
+            if res.consumed == 0 and res.produced == 0 then (break)
+        )
+        out.toBytes()
+    )
+
+    def finish = fn mut (): mut unique array of byte -> (
+        def empty = array of byte (0)
+        def out = common.ByteBuf(64)
+        def scratch = array of byte (16384)
+        while this.hasPendingOutput() then (
+            def res = this.step(empty, 0, 0, scratch, 0, scratch.size())
+            if res.produced > 0 then (
+                out.writeBytes(scratch, 0, res.produced)
+            ) else (
+                break
+            )
+        )
+        if not this.isAtFrameBoundary() then (
+            throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated Zstandard stream at EOF")
+        )
+        out.toBytes()
+    )
+)
+
+export def decoder = fn (
+    d: dict.Dictionary? = null,
+    maxOutputSize: long = -1L,
+    maxWindowSize: int = common.DEFAULT_MAX_WINDOW_SIZE
+): mut unique Decoder -> (
+    Decoder(d, maxOutputSize, maxWindowSize)
+)
+
+export def decompressSlice = fn (
+    data: array of byte,
+    offset: int,
+    len: int,
+    d: dict.Dictionary? = null,
+    maxOutputSize: int = common.DEFAULT_MAX_OUTPUT_SIZE,
+    maxWindowSize: int = common.DEFAULT_MAX_WINDOW_SIZE
+): mut unique array of byte -> (
+    if maxOutputSize < 0 then (
+        throw common.ZstdError(common.ZstdErrorKind.INVALID_ARGUMENT, "maxOutputSize must be >= 0: " + maxOutputSize)
+    )
+    def actualLen = common.validateSlice(data.size(), offset, len, "data")
+    if actualLen == 0 then (
+        return array of byte (0)
+    )
+    def dec = Decoder(d, long(maxOutputSize), maxWindowSize)
+    def out = common.ByteBuf(if actualLen < 256 then (256) else (actualLen))
+    def scratch = array of byte (32768)
+    var pos = 0
+    while pos < actualLen or dec.hasPendingOutput() then (
+        def res = dec.step(data, offset + pos, actualLen - pos, scratch, 0, scratch.size())
+        if res.produced > 0 then (
+            out.writeBytes(scratch, 0, res.produced)
+        )
+        pos += res.consumed
+        if res.consumed == 0 and res.produced == 0 then (break)
+    )
+    if not dec.isAtFrameBoundary() then (
+        throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated Zstandard frame")
+    )
+    out.toBytes()
+)
+
+export def decompress = fn (
+    data: array of byte,
+    d: dict.Dictionary? = null,
+    maxOutputSize: int = common.DEFAULT_MAX_OUTPUT_SIZE,
+    maxWindowSize: int = common.DEFAULT_MAX_WINDOW_SIZE
+): mut unique array of byte -> (
+    decompressSlice(data, 0, data.size(), d, maxOutputSize, maxWindowSize)
+)
