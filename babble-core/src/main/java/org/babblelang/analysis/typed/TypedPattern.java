@@ -49,9 +49,37 @@ public sealed interface TypedPattern {
             boolean inclusive,
             PrimitiveKind elemKind,
             boolean stringElement,
+            String enumTypeId,
             SourceSpan span,
             Object astOrigin)
-            implements TypedPattern {}
+            implements TypedPattern {
+        public Range(
+                int patternId,
+                TypedExpr low,
+                TypedExpr high,
+                TypedExpr step,
+                boolean inclusive,
+                PrimitiveKind elemKind,
+                boolean stringElement,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    patternId,
+                    low,
+                    high,
+                    step,
+                    inclusive,
+                    elemKind,
+                    stringElement,
+                    null,
+                    span,
+                    astOrigin);
+        }
+
+        public boolean isEnum() {
+            return enumTypeId != null;
+        }
+    }
 
     /** Relational pattern {@code case < 10}, {@code case >= 0}, etc. */
     record Relational(

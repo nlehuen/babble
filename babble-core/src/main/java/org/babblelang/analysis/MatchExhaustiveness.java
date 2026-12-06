@@ -37,6 +37,7 @@ final class MatchExhaustiveness {
                     Pat.BoolConst,
                     Pat.NullConst,
                     Pat.EnumConst,
+                    Pat.BabbleEnumConst,
                     Pat.ScalarConst,
                     Pat.ConstRange,
                     Pat.TypePat,
@@ -60,6 +61,13 @@ final class MatchExhaustiveness {
         }
 
         record EnumConst(Class<?> enumClass, String name) implements Pat {}
+
+        /**
+         * Canonical Babble {@code enum} constant ({@code BIP056-D10}); aliases canonicalize to
+         * target ordinal.
+         */
+        record BabbleEnumConst(TypeDescriptor enumDescriptor, String name, int ordinal)
+                implements Pat {}
 
         record ScalarConst(Object value, PrimitiveKind kind) implements Pat {}
 
@@ -321,6 +329,36 @@ final class MatchExhaustiveness {
             return false;
         }
 
+        // 4b. Babble enum (BIP056-D10)
+        if (base0 instanceof Type.Instance inst && inst.descriptor().isEnum()) {
+            TypeDescriptor enumDesc = inst.descriptor();
+            List<TypeDescriptor.EnumConstant> constants = enumDesc.enumConstants;
+            if (constants.isEmpty()) {
+                return false;
+            }
+            if (q0 instanceof Pat.BabbleEnumConst bc) {
+                if (bc.enumDescriptor() != enumDesc) {
+                    return false;
+                }
+                return isUseful(
+                        specializeBabbleEnum(expandedP, enumDesc, bc.ordinal()), restQ, restTypes);
+            }
+            if (q0 instanceof Pat.Wildcard
+                    || q0 instanceof Pat.Opaque
+                    || (q0 instanceof Pat.TypePat tp && typeCovers(tp.target(), base0))) {
+                for (TypeDescriptor.EnumConstant c : constants) {
+                    if (isUseful(
+                            specializeBabbleEnum(expandedP, enumDesc, c.ordinal()),
+                            restQ,
+                            restTypes)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return false;
+        }
+
         // 5. Babble or Java record
         if (isRecordType(base0)
                 && (q0 instanceof Pat.RecordPat || hasRecordPatInCol0(expandedP, base0))) {
@@ -465,6 +503,11 @@ final class MatchExhaustiveness {
             List<List<Pat>> pSub = filterMatrixForSubtype(expandedP, enumType);
             return isUseful(pSub, prepend(ec, restQ), prependType(enumType, restTypes));
         }
+        if (q0 instanceof Pat.BabbleEnumConst bc) {
+            Type enumType = new Type.Instance(bc.enumDescriptor());
+            List<List<Pat>> pSub = filterMatrixForSubtype(expandedP, enumType);
+            return isUseful(pSub, prepend(bc, restQ), prependType(enumType, restTypes));
+        }
         return isUseful(defaultMatrix(expandedP, base0), restQ, restTypes);
     }
 
@@ -534,6 +577,22 @@ final class MatchExhaustiveness {
                                 specializeEnum(expandedP, ji.type(), name), restTypes, depth);
                 if (w != null) {
                     return prependStr(ji.type().getSimpleName() + "." + name, w);
+                }
+            }
+            return null;
+        }
+
+        // 4b. Babble enum (BIP056-D10)
+        if (base0 instanceof Type.Instance inst && inst.descriptor().isEnum()) {
+            TypeDescriptor enumDesc = inst.descriptor();
+            for (TypeDescriptor.EnumConstant c : enumDesc.enumConstants) {
+                List<String> w =
+                        findMissingWitness(
+                                specializeBabbleEnum(expandedP, enumDesc, c.ordinal()),
+                                restTypes,
+                                depth);
+                if (w != null) {
+                    return prependStr(enumDesc.name + "." + c.name(), w);
                 }
             }
             return null;
@@ -634,6 +693,18 @@ final class MatchExhaustiveness {
                                             && ji.type().isAssignableFrom(ec.enumClass())))
                             ? ec
                             : null;
+            case Pat.BabbleEnumConst bc ->
+                    (leafBase == Type.ANY
+                                    || (leafBase instanceof Type.Instance li
+                                            && (li.descriptor() == bc.enumDescriptor()
+                                                    || (li.descriptor().isInterface()
+                                                            && bc.enumDescriptor()
+                                                                    .isSubtypeOf(li.descriptor()))))
+                                    || (leafBase instanceof Type.JavaInstance ji
+                                            && algebra.implementsJava(
+                                                    bc.enumDescriptor(), ji.type())))
+                            ? bc
+                            : null;
             case Pat.ScalarConst sc -> scalarOverlapsType(sc, leafBase) ? sc : null;
             case Pat.ConstRange cr -> rangeOverlapsType(cr, leafBase) ? cr : null;
             case Pat.TypePat tp -> {
@@ -718,6 +789,23 @@ final class MatchExhaustiveness {
                     || (h instanceof Pat.EnumConst ec
                             && ec.enumClass() == enumClass
                             && ec.name().equals(name))
+                    || (h instanceof Pat.TypePat tp && typeCovers(tp.target(), enumType))) {
+                out.add(row.subList(1, row.size()));
+            }
+        }
+        return out;
+    }
+
+    private List<List<Pat>> specializeBabbleEnum(
+            List<List<Pat>> expandedP, TypeDescriptor enumDesc, int ordinal) {
+        Type enumType = new Type.Instance(enumDesc);
+        List<List<Pat>> out = new ArrayList<>();
+        for (List<Pat> row : expandedP) {
+            Pat h = row.get(0);
+            if (h instanceof Pat.Wildcard
+                    || (h instanceof Pat.BabbleEnumConst bc
+                            && bc.enumDescriptor() == enumDesc
+                            && bc.ordinal() == ordinal)
                     || (h instanceof Pat.TypePat tp && typeCovers(tp.target(), enumType))) {
                 out.add(row.subList(1, row.size()));
             }

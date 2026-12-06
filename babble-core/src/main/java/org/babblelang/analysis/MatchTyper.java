@@ -146,6 +146,8 @@ final class MatchTyper {
         List<BabbleParser.CaseClauseContext> clauses = ctx.caseClause();
         boolean[] armHadError = new boolean[clauses.size()];
         boolean anyPatternError = false;
+        Map<TypeDescriptor, java.util.BitSet> coveredEnumOrdinals =
+                new java.util.IdentityHashMap<>();
 
         for (int ci = 0; ci < clauses.size(); ci++) {
             BabbleParser.CaseClauseContext clause = clauses.get(ci);
@@ -177,6 +179,12 @@ final class MatchTyper {
 
             if (clause.guard == null && pt.subtractedType() != null) {
                 Type nextRemaining = pt.subtractedType();
+                if (!armHadError[ci]) {
+                    MatchExhaustiveness.Pat armPat = toExhaustivenessPat(clause.pattern());
+                    nextRemaining =
+                            recordCoveredEnumOrdinalsAndSubtract(
+                                    armPat, nextRemaining, coveredEnumOrdinals);
+                }
                 if (scrutineeDecl != null
                         && nextRemaining != Type.NOTHING
                         && nextRemaining != Type.ERROR
@@ -523,6 +531,10 @@ final class MatchTyper {
         } else if (nonNullRem == Type.STRING) {
             stringElem = true;
         }
+        String enumTypeId = null;
+        if (nonNullRem instanceof Type.Instance ei && ei.descriptor().isEnum()) {
+            enumTypeId = ei.descriptor().id;
+        }
         if (extracted.step() != null) {
             if (!OperatorTypes.isIntegral(stepType)) {
                 checker.warn("Not an integer: " + extracted.step().getText(), extracted.step());
@@ -533,10 +545,23 @@ final class MatchTyper {
                 return new PatternTyping(Type.ERROR, remaining);
             }
         }
-        rangePatterns.put(
-                vp,
+        LoweringMetadata.RangePatternSource rps =
                 new LoweringMetadata.RangePatternSource(
-                        r.left, r.right, extracted.step(), inclusive, elemKind, stringElem));
+                        r.left,
+                        r.right,
+                        extracted.step(),
+                        inclusive,
+                        elemKind,
+                        stringElem,
+                        enumTypeId);
+        if (enumTypeId != null) {
+            List<Integer> enumOrds = resolveEnumRangeOrdinals(rps);
+            if (enumOrds != null && enumOrds.isEmpty()) {
+                checker.warn("Impossible pattern: " + active + " cannot match " + vp.getText(), vp);
+                return new PatternTyping(Type.ERROR, remaining);
+            }
+        }
+        rangePatterns.put(vp, rps);
         return new PatternTyping(nonNullRem, remaining);
     }
 
@@ -566,6 +591,23 @@ final class MatchTyper {
                 || !OperatorTypes.comparable(nonNullActive, rhsType)) {
             checker.warn("Impossible pattern: " + active + " cannot match " + rp.getText(), rp);
             return new PatternTyping(Type.ERROR, remaining);
+        }
+        if (nonNullActive instanceof Type.Instance ei && ei.descriptor().isEnum()) {
+            LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs, rhsType);
+            if (rhsConst != null
+                    && rhsConst.isBabbleEnum()
+                    && ei.descriptor().id.equals(rhsConst.babbleEnumTypeId())) {
+                List<Integer> ords =
+                        enumRelationalOrdinals(
+                                opType,
+                                rhsConst.babbleEnumOrdinal(),
+                                ei.descriptor().enumConstants.size());
+                if (ords.isEmpty()) {
+                    checker.warn(
+                            "Impossible pattern: " + active + " cannot match " + rp.getText(), rp);
+                    return new PatternTyping(Type.ERROR, remaining);
+                }
+            }
         }
         relationalKinds.put(rp, PrimitiveKind.of(active));
         return new PatternTyping(nonNullActive, remaining);
@@ -1065,6 +1107,29 @@ final class MatchTyper {
                     return null;
                 }
             }
+            if (recvType instanceof Type.ClassValue cv && cv.descriptor().isEnum()) {
+                String constName = ScopeAnalysis.selectorName(sel);
+                TypeDescriptor.EnumConstant ec = cv.descriptor().enumConstantByName(constName);
+                if (ec != null) {
+                    return LoweringTargets.PatternConst.babbleEnum(
+                            cv.descriptor().id, cv.descriptor().name, ec.name(), ec.ordinal());
+                }
+            }
+        }
+        if (cur instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() == null
+                && sel.ident() != null) {
+            ScopeNode scope = checker.occurrenceScopeOf(sel);
+            if (scope != null
+                    && TypeChecker.resolveName(sel, sel.ident().getText(), scope)
+                            instanceof BabbleParser.DefExpressionContext def) {
+                EnumScopes.EnumConstBinding ecb = checker.pass.enumConstantDefs.get(def);
+                if (ecb != null) {
+                    TypeDescriptor ed = ecb.owner().descriptor;
+                    return LoweringTargets.PatternConst.babbleEnum(
+                            ed.id, ed.name, ecb.canonicalName(), ecb.ordinal());
+                }
+            }
         }
         return null;
     }
@@ -1143,6 +1208,14 @@ final class MatchTyper {
                         yield new MatchExhaustiveness.Pat.EnumConst(
                                 c.enumClass(), c.enumConstantName());
                     }
+                    if (c.isBabbleEnum()) {
+                        TypeDescriptor ed =
+                                resolveBabbleEnumDescriptor(vp.expr, c.babbleEnumTypeId());
+                        if (ed != null) {
+                            yield new MatchExhaustiveness.Pat.BabbleEnumConst(
+                                    ed, c.enumConstantName(), c.babbleEnumOrdinal());
+                        }
+                    }
                     if (c.value() instanceof Boolean b) {
                         yield b
                                 ? MatchExhaustiveness.Pat.BoolConst.TRUE
@@ -1152,8 +1225,7 @@ final class MatchTyper {
                 }
                 yield MatchExhaustiveness.Pat.Opaque.INSTANCE;
             }
-            case BabbleParser.RelationalPatternContext ignored ->
-                    MatchExhaustiveness.Pat.Opaque.INSTANCE;
+            case BabbleParser.RelationalPatternContext rp -> toExhaustivenessRelational(rp);
             case BabbleParser.MembershipPatternContext ignored ->
                     MatchExhaustiveness.Pat.Opaque.INSTANCE;
             case BabbleParser.TypeOrDestructurePatternContext tp ->
@@ -1231,7 +1303,20 @@ final class MatchTyper {
                 loType != null ? resolvePatternConst(rps.lo(), loType) : null;
         LoweringTargets.PatternConst hiC =
                 hiType != null ? resolvePatternConst(rps.hi(), hiType) : null;
-        if (loC == null || hiC == null || loC.value() == null || hiC.value() == null) {
+        if (loC == null || hiC == null) {
+            return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+        }
+        if (loC.isBabbleEnum()
+                && hiC.isBabbleEnum()
+                && loC.babbleEnumTypeId().equals(hiC.babbleEnumTypeId())) {
+            TypeDescriptor ed = resolveBabbleEnumDescriptor(rps.lo(), loC.babbleEnumTypeId());
+            List<Integer> ords = resolveEnumRangeOrdinals(rps);
+            if (ed != null && ords != null && !ords.isEmpty()) {
+                return enumOrdinalsToPat(ed, ords);
+            }
+            return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+        }
+        if (loC.value() == null || hiC.value() == null) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
         long step = 1L;
@@ -1262,5 +1347,138 @@ final class MatchTyper {
                     ln.longValue(), hn.longValue(), rps.inclusive(), step, false, false, 0, 0);
         }
         return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+    }
+
+    private MatchExhaustiveness.Pat toExhaustivenessRelational(
+            BabbleParser.RelationalPatternContext rp) {
+        Type rhsType = checker.walk.types.get(rp.rhs);
+        if (rhsType == null) {
+            return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+        }
+        LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs, rhsType);
+        if (rhsConst == null || !rhsConst.isBabbleEnum()) {
+            return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+        }
+        TypeDescriptor ed = resolveBabbleEnumDescriptor(rp.rhs, rhsConst.babbleEnumTypeId());
+        if (ed == null || ed.enumConstants.isEmpty()) {
+            return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+        }
+        List<Integer> ords =
+                enumRelationalOrdinals(
+                        rp.op.getType(), rhsConst.babbleEnumOrdinal(), ed.enumConstants.size());
+        return ords.isEmpty()
+                ? MatchExhaustiveness.Pat.Opaque.INSTANCE
+                : enumOrdinalsToPat(ed, ords);
+    }
+
+    private TypeDescriptor resolveBabbleEnumDescriptor(ParserRuleContext expr, String typeId) {
+        Type t = checker.walk.types.get(expr);
+        if (t instanceof Type.Instance inst && inst.descriptor().id.equals(typeId)) {
+            return inst.descriptor();
+        }
+        for (TypeNode tn : checker.pass.types) {
+            if (tn.id.equals(typeId)) {
+                return tn.descriptor;
+            }
+        }
+        return null;
+    }
+
+    private static List<Integer> enumRelationalOrdinals(int opType, int k, int count) {
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            boolean ok =
+                    switch (opType) {
+                        case BabbleLexer.LT -> i < k;
+                        case BabbleLexer.LTE -> i <= k;
+                        case BabbleLexer.GT -> i > k;
+                        case BabbleLexer.GTE -> i >= k;
+                        case BabbleLexer.EQ -> i == k;
+                        case BabbleLexer.NEQ -> i != k;
+                        default -> false;
+                    };
+            if (ok) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    private List<Integer> resolveEnumRangeOrdinals(LoweringMetadata.RangePatternSource rps) {
+        Type loType = checker.walk.types.get(rps.lo());
+        Type hiType = checker.walk.types.get(rps.hi());
+        LoweringTargets.PatternConst loC =
+                loType != null ? resolvePatternConst(rps.lo(), loType) : null;
+        LoweringTargets.PatternConst hiC =
+                hiType != null ? resolvePatternConst(rps.hi(), hiType) : null;
+        if (loC == null
+                || hiC == null
+                || !loC.isBabbleEnum()
+                || !hiC.isBabbleEnum()
+                || !loC.babbleEnumTypeId().equals(hiC.babbleEnumTypeId())) {
+            return null;
+        }
+        int step = 1;
+        if (rps.step() != null) {
+            Type st = checker.walk.types.get(rps.step());
+            LoweringTargets.PatternConst stC =
+                    st != null ? resolvePatternConst(rps.step(), st) : null;
+            if (stC == null || !(stC.value() instanceof Number sn)) {
+                return null;
+            }
+            step = sn.intValue();
+            if (step <= 0) {
+                return null;
+            }
+        }
+        int lo = loC.babbleEnumOrdinal();
+        int hi = hiC.babbleEnumOrdinal();
+        List<Integer> out = new ArrayList<>();
+        if (rps.inclusive() ? lo <= hi : lo < hi) {
+            int limit = rps.inclusive() ? hi : hi - 1;
+            for (int ord = lo; ord <= limit; ord += step) {
+                out.add(ord);
+            }
+        }
+        return out;
+    }
+
+    private static MatchExhaustiveness.Pat enumOrdinalsToPat(
+            TypeDescriptor ed, List<Integer> ordinals) {
+        if (ordinals.size() == 1) {
+            int ord = ordinals.get(0);
+            return new MatchExhaustiveness.Pat.BabbleEnumConst(
+                    ed, ed.enumConstants.get(ord).name(), ord);
+        }
+        List<MatchExhaustiveness.Pat> alts = new ArrayList<>(ordinals.size());
+        for (int ord : ordinals) {
+            alts.add(
+                    new MatchExhaustiveness.Pat.BabbleEnumConst(
+                            ed, ed.enumConstants.get(ord).name(), ord));
+        }
+        return new MatchExhaustiveness.Pat.Or(List.copyOf(alts));
+    }
+
+    private Type recordCoveredEnumOrdinalsAndSubtract(
+            MatchExhaustiveness.Pat pat,
+            Type remaining,
+            Map<TypeDescriptor, java.util.BitSet> covered) {
+        if (pat instanceof MatchExhaustiveness.Pat.BabbleEnumConst bc) {
+            TypeDescriptor ed = bc.enumDescriptor();
+            java.util.BitSet bs = covered.computeIfAbsent(ed, k -> new java.util.BitSet());
+            bs.set(bc.ordinal());
+            if (bs.cardinality() >= ed.enumConstants.size() && !ed.enumConstants.isEmpty()) {
+                return checker.algebra.subtractType(remaining, new Type.Instance(ed));
+            }
+            return remaining;
+        }
+        if (pat instanceof MatchExhaustiveness.Pat.Or or) {
+            Type cur = remaining;
+            for (MatchExhaustiveness.Pat alt : or.alts()) {
+                cur = recordCoveredEnumOrdinalsAndSubtract(alt, cur, covered);
+            }
+            return cur;
+        }
+        return remaining;
     }
 }
