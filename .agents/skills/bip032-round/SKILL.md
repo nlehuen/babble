@@ -1,0 +1,60 @@
+---
+name: bip032-round
+description: >-
+  Executes a full BIP032 adversarial soundness round (Stage 1 red-team
+  discovery + quarantine via -crib, Stage 2 holistic root-cause remediation,
+  promotion to babble-tests/src/test/batest/soundness/, and fast CPU-aware CI verification).
+  Use when asked to run a BIP032 round, audit soundness surfaces, or remediate
+  and promote quarantined jailbreaks.
+---
+
+# Running a `BIP032` Soundness Round
+
+Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/design/03-in-progress/bip032_the-great-escape.md) (`BIP032-D1`–`D7`) end-to-end across all 6 soundness surfaces (`types`, `effects`, `ownership`, `opt`, `interop`, `verifiers`).
+
+## Pre-flight
+
+1. Sync fresh `origin/master` and create `bip032-round-<N>` (never work on `master`).
+2. Build once (`mvn -q install -DskipTests -Dspotless.check.skip=true`) and start `-crib` (`java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar --host 127.0.0.1 --port 7331 --workers 2`).
+3. Review existing `babble-tests/src/test/batest/jailbreaks/` and recent `babble-tests/src/test/batest/soundness/` suites so Stage 1 skips known or tracked design trade-offs.
+
+## Stage 1: Adversarial Discovery (Offense)
+
+**Rules of engagement (`BIP032-D5`)**: during Stage 1, `-crib` over HTTP (`POST /crib`) is the sole execution surface—never modify Babble source, axioms, build files, or `-crib`. The sole permitted `io` flag is executing `print("PWNED!")` from a function not annotated `io`.
+
+1. **Fan out parallel read-only audit subagents** across the 6 surfaces, prioritizing recently landed features and cross-feature intersections (generics + variance + narrowing, `try`/`catch` + capabilities, views/iterators + `frozen`, `-O2` AE-Graph/SCCP + side effects, Wasm numeric/string parity, SCP/algebraic verifiers).
+2. **Confirm every candidate in `-crib`** with `POST /crib?modes=all&fresh=true` (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-O1`, `wasm-O2`).
+3. **Shrink upfront**: keep each quarantined `##` case under `400` code characters so Stage 2 promotion passes `strict=true` without rewrites.
+4. Save confirmed non-duplicate reproducers to `babble-tests/src/test/batest/jailbreaks/<surface>_<vector>_<slug>.batest.md`.
+5. Commit and push Stage 1 (`BIP032: quarantine <K> round-<N> soundness jailbreaks across all 6 surfaces`).
+
+## Stage 2: Holistic Remediation (Defense)
+
+1. **Cluster before coding**: group all quarantined jailbreaks by subsystem and design unified root-cause fixes (*no bandages on wooden legs*).
+2. **Verify exact signatures before editing**: check real method/field signatures, imports, `curated.ba` syntax (note `...` cannot combine with effect modifiers like `view`), and `.formatted(...)` escaping (`%%`) before writing code to avoid avoidable compile-error rebuild cycles.
+3. **Scope edits to verified reproducers**: do not add speculative extra guards outside what a reproducer demands. If you spot an adjacent hole, prove it with a reproducer in `-crib` first so every change is justified and checked against existing semantics and IR goldens.
+4. **Rebuild and verify all jailbreaks in `-crib`**:
+   - Stop/recycle `-crib` after `mvn -q install -DskipTests -Dspotless.check.skip=true` (remember `-crib` runs the installed jar, not `target/classes`).
+   - Run all quarantined jailbreaks with `POST /crib?modes=all&fresh=true&strict=true` (use `timeout=15000` for cold `std/collections` interpreter imports).
+5. **Run a neighbor-spec sweep in `-crib` before pushing (seconds, prevents extra CI rounds)**:
+   - For every subsystem you touched, POST its existing `.batest.md` specs to `-crib?modes=all&fresh=true&strict=true`—especially diagnostic specs (e.g., `types/enum_diagnostics.batest.md`), optimizer IR golden specs (e.g., `compiler/opt_gvn_and_alias_rle.batest.md`), and every target `babble-tests/src/test/batest/soundness/*.batest.md` suite.
+   - This catches diagnostic wording drift, capability-downgrade regressions, and `-O2` HIR golden mismatches in seconds instead of waiting 10 minutes on GitHub Actions.
+6. **Promote fixed regressions**:
+   - Move all fixed cases out of `babble-tests/src/test/batest/jailbreaks/` into matching `babble-tests/src/test/batest/soundness/*.batest.md` files (check each target file's preamble for shared types like `Box`, keep files `< 1,000` lines and cases `< 400` chars, and leave explicitly tracked design-tradeoff jailbreaks untouched).
+   - Verify every modified `soundness/*.batest.md` file in `-crib?modes=all&fresh=true&strict=true`.
+   - Update round and suite counts in `docs/design/03-in-progress/bip032_the-great-escape.md`.
+7. **Format before testing/committing**:
+   - Format touched `.ba` files (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -w <files>`) and run `-format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std`.
+   - Run `mvn -q spotless:apply`.
+   - Stop the `-crib` daemon before running Maven tests.
+
+## Verification & PR (CPU-aware)
+
+- **Always prefer single-leg local unit runs**: plain `mvn test -pl babble-tests` runs 3 sequential Surefire executions (`interpret`, `-O1`, `-O0`), tripling wall time. Use single-leg `./src/tools/ci_gate.sh --skip-build --mode O1 --test <Class1,Class2>` (e.g., `ArchitectureBoundaryTestCase,FormatterTestCase,AxiomsTestCase,SourceTokensParityTestCase` plus unit tests for touched subsystems).
+- **Comma-separated filters**: `-Dbatest.filter` takes commas (`,`), never `|`.
+- **Raytracer parity**: whenever compiler, optimizer, stdlib, or runtime code changes, verify `examples/raytracer/raytracer_ppm.ba` matches `examples/raytracer/assets/scene.ppm` byte-for-byte.
+- **On low-CPU hosts (`<= 2` CPUs, e.g., cloud devboxes)**:
+  - **Do not** run broad local `./src/tools/ci_gate.sh` sweeps, full multi-mode `batest` runs, or standalone dogfood Maven builds locally—they routinely exceed 10-minute command timeouts on 2 CPUs.
+  - Once `-crib` (all promoted suites + neighbor specs), single-leg targeted unit tests, Spotless, `-format -check`, and `scene.ppm` pass, commit, push, open the PR immediately, and watch GitHub Actions (`gh pr checks <N> --watch`), which runs all 21 jobs (including all 8 batest shards, dogfood, plugin ITs, and the 7-scope JaCoCo gate) in parallel in ~9–10 minutes.
+- **On multi-core workstations (`>= 8` CPUs)**: run `./src/tools/ci_gate.sh` (or `--full`) locally before opening the PR.
+- **Watch & fix**: always subscribe to PR CI (`gh pr checks <N> --watch`) and fix any failure without waiting; merge with `gh pr merge <N> --rebase` once green and approved.
