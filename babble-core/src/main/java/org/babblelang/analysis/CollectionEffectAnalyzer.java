@@ -60,6 +60,10 @@ final class CollectionEffectAnalyzer {
                 return evalArrayFactoryCall(ec, w, call, paramsList, argExprs, argRefs);
             }
             CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
+            if (spec == CoreCollectionSpec.TUPLE) {
+                return TupleEffectAnalyzer.evalTupleCall(
+                        ec, w, call, paramsList, argExprs, argRefs);
+            }
             if (spec == CoreCollectionSpec.ENTRY) {
                 return evalEntryCall(ec, w, call, paramsList, argExprs, argRefs);
             }
@@ -578,7 +582,7 @@ final class CollectionEffectAnalyzer {
                 copy, eff.mutThis(), eff.borrowThis(), eff.uniqueResult(), eff.terminating());
     }
 
-    private static CallTransfer.CallArg simplePreservingArg(
+    static CallTransfer.CallArg simplePreservingArg(
             CoreEffectAnalyzer w,
             int idx,
             String argText,
@@ -589,7 +593,7 @@ final class CollectionEffectAnalyzer {
         return simplePreservingArg(w, idx, argText, expr, type, ref, null, candidates);
     }
 
-    private static CallTransfer.CallArg simplePreservingArg(
+    static CallTransfer.CallArg simplePreservingArg(
             CoreEffectAnalyzer w,
             int idx,
             String argText,
@@ -601,7 +605,7 @@ final class CollectionEffectAnalyzer {
         return simplePreservingArg(w, idx, argText, expr, type, ref, expectedCap, null, candidates);
     }
 
-    private static CallTransfer.CallArg simplePreservingArg(
+    static CallTransfer.CallArg simplePreservingArg(
             CoreEffectAnalyzer w,
             int idx,
             String argText,

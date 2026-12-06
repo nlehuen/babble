@@ -334,6 +334,9 @@ final class CallTargetResolver {
         Type arrayRecvType = null;
         Type.Array arrayRecv = null;
         String arrayMethodName = null;
+        Type tupleRecvType = null;
+        Type.Tuple tupleRecv = null;
+        String tupleMethodName = null;
         if (receiverExpr != null) {
             Type recvType = w.effectiveType(receiverExpr);
             if (recvType instanceof Type.Array arr
@@ -341,10 +344,15 @@ final class CallTargetResolver {
                 arrayRecvType = recvType;
                 arrayRecv = arr;
                 arrayMethodName = memberName;
+            } else if (recvType instanceof Type.Tuple tup
+                    && TupleEffectAnalyzer.isTupleProtocolMethod(memberName)) {
+                tupleRecvType = recvType;
+                tupleRecv = tup;
+                tupleMethodName = memberName;
             }
             if (!(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
                 boolean preserveSizeDet =
-                        "size".equals(arrayMethodName)
+                        ("size".equals(arrayMethodName) || "size".equals(tupleMethodName))
                                 && CollectionEffectAnalyzer.isNonReassignedBareBinding(
                                         w, receiverExpr);
                 boolean detBefore = w.accum.deterministic;
@@ -369,6 +377,21 @@ final class CallTargetResolver {
                         arrayRecvType,
                         arrayRecv,
                         arrayMethodName,
+                        args,
+                        ev.exprs,
+                        ev.refs,
+                        resType);
+            }
+            if (tupleMethodName != null) {
+                return TupleEffectAnalyzer.evalTupleMethodCall(
+                        ec,
+                        w,
+                        call,
+                        receiverExpr,
+                        recvRef,
+                        tupleRecvType,
+                        tupleRecv,
+                        tupleMethodName,
                         args,
                         ev.exprs,
                         ev.refs,

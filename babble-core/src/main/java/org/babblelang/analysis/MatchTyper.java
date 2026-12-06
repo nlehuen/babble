@@ -35,11 +35,23 @@ final class MatchTyper {
 
     record SequenceDestructureInfo(
             boolean isArray,
+            boolean isTuple,
             Class<?> arrayClass,
             Type elemType,
+            List<Type> elemTypes,
             int fixedCount,
             boolean hasRest,
-            Type targetType) {}
+            Type targetType) {
+        SequenceDestructureInfo(
+                boolean isArray,
+                Class<?> arrayClass,
+                Type elemType,
+                int fixedCount,
+                boolean hasRest,
+                Type targetType) {
+            this(isArray, false, arrayClass, elemType, List.of(), fixedCount, hasRest, targetType);
+        }
+    }
 
     private final TypeChecker checker;
     private final MatchDestructureTyper destructurer;
@@ -505,8 +517,8 @@ final class MatchTyper {
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (nonNullRem == Type.NOTHING
-                || !OperatorTypes.comparable(nonNullRem, loType)
-                || !OperatorTypes.comparable(nonNullRem, hiType)) {
+                || !OperatorTypes.comparable(nonNullRem, loType, checker.algebra)
+                || !OperatorTypes.comparable(nonNullRem, hiType, checker.algebra)) {
             checker.warn("Impossible pattern: " + active + " cannot match " + vp.getText(), vp);
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -592,7 +604,7 @@ final class MatchTyper {
         Type nonNullActive = Type.withoutNull(active);
         if (nonNullActive == Type.NOTHING
                 || Type.containsNull(rhsType)
-                || !OperatorTypes.comparable(nonNullActive, rhsType)) {
+                || !OperatorTypes.comparable(nonNullActive, rhsType, checker.algebra)) {
             checker.warn("Impossible pattern: " + active + " cannot match " + rp.getText(), rp);
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -721,6 +733,11 @@ final class MatchTyper {
             return destructurer.typeArrayDestructure(
                     tp, null, tp.patternArgs(), domain, remaining, null);
         }
+        if (tp.patternArgs() != null
+                && isRawTuplePatternType(tp.patternType().nullableType(), scope)) {
+            return destructurer.typeTupleDestructure(
+                    tp, null, tp.patternArgs(), domain, remaining, null);
+        }
         Type target =
                 resolvePatternType(
                         tp.patternType().nullableType(),
@@ -771,6 +788,11 @@ final class MatchTyper {
             return destructurer.typeArrayDestructure(
                     bp, null, bp.patternArgs(), domain, remaining, bp);
         }
+        if (bp.patternArgs() != null
+                && isRawTuplePatternType(typeCtx.bareType().nullableType(), scope)) {
+            return destructurer.typeTupleDestructure(
+                    bp, null, bp.patternArgs(), domain, remaining, bp);
+        }
         Type target = resolveBindingType(typeCtx, scope, bp.patternArgs() != null, bp);
         if (target == Type.ERROR) {
             checker.walk.declarationTypes.put(bp, Type.ERROR);
@@ -816,6 +838,16 @@ final class MatchTyper {
 
     private static boolean isRawArrayPatternType(
             List<BabbleParser.NullableTypeContext> parts, ScopeNode scope) {
+        return isRawCorePatternType(parts, scope, "array");
+    }
+
+    private static boolean isRawTuplePatternType(
+            List<BabbleParser.NullableTypeContext> parts, ScopeNode scope) {
+        return isRawCorePatternType(parts, scope, "tuple");
+    }
+
+    private static boolean isRawCorePatternType(
+            List<BabbleParser.NullableTypeContext> parts, ScopeNode scope, String keyword) {
         if (parts.size() != 1) {
             return false;
         }
@@ -830,8 +862,8 @@ final class MatchTyper {
         }
         List<String> path = ScopeAnalysis.simpleTypePath(simple);
         return path.size() == 1
-                && "array".equals(path.get(0))
-                && TypeChecker.resolveName(null, "array", scope) == null;
+                && keyword.equals(path.get(0))
+                && TypeChecker.resolveName(null, keyword, scope) == null;
     }
 
     private Type resolvePatternType(
@@ -897,6 +929,7 @@ final class MatchTyper {
         }
         if (simple.OF() != null
                 && !"array".equals(name)
+                && !"tuple".equals(name)
                 && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
             checker.warn(
                     "Cannot test erased type arguments with 'is': use 'is " + name + "'", simple);
@@ -1142,6 +1175,13 @@ final class MatchTyper {
     // translation (BIP038-I4)
 
     private List<Type> recordFieldTypesForExhaustiveness(Type recordType) {
+        if (recordType instanceof Type.Tuple tup && tup.isConcrete()) {
+            List<Type> out = new ArrayList<>(tup.size());
+            for (Type.TupleElem e : tup.elements()) {
+                out.add(e.type());
+            }
+            return out;
+        }
         if (recordType instanceof Type.Instance inst
                 && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             TypeDescriptor node = inst.descriptor();
@@ -1287,6 +1327,18 @@ final class MatchTyper {
             List<MatchExhaustiveness.Pat> elems = new ArrayList<>(args.patternArg().size());
             for (BabbleParser.PatternArgContext arg : args.patternArg()) {
                 elems.add(toExhaustivenessPat(arg.pattern()));
+            }
+            if (seq.isTuple()
+                    && seq.targetType() instanceof Type.Tuple tup
+                    && tup.isConcrete()
+                    && (seq.hasRest() ? elems.size() <= tup.size() : elems.size() == tup.size())) {
+                MatchExhaustiveness.Pat[] canonical = new MatchExhaustiveness.Pat[tup.size()];
+                java.util.Arrays.fill(canonical, MatchExhaustiveness.Pat.Wildcard.INSTANCE);
+                for (int i = 0; i < elems.size(); i++) {
+                    canonical[i] = elems.get(i);
+                }
+                return new MatchExhaustiveness.Pat.RecordPat(
+                        tup, false, null, null, List.of(canonical));
             }
             return new MatchExhaustiveness.Pat.SeqPat(
                     seq.isArray(), seq.targetType(), List.copyOf(elems), seq.hasRest());

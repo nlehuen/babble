@@ -138,14 +138,19 @@ public sealed interface TypedPattern {
         }
     }
 
-    /** Sequence destructuring {@code is list(def h, ...def tail)} / {@code is array(...)}. */
+    /**
+     * Sequence/tuple destructuring {@code is list(...)} / {@code is array(...)} / {@code is
+     * tuple(...)}.
+     */
     record SeqDestructure(
             int patternId,
             boolean isArray,
+            boolean isTuple,
             Class<?> arrayClass,
             Type targetType,
             String builtinName,
             Type elementType,
+            List<Type> elementTypes,
             BindingId wholeBinding,
             List<TypedPattern> prefix,
             boolean hasRest,
@@ -155,6 +160,37 @@ public sealed interface TypedPattern {
             implements TypedPattern {
         public SeqDestructure {
             prefix = TypedTreeWalk.copyList(prefix);
+            elementTypes = TypedTreeWalk.copyList(elementTypes);
+        }
+
+        public SeqDestructure(
+                int patternId,
+                boolean isArray,
+                Class<?> arrayClass,
+                Type targetType,
+                String builtinName,
+                Type elementType,
+                BindingId wholeBinding,
+                List<TypedPattern> prefix,
+                boolean hasRest,
+                BindingId restBinding,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    patternId,
+                    isArray,
+                    false,
+                    arrayClass,
+                    targetType,
+                    builtinName,
+                    elementType,
+                    List.of(),
+                    wholeBinding,
+                    prefix,
+                    hasRest,
+                    restBinding,
+                    span,
+                    astOrigin);
         }
     }
 

@@ -620,10 +620,12 @@ final class TypedCallAndPatternEmitter {
             return new TypedPattern.SeqDestructure(
                     b.nextPatternId++,
                     seq.isArray(),
+                    seq.isTuple(),
                     seq.arrayClass(),
                     seq.targetType(),
                     builtin,
                     seq.elemType(),
+                    seq.elemTypes(),
                     wholeBinding,
                     prefix,
                     seq.hasRest(),

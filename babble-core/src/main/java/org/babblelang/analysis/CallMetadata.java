@@ -47,6 +47,7 @@ public final class CallMetadata {
     private final ParseTreeProperty<Integer> requiredParameters = new ParseTreeProperty<>();
     private final ParseTreeProperty<Integer> keywordOnlyStarts = new ParseTreeProperty<>();
     private final ParseTreeProperty<Integer> restIndices = new ParseTreeProperty<>();
+    private final ParseTreeProperty<Integer> packRestIndices = new ParseTreeProperty<>();
     private final ParseTreeProperty<LoweringTargets.ArgumentBinding> argumentBindings =
             new ParseTreeProperty<>();
     private final ParseTreeProperty<LoweringTargets.SpreadAdapt[]> callSpreadAdapts =
@@ -101,6 +102,20 @@ public final class CallMetadata {
     /** The index of the variadic rest parameter, or {@code -1} if none. */
     public int restIndex(BabbleParser.FunctionLiteralContext function) {
         Integer idx = restIndices.get(function);
+        return idx != null ? idx : -1;
+    }
+
+    /** Marks {@code index} as a heterogeneous tuple pack rest parameter ({@code BIP059-D10}). */
+    void markPackRest(BabbleParser.FunctionLiteralContext function, int index) {
+        packRestIndices.put(function, index);
+        restIndices.put(function, -1);
+    }
+
+    /**
+     * The index of the heterogeneous pack rest parameter ({@code args: Args...}), or {@code -1}.
+     */
+    public int packRestIndex(BabbleParser.FunctionLiteralContext function) {
+        Integer idx = packRestIndices.get(function);
         return idx != null ? idx : -1;
     }
 

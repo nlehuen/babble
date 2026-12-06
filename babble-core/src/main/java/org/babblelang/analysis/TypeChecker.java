@@ -1839,10 +1839,9 @@ final class TypeChecker {
             for (int i = 0; i < explicitTypeArgs.size() && i < classVars.size(); i++) {
                 env.put(classVars.get(i), explicitTypeArgs.get(i));
             }
-            List<Type.Parameter> substituted = new ArrayList<>(params.size());
-            for (Type.Parameter p : params) {
-                substituted.add(p.withType(algebra.substitute(p.type(), env)));
-            }
+            List<Type.Parameter> substituted =
+                    TuplePackAlgebra.substituteFunctionParams(
+                            algebra, new Type.Function(params, Type.ANY), env);
             params = substituted;
             freeVars = List.of();
             result = new Type.Instance(node, explicitTypeArgs);

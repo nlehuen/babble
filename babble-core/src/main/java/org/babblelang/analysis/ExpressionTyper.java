@@ -689,12 +689,16 @@ final class ExpressionTyper {
             checker.walk.types.put(
                     safeSelector,
                     TypeChecker.isUnresolved(callee) ? callee : Type.nullable(callee));
-            Type result = checker.callSolver.call(callee, ctx, expected, true);
-            for (BabbleParser.CallParameterContext argument :
-                    ctx.callParameters().callParameter()) {
-                checker.synth(argument.expression());
+            Type result = TupleTypeChecker.tryCheckDirectTupleGet(checker, ctx);
+            if (result == null) {
+                result = checker.callSolver.call(callee, ctx, expected, true);
+                for (BabbleParser.CallParameterContext argument :
+                        ctx.callParameters().callParameter()) {
+                    checker.synth(argument.expression());
+                }
+                return TypeChecker.isUnresolved(result) ? result : Type.nullable(result);
             }
-            return TypeChecker.isUnresolved(result) ? result : Type.nullable(result);
+            return result;
         }
         if (ctx.nonOrExpr() instanceof BabbleParser.ThisExpressionContext thisExpr) {
             ScopeNode initScope = BlockScopes.directInitScope(checker.occurrenceScopeOf(thisExpr));
@@ -737,10 +741,15 @@ final class ExpressionTyper {
                             ? Type.ANY
                             : new Type.JavaPackage(target);
         } else {
-            result = checker.callSolver.call(callee, ctx, expected, true);
-            for (BabbleParser.CallParameterContext argument :
-                    ctx.callParameters().callParameter()) {
-                checker.synth(argument.expression());
+            Type tupleGet = TupleTypeChecker.tryCheckDirectTupleGet(checker, ctx);
+            if (tupleGet != null) {
+                result = tupleGet;
+            } else {
+                result = checker.callSolver.call(callee, ctx, expected, true);
+                for (BabbleParser.CallParameterContext argument :
+                        ctx.callParameters().callParameter()) {
+                    checker.synth(argument.expression());
+                }
             }
         }
         return result;

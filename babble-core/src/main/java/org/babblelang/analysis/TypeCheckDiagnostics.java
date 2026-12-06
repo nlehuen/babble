@@ -393,6 +393,7 @@ final class TypeCheckDiagnostics {
             }
             if (simple.OF() != null
                     && !"array".equals(simple.typeName().getText())
+                    && !"tuple".equals(simple.typeName().getText())
                     && !checker.annotator.resolvesToArrayAlias(simple, checker.scopeOf(ctx))) {
                 warn(
                         "Cannot test erased type arguments with 'is': use 'is "
@@ -451,6 +452,15 @@ final class TypeCheckDiagnostics {
      */
     static String findErasedGenericName(Type target) {
         if (target == null || target == Type.ERROR) {
+            return null;
+        }
+        if (target instanceof Type.Tuple tup) {
+            for (Type.TupleElem elem : tup.elements()) {
+                String name = findErasedGenericName(elem.type());
+                if (name != null) {
+                    return name;
+                }
+            }
             return null;
         }
         if (target instanceof Type.Union u) {

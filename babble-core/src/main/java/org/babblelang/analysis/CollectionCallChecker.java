@@ -34,6 +34,15 @@ final class CollectionCallChecker {
                     explicitCaps != null && explicitCaps.size() == 1 ? explicitCaps.get(0) : null;
             return checkArrayCall(explicitArgs, explicitElemCap, ctx, expected);
         }
+        if ("tuple".equals(kind)) {
+            Type.Tuple explicitTuple =
+                    explicitArgs != null
+                                    && explicitArgs.size() == 1
+                                    && explicitArgs.get(0) instanceof Type.Tuple t
+                            ? t
+                            : null;
+            return TupleTypeChecker.checkTupleCall(checker, explicitTuple, ctx, expected);
+        }
         CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
         List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
         List<Type> expectedTypeArgs =

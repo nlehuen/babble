@@ -293,7 +293,8 @@ public final class LoweringTargets {
             int[] restArgs,
             boolean[] restArgIsSpread,
             PrimitiveKind restElementKind,
-            SpreadAdapt[] argAdapts) {
+            SpreadAdapt[] argAdapts,
+            boolean isPackRest) {
         private static final int[] NO_INTS = new int[0];
         private static final boolean[] NO_BOOLS = new boolean[0];
 
@@ -301,6 +302,29 @@ public final class LoweringTargets {
             restArgs = restArgs != null ? restArgs : NO_INTS;
             restArgIsSpread = restArgIsSpread != null ? restArgIsSpread : NO_BOOLS;
             restElementKind = restElementKind != null ? restElementKind : PrimitiveKind.NONE;
+        }
+
+        public ArgumentBinding(
+                int[] paramToArg,
+                int argCount,
+                boolean reordered,
+                int missingParamBits,
+                int restParam,
+                int[] restArgs,
+                boolean[] restArgIsSpread,
+                PrimitiveKind restElementKind,
+                SpreadAdapt[] argAdapts) {
+            this(
+                    paramToArg,
+                    argCount,
+                    reordered,
+                    missingParamBits,
+                    restParam,
+                    restArgs,
+                    restArgIsSpread,
+                    restElementKind,
+                    argAdapts,
+                    false);
         }
 
         public boolean hasRest() {
@@ -594,6 +618,7 @@ public final class LoweringTargets {
      */
     public record SequenceDestructureTarget(
             boolean isArray,
+            boolean isTuple,
             Class<?> arrayClass,
             PrimitiveKind elemKind,
             int fixedCount,
@@ -601,6 +626,16 @@ public final class LoweringTargets {
             PatternTypeTarget typeTest) {
         public SequenceDestructureTarget {
             elemKind = elemKind != null ? elemKind : PrimitiveKind.NONE;
+        }
+
+        public SequenceDestructureTarget(
+                boolean isArray,
+                Class<?> arrayClass,
+                PrimitiveKind elemKind,
+                int fixedCount,
+                boolean hasRest,
+                PatternTypeTarget typeTest) {
+            this(isArray, false, arrayClass, elemKind, fixedCount, hasRest, typeTest);
         }
     }
 

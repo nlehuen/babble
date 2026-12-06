@@ -35,6 +35,13 @@ final class MatchDestructureTyper {
             Type domain,
             Type remaining,
             BabbleParser.BindingPatternContext bindCtx) {
+        if (target instanceof Type.Tuple tup) {
+            return typeTupleDestructure(owner, tup, args, domain, remaining, bindCtx);
+        }
+        if (target instanceof Type.JavaInstance ji
+                && ji.type() == org.babblelang.runtime.jvm.Tuple.class) {
+            return typeTupleDestructure(owner, null, args, domain, remaining, bindCtx);
+        }
         if (target instanceof Type.Array arr) {
             return typeArrayDestructure(owner, arr, args, domain, remaining, bindCtx);
         }
@@ -703,6 +710,191 @@ final class MatchDestructureTyper {
                 List<Type> remList = new ArrayList<>();
                 for (Type m : Type.membersOf(remaining)) {
                     if (!(m instanceof Type.Array)) {
+                        remList.add(m);
+                    }
+                }
+                subtracted = remList.isEmpty() ? Type.NOTHING : Type.union(remList);
+            }
+        }
+        return new MatchTyper.PatternTyping(matched, subtracted);
+    }
+
+    MatchTyper.PatternTyping typeTupleDestructure(
+            ParserRuleContext owner,
+            Type.Tuple explicitTuple,
+            BabbleParser.PatternArgsContext args,
+            Type domain,
+            Type remaining,
+            BabbleParser.BindingPatternContext bindCtx) {
+        Type matched;
+        Type target;
+        if (explicitTuple != null) {
+            target = explicitTuple;
+            if (!TypeChecker.isUnresolved(domain)
+                    && domain != Type.ERROR
+                    && !checker.algebra.overlapsErased(domain, target)) {
+                checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
+                if (bindCtx != null) {
+                    checker.walk.declarationTypes.put(bindCtx, Type.ERROR);
+                }
+                return new MatchTyper.PatternTyping(Type.ERROR, remaining);
+            }
+            Type narrowBase =
+                    (remaining != Type.NOTHING && checker.algebra.overlapsErased(remaining, target))
+                            ? remaining
+                            : domain;
+            matched =
+                    !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                            ? checker.algebra.narrowTarget(narrowBase, target)
+                            : target;
+            match.patternTargetTypes().put(owner, target);
+        } else {
+            Type active = remaining != Type.NOTHING ? remaining : domain;
+            List<Type> tupMembers = new ArrayList<>();
+            boolean hasAny = false;
+            for (Type m : Type.membersOf(domain)) {
+                if (m instanceof Type.Tuple
+                        || (m instanceof Type.JavaInstance ji
+                                && ji.type() == org.babblelang.runtime.jvm.Tuple.class)) {
+                    tupMembers.add(m);
+                } else if (m == Type.ANY || m instanceof Type.TypeVar) {
+                    hasAny = true;
+                }
+            }
+            if (tupMembers.isEmpty()
+                    && !hasAny
+                    && !TypeChecker.isUnresolved(domain)
+                    && domain != Type.ERROR) {
+                checker.warn("Impossible pattern: " + domain + " cannot match is tuple", owner);
+                if (bindCtx != null) {
+                    checker.walk.declarationTypes.put(bindCtx, Type.ERROR);
+                }
+                return new MatchTyper.PatternTyping(Type.ERROR, remaining);
+            }
+            List<Type> remTupMembers = new ArrayList<>();
+            for (Type m : Type.membersOf(active)) {
+                if (m instanceof Type.Tuple
+                        || (m instanceof Type.JavaInstance ji
+                                && ji.type() == org.babblelang.runtime.jvm.Tuple.class)) {
+                    remTupMembers.add(m);
+                }
+            }
+            List<Type> chosen = !remTupMembers.isEmpty() ? remTupMembers : tupMembers;
+            if (!chosen.isEmpty()) {
+                matched = Type.union(chosen);
+            } else {
+                matched = new Type.JavaInstance(org.babblelang.runtime.jvm.Tuple.class);
+            }
+            target = chosen.size() == 1 ? chosen.get(0) : null;
+            if (target != null) {
+                match.patternTargetTypes().put(owner, target);
+            }
+        }
+        if (bindCtx != null) {
+            checker.walk.declarationTypes.put(bindCtx, matched);
+        }
+
+        Type.Tuple singleTuple = matched instanceof Type.Tuple t ? t : explicitTuple;
+        int fixedCount = args.patternArg().size();
+        boolean hasRest = args.restPattern() != null;
+        boolean hadError = false;
+        if (singleTuple != null && singleTuple.isConcrete()) {
+            if (!hasRest && fixedCount != singleTuple.size()) {
+                checker.warn(
+                        "Wrong number of tuple pattern elements: expected "
+                                + singleTuple.size()
+                                + ", got "
+                                + fixedCount,
+                        owner);
+                hadError = true;
+            } else if (hasRest && fixedCount > singleTuple.size()) {
+                checker.warn(
+                        "Too many tuple pattern elements: expected at most "
+                                + singleTuple.size()
+                                + ", got "
+                                + fixedCount,
+                        owner);
+                hadError = true;
+            }
+        }
+
+        List<Type> slotTypes = new ArrayList<>(fixedCount);
+        boolean allIrrefutable = true;
+        for (int i = 0; i < fixedCount; i++) {
+            BabbleParser.PatternArgContext arg = args.patternArg(i);
+            if (arg.memberName() != null) {
+                checker.warn("Named argument not allowed in tuple pattern", arg);
+                hadError = true;
+                slotTypes.add(Type.ERROR);
+                continue;
+            }
+            Type slotType;
+            if (singleTuple != null && i < singleTuple.fixedPrefixCount()) {
+                slotType = singleTuple.elements().get(i).type();
+            } else if (singleTuple != null) {
+                slotType = singleTuple.elementUnion();
+            } else {
+                slotType = Type.NULLABLE_ANY;
+            }
+            slotTypes.add(slotType);
+            MatchTyper.PatternTyping pt = match.typePattern(arg.pattern(), slotType, slotType);
+            if (pt.matchedType() == Type.ERROR) {
+                hadError = true;
+            }
+            if (pt.subtractedType() != Type.NOTHING) {
+                allIrrefutable = false;
+            }
+        }
+        if (hasRest && args.restPattern().name != null) {
+            Type restType;
+            if (singleTuple != null && singleTuple.isConcrete()) {
+                int from = Math.min(fixedCount, singleTuple.size());
+                restType = new Type.Tuple(singleTuple.elements().subList(from, singleTuple.size()));
+            } else if (singleTuple != null && fixedCount <= singleTuple.fixedPrefixCount()) {
+                restType =
+                        new Type.Tuple(
+                                singleTuple.elements().subList(fixedCount, singleTuple.size()));
+            } else {
+                restType = new Type.JavaInstance(org.babblelang.runtime.jvm.Tuple.class);
+            }
+            checker.walk.declarationTypes.put(args.restPattern(), restType);
+        }
+        Type elemUnion = singleTuple != null ? singleTuple.elementUnion() : Type.NULLABLE_ANY;
+        match.sequenceDestructures()
+                .put(
+                        owner,
+                        new MatchTyper.SequenceDestructureInfo(
+                                false,
+                                true,
+                                null,
+                                elemUnion,
+                                List.copyOf(slotTypes),
+                                fixedCount,
+                                hasRest,
+                                target));
+        if (hadError) {
+            return new MatchTyper.PatternTyping(Type.ERROR, remaining);
+        }
+        Type subtracted = remaining;
+        if (allIrrefutable
+                && singleTuple != null
+                && singleTuple.isConcrete()
+                && (hasRest ? fixedCount <= singleTuple.size() : fixedCount == singleTuple.size())
+                && !TypeChecker.isUnresolved(remaining)
+                && remaining != Type.ERROR) {
+            subtracted = checker.algebra.subtractType(remaining, singleTuple);
+        } else if (fixedCount == 0
+                && hasRest
+                && !TypeChecker.isUnresolved(remaining)
+                && remaining != Type.ERROR) {
+            if (target != null) {
+                subtracted = checker.algebra.subtractType(remaining, target);
+            } else {
+                List<Type> remList = new ArrayList<>();
+                for (Type m : Type.membersOf(remaining)) {
+                    if (!(m instanceof Type.Tuple)
+                            && !(m instanceof Type.JavaInstance ji
+                                    && ji.type() == org.babblelang.runtime.jvm.Tuple.class)) {
                         remList.add(m);
                     }
                 }

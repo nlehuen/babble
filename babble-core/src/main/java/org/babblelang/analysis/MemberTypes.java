@@ -235,6 +235,9 @@ final class MemberTypes {
         if (receiver == Type.STRING) {
             return javaMember(String.class, List.of(), name, false, at);
         }
+        if (receiver instanceof Type.Tuple tup) {
+            return TupleTypeChecker.tupleMember(checker, tup, name, at);
+        }
         if (receiver instanceof Type.Array array) {
             if ("length".equals(name)) {
                 checker.warn("No such name in " + array + ": length (use size())", at);
@@ -1207,6 +1210,17 @@ final class MemberTypes {
                     kind,
                     null,
                     joinedElem != null ? joinedElem : Type.NULLABLE_ANY,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+        if (iterType instanceof Type.Tuple tup) {
+            return new TypeChecker.ForIterableInfo(
+                    LoweringTargets.ForKind.JAVA_ITERABLE,
+                    null,
+                    tup.elementUnion(),
                     null,
                     null,
                     null,
