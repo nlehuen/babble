@@ -128,4 +128,9 @@ public final class ScopedHashMap<K, V> {
     public List<K> keysSnapshot() {
         return new ArrayList<>(map.keySet());
     }
+
+    /** Returns a snapshot of current values. */
+    public List<V> valuesSnapshot() {
+        return new ArrayList<>(map.values());
+    }
 }

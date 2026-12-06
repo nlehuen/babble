@@ -1,0 +1,464 @@
+# BIP057: Acyclic E-Graph Cross-Statement, Bitwise, Conversion & Branch-Equality Specs
+
+References: `BIP057-D1`–`D6`, `BIP057-P1`–`P4`, `AeGraph`, `BitwiseRules`, `ConversionRules`, `HirAeGraphPass`, `HirENodeSupport`.
+
+## Cross-statement additive/subtractive inverse folding and constant gathering
+
+```babble
+def crossArith = fn (x: int, k: int): int -> (
+    def y = x + k
+    def a = y - k
+    def z = x - k
+    def b = z + k
+    def c = x + 3
+    def d = c + 4
+    a + b + (d - x)
+)
+assert(crossArith(10, 5) == 27 and crossArith(-2147483648, 7) == 7)
+```
+
+```hir
+;; hir -O0 fn=crossArith
+fn crossArith (x:int, k:int) -> int {nothrow unique}
+  (def y (+:int var(x) var(k)))
+  (def a (-:int var(y) var(k)))
+  (def z (-:int var(x) var(k)))
+  (def b (+:int var(z) var(k)))
+  (def c (+:int var(x) 3:int))
+  (def d (+:int var(c) 4:int))
+  (+:int (+:int var(a) var(b)) (-:int var(d) var(x)))
+```
+
+```hir
+;; hir -O1 fn=crossArith
+fn crossArith (x:int, k:int) -> int {nothrow unique}
+  (def y (+:int var(x) var(k)))
+  (def a (-:int var(y) var(k)))
+  (def z (-:int var(x) var(k)))
+  (def b (+:int var(z) var(k)))
+  (def c (+:int var(x) 3:int))
+  (def d (+:int var(c) 4:int))
+  (+:int (+:int var(a) var(b)) (-:int var(d) var(x)))
+```
+
+```hir
+;; hir -O2 fn=crossArith
+fn crossArith (x:int, k:int) -> int {nothrow unique}
+  (def d (+:int var(x) 7:int))
+  (+:int var(x) var(d))
+```
+
+## Cross-statement multiplicative constant gathering and two-sided add gathering
+
+```babble
+def crossMulAdd = fn (x: int, y: int): int -> (
+    def a = x * 2
+    def b = a * 3
+    def p = x + 10
+    def q = y + 20
+    b + (p + q)
+)
+assert(crossMulAdd(4, 5) == 63)
+```
+
+```hir
+;; hir -O0 fn=crossMulAdd
+fn crossMulAdd (x:int, y:int) -> int {nothrow unique}
+  (def a (*:int var(x) 2:int))
+  (def b (*:int var(a) 3:int))
+  (def p (+:int var(x) 10:int))
+  (def q (+:int var(y) 20:int))
+  (+:int var(b) (+:int var(p) var(q)))
+```
+
+```hir
+;; hir -O1 fn=crossMulAdd
+fn crossMulAdd (x:int, y:int) -> int {nothrow unique}
+  (def a (*:int var(x) 2:int))
+  (def b (*:int var(a) 3:int))
+  (def p (+:int var(x) 10:int))
+  (def q (+:int var(y) 20:int))
+  (+:int var(b) (+:int var(p) var(q)))
+```
+
+```hir
+;; hir -O2 fn=crossMulAdd
+fn crossMulAdd (x:int, y:int) -> int {nothrow unique}
+  (def b (*:int var(x) 6:int))
+  (def p (+:int var(x) 10:int))
+  (def q (+:int var(y) 20:int))
+  (+:int var(b) (+:int var(p) var(q)))
+```
+
+## Cross-statement boolean and comparison negation
+
+```babble
+def crossBool = fn (a: int, b: int, flag: bool): bool -> (
+    def eq = a == b
+    def neq = not eq
+    def nb = not flag
+    neq and (not nb)
+)
+assert(crossBool(1, 2, true) and not crossBool(2, 2, true) and not crossBool(1, 2, false))
+```
+
+```hir
+;; hir -O0 fn=crossBool
+fn crossBool (a:int, b:int, flag:bool) -> bool {nothrow unique}
+  (def eq (==:bool var(a) var(b)))
+  (def neq (not var(eq)))
+  (def nb (not var(flag)))
+  (and var(neq) (not var(nb)))
+```
+
+```hir
+;; hir -O1 fn=crossBool
+fn crossBool (a:int, b:int, flag:bool) -> bool {nothrow unique}
+  (def eq (==:bool var(a) var(b)))
+  (def neq (not var(eq)))
+  (def nb (not var(flag)))
+  (and var(neq) (not var(nb)))
+```
+
+```hir
+;; hir -O2 fn=crossBool
+fn crossBool (a:int, b:int, flag:bool) -> bool {nothrow unique}
+  (def neq (<>:bool var(a) var(b)))
+  (and var(neq) var(flag))
+```
+
+## Unified store-to-load forwarding composed with cross-statement algebra
+
+```babble
+def Cell = class (v0: int) (
+    var v = v0
+    def storeAlg = fn mut (x: int): int -> (
+        this.v = x + 1
+        def r1 = this.v - 1
+        this.v = x
+        r1 + (this.v - x)
+    )
+)
+def c = Cell(0)
+assert(c.storeAlg(42) == 42 and c.v == 42)
+```
+
+```hir
+;; hir -O0 fn=Cell.storeAlg
+fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
+  (set-this-field v (+:int var(x) 1:int))
+  (def r1 (-:int (get-this-field v) 1:int))
+  (set-this-field v var(x))
+  (+:int var(r1) (-:int (get-this-field v) var(x)))
+```
+
+```hir
+;; hir -O1 fn=Cell.storeAlg
+fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
+  (set-this-field v (+:int var(x) 1:int))
+  (def r1 (-:int (get-this-field v) 1:int))
+  (set-this-field v var(x))
+  (+:int var(r1) (-:int (get-this-field v) var(x)))
+```
+
+```hir
+;; hir -O2 fn=Cell.storeAlg
+fn Cell.storeAlg (x:int) -> int {nothrow mut unique}
+  (set-this-field v (+:int var(x) 1:int))
+  (set-this-field v var(x))
+  var(x)
+```
+
+## Cross-statement injective cancellation with negation
+
+```babble
+def enc = fn axiom pure nothrow injective (n: int): int -> (n * 3 + 1)
+def checkInjNeg = fn (a: int, b: int): bool -> (
+    def ea = enc(a)
+    def eb = enc(b)
+    not (ea == eb)
+)
+assert(checkInjNeg(1, 2) and not checkInjNeg(5, 5))
+```
+
+```hir
+;; hir -O0 fn=checkInjNeg
+fn checkInjNeg (a:int, b:int) -> bool {nothrow commutative unique}
+  (def ea (call-fn enc var(a)))
+  (def eb (call-fn enc var(b)))
+  (not (==:bool var(ea) var(eb)))
+```
+
+```hir
+;; hir -O1 fn=checkInjNeg
+fn checkInjNeg (a:int, b:int) -> bool {nothrow commutative unique}
+  (def ea (+:int (*:int var(a) 3:int) 1:int))
+  (def eb (+:int (*:int var(b) 3:int) 1:int))
+  (<>:bool var(ea) var(eb))
+```
+
+```hir
+;; hir -O2 fn=checkInjNeg
+fn checkInjNeg (a:int, b:int) -> bool {nothrow commutative unique}
+  (<>:bool var(a) var(b))
+```
+
+## Bitwise identities, complement laws, and constant gathering
+
+```babble
+def bitLaws = fn (x: int, y: int): int -> (
+    def a = (x & 0) + (x & -1) + (x & x) + (x & ~x)
+    def b = (x | 0) + (x | x) + (x | ~x)
+    def c = (x ^ 0) + (x ^ x) + (x ^ ~x) + (~~x)
+    def d = ((x ^ y) ^ y) + ((x & 15) & 7) + ((x | 4) | 2) + ((x ^ 3) ^ 5)
+    a + b + c + d
+)
+assert(bitLaws(11, 29) == 22 + 21 + 21 + 42)
+```
+
+```hir
+;; hir -O0 fn=bitLaws
+fn bitLaws (x:int, y:int) -> int {nothrow unique}
+  (def a (+:int (+:int (+:int (&:int var(x) 0:int) (&:int var(x) -1:int)) (&:int var(x) var(x))) (&:int var(x) (bitnot var(x)))))
+  (def b (+:int (+:int (|:int var(x) 0:int) (|:int var(x) var(x))) (|:int var(x) (bitnot var(x)))))
+  (def c (+:int (+:int (+:int (^:int var(x) 0:int) (^:int var(x) var(x))) (^:int var(x) (bitnot var(x)))) (bitnot (bitnot var(x)))))
+  (def d (+:int (+:int (+:int (^:int (^:int var(x) var(y)) var(y)) (&:int (&:int var(x) 15:int) 7:int)) (|:int (|:int var(x) 4:int) 2:int)) (^:int (^:int var(x) 3:int) 5:int)))
+  (+:int (+:int (+:int var(a) var(b)) var(c)) var(d))
+```
+
+```hir
+;; hir -O1 fn=bitLaws
+fn bitLaws (x:int, y:int) -> int {nothrow unique}
+  (def a (+:int var(x) var(x)))
+  (def b (+:int (+:int var(x) var(x)) -1:int))
+  (def c (+:int (+:int var(x) -1:int) var(x)))
+  (def d (+:int (+:int (+:int var(x) (&:int var(x) 7:int)) (|:int var(x) 6:int)) (^:int var(x) 6:int)))
+  (+:int (+:int (+:int var(a) var(b)) var(c)) var(d))
+```
+
+```hir
+;; hir -O2 fn=bitLaws
+fn bitLaws (x:int, y:int) -> int {nothrow unique}
+  (def a (+:int var(x) var(x)))
+  (def b (+:int var(a) -1:int))
+  (def d (+:int (+:int (+:int var(x) (&:int var(x) 7:int)) (|:int var(x) 6:int)) (^:int var(x) 6:int)))
+  (+:int (+:int (+:int var(a) var(b)) var(b)) var(d))
+```
+
+## Long bitwise identities, shift-zero/masking, and boolean bitwise laws
+
+```babble
+def shiftLaws = fn (x: int, lx: long): long -> (
+    def s1 = (x << 0) + (x >> 0) + (x >>> 0) + (x << 32) + (0 << x) + (0 >> x) + (0 >>> x)
+    def s2 = (lx << 0) + (lx >> 0) + (lx >>> 0) + (lx << 64) + (lx & -1L) + (lx | 0L) + (lx ^ 0L)
+    long(s1) + s2
+)
+assert(shiftLaws(7, 10L) == 98L)
+```
+
+```hir
+;; hir -O0 fn=shiftLaws
+fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
+  (def s1 (+:int (+:int (+:int (+:int (+:int (+:int (<<:int var(x) 0:int) (>>:int var(x) 0:int)) (>>>:int var(x) 0:int)) (<<:int var(x) 32:int)) (<<:int 0:int var(x))) (>>:int 0:int var(x))) (>>>:int 0:int var(x))))
+  (def s2 (+:long (+:long (+:long (+:long (+:long (+:long (<<:long var(lx) 0:int) (>>:long var(lx) 0:int)) (>>>:long var(lx) 0:int)) (<<:long var(lx) 64:int)) (&:long var(lx) -1:long)) (|:long var(lx) 0:long)) (^:long var(lx) 0:long)))
+  (+:long (call name(long) var(s1)) var(s2))
+```
+
+```hir
+;; hir -O1 fn=shiftLaws
+fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
+  (def s1 (+:int var(x) (+:int var(x) (+:int var(x) var(x)))))
+  (def s2 (+:long (+:long (+:long (+:long (+:long (+:long var(lx) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)))
+  (+:long (call name(long) var(s1)) var(s2))
+```
+
+```hir
+;; hir -O2 fn=shiftLaws
+fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
+  (def s1 (+:int (+:int (+:int var(x) var(x)) var(x)) var(x)))
+  (def s2 (+:long (+:long (+:long (+:long (+:long (+:long var(lx) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)))
+  (+:long (call name(long) var(s1)) var(s2))
+```
+
+## Boolean bitwise identities (`&`, `|`, `^`)
+
+```babble
+def boolBitLaws = fn (p: bool): bool -> (
+    (p & true) and (p | false) and (p ^ false) and (p & p) and (p | p) and not (p ^ p) and not (p & false) and (p | true)
+)
+assert(boolBitLaws(true) and not boolBitLaws(false))
+```
+
+```hir
+;; hir -O0 fn=boolBitLaws
+fn boolBitLaws (p:bool) -> bool {nothrow unique}
+  (and (and (and (and (and (and (and (&:bool var(p) true:bool) (|:bool var(p) false:bool)) (^:bool var(p) false:bool)) (&:bool var(p) var(p))) (|:bool var(p) var(p))) (not (^:bool var(p) var(p)))) (not (&:bool var(p) false:bool))) (|:bool var(p) true:bool))
+```
+
+```hir
+;; hir -O1 fn=boolBitLaws
+fn boolBitLaws (p:bool) -> bool {nothrow unique}
+  (and (and (and (and (and (and (and var(p) var(p)) var(p)) var(p)) var(p)) true:bool) true:bool) true:bool)
+```
+
+```hir
+;; hir -O2 fn=boolBitLaws
+fn boolBitLaws (p:bool) -> bool {nothrow unique}
+  (and (and (and (and var(p) var(p)) var(p)) var(p)) var(p))
+```
+
+## Scoped path-sensitive branch equality (`if a == b`, `if a != b` else, `not`)
+
+```babble
+def branchEq = fn (a: int, b: int): int -> (
+    def r1 = if a == b then (a - b) else (1)
+    def r2 = if a != b then (2) else (a - b)
+    def r3 = if not (a != b) then (a - b) else (5)
+    r1 + r2 + r3
+)
+assert(branchEq(5, 5) == 0 and branchEq(1, 2) == 8)
+```
+
+```hir
+;; hir -O0 fn=branchEq
+fn branchEq (a:int, b:int) -> int {nothrow unique}
+  (def r1 (if (==:bool var(a) var(b)) (block (-:int var(a) var(b))) (block 1:int)))
+  (def r2 (if (<>:bool var(a) var(b)) (block 2:int) (block (-:int var(a) var(b)))))
+  (def r3 (if (not (<>:bool var(a) var(b))) (block (-:int var(a) var(b))) (block 5:int)))
+  (+:int (+:int var(r1) var(r2)) var(r3))
+```
+
+```hir
+;; hir -O1 fn=branchEq
+fn branchEq (a:int, b:int) -> int {nothrow unique}
+  (def r1 (if (==:bool var(a) var(b)) (-:int var(a) var(b)) 1:int))
+  (def r2 (if (<>:bool var(a) var(b)) 2:int (-:int var(a) var(b))))
+  (def r3 (if (==:bool var(a) var(b)) (-:int var(a) var(b)) 5:int))
+  (+:int (+:int var(r1) var(r2)) var(r3))
+```
+
+```hir
+;; hir -O2 fn=branchEq
+fn branchEq (a:int, b:int) -> int {nothrow unique}
+  (block
+    (def $cse0 (==:bool var(a) var(b)))
+    (def r1 (if var($cse0) 0:int 1:int))
+    (def r2 (if (<>:bool var(a) var(b)) 2:int 0:int))
+    (def r3 (if var($cse0) 0:int 5:int)))
+  (+:int (+:int var(r1) var(r2)) var(r3))
+```
+
+## Scoped branch equality through conjunctive `and` / De Morgan `or` chains
+
+```babble
+def branchEqChain = fn (a: int, b: int, c: int): int -> (
+    def r1 = if a == b and b == c then (a - c) else (3)
+    def r2 = if a == b and a == 5 then (a + b) else (4)
+    def r3 = if a != 1 or b != 2 then (6) else (a + b)
+    r1 + r2 + r3
+)
+assert(branchEqChain(5, 5, 5) == 16 and branchEqChain(1, 2, 3) == 10)
+```
+
+```hir
+;; hir -O0 fn=branchEqChain
+fn branchEqChain (a:int, b:int, c:int) -> int {nothrow unique}
+  (def r1 (if (and (==:bool var(a) var(b)) (==:bool var(b) var(c))) (block (-:int var(a) var(c))) (block 3:int)))
+  (def r2 (if (and (==:bool var(a) var(b)) (==:bool var(a) 5:int)) (block (+:int var(a) var(b))) (block 4:int)))
+  (def r3 (if (or (<>:bool var(a) 1:int) (<>:bool var(b) 2:int)) (block 6:int) (block (+:int var(a) var(b)))))
+  (+:int (+:int var(r1) var(r2)) var(r3))
+```
+
+```hir
+;; hir -O1 fn=branchEqChain
+fn branchEqChain (a:int, b:int, c:int) -> int {nothrow unique}
+  (def r1 (if (and (==:bool var(a) var(b)) (==:bool var(b) var(c))) (-:int var(a) var(c)) 3:int))
+  (def r2 (if (and (==:bool var(a) var(b)) (==:bool var(a) 5:int)) (+:int var(a) var(b)) 4:int))
+  (def r3 (if (or (<>:bool var(a) 1:int) (<>:bool var(b) 2:int)) 6:int (+:int var(a) var(b))))
+  (+:int (+:int var(r1) var(r2)) var(r3))
+```
+
+```hir
+;; hir -O2 fn=branchEqChain
+fn branchEqChain (a:int, b:int, c:int) -> int {nothrow unique}
+  (block
+    (def $cse0 (==:bool var(a) var(b)))
+    (def r1 (if (and var($cse0) (==:bool var(b) var(c))) 0:int 3:int))
+    (def r2 (if (and var($cse0) (==:bool var(a) 5:int)) 10:int 4:int)))
+  (def r3 (if (or (<>:bool var(a) 1:int) (<>:bool var(b) 2:int)) 6:int 3:int))
+  (+:int (+:int var(r1) var(r2)) var(r3))
+```
+
+## Scoped branch equality on `string`
+
+```babble
+def branchEqStr = fn (s1: string, s2: string): int -> (
+    if s1 == s2 then (if s1 == s2 then (10) else (99)) else (20)
+)
+assert(branchEqStr("hi", "hi") == 10 and branchEqStr("a", "b") == 20)
+```
+
+```hir
+;; hir -O0 fn=branchEqStr
+fn branchEqStr (s1:obj, s2:obj) -> int {nothrow commutative unique}
+  (if (==:bool var(s1) var(s2)) (block (if (==:bool var(s1) var(s2)) (block 10:int) (block 99:int))) (block 20:int))
+```
+
+```hir
+;; hir -O1 fn=branchEqStr
+fn branchEqStr (s1:obj, s2:obj) -> int {nothrow commutative unique}
+  (if (==:bool var(s1) var(s2)) (if (==:bool var(s1) var(s2)) 10:int 99:int) 20:int)
+```
+
+```hir
+;; hir -O2 fn=branchEqStr
+fn branchEqStr (s1:obj, s2:obj) -> int {nothrow commutative unique}
+  (if (==:bool var(s1) var(s2)) 10:int 20:int)
+```
+
+## Cross-statement conversion, widening chain, and box/unbox elimination
+
+```babble
+def convChain = fn (b: byte, x: int): double -> (
+    def s: short = b
+    def i: int = s
+    def l: long = i
+    def d: double = l
+    def boxed: any = x
+    def back: int = boxed as int
+    d + double(back)
+)
+assert(convChain(byte(5), 7) == 12.0)
+```
+
+```hir
+;; hir -O0 fn=convChain
+fn convChain (b:byte, x:int) -> double {pure unique}
+  (def s (widen[short] var(b)))
+  (def i (widen[int] var(s)))
+  (def l (widen[long] var(i)))
+  (def d (widen[double] var(l)))
+  (def boxed (box var(x)))
+  (def back (as var(boxed) int|int|))
+  (+:double var(d) (call name(double) var(back)))
+```
+
+```hir
+;; hir -O1 fn=convChain
+fn convChain (b:byte, x:int) -> double {pure unique}
+  (def s (widen[short] var(b)))
+  (def i (widen[int] var(s)))
+  (def l (widen[long] var(i)))
+  (def d (widen[double] var(l)))
+  (def boxed (box var(x)))
+  (def back (as var(boxed) int|int|))
+  (+:double var(d) (call name(double) var(back)))
+```
+
+```hir
+;; hir -O2 fn=convChain
+fn convChain (b:byte, x:int) -> double {pure unique}
+  (def l (widen[long] var(b)))
+  (def d (widen[double] var(l)))
+  (+:double var(d) (call name(double) var(x)))
+```

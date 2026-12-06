@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Tier-3 white-box property tests for {@link ScopedHashMap} and Cranelift-style {@link AeGraph}
- * invariants L1–L5 ({@code BIP057-P1}).
+ * invariants L1–L5 ({@code BIP057-I1}).
  */
 public class AeGraphPropertyTestCase {
 

@@ -22,7 +22,7 @@ import org.babblelang.opt.HirRewriter;
 
 /**
  * Dominator-aware memoized cost-based extractor and lazy {@code $cseN} materializer for {@link
- * HirAeGraphPass} ({@code BIP057-D1}, {@code BIP057-P3}).
+ * HirAeGraphPass} ({@code BIP057-D1}, {@code BIP057-I3}).
  *
  * <p>Uses a two-phase Plan → Materialize strategy over {@link org.babblelang.ir.egraph.AeGraph}:
  * Phase 1 searches frozen e-classes without mutating scope hoists; Phase 2 materializes {@code

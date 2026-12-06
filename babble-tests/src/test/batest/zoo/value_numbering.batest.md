@@ -95,4 +95,27 @@ def disjoint = fn (a: mut unique Box, b: mut unique Box): int -> (
 )
 ```
 
+<a id="Z3.4"></a>
+
+## Z3.4 — Cross-Statement Acyclic E-Graph Simplification & Path-Sensitive Branch Equality
+
+Exhibit [Z3.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z3.4) of BIP045.
+
+```babble
+def crossAndBranch = fn (x: int, k: int, a: int, b: int): int -> (
+    def y = x + k
+    def back = y - k
+    def eq = if a == b then (a - b) else (1)
+    back + eq
+)
+```
+
+```babble
+;; babble equivalent fn=crossAndBranch
+def crossAndBranch = fn (x: int, k: int, a: int, b: int): int -> (
+    def eq = if a == b then (0) else (1)
+    x + eq
+)
+```
+
 [← Enclosure 2 — Algebraic Simplification & E-Graph Saturation](algebraic_simplification.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 4 — Dead-Code, Dead-Store & Exception Pruning →](dead_code.batest.md)

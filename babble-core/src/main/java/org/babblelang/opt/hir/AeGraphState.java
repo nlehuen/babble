@@ -18,6 +18,8 @@ import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
+import org.babblelang.opt.HirEffectAnalysis;
+import org.babblelang.opt.HirRewriter;
 
 /**
  * Lexical-dominator scoped state for {@link HirAeGraphPass} backed by {@link AeGraph} and {@link
@@ -190,6 +192,198 @@ final class AeGraphState {
         varToValId.put(var.id(), target);
     }
 
+    /**
+     * Propagates scoped path-sensitive equality facts ({@code BIP057-D5}) from an {@code if}
+     * condition into the active {@code then} ({@code truthy = true}) or {@code else} ({@code truthy
+     * = false}) child scope. Strictly restricted to exact discrete primitive locals ({@code
+     * byte}/{@code short}/{@code int}/{@code long}/{@code bool}/{@code char}) and guaranteed {@code
+     * string} locals — never {@code float}/{@code double} (signed zero {@code -0.0 == +0.0}),
+     * arbitrary {@code any} objects, or captured/mutable-cell locals.
+     */
+    void applyBranchEqualities(HirExpr cond, int condValId, boolean truthy, HirEffectAnalysis fx) {
+        List<int[]> eqPairs = new ArrayList<>(2);
+        collectBranchEqualities(cond, condValId, truthy, fx, eqPairs);
+        if (eqPairs.isEmpty()) {
+            return;
+        }
+        // Two passes: constant equalities first so `if a == b and a == 5` propagates 5 to both.
+        for (int[] pair : eqPairs) {
+            applyOneBranchEquality(pair[0], pair[1], true);
+        }
+        for (int[] pair : eqPairs) {
+            applyOneBranchEquality(pair[0], pair[1], false);
+        }
+    }
+
+    private void collectBranchEqualities(
+            HirExpr raw, int valId, boolean truthy, HirEffectAnalysis fx, List<int[]> out) {
+        HirExpr expr = HirRewriter.unwrapTransparent(raw);
+        if (expr instanceof HirExpr.Unary u
+                && u.op() == HirExpr.UnaryOp.NOT
+                && u.operand().meta().kind() == PrimitiveKind.BOOL) {
+            collectBranchEqualities(u.operand(), -1, !truthy, fx, out);
+            return;
+        }
+        if (truthy
+                && expr instanceof HirExpr.Logic l
+                && l.op() == HirExpr.LogicOp.AND
+                && fx.effectOf(l.left()).isPureFloatable()
+                && fx.effectOf(l.right()).isPureFloatable()) {
+            collectBranchEqualities(l.left(), -1, true, fx, out);
+            collectBranchEqualities(l.right(), -1, true, fx, out);
+            return;
+        }
+        if (!truthy
+                && expr instanceof HirExpr.Logic l
+                && l.op() == HirExpr.LogicOp.OR
+                && fx.effectOf(l.left()).isPureFloatable()
+                && fx.effectOf(l.right()).isPureFloatable()) {
+            collectBranchEqualities(l.left(), -1, false, fx, out);
+            collectBranchEqualities(l.right(), -1, false, fx, out);
+            return;
+        }
+        if (expr instanceof HirExpr.Binary b
+                && ((truthy && b.op() == HirExpr.BinaryOp.EQ)
+                        || (!truthy && b.op() == HirExpr.BinaryOp.NEQ))) {
+            int lId = branchOperandValId(b.left());
+            int rId = branchOperandValId(b.right());
+            if (lId >= 0 && rId >= 0) {
+                out.add(new int[] {lId, rId});
+            }
+            return;
+        }
+        int cid = valId;
+        if (cid < 0
+                && expr instanceof HirExpr.VarRead vr
+                && vr.meta().kind() == PrimitiveKind.BOOL
+                && !vr.var().isCaptured()
+                && !vr.var().cell()) {
+            Integer bound = varToValId.get(vr.var().id());
+            cid = bound != null ? graph.find(bound) : valIdOfCseVar(vr.var().id());
+        }
+        if (cid >= 0) {
+            ENode.Op wantOp = truthy ? ENode.Op.EQ : ENode.Op.NEQ;
+            for (ENode n : graph.nodesIn(cid)) {
+                if (n.op() == wantOp && n.arity() == 2) {
+                    out.add(new int[] {graph.find(n.child(0)), graph.find(n.child(1))});
+                }
+            }
+        }
+    }
+
+    private int branchOperandValId(HirExpr raw) {
+        HirExpr e = HirRewriter.unwrapTransparent(raw);
+        if (e.meta().wideningRank() >= 0 || e.meta().checkedType() != null) {
+            return -1;
+        }
+        PrimitiveKind k = e.meta().kind();
+        if (!isExactBranchKind(k, e.meta().stringType())) {
+            return -1;
+        }
+        if (isEligibleBranchEqVar(e)) {
+            HirExpr.VarRead vr = (HirExpr.VarRead) e;
+            return lookupVarValId(vr.var(), vr.meta());
+        }
+        if (isEligibleBranchEqConst(e, k)) {
+            HirExpr.Const c = (HirExpr.Const) e;
+            return graph.addConst(c.value(), k);
+        }
+        return -1;
+    }
+
+    private void applyOneBranchEquality(int rawL, int rawR, boolean constPass) {
+        int lId = graph.find(rawL);
+        int rId = graph.find(rawR);
+        if (lId == rId) {
+            return;
+        }
+        PrimitiveKind k = inferExactBranchKind(lId);
+        if (k == null || k != inferExactBranchKind(rId)) {
+            return;
+        }
+        if (k == PrimitiveKind.NONE && !(isStringClass(lId) && isStringClass(rId))) {
+            return;
+        }
+        ENode lc = graph.constantOf(lId);
+        ENode rc = graph.constantOf(rId);
+        VarBinding lb = dominatingEligibleBranchVar(lId, k);
+        VarBinding rb = dominatingEligibleBranchVar(rId, k);
+        if (constPass) {
+            if (lb != null && rc != null && (k.isPrimitive() || rc.literal() instanceof String)) {
+                aliasVarInBranchScope(lb.var(), rId);
+            } else if (rb != null
+                    && lc != null
+                    && (k.isPrimitive() || lc.literal() instanceof String)) {
+                aliasVarInBranchScope(rb.var(), lId);
+            }
+            return;
+        }
+        if (lb != null && rb != null && lb.var().id() != rb.var().id()) {
+            int curL = graph.find(varToValId.getOrDefault(lb.var().id(), lId));
+            int curR = graph.find(varToValId.getOrDefault(rb.var().id(), rId));
+            if (curL == curR) {
+                return;
+            }
+            boolean lConst = graph.constantOf(curL) != null;
+            boolean rConst = graph.constantOf(curR) != null;
+            if (lConst && !rConst) {
+                aliasVarInBranchScope(rb.var(), curL);
+            } else if (rConst && !lConst) {
+                aliasVarInBranchScope(lb.var(), curR);
+            } else if (curL < curR) {
+                aliasVarInBranchScope(rb.var(), curL);
+            } else {
+                aliasVarInBranchScope(lb.var(), curR);
+            }
+        }
+    }
+
+    private VarBinding dominatingEligibleBranchVar(int id, PrimitiveKind kind) {
+        VarBinding vb = dominatingVarFor(id, kind);
+        if (vb != null
+                && !vb.var().isCaptured()
+                && !vb.var().cell()
+                && (!vb.var().mayBeUndefined() || vb.var().definitelyDefined())) {
+            return vb;
+        }
+        return null;
+    }
+
+    private PrimitiveKind inferExactBranchKind(int id) {
+        ENode c = graph.constantOf(id);
+        if (c != null) {
+            return isExactBranchKind(c.kind(), c.literal() instanceof String) ? c.kind() : null;
+        }
+        for (ENode n : graph.nodesIn(id)) {
+            if (isExactBranchKind(n.kind(), isStringClass(id))) {
+                return n.kind();
+            }
+        }
+        return null;
+    }
+
+    private static boolean isExactBranchKind(PrimitiveKind k, boolean isString) {
+        return k == PrimitiveKind.BYTE
+                || k == PrimitiveKind.SHORT
+                || k == PrimitiveKind.INT
+                || k == PrimitiveKind.LONG
+                || k == PrimitiveKind.BOOL
+                || k == PrimitiveKind.CHAR
+                || (k == PrimitiveKind.NONE && isString);
+    }
+
+    private static boolean isEligibleBranchEqVar(HirExpr e) {
+        return e instanceof HirExpr.VarRead vr
+                && !vr.var().isCaptured()
+                && !vr.var().cell()
+                && (!vr.var().mayBeUndefined() || vr.var().definitelyDefined())
+                && vr.meta().kind() == vr.var().primitiveKind();
+    }
+
+    private static boolean isEligibleBranchEqConst(HirExpr e, PrimitiveKind kind) {
+        return e instanceof HirExpr.Const c && (kind.isPrimitive() || c.value() instanceof String);
+    }
+
     void bumpVar(int varId) {
         varEpoch.put(varId, nextVarEpoch++);
         varToValId.remove(varId);
@@ -242,6 +436,15 @@ final class AeGraphState {
 
     void registerCseCandidate(CseCandidate cand) {
         cseCandidates.putIfAbsent(graph.find(cand.valId), cand);
+    }
+
+    int valIdOfCseVar(int varId) {
+        for (CseCandidate c : cseCandidates.valuesSnapshot()) {
+            if (c.cseVar != null && c.cseVar.id() == varId) {
+                return graph.find(c.valId);
+            }
+        }
+        return -1;
     }
 
     /** Removes all CSE candidates bound to a finalized {@link AeGraphExtractor.StmtScope}. */
