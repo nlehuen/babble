@@ -1,0 +1,76 @@
+;; Pure-Babble Zstandard Dictionary Support (RFC 8878 §5, BIP060-P3).
+;; Supports raw content dictionaries and formatted 0xEC30A437 dictionaries with
+;; preloaded Huffman/FSE decode tables, Huffman encode table, and repeat offsets.
+
+def common = import("common.ba")
+def fse = import("fse.ba")
+def huff = import("huff.ba")
+
+export def Dictionary = record (
+    dictId: int,
+    formatted: bool,
+    content: array of byte,
+    huffDecode: huff.HuffDecodeTable?,
+    huffEncode: huff.HuffEncodeTable?,
+    llDecode: fse.FseDecodeTable?,
+    mlDecode: fse.FseDecodeTable?,
+    ofDecode: fse.FseDecodeTable?,
+    rep1: int,
+    rep2: int,
+    rep3: int
+) (
+    def id = fn (): int -> (this.dictId)
+    def isFormatted = fn (): bool -> (this.formatted)
+    def contentSize = fn (): int -> (this.content.size())
+)
+
+export def rawDictionary = fn (data: array of byte): Dictionary -> (
+    def copy = common.sliceBytes(data, 0, data.size())
+    Dictionary(0, false, freeze(move(copy)), null, null, null, null, null, 1, 4, 8)
+)
+
+export def dictionary = fn (data: array of byte): Dictionary -> (
+    def size = data.size()
+    if size < 8 or common.readI32LE(data, 0) != common.DICT_MAGIC then (
+        return rawDictionary(data)
+    )
+    def dictId = common.readI32LE(data, 4)
+    try (
+        var pos = 8
+        def huffRes = huff.readHuffTable(data, pos, size)
+        pos += huffRes.bytesRead
+        def ofRes = fse.readFseTable(data, pos, size, common.MAX_OF_CODE, common.OF_MAX_ACC_LOG)
+        pos += ofRes.bytesRead
+        def mlRes = fse.readFseTable(data, pos, size, common.MAX_ML_CODE, common.ML_MAX_ACC_LOG)
+        pos += mlRes.bytesRead
+        def llRes = fse.readFseTable(data, pos, size, common.MAX_LL_CODE, common.LL_MAX_ACC_LOG)
+        pos += llRes.bytesRead
+        if pos + 12 > size then (
+            throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_CORRUPT, "Truncated formatted dictionary repeat offsets", pos)
+        )
+        def r1 = common.readI32LE(data, pos)
+        def r2 = common.readI32LE(data, pos + 4)
+        def r3 = common.readI32LE(data, pos + 8)
+        pos += 12
+        def contentLen = size - pos
+        if r1 <= 0 or r1 > contentLen or r2 <= 0 or r2 > contentLen or r3 <= 0 or r3 > contentLen then (
+            throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_CORRUPT, "Formatted dictionary repeat offsets out of range", pos - 12)
+        )
+        def content = common.sliceBytes(data, pos, contentLen)
+        Dictionary(
+            dictId,
+            true,
+            freeze(move(content)),
+            huffRes.table,
+            huffRes.encodeTable,
+            llRes.table,
+            mlRes.table,
+            ofRes.table,
+            r1,
+            r2,
+            r3
+        )
+    ) catch e: common.ZstdError then (
+        throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_CORRUPT, "Corrupt formatted dictionary: " + e.message, e.offset)
+    )
+)

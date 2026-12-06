@@ -1,0 +1,289 @@
+;; Standalone zstd-like CLI packaged into babble-zstd-cli.jar via babble:package-jar (BIP060-P6).
+
+def io = import("std/io")
+def sys = import("std/sys")
+def zstd = import("zstd.ba")
+
+def usageText = "Usage: babble-zstd [OPTIONS] [FILE]\n" +
+    "  -d, --decompress     Decompress input (default: compress)\n" +
+    "  -1..-19, -l N        Compression level 1..19 (default: 3)\n" +
+    "  -C, --check          Include 32-bit XXH64 content checksum\n" +
+    "  -D <file>            Load raw or formatted dictionary file\n" +
+    "  -o <file>            Write output to file\n" +
+    "  -c, --stdout         Write output to standard output\n" +
+    "  -t, --test           Decompress and verify integrity without writing output\n" +
+    "  --inspect            Print FrameInfo metadata for the first frame\n" +
+    "  -f, --force          Overwrite existing output file\n" +
+    "  -h, --help           Show this help message\n"
+
+def parseIntStrict = fn (s: string): int -> (
+    if s.length() == 0 then (
+        throw zstd.ZstdError(zstd.ZstdErrorKind.INVALID_ARGUMENT, "Expected integer, got empty string")
+    )
+    var val = 0
+    var i = 0
+    while i < s.length() then (
+        def ch = s.charAt(i)
+        if ch < '0' or ch > '9' then (
+            throw zstd.ZstdError(zstd.ZstdErrorKind.INVALID_ARGUMENT, "Invalid integer: " + s)
+        )
+        val = val * 10 + (int(ch) - int('0'))
+        if val > 1000 then (
+            throw zstd.ZstdError(zstd.ZstdErrorKind.INVALID_ARGUMENT, "Integer out of range: " + s)
+        )
+        i += 1
+    )
+    val
+)
+
+def writeStdoutBytes = fn io (buf: array of byte, off: int, len: int): null -> (
+    if len <= 0 then (return null)
+    def tmp = array of byte (len)
+    var i = 0
+    while i < len then (
+        tmp.set(i, buf.get(off + i))
+        i += 1
+    )
+    java.lang.System.out.write(tmp, 0, len)
+    null
+)
+
+def readStdinChunk = fn io (buf: mut array of byte): int -> (
+    def tmp = array of byte (buf.size())
+    def n = java.lang.System.in.read(tmp, 0, tmp.size())
+    if n <= 0 then (return 0)
+    var i = 0
+    while i < n then (
+        buf.set(i, tmp.get(i))
+        i += 1
+    )
+    n
+)
+
+def writeOutput = fn io (writer: mut io.FileWriter?, toStdout: bool, discard: bool, buf: array of byte, len: int): null -> (
+    if discard or len <= 0 then (return null)
+    if toStdout then (
+        writeStdoutBytes(buf, 0, len)
+    ) else if writer != null then (
+        writer.write(buf, 0, len)
+    )
+    null
+)
+
+def main = fn io (): null -> (
+    def argv = sys.args
+    var decompressMode = false
+    var level = zstd.DEFAULT_LEVEL
+    var checksum = false
+    var dictPath: string? = null
+    var outPath: string? = null
+    var toStdout = false
+    var testMode = false
+    var inspectMode = false
+    var force = false
+    var inPath: string? = null
+
+    var i = 0
+    while i < argv.size() then (
+        def arg = argv.get(i)
+        if arg == "-h" or arg == "--help" then (
+            STDOUT.write(usageText)
+            STDOUT.flush()
+            return null
+        ) else if arg == "-d" or arg == "--decompress" then (
+            decompressMode = true
+        ) else if arg == "-C" or arg == "--check" then (
+            checksum = true
+        ) else if arg == "-c" or arg == "--stdout" then (
+            toStdout = true
+        ) else if arg == "-t" or arg == "--test" then (
+            testMode = true
+            decompressMode = true
+        ) else if arg == "--inspect" then (
+            inspectMode = true
+        ) else if arg == "-f" or arg == "--force" then (
+            force = true
+        ) else if arg == "-l" then (
+            i += 1
+            if i >= argv.size() then (
+                STDERR.write("Error: -l requires a level argument\n")
+                STDERR.flush()
+                sys.process.exit(1)
+            )
+            level = parseIntStrict(argv.get(i))
+        ) else if arg == "-D" then (
+            i += 1
+            if i >= argv.size() then (
+                STDERR.write("Error: -D requires a dictionary file path\n")
+                STDERR.flush()
+                sys.process.exit(1)
+            )
+            dictPath = argv.get(i)
+        ) else if arg == "-o" then (
+            i += 1
+            if i >= argv.size() then (
+                STDERR.write("Error: -o requires an output file path\n")
+                STDERR.flush()
+                sys.process.exit(1)
+            )
+            outPath = argv.get(i)
+        ) else if arg.length() >= 2 and arg.charAt(0) == '-' and arg.charAt(1) >= '0' and arg.charAt(1) <= '9' then (
+            level = parseIntStrict(arg.substring(1))
+        ) else if arg == "-" then (
+            inPath = "-"
+        ) else if arg.length() > 0 and arg.charAt(0) == '-' then (
+            STDERR.write("Error: unknown option: " + arg + "\n")
+            STDERR.flush()
+            sys.process.exit(1)
+        ) else (
+            inPath = arg
+        )
+        i += 1
+    )
+
+    try (
+        if inspectMode then (
+            def data = if inPath == null or inPath == "-" then (
+                def bw = io.BytesWriter(64)
+                def chunk = array of byte (64)
+                def n = readStdinChunk(chunk)
+                if n > 0 then (bw.write(chunk, 0, n))
+                bw.toBytes()
+            ) else (
+                io.fs.readBytes(inPath)
+            )
+            def info = zstd.inspectFrame(data)
+            STDOUT.write("kind=" + info.kind.name + "\n")
+            STDOUT.write("headerSize=" + info.headerSize + "\n")
+            match info.kind
+                case zstd.FrameKind.SKIPPABLE then (
+                    STDOUT.write("skippableSize=" + info.skippableSize + "\n")
+                )
+                case zstd.FrameKind.STANDARD then (
+                    STDOUT.write("windowSize=" + info.windowSize + "\n")
+                    def cs = info.contentSize
+                    STDOUT.write("contentSize=" + (if cs != null then ("" + cs) else ("unknown")) + "\n")
+                    STDOUT.write("hasChecksum=" + info.hasChecksum + "\n")
+                    STDOUT.write("dictId=" + info.dictId + "\n")
+                )
+            STDOUT.flush()
+            return null
+        )
+
+        var dictObj: zstd.Dictionary? = null
+        def dp = dictPath
+        if dp != null then (
+            dictObj = zstd.dictionary(io.fs.readBytes(dp))
+        )
+
+        def useStdin = inPath == null or inPath == "-"
+        var resolvedOut: string? = outPath
+        if not testMode and not toStdout and resolvedOut == null then (
+            if useStdin then (
+                toStdout = true
+            ) else (
+                def srcName = inPath
+                if srcName != null then (
+                    if decompressMode then (
+                        if srcName.length() > 4 and srcName.substring(srcName.length() - 4) == ".zst" then (
+                            resolvedOut = srcName.substring(0, srcName.length() - 4)
+                        ) else (
+                            STDERR.write("Error: cannot infer output name for " + srcName + "; pass -o or -c\n")
+                            STDERR.flush()
+                            sys.process.exit(1)
+                        )
+                    ) else (
+                        resolvedOut = srcName + ".zst"
+                    )
+                )
+            )
+        )
+
+        def finalOut = resolvedOut
+        if not testMode and not toStdout and finalOut != null then (
+            if not force and io.fs.exists(finalOut) then (
+                STDERR.write("Error: output file already exists (use -f to overwrite): " + finalOut + "\n")
+                STDERR.flush()
+                sys.process.exit(1)
+            )
+        )
+
+        var fileReader: mut io.FileReader? = null
+        var fileWriter: mut io.FileWriter? = null
+        try (
+            def srcPath = inPath
+            if not useStdin and srcPath != null then (
+                fileReader = io.fs.openRead(srcPath)
+            )
+            if not testMode and not toStdout and finalOut != null then (
+                fileWriter = io.fs.openWrite(finalOut, false)
+            )
+
+            def inBuf = array of byte (65536)
+            def outBuf = array of byte (65536)
+
+            if decompressMode then (
+                def dec = zstd.decoder(dictObj)
+                while true then (
+                    def n = if fileReader != null then (fileReader.read(inBuf, 0, inBuf.size())) else (readStdinChunk(inBuf))
+                    if n <= 0 then (break)
+                    var pos = 0
+                    while pos < n or dec.hasPendingOutput() then (
+                        def r = dec.step(inBuf, pos, n - pos, outBuf, 0, outBuf.size())
+                        if r.produced > 0 then (
+                            writeOutput(fileWriter, toStdout, testMode, outBuf, r.produced)
+                        )
+                        pos += r.consumed
+                        if r.consumed == 0 and r.produced == 0 then (break)
+                    )
+                )
+                def tail = dec.finish()
+                if tail.size() > 0 then (
+                    writeOutput(fileWriter, toStdout, testMode, tail, tail.size())
+                )
+            ) else (
+                def enc = zstd.encoder(level, checksum, dictObj)
+                while true then (
+                    def n = if fileReader != null then (fileReader.read(inBuf, 0, inBuf.size())) else (readStdinChunk(inBuf))
+                    if n <= 0 then (break)
+                    var pos = 0
+                    while pos < n or enc.hasPendingOutput() then (
+                        def r = enc.step(inBuf, pos, n - pos, outBuf, 0, outBuf.size())
+                        if r.produced > 0 then (
+                            writeOutput(fileWriter, toStdout, testMode, outBuf, r.produced)
+                        )
+                        pos += r.consumed
+                        if r.consumed == 0 and r.produced == 0 then (break)
+                    )
+                )
+                while true then (
+                    def r = enc.finishStep(outBuf, 0, outBuf.size())
+                    if r.produced > 0 then (
+                        writeOutput(fileWriter, toStdout, testMode, outBuf, r.produced)
+                    )
+                    if r.done then (break)
+                )
+            )
+
+            if toStdout and not testMode then (
+                java.lang.System.out.flush()
+            ) else if fileWriter != null then (
+                fileWriter.flush()
+            )
+        ) finally (
+            if fileReader != null then (fileReader.close())
+            if fileWriter != null then (fileWriter.close())
+        )
+    ) catch e: zstd.ZstdError then (
+        STDERR.write("Error [" + e.kind.name + "]: " + e.message + "\n")
+        STDERR.flush()
+        sys.process.exit(1)
+    ) catch e: io.IoError then (
+        STDERR.write("I/O Error [" + e.kind.name + "]: " + e.message + "\n")
+        STDERR.flush()
+        sys.process.exit(1)
+    )
+    null
+)
+
+main()
