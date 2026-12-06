@@ -766,8 +766,75 @@ export def flatten = fn of T (xs: Iterable of (list of T)): mut unique list of T
     out
 )
 
-export def compose = fn of (A, B, C) (f: fn (A): B, g: fn (B): C): fn calling (f, g) (A): C -> (
-    fn calling (f, g) (a: A): C -> (g(f(a)))
+export def compose = fn of (Args..., B, C) (
+    f: fn (Args...): B,
+    g: fn (B): C
+): fn calling (f, g) (Args...): C -> (
+    fn calling (f, g) (args: Args...): C -> (g(f(...args)))
+)
+
+export def partial = fn of (A, Rest..., R) (
+    f: fn (A, Rest...): R,
+    first: shared A
+): fn calling f (Rest...): R -> (
+    fn calling f (rest: Rest...): R -> (f(first, ...rest))
+)
+
+export def memo = fn of (Args..., R) (
+    f: shared fn (Args...): shared R
+): mut shared fn (shared Args...): shared R -> (
+    def cache = map of (tuple of (Args...), Box of R) ()
+    fn axiom pure (args: shared Args...): shared R -> (
+        def hit = cache.get(args)
+        if hit != null then (hit.value) else (
+            def v = f(...args)
+            cache.put(args, Box(v))
+            v
+        )
+    )
+)
+
+export def memoFix = fn of (Args..., R) (
+    step: shared fn (fn (shared Args...): shared R, Args...): shared R
+): mut shared fn (shared Args...): shared R -> (
+    def cache = map of (tuple of (Args...), Box of R) ()
+    def rec: mut shared fn (shared Args...): shared R = fn axiom pure (args: shared Args...): shared R -> (
+        def hit = cache.get(args)
+        if hit != null then (hit.value) else (
+            def v = step(rec, ...args)
+            cache.put(args, Box(v))
+            v
+        )
+    )
+    rec
+)
+
+export def Memo of (Args..., R) = class (
+    private def f: shared fn (Args...): shared R
+) (
+    private def cache: mut map of (tuple of (Args...), Box of R) = map of (tuple of (Args...), Box of R) ()
+    def apply = fn mut (args: shared Args...): shared R -> (
+        def hit = this.cache.get(args)
+        if hit != null then (hit.value) else (
+            def v = this.f(...args)
+            this.cache.put(args, Box(v))
+            v
+        )
+    )
+)
+
+export def MemoFix of (Args..., R) = class (
+    private def step: shared fn (mut MemoFix of (Args..., R), Args...): shared R
+) (
+    private def cache: mut map of (tuple of (Args...), Box of R) = map of (tuple of (Args...), Box of R) ()
+    def apply = fn mut (args: shared Args...): shared R -> (
+        def hit = this.cache.get(args)
+        if hit != null then (hit.value) else (
+            def v = this.step(this, ...args)
+            this.cache.put(args, Box(v))
+            v
+        )
+    )
 )
 
 export def identity = fn of T (x: T): T -> (x)

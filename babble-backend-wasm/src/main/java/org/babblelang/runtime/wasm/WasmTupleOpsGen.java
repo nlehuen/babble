@@ -8,7 +8,7 @@ import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 
 /**
- * Generates WebAssembly 3.0 WasmGC runtime operations for {@code tuple} ({@code BIP059-P4}): empty
+ * Generates WebAssembly 3.0 WasmGC runtime operations for {@code tuple} ({@code BIP059-I4}): empty
  * singleton, construction from arrays/lists, bounds-checked indexing, slicing, iteration,
  * structural equality/same/hash, lexicographic comparison, and {@code tuple(...)} formatting.
  */

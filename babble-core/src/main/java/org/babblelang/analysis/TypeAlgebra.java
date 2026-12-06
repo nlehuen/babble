@@ -423,6 +423,9 @@ final class TypeAlgebra {
                 if (tv.owner() == null && store != null) {
                     return ID;
                 }
+                if (TuplePackAlgebra.isSinglePackTupleOf(sup, tv)) {
+                    return ID;
+                }
                 Type bound = tv.bound();
                 if (bound != null && bound != Type.ERROR) {
                     Coercion viaBound =
@@ -477,6 +480,7 @@ final class TypeAlgebra {
                 case Type.Instance target -> id(toInstance(sub, target, mode, borrow));
                 case Type.Function target -> id(toFunction(sub, target, mode));
                 case Type.Overloaded target -> id(toOverloaded(sub, target, mode));
+                case Type.TypeVar tv -> id(TuplePackAlgebra.isSinglePackTupleOf(sub, tv));
                 default -> null;
             };
         }

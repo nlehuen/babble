@@ -219,6 +219,17 @@ final class TuplePackAlgebra {
     }
 
     /**
+     * Returns {@code true} when {@code sub} is {@code tuple of (tv...)} for variadic {@code tv}.
+     */
+    static boolean isSinglePackTupleOf(Type sub, Type.TypeVar tv) {
+        return tv.isVariadic()
+                && sub instanceof Type.Tuple tup
+                && tup.elements().size() == 1
+                && tup.elements().get(0).spread()
+                && tup.elements().get(0).type().equals(tv);
+    }
+
+    /**
      * Structural tuple relation, including prefix/suffix pack slicing during constraint collection.
      */
     static boolean tupleRelates(
@@ -228,6 +239,9 @@ final class TuplePackAlgebra {
             Type.Tuple target,
             TypeAlgebra.RelateMode mode,
             boolean borrow) {
+        if (sub instanceof Type.TypeVar tv && tv.isVariadic()) {
+            sub = new Type.Tuple(List.of(new Type.TupleElem(tv, Capability.CONST_SHARED, true)));
+        }
         if (!(sub instanceof Type.Tuple src)) {
             return false;
         }
