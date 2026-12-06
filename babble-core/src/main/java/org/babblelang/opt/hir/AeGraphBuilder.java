@@ -1105,8 +1105,6 @@ final class AeGraphBuilder {
                         || cur.receiver() instanceof HirExpr.Narrow;
         if (eff.kind() == IrEffect.Kind.PURE
                 && eff.deterministic()
-                && eff.nothrow()
-                && eff.terminates()
                 && nonNullRecv
                 && AeGraphExtractor.isCseReturnable(cur.meta())
                 && cur.meta().checkedType() == null
