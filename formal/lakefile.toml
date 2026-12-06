@@ -1,0 +1,6 @@
+name = "babble-formal"
+version = "0.1.0"
+defaultTargets = ["BabbleFormal"]
+
+[[lean_lib]]
+name = "BabbleFormal"
