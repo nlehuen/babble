@@ -211,7 +211,8 @@ final class AstScopeLoweringSink implements LoweringSink {
                                             stepCtx,
                                             r.inclusive(),
                                             r.elemKind(),
-                                            r.stringElement()));
+                                            r.stringElement(),
+                                            r.enumTypeId()));
                 });
     }
 

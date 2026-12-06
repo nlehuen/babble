@@ -33,7 +33,57 @@ public record HirClass(
         HirStaticBlock staticBlock,
         boolean fastRecord,
         int fastConstructorMask,
+        HirEnumInfo enumInfo,
         int line) {
+    public HirClass(
+            int id,
+            boolean isObject,
+            ClassShape shape,
+            String jvmName,
+            List<String> implementedJvmInterfaces,
+            List<Class<?>> javaInterfaces,
+            List<HirVar> declaredVars,
+            List<HirVar> capturedVars,
+            List<HirParam> params,
+            PrimitiveKind[] memberKinds,
+            int[] primDefBits,
+            int primDefCount,
+            Map<String, Integer> methodFunctionIds,
+            Map<String, List<Integer>> overloadMethodFunctionIds,
+            List<HirTypeRef> implementedTypes,
+            List<HirExpr> body,
+            List<HirConstructor> constructors,
+            boolean allDefFieldsFinalSafe,
+            HirStaticBlock staticBlock,
+            boolean fastRecord,
+            int fastConstructorMask,
+            int line) {
+        this(
+                id,
+                isObject,
+                shape,
+                jvmName,
+                implementedJvmInterfaces,
+                javaInterfaces,
+                declaredVars,
+                capturedVars,
+                params,
+                memberKinds,
+                primDefBits,
+                primDefCount,
+                methodFunctionIds,
+                overloadMethodFunctionIds,
+                implementedTypes,
+                body,
+                constructors,
+                allDefFieldsFinalSafe,
+                staticBlock,
+                fastRecord,
+                fastConstructorMask,
+                null,
+                line);
+    }
+
     public HirClass {
         implementedJvmInterfaces = List.copyOf(implementedJvmInterfaces);
         javaInterfaces = List.copyOf(javaInterfaces);
@@ -56,6 +106,11 @@ public record HirClass(
     /** Stable target-neutral Babble type identifier ({@code BIP025-D3}). */
     public String typeId() {
         return shape != null ? shape.id() : null;
+    }
+
+    /** Whether this declaration is a Babble {@code enum} ({@code BIP056}). */
+    public boolean isEnum() {
+        return shape != null && shape.isEnum();
     }
 
     /** Whether this class/object emits a dedicated plain JVM class. */
@@ -136,6 +191,34 @@ public record HirClass(
                 newStatic,
                 fastRecord,
                 fastConstructorMask,
+                enumInfo,
+                line);
+    }
+
+    public HirClass withEnumInfo(HirEnumInfo newEnumInfo) {
+        return new HirClass(
+                id,
+                isObject,
+                shape,
+                jvmName,
+                implementedJvmInterfaces,
+                javaInterfaces,
+                declaredVars,
+                capturedVars,
+                params,
+                memberKinds,
+                primDefBits,
+                primDefCount,
+                methodFunctionIds,
+                overloadMethodFunctionIds,
+                implementedTypes,
+                body,
+                constructors,
+                allDefFieldsFinalSafe,
+                staticBlock,
+                fastRecord,
+                fastConstructorMask,
+                newEnumInfo,
                 line);
     }
 }

@@ -1219,7 +1219,8 @@ final class InitEffectAnalyzer {
                 if (td.hasStaticBlock()
                         && (td.kind() == ClassShape.Kind.CLASS
                                 || td.kind() == ClassShape.Kind.VALUE_CLASS
-                                || td.kind() == ClassShape.Kind.INTERFACE)) {
+                                || td.kind() == ClassShape.Kind.INTERFACE
+                                || td.kind() == ClassShape.Kind.ENUM)) {
                     if (!checkConstrainedBlock(
                             ec,
                             tree,

@@ -181,6 +181,7 @@ public final class WasmProgramLinker {
     private final WasmCollectionOpsGen colOps;
     private final WasmRangeOpsGen rangeOps;
     private final WasmObjectSystem objects;
+    private final WasmEnumSystem enums;
     private final List<ModuleLinkInfo> linkedModules = new ArrayList<>();
     private final Map<String, ModuleLinkInfo> modulesByKey = new LinkedHashMap<>();
     private final WasmModule.FuncDef fnInitSingletonsDef;
@@ -210,6 +211,7 @@ public final class WasmProgramLinker {
                 rangeOps.fnRangeHash,
                 rangeOps.fnRangeFmt);
         this.objects = new WasmObjectSystem(this);
+        this.enums = new WasmEnumSystem(this);
         this.arrOps.emitTdSubtypeBody(objects);
         this.ops.emitClassofWithTable(objects.gClassVals);
         this.fnInitSingletonsDef =
@@ -312,6 +314,10 @@ public final class WasmProgramLinker {
         return objects;
     }
 
+    public WasmEnumSystem enums() {
+        return enums;
+    }
+
     public CompilationTarget target() {
         return target;
     }
@@ -387,6 +393,7 @@ public final class WasmProgramLinker {
 
         // Phase 1b: Declare all interfaces, classes, records, objects, bitsets & itables globally
         objects.declareAll(linkedModules);
+        enums.declareAll();
 
         // Phase 1c: Declare all functions, class methods, and interface default methods
         for (ModuleLinkInfo info : linkedModules) {
@@ -424,6 +431,7 @@ public final class WasmProgramLinker {
             }
         }
         objects.emitAll(funcEmitter, callEmitter);
+        enums.emitAll();
 
         for (ModuleLinkInfo info : linkedModules) {
             funcEmitter.emitModuleInit(info);
@@ -1077,6 +1085,7 @@ public final class WasmProgramLinker {
         if (pat == null) return;
         switch (pat) {
             case org.babblelang.ir.hir.HirPattern.Const ignored -> {}
+            case org.babblelang.ir.hir.HirPattern.BabbleEnumConst ignored -> {}
             case org.babblelang.ir.hir.HirPattern.TypeTest ignored -> {}
             case org.babblelang.ir.hir.HirPattern.Wildcard ignored -> {}
             case org.babblelang.ir.hir.HirPattern.Bind b -> walkPattern(b.inner(), visitor);
@@ -1541,6 +1550,7 @@ public final class WasmProgramLinker {
         if (pat == null) return;
         switch (pat) {
             case org.babblelang.ir.hir.HirPattern.Const ignored -> {}
+            case org.babblelang.ir.hir.HirPattern.BabbleEnumConst ignored -> {}
             case org.babblelang.ir.hir.HirPattern.TypeTest ignored -> {}
             case org.babblelang.ir.hir.HirPattern.Wildcard ignored -> {}
             case org.babblelang.ir.hir.HirPattern.Bind b ->

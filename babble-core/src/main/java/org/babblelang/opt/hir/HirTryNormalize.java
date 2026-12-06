@@ -172,6 +172,7 @@ public final class HirTryNormalize {
                                     r.inclusive(),
                                     r.elemKind(),
                                     r.stringElement(),
+                                    r.enumTypeId(),
                                     r.meta()),
                             r.meta());
                 }
@@ -698,6 +699,8 @@ public final class HirTryNormalize {
             case HirExpr.FunctionRef fr -> false;
             case HirExpr.ClassExpr cls -> false;
             case HirExpr.InterfaceExpr iface -> false;
+            case HirExpr.EnumConstRef e -> containsTry(e.receiver());
+            case HirExpr.EnumOp e -> containsTry(e.receiver()) || containsTry(e.arg());
             case HirExpr.Def d -> containsTry(d.value());
             case HirExpr.VarAssign a -> containsTry(a.value());
             case HirExpr.NameAssign a -> containsTry(a.value());
@@ -792,6 +795,7 @@ public final class HirTryNormalize {
         }
         return switch (p) {
             case org.babblelang.ir.hir.HirPattern.Const ignored -> false;
+            case org.babblelang.ir.hir.HirPattern.BabbleEnumConst ignored -> false;
             case org.babblelang.ir.hir.HirPattern.Wildcard ignored -> false;
             case org.babblelang.ir.hir.HirPattern.TypeTest ignored -> false;
             case org.babblelang.ir.hir.HirPattern.ValueExpr v -> containsTry(v.expr());

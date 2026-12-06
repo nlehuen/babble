@@ -73,7 +73,7 @@ public final class WasmConstructorEmitter {
      * ({@code BIP040-D10}).
      */
     public static boolean canLocalStageClass(HirClass hc) {
-        if (!hc.allDefFieldsFinalSafe() || !methodTdzOrdinals(hc).isEmpty()) {
+        if (hc.isEnum() || !hc.allDefFieldsFinalSafe() || !methodTdzOrdinals(hc).isEmpty()) {
             return false;
         }
         // Hidden captured cells declared inside class body (rare) require struct.set after body
@@ -820,7 +820,7 @@ public final class WasmConstructorEmitter {
 
     private static boolean canDirectCtorDispatch(
             WasmObjectSystem.ClassInfo ci, CtorInfo ctor, HirExpr.DynamicCall call) {
-        if (ci.hir.isObject() || ci.hasCaptures || ci.perEvalVTable()) {
+        if (ci.hir.isObject() || ci.hir.isEnum() || ci.hasCaptures || ci.perEvalVTable()) {
             return false;
         }
         List<HirParam> params = ctor.params;
@@ -875,6 +875,17 @@ public final class WasmConstructorEmitter {
         WasmCodeBuilder c = fn.code();
         if (ci.hir.isObject()) {
             rt.emitStringLit(c, "Cannot instantiate object: " + ci.shape.name());
+            c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
+            return;
+        }
+        if (ci.hir.isEnum()) {
+            rt.emitStringLit(
+                    c,
+                    "Cannot instantiate enum: "
+                            + ci.shape.name()
+                            + ". Use enum constants or "
+                            + ci.shape.name()
+                            + ".fromValue(...)");
             c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
             return;
         }

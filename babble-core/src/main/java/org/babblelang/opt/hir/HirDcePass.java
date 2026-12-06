@@ -149,9 +149,25 @@ public final class HirDcePass implements HirPass {
                     ns = ns.withBody(nsb);
                 }
             }
-            if (np != cls.params() || nb != cls.body() || ctorsChanged || ns != cls.staticBlock()) {
+            org.babblelang.ir.hir.HirEnumInfo ne = cls.enumInfo();
+            if (ne != null) {
+                ne =
+                        ne.rewriteInits(init -> {
+                            List<HirExpr> res =
+                                    dceBody(List.of(init), null, modFx, module, rewrites);
+                            return res.size() == 1 ? res.get(0) : init;
+                        });
+            }
+            if (np != cls.params()
+                    || nb != cls.body()
+                    || ctorsChanged
+                    || ns != cls.staticBlock()
+                    || ne != cls.enumInfo()) {
                 changed = true;
                 cls = cls.withBodyAndStatic(np, nb, newCtors, ns);
+                if (ne != cls.enumInfo()) {
+                    cls = cls.withEnumInfo(ne);
+                }
             }
             newClasses.put(e.getKey(), cls);
         }

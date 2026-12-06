@@ -31,6 +31,7 @@ final class WasmArrayTypeDescGen {
                     "org.babblelang.runtime.jvm.LongRange",
                     "org.babblelang.runtime.jvm.CharRange",
                     "org.babblelang.runtime.jvm.DoubleRange",
+                    "org.babblelang.runtime.jvm.EnumRange",
                     "org.babblelang.runtime.jvm.ComparableRange",
                     "range" ->
                     1;

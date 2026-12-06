@@ -156,6 +156,11 @@ final class EnumScopes {
                                 ctx.staticBlock,
                                 type,
                                 () -> {
+                                    ScopeNode staticScope = scopes.current();
+                                    for (Map.Entry<String, BabbleParser.DefExpressionContext> e :
+                                            declaredConstDefs.entrySet()) {
+                                        staticScope.names.put(e.getKey(), e.getValue());
+                                    }
                                     for (BabbleParser.ExpressionContext stmt :
                                             ctx.staticBlock.expression()) {
                                         if (stmt

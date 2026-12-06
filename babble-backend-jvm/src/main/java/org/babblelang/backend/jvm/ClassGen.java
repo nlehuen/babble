@@ -194,7 +194,7 @@ final class ClassGen {
     private Map<Integer, org.babblelang.ir.hir.HirExpr.Def> staticMethodDefs() {
         if (staticMethodDefs == null) {
             staticMethodDefs = new HashMap<>();
-            if (cls.hasFastConstructors()) {
+            if (cls.hasFastConstructors() || cls.isEnum()) {
                 for (org.babblelang.ir.hir.HirExpr stmt : cls.body()) {
                     if (stmt instanceof org.babblelang.ir.hir.HirExpr.Def d
                             && d.target().kind() == LoweringTargets.DefKind.MEMBER
@@ -343,6 +343,10 @@ final class ClassGen {
     }
 
     void begin() {
+        if (cls.isEnum()) {
+            EnumClassGen.emitBegin(emitter, this);
+            return;
+        }
         writer.visit(
                 V21,
                 ACC_PUBLIC | ACC_FINAL | ACC_SUPER,
@@ -958,6 +962,12 @@ final class ClassGen {
                             .thenComparing(m -> m.getDeclaringClass().getName()));
             Method jm = candidates.get(0);
             String mName = jm.getName();
+            if (cls.isEnum()
+                    && (("compareTo".equals(mName) && jm.getParameterCount() == 1)
+                            || (("name".equals(mName) || "ordinal".equals(mName))
+                                    && jm.getParameterCount() == 0))) {
+                continue;
+            }
             int ownIdx = shape.memberIndex(mName);
             boolean ownMethod = ownIdx >= 0 && shape.isMethod(ownIdx);
             boolean ownOverload = ownMethod && cls.overloadMethodFunctionIds().containsKey(mName);
@@ -1426,7 +1436,7 @@ final class ClassGen {
      * instance's field. Other modules call methods through it, so that they do not depend on which
      * of the two the class keeps.
      */
-    private void emitMethodAccessors() {
+    void emitMethodAccessors() {
         for (int i = 0; i < shape.memberCount(); i++) {
             if (!shape.isMethod(i)) {
                 continue;
@@ -1742,7 +1752,7 @@ final class ClassGen {
         m.visitEnd();
     }
 
-    private void emitToStringMethod() {
+    void emitToStringMethod() {
         MethodVisitor m =
                 writer.visitMethod(ACC_PUBLIC, "toString", "()Ljava/lang/String;", null, null);
         markGenerated(m);

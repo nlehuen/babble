@@ -92,6 +92,7 @@ public final class WasmTypeSystem {
     public final int longRangeType;
     public final int doubleRangeType;
     public final int stringRangeType;
+    public final int enumRangeType;
     public final int rangeIterType;
 
     // ---- Exception & multi-value control block helper types ----
@@ -242,6 +243,7 @@ public final class WasmTypeSystem {
         this.longRangeType = module.reserveTypeIndex();
         this.doubleRangeType = module.reserveTypeIndex();
         this.stringRangeType = module.reserveTypeIndex();
+        this.enumRangeType = module.reserveTypeIndex();
         this.rangeIterType = module.reserveTypeIndex();
 
         WasmValType refAnyNull = WasmValType.refNull(anyType);
@@ -680,6 +682,21 @@ public final class WasmTypeSystem {
                                         field("end", refStr, false)))));
         rec.add(
                 new WasmTypeDef.SubType(
+                        enumRangeType,
+                        "EnumRange",
+                        true,
+                        rangeBaseType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("kind", WasmValType.I32, false),
+                                        field("inclusive", WasmValType.I32, false),
+                                        field("start", WasmValType.I32, false),
+                                        field("end", WasmValType.I32, false),
+                                        field("step", WasmValType.I32, false),
+                                        field("descending", WasmValType.I32, false),
+                                        field("values", WasmValType.ref(listType), false)))));
+        rec.add(
+                new WasmTypeDef.SubType(
                         rangeIterType,
                         "RangeIter",
                         true,
@@ -691,7 +708,11 @@ public final class WasmTypeSystem {
                                         field("stop", WasmValType.I64, false),
                                         field("step", WasmValType.I64, false),
                                         field("descending", WasmValType.I32, false),
-                                        field("hasMore", WasmValType.I32, true)))));
+                                        field("hasMore", WasmValType.I32, true),
+                                        field(
+                                                "enumValues",
+                                                WasmValType.refNull(listType),
+                                                false)))));
 
         module.commitRecGroup(rec);
 

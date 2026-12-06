@@ -7,6 +7,8 @@ import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
@@ -112,6 +114,14 @@ final class HirCallLowerer {
                             : null,
                     callSite(line, calleeText, args),
                     meta);
+        }
+
+        // 1b. Built-in Babble enum static & instance methods (BIP056-D5)
+        if (sel != null && !sel.safeNull() && !hasSpread(args)) {
+            HirExpr enumCall = tryLowerBuiltinEnumCall(sel, args, meta);
+            if (enumCall != null) {
+                return enumCall;
+            }
         }
 
         // 2. Array creation or array protocol operation (BIP020-I3)
@@ -893,6 +903,92 @@ final class HirCallLowerer {
             }
         }
         return false;
+    }
+
+    private static boolean hasSpread(List<TypedExpr.CallArg> args) {
+        for (TypedExpr.CallArg a : args) {
+            if (a.isSpread()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private HirExpr tryLowerBuiltinEnumCall(
+            SelectorView sel, List<TypedExpr.CallArg> args, ExprMeta meta) {
+        Type recvType = sel.receiver().type();
+        if (recvType instanceof Type.ClassValue ct && ct.descriptor().isEnum()) {
+            TypeDescriptor ed = ct.descriptor();
+            String m = sel.methodName();
+            if ("values".equals(m) && args.isEmpty()) {
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.VALUES,
+                        builder.lowerExpr(sel.receiver()),
+                        null,
+                        ed.id,
+                        ed.name,
+                        PrimitiveKind.NONE,
+                        null,
+                        true,
+                        meta);
+            }
+            if ("valueOf".equals(m) && args.size() == 1) {
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.VALUE_OF,
+                        builder.lowerExpr(sel.receiver()),
+                        builder.lowerExpr(args.get(0).expr()),
+                        ed.id,
+                        ed.name,
+                        PrimitiveKind.NONE,
+                        null,
+                        true,
+                        meta);
+            }
+            if ("fromValue".equals(m) && args.size() == 1 && ed.hasEnumValue()) {
+                PrimitiveKind vk = PrimitiveKind.of(ed.enumValueType);
+                String vDesc = HirDeclLowerer.jvmDescriptorForEnumValue(ed.enumValueType, vk);
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.FROM_VALUE,
+                        builder.lowerExpr(sel.receiver()),
+                        builder.lowerExpr(args.get(0).expr()),
+                        ed.id,
+                        ed.name,
+                        vk,
+                        vDesc,
+                        true,
+                        meta);
+            }
+            return null;
+        }
+        if (recvType instanceof Type.Instance inst && inst.descriptor().isEnum()) {
+            TypeDescriptor ed = inst.descriptor();
+            String m = sel.methodName();
+            if ("compareTo".equals(m) && args.size() == 1) {
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.COMPARE_TO,
+                        builder.lowerExpr(sel.receiver()),
+                        builder.lowerExpr(args.get(0).expr()),
+                        ed.id,
+                        ed.name,
+                        PrimitiveKind.INT,
+                        "I",
+                        true,
+                        meta);
+            }
+            if ("toString".equals(m) && args.isEmpty() && !ed.members.containsKey("toString")) {
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.NAME,
+                        builder.lowerExpr(sel.receiver()),
+                        null,
+                        ed.id,
+                        ed.name,
+                        PrimitiveKind.NONE,
+                        null,
+                        true,
+                        meta);
+            }
+        }
+        return null;
     }
 
     private boolean isSpread(TypedCallable fn) {

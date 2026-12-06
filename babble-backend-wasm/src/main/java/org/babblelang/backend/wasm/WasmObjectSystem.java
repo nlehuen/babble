@@ -474,9 +474,11 @@ public final class WasmObjectSystem {
                         boolean immutableHeaderParam = isParamMember[i] && !shape.isMutable(i);
                         boolean immutableStagedDef = localStaged && !shape.isMutable(i);
                         boolean mut =
-                                !immutableHeaderParam
-                                        && !immutableStagedDef
-                                        && !(isRecord && hc.fastRecord());
+                                hc.isEnum()
+                                        ? "value".equals(mname)
+                                        : (!immutableHeaderParam
+                                                && !immutableStagedDef
+                                                && !(isRecord && hc.fastRecord()));
                         fieldMutable[i] = mut;
                         structFields.add(
                                 WasmTypeSystem.field("f_" + mname, ts.valTypeFor(mk), mut));
@@ -671,7 +673,7 @@ public final class WasmObjectSystem {
                         localStagedCtor,
                         bits,
                         words);
-        ci.perEval = !WasmConstructorEmitter.evaluatedOnce(m).contains(hc.id());
+        ci.perEval = !hc.isEnum() && !WasmConstructorEmitter.evaluatedOnce(m).contains(hc.id());
         Integer mdef = pendingMdefFields.get(hc);
         if (mdef != null) {
             ci.mdefFieldIdx = mdef;
@@ -773,6 +775,10 @@ public final class WasmObjectSystem {
             HirClass hc, int[] memberToField, boolean[] fieldMutable) {
         ClassShape shape = hc.shape();
         boolean[] guaranteed = new boolean[shape.memberCount()];
+        if (hc.isEnum()) {
+            java.util.Arrays.fill(guaranteed, true);
+            return guaranteed;
+        }
         for (int i = 0; i < shape.memberCount(); i++) {
             if (memberToField[i] >= 0
                     && (!fieldMutable[i]
@@ -888,6 +894,7 @@ public final class WasmObjectSystem {
         if (p == null) return false;
         return switch (p) {
             case HirPattern.Const ignored -> false;
+            case HirPattern.BabbleEnumConst ignored -> false;
             case HirPattern.TypeTest ignored -> false;
             case HirPattern.Wildcard ignored -> false;
             case HirPattern.Bind b -> patternEscapesThis(b.inner());
@@ -1100,6 +1107,16 @@ public final class WasmObjectSystem {
                 return;
             }
         }
+        if (ci.hir.isEnum()) {
+            c.localGet(0)
+                    .refCast(ci.structTypeIdx)
+                    .structGet(ci.structTypeIdx, 2)
+                    .i32Const(31)
+                    .op(WasmInstr.SimpleOp.I32_MUL)
+                    .i32Const(ci.classId + 17)
+                    .op(WasmInstr.SimpleOp.I32_ADD);
+            return;
+        }
         if (!ci.shape.isValue()) {
             c.i32Const(ci.classId * 31 + 17);
             return;
@@ -1137,6 +1154,13 @@ public final class WasmObjectSystem {
                 c.call(rt.fnFormat);
                 return;
             }
+        }
+        if (ci.hir.isEnum()) {
+            c.localGet(0)
+                    .refCast(ci.structTypeIdx)
+                    .structGet(ci.structTypeIdx, 1)
+                    .refCast(ts.stringType);
+            return;
         }
         if (!ci.shape.isValue()) {
             rt.emitStringLit(c, ci.shape.name());

@@ -91,6 +91,9 @@ public final class BabbleClass extends BabbleType implements Callable {
         if (shape.kind() == ClassShape.Kind.OBJECT) {
             throw new BabbleException("object literals cannot be constructed again");
         }
+        if (shape.isEnum()) {
+            throw EnumRuntime.cannotInstantiate(shape.name());
+        }
         if (constructors != null && constructors.length > 1) {
             int chosen = selectDynamicConstructor(args, names);
             return constructWithIndex(chosen, rt, args, names, site);

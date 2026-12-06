@@ -385,6 +385,14 @@ public final class WasmPortabilityChecker {
                     }
                 }
             }
+            if (cls.enumInfo() != null) {
+                for (org.babblelang.ir.hir.HirEnumInfo.HirEnumConstant ec :
+                        cls.enumInfo().constants()) {
+                    if (ec.initExpr() != null) {
+                        checkExpr(ec.initExpr(), target, topLevelDefined, out);
+                    }
+                }
+            }
             for (HirParam p : cls.params()) {
                 if (p.defaultValue() != null) {
                     checkExpr(p.defaultValue(), target, topLevelDefined, out);
@@ -630,7 +638,7 @@ public final class WasmPortabilityChecker {
                 checkExpr(b.right(), target, topLevelDefined, out);
             }
             case HirExpr.Range r -> {
-                if (!r.elemKind().isPrimitive() && !r.stringElement()) {
+                if (!r.elemKind().isPrimitive() && !r.stringElement() && !r.isEnum()) {
                     out.add(new Diagnostic(line, "range of Comparable"));
                 }
                 checkExpr(r.start(), target, topLevelDefined, out);
@@ -739,6 +747,11 @@ public final class WasmPortabilityChecker {
             case HirExpr.Narrow n -> checkExpr(n.operand(), target, topLevelDefined, out);
             case HirExpr.Convert cv -> checkExpr(cv.operand(), target, topLevelDefined, out);
             case HirExpr.Widen w -> checkExpr(w.operand(), target, topLevelDefined, out);
+            case HirExpr.EnumConstRef e -> checkExpr(e.receiver(), target, topLevelDefined, out);
+            case HirExpr.EnumOp e -> {
+                checkExpr(e.receiver(), target, topLevelDefined, out);
+                checkExpr(e.arg(), target, topLevelDefined, out);
+            }
             case HirExpr.Match m -> {
                 checkExpr(m.scrutinee(), target, topLevelDefined, out);
                 for (HirExpr.MatchArm arm : m.arms()) {
@@ -765,6 +778,7 @@ public final class WasmPortabilityChecker {
                     out.add(new Diagnostic(c.line(), c.enumClass().getName()));
                 }
             }
+            case org.babblelang.ir.hir.HirPattern.BabbleEnumConst ignored -> {}
             case org.babblelang.ir.hir.HirPattern.ValueExpr v ->
                     checkExpr(v.expr(), target, topLevelDefined, out);
             case org.babblelang.ir.hir.HirPattern.TypeTest tt ->
@@ -780,7 +794,7 @@ public final class WasmPortabilityChecker {
             case org.babblelang.ir.hir.HirPattern.Relational r ->
                     checkExpr(r.rhs(), target, topLevelDefined, out);
             case org.babblelang.ir.hir.HirPattern.RangeTest rt -> {
-                if (!rt.elemKind().isPrimitive() && !rt.stringElement()) {
+                if (!rt.elemKind().isPrimitive() && !rt.stringElement() && !rt.isEnum()) {
                     out.add(new Diagnostic(rt.line(), "range of Comparable"));
                 }
                 checkExpr(rt.lo(), target, topLevelDefined, out);

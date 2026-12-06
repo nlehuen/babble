@@ -44,10 +44,19 @@ final class HirNarrowAnnotator {
             List<HirParam> newParams = a.annotateParams(cls.params());
             List<HirExpr> newBody = a.annotateList(cls.body(), new HashMap<>());
             HirStaticBlock newStatic = a.annotateStaticBlock(cls.staticBlock());
+            HirEnumInfo newEnumInfo =
+                    cls.enumInfo() != null
+                            ? cls.enumInfo().rewriteInits(e -> a.annotateExpr(e, new HashMap<>()))
+                            : null;
             if (newParams != cls.params()
                     || newBody != cls.body()
-                    || newStatic != cls.staticBlock()) {
-                entry.setValue(cls.withBodyAndStatic(newParams, newBody, newStatic));
+                    || newStatic != cls.staticBlock()
+                    || newEnumInfo != cls.enumInfo()) {
+                HirClass updated = cls.withBodyAndStatic(newParams, newBody, newStatic);
+                if (newEnumInfo != updated.enumInfo()) {
+                    updated = updated.withEnumInfo(newEnumInfo);
+                }
+                entry.setValue(updated);
             }
         }
         for (Map.Entry<Integer, HirInterface> entry : interfaces.entrySet()) {

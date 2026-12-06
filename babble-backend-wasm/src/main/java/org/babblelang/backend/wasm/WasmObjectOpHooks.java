@@ -77,7 +77,25 @@ final class WasmObjectOpHooks {
         }
         c.localGet(1);
         rt.emitStringLit(c, "compareTo");
-        c.call(rt.fnStrEq).if_().globalGet(rt.gUndefined).return_().end();
+        c.call(rt.fnStrEq).if_();
+        if (ci.hir.isEnum()) {
+            int ordIdx = ci.shape.memberIndex("ordinal");
+            int ordField = ordIdx >= 0 ? ci.memberToStructField[ordIdx] : 2;
+            c.localGet(2)
+                    .refTest(ci.structTypeIdx)
+                    .if_()
+                    .localGet(0)
+                    .refCast(ci.structTypeIdx)
+                    .structGet(ci.structTypeIdx, ordField)
+                    .localGet(2)
+                    .refCast(ci.structTypeIdx)
+                    .structGet(ci.structTypeIdx, ordField)
+                    .op(WasmInstr.SimpleOp.I32_SUB)
+                    .call(rt.fnBoxInt)
+                    .return_()
+                    .end();
+        }
+        c.globalGet(rt.gUndefined).return_().end();
         rt.emitStringLit(c, "Operator method not defined on " + ci.shape.name() + ": ");
         c.localGet(1)
                 .call(rt.fnStrConcat)

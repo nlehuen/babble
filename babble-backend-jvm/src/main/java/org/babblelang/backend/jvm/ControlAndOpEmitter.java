@@ -199,8 +199,41 @@ final class ControlAndOpEmitter {
     void emitRange(HirExpr.Range r) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
-        PrimitiveKind ek = r.elemKind();
         String rangeOwner = RUNTIME + "Ranges";
+        if (r.isEnum()) {
+            String enumJvm = emitter.resolveEnumJvmName(r.enumTypeId());
+            if (enumJvm != null) {
+                mv.visitMethodInsn(INVOKESTATIC, enumJvm, "m$values", "()Ljava/util/List;", false);
+                emitter.emitBoxed(r.start());
+                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+                mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+                emitter.emitBoxed(r.end());
+                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+                mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                c.line(r.meta().line());
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        rangeOwner,
+                        "ofEnum",
+                        "(Ljava/util/List;IIZ)L" + RUNTIME + "EnumRange;",
+                        false);
+            } else {
+                emitter.emitBoxed(r.start());
+                emitter.emitBoxed(r.end());
+                mv.visitInsn(r.inclusive() ? ICONST_1 : ICONST_0);
+                c.line(r.meta().line());
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        rangeOwner,
+                        "ofEnumValues",
+                        "(Ljava/lang/Object;Ljava/lang/Object;Z)L" + RUNTIME + "EnumRange;",
+                        false);
+            }
+            c.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        PrimitiveKind ek = r.elemKind();
         switch (ek) {
             case BYTE -> {
                 emitter.emitAs(r.start(), PrimitiveKind.BYTE);

@@ -128,6 +128,14 @@ final class HirMatchLowerer {
                     pc = vp.patternConst();
                 }
                 if (pc != null) {
+                    if (pc.isBabbleEnum()) {
+                        yield new HirPattern.BabbleEnumConst(
+                                pc.babbleEnumTypeId(),
+                                pc.babbleEnumName(),
+                                pc.enumConstantName(),
+                                pc.babbleEnumOrdinal(),
+                                line);
+                    }
                     yield new HirPattern.Const(
                             pc.value(), pc.enumClass(), pc.enumConstantName(), pc.kind(), line);
                 }
@@ -141,6 +149,7 @@ final class HirMatchLowerer {
                             rp.inclusive(),
                             rp.elemKind(),
                             rp.stringElement(),
+                            rp.enumTypeId(),
                             line);
             case TypedPattern.Relational rp -> {
                 HirExpr.BinaryOp op =

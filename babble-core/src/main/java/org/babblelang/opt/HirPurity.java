@@ -726,6 +726,7 @@ public final class HirPurity {
             HirPattern pattern, HirModule module, Set<Integer> visitingFns) {
         return switch (pattern) {
             case HirPattern.Const ignored -> true;
+            case HirPattern.BabbleEnumConst ignored -> true;
             case HirPattern.Wildcard ignored -> true;
             case HirPattern.TypeTest ignored -> true;
             case HirPattern.ValueExpr v -> isPureNothrowTerminating(v.expr(), module, visitingFns);

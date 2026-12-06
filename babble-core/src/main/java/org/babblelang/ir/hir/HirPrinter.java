@@ -664,6 +664,25 @@ public final class HirPrinter {
                 printExpr(sb, w.operand(), depth + 1);
                 sb.append(')');
             }
+            case HirExpr.EnumConstRef e ->
+                    sb.append("(enum-const ")
+                            .append(e.enumName())
+                            .append('.')
+                            .append(e.constantName())
+                            .append('#')
+                            .append(e.ordinal())
+                            .append(')');
+            case HirExpr.EnumOp e -> {
+                sb.append("(enum-op.")
+                        .append(e.op().name().toLowerCase(java.util.Locale.ROOT))
+                        .append(' ');
+                printExpr(sb, e.receiver(), depth + 1);
+                if (e.arg() != null) {
+                    sb.append(' ');
+                    printExpr(sb, e.arg(), depth + 1);
+                }
+                sb.append(')');
+            }
         }
     }
 
@@ -680,6 +699,12 @@ public final class HirPrinter {
                     sb.append(c.value());
                 }
             }
+            case HirPattern.BabbleEnumConst e ->
+                    sb.append(e.enumName())
+                            .append('.')
+                            .append(e.constantName())
+                            .append('#')
+                            .append(e.ordinal());
             case HirPattern.Wildcard ignored -> sb.append('_');
             case HirPattern.ValueExpr v -> printExpr(sb, v.expr(), depth + 1);
             case HirPattern.TypeTest t ->

@@ -1314,6 +1314,7 @@ public final class HirSccpPass implements HirPass {
                                     r.inclusive(),
                                     r.elemKind(),
                                     r.stringElement(),
+                                    r.enumTypeId(),
                                     r.meta())
                             : r;
             if (IntBounds.isDiscreteIntegral(r.elemKind())) {
