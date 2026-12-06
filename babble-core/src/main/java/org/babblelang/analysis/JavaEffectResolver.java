@@ -328,7 +328,7 @@ final class JavaEffectResolver {
     }
 
     private EffectSet toStringProfile(Type type, Set<TypeDescriptor> visiting) {
-        if (type == null || type == Type.ERROR) {
+        if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return EffectSet.ofInferred(
                     EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
                     false,
@@ -425,6 +425,9 @@ final class JavaEffectResolver {
         if (type instanceof Type.Array arr) {
             return toStringProfile(arr.element(), visiting);
         }
+        if (type instanceof Type.Tuple tup) {
+            return toStringProfile(tup.elementUnion(), visiting);
+        }
         return EffectSet.EMPTY;
     }
 
@@ -513,7 +516,11 @@ final class JavaEffectResolver {
     }
 
     private EffectSet hashCodeProfile(Type type, Set<TypeDescriptor> visiting) {
-        if (type == null || type == Type.ERROR || Type.isCoreScalar(type) || type == Type.NULL) {
+        if (type == null
+                || type == Type.ERROR
+                || type == Type.NOTHING
+                || Type.isCoreScalar(type)
+                || type == Type.NULL) {
             return PURE_DETERMINISTIC_NOTHROW;
         }
         if (type instanceof Type.Union u) {
@@ -570,6 +577,9 @@ final class JavaEffectResolver {
         if (type instanceof Type.Array arr) {
             return hashCodeProfile(arr.element(), visiting);
         }
+        if (type instanceof Type.Tuple tup) {
+            return hashCodeProfile(tup.elementUnion(), visiting);
+        }
         return objectMethodProfile("hashCode");
     }
 
@@ -584,6 +594,7 @@ final class JavaEffectResolver {
     private EffectSet singleEqualityProfile(Type type, Set<TypeDescriptor> visiting) {
         if (type == null
                 || type == Type.ERROR
+                || type == Type.NOTHING
                 || Type.isCoreScalar(type)
                 || type == Type.NULL
                 || type instanceof Type.Function
@@ -660,6 +671,9 @@ final class JavaEffectResolver {
         if (type instanceof Type.Array arr) {
             return singleEqualityProfile(arr.element(), visiting);
         }
+        if (type instanceof Type.Tuple tup) {
+            return singleEqualityProfile(tup.elementUnion(), visiting);
+        }
         return EffectSet.ofInferred(
                 EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
                 false,
@@ -702,6 +716,18 @@ final class JavaEffectResolver {
                 acc = acc.intersect(comparisonProfile(left, m));
             }
             return acc;
+        }
+        if (left instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
+            return comparisonProfile(tv.bound(), right);
+        }
+        if (right instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
+            return comparisonProfile(left, tv.bound());
+        }
+        if (left instanceof Type.Tuple lt && right instanceof Type.Tuple rt) {
+            if (lt.elements().isEmpty() || rt.elements().isEmpty()) {
+                return PURE_DETERMINISTIC_NOTHROW;
+            }
+            return comparisonProfile(lt.elementUnion(), rt.elementUnion());
         }
         if (Type.isCoreScalar(left) && Type.isCoreScalar(right)) {
             return EffectSet.ofInferred(

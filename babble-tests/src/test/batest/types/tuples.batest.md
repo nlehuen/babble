@@ -240,3 +240,277 @@ def f = fn (t: tuple): int -> (t.size())
 ```error
 Missing type arguments: tuple
 ```
+
+## Single-element non-parenthesized tuple type and factory
+
+```babble
+def t: tuple of int = tuple of int (42)
+def e: tuple of () = tuple of () ()
+def s: tuple of (tuple of (int, string)...) = tuple of (tuple of (int, string)...) (1, "ok")
+assert(t.get(0) == 42 and e.size() == 0 and s.get(0) == 1 and s.get(1) == "ok")
+```
+
+## Explicit tuple factory rejects mismatched element types
+
+```babble
+tuple of (int, string) (1, 2)
+```
+
+```error
+Type error: expected string, got int
+```
+
+## Explicit tuple factory rejects wrong element count
+
+```babble
+tuple of (int, string) (1)
+```
+
+```error
+Too few tuple elements: expected 2, got 1
+```
+
+## Unknown tuple member is rejected
+
+```babble
+tuple(1, 2).nope()
+```
+
+```error
+No such name in tuple of (int, int): nope
+```
+
+## Direct equals, same edge cases, and iterator exhaustion
+
+```babble
+def a = tuple(1, "hi")
+def b = tuple(1, "hi")
+def c = tuple(1)
+assert(a.equals(a) and a.equals(b) and not a.equals(c) and not a.equals("hi") and not a.equals(null))
+assert(same(a, a) and not same(a, c))
+def it = tuple(7).iterator()
+assert(it.hasNext() and it.next() == 7 and not it.hasNext())
+def oob = try (it.next(); "ok") catch e then ("done")
+assert(oob == "done")
+```
+
+## Nested comparable tuples and prefix comparison
+
+```babble
+def n1 = tuple(1, tuple("a", 2))
+def n2 = tuple(1, tuple("a", 3))
+assert(n1 < n2 and n1.compareTo(n2) < 0)
+def t1: any = tuple(1, 2)
+def t2: any = tuple(1, 2, 0)
+assert((t1 as tuple of (int, int)).size() == 2 and t1 is Comparable and t2 is Comparable)
+```
+
+## Tuple subtyping widens element types covariantly for immutable elements
+
+```babble
+def sub: tuple of (int, string) = tuple(1, "hi")
+def sup: tuple of (int | string, any) = sub
+assert(sup.get(0) == 1 and sup.get(1) == "hi")
+```
+
+## Disjoint tuple type checks evaluate to false at runtime
+
+```babble
+def t: tuple of (int, string) = tuple(1, "a")
+assert(not (t is tuple of (int, int)) and not (t is tuple of (int)))
+```
+
+## Overlapping is check on tuple with widened element succeeds
+
+```babble
+def t: tuple of (any, string) = tuple(1, "a")
+assert(t is tuple of (int, string) and not (t is tuple of (bool, string)))
+```
+
+## Constant literal index and dynamic get on tuple
+
+```babble
+def t = tuple(10, "hi")
+def i = 1
+assert(t.get(0) == 10 and t.get(i) == "hi")
+```
+
+## Explicit tuple factory with union expected type and too many elements
+
+```babble
+def u1: tuple of (int, string) | int = tuple(1, "a")
+def u2: tuple of (int) | tuple of (string) = tuple(1)
+assert(u1 == tuple(1, "a") and u2 == tuple(1))
+```
+
+## Explicit tuple factory rejects too many elements
+
+```babble
+tuple of (int, string) (1, "a", 2)
+```
+
+```error
+Too many tuple elements: expected 2, got 3
+```
+
+## Explicit tuple factory rejects mismatched spread tuple
+
+```babble
+def p = tuple(1, 2)
+tuple of (int, string) (...p)
+```
+
+```error
+Type error: expected tuple of (int, string), got tuple of (int, int)
+```
+
+## Tuple constructor rejects spreading non-tuple value
+
+```babble
+tuple(...123)
+```
+
+```error
+Type error: tuple spread ... requires a tuple, got int
+```
+
+## Tuple constructor propagates throw expression
+
+```babble
+def f = fn (): int -> (def t = tuple(throw exception("boom"), 1); 0)
+def g = fn (): int -> (def t = tuple(...(throw exception("boom"))); 0)
+def r1 = try (f()) catch e then (1)
+def r2 = try (g()) catch e then (2)
+assert(r1 == 1 and r2 == 2)
+```
+
+## Tuple get rejects wrong arity, named arg, spread arg, and non-int index
+
+```babble
+tuple(1, 2).get("bad")
+```
+
+```error
+Type error: expected int, got string
+```
+
+## Tuple get rejects missing index argument
+
+```babble
+tuple(1, 2).get()
+```
+
+```error
+Missing parameter: index
+```
+
+## Tuple get with spread index and throw index
+
+```babble
+def t = tuple(10, 20)
+assert(t.get(...tuple(1)) == 20)
+def f = fn (): int -> (t.get(throw exception("boom")); 0)
+assert((try (f()) catch e then (9)) == 9)
+```
+
+## Tuple type annotation rejects unknown element types
+
+```babble
+def bad = fn (t: tuple of UnknownType): int -> (0)
+```
+
+```error
+Unknown type: UnknownType
+```
+
+## Tuple parenthesized type annotation rejects unknown element type
+
+```babble
+def bad = fn (t: tuple of (UnknownType, int)): int -> (0)
+```
+
+```error
+Unknown type: UnknownType
+```
+
+## Tuple factory rejects unknown explicit element types
+
+```babble
+tuple of UnknownType (1)
+```
+
+```error
+Unknown type: UnknownType
+```
+
+## Tuple factory rejects unknown parenthesized element type
+
+```babble
+tuple of (UnknownType, int) (1, 2)
+```
+
+```error
+Unknown type: UnknownType
+```
+
+## Tuple with union comparable element supports compareTo
+
+```babble
+def t: tuple of (int | string) = tuple(1)
+assert(t.compareTo(t) == 0)
+```
+
+## Non-parenthesized tuple factory with mutable class and matching spread factory
+
+```babble
+def b: shared Box = freeze(Box(5))
+def t1: tuple of Box = tuple of Box (b)
+def t2: tuple of (int, string) = tuple of (int, string) (...tuple(1, "a"))
+assert(t1.get(0).v == 5 and t2 == tuple(1, "a"))
+```
+
+## Tuple constructor rejects undefined variable
+
+```babble
+tuple(undefVar)
+```
+
+```error
+No such name: undefVar
+```
+
+## Tuple constructor rejects spreading undefined variable
+
+```babble
+tuple(...undefVar)
+```
+
+```error
+No such name: undefVar
+```
+
+## Tuple get supports named index parameter
+
+```babble
+assert(tuple(1, 2).get(index: 0) == 1 and tuple(1, 2).get(index: 1) == 2)
+```
+
+## Tuple get rejects undefined index expression
+
+```babble
+tuple(1, 2).get(undefIdx)
+```
+
+```error
+No such name: undefIdx
+```
+
+## Tuple get with dynamic negative variable and out-of-int-range unary literal
+
+```babble
+def t = tuple(10, 20)
+def idx = 0
+assert(t.get(-idx) == 10)
+def big = -3000000000l
+assert(big < 0)
+```

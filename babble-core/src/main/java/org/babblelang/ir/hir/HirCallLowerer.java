@@ -741,7 +741,10 @@ final class HirCallLowerer {
             HirExpr lowered =
                     wrapSpreadAdapt(
                             builder.lowerExpr(arg.expr()), adapts, i, arg.expr().span().line());
-            boolean isTupleSpread = arg.isSpread() && arg.expr().type() instanceof Type.Tuple;
+            boolean isTupleSpread =
+                    !(lowered instanceof HirExpr.SpreadAdapt)
+                            && arg.isSpread()
+                            && arg.expr().type() instanceof Type.Tuple;
             result.add(new HirCallArg(arg.namedParam(), lowered, isTupleSpread));
         }
         return result;

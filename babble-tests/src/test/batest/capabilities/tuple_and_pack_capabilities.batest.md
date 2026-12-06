@@ -175,3 +175,61 @@ def pureFib = fn (n: int): int -> (
 )
 assert(pureFib(10) == 155)
 ```
+
+## Stored borrowed annotation inside tuple type is rejected
+
+```babble
+def Holder = class (def t: tuple of (borrowed Box, int)) ()
+```
+
+```error
+# error regex
+.*borrowed.*
+```
+
+## Single stored borrowed annotation inside tuple type is rejected
+
+```babble
+def Holder = class (def t: tuple of borrowed Box) ()
+```
+
+```error
+# error regex
+.*borrowed.*
+```
+
+## Tuple toString and hashCode propagate custom element io effects
+
+```babble
+def Log = record (n: int) (
+    def toString = fn io (): string -> (print(this.n); "" + this.n)
+)
+def bad = fn (a: tuple of (Log)): string -> (a.toString())
+```
+
+```error
+# error regex
+.*violates pure guarantee.*|.*io.*
+```
+
+## Tuple hashCode on identity-hashed class element is volatile
+
+```babble
+def pureBad = fn (a: tuple of (Box)): int -> (a.hashCode())
+```
+
+```error
+# error regex
+.*violates pure guarantee.*|.*volatile.*|.*deterministic.*|.*identity.*
+```
+
+## Borrowed-view defaults handle single-arg, alias, and explicit mut tuple params
+
+```babble
+def BoxTup = type tuple of (Box)
+def sumBoxes = fn (a: tuple of Box, b: BoxTup, c: tuple of (mut Box)): int -> (
+    a.get(0).v + b.get(0).v + c.get(0).v
+)
+def m: mut shared Box = Box(3)
+assert(sumBoxes(tuple(Box(1)), tuple(Box(2)), tuple(m)) == 6)
+```

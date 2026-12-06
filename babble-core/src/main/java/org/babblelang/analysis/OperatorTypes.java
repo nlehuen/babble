@@ -577,6 +577,12 @@ final class OperatorTypes {
         if (TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
             return true;
         }
+        if (left instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
+            return comparable(tv.bound(), right, algebra);
+        }
+        if (right instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
+            return comparable(left, tv.bound(), algebra);
+        }
         if (left instanceof Type.Union uLeft) {
             return uLeft.members().stream().allMatch(m -> comparable(m, right, algebra));
         }

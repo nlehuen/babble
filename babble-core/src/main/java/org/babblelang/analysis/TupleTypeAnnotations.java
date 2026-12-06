@@ -24,7 +24,7 @@ final class TupleTypeAnnotations {
      * (Args..., R)}).
      */
     static boolean isPackExpansionPosition(BabbleParser.SimpleTypeContext simple) {
-        if (simple == null || simple.nullMod != null) {
+        if (simple.nullMod != null) {
             return false;
         }
         ParserRuleContext p = simple.getParent();
@@ -184,6 +184,14 @@ final class TupleTypeAnnotations {
         return resolved;
     }
 
+    private static boolean isSyntaxAligned(BabbleParser.SimpleTypeContext simple, Type.Tuple tup) {
+        return simple != null
+                && simple.OF() != null
+                && (simple.nonParenNullableType() != null
+                        ? tup.size() == 1
+                        : simple.typeArg().size() == tup.size());
+    }
+
     /**
      * Applies borrowed-view element defaults to a {@link Type.Tuple} under a {@code const borrowed}
      * param.
@@ -196,12 +204,7 @@ final class TupleTypeAnnotations {
         if (tup.elements().isEmpty()) {
             return tup;
         }
-        boolean syntaxAligned =
-                simple != null
-                        && simple.OF() != null
-                        && (simple.nonParenNullableType() != null
-                                ? tup.size() == 1
-                                : simple.typeArg().size() == tup.size());
+        boolean syntaxAligned = isSyntaxAligned(simple, tup);
         List<Type.TupleElem> updated = new ArrayList<>(tup.size());
         boolean changed = false;
         for (int i = 0; i < tup.size(); i++) {
@@ -237,12 +240,7 @@ final class TupleTypeAnnotations {
             BabbleParser.SimpleTypeContext simple,
             ParserRuleContext atFallback,
             Type.Tuple tup) {
-        boolean aligned =
-                simple != null
-                        && simple.OF() != null
-                        && (simple.nonParenNullableType() != null
-                                ? tup.size() == 1
-                                : simple.typeArg().size() == tup.size());
+        boolean aligned = isSyntaxAligned(simple, tup);
         for (int i = 0; i < tup.size(); i++) {
             Type.TupleElem elem = tup.elements().get(i);
             ParserRuleContext at =
@@ -266,18 +264,11 @@ final class TupleTypeAnnotations {
             List<Type.TypeVar> vars,
             List<Type> args,
             BabbleParser.SimpleTypeContext simple) {
-        if (vars.size() != args.size()) {
-            return true;
-        }
         for (int i = 0; i < vars.size(); i++) {
             Type.TypeVar tv = vars.get(i);
             Type arg = args.get(i);
             boolean hasPackEllipsis =
-                    simple != null
-                            && simple.OF() != null
-                            && simple.nonParenNullableType() == null
-                            && i < simple.typeArg().size()
-                            && simple.typeArg(i).pack != null;
+                    simple.nonParenNullableType() == null && simple.typeArg(i).pack != null;
             if (hasPackEllipsis && !tv.isVariadic()) {
                 ann.checker.warn(
                         "Type error: cannot expand pack into non-variadic type parameter "
@@ -285,10 +276,7 @@ final class TupleTypeAnnotations {
                         TypeAnnotations.simpleTypeArgNode(simple, i));
                 return false;
             }
-            if (tv.isVariadic()
-                    && !TypeChecker.isUnresolved(arg)
-                    && !(arg instanceof Type.Tuple)
-                    && !(arg instanceof Type.TypeVar av && av.isVariadic())) {
+            if (tv.isVariadic() && !TypeChecker.isUnresolved(arg) && !(arg instanceof Type.Tuple)) {
                 ann.checker.warn(
                         "Type error: variadic type parameter "
                                 + tv.name()
