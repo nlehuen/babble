@@ -549,9 +549,10 @@ final class CapabilityVerifier {
             case TypedExpr.Throw th -> verifyExpr(th.value(), owner, inCtor, requireCap);
             case TypedExpr.Try t -> {
                 verifyExpr(t.tryBody(), owner, inCtor, requireCap);
+                boolean onlyMutableLocalThrows = tryBodyThrowsOnlyMutableLocal(t.tryBody());
                 for (TypedExpr.TypedCatch cc : t.catches()) {
                     verifyExpr(cc.body(), owner, inCtor, requireCap);
-                    if (cc.binding() != null) {
+                    if (cc.binding() != null && !onlyMutableLocalThrows) {
                         BindingInfo info = tree.bindingInfo(cc.binding());
                         Type boundType = info != null ? info.type() : cc.targetType();
                         if (!isImmOrNullOrNothing(boundType)) {
@@ -573,7 +574,8 @@ final class CapabilityVerifier {
                     verifyExpr(arm.guard(), owner, inCtor, requireCap);
                     verifyExpr(arm.body(), owner, inCtor, requireCap);
                     if (scrutCap != null && scrutCap.isConst()) {
-                        verifyConstSeqRestBindings(arm.pattern(), arm.guard(), arm.body());
+                        verifyConstSeqRestBindings(
+                                arm.pattern(), scrutCap, arm.guard(), arm.body());
                     }
                 }
                 if (m.elseArm() != null) {
@@ -713,23 +715,73 @@ final class CapabilityVerifier {
         }
     }
 
-    private void verifyConstSeqRestBindings(TypedPattern pat, TypedExpr guard, TypedExpr body) {
+    private boolean tryBodyThrowsOnlyMutableLocal(TypedExpr root) {
+        int[] counts = new int[2]; // [0] = mutable throws, [1] = non-mutable throws
+        collectLocalThrows(root, counts);
+        return counts[0] > 0 && counts[1] == 0;
+    }
+
+    private void collectLocalThrows(TypedExpr expr, int[] counts) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.TypeDeclExpr) {
+            return;
+        }
+        if (expr instanceof TypedExpr.Throw th) {
+            Capability cap = th.value() != null ? nodeCaps.get(th.value().nodeId()) : null;
+            if (cap != null && cap.isMut()) {
+                counts[0]++;
+            } else {
+                counts[1]++;
+            }
+        }
+        TypedTreeWalk.forEachChild(expr, child -> collectLocalThrows(child, counts));
+    }
+
+    private boolean restContainerHasConstOnlyElements(BindingId restBinding) {
+        BindingInfo info = tree.bindingInfo(restBinding);
+        if (info == null || info.type() == null) {
+            return false;
+        }
+        Capability elemCap =
+                switch (Type.withoutNull(info.type())) {
+                    case Type.Array arr -> arr.elementCapability();
+                    case Type.CoreCollection cc ->
+                            cc.typeArgCapabilities().isEmpty()
+                                    ? null
+                                    : cc.typeArgCapabilities().get(0);
+                    case Type.JavaInstance ji ->
+                            ji.typeArgCapabilities().isEmpty()
+                                    ? null
+                                    : ji.typeArgCapabilities().get(0);
+                    default -> null;
+                };
+        return elemCap != null && elemCap.isConst();
+    }
+
+    private void verifyConstSeqRestBindings(
+            TypedPattern pat, Capability scrutCap, TypedExpr guard, TypedExpr body) {
         if (pat == null) {
             return;
         }
         switch (pat) {
             case TypedPattern.SeqDestructure sd -> {
-                if (sd.restBinding() != null && !isImmOrNullOrNothing(sd.elementType())) {
+                if (sd.restBinding() != null
+                        && !isImmOrNullOrNothing(sd.elementType())
+                        && !(scrutCap.guaranteesDeepImmutability()
+                                && restContainerHasConstOnlyElements(sd.restBinding()))) {
                     String desc = "const sequence ...rest binding " + sd.restBinding().name();
                     verifyBindingNotMutatedAsCap(guard, sd.restBinding(), desc, sd.span());
                     verifyBindingNotMutatedAsCap(body, sd.restBinding(), desc, sd.span());
                 }
             }
-            case TypedPattern.Bind b -> verifyConstSeqRestBindings(b.nested(), guard, body);
-            case TypedPattern.TypeTest tt -> verifyConstSeqRestBindings(tt.nested(), guard, body);
+            case TypedPattern.Bind b ->
+                    verifyConstSeqRestBindings(b.nested(), scrutCap, guard, body);
+            case TypedPattern.TypeTest tt ->
+                    verifyConstSeqRestBindings(tt.nested(), scrutCap, guard, body);
             case TypedPattern.Or or -> {
                 for (TypedPattern alt : or.alternatives()) {
-                    verifyConstSeqRestBindings(alt, guard, body);
+                    verifyConstSeqRestBindings(alt, scrutCap, guard, body);
                 }
             }
             default -> {}
