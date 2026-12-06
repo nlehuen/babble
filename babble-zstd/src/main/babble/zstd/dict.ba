@@ -1,4 +1,4 @@
-;; Pure-Babble Zstandard Dictionary Support (RFC 8878 §5, BIP060-P3).
+;; Pure-Babble Zstandard Dictionary Support (RFC 8878 §5, BIP060-I3).
 ;; Supports raw content dictionaries and formatted 0xEC30A437 dictionaries with
 ;; preloaded Huffman/FSE decode tables, Huffman encode table, and repeat offsets.
 

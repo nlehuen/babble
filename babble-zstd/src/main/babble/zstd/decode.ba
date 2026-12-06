@@ -1,5 +1,5 @@
 ;; Pure-Babble Zstandard Frame Parser, Zero-Alloc Streaming Decoder, and One-Shot
-;; Decompression (RFC 8878 §3.1, BIP060-P4).
+;; Decompression (RFC 8878 §3.1, BIP060-I4).
 
 def common = import("common.ba")
 def xxhash = import("xxhash.ba")

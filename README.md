@@ -792,6 +792,17 @@ java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytr
 node raytracer.mjs > scene.ppm
 ```
 
+Pure-Babble Zstandard (`babble-zstd`)
+-------------------------------------
+
+[babble-zstd](babble-zstd/README.md) ([BIP060](docs/design/04-implemented/bip060_babble-zstd.md)) is a standalone Maven module (`org.babblelang:babble-zstd`) implementing full RFC 8878 Zstandard decompression and compression (levels `1..19` across `FAST`..`LAZY2`, raw & formatted `0xEC30A437` dictionaries, concatenated & skippable frames, XXH64 checksums, and zero-allocation `step(...)` streaming) in 100% pure, portable, `wasm-bare`-clean Babble. It ships a `babble-runtime`-only Java API facade (`org.babblelang.zstd.BabbleZstd`), a standalone executable CLI JAR (`babble-zstd-cli.jar`), zero-import WebAssembly 3.0 outputs, and bidirectional differential fuzzing against Meta's reference C `libzstd` (`zstd-jni`, test scope only):
+
+```
+mvn -B install -DskipTests
+mvn -B -f babble-zstd/pom.xml verify
+node babble-zstd/target/zstd-selftest.mjs
+```
+
 Building and running
 --------------------
 

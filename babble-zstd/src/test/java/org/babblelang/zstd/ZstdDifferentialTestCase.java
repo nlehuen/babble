@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Bidirectional differential fuzzing and RFC 8878 conformance suite comparing pure-Babble {@link
  * BabbleZstd} against Meta's reference C {@code libzstd} via test-only {@code zstd-jni} ({@code
- * BIP060-D10}, {@code BIP060-P7}).
+ * BIP060-D10}, {@code BIP060-I7}).
  */
 public class ZstdDifferentialTestCase {
 

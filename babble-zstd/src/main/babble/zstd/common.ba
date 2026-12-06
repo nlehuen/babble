@@ -1,5 +1,5 @@
 ;; Pure-Babble Zstandard (RFC 8878) common types, constants, wire enums, LE I/O,
-;; backward bitstreams, and RFC 8878 sequence code tables (BIP060-P1).
+;; backward bitstreams, and RFC 8878 sequence code tables (BIP060-I1).
 ;; Imports only std/math; zero host dependencies (wasm-bare clean).
 
 def math = import("std/math")

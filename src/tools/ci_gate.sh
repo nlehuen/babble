@@ -76,9 +76,10 @@
 #                        babble-tests/target/jacoco-unit.exec is newer than babble-*/src.
 #   --plugin-its         Run babble-maven-plugin invoker integration tests (standalone unless
 #                        combined with --full/--unit-only/--batest-only/--mode).
-#   --dogfood            Build and verify both standalone dogfood examples: examples/raytracer
-#                        (JVM + Wasm scene.ppm byte identity) and examples/babblebabble
-#                        (standalone unless combined with --full/--unit-only/--batest-only/--mode).
+#   --dogfood            Build and verify standalone dogfood projects: examples/raytracer
+#                        (JVM + Wasm scene.ppm byte identity), examples/babblebabble, and
+#                        babble-zstd (standalone unless combined with --full/--unit-only/
+#                        --batest-only/--mode).
 #   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 22).
 #   --protect-batest     Fail if babble-tests/src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Build and render examples/raytracer/raytracer_ppm.ba and check
@@ -853,7 +854,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     fi
     [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && PLANNED_JOBS+=(plugin-its)
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
-    [[ "${RUN_DOGFOOD}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble)
+    [[ "${RUN_DOGFOOD}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble babble-zstd)
 fi
 
 TOTAL_JOBS="${#PLANNED_JOBS[@]}"
@@ -1175,6 +1176,25 @@ run_job_cmd() {
                     bb_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
                 fi
                 "${bb_mvn[@]}" package
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        babble-zstd)
+            (
+                local zstd_mvn=(mvn -B -f babble-zstd/pom.xml)
+                if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+                    zstd_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+                fi
+                "${zstd_mvn[@]}" verify
+                if [[ "${SKIP_WASM}" -eq 0 ]]; then
+                    local node_args=()
+                    if node --experimental-wasm-exnref -e "" >/dev/null 2>&1; then
+                        node_args+=(--experimental-wasm-exnref)
+                    fi
+                    if [[ "${NODE_MAJOR}" -gt 0 && "${NODE_MAJOR}" -lt 24 ]]; then
+                        node_args+=(--no-wasm-opt)
+                    fi
+                    node "${node_args[@]}" babble-zstd/target/zstd-selftest.mjs
+                fi
             ) >"${log}" 2>&1 || rc=$?
             ;;
         *)
