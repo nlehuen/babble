@@ -38,6 +38,34 @@ export def FnTypeParamsResult = record (params: list of ast.FnTypeParamAst, kwOn
 export def Cursor = class (def tokens: list of Token, def source: string) (
     def count: int = this.tokens.size()
     var pos: int = 0
+    def variadicParams: mut list of string = list()
+
+    def pushVariadicParams = fn mut (tps: list of ast.TypeParamAst): int -> (
+        var pushed = 0
+        for tp in tps then (
+            if tp.variadic then (
+                this.variadicParams.add(tp.name)
+                pushed += 1
+            )
+        )
+        pushed
+    )
+
+    def popVariadicParams = fn mut (n: int): null -> (
+        var k = 0
+        while k < n and not this.variadicParams.isEmpty() then (
+            this.variadicParams.remove(this.variadicParams.size() - 1)
+            k += 1
+        )
+        null
+    )
+
+    def isVariadicParam = fn (name: string): bool -> (
+        for v in this.variadicParams then (
+            if v == name then (return true)
+        )
+        false
+    )
 
     def peek = fn (offset: int): Token -> (
         def idx = this.pos + offset
@@ -329,19 +357,25 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
     def nameRes = parseTypeName(c)
     var endSpan = nameRes.endSpan
     def args = list of ast.TypeAst ()
+    var hasTypeArgs = false
     var nullMod = ast.NullMod.NONE
     if c.curKind() == tok.TokenKind.TK_OF then (
+        hasTypeArgs = true
         c.advance()
         if c.curKind() == tok.TokenKind.TK_LPAREN then (
             c.advance()
             c.skipNls()
-            args.add(parseType(c))
-            c.skipNls()
-            while c.curKind() == tok.TokenKind.TK_COMMA then (
-                c.advance()
-                c.skipNls()
+            if c.curKind() != tok.TokenKind.TK_RPAREN then (
                 args.add(parseType(c))
+                if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (c.advance())
                 c.skipNls()
+                while c.curKind() == tok.TokenKind.TK_COMMA then (
+                    c.advance()
+                    c.skipNls()
+                    args.add(parseType(c))
+                    if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (c.advance())
+                    c.skipNls()
+                )
             )
             endSpan = c.expect(tok.TokenKind.TK_RPAREN).span()
             if c.curKind() == tok.TokenKind.TK_QUESTION then (
@@ -364,7 +398,7 @@ def parseSimpleType = fn (c: mut Cursor): ast.SimpleTypeAst -> (
         endSpan = c.advance().span()
         nullMod = ast.NullMod.NONNULL
     )
-    ast.SimpleTypeAst(nameRes.name, freeze(move(args)), nullMod, spanFrom(startSpan, endSpan))
+    ast.SimpleTypeAst(nameRes.name, freeze(move(args)), nullMod, spanFrom(startSpan, endSpan), hasTypeArgs)
 )
 
 def parseTypeName = fn (c: mut Cursor): NameSpan -> (
@@ -425,13 +459,18 @@ def parseTypeParam = fn (c: mut Cursor): ast.TypeParamAst -> (
     def idTok = c.expect(tok.TokenKind.TK_ID)
     var bound: shared ast.TypeAst? = null
     var endSpan = idTok.span()
+    var variadic = false
+    if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
+        endSpan = c.advance().span()
+        variadic = true
+    )
     if c.curKind() == tok.TokenKind.TK_COLON then (
         c.advance()
         def bt = parseType(c)
         bound = bt
         endSpan = bt.span
     )
-    ast.TypeParamAst(idTok.text, bound, spanFrom(idTok.span(), endSpan))
+    ast.TypeParamAst(idTok.text, bound, spanFrom(idTok.span(), endSpan), variadic)
 )
 
 export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
@@ -439,13 +478,17 @@ export def parseTypeArguments = fn (c: mut Cursor): unique TypeArgsSpan -> (
     if c.curKind() == tok.TokenKind.TK_LPAREN then (
         c.advance()
         c.skipNls()
-        args.add(parseType(c))
-        c.skipNls()
-        while c.curKind() == tok.TokenKind.TK_COMMA then (
-            c.advance()
-            c.skipNls()
+        if c.curKind() != tok.TokenKind.TK_RPAREN then (
             args.add(parseType(c))
+            if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (c.advance())
             c.skipNls()
+            while c.curKind() == tok.TokenKind.TK_COMMA then (
+                c.advance()
+                c.skipNls()
+                args.add(parseType(c))
+                if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (c.advance())
+                c.skipNls()
+            )
         )
         def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
         TypeArgsSpan(freeze(move(args)), closeTok.span())

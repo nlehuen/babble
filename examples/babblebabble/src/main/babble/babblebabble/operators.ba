@@ -138,6 +138,7 @@ export def describeVal = fn (v: Val): string -> (
     if v is vals.ArrayVal then (return "array of " + v.elemTag)
     if v is vals.RangeVal then (return "range")
     if v is vals.ListVal then (return "list")
+    if v is vals.TupleVal then (return "tuple")
     if v is vals.SetVal then (return if v.isSorted then ("sortedset") else ("set"))
     if v is vals.MapVal then (return if v.isSorted then ("sortedmap") else ("map"))
     if v is vals.EntryVal then (return "entry")
@@ -243,6 +244,21 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
         ) finally (
             fmtSeen.remove(key)
         )
+    )
+    if v is vals.TupleVal then (
+        def items = vals.tupleItems(v)
+        def sb = text.StringBuilder()
+        sb.append("tuple(")
+        var i = 0
+        while i < items.size() then (
+            if i > 0 then (
+                sb.append(", ")
+            )
+            sb.append(formatVal(items.get(i), hook))
+            i += 1
+        )
+        sb.append(")")
+        return sb.toString()
     )
     if v is vals.ListVal then (
         def key = "L:" + string(v.heapId)
@@ -367,6 +383,13 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
         )
         return h
     )
+    if v is vals.TupleVal then (
+        var h = 1
+        for item in vals.tupleItems(v) then (
+            h = 31 * h + valHash(item, hook)
+        )
+        return h
+    )
     if v is vals.ListVal then (
         var h = 1
         for item in vals.listItems(v) then (
@@ -456,6 +479,17 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
             ) else if not valEqual(xa, xb, hook) then (
                 return false
             )
+            i += 1
+        )
+        return true
+    )
+    if a is vals.TupleVal and b is vals.TupleVal then (
+        def ai = vals.tupleItems(a)
+        def bi = vals.tupleItems(b)
+        if ai.size() != bi.size() then (return false)
+        var i = 0
+        while i < ai.size() then (
+            if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
             i += 1
         )
         return true
@@ -582,6 +616,17 @@ export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
     if a is vals.BoolVal and b is vals.BoolVal then (return a.v == b.v)
     if a is vals.CharVal and b is vals.CharVal then (return a.v == b.v)
     if a is vals.StringVal and b is vals.StringVal then (return a.v == b.v)
+    if a is vals.TupleVal and b is vals.TupleVal then (
+        def ai = vals.tupleItems(a)
+        def bi = vals.tupleItems(b)
+        if ai.size() != bi.size() then (return false)
+        var i = 0
+        while i < ai.size() then (
+            if not valSame(ai.get(i), bi.get(i)) then (return false)
+            i += 1
+        )
+        return true
+    )
     if a is vals.RangeVal and b is vals.RangeVal then (
         return a.rangeKind == b.rangeKind and a.inclusive == b.inclusive and
             a.reversed == b.reversed and
@@ -632,6 +677,18 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
     )
     if a is vals.BoolVal and b is vals.BoolVal then (
         return if a.v == b.v then (0) else if a.v then (1) else (-1)
+    )
+    if a is vals.TupleVal and b is vals.TupleVal then (
+        def ai = vals.tupleItems(a)
+        def bi = vals.tupleItems(b)
+        def minLen = if ai.size() < bi.size() then (ai.size()) else (bi.size())
+        var i = 0
+        while i < minLen then (
+            def cmp = valCompare(ai.get(i), bi.get(i), hook)
+            if cmp != 0 then (return cmp)
+            i += 1
+        )
+        return ai.size() - bi.size()
     )
     if a is vals.InstanceVal and a.cls.isEnum then (
         if b is vals.InstanceVal and b.cls.id == a.cls.id then (

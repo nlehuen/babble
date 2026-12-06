@@ -79,7 +79,7 @@ export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.
 
 def isKnownBuiltinTypeName = fn (name: string): bool -> (
     match name
-        case "byte" | "short" | "int" | "long" | "float" | "double" | "bool" | "char" | "string" | "any" | "null" | "nothing" | "list" | "set" | "sortedset" | "map" | "sortedmap" | "entry" | "range" | "exception" | "array" then (true)
+        case "byte" | "short" | "int" | "long" | "float" | "double" | "bool" | "char" | "string" | "any" | "null" | "nothing" | "list" | "set" | "sortedset" | "map" | "sortedmap" | "entry" | "tuple" | "range" | "exception" | "array" then (true)
         else (false)
 )
 
@@ -137,6 +137,18 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "map" then (return v is vals.MapVal)
             case "sortedmap" then (return v is vals.MapVal and v.isSorted)
             case "entry" then (return v is vals.EntryVal)
+            case "tuple" then (
+                if not (v is vals.TupleVal) then (return false)
+                if not t.hasTypeArgs then (return true)
+                def items = vals.tupleItems(v)
+                if items.size() != t.typeArgs.size() then (return false)
+                var ti = 0
+                while ti < items.size() then (
+                    if not checkType(items.get(ti), t.typeArgs.get(ti), env) then (return false)
+                    ti += 1
+                )
+                return true
+            )
             case "range" then (return v is vals.RangeVal)
             case "exception" then (return v is vals.ExceptionVal)
             case "array" then (
@@ -646,7 +658,11 @@ export def createCallEnv = fn io (
     while k < n then (
         def p = params.get(k)
         if k == restIdx then (
-            callEnv.defineLocal(p.name, vals.newListVal(restItems), not p.isVar, false)
+            if p.restKind == ast.RestKind.PACK_VARIADIC then (
+                callEnv.defineLocal(p.name, vals.newTupleVal(restItems), not p.isVar, false)
+            ) else (
+                callEnv.defineLocal(p.name, vals.newListVal(restItems), not p.isVar, false)
+            )
         ) else if bound.get(k) >= 0 then (
             var v = args.get(bound.get(k))
             if p.paramType != null then (
@@ -708,7 +724,7 @@ def adaptSpreadToType = fn io (v: shared Val, pt: shared ast.TypeAst, env: Env, 
             return cols.evalArrayCtorMethod(ctor, "from", list(v), hook)
         )
         if u.name == "Iterable" or u.name == "java.lang.Iterable" then (
-            if v is vals.ListVal or v is vals.SetVal or v is vals.ArrayVal or v is vals.RangeVal or v is vals.InstanceVal then (
+            if v is vals.ListVal or v is vals.SetVal or v is vals.TupleVal or v is vals.ArrayVal or v is vals.RangeVal or v is vals.InstanceVal then (
                 return v
             )
             return cols.evalCoreCtorMethod(ast.CoreCollectionKind.LIST, "from", list(v), hook)

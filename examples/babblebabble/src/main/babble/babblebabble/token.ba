@@ -150,6 +150,7 @@ export def TokenKind = enum (
     def TK_MAP
     def TK_SORTEDMAP
     def TK_ENTRY
+    def TK_TUPLE
     def TK_ARRAY
     def TK_RANGE_KW
     def TK_EXCEPTION
@@ -239,6 +240,7 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "map" then (TokenKind.TK_MAP)
         case "sortedmap" then (TokenKind.TK_SORTEDMAP)
         case "entry" then (TokenKind.TK_ENTRY)
+        case "tuple" then (TokenKind.TK_TUPLE)
         case "array" then (TokenKind.TK_ARRAY)
         case "range" then (TokenKind.TK_RANGE_KW)
         case "exception" then (TokenKind.TK_EXCEPTION)

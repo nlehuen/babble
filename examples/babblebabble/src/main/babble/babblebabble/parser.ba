@@ -131,7 +131,11 @@ def parseFnParam = fn volatile (c: mut Cursor): ast.ParamAst -> (
         endSpan = t.span
         if c.curKind() == tok.TokenKind.TK_ELLIPSIS then (
             endSpan = c.advance().span()
-            restKind = ast.RestKind.VARIADIC
+            restKind = if t is ast.SimpleTypeAst and c.isVariadicParam(t.name) then (
+                ast.RestKind.PACK_VARIADIC
+            ) else (
+                ast.RestKind.VARIADIC
+            )
         ) else if c.curKind() == tok.TokenKind.TK_Q_ELLIPSIS then (
             endSpan = c.advance().span()
             restKind = ast.RestKind.OPTIONAL_VARIADIC
@@ -487,22 +491,27 @@ def parseDefExpr = fn volatile (c: mut Cursor, vis: ast.Visibility, startSpan: S
         tparams = pt.parseTypeParameters(c)
         endSpan = tparams.get(tparams.size() - 1).span
     )
-    var typeAnn: shared ast.TypeAst? = null
-    if c.curKind() == tok.TokenKind.TK_COLON then (
-        c.advance()
-        def ta = pt.parseType(c)
-        typeAnn = ta
-        endSpan = ta.span
+    def pushed = c.pushVariadicParams(tparams)
+    try (
+        var typeAnn: shared ast.TypeAst? = null
+        if c.curKind() == tok.TokenKind.TK_COLON then (
+            c.advance()
+            def ta = pt.parseType(c)
+            typeAnn = ta
+            endSpan = ta.span
+        )
+        var value: shared ast.Expr? = null
+        if c.curKind() == tok.TokenKind.TK_ASSIGN then (
+            c.advance()
+            c.skipNls()
+            def v = parseExpr(c)
+            value = v
+            endSpan = v.span
+        )
+        ast.DefExpr(vis, isVar, nameTok.text, tparams, typeAnn, value, pt.spanFrom(startSpan, endSpan))
+    ) finally (
+        c.popVariadicParams(pushed)
     )
-    var value: shared ast.Expr? = null
-    if c.curKind() == tok.TokenKind.TK_ASSIGN then (
-        c.advance()
-        c.skipNls()
-        def v = parseExpr(c)
-        value = v
-        endSpan = v.span
-    )
-    ast.DefExpr(vis, isVar, nameTok.text, tparams, typeAnn, value, pt.spanFrom(startSpan, endSpan))
 )
 
 def parseInitExpr = fn volatile (c: mut Cursor, isPrivate: bool, startSpan: Span): ast.InitExpr -> (
@@ -657,17 +666,22 @@ def parseFnExpr = fn volatile (c: mut Cursor): ast.FnExpr -> (
         c.advance()
         tparams = pt.parseTypeParameters(c)
     )
-    def effects = pt.tryParseEffectPrefix(c)
-    def fp = parseFnParameters(c)
-    var returnType: shared ast.TypeAst? = null
-    if c.curKind() == tok.TokenKind.TK_COLON then (
-        c.advance()
-        returnType = pt.parseType(c)
+    def pushed = c.pushVariadicParams(tparams)
+    try (
+        def effects = pt.tryParseEffectPrefix(c)
+        def fp = parseFnParameters(c)
+        var returnType: shared ast.TypeAst? = null
+        if c.curKind() == tok.TokenKind.TK_COLON then (
+            c.advance()
+            returnType = pt.parseType(c)
+        )
+        c.expect(tok.TokenKind.TK_ARROW)
+        c.skipNls()
+        def body = parseBlock(c)
+        ast.FnExpr(tparams, effects, fp.params, fp.kwOnlyStart, returnType, body, pt.spanFrom(startSpan, body.span))
+    ) finally (
+        c.popVariadicParams(pushed)
     )
-    c.expect(tok.TokenKind.TK_ARROW)
-    c.skipNls()
-    def body = parseBlock(c)
-    ast.FnExpr(tparams, effects, fp.params, fp.kwOnlyStart, returnType, body, pt.spanFrom(startSpan, body.span))
 )
 
 def parseOverloadExpr = fn volatile (c: mut Cursor): ast.OverloadExpr -> (
