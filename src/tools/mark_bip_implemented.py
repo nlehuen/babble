@@ -61,6 +61,7 @@ CONT_LIST_RE = re.compile(
 PLANNED_ID_RE = re.compile(r"(?<![A-Za-z0-9_])(BIP\d{3,}-P\d+[a-z]?)(?![A-Za-z0-9_])")
 
 IGNORED_DIRS = {".git", "target", "__pycache__", ".idea", ".vscode", "node_modules"}
+IGNORED_REL_PREFIXES = ("docs/design/06-archived/",)
 
 
 @dataclass
@@ -426,6 +427,10 @@ def find_repo_root(explicit_root: str | None) -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _is_ignored_rel(rel_posix: str) -> bool:
+    return any(rel_posix.startswith(prefix) for prefix in IGNORED_REL_PREFIXES)
+
+
 def iter_repo_files(root: Path, skip_paths: set[Path]) -> list[Path]:
     """Return tracked text files in the repository (falling back to walk if not a git repo)."""
     files: list[Path] = []
@@ -439,7 +444,10 @@ def iter_repo_files(root: Path, skip_paths: set[Path]) -> list[Path]:
         for entry in out.split(b"\0"):
             if not entry:
                 continue
-            p = (root / entry.decode("utf-8", errors="surrogateescape")).resolve()
+            rel = entry.decode("utf-8", errors="surrogateescape")
+            if _is_ignored_rel(rel):
+                continue
+            p = (root / rel).resolve()
             if p in skip_paths or not p.is_file():
                 continue
             files.append(p)
@@ -452,6 +460,9 @@ def iter_repo_files(root: Path, skip_paths: set[Path]) -> list[Path]:
             for fn in sorted(filenames):
                 p = (Path(dirpath) / fn).resolve()
                 if p in skip_paths or not p.is_file():
+                    continue
+                rel = p.relative_to(root.resolve()).as_posix()
+                if _is_ignored_rel(rel):
                     continue
                 files.append(p)
 
