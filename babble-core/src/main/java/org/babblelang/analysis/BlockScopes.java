@@ -225,6 +225,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         pass.loweringSink =
                 loweringSink != null ? loweringSink : new AstScopeLoweringSink(pass.analysis);
         pass.moduleKey = loader != null ? loader.moduleKey() : null;
+        pass.analysis.setSourceName(resolveSourceName(file, loader));
         pass.analysis.setPass(pass);
         if (session != null) {
             pass.analysis.setSession(session);
@@ -238,22 +239,40 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             for (PendingImport pending : pass.imports) {
                 // A script that defines its own import calls it, not the implicit one.
                 if (TypeChecks.resolveName("import", pending.scope()) == null) {
-                    ModuleInterface imported =
-                            loader.load(pending.name(), pending.ctx().getStart().getLine());
-                    pass.modules.put(pending.ctx(), imported);
-                    self.addDependency(imported);
+                    try {
+                        ModuleInterface imported =
+                                loader.load(pending.name(), pending.ctx().getStart().getLine());
+                        pass.modules.put(pending.ctx(), imported);
+                        self.addDependency(imported);
+                    } catch (AnalysisException e) {
+                        pass.recordError(e.getMessage(), pending.ctx());
+                    }
                 }
             }
             if ((pass.moduleKey == null || !pass.moduleKey.startsWith("std:atoms@"))
                     && !pass.preludeAtomRefs.isEmpty()) {
                 for (PendingPreludeAtom ref : pass.preludeAtomRefs) {
                     if (TypeChecks.resolveName(ref.name(), ref.scope()) == null) {
-                        pass.preludeAtoms = loader.load("std/atoms", ref.line());
-                        self.addDependency(pass.preludeAtoms);
+                        try {
+                            pass.preludeAtoms = loader.load("std/atoms", ref.line());
+                            self.addDependency(pass.preludeAtoms);
+                        } catch (AnalysisException e) {
+                            pass.analysis.recordError(
+                                    DiagnosticHints.spanDiagnostic(
+                                            e.getMessage(),
+                                            org.babblelang.common.SourceSpan.lineOnly(
+                                                    pass.analysis.sourceName(), e.getLine()),
+                                            org.babblelang.diagnostics.Severity.ERROR,
+                                            pass.analysis.sourceName()));
+                        }
                         break;
                     }
                 }
             }
+        }
+        if (!pass.analysis.typeDiagnostics().isEmpty()) {
+            pass.analysis.setModuleInterface(self);
+            return pass.analysis;
         }
         for (Occurrence occ : pass.occurrences) {
             if ("import".equals(occ.name())
@@ -278,6 +297,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         checks.run();
         self.complete(checks);
         pass.analysis.setModuleInterface(self);
+        if (!pass.analysis.typeDiagnostics().isEmpty()) {
+            return pass.analysis;
+        }
         pass.analysis.setResolution(new Resolver(pass).run());
         TypeChecker checker = new TypeChecker(pass);
         checker.run(file);
@@ -362,6 +384,20 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
     }
 
+    private static String resolveSourceName(BabbleParser.FileContext file, ModuleLoader loader) {
+        if (loader != null && loader.sourceName() != null) {
+            return loader.sourceName();
+        }
+        if (file != null && file.getStart() != null && file.getStart().getInputStream() != null) {
+            String streamName = file.getStart().getInputStream().getSourceName();
+            if (streamName != null
+                    && !org.antlr.v4.runtime.IntStream.UNKNOWN_SOURCE_NAME.equals(streamName)) {
+                return streamName;
+            }
+        }
+        return null;
+    }
+
     static AnalysisException error(String message, Token token) {
         return new AnalysisException(message, token.getLine());
     }
@@ -370,12 +406,43 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         return new AnalysisException(message, ctx.getStart().getLine());
     }
 
+    void recordError(String message, Token token) {
+        String src = analysis.sourceName();
+        analysis.recordError(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        AstSpans.of(src, token),
+                        org.babblelang.diagnostics.Severity.ERROR,
+                        src));
+    }
+
+    void recordError(String message, ParserRuleContext ctx) {
+        String src = analysis.sourceName();
+        analysis.recordError(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        AstSpans.of(src, ctx),
+                        org.babblelang.diagnostics.Severity.ERROR,
+                        src));
+    }
+
     /** Declares a lexical name in the current scope. */
     private void declare(Token name, ParserRuleContext declaration, boolean hoisted) {
         ScopeNode scope = current();
         String text = name.getText();
         if (scope.names.containsKey(text)) {
-            throw error("Name already defined: " + text, name);
+            ParserRuleContext prev = scope.names.get(text);
+            String src = analysis.sourceName();
+            org.babblelang.diagnostics.Diagnostic.Builder db =
+                    org.babblelang.diagnostics.Diagnostic.error(
+                            org.babblelang.diagnostics.DiagnosticCode.E0102,
+                            "Name already defined: " + text,
+                            AstSpans.of(src, name));
+            if (prev != null) {
+                db.secondary(AstSpans.of(src, prev), "previous definition of '" + text + "' here");
+            }
+            analysis.recordError(db.build());
+            return;
         }
         scope.names.put(text, declaration);
         definitionScopes.put(declaration, scope);
@@ -407,7 +474,20 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         Map<String, TypeNode.Member> members = isStatic ? owner.statics : owner.members;
         String text = name.getText();
         if (members.containsKey(text)) {
-            throw error("Member already defined: " + text, name);
+            TypeNode.Member prev = members.get(text);
+            String src = analysis.sourceName();
+            org.babblelang.diagnostics.Diagnostic.Builder db =
+                    org.babblelang.diagnostics.Diagnostic.error(
+                            org.babblelang.diagnostics.DiagnosticCode.E0102,
+                            "Member already defined: " + text,
+                            AstSpans.of(src, name));
+            if (prev != null && prev.declaration != null) {
+                db.secondary(
+                        AstSpans.of(src, prev.declaration),
+                        "previous definition of '" + text + "' here");
+            }
+            analysis.recordError(db.build());
+            return prev;
         }
         TypeNode.Member member =
                 new TypeNode.Member(
@@ -597,7 +677,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         Set<String> typeParameterNames = new HashSet<>();
         for (org.antlr.v4.runtime.tree.TerminalNode id : ScopeAnalysis.typeParamIds(ctx)) {
             if (!typeParameterNames.add(id.getText())) {
-                throw error("Name already defined: " + id.getText(), id.getSymbol());
+                recordError("Name already defined: " + id.getText(), id.getSymbol());
             }
         }
         for (BabbleParser.TypeParamContext tp : ctx.typeParam()) {
@@ -1080,12 +1160,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             return;
         }
         if (current().kind != ScopeNode.Kind.FILE) {
-            throw error(
+            recordError(
                     "export only applies to the top-level definitions of a file: " + name.getText(),
                     export.getSymbol());
+            return;
         }
         if (ctx != null && ctx.VAR() != null) {
-            throw error("Cannot export a var: " + name.getText(), ctx.VAR().getSymbol());
+            recordError("Cannot export a var: " + name.getText(), ctx.VAR().getSymbol());
+            return;
         }
         analysis.addExport(name.getText());
     }
@@ -1094,18 +1176,18 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     public Void visitDefExpression(BabbleParser.DefExpressionContext ctx) {
         ScopeNode scope = current();
         if (scope.whileTests > 0) {
-            throw error("Definition in a while test: " + ctx.name.getText(), ctx.name);
+            recordError("Definition in a while test: " + ctx.name.getText(), ctx.name);
         }
         boolean isVar = ctx.VAR() != null;
         export(ctx.EXPORT(), ctx.name, ctx);
         boolean isPrivate = ctx.PRIVATE() != null;
         if (isVar && ctx.typeParameters() != null) {
-            throw error(
+            recordError(
                     "Type parameters only apply to def: " + ctx.name.getText(),
                     ctx.typeParameters());
         }
         if (isVar && ctx.value instanceof BabbleParser.TypeAliasExpressionContext) {
-            throw error(
+            recordError(
                     "Type alias must be declared with def: " + ctx.name.getText(),
                     ctx.VAR().getSymbol());
         }
@@ -1138,12 +1220,12 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         if (ctx.typeParameters() != null) {
             visit(ctx.typeParameters());
             if (unwrappedValue instanceof BabbleParser.EnumExpressionContext) {
-                throw error(
+                recordError(
                         "Enum declarations cannot have type parameters: " + ctx.name.getText(),
                         ctx.typeParameters());
             }
             if (function != null && function.typeParameters() != null) {
-                throw error(
+                recordError(
                         "Type parameters declared twice: " + ctx.name.getText(),
                         function.typeParameters());
             }
@@ -1152,7 +1234,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                             || unwrappedValue instanceof BabbleParser.ClassExpressionContext
                             || unwrappedValue instanceof BabbleParser.InterfaceExpressionContext
                             || unwrappedValue instanceof BabbleParser.TypeAliasExpressionContext)) {
-                throw error(
+                recordError(
                         "Type parameters only apply to functions, classes, interfaces, and type aliases: "
                                 + ctx.name.getText(),
                         ctx.typeParameters());
@@ -1504,13 +1586,13 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     @Override
     public Void visitReturnExpression(BabbleParser.ReturnExpressionContext ctx) {
         switch (returnTarget) {
-            case NONE -> throw error("return outside of a function", ctx);
-            case DEFAULT -> throw error("return in a parameter default", ctx);
-            case CLASS_BODY -> throw error("return in a class body", ctx);
-            case INIT_BODY -> throw error("return in an init constructor", ctx);
+            case NONE -> recordError("return outside of a function", ctx);
+            case DEFAULT -> recordError("return in a parameter default", ctx);
+            case CLASS_BODY -> recordError("return in a class body", ctx);
+            case INIT_BODY -> recordError("return in an init constructor", ctx);
             case FUNCTION -> {
                 if (inFinally) {
-                    throw error("Cannot return from a finally block", ctx);
+                    recordError("Cannot return from a finally block", ctx);
                 }
                 visit(ctx.expression());
             }
@@ -1521,10 +1603,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     @Override
     public Void visitBreakExpression(BabbleParser.BreakExpressionContext ctx) {
         if (loopDepth == 0) {
-            throw error("break outside of a loop", ctx);
-        }
-        if (inFinally && loopDepth <= finallyLoopFloor) {
-            throw error("Cannot break out of a finally block", ctx);
+            recordError("break outside of a loop", ctx);
+        } else if (inFinally && loopDepth <= finallyLoopFloor) {
+            recordError("Cannot break out of a finally block", ctx);
         }
         if (ctx.expression() != null) {
             visit(ctx.expression());
@@ -1535,10 +1616,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     @Override
     public Void visitContinueExpression(BabbleParser.ContinueExpressionContext ctx) {
         if (loopDepth == 0) {
-            throw error("continue outside of a loop", ctx);
-        }
-        if (inFinally && loopDepth <= finallyLoopFloor) {
-            throw error("Cannot continue out of a finally block", ctx);
+            recordError("continue outside of a loop", ctx);
+        } else if (inFinally && loopDepth <= finallyLoopFloor) {
+            recordError("Cannot continue out of a finally block", ctx);
         }
         return null;
     }
@@ -1589,10 +1669,12 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     @Override
     public Void visitRecurse(BabbleParser.RecurseContext ctx) {
         if (returnTarget == ReturnTarget.INIT_BODY) {
-            throw error("recurse cannot be used in an init constructor", ctx);
+            recordError("recurse cannot be used in an init constructor", ctx);
+            return null;
         }
         if (returnTarget != ReturnTarget.FUNCTION) {
-            throw error("recurse outside of a function", ctx);
+            recordError("recurse outside of a function", ctx);
+            return null;
         }
         occurrences.add(new Occurrence(ctx, "$recurse", current()));
         return null;
@@ -1602,7 +1684,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     public Void visitThisExpression(BabbleParser.ThisExpressionContext ctx) {
         occurrences.add(new Occurrence(ctx, "this", current()));
         if (thisScope(current()) == null) {
-            throw error("this outside of a class", ctx);
+            recordError("this outside of a class", ctx);
+            return null;
         }
         // A value class under construction must not let "this" escape: outside of its
         // methods, it may only read fields, initialize derived fields in init, or delegate via
@@ -1671,7 +1754,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                 && selector.safe == null
                 && selector.getParent() instanceof BabbleParser.CallContext call
                 && call.nonOrExpr() == selector)) {
-            throw error("super must be called directly", ctx);
+            recordError("super must be called directly", ctx);
+            return null;
         }
         // The outermost function literal before the type body must be one of its methods.
         ScopeNode function = null;
@@ -1693,7 +1777,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             }
         }
         if (owner == null) {
-            throw error("super outside of a method", ctx);
+            recordError("super outside of a method", ctx);
+            return null;
         }
         supers.add(new PendingSuper(ctx, owner, current(), ScopeAnalysis.selectorName(selector)));
         return null;
@@ -1772,7 +1857,10 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     @Override
     public Void visitAssignExpression(BabbleParser.AssignExpressionContext ctx) {
         if (!ScopeAnalysis.isValidAssignTarget(ctx)) {
-            throw error("Cannot assign to expression", ctx.lhs);
+            recordError("Cannot assign to expression", ctx.lhs);
+            visit(ctx.lhs);
+            visit(ctx.value);
+            return null;
         }
         ParserRuleContext receiver = ScopeAnalysis.assignReceiver(ctx);
         String name = ScopeAnalysis.assignName(ctx);

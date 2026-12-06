@@ -29,4 +29,9 @@ public interface ModuleLoader {
     default String moduleKey() {
         return null;
     }
+
+    /** Canonical display source name of the file being analysed, or null if unknown. */
+    default String sourceName() {
+        return null;
+    }
 }

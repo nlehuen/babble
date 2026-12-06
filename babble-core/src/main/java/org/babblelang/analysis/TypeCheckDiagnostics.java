@@ -32,19 +32,19 @@ final class TypeCheckDiagnostics {
                 message += note;
             }
         }
-        checker.diagSink.diagnostics.add(
-                new TypeChecker.Diagnostic(
-                        at.getStart().getLine(),
-                        at.getStart().getCharPositionInLine() + 1,
-                        message));
+        checker.diagSink.addDiagnostic(DiagnosticHints.typeDiagnostic(message, at, checker));
     }
 
     void warn(String message, org.babblelang.common.SourceSpan span) {
         if (span == null || !span.hasLocation()) {
             return;
         }
-        checker.diagSink.diagnostics.add(
-                new TypeChecker.Diagnostic(span.line(), span.column(), message));
+        checker.diagSink.addDiagnostic(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        span,
+                        org.babblelang.diagnostics.Severity.ERROR,
+                        checker.pass.analysis.sourceName()));
     }
 
     private String wideningNote(ParserRuleContext at) {
@@ -184,11 +184,13 @@ final class TypeCheckDiagnostics {
         if (!inFile(at)) {
             return;
         }
-        checker.diagSink.warnings.add(
-                new TypeChecker.Diagnostic(
-                        at.getStart().getLine(),
-                        at.getStart().getCharPositionInLine() + 1,
-                        message));
+        String src = checker.pass.analysis.sourceName();
+        checker.diagSink.addWarning(
+                DiagnosticHints.spanDiagnostic(
+                        message,
+                        AstSpans.of(src, at),
+                        org.babblelang.diagnostics.Severity.WARNING,
+                        src));
     }
 
     boolean inFile(ParserRuleContext ctx) {

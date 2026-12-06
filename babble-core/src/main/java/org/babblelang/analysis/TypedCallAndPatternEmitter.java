@@ -33,7 +33,7 @@ final class TypedCallAndPatternEmitter {
         LoweringTargets.ArgumentBinding argBinding = b.pass.analysis.calls().argumentBinding(ctx);
         String checkedType = b.results.callChecks.get(ctx);
         Type callType = b.typeOf(ctx);
-        SourceSpan calleeSpan = TypedTreeEmitter.spanOf(ctx.nonOrExpr());
+        SourceSpan calleeSpan = b.span(ctx.nonOrExpr());
         int calleeLine = ctx.nonOrExpr().getStart().getLine();
         String calleeCheckedType = b.results.callChecks.get(ctx.nonOrExpr());
 
@@ -54,7 +54,7 @@ final class TypedCallAndPatternEmitter {
                     b.origin(sel),
                     args,
                     callType,
-                    TypedTreeEmitter.spanOf(ctx),
+                    b.span(ctx),
                     b.origin(ctx));
         }
 
@@ -72,7 +72,7 @@ final class TypedCallAndPatternEmitter {
                 recv = b.buildExpr(sel.nonOrExpr());
                 hasRecvSel = true;
                 safe = sel.safe != null;
-                recvSpan = TypedTreeEmitter.spanOf(sel.nonOrExpr());
+                recvSpan = b.span(sel.nonOrExpr());
             } else {
                 recv = b.buildExpr(ctx.nonOrExpr());
                 recvSpan = calleeSpan;
@@ -108,7 +108,7 @@ final class TypedCallAndPatternEmitter {
                             checkedType,
                             recvSpan,
                             callType,
-                            TypedTreeEmitter.spanOf(ctx),
+                            b.span(ctx),
                             b.origin(ctx));
                 }
             }
@@ -128,7 +128,7 @@ final class TypedCallAndPatternEmitter {
                     checkedType,
                     recvSpan,
                     callType,
-                    TypedTreeEmitter.spanOf(ctx),
+                    b.span(ctx),
                     b.origin(ctx));
         }
 
@@ -164,9 +164,9 @@ final class TypedCallAndPatternEmitter {
                             calleeCheckedType,
                             args,
                             checkedType,
-                            TypedTreeEmitter.spanOf(sel.nonOrExpr()),
+                            b.span(sel.nonOrExpr()),
                             callType,
-                            TypedTreeEmitter.spanOf(ctx),
+                            b.span(ctx),
                             b.origin(ctx));
                 }
             }
@@ -184,7 +184,7 @@ final class TypedCallAndPatternEmitter {
                     b.pass.analysis.lowering().arrayCreationTarget(ctx),
                     args,
                     callType,
-                    TypedTreeEmitter.spanOf(ctx),
+                    b.span(ctx),
                     b.origin(ctx));
         }
         if (calleeType instanceof Type.CoreCollection cc) {
@@ -201,7 +201,7 @@ final class TypedCallAndPatternEmitter {
                         b.pass.analysis.lowering().arrayCreationTarget(ctx),
                         args,
                         callType,
-                        TypedTreeEmitter.spanOf(ctx),
+                        b.span(ctx),
                         b.origin(ctx));
             }
             BabbleParser.NonOrExprContext directCallee =
@@ -218,7 +218,7 @@ final class TypedCallAndPatternEmitter {
                             calleeSpan,
                             args,
                             callType,
-                            TypedTreeEmitter.spanOf(ctx),
+                            b.span(ctx),
                             b.origin(ctx));
                 }
             }
@@ -239,7 +239,7 @@ final class TypedCallAndPatternEmitter {
                     argBinding,
                     List.of(),
                     callType,
-                    TypedTreeEmitter.spanOf(ctx),
+                    b.span(ctx),
                     b.origin(ctx));
         }
         if (calleeType instanceof Type.ClassValue cv) {
@@ -256,7 +256,7 @@ final class TypedCallAndPatternEmitter {
                     argBinding,
                     cv.typeArguments(),
                     callType,
-                    TypedTreeEmitter.spanOf(ctx),
+                    b.span(ctx),
                     b.origin(ctx));
         }
         if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
@@ -298,9 +298,9 @@ final class TypedCallAndPatternEmitter {
                         args,
                         argBinding,
                         List.of(),
-                        TypedTreeEmitter.spanOf(sel.nonOrExpr()),
+                        b.span(sel.nonOrExpr()),
                         callType,
-                        TypedTreeEmitter.spanOf(ctx),
+                        b.span(ctx),
                         b.origin(ctx));
             }
         }
@@ -326,7 +326,7 @@ final class TypedCallAndPatternEmitter {
                     argBinding,
                     List.of(),
                     callType,
-                    TypedTreeEmitter.spanOf(ctx),
+                    b.span(ctx),
                     b.origin(ctx));
         }
         return new TypedExpr.InvokeValue(
@@ -339,7 +339,7 @@ final class TypedCallAndPatternEmitter {
                 argBinding,
                 checkedType,
                 callType,
-                TypedTreeEmitter.spanOf(ctx),
+                b.span(ctx),
                 b.origin(ctx));
     }
 
@@ -438,7 +438,7 @@ final class TypedCallAndPatternEmitter {
                             ScopeAnalysis.callParamName(cp),
                             cp.spread != null,
                             b.buildExpr(rawExpr),
-                            TypedTreeEmitter.spanOf(rawExpr),
+                            b.span(rawExpr),
                             adapts != null && i < adapts.length ? adapts[i] : null,
                             sam,
                             check,
@@ -458,8 +458,7 @@ final class TypedCallAndPatternEmitter {
         for (BabbleParser.AtomicPatternContext a : atoms) {
             alts.add(buildAtomicPattern(a));
         }
-        return new TypedPattern.Or(
-                b.nextPatternId++, alts, TypedTreeEmitter.spanOf(ctx), b.origin(ctx));
+        return new TypedPattern.Or(b.nextPatternId++, alts, b.span(ctx), b.origin(ctx));
     }
 
     private TypedPattern buildAtomicPattern(BabbleParser.AtomicPatternContext ctx) {
@@ -485,7 +484,7 @@ final class TypedCallAndPatternEmitter {
                         explicitTarget != null && explicitTarget != Type.ERROR,
                         b.checker.matchTyper.patternBuiltins().get(bp),
                         null,
-                        TypedTreeEmitter.spanOf(bp),
+                        b.span(bp),
                         b.origin(bp));
             }
             case BabbleParser.TypeOrDestructurePatternContext tp -> {
@@ -499,7 +498,7 @@ final class TypedCallAndPatternEmitter {
                         target,
                         b.checker.matchTyper.patternBuiltins().get(tp),
                         null,
-                        TypedTreeEmitter.spanOf(tp),
+                        b.span(tp),
                         b.origin(tp));
             }
             case BabbleParser.RelationalPatternContext rp ->
@@ -509,14 +508,14 @@ final class TypedCallAndPatternEmitter {
                             b.buildExpr(rp.rhs),
                             null,
                             b.checker.matchTyper.relationalKinds().get(rp),
-                            TypedTreeEmitter.spanOf(rp),
+                            b.span(rp),
                             b.origin(rp));
             case BabbleParser.MembershipPatternContext mp ->
                     new TypedPattern.InCollection(
                             b.nextPatternId++,
                             b.buildExpr(mp.container),
                             b.checker.matchTyper.membershipTargets().get(mp),
-                            TypedTreeEmitter.spanOf(mp),
+                            b.span(mp),
                             b.origin(mp));
             case BabbleParser.ValuePatternContext vp -> {
                 if (BlockScopes.isWildcardExpr(vp.expr)) {
@@ -528,7 +527,7 @@ final class TypedCallAndPatternEmitter {
                             false,
                             null,
                             null,
-                            TypedTreeEmitter.spanOf(vp),
+                            b.span(vp),
                             b.origin(vp));
                 }
                 LoweringMetadata.RangePatternSource rps =
@@ -543,14 +542,14 @@ final class TypedCallAndPatternEmitter {
                             rps.elemKind(),
                             rps.stringElement(),
                             rps.enumTypeId(),
-                            TypedTreeEmitter.spanOf(vp),
+                            b.span(vp),
                             b.origin(vp));
                 }
                 yield new TypedPattern.Value(
                         b.nextPatternId++,
                         b.buildExpr(vp.expr),
                         b.checker.matchTyper.patternConsts().get(vp),
-                        TypedTreeEmitter.spanOf(vp),
+                        b.span(vp),
                         b.origin(vp));
             }
             default ->
@@ -562,7 +561,7 @@ final class TypedCallAndPatternEmitter {
                             false,
                             null,
                             null,
-                            TypedTreeEmitter.spanOf(ctx),
+                            b.span(ctx),
                             b.origin(ctx));
         };
     }
@@ -600,7 +599,7 @@ final class TypedCallAndPatternEmitter {
                     builtin,
                     wholeBinding,
                     fields,
-                    TypedTreeEmitter.spanOf(owner),
+                    b.span(owner),
                     b.origin(owner));
         }
         MatchTyper.SequenceDestructureInfo seq =
@@ -630,7 +629,7 @@ final class TypedCallAndPatternEmitter {
                     prefix,
                     seq.hasRest(),
                     restBinding,
-                    TypedTreeEmitter.spanOf(owner),
+                    b.span(owner),
                     b.origin(owner));
         }
         return null;

@@ -88,10 +88,7 @@ final class TypedDeclEmitter {
                 TypedExpr initExpr = c.initExpr != null ? b.buildExpr(c.initExpr) : null;
                 consts.add(
                         new TypedTypeDecl.TypedEnumConstant(
-                                c.name,
-                                c.ordinal,
-                                initExpr,
-                                TypedTreeEmitter.spanOf(c.declaration)));
+                                c.name, c.ordinal, initExpr, b.span(c.declaration)));
             }
             b.typeDeclStack.pop();
             enumConstants = consts;
@@ -156,9 +153,7 @@ final class TypedDeclEmitter {
                         bodyStmts,
                         staticStmts,
                         hasStaticBlock,
-                        staticBlock != null
-                                ? TypedTreeEmitter.spanOf(staticBlock)
-                                : SourceSpan.UNKNOWN,
+                        staticBlock != null ? b.span(staticBlock) : SourceSpan.UNKNOWN,
                         staticNs,
                         staticDeclared,
                         declaredFrame,
@@ -166,7 +161,7 @@ final class TypedDeclEmitter {
                         hasPrimaryHeader,
                         node.uninitializedFields,
                         enumConstants,
-                        TypedTreeEmitter.spanOf(node.ctx),
+                        b.span(node.ctx),
                         b.origin(node.ctx));
         b.builtTypes.add(decl);
         return tid;
@@ -281,7 +276,7 @@ final class TypedDeclEmitter {
                             initExpr,
                             methodCid,
                             ovCids,
-                            TypedTreeEmitter.spanOf(m.declaration),
+                            b.span(m.declaration),
                             b.origin(m.declaration)));
         }
     }
@@ -361,7 +356,7 @@ final class TypedDeclEmitter {
                             b.results.widened.getOrDefault(p, 0),
                             b.results.samTargets.get(p),
                             b.results.callChecks.get(p),
-                            TypedTreeEmitter.spanOf(p),
+                            b.span(p),
                             b.origin(p)));
         }
 
@@ -445,8 +440,8 @@ final class TypedDeclEmitter {
                         false,
                         isCompletelyUntyped,
                         -1,
-                        TypedTreeEmitter.spanOf(fn).line(),
-                        TypedTreeEmitter.spanOf(fn),
+                        b.span(fn).line(),
+                        b.span(fn),
                         List.of(),
                         prefix,
                         forwardedParams,
@@ -458,7 +453,7 @@ final class TypedDeclEmitter {
                         Arrays.asList(declNames),
                         declFinals,
                         body,
-                        TypedTreeEmitter.spanOf(fn),
+                        b.span(fn),
                         b.origin(fn));
         b.callablesById.put(cid, callable);
         b.builtCallables.add(callable);
@@ -527,7 +522,7 @@ final class TypedDeclEmitter {
                             b.results.widened.getOrDefault(p, 0),
                             b.results.samTargets.get(p),
                             b.results.callChecks.get(p),
-                            TypedTreeEmitter.spanOf(p),
+                            b.span(p),
                             b.origin(p)));
         }
 
@@ -544,13 +539,8 @@ final class TypedDeclEmitter {
         boolean[] declFinals = key != null ? b.pass.analysis.declaredFinals(key) : new boolean[0];
         boolean inFile = key != null && b.checker.inFile(key);
         int initLine =
-                ctor.initBlock != null
-                        ? ctor.initBlock.getStart().getLine()
-                        : TypedTreeEmitter.spanOf(key).line();
-        SourceSpan initSpan =
-                ctor.initBlock != null
-                        ? TypedTreeEmitter.spanOf(ctor.initBlock)
-                        : TypedTreeEmitter.spanOf(key);
+                ctor.initBlock != null ? ctor.initBlock.getStart().getLine() : b.span(key).line();
+        SourceSpan initSpan = ctor.initBlock != null ? b.span(ctor.initBlock) : b.span(key);
         List<BindingId> initDeclared = collectInitDeclaredBindings(ctor.initBlock);
 
         Set<Integer> forwarded =
@@ -597,7 +587,7 @@ final class TypedDeclEmitter {
                         Arrays.asList(declNames),
                         declFinals,
                         body,
-                        TypedTreeEmitter.spanOf(key),
+                        b.span(key),
                         b.origin(key));
         b.callablesById.put(cid, callable);
         b.builtCallables.add(callable);
@@ -641,7 +631,7 @@ final class TypedDeclEmitter {
                         false,
                         0,
                         initCtx.getStart().getLine(),
-                        TypedTreeEmitter.spanOf(initCtx),
+                        b.span(initCtx),
                         collectInitDeclaredBindings(initCtx),
                         buildInitParsedPrefix(initCtx, false),
                         Set.of(),
@@ -653,7 +643,7 @@ final class TypedDeclEmitter {
                         List.of(),
                         new boolean[0],
                         body,
-                        TypedTreeEmitter.spanOf(initCtx),
+                        b.span(initCtx),
                         b.origin(initCtx));
         b.callablesById.put(cid, callable);
         b.builtCallables.add(callable);

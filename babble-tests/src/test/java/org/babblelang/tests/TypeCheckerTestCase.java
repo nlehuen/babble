@@ -1501,23 +1501,10 @@ public class TypeCheckerTestCase {
                 "20:19 Type error: expected string, got int",
                 "22:1 Type error: type argument object does not satisfy bound T of java.util.Collections.sort");
 
-        org.babblelang.analysis.AnalysisException dup =
-                Assertions.assertThrows(
-                        org.babblelang.analysis.AnalysisException.class,
-                        () -> diagnostics("def f of (T, T) = fn (x: T) -> ( x )"));
-        Assertions.assertTrue(
-                dup.getMessage().contains("Name already defined: T"), dup.getMessage());
-
-        org.babblelang.analysis.AnalysisException misplaced =
-                Assertions.assertThrows(
-                        org.babblelang.analysis.AnalysisException.class,
-                        () -> diagnostics("def bad of T = 42"));
-        Assertions.assertTrue(
-                misplaced
-                        .getMessage()
-                        .contains(
-                                "Type parameters only apply to functions, classes, interfaces, and type aliases: bad"),
-                misplaced.getMessage());
+        assertDiagnostics("def f of (T, T) = fn (x: T) -> ( x )", "1:14 Name already defined: T");
+        assertDiagnostics(
+                "def bad of T = 42",
+                "1:12 Type parameters only apply to functions, classes, interfaces, and type aliases: bad");
     }
 
     @Test
@@ -1592,27 +1579,15 @@ public class TypeCheckerTestCase {
                 "21:12 Not nullable: uNonNull",
                 "23:13 Not nullable: i");
 
-        org.babblelang.analysis.AnalysisException superSafe =
-                Assertions.assertThrows(
-                        org.babblelang.analysis.AnalysisException.class,
-                        () ->
-                                diagnostics(
-                                        "def I = interface ( def m = fn () -> ( 1 ) )\n"
-                                                + "def C = class () implements I ( def m = fn () -> ( super?.m() ) )"));
-        Assertions.assertTrue(
-                superSafe.getMessage().contains("super must be called directly"),
-                superSafe.getMessage());
+        assertDiagnostics(
+                "def I = interface ( def m = fn () -> ( 1 ) )\n"
+                        + "def C = class () implements I ( def m = fn () -> ( super?.m() ) )",
+                "2:52 super must be called directly");
 
         // Safe assignment a?.x = 1 is rejected as an invalid assignment target.
-        org.babblelang.analysis.AnalysisException safeAssign =
-                Assertions.assertThrows(
-                        org.babblelang.analysis.AnalysisException.class,
-                        () ->
-                                diagnostics(
-                                        "def A = class (def x: int) (); def a: A? = null; a?.x = 1"));
-        Assertions.assertTrue(
-                safeAssign.getMessage().contains("Cannot assign to expression"),
-                safeAssign.getMessage());
+        assertDiagnostics(
+                "def A = class (def x: int) (); def a: A? = null; a?.x = 1",
+                "1:50 Cannot assign to expression");
     }
 
     @Test
@@ -1772,13 +1747,9 @@ public class TypeCheckerTestCase {
                 "14:40 Type error: expected T, got null",
                 "16:1 Missing type: cannot infer type arguments for optGen");
 
-        org.babblelang.analysis.AnalysisException twice =
-                Assertions.assertThrows(
-                        org.babblelang.analysis.AnalysisException.class,
-                        () -> diagnostics("def f of T = fn of T (t: T): T -> ( t )"));
-        Assertions.assertTrue(
-                twice.getMessage().contains("Type parameters declared twice: f"),
-                twice.getMessage());
+        assertDiagnostics(
+                "def f of T = fn of T (t: T): T -> ( t )",
+                "1:20 Type parameters declared twice: f");
     }
 
     @Test

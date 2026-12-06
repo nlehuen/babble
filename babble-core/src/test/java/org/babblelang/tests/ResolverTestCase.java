@@ -151,10 +151,14 @@ public class ResolverTestCase {
         Assertions.assertEquals(
                 List.of("n LOCAL", "n LOCAL", "recurse LOCAL", "n LOCAL"),
                 bindings("def f = fn (n) -> ( if n < 2 then ( n ) else ( recurse(n - 1) ) )"));
-        org.babblelang.analysis.AnalysisException ex =
-                Assertions.assertThrows(
-                        org.babblelang.analysis.AnalysisException.class, () -> bindings("recurse"));
-        Assertions.assertEquals("recurse outside of a function", ex.getMessage());
+        BabbleParser p =
+                new BabbleParser(
+                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString("recurse"))));
+        p.setErrorHandler(new BailErrorStrategy());
+        ScopeAnalysis badRecurse = BlockScopes.analyze(p.file());
+        Assertions.assertFalse(badRecurse.typeDiagnostics().isEmpty());
+        Assertions.assertEquals(
+                "recurse outside of a function", badRecurse.typeDiagnostics().get(0).message());
     }
 
     @Test

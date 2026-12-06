@@ -170,7 +170,7 @@ public final class BabbleSession {
     private static BabbleParser.FileContext parse(String source, String sourceName)
             throws ScriptException {
         try {
-            return BabbleScriptEngine.parse(CharStreams.fromString(source));
+            return BabbleScriptEngine.parse(CharStreams.fromString(source, sourceName));
         } catch (ParseFailure e) {
             throw e.toScriptException(sourceName);
         }

@@ -116,7 +116,7 @@ final class TypedBindingEmitter {
                             v != null && v.isCell(),
                             v != null && v.isCapturedByValue(),
                             v != null && v.isUsed(),
-                            TypedTreeEmitter.spanOf(declCtx),
+                            b.span(declCtx),
                             b.origin(declCtx)));
         }
         return id;
@@ -198,7 +198,7 @@ final class TypedBindingEmitter {
                         v.isCell(),
                         v.isCapturedByValue(),
                         v.isUsed(),
-                        TypedTreeEmitter.spanOf(occurrence),
+                        b.span(occurrence),
                         null));
         return synthetic;
     }

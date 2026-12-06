@@ -127,7 +127,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                             line,
                             charPositionInLine + 1,
                             true,
-                            false);
+                            false,
+                            SyntaxDiagnostics.lexicalDiagnostic(
+                                    line, charPositionInLine, msg, false));
                 }
             };
 
@@ -993,6 +995,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         }
 
         @Override
+        public String sourceName() {
+            return importerName;
+        }
+
+        @Override
         public void started(ModuleInterface moduleInterface) {
             moduleInterface.setName(importerName);
             if (self != null) {
@@ -1148,7 +1155,12 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                             err.line(),
                                             err.charPositionInLine() + 1,
                                             true,
-                                            false);
+                                            false,
+                                            SyntaxDiagnostics.multilineLexicalDiagnostic(
+                                                    token,
+                                                    err.formattedMessage(),
+                                                    err.message(),
+                                                    false));
                                 }
                             }
                             case BabbleLexer.UNTERMINATED_MULTILINE_STRING,
@@ -1164,7 +1176,12 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                         err.line(),
                                         err.charPositionInLine() + 1,
                                         true,
-                                        err.atEnd());
+                                        err.atEnd(),
+                                        SyntaxDiagnostics.multilineLexicalDiagnostic(
+                                                token,
+                                                err.formattedMessage(),
+                                                err.message(),
+                                                true));
                             }
                             default -> {}
                         }
@@ -1199,23 +1216,24 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             try {
                 return parser.file();
             } catch (ParseCancellationException e) {
+                RecognitionException recognition =
+                        e.getCause() instanceof RecognitionException r ? r : null;
                 Token token =
-                        e.getCause() instanceof RecognitionException recognition
-                                        && recognition.getOffendingToken() != null
+                        recognition != null && recognition.getOffendingToken() != null
                                 ? recognition.getOffendingToken()
                                 : parser.getCurrentToken();
-                String found =
-                        switch (token.getType()) {
-                            case Token.EOF -> "end of input";
-                            case BabbleLexer.NL -> "end of line";
-                            default -> "'" + token.getText() + "'";
-                        };
+                String found = SyntaxDiagnostics.friendlyToken(token);
+                String legacyMsg = "Syntax error: unexpected " + found;
+                org.babblelang.diagnostics.Diagnostic diag =
+                        SyntaxDiagnostics.parseDiagnostic(
+                                tokens, parser, token, recognition, legacyMsg);
                 throw new ParseFailure(
-                        "Syntax error: unexpected " + found,
+                        legacyMsg,
                         token.getLine(),
                         token.getCharPositionInLine() + 1,
                         false,
-                        token.getType() == Token.EOF);
+                        token.getType() == Token.EOF,
+                        diag);
             }
         }
     }
