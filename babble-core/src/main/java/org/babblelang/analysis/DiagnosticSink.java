@@ -77,7 +77,7 @@ final class DiagnosticSink {
         return hasDiagnosticInRange(startLine, startCol, endLine, endCol);
     }
 
-    boolean hasDiagnosticIn(org.babblelang.analysis.typed.SourceSpan span) {
+    boolean hasDiagnosticIn(org.babblelang.common.SourceSpan span) {
         if (span == null || !span.hasLocation()) {
             return false;
         }

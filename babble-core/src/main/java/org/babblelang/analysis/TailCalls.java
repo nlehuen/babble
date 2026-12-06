@@ -7,7 +7,6 @@ import java.util.function.IntPredicate;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.typed.LoopId;
 import org.babblelang.analysis.typed.LoweringSink;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
@@ -15,6 +14,7 @@ import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.common.SourceSpan;
 
 /**
  * AST-free self-tail-call and non-terminating loop/recursion detector over {@link TypedProgramTree}

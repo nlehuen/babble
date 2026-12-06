@@ -108,50 +108,54 @@ public class MainTestCase {
                         "failing.ba",
                         "def a = 1\nprintln(\"before\")\nthrow exception(\"boom\")\nprintln(\"after\")");
         Run run = run("", failing);
+        Assertions.assertEquals(Main.FAILED, run.status());
+        Assertions.assertEquals(List.of("before"), run.out());
+        String failingErr = String.join("\n", run.err());
+        Assertions.assertTrue(failingErr.contains("error[E0606]: boom"), failingErr);
+        Assertions.assertTrue(failingErr.contains("--> " + failing + ":3"), failingErr);
+        // Plain format preserves legacy single-line output.
         Assertions.assertEquals(
                 new Run(
                         Main.FAILED,
                         List.of("before"),
                         List.of("Error: boom in " + failing + " at line number 3")),
-                run);
+                run("", "--error-format=plain", failing));
         // With -keep-alive, the interactive mode starts all the same, with what the script defined
         // until then.
-        Assertions.assertEquals(
-                new Run(
-                        0,
-                        List.of("before", "Error: boom in " + failing + " at line number 3", "1"),
-                        List.of()),
-                run("a\n", "-keep-alive", failing));
+        Run keepAliveRun = run("a\n", "-keep-alive", failing);
+        Assertions.assertEquals(0, keepAliveRun.status());
+        Assertions.assertEquals(List.of(), keepAliveRun.err());
+        Assertions.assertEquals("before", keepAliveRun.out().get(0));
+        Assertions.assertTrue(
+                String.join("\n", keepAliveRun.out()).contains("error[E0606]: boom"),
+                keepAliveRun.out().toString());
+        Assertions.assertEquals("1", keepAliveRun.out().get(keepAliveRun.out().size() - 1));
 
         String undeclared =
                 script(
                         "undeclared.ba",
                         "def a = 1\nprintln(\"before\")\nnosuch\nprintln(\"after\")");
-        Assertions.assertEquals(
-                new Run(
-                        Main.FAILED,
-                        List.of(),
-                        List.of(
-                                "Error: No such name: nosuch in "
-                                        + undeclared
-                                        + " at line number 3, column 1")),
-                run("", undeclared));
+        Run undRun = run("", undeclared);
+        Assertions.assertEquals(Main.FAILED, undRun.status());
+        Assertions.assertEquals(List.of(), undRun.out());
+        String undErr = String.join("\n", undRun.err());
+        Assertions.assertTrue(undErr.contains("error[E0101]: No such name: nosuch"), undErr);
+        Assertions.assertTrue(undErr.contains("--> " + undeclared + ":3:1"), undErr);
 
         String syntax = script("syntax.ba", "def a = 1\ndef = 2");
-        Assertions.assertEquals(
-                new Run(
-                        Main.FAILED,
-                        List.of(),
-                        List.of(
-                                "Error: Syntax error: unexpected '=' in "
-                                        + syntax
-                                        + " at line number 2 at column number 5")),
-                run("", syntax));
+        Run synRun = run("", syntax);
+        Assertions.assertEquals(Main.FAILED, synRun.status());
+        String synErr = String.join("\n", synRun.err());
+        Assertions.assertTrue(
+                synErr.contains("error[E0010]: Syntax error: unexpected '='"), synErr);
+        Assertions.assertTrue(synErr.contains("--> " + syntax + ":2:5"), synErr);
+
         String overflow =
                 script("overflow.ba", "def r = fn (n: int): int -> ( 1 + recurse(n + 1) )\nr(1)");
-        Assertions.assertEquals(
-                new Run(Main.FAILED, List.of(), List.of("Error: Stack overflow in " + overflow)),
-                run("", overflow));
+        Run ovfRun = run("", overflow);
+        Assertions.assertEquals(Main.FAILED, ovfRun.status());
+        String ovfErr = String.join("\n", ovfRun.err());
+        Assertions.assertTrue(ovfErr.contains("error[E0610]: Stack overflow"), ovfErr);
     }
 
     @Test
@@ -165,15 +169,26 @@ public class MainTestCase {
     @Test
     public void testTheTypeCheckerAppliesToScripts() throws Exception {
         String typed = script("typed.ba", "def x: int = \"s\"\nprintln(\"ran\")");
-        Assertions.assertEquals(
-                new Run(
-                        Main.FAILED,
-                        List.of(),
-                        List.of(
-                                "Error: Type error: expected int, got string in "
-                                        + typed
-                                        + " at line number 1, column 14")),
-                run("", typed));
+        Run rich = run("", typed);
+        Assertions.assertEquals(Main.FAILED, rich.status());
+        Assertions.assertEquals(List.of(), rich.out());
+        String richErr = String.join("\n", rich.err());
+        Assertions.assertTrue(
+                richErr.contains("error[E0201]: Type error: expected int, got string"), richErr);
+        Assertions.assertTrue(richErr.contains("--> " + typed + ":1:14"), richErr);
+        Assertions.assertTrue(richErr.contains("def x: int = \"s\""), richErr);
+
+        Run json = run("", "--error-format=json", typed);
+        Assertions.assertEquals(Main.FAILED, json.status());
+        String jsonOut = String.join("\n", json.err());
+        Assertions.assertTrue(jsonOut.contains("\"code\":\"E0201\""), jsonOut);
+        Assertions.assertTrue(jsonOut.contains("\"severity\":\"error\""), jsonOut);
+
+        Run explain = run("", "--explain", "E0201");
+        Assertions.assertEquals(0, explain.status());
+        Assertions.assertTrue(
+                String.join("\n", explain.out()).contains("E0201"), explain.out().toString());
+        Assertions.assertEquals(Main.USAGE_ERROR, run("", "--explain", "E9999").status());
     }
 
     @Test
@@ -236,7 +251,7 @@ public class MainTestCase {
         run = run("", "-compile", failing);
         Assertions.assertEquals(Main.FAILED, run.status());
         Assertions.assertTrue(
-                run.err().get(0).startsWith("Error: Cannot import nowhere.ba: no such file"),
+                run.err().get(0).contains("Cannot import nowhere.ba: no such file"),
                 run.err().toString());
 
         Assertions.assertEquals(Main.USAGE_ERROR, run("", "-compile").status());

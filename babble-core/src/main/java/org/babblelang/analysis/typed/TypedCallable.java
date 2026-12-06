@@ -2,6 +2,7 @@ package org.babblelang.analysis.typed;
 
 import java.util.List;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.common.SourceSpan;
 
 /**
  * A resolved callable in {@link TypedProgramTree}: function literal, primary class/record

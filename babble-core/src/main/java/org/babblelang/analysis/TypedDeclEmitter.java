@@ -9,7 +9,6 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
-import org.babblelang.analysis.typed.SourceSpan;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedFieldDecl;
@@ -18,6 +17,7 @@ import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypeRef;
 import org.babblelang.common.ClassShape;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.StringLiterals;
 

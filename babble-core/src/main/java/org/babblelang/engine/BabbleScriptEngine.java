@@ -1029,34 +1029,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      * The analysis warnings go to the context's error writer before anything runs, and so do the
      * type checker's diagnostics, as errors.
      */
-    private static void report(ScopeAnalysis scopes, String sourceName, ScriptContext context) {
-        Writer errors = context.getErrorWriter();
-        if (errors == null || scopes.warnings().isEmpty() && scopes.typeDiagnostics().isEmpty()) {
-            return;
-        }
-        try {
-            for (ScopeAnalysis.Warning warning : scopes.warnings()) {
-                errors.write(line("Warning", warning, sourceName));
-            }
-            for (ScopeAnalysis.Warning diagnostic : scopes.typeDiagnostics()) {
-                errors.write(line("Error", diagnostic, sourceName));
-            }
-            errors.flush();
-        } catch (IOException e) {
-            // Diagnostics that cannot be written are not worth failing the compilation for.
-        }
-    }
-
-    private static String line(String label, ScopeAnalysis.Warning warning, String sourceName) {
-        return label
-                + ": "
-                + warning.message()
-                + " in "
-                + sourceName
-                + " at line number "
-                + warning.line()
-                + (warning.column() > 0 ? ", column " + warning.column() : "")
-                + System.lineSeparator();
+    private static List<org.babblelang.diagnostics.Diagnostic> report(
+            ScopeAnalysis scopes, String sourceName, ScriptContext context) {
+        return EngineDiagnostics.report(scopes, sourceName, context);
     }
 
     /** Output written through a buffered writer must not be lost when a script fails. */
@@ -1406,7 +1381,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             throw new ScriptException(
                     new BabbleException(e.getMessage()).toString(), sourceName, e.getLine());
         }
-        report(scopes, sourceName, context);
+        List<org.babblelang.diagnostics.Diagnostic> errorDiagnostics =
+                report(scopes, sourceName, context);
         if (!scopes.typeDiagnostics().isEmpty()) {
             // Every diagnostic went to the error writer; the first one fails the compilation.
             ScopeAnalysis.Warning first = scopes.typeDiagnostics().get(0);
@@ -1414,7 +1390,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     new BabbleException(first.message()).toString(),
                     sourceName,
                     first.line(),
-                    first.column());
+                    first.column(),
+                    errorDiagnostics);
         }
         return scopes;
     }

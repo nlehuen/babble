@@ -165,9 +165,10 @@ public class BabblecTestCase {
         Assertions.assertEquals(1, run.status());
         Assertions.assertEquals("started" + System.lineSeparator(), run.out());
         Assertions.assertTrue(
-                run.err()
-                        .contains(
-                                "Error: Type error: expected int, got null in lib/broken.ba at line number 2"),
+                run.err().contains("error[E0604]: Type error: expected int, got null")
+                        && run.err().contains("--> lib/broken.ba:2")
+                        && run.err().contains("at y (lib/broken.ba:2)")
+                        && run.err().contains("at <module> (main.ba:2)"),
                 run.err());
     }
 
@@ -291,9 +292,8 @@ public class BabblecTestCase {
         Run run = runWithBabble("app.jar", "c");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
-                run.err()
-                        .contains(
-                                "Error: Type error: expected int, got null in lib/c.ba at line number 5"),
+                run.err().contains("error[E0604]: Type error: expected int, got null")
+                        && run.err().contains("--> lib/c.ba:5"),
                 run.err());
 
         run = runWithBabble("app.jar", "bad");
@@ -301,18 +301,18 @@ public class BabblecTestCase {
         Assertions.assertTrue(
                 run.err()
                         .contains(
-                                "Error: Cannot import lib/bad.ba: Syntax error: unexpected end of input in lib/bad.ba at line number 2"),
+                                "Cannot import lib/bad.ba: Syntax error: unexpected end of input in lib/bad.ba at line number 2"),
                 run.err());
 
         run = runWithBabble("app.jar", "nope");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
-                run.err().contains("Error: Cannot import lib/nope.ba: no such file: "), run.err());
+                run.err().contains("Cannot import lib/nope.ba: no such file: "), run.err());
 
         run = runWithBabble("app.jar", "../../outside");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
-                run.err().contains("Error: Cannot import lib/../../outside.ba: no such module"),
+                run.err().contains("Cannot import lib/../../outside.ba: no such module"),
                 run.err());
     }
 

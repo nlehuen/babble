@@ -159,6 +159,37 @@ public final class Babblec {
             List<Path> searchPath,
             Boolean allowStdOverride)
             throws ScriptException, IOException {
+        return compileWasm(
+                main,
+                root,
+                outWasm,
+                target,
+                context,
+                optLevel,
+                false,
+                true,
+                wasmOpt,
+                searchPath,
+                allowStdOverride);
+    }
+
+    /**
+     * Compiles a Babble program ahead of time to a WebAssembly 3.0 {@code .wasm} module with
+     * explicit {@code -dbg} and {@code embedSourcesContent} options ({@code BIP062-D9}).
+     */
+    public static int compileWasm(
+            Path main,
+            Path root,
+            Path outWasm,
+            CompilationTarget target,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            boolean wasmOpt,
+            List<Path> searchPath,
+            Boolean allowStdOverride)
+            throws ScriptException, IOException {
         return compile(
                         AotRequest.wasmModule(
                                 target,
@@ -167,6 +198,8 @@ public final class Babblec {
                                 outWasm,
                                 context,
                                 optLevel,
+                                debug,
+                                embedSourcesContent,
                                 wasmOpt,
                                 searchPath,
                                 allowStdOverride))

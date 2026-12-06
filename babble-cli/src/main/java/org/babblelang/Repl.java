@@ -6,7 +6,10 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import javax.script.ScriptException;
+import org.babblelang.diagnostics.SourceLookup;
 import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.TypeCheckException;
 import org.babblelang.repl.LineSource;
@@ -31,6 +34,7 @@ public final class Repl {
             An input continues on the next line while it is incomplete: inside
             parentheses, or after an operator, a comma, "=", "->", "then" or "else".
               :help          this text
+              :explain CODE  detailed explanation and examples for a diagnostic code
               :type expr     the type of an expression, without running it
               :load file.ba  runs a file, as if it was typed: what it defines stays
               :cancel        drop the input being typed (or Ctrl-C)
@@ -46,6 +50,9 @@ public final class Repl {
     private final LineSource in;
     private final PrintWriter out;
     private final boolean prompts;
+    private final CliDiagnostics diagnostics;
+    private final Map<String, String> sourceCache;
+    private final SourceLookup sourceLookup;
 
     /**
      * @param session whose context should write to {@code out}
@@ -59,10 +66,34 @@ public final class Repl {
      * @param banner whether to print the banner: the source shows the prompts, if any
      */
     public Repl(BabbleSession session, LineSource in, PrintWriter out, boolean banner) {
+        this(session, in, out, banner, CliDiagnostics.fromDefaults(banner), new LinkedHashMap<>());
+    }
+
+    Repl(
+            BabbleSession session,
+            BufferedReader in,
+            PrintWriter out,
+            boolean prompts,
+            CliDiagnostics diagnostics,
+            Map<String, String> sourceCache) {
+        this(session, new PlainInput(in, out, prompts), out, prompts, diagnostics, sourceCache);
+    }
+
+    Repl(
+            BabbleSession session,
+            LineSource in,
+            PrintWriter out,
+            boolean banner,
+            CliDiagnostics diagnostics,
+            Map<String, String> sourceCache) {
         this.session = session;
         this.in = in;
         this.out = out;
         this.prompts = banner;
+        this.diagnostics = diagnostics != null ? diagnostics : CliDiagnostics.fromDefaults(banner);
+        this.sourceCache = sourceCache != null ? sourceCache : new LinkedHashMap<>();
+        this.sourceLookup = CliDiagnostics.buildSourceLookup(this.sourceCache, null);
+        this.diagnostics.configureContext(session.context(), this.sourceLookup);
     }
 
     /** Reads and evaluates inputs until {@code :quit} or the end of the input. */
@@ -120,6 +151,7 @@ public final class Repl {
             }
             case ":cancel" -> input.setLength(0);
             case ":help" -> out.println(HELP);
+            case ":explain" -> CliDiagnostics.printExplain(argument, out, out);
             case ":type", ":t" -> type(argument);
             case ":load", ":l" -> load(argument);
             default -> out.println("Unknown command: " + command + " (:help lists them)");
@@ -129,6 +161,7 @@ public final class Repl {
     }
 
     private void evaluate(String source) {
+        sourceCache.put("<input>", source);
         try {
             Object value = session.eval(source);
             if (value != null) {
@@ -137,9 +170,9 @@ public final class Repl {
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            out.println("Error: " + message(e));
+            diagnostics.printScriptException(e, sourceLookup, out, true);
         } catch (StackOverflowError e) {
-            out.println("Error: Stack overflow");
+            diagnostics.printStackOverflow(e, null, sourceLookup, out);
         } catch (RuntimeException e) {
             out.println("Error: " + e);
         }
@@ -152,13 +185,14 @@ public final class Repl {
             out.println(":type needs a complete expression: :type 1 + 2");
             return;
         }
+        sourceCache.put("<input>", source);
         try {
             String type = session.typeOf(source);
             out.println(type != null ? type : "No type: " + source);
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            out.println("Error: " + message(e));
+            diagnostics.printScriptException(e, sourceLookup, out, true);
         } catch (RuntimeException e) {
             out.println("Error: " + e);
         }
@@ -188,14 +222,15 @@ public final class Repl {
         if (BabbleSession.classify(source) == BabbleSession.Input.EMPTY) {
             return;
         }
+        sourceCache.put(file, source);
         try {
             session.eval(source, file);
         } catch (TypeCheckException e) {
             // Its diagnostics are already written.
         } catch (ScriptException e) {
-            out.println("Error: " + withoutClassNames(e.getMessage()));
+            diagnostics.printScriptException(e, sourceLookup, out, false);
         } catch (StackOverflowError e) {
-            out.println("Error: Stack overflow in " + file);
+            diagnostics.printStackOverflow(e, file, sourceLookup, out);
         } catch (RuntimeException e) {
             out.println("Error: " + e);
         }

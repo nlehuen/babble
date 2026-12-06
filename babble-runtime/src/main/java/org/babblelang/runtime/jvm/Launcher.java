@@ -8,15 +8,20 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.concurrent.ConcurrentHashMap;
+import org.babblelang.common.BabbleFrame;
+import org.babblelang.common.DebugIndex;
 import org.babblelang.common.LogicalPaths;
+import org.babblelang.common.SourceSpan;
 
 /**
  * The main class of a program {@code babblec} compiled into a jar (BIP006 §5.3): it runs the main
@@ -237,14 +242,88 @@ public final class Launcher {
             return 0;
         } catch (StackOverflowError e) {
             flush();
-            err.println("Error: Stack overflow in " + main.displayName());
+            reportFailure(e, main.displayName(), this.errOut);
         } catch (Throwable t) {
             flush();
-            err.println("Error: " + message(t));
+            reportFailure(t, main.displayName(), this.errOut);
         } finally {
             flush();
         }
         return FAILED;
+    }
+
+    private void reportFailure(Throwable t, String mainDisplayName, PrintWriter err) {
+        String diagProp =
+                System.getProperty("babble.diagnostics", "rich").trim().toLowerCase(Locale.ROOT);
+        BabbleStackTrace.Mode traceMode = BabbleStackTrace.resolveMode();
+        String message = RuntimeDiagnosticFormat.extractMessage(t);
+        SourceSpan span =
+                BabbleStackTrace.extractInnermostSpan(
+                        t, mainDisplayName, 0, this::programSourceName, this::debugIndexForClass);
+        List<BabbleFrame> frames =
+                traceMode == BabbleStackTrace.Mode.NONE
+                        ? List.of()
+                        : BabbleStackTrace.extractFrames(
+                                t, this::programSourceName, this::debugIndexForClass);
+
+        if ("plain".equals(diagProp)) {
+            err.println(RuntimeDiagnosticFormat.formatPlain(message, span));
+            if (!frames.isEmpty()) {
+                err.println(BabbleStackTrace.formatFrames(frames, true));
+            }
+            if (traceMode == BabbleStackTrace.Mode.FULL) {
+                err.println(BabbleStackTrace.formatRawJvmStack(t));
+            }
+            return;
+        }
+        String code = RuntimeDiagnosticFormat.classifyCode(t);
+        String label = RuntimeDiagnosticFormat.classifyLabel(code);
+        if ("json".equals(diagProp)) {
+            err.println(RuntimeDiagnosticFormat.formatJson(code, message, span, label, frames));
+            return;
+        }
+        String sourceText = loadSourceText(span);
+        boolean ansi = useAnsiColor();
+        err.println(
+                RuntimeDiagnosticFormat.formatRich(
+                        code, message, span, label, sourceText, frames, ansi, true));
+        if (traceMode == BabbleStackTrace.Mode.FULL) {
+            err.println(BabbleStackTrace.formatRawJvmStack(t));
+        }
+    }
+
+    private DebugIndex debugIndexForClass(String className) {
+        return DebugIndex.loadForClassName(className, classLoader);
+    }
+
+    private String loadSourceText(SourceSpan span) {
+        if (span == null || span.sourceName() == null || !span.hasLocation()) {
+            return null;
+        }
+        try {
+            Path candidate = root().resolve(span.sourceName()).normalize();
+            if (Files.isRegularFile(candidate)) {
+                return Files.readString(candidate);
+            }
+        } catch (Exception ignored) {
+            // Source file not present on disk for standalone jar: render without excerpt.
+        }
+        return null;
+    }
+
+    private static boolean useAnsiColor() {
+        String prop = System.getProperty("babble.color", "auto").trim().toLowerCase(Locale.ROOT);
+        if ("always".equals(prop)) {
+            return true;
+        }
+        if ("never".equals(prop)) {
+            return false;
+        }
+        String noColor = System.getenv("NO_COLOR");
+        if (noColor != null && !noColor.isEmpty()) {
+            return false;
+        }
+        return System.console() != null;
     }
 
     private void flush() {
@@ -282,38 +361,6 @@ public final class Launcher {
                                 MethodType.methodType(
                                         Object.class, ScriptRuntime.class, Namespace.class));
         Object ignored = (Object) run.invokeExact(runtime, root);
-    }
-
-    /**
-     * What the engine would say: the message, and the program's innermost line, from the stack
-     * trace's frames of the program's classes, whose source files are module names.
-     */
-    private String message(Throwable t) {
-        String message;
-        if (t instanceof BabbleException) {
-            message = t.getMessage();
-        } else if (t instanceof ThrownException te) {
-            message = ErrorFormat.format(te.value());
-        } else if (t instanceof ArrayStoreException
-                || t instanceof ArrayIndexOutOfBoundsException
-                || t instanceof NegativeArraySizeException) {
-            message = ErrorFormat.formatThrowable(t);
-        } else {
-            message = ErrorFormat.formatJavaException(t);
-        }
-        for (StackTraceElement frame : t.getStackTrace()) {
-            if (frame.getLineNumber() >= 0) {
-                String sourceName = programSourceName(frame.getClassName());
-                if (sourceName != null) {
-                    return message
-                            + " in "
-                            + sourceName
-                            + " at line number "
-                            + frame.getLineNumber();
-                }
-            }
-        }
-        return message;
     }
 
     private String programSourceName(String className) {

@@ -9,6 +9,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.common.SourceSpan;
 
 /**
  * Canonical, AST-free structured typed expression hierarchy ({@code BIP053-I1}, {@code BIP053-D8}).

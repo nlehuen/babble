@@ -1,6 +1,7 @@
 package org.babblelang.analysis.typed;
 
 import java.util.Arrays;
+import org.babblelang.common.SourceSpan;
 
 /**
  * The source of one file and the character offsets of the tokens the parser kept (no whitespace, no

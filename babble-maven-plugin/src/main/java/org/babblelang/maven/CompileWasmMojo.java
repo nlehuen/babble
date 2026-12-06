@@ -49,6 +49,10 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
     @Parameter(property = "babble.wasmOpt", defaultValue = "false")
     private boolean wasmOpt;
 
+    /** Embed {@code sourcesContent} inside emitted {@code .wasm.map} when {@code debug=true}. */
+    @Parameter(property = "babble.embedSourcesContent", defaultValue = "true")
+    private boolean embedSourcesContent = true;
+
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         if (skip) {
@@ -67,7 +71,9 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
         }
         Path outWasm = outputFile.toPath().toAbsolutePath().normalize();
         StringWriter errorBuffer = new StringWriter();
-        ScriptContext context = newDiagnosticContext(errorBuffer);
+        java.util.List<org.babblelang.diagnostics.Diagnostic> captured =
+                new java.util.ArrayList<>();
+        ScriptContext context = newDiagnosticContext(errorBuffer, captured, sourceRoot);
         try {
             Files.createDirectories(outWasm.getParent());
             AotRequest request =
@@ -78,11 +84,13 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
                             outWasm,
                             context,
                             optLevel,
+                            debug,
+                            embedSourcesContent,
                             wasmOpt,
                             resolvedSearchPaths(List.of()),
                             allowStdOverride);
             AotResult result = Babblec.compile(request);
-            logCapturedDiagnostics(errorBuffer, false);
+            logCapturedDiagnostics(errorBuffer, captured, sourceRoot, false);
             getLog().info(
                             "Compiled Babble WebAssembly module ("
                                     + result.moduleCount()
@@ -93,7 +101,7 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
                                     + "): "
                                     + outWasm);
         } catch (ScriptException e) {
-            logCapturedDiagnostics(errorBuffer, true);
+            logCapturedDiagnostics(errorBuffer, captured, sourceRoot, true);
             throw new MojoFailureException(
                     "Babble WebAssembly compilation failed: " + e.getMessage(), e);
         } catch (IOException e) {
