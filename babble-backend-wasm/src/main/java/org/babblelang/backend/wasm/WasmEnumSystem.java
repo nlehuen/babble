@@ -499,9 +499,8 @@ public final class WasmEnumSystem {
 
     private static boolean isPureEnumTypeReceiver(HirExpr recv) {
         return recv == null
-                || recv instanceof HirExpr.NameRead
+                || (recv instanceof HirExpr.NameRead nr && nr.definitelyDefined())
                 || recv instanceof HirExpr.VarRead
-                || recv instanceof HirExpr.ThisRef
                 || recv instanceof HirExpr.ModuleExportGet;
     }
 

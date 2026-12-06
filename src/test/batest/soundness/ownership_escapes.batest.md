@@ -603,3 +603,51 @@ def AliasEscapeIter = class () implements java.util.Iterator of int (
 ```error
 Function next violates shallow guarantee of axiom java.util.Iterator.next
 ```
+
+## Throwing supertype holding mut borrowed value must not escape via narrower catch
+
+```babble
+def Base = interface ()
+def Box = class (var v: int) implements Base ()
+var leaked: mut shared Box? = null
+def steal = fn io (p: mut Box) -> (
+    def a: mut Base = p
+    try (
+        if false then (throw Box(1)) else (throw a)
+    ) catch e: Box then (
+        leaked = e
+    ) catch e then (())
+)
+def local = Box(10)
+steal(local)
+leaked!.v = 99
+println(local.v)
+```
+
+```error
+Borrowed parameter p escapes via outer variable leaked: mark parameter as shared p
+```
+
+## Throwing supertype holding const borrowed value must not launder into shared frozen global
+
+```babble
+def Base = interface ()
+def Box = class (var v: int) implements Base ()
+var frozenLeak: shared Box? = null
+def stealFrozen = fn io (p: Box) -> (
+    def a: Base = p
+    try (
+        if false then (throw freeze(Box(1))) else (throw a)
+    ) catch e: Box then (
+        frozenLeak = e
+    ) catch e then (())
+)
+def m = Box(10)
+stealFrozen(m)
+m.v = 99
+println(frozenLeak!.v)
+```
+
+```error
+Borrowed parameter p escapes via outer variable frozenLeak: mark parameter as shared p
+```

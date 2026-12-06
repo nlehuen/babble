@@ -41,6 +41,8 @@ interface EffectHost {
 
     boolean isCatchSubtype(Type thrown, Type caught);
 
+    boolean catchesMayOverlap(Type thrown, Type caught);
+
     boolean isErasedOrCovariantNarrow(Type before, Type target);
 
     Type projectToJava(Type type, Class<?> target);

@@ -69,10 +69,17 @@ final class EffectFlowState {
     /** Immutable snapshot of the flow-sensitive heap + environment for {@link StructuredFlow}. */
     @CheckReturnValue
     record FlowSnapshot(
-            AliasHeap heap, Map<Object, ValueRef> env, Map<Object, Capability> bindingCaps) {
+            AliasHeap heap,
+            Map<Object, ValueRef> env,
+            Map<Object, Capability> bindingCaps,
+            Map<Object, Capability> narrowCaps) {
 
         FlowSnapshot copy() {
-            return new FlowSnapshot(heap, new HashMap<>(env), new HashMap<>(bindingCaps));
+            return new FlowSnapshot(
+                    heap,
+                    new HashMap<>(env),
+                    new HashMap<>(bindingCaps),
+                    narrowCaps.isEmpty() ? Map.of() : new HashMap<>(narrowCaps));
         }
 
         static FlowSnapshot join(FlowSnapshot a, FlowSnapshot b, boolean widen) {
@@ -80,7 +87,26 @@ final class EffectFlowState {
                     widen ? AliasHeap.widen(a.heap, b.heap) : AliasHeap.join(a.heap, b.heap);
             Map<Object, ValueRef> mergedEnv = mergeEnvs(a.env, b.env);
             Map<Object, Capability> mergedCaps = mergeCaps(a.bindingCaps, b.bindingCaps);
-            return new FlowSnapshot(mergedHeap, mergedEnv, mergedCaps);
+            Map<Object, Capability> mergedNarrow = mergeNarrowCaps(a.narrowCaps, b.narrowCaps);
+            return new FlowSnapshot(mergedHeap, mergedEnv, mergedCaps, mergedNarrow);
+        }
+
+        static Map<Object, Capability> mergeNarrowCaps(
+                Map<Object, Capability> a, Map<Object, Capability> b) {
+            if (a.isEmpty() || b.isEmpty()) {
+                return Map.of();
+            }
+            Map<Object, Capability> out = null;
+            for (Map.Entry<Object, Capability> e : a.entrySet()) {
+                Capability cb = b.get(e.getKey());
+                if (cb != null) {
+                    if (out == null) {
+                        out = new HashMap<>();
+                    }
+                    out.put(e.getKey(), Capability.join(e.getValue(), cb));
+                }
+            }
+            return out != null ? out : Map.of();
         }
 
         static Map<Object, Capability> mergeCaps(
@@ -123,7 +149,8 @@ final class EffectFlowState {
         static boolean same(FlowSnapshot a, FlowSnapshot b) {
             return a.heap.equals(b.heap)
                     && a.env.equals(b.env)
-                    && a.bindingCaps.equals(b.bindingCaps);
+                    && a.bindingCaps.equals(b.bindingCaps)
+                    && a.narrowCaps.equals(b.narrowCaps);
         }
     }
 
@@ -210,13 +237,21 @@ final class EffectFlowState {
         Object discardedExprKey;
 
         FlowSnapshot snapshot() {
-            return new FlowSnapshot(heap, new HashMap<>(env), new HashMap<>(bindingCaps));
+            return new FlowSnapshot(
+                    heap,
+                    new HashMap<>(env),
+                    new HashMap<>(bindingCaps),
+                    narrowCaps.isEmpty() ? Map.of() : new HashMap<>(narrowCaps));
         }
 
         void restore(FlowSnapshot saved) {
             this.heap = saved.heap();
             this.env = new HashMap<>(saved.env());
             this.bindingCaps = new HashMap<>(saved.bindingCaps());
+            this.narrowCaps =
+                    saved.narrowCaps().isEmpty()
+                            ? new HashMap<>()
+                            : new HashMap<>(saved.narrowCaps());
         }
 
         Capability constBackedCursorCap(ValueRef ref) {

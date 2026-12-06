@@ -389,8 +389,26 @@ record CallContract(
                 BitSet returnParams,
                 boolean returnExternal,
                 Set<Object> returnedFrameLocals,
-                boolean purePreserveFresh)
-                implements ReturnRecipe {}
+                boolean purePreserveFresh,
+                Capability constBackedCursorCap)
+                implements ReturnRecipe {
+            SummaryFlow(
+                    boolean known,
+                    boolean returnThis,
+                    BitSet returnParams,
+                    boolean returnExternal,
+                    Set<Object> returnedFrameLocals,
+                    boolean purePreserveFresh) {
+                this(
+                        known,
+                        returnThis,
+                        returnParams,
+                        returnExternal,
+                        returnedFrameLocals,
+                        purePreserveFresh,
+                        null);
+            }
+        }
 
         record External(boolean joinRecv, BitSet joinArgs) implements ReturnRecipe {}
 
@@ -434,13 +452,22 @@ record CallContract(
                 Set<Object> locals = Collections.newSetFromMap(new IdentityHashMap<>());
                 locals.addAll(sa.returnedFrameLocals());
                 locals.addAll(sb.returnedFrameLocals());
+                Capability cursorCap =
+                        sa.constBackedCursorCap() == null
+                                ? sb.constBackedCursorCap()
+                                : (sb.constBackedCursorCap() == null
+                                        ? sa.constBackedCursorCap()
+                                        : Capability.join(
+                                                sa.constBackedCursorCap(),
+                                                sb.constBackedCursorCap()));
                 return new SummaryFlow(
                         sa.known() && sb.known(),
                         sa.returnThis() || sb.returnThis(),
                         merged,
                         sa.returnExternal() || sb.returnExternal(),
                         locals,
-                        sa.purePreserveFresh() && sb.purePreserveFresh());
+                        sa.purePreserveFresh() && sb.purePreserveFresh(),
+                        cursorCap);
             }
             BitSet args = new BitSet();
             boolean recv = collectMentioned(a, args) | collectMentioned(b, args);

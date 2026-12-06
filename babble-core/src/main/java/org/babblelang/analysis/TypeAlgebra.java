@@ -449,6 +449,12 @@ final class TypeAlgebra {
                 return id(sup == Type.NULL);
             }
             if (sup == Type.ANY) {
+                if (mode != RelateMode.RUNTIME_EXACT
+                        && sub instanceof Type.JavaInstance subJava
+                        && BuiltinAxioms.current()
+                                .violatesAnyCuratedSupertypeEffects(subJava.type())) {
+                    return null;
+                }
                 return ID;
             }
             if (mode == RelateMode.ASSIGNABLE
@@ -1265,11 +1271,12 @@ final class TypeAlgebra {
         if (from == Type.NULL || to == Type.NULL) {
             return from == to;
         }
-        if (from instanceof Type.TypeVar
-                || to instanceof Type.TypeVar
-                || from == Type.ANY
-                || to == Type.ANY) {
+        if (from instanceof Type.TypeVar || to instanceof Type.TypeVar || from == Type.ANY) {
             return true;
+        }
+        if (to == Type.ANY) {
+            return !(from instanceof Type.JavaInstance fj
+                    && BuiltinAxioms.current().violatesAnyCuratedSupertypeEffects(fj.type()));
         }
         if (Type.isNumericScalar(from) && Type.isNumericScalar(to)) {
             return Type.numericRank(from) <= Type.numericRank(to);
@@ -1335,20 +1342,10 @@ final class TypeAlgebra {
             return !(Type.containsNull(elem) && Type.isPrimitiveScalar(elemBase));
         }
         if (base instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
-            for (Type arg : inst.typeArguments()) {
-                if (!arg.equals(Type.NULLABLE_ANY)) {
-                    return true;
-                }
-            }
-            return false;
+            return true;
         }
         if (base instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
-            for (Type arg : ji.typeArguments()) {
-                if (!arg.equals(Type.NULLABLE_ANY)) {
-                    return true;
-                }
-            }
-            return false;
+            return true;
         }
         return false;
     }

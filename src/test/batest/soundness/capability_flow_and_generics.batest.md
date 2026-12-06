@@ -670,3 +670,94 @@ def V = record (n: int) ()
 def readBoth = fn (c: I1 & I2, v: V): int -> (c.x + c.y + v.n)
 assert(readBoth(C(1, 2), V(3)) == 6)
 ```
+
+## Raw `is list` narrowing must downgrade mutability to prevent heap pollution
+
+```babble
+def xs: mut shared list of string = list of string ("hello")
+def a: mut shared any = xs
+if a is list then (a.add(42))
+println(xs.get(1).length())
+```
+
+```error
+Cannot call mut method add on const borrowed value
+```
+
+## Raw `as GBox` cast must downgrade mutability to prevent generic class pollution
+
+```babble
+def GBox of T = class (var v: T) ()
+def b: mut shared GBox of string = GBox of string ("hi")
+def a: mut shared any = b
+def c = a as GBox
+c.v = 42
+println(b.v.length())
+```
+
+```error
+Cannot assign to field .v through const borrowed reference
+```
+
+## Class returning mut shared container of T must not be read-only covariant in T
+
+```babble
+def Holder of T = class (
+    def getMut: fn volatile (): mut shared list of T
+) (
+    def leak = fn volatile (): mut shared list of T -> (this.getMut())
+)
+def corrupt = fn io (h: Holder of any) -> (h.leak().add(42))
+def ss: mut shared list of string = list of string ("ok")
+def h = Holder of string (fn volatile (): mut shared list of string -> (ss))
+corrupt(h)
+```
+
+```error
+Type error: expected Holder(any), got Holder(string)
+```
+
+## While condition erased narrowing must downgrade array capability to const
+
+```babble
+def arr: mut shared array of string = array.of("hello")
+def a: mut shared any = arr
+while a is array of any? then (
+    a.set(0, null)
+    break
+)
+println(arr.get(0).length())
+```
+
+```error
+Cannot call mut method set on const borrowed value
+```
+
+## Short-circuit `and` erased narrowing must downgrade array capability to const
+
+```babble
+def arr: mut shared array of string = array.of("hello")
+def a: mut shared any = arr
+def _ = (a is array of any?) and (a.set(0, null); true)
+println(arr.get(0).length())
+```
+
+```error
+Cannot call mut method set on const borrowed value
+```
+
+## Early-exit `if` erased narrowing must keep downgraded capability after branch
+
+```babble
+def poke = fn (a: mut shared any) -> (
+    if a is array of any? then (()) else (return null)
+    a.set(0, null)
+)
+def arr: mut shared array of string = array.of("hello")
+poke(arr)
+println(arr.get(0).length())
+```
+
+```error
+Cannot call mut method set on const borrowed value
+```

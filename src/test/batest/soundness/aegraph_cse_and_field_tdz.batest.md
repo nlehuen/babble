@@ -54,3 +54,21 @@ Bad()
 ```error
 Member used before definition: x
 ```
+
+## CSE must not hoist field load across side-effecting block subexpression at -O2
+
+```babble
+def Box = class () (var v: int = 1)
+def bump = fn (b: mut Box): int -> (b.v = 2; 10)
+def f = fn (): int -> (
+    def b = Box()
+    def a = (bump(b); 1) + b.v
+    def c = b.v
+    a * 10 + c
+)
+println(f())
+```
+
+```stdout
+32
+```

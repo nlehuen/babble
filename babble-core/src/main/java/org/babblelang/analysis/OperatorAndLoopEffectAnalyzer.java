@@ -59,7 +59,7 @@ final class OperatorAndLoopEffectAnalyzer {
         final boolean loopDiscarded = ctx == w.flow.discardedExprKey;
         final ValueRef loopElemRef = elemRef;
         Capability rawElemCap =
-                resolveForElementCapability(ec, iterType, iterEval.cap(), loopVarType);
+                resolveForElementCapability(ec, w, iterType, iterEval.cap(), loopVarType, info);
         Type seqElemType = ec.host.extractSequenceElement(iterType);
         final Capability loopElemCap =
                 EffectEscapeRules.adaptSamBranchCap(rawElemCap, seqElemType, loopVarType);
@@ -186,7 +186,12 @@ final class OperatorAndLoopEffectAnalyzer {
     }
 
     private static Capability resolveForElementCapability(
-            EffectChecker ec, Type iterType, Capability iterCap, Type elemType) {
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            Type iterType,
+            Capability iterCap,
+            Type elemType,
+            TypedExpr.ForInfo info) {
         if (elemType == null
                 || elemType == Type.ERROR
                 || ec.javaResolver.isDeeplyImmutable(elemType)) {
@@ -201,14 +206,78 @@ final class OperatorAndLoopEffectAnalyzer {
                 c = Capability.adapt(iterCap, cc.typeArgCapabilities().get(0));
             } else if (m instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
                 c = Capability.adapt(iterCap, ji.typeArgCapabilities().get(0));
-            } else if (m instanceof Type.Instance inst && !inst.typeArgCapabilities().isEmpty()) {
-                c = Capability.adapt(iterCap, inst.typeArgCapabilities().get(0));
+            } else if (m instanceof Type.Instance inst) {
+                c = resolveBabbleIterableElemCap(ec, w, inst, iterCap, info);
             }
             if (c != null) {
                 joined = joined == null ? c : Capability.join(joined, c);
             }
         }
         return joined != null ? joined : Capability.CONST_BORROWED;
+    }
+
+    private static Capability resolveBabbleIterableElemCap(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            Type.Instance inst,
+            Capability iterCap,
+            TypedExpr.ForInfo info) {
+        Type.Instance babbleIter = null;
+        Type.Function iterFn = null;
+        Type.Function nextFn = null;
+        if (info != null && info.kind() != LoweringTargets.ForKind.DYNAMIC_UNION) {
+            babbleIter = info.babbleIterator();
+            iterFn = info.iteratorFn();
+            nextFn = info.nextFn();
+        } else {
+            TypeChecker.ForIterableInfo sub = ec.host.resolveForIterableInfo(inst);
+            if (sub != null) {
+                babbleIter = sub.babbleIterator();
+                iterFn = sub.iteratorFn();
+                nextFn = sub.nextFn();
+            }
+        }
+        if (babbleIter == null
+                && iterFn != null
+                && iterFn.result() instanceof Type.JavaInstance ji
+                && !ji.typeArgCapabilities().isEmpty()) {
+            return Capability.adapt(iterCap, ji.typeArgCapabilities().get(0));
+        }
+        Type.Instance iterInst = babbleIter != null ? babbleIter : inst;
+        if (iterInst != null && !iterInst.typeArguments().isEmpty()) {
+            TypeDescriptor.Member mem = ec.host.findMember(iterInst.descriptor(), "next");
+            if (mem != null) {
+                Type rawMemberType = ec.host.memberType(iterInst.descriptor(), mem);
+                if (rawMemberType instanceof Type.Function rawFn
+                        && (rawFn.returnCapability() == Capability.CONST_BORROWED
+                                || rawFn.returnCapability() == Capability.CONST_SHARED)) {
+                    Type baseRet = Type.withoutNull(rawFn.result());
+                    if (baseRet instanceof Type.TypeVar tv) {
+                        int idx = iterInst.descriptor().typeParameters.indexOf(tv.name());
+                        if (idx >= 0 && idx < iterInst.typeArgCapabilities().size()) {
+                            return Capability.adapt(
+                                    iterCap, iterInst.typeArgCapabilities().get(idx));
+                        }
+                    }
+                }
+            }
+        }
+        if (nextFn != null) {
+            int cid = w.tree.typingFacts().functionLiteralId(nextFn);
+            EffectChecker.CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
+            Capability retCap = nextFn.returnCapability();
+            if (sum != null && sum.returnCapability() != null) {
+                var tc = w.tree.callable(cid);
+                if (tc != null && tc.declaredReturnType() == null) {
+                    retCap = sum.returnCapability();
+                }
+            }
+            if (retCap == null) {
+                retCap = Capability.CONST_BORROWED;
+            }
+            return retCap.isUnique() ? retCap : Capability.adapt(iterCap, retCap);
+        }
+        return Capability.CONST_BORROWED;
     }
 
     static EvalResult checkCompoundAssignEffects(
@@ -497,35 +566,34 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.accum.throwsJavaError = true;
             }
         }
-        if (argExpr != null && tf.forwardedEffectParams().contains(0)) {
-            Type argT = w.effectiveType(argExpr);
-            for (Type member : Type.membersOf(Type.withoutNull(argT))) {
-                if (member instanceof Type.Function cbFn) {
-                    int cbCid = w.tree.typingFacts().functionLiteralId(cbFn);
-                    EffectChecker.CallableSummary cbSum =
-                            cbCid > 0 ? ec.summaries.get(cbCid) : null;
-                    if (cbSum != null) {
-                        w.applyCallableSummaryEffects(cbSum);
-                    } else {
-                        w.applyEffects(cbFn.effects());
-                        if (!cbFn.effects().isNothrow()) {
-                            w.accum.throwsJavaError = true;
+        for (int fIdx : tf.forwardedEffectParams()) {
+            if (fIdx == 0 && argExpr != null) {
+                Type argT = w.effectiveType(argExpr);
+                for (Type member : Type.membersOf(Type.withoutNull(argT))) {
+                    if (member instanceof Type.Function cbFn) {
+                        int cbCid = w.tree.typingFacts().functionLiteralId(cbFn);
+                        EffectChecker.CallableSummary cbSum =
+                                cbCid > 0 ? ec.summaries.get(cbCid) : null;
+                        if (cbSum != null) {
+                            w.applyCallableSummaryEffects(cbSum);
+                        } else {
+                            w.applyEffects(cbFn.effects());
+                            if (!cbFn.effects().isNothrow()) {
+                                w.accum.throwsJavaError = true;
+                            }
                         }
+                    } else {
+                        w.applyEffects(EffectSet.EMPTY);
                     }
-                } else {
-                    w.applyEffects(EffectSet.EMPTY);
                 }
-            }
-        } else if (argExpr == null
-                && !tf.forwardedEffectParams().isEmpty()
-                && !tf.parameters().isEmpty()) {
-            for (int fIdx : tf.forwardedEffectParams()) {
-                if (fIdx < tf.parameters().size()
-                        && tf.parameters().get(fIdx).type() instanceof Type.Function cbFn) {
-                    w.applyEffects(cbFn.effects());
-                } else {
-                    w.applyEffects(EffectSet.EMPTY);
+            } else if (fIdx < tf.parameters().size()
+                    && tf.parameters().get(fIdx).type() instanceof Type.Function cbFn) {
+                w.applyEffects(cbFn.effects());
+                if (!cbFn.effects().isNothrow()) {
+                    w.accum.throwsJavaError = true;
                 }
+            } else {
+                w.applyEffects(EffectSet.EMPTY);
             }
         }
         AliasHeap preCallHeap = w.flow.heap;

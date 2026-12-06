@@ -206,9 +206,16 @@ public final class InterpretedEnumConstant
     public String toString() {
         ClassShape shape = babbleClass.shape();
         int idx = shape.memberIndex("toString");
-        if (idx >= 0 && shape.isMethod(idx) && members[idx] instanceof BabbleFunction fn) {
-            Object r = fn.invoke(this, runtime, Arguments.NONE, null, TO_STRING_SITE);
-            return ErrorFormat.format(r);
+        if (idx >= 0 && shape.isMethod(idx)) {
+            Object v = members[idx];
+            if (v instanceof BabbleFunction fn && fn.minArity() == 0) {
+                Object r = fn.invoke(this, runtime, Arguments.NONE, null, TO_STRING_SITE);
+                return ErrorFormat.format(r);
+            }
+            if (v instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
+                Object r = ov.bind(this).call(runtime, Arguments.NONE, null, TO_STRING_SITE);
+                return ErrorFormat.format(r);
+            }
         }
         return name;
     }

@@ -585,6 +585,21 @@ final class EffectChecker {
     /** Frame locals of enclosing functions that each closure callableId may return. */
     final Map<Integer, Set<BindingId>> returnedFrameLocals = new HashMap<>();
 
+    /** Backing const capability of any cursor returned by each callableId. */
+    final Map<Integer, Capability> returnedConstBackedCursors = new HashMap<>();
+
+    void recordReturnedConstBackedCursor(int callableId, Capability cap) {
+        if (callableId <= 0 || cap == null || cap.isMut()) {
+            return;
+        }
+        Capability prev = returnedConstBackedCursors.get(callableId);
+        Capability next = prev == null ? cap : Capability.join(prev, cap);
+        if (!next.equals(prev)) {
+            returnedConstBackedCursors.put(callableId, next);
+            encapsulatedFieldsChanged = true;
+        }
+    }
+
     /** Outer declarations mutated by each closure callableId, mapped to {@code shallow}. */
     final Map<Integer, Map<Object, Boolean>> closureMutatedDecls = new HashMap<>();
 
@@ -705,6 +720,7 @@ final class EffectChecker {
         frameLocalOwner.clear();
         callingFrameLocalOwner.clear();
         returnedFrameLocals.clear();
+        returnedConstBackedCursors.clear();
         closureMutatedDecls.clear();
         closureEscapedDecls.clear();
         closureAssignedVars.clear();

@@ -14,6 +14,7 @@ import org.babblelang.analysis.AliasHeap.ValueRef;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.TypedExpr;
 
 /**
@@ -1243,7 +1244,62 @@ final class CallTransfer {
                 EffectEscapeRules.demoteKeepLocalFresh(state, out);
             }
         }
+        Capability propagatedCursorCap = null;
+        if (recipe instanceof CallContract.ReturnRecipe.SummaryFlow sf) {
+            if (sf.constBackedCursorCap() != null) {
+                propagatedCursorCap = sf.constBackedCursorCap();
+            } else if (!sf.known()
+                    && !contract.isJavaCall()
+                    && mayBeJavaIterator(input.resultType())) {
+                propagatedCursorCap = Capability.CONST_BORROWED;
+            }
+        } else if (recipe instanceof CallContract.ReturnRecipe.External
+                && !contract.isJavaCall()
+                && mayBeJavaIterator(input.resultType())) {
+            propagatedCursorCap = Capability.CONST_BORROWED;
+        }
+        if (propagatedCursorCap != null) {
+            state.flow.constBackedCursors.merge(siteId, propagatedCursorCap, Capability::join);
+            ValueRef freshIter = state.flow.allocate(siteId, Ownership.LOCAL_FRESH, null);
+            if (!out.isEmpty()) {
+                state.flow.heap =
+                        state.flow.heap.writeElement(freshIter, null, out, false, Set.of());
+            }
+            return freshIter;
+        }
         return out;
+    }
+
+    private static boolean mayBeJavaIterator(Type type) {
+        if (type == null || type == Type.ERROR || type == Type.NOTHING) {
+            return false;
+        }
+        for (Type m : Type.membersOf(Type.withoutNull(type))) {
+            if (m instanceof Type.JavaInstance ji
+                    && java.util.Iterator.class.isAssignableFrom(ji.type())) {
+                return true;
+            }
+            if (m instanceof Type.Instance inst
+                    && descriptorImplementsJavaIterator(inst.descriptor())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean descriptorImplementsJavaIterator(TypeDescriptor td) {
+        if (td == null) {
+            return false;
+        }
+        for (Object p : td.parents) {
+            if (p instanceof Class<?> c && java.util.Iterator.class.isAssignableFrom(c)) {
+                return true;
+            }
+            if (p instanceof TypeDescriptor ptd && descriptorImplementsJavaIterator(ptd)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ValueRef evaluateFresh(

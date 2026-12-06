@@ -883,6 +883,16 @@ final class ScpTerminationExtractor {
                     return true;
                 }
             }
+            for (TypedTypeDecl.TypedEnumConstant ec : decl.enumConstants()) {
+                if (exprReferencesComponent(ec.initExpr())) {
+                    return true;
+                }
+            }
+            for (TypedExpr st : decl.staticStatements()) {
+                if (exprReferencesComponent(st)) {
+                    return true;
+                }
+            }
             return false;
         }
 

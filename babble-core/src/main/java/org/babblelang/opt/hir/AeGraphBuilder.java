@@ -68,6 +68,7 @@ final class AeGraphBuilder {
         boolean prevEffect = currentStmtHasPriorEffect;
         boolean prevMutated = mutatedVarInStmt;
         boolean anyMutated = false;
+        boolean anyEffect = false;
 
         AeGraphExtractor.StmtScope scope =
                 new AeGraphExtractor.StmtScope(ownerMethodId, stmts.size());
@@ -82,6 +83,7 @@ final class AeGraphBuilder {
             HirExpr old = stmts.get(i);
             Res r = visit(old, state);
             anyMutated |= mutatedVarInStmt;
+            anyEffect |= currentStmtHasPriorEffect;
             lastValId = r.valId();
             if (r.expr() != old) {
                 if (copy == null) copy = new ArrayList<>(stmts);
@@ -94,7 +96,7 @@ final class AeGraphBuilder {
         currentScope = prevScope;
         currentStmtIndex = prevIdx;
         canHoistInCurrentStmt = prevHoist && !anyMutated;
-        currentStmtHasPriorEffect = prevEffect;
+        currentStmtHasPriorEffect = prevEffect || anyEffect;
         mutatedVarInStmt = prevMutated || anyMutated;
 
         List<HirExpr> base = copy != null ? copy : stmts;
@@ -1103,6 +1105,8 @@ final class AeGraphBuilder {
                         || cur.receiver() instanceof HirExpr.Narrow;
         if (eff.kind() == IrEffect.Kind.PURE
                 && eff.deterministic()
+                && eff.nothrow()
+                && eff.terminates()
                 && nonNullRecv
                 && AeGraphExtractor.isCseReturnable(cur.meta())
                 && cur.meta().checkedType() == null

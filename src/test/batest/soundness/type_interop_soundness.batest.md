@@ -458,3 +458,32 @@ assert(st.get(0).getClassName() != "C")
 ```error
 Cannot call mut method set on const shared value
 ```
+
+## Access-order frozen LinkedHashMap must not be mutated via reversed().get in pure function
+
+```babble
+def poke = fn (fm: shared java.util.LinkedHashMap of (string, int)): int? -> (
+    fm.reversed().get("a")
+)
+def m = java.util.LinkedHashMap of (string, int) (16, 0.75f, true)
+m.put("a", 1); m.put("b", 2)
+def fm: shared java.util.LinkedHashMap of (string, int) = freeze(move(m))
+discard(poke(fm))
+```
+
+```error
+Cannot call mut method reversed on const shared value
+```
+
+## Two-step Scanner -> any -> is java.util.Iterator must not bypass violatesSupertypeEffects
+
+```babble
+def sneek = fn (a: any): bool -> (
+    if a is java.util.Iterator then (a.hasNext()) else (false)
+)
+println(sneek(java.util.Scanner("hello")))
+```
+
+```error
+Type error: expected any, got java.util.Scanner
+```

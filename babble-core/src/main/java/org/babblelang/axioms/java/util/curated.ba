@@ -22,7 +22,7 @@ axiom java.util.ArrayList of E: class (
 
 axiom java.util.Arrays: class (
 ) static (
-    def asList: fn of T ... (a: (array of T)!): (java.util.List of T)!
+    def asList: fn of T view (a: (array of T)!): (java.util.List of T)!
     def copyOf: fn ... (original: (array of byte)!, newLength: int): (array of byte)!
     def copyOf: fn ... (original: (array of char)!, newLength: int): (array of char)!
     def copyOf: fn ... (original: (array of double)!, newLength: int): (array of double)!
@@ -91,16 +91,16 @@ axiom java.util.Collections: class (
     def singleton: fn of T ... (o: T): (java.util.Set of T)!
     def singletonList: fn of T ... (o: T): (java.util.List of T)!
     def singletonMap: fn of (K, V) ... (key: K, value: V): java.util.Map of (K, V)!
-    def synchronizedCollection: fn of T ... (c: (java.util.Collection of T)!): (java.util.Collection of T)!
-    def synchronizedList: fn of T ... (xs: (java.util.List of T)!): (java.util.List of T)!
-    def synchronizedMap: fn of (K, V) ... (m: java.util.Map of (K, V)!): java.util.Map of (K, V)!
-    def synchronizedSet: fn of T ... (s: (java.util.Set of T)!): (java.util.Set of T)!
-    def unmodifiableCollection: fn of T ... (c: (java.util.Collection of T)!): (java.util.Collection of T)!
-    def unmodifiableList: fn of T ... (xs: (java.util.List of T)!): (java.util.List of T)!
-    def unmodifiableMap: fn of (K, V) ... (m: java.util.Map of (K, V)!): java.util.Map of (K, V)!
-    def unmodifiableSet: fn of T ... (s: (java.util.Set of T)!): (java.util.Set of T)!
-    def unmodifiableSortedMap: fn of (K, V) ... (m: java.util.SortedMap of (K, V)!): java.util.SortedMap of (K, V)!
-    def unmodifiableSortedSet: fn of T ... (s: (java.util.SortedSet of T)!): (java.util.SortedSet of T)!
+    def synchronizedCollection: fn of T view (c: (java.util.Collection of T)!): (java.util.Collection of T)!
+    def synchronizedList: fn of T view (xs: (java.util.List of T)!): (java.util.List of T)!
+    def synchronizedMap: fn of (K, V) view (m: java.util.Map of (K, V)!): java.util.Map of (K, V)!
+    def synchronizedSet: fn of T view (s: (java.util.Set of T)!): (java.util.Set of T)!
+    def unmodifiableCollection: fn of T view (c: (java.util.Collection of T)!): (java.util.Collection of T)!
+    def unmodifiableList: fn of T view (xs: (java.util.List of T)!): (java.util.List of T)!
+    def unmodifiableMap: fn of (K, V) view (m: java.util.Map of (K, V)!): java.util.Map of (K, V)!
+    def unmodifiableSet: fn of T view (s: (java.util.Set of T)!): (java.util.Set of T)!
+    def unmodifiableSortedMap: fn of (K, V) view (m: java.util.SortedMap of (K, V)!): java.util.SortedMap of (K, V)!
+    def unmodifiableSortedSet: fn of T view (s: (java.util.SortedSet of T)!): (java.util.SortedSet of T)!
 )
 
 ;; QUESTIONABLE: enforced on Babble classes, SAM lambdas and callbacks a Java call keeps in a Comparator, but assumes every Java Comparator.compare implementation is pure
@@ -166,10 +166,11 @@ axiom java.util.Iterator of E: class notnull (
     def remove: fn mut (): void
 )
 
-;; Access-order LinkedHashMap mutates entry order on get / getOrDefault (BIP032 J2).
+;; Access-order LinkedHashMap mutates entry order on get / getOrDefault (and via reversed(), BIP032 J2/J3).
 axiom java.util.LinkedHashMap of (K, V): class (
     def get: fn mut (key: any?): V?
     def getOrDefault: fn mut (key: any?, defaultValue: V): V
+    def reversed: fn mut view (): java.util.SequencedMap of (K, V)!
 ) static (
     def new: fn shared
 )

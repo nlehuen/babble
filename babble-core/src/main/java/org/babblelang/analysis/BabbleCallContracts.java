@@ -95,6 +95,8 @@ final class BabbleCallContracts {
                         && summary.purity() == Purity.PURE
                         && !(isMethodCall && summary.effects().mutThis())
                         && summary.frameWriteOwners().isEmpty();
+        Capability retConstCursor =
+                targetCid > 0 ? ec.returnedConstBackedCursors.get(targetCid) : null;
         CallContract.ReturnRecipe recipe =
                 new CallContract.ReturnRecipe.SummaryFlow(
                         summary.returnKnown(),
@@ -102,7 +104,8 @@ final class BabbleCallContracts {
                         summary.returnParams(),
                         summary.returnExternal(),
                         retLocals,
-                        purePreserveFresh);
+                        purePreserveFresh,
+                        retConstCursor);
         boolean localFreshRecvConfined =
                 summary.effects().isHermetic()
                         && effectiveBorrowRecv

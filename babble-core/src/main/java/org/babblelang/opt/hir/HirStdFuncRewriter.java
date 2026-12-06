@@ -526,7 +526,8 @@ final class HirStdFuncRewriter {
         // 1 element ahead, so only fuse when upstream callbacks are pure and nothrow.
         if (hasShortCircuit) {
             for (Stage st : stages) {
-                if (st.fn() != null && !st.fn().effects().isNothrow()) {
+                if (st.fn() != null
+                        && (!st.fn().effects().isPure() || !st.fn().effects().isNothrow())) {
                     return null;
                 }
             }

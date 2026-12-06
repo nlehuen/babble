@@ -36,15 +36,21 @@ final class TryEffectAnalyzer {
                 for (int i = 0; i < catches.size(); i++) {
                     TypedExpr.TypedCatch cc = catches.get(i);
                     Type catchType = cc.targetType();
-                    boolean matches;
+                    boolean definitelyMatches;
+                    boolean mayMatch;
                     if (!cc.hasExplicitType()) {
-                        matches = !ExceptionTyper.mayBeJavaError(exprType);
+                        definitelyMatches = !ExceptionTyper.mayBeJavaError(exprType);
+                        mayMatch = true;
                     } else if (catchType != null && catchType != Type.ERROR) {
-                        matches = w.ec.host.isCatchSubtype(exprType, catchType);
+                        definitelyMatches = w.ec.host.isCatchSubtype(exprType, catchType);
+                        mayMatch =
+                                definitelyMatches
+                                        || w.ec.host.catchesMayOverlap(exprType, catchType);
                     } else {
-                        matches = false;
+                        definitelyMatches = false;
+                        mayMatch = false;
                     }
-                    if (matches) {
+                    if (mayMatch) {
                         frame.hadLocalThrow = true;
                         w.flow.deepestThrowEscapeLevel =
                                 Math.min(w.flow.deepestThrowEscapeLevel, frame.level);
@@ -70,8 +76,10 @@ final class TryEffectAnalyzer {
                                             ? routed
                                             : ValueRef.join(frame.caughtRefs[i], routed);
                         }
-                        locallyCaught = true;
-                        break;
+                        if (definitelyMatches) {
+                            locallyCaught = true;
+                            break;
+                        }
                     }
                 }
                 if (locallyCaught) {

@@ -95,6 +95,18 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
+    public boolean catchesMayOverlap(Type thrown, Type caught) {
+        if (thrown == null || caught == null || thrown == Type.ERROR || caught == Type.ERROR) {
+            return false;
+        }
+        if (checker.exceptionTyper.isCatchSubtype(thrown, caught)
+                || checker.exceptionTyper.isCatchSubtype(caught, thrown)) {
+            return true;
+        }
+        return checker.algebra.overlapsErased(Type.withoutNull(thrown), Type.withoutNull(caught));
+    }
+
+    @Override
     public boolean isErasedOrCovariantNarrow(Type before, Type target) {
         return checker.algebra.isErasedOrCovariantNarrow(before, target);
     }

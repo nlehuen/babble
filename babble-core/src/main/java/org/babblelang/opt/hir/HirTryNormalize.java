@@ -161,7 +161,7 @@ public final class HirTryNormalize {
                 yield b;
             }
             case HirExpr.Range r -> {
-                if (containsTry(r.end())) {
+                if (containsTry(r.end()) || (r.isEnum() && containsTry(r.start()))) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr sRef = s.hoist(r.start());
                     HirExpr eRef = s.hoist(r.end());

@@ -96,38 +96,95 @@ public final class WasmJsGlueGen {
           return [v, 1];
         }
 
+        // Round positive exact value `big * 2^exp` directly to IEEE-754 binary64 (prec=53) or
+        // binary32 (prec=24) with single round-to-nearest-even (zero double-rounding).
+        function roundBigIntPow2(big, exp, prec, minExp, maxExp) {
+          const bits = big.toString(2).length;
+          const msbExp = exp + bits - 1;
+          if (msbExp > maxExp) return Infinity;
+          const minSubExp = minExp - (prec - 1);
+          if (msbExp < minSubExp - 1) return 0.0;
+          const targetLsb = Math.max(msbExp - (prec - 1), minSubExp);
+          const shift = targetLsb - exp;
+          let q;
+          if (shift > 0) {
+            const s = BigInt(shift);
+            q = big >> s;
+            const rem = big & ((1n << s) - 1n);
+            const half = 1n << (s - 1n);
+            if (rem > half || (rem === half && (q & 1n) === 1n)) q += 1n;
+          } else {
+            q = big << BigInt(-shift);
+          }
+          let v = Number(q);
+          let e = targetLsb;
+          while (e > 1000) { v *= 2 ** 1000; e -= 1000; }
+          while (e < -1000) { v *= 2 ** -1000; e += 1000; }
+          v *= 2 ** e;
+          return prec === 24 ? Math.fround(v) : v;
+        }
+
         // Java hexadecimal floating-point literal (Double.parseDouble("0x1.8p1") == 3.0)
-        function parseJavaHexDouble(m) {
+        function parseJavaHex(m, prec, minExp, maxExp) {
           const intDigits = m[2];
           const fracDigits = m[3] ?? "";
           if (intDigits.length + fracDigits.length === 0) return [0.0, 0];
           const neg = m[1] === "-";
           const digits = (intDigits + fracDigits).replace(/^0+/, "");
           if (digits.length === 0) return [neg ? -0.0 : 0.0, 1];
-          let exp = Number(m[4]) - 4 * fracDigits.length;
-          let big = BigInt("0x" + digits);
-          const bits = big.toString(2).length;
-          if (bits > 64) {
-            // Keep 64 significant bits and a sticky bit so Number() still rounds to nearest even
-            const shift = BigInt(bits - 64);
-            const sticky = (big & ((1n << shift) - 1n)) !== 0n ? 1n : 0n;
-            big = (big >> shift) | sticky;
-            exp += bits - 64;
-          }
-          let v = Number(big);
-          if (exp > 2200) v = Infinity;
-          else if (exp < -2300) v = 0.0;
-          else {
-            while (exp > 1000) { v *= 2 ** 1000; exp -= 1000; }
-            while (exp < -1000) { v *= 2 ** -1000; exp += 1000; }
-            v *= 2 ** exp;
-          }
+          const exp = Number(m[4]) - 4 * fracDigits.length;
+          const big = BigInt("0x" + digits);
+          const v = roundBigIntPow2(big, exp, prec, minExp, maxExp);
           return [neg ? -v : v, 1];
         }
 
+        function parseJavaHexDouble(m) {
+          return parseJavaHex(m, 53, -1022, 1023);
+        }
+
         export function parseJavaFloat(s) {
-          const [v, ok] = parseJavaDouble(s);
-          return ok ? [Math.fround(v), 1] : [0.0, 0];
+          if (typeof s !== "string") return [0.0, 0];
+          const t = s.replace(/^[\\x00-\\x20]+|[\\x00-\\x20]+$/g, "");
+          if (t.length === 0) return [0.0, 0];
+          if (t === "NaN" || t === "+NaN" || t === "-NaN") return [NaN, 1];
+          if (t === "Infinity" || t === "+Infinity") return [Infinity, 1];
+          if (t === "-Infinity") return [-Infinity, 1];
+          const hex = /^([+-]?)0[xX]([0-9a-fA-F]*)(?:\\.([0-9a-fA-F]*))?[pP]([+-]?\\d+)[fFdD]?$/.exec(t);
+          if (hex) return parseJavaHex(hex, 24, -126, 127);
+          const dec = /^([+-]?)(?:(\\d+)(?:\\.(\\d*))?|\\.(\\d+))(?:[eE]([+-]?\\d+))?[fFdD]?$/.exec(t);
+          if (!dec) return [0.0, 0];
+          const neg = dec[1] === "-";
+          const intPart = dec[2] ?? "";
+          const fracPart = dec[3] ?? dec[4] ?? "";
+          let digits = (intPart + fracPart).replace(/^0+/, "");
+          if (digits.length === 0) return [neg ? -0.0 : 0.0, 1];
+          let decExp = (dec[5] ? parseInt(dec[5], 10) : 0) - fracPart.length;
+          const mag = decExp + digits.length - 1;
+          if (mag > 40) return [neg ? -Infinity : Infinity, 1];
+          if (mag < -50) return [neg ? -0.0 : 0.0, 1];
+          // Trim trailing zeros to keep BigInt compact
+          const tz = digits.length - digits.replace(/0+$/, "").length;
+          if (tz > 0) { digits = digits.slice(0, -tz); decExp += tz; }
+          let num = BigInt(digits);
+          let den = 1n;
+          if (decExp > 0) num *= 10n ** BigInt(decExp);
+          else if (decExp < 0) den = 10n ** BigInt(-decExp);
+          let msbExp = num.toString(2).length - den.toString(2).length;
+          if (msbExp >= 0) {
+            if (num < (den << BigInt(msbExp))) msbExp -= 1;
+          } else {
+            if ((num << BigInt(-msbExp)) < den) msbExp -= 1;
+          }
+          if (msbExp > 127) return [neg ? -Infinity : Infinity, 1];
+          if (msbExp < -150) return [neg ? -0.0 : 0.0, 1];
+          const targetLsb = Math.max(msbExp - 23, -149);
+          const sNum = targetLsb < 0 ? num << BigInt(-targetLsb) : num;
+          const sDen = targetLsb > 0 ? den << BigInt(targetLsb) : den;
+          let q = sNum / sDen;
+          const rem2 = (sNum %% sDen) * 2n;
+          if (rem2 > sDen || (rem2 === sDen && (q & 1n) === 1n)) q += 1n;
+          const v = Math.fround(Number(q) * (2 ** targetLsb));
+          return [neg ? -v : v, 1];
         }
 
         // Java Character.toUpperCase / toLowerCase (simple one-unit mappings) for equalsIgnoreCase

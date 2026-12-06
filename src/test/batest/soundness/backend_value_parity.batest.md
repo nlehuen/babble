@@ -621,3 +621,84 @@ try (xs.subList(-1, 2); 0) catch e: exception then (1)
 # error regex
 .*fromIndex = -1.*
 ```
+
+## Parsing decimal float near midpoint must not double-round on Wasm
+
+```babble
+def s = "1.0000001788139343"
+println(float(s))
+```
+
+```stdout
+1.0000001
+```
+
+## Parsing subnormal hex double must not double-round on Wasm
+
+```babble
+def h = "0x1.0000000000002ffffffffp-1023"
+println(double(h))
+```
+
+```stdout
+1.112536929253601E-308
+```
+
+## indexOf supplementary code point with Integer.MAX_VALUE must return -1 on Wasm
+
+```babble
+def s = "😀"
+println(s.indexOf(128512, 2147483647))
+```
+
+```stdout
+-1
+```
+
+## String.copyValueOf with overflowing offset+count must throw catchable exception on Wasm
+
+```babble
+def cs = "abc".toCharArray()
+try (
+    println(java.lang.String.copyValueOf(cs, 1, 2147483647))
+) catch e then (println("caught"))
+```
+
+```stdout
+caught
+```
+
+## Iterating DaTrie entriesWithPrefix view after remove must throw ConcurrentModificationException
+
+```babble
+def col = import("std/collections")
+def t = col.trie of int ()
+t.put("apple", 1)
+t.put("apricot", 2)
+def view = t.entriesWithPrefix("ap")
+t.remove("apple")
+t.remove("apricot")
+def it = view.iterator()
+discard(it.hasNext())
+```
+
+```error
+ConcurrentModificationException
+```
+
+## Iterating DaTrie entriesWithPrefix view after clear must throw ConcurrentModificationException
+
+```babble
+def col = import("std/collections")
+def t = col.trie of int ()
+t.put("apple", 1)
+t.put("apricot", 2)
+def view = t.entriesWithPrefix("ap")
+t.clear()
+def it = view.iterator()
+discard(it.hasNext())
+```
+
+```error
+ConcurrentModificationException
+```

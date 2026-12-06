@@ -39,7 +39,7 @@ final class WasmObjectOpHooks {
             if (mId != null) {
                 WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(mId);
                 if (mfi != null) {
-                    emitOpDirectCall(rt, c, ci, opName, mfi);
+                    emitOpDirectCall(ts, rt, c, ci, opName, mfi);
                     c.return_();
                 }
             } else {
@@ -49,8 +49,8 @@ final class WasmObjectOpHooks {
                     WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(altId);
                     if (mfi == null) continue;
                     if (unary) {
-                        if (mfi.hir.params().isEmpty()) {
-                            emitOpDirectCall(rt, c, ci, opName, mfi);
+                        if (acceptsArity(mfi, 0)) {
+                            emitOpDirectCall(ts, rt, c, ci, opName, mfi);
                             c.return_();
                         }
                     } else if (!mfi.hir.params().isEmpty()) {
@@ -58,7 +58,7 @@ final class WasmObjectOpHooks {
                         if (pk.isPrimitive()) {
                             emitPrimMatchCheck(ts, rt, c, 2, pk);
                             c.if_();
-                            emitOpDirectCall(rt, c, ci, opName, mfi);
+                            emitOpDirectCall(ts, rt, c, ci, opName, mfi);
                             c.return_().end();
                         }
                     }
@@ -66,8 +66,8 @@ final class WasmObjectOpHooks {
                 // Fallback to non-primitive / widest alt
                 for (int altId : ovIds) {
                     WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(altId);
-                    if (mfi != null && (unary || !mfi.hir.params().isEmpty())) {
-                        emitOpDirectCall(rt, c, ci, opName, mfi);
+                    if (mfi != null && (unary ? acceptsArity(mfi, 0) : acceptsArity(mfi, 1))) {
+                        emitOpDirectCall(ts, rt, c, ci, opName, mfi);
                         c.return_();
                         break;
                     }
@@ -104,7 +104,51 @@ final class WasmObjectOpHooks {
                 .unreachable();
     }
 
+    static boolean acceptsArity(WasmProgramLinker.FuncInfo mfi, int provided) {
+        var params = mfi.hir.params();
+        int restIdx = mfi.hir.restIndex();
+        int required = 0;
+        for (int i = 0; i < params.size(); i++) {
+            if (i != restIdx && params.get(i).defaultValue() == null) {
+                required++;
+            }
+        }
+        return provided >= required && (restIdx >= 0 || provided <= params.size());
+    }
+
+    static void emitTrailingMissingParams(
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            WasmCodeBuilder c,
+            WasmProgramLinker.FuncInfo mfi,
+            int providedCount) {
+        var params = mfi.hir.params();
+        int restIdx = mfi.hir.restIndex();
+        for (int p = providedCount; p < params.size(); p++) {
+            var hp = params.get(p);
+            if (p == restIdx) {
+                c.i32Const(0).arrayNewDefault(ts.anyArrType).i32Const(0).structNew(ts.listType);
+            } else if (mfi.hasBoxedMissingOptParams && hp.defaultValue() != null) {
+                c.globalGet(rt.gMissing);
+            } else {
+                ts.emitDefaultValue(c, ts.valTypeFor(hp.kind()));
+            }
+        }
+        if (mfi.hasOptMaskParam) {
+            int mask = 0;
+            int optBit = 0;
+            for (int p = 0; p < params.size(); p++) {
+                if (params.get(p).defaultValue() != null) {
+                    if (p >= providedCount) mask |= (1 << optBit);
+                    optBit++;
+                }
+            }
+            c.i32Const(mask);
+        }
+    }
+
     private static void emitOpDirectCall(
+            WasmTypeSystem ts,
             WasmRuntimeGen rt,
             WasmCodeBuilder c,
             WasmObjectSystem.ClassInfo ci,
@@ -112,14 +156,17 @@ final class WasmObjectOpHooks {
             WasmProgramLinker.FuncInfo mfi) {
         c.localGet(0).refCast(ci.structTypeIdx);
         boolean unary = "neg".equals(opName) || "bitNot".equals(opName);
+        int provided = 0;
         if (!unary && !mfi.hir.params().isEmpty()) {
+            var p0 = mfi.hir.params().get(0);
             c.localGet(2);
-            PrimitiveKind pk = mfi.hir.params().get(0).kind();
-            if (pk.isPrimitive()) {
-                c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(pk));
+            boolean boxedOpt0 = mfi.hasBoxedMissingOptParams && p0.defaultValue() != null;
+            if (!boxedOpt0 && p0.kind().isPrimitive()) {
+                c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(p0.kind()));
             }
+            provided = 1;
         }
-        if (mfi.hasOptMaskParam) c.i32Const(0);
+        emitTrailingMissingParams(ts, rt, c, mfi, provided);
         c.call(mfi.directFuncIdx);
         if (mfi.hir.returnKind().isPrimitive()) {
             c.call(rt.boxFuncFor(mfi.hir.returnKind()));
