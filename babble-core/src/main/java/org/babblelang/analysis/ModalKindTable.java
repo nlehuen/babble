@@ -238,6 +238,24 @@ final class ModalKindTable {
             }
             return kind;
         }
+        if (type instanceof Type.Tuple tup) {
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type.TupleElem elem : tup.elements()) {
+                if (elem.spread()) {
+                    if (elem.type() instanceof Type.TypeVar tv) {
+                        kind = kind.meet(ModalKind.dependingOn(Set.of(tv)));
+                    } else {
+                        return ModalKind.NEVER;
+                    }
+                } else {
+                    kind = kind.meet(kindOf(elem.type()));
+                }
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return kind;
+        }
         if (type instanceof Type.JavaInstance ji) {
             if (!types.isJavaClassImmutable(ji.type())
                     || (ji.type().getTypeParameters().length > 0 && ji.typeArguments().isEmpty())) {
@@ -468,6 +486,24 @@ final class ModalKindTable {
                 kind = kind.meet(valueKindOf(member));
                 if (kind.isNever()) {
                     break;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Tuple tup) {
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type.TupleElem elem : tup.elements()) {
+                if (elem.spread()) {
+                    if (elem.type() instanceof Type.TypeVar tv) {
+                        kind = kind.meet(ModalKind.dependingOn(Set.of(tv)));
+                    } else {
+                        return ModalKind.NEVER;
+                    }
+                } else {
+                    kind = kind.meet(valueKindOf(elem.type()));
+                }
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
                 }
             }
             return kind;

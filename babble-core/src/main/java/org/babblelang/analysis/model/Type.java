@@ -249,6 +249,166 @@ public sealed interface Type {
         return sb.toString();
     }
 
+    /** One slot of a structural {@link Tuple} type, either a single element or a spliced pack. */
+    record TupleElem(Type type, Capability capability, boolean spread) {
+        public TupleElem {
+            capability = capability != null ? capability : Capability.CONST_SHARED;
+        }
+
+        public TupleElem(Type type) {
+            this(type, Capability.CONST_SHARED, false);
+        }
+
+        public TupleElem(Type type, Capability capability) {
+            this(type, capability, false);
+        }
+
+        public TupleElem withType(Type newType) {
+            return newType == type ? this : new TupleElem(newType, capability, spread);
+        }
+
+        public TupleElem withCapability(Capability newCap) {
+            return newCap == capability ? this : new TupleElem(type, newCap, spread);
+        }
+
+        @Override
+        public String toString() {
+            String prefix =
+                    capability == Capability.CONST_SHARED ? "" : capability.surfacePrefixStored();
+            if (!spread) {
+                return prefix + type;
+            }
+            boolean needsParens =
+                    type instanceof Union
+                            || type instanceof Intersection
+                            || type instanceof Function;
+            return prefix + (needsParens ? "(" + type + ")" : type) + "...";
+        }
+    }
+
+    /** A structural product type {@code tuple of (T0, ..., Tn-1)} (BIP059). */
+    record Tuple(List<TupleElem> elements) implements Type {
+        public static final Tuple EMPTY = new Tuple(List.of());
+
+        public Tuple {
+            elements = normalizeElements(elements);
+        }
+
+        public static Tuple of(List<Type> elementTypes) {
+            if (elementTypes == null || elementTypes.isEmpty()) {
+                return EMPTY;
+            }
+            List<TupleElem> out = new ArrayList<>(elementTypes.size());
+            for (Type t : elementTypes) {
+                out.add(new TupleElem(t, Capability.CONST_SHARED, false));
+            }
+            return new Tuple(out);
+        }
+
+        public static Tuple of(Type... elementTypes) {
+            return of(Arrays.asList(elementTypes));
+        }
+
+        private static List<TupleElem> normalizeElements(List<TupleElem> raw) {
+            if (raw == null || raw.isEmpty()) {
+                return List.of();
+            }
+            boolean needsFlatten = false;
+            for (TupleElem e : raw) {
+                if (e.spread() && e.type() instanceof Tuple) {
+                    needsFlatten = true;
+                    break;
+                }
+            }
+            if (!needsFlatten) {
+                return List.copyOf(raw);
+            }
+            List<TupleElem> flat = new ArrayList<>(raw.size());
+            for (TupleElem e : raw) {
+                if (e.spread() && e.type() instanceof Tuple inner) {
+                    flat.addAll(inner.elements());
+                } else {
+                    flat.add(e);
+                }
+            }
+            return List.copyOf(flat);
+        }
+
+        public boolean isConcrete() {
+            for (TupleElem e : elements) {
+                if (e.spread()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        public int size() {
+            return elements.size();
+        }
+
+        public int fixedPrefixCount() {
+            int n = 0;
+            while (n < elements.size() && !elements.get(n).spread()) {
+                n++;
+            }
+            return n;
+        }
+
+        public int fixedSuffixCount() {
+            int lastSpread = -1;
+            for (int i = elements.size() - 1; i >= 0; i--) {
+                if (elements.get(i).spread()) {
+                    lastSpread = i;
+                    break;
+                }
+            }
+            return lastSpread < 0 ? 0 : elements.size() - 1 - lastSpread;
+        }
+
+        public int minArity() {
+            int count = 0;
+            for (TupleElem e : elements) {
+                if (!e.spread()) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public int spreadCount() {
+            int count = 0;
+            for (TupleElem e : elements) {
+                if (e.spread()) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public Type elementUnion() {
+            if (elements.isEmpty()) {
+                return NOTHING;
+            }
+            List<Type> types = new ArrayList<>(elements.size());
+            for (TupleElem e : elements) {
+                if (e.spread() && e.type() instanceof TypeVar tv) {
+                    types.add(tv.effectiveBound());
+                } else {
+                    types.add(e.type());
+                }
+            }
+            return union(types);
+        }
+
+        @Override
+        public String toString() {
+            return "tuple of ("
+                    + elements.stream().map(TupleElem::toString).collect(Collectors.joining(", "))
+                    + ")";
+        }
+    }
+
     /** A JVM array {@code array of T} (BIP020-D1) with stored/view element capability (BIP053). */
     record Array(Type element, Capability elementCapability) implements Type {
         public Array {
@@ -315,17 +475,27 @@ public sealed interface Type {
         private final SymbolId owner;
         private final String name;
         private final int index;
+        private final boolean variadic;
         private volatile Type bound;
 
         public TypeVar(SymbolId owner, String name, int index) {
-            this(owner, name, index, null);
+            this(owner, name, index, null, false);
         }
 
         public TypeVar(SymbolId owner, String name, int index, Type bound) {
+            this(owner, name, index, bound, false);
+        }
+
+        public TypeVar(SymbolId owner, String name, int index, Type bound, boolean variadic) {
             this.owner = owner;
             this.name = name;
             this.index = index;
             this.bound = bound;
+            this.variadic = variadic;
+        }
+
+        public boolean isVariadic() {
+            return variadic;
         }
 
         public SymbolId owner() {
@@ -385,13 +555,24 @@ public sealed interface Type {
             boolean optional,
             boolean keywordOnly,
             boolean rest,
+            boolean packRest,
             Capability capability) {
         public Parameter {
             capability = capability != null ? capability : Capability.CONST_BORROWED;
         }
 
+        public Parameter(
+                String name,
+                Type type,
+                boolean optional,
+                boolean keywordOnly,
+                boolean rest,
+                Capability capability) {
+            this(name, type, optional, keywordOnly, rest, false, capability);
+        }
+
         public Parameter(String name, Type type, boolean optional) {
-            this(name, type, optional, false, false, Capability.CONST_BORROWED);
+            this(name, type, optional, false, false, false, Capability.CONST_BORROWED);
         }
 
         public Parameter(
@@ -474,14 +655,19 @@ public sealed interface Type {
             return capability.isUnique();
         }
 
+        public boolean isAnyRest() {
+            return rest || packRest;
+        }
+
         public Parameter withType(Type newType) {
-            return new Parameter(name, newType, optional, keywordOnly, rest, capability);
+            return new Parameter(name, newType, optional, keywordOnly, rest, packRest, capability);
         }
 
         public Parameter withCapability(Capability newCapability) {
             return newCapability == capability
                     ? this
-                    : new Parameter(name, type, optional, keywordOnly, rest, newCapability);
+                    : new Parameter(
+                            name, type, optional, keywordOnly, rest, packRest, newCapability);
         }
 
         public Parameter withModifiers(boolean newMut, boolean newBorrow) {
@@ -527,7 +713,9 @@ public sealed interface Type {
             return name
                     + (type == ERROR
                             ? ""
-                            : ": " + capPrefix + (rest ? formatRestType(type) + "..." : type))
+                            : ": "
+                                    + capPrefix
+                                    + (rest || packRest ? formatRestType(type) + "..." : type))
                     + (optional ? " = ..." : "");
         }
 
@@ -604,6 +792,16 @@ public sealed interface Type {
         public int restIndex() {
             for (int i = 0; i < parameters.size(); i++) {
                 if (parameters.get(i).rest()) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        /** Index of the trailing pack rest parameter ({@code args: Args...}), or {@code -1}. */
+        public int packRestIndex() {
+            for (int i = 0; i < parameters.size(); i++) {
+                if (parameters.get(i).packRest()) {
                     return i;
                 }
             }
@@ -732,7 +930,9 @@ public sealed interface Type {
             if (typeParameters.isEmpty()) {
                 return "";
             }
-            if (typeParameters.size() == 1 && typeParameters.get(0).bound() == null) {
+            if (typeParameters.size() == 1
+                    && typeParameters.get(0).bound() == null
+                    && !typeParameters.get(0).isVariadic()) {
                 return "of " + typeParameters.get(0).name() + " ";
             }
             StringBuilder sb = new StringBuilder("of (");
@@ -742,6 +942,9 @@ public sealed interface Type {
                 }
                 TypeVar tv = typeParameters.get(i);
                 sb.append(tv.name());
+                if (tv.isVariadic()) {
+                    sb.append("...");
+                }
                 if (tv.bound() != null) {
                     sb.append(": ").append(tv.bound());
                 }
@@ -791,7 +994,7 @@ public sealed interface Type {
                     params.append("..., ");
                     emittedKwSep = true;
                 }
-                if (p.rest()) {
+                if (p.rest() || p.packRest()) {
                     sawRest = true;
                 }
                 boolean showShared =
@@ -825,7 +1028,7 @@ public sealed interface Type {
                     params.append("..., ");
                     emittedKwSep = true;
                 }
-                if (p.rest()) {
+                if (p.rest() || p.packRest()) {
                     sawRest = true;
                 }
                 params.append(p);
@@ -1257,6 +1460,24 @@ public sealed interface Type {
                     ca.typeArguments(),
                     joinCapLists(ca.typeArgCapabilities(), cb.typeArgCapabilities()));
         }
+        if (a instanceof Tuple ta
+                && b instanceof Tuple tb
+                && ta.elements().size() == tb.elements().size()) {
+            List<TupleElem> merged = new ArrayList<>(ta.elements().size());
+            for (int i = 0; i < ta.elements().size(); i++) {
+                TupleElem ea = ta.elements().get(i);
+                TupleElem eb = tb.elements().get(i);
+                if (ea.spread() != eb.spread() || !ea.type().equals(eb.type())) {
+                    return null;
+                }
+                merged.add(
+                        new TupleElem(
+                                ea.type(),
+                                Capability.join(ea.capability(), eb.capability()),
+                                ea.spread()));
+            }
+            return new Tuple(merged);
+        }
         return null;
     }
 
@@ -1317,6 +1538,14 @@ public sealed interface Type {
             case Union u -> anyMatchList(u.members(), predicate);
             case Intersection i -> anyMatchList(i.members(), predicate);
             case Array a -> a.element().anyMatch(predicate);
+            case Tuple tup -> {
+                for (TupleElem e : tup.elements()) {
+                    if (e.type().anyMatch(predicate)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
             case Function fn -> {
                 for (Parameter p : fn.parameters()) {
                     if (p.type().anyMatch(predicate)) {
@@ -1372,6 +1601,16 @@ public sealed interface Type {
             case Array a -> {
                 Type elem = a.element().mapTypes(mapper);
                 yield elem != a.element() ? new Array(elem, a.elementCapability()) : a;
+            }
+            case Tuple tup -> {
+                List<TupleElem> mapped =
+                        mapElements(
+                                tup.elements(),
+                                orig -> {
+                                    Type mt = orig.type().mapTypes(mapper);
+                                    return mt != orig.type() ? orig.withType(mt) : orig;
+                                });
+                yield mapped != tup.elements() ? new Tuple(mapped) : tup;
             }
             case Function fn -> {
                 List<Parameter> mappedParams =

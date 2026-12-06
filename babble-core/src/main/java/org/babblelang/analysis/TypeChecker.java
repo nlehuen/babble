@@ -1019,7 +1019,16 @@ final class TypeChecker {
                                 scopeOf(declaration),
                                 org.babblelang.analysis.model.Capability.Position.PARAM);
                 declared = qt.type();
-                if (declared != Type.ERROR) {
+                if (declared instanceof Type.TypeVar tv && tv.isVariadic()) {
+                    org.babblelang.analysis.model.Capability elemCap =
+                            qt.capability().isMut()
+                                    ? org.babblelang.analysis.model.Capability.MUT_SHARED
+                                    : qt.capability().isBorrowed()
+                                            ? org.babblelang.analysis.model.Capability
+                                                    .CONST_BORROWED
+                                            : org.babblelang.analysis.model.Capability.CONST_SHARED;
+                    declared = new Type.Tuple(List.of(new Type.TupleElem(tv, elemCap, true)));
+                } else if (declared != Type.ERROR) {
                     if (ScopeAnalysis.isParamRestNullable(declaration)) {
                         declared = Type.nullable(declared);
                     }

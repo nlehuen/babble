@@ -10,7 +10,7 @@ file: sep? expression (sep expression)* sep? EOF;
 // expression and a following '(': that would be ambiguous with a call.
 sep: (';' | NL)+;
 
-coreCollectionKeyword: LIST | SET | SORTEDSET | MAP | SORTEDMAP | ENTRY | ARRAY;
+coreCollectionKeyword: LIST | SET | SORTEDSET | MAP | SORTEDMAP | ENTRY | ARRAY | TUPLE;
 
 coreScalarKeyword: BYTE | SHORT | INT_KW | LONG_KW | FLOAT_KW | DOUBLE_KW | BOOL_KW | CHAR_KW | STRING_KW;
 
@@ -211,9 +211,11 @@ capPrefix: (CONST | MUT) (UNIQUE | BORROWED | SHARED)?
 typeParameters: ID
               | '(' NL* typeParam (NL* ',' NL* typeParam)* NL* ')';
 
-typeParam: ID (':' type)?;
+typeParam: ID rest=ELLIPSIS? (':' type)?;
 
-typeArguments: '(' NL* type (NL* ',' NL* type)* NL* ')'
+typeArg: type pack=ELLIPSIS?;
+
+typeArguments: '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')'
              | capPrefix? nonParenNullableType;
 
 callParameters: '(' NL* callParameter (NL* ',' NL* callParameter)* NL* ')'
@@ -238,7 +240,7 @@ nonParenNullableType: simpleType                                                
                     | NULL                                                            # nullType
                     ;
 
-simpleType: typeName ( OF ( '(' NL* type (NL* ',' NL* type)* NL* ')' nullMod=('?' | '!')?
+simpleType: typeName ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')' nullMod=('?' | '!')?
                           | capPrefix? nonParenNullableType )
                      | nullMod=('?' | '!')? );
 
@@ -412,6 +414,7 @@ MAP: 'map';
 SORTEDMAP: 'sortedmap';
 ENTRY: 'entry';
 ARRAY: 'array';
+TUPLE: 'tuple';
 RANGE_KW: 'range';
 EXCEPTION: 'exception';
 ANY: 'any';

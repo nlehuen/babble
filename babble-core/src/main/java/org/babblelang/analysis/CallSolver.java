@@ -459,13 +459,35 @@ final class CallSolver {
             BabbleParser.TypeArgumentsContext typeArgsCtx) {
         for (int i = 0; i < vars.size(); i++) {
             Type.TypeVar tv = vars.get(i);
+            Type arg = env.get(tv);
+            if (tv.isVariadic()
+                    && arg != null
+                    && !TypeChecker.isUnresolved(arg)
+                    && !(arg instanceof Type.Tuple)
+                    && !(arg instanceof Type.TypeVar av && av.isVariadic())) {
+                ParserRuleContext errNode =
+                        typeArgsCtx != null
+                                ? TypeAnnotations.typeArgumentNode(typeArgsCtx, i)
+                                : ctx;
+                checker.warn(
+                        "Type error: variadic type parameter "
+                                + tv.name()
+                                + " requires a tuple type argument, got "
+                                + arg,
+                        errNode);
+                return false;
+            }
             if (tv.bound() != null && tv.bound() != Type.ERROR) {
-                Type arg = env.get(tv);
                 Type subBound = checker.algebra.substitute(tv.bound(), env);
-                if (arg != null
-                        && !TypeChecker.isUnresolved(arg)
-                        && subBound != Type.ERROR
-                        && !checker.algebra.assignable(arg, subBound)) {
+                boolean ok =
+                        arg == null
+                                || TypeChecker.isUnresolved(arg)
+                                || subBound == Type.ERROR
+                                || (tv.isVariadic()
+                                        ? TuplePackAlgebra.satisfiesPackBound(
+                                                checker.algebra, tv, arg, subBound)
+                                        : checker.algebra.assignable(arg, subBound));
+                if (!ok) {
                     ParserRuleContext errNode =
                             typeArgsCtx != null
                                     ? TypeAnnotations.typeArgumentNode(typeArgsCtx, i)

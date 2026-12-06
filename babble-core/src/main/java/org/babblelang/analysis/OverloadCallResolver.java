@@ -883,7 +883,12 @@ final class OverloadCallResolver {
             }
             if (tv.bound() != null) {
                 Type bound = checker.algebra.substitute(tv.bound(), solved);
-                if (!checker.algebra.assignable(inferred, bound)) {
+                boolean ok =
+                        tv.isVariadic()
+                                ? TuplePackAlgebra.satisfiesPackBound(
+                                        checker.algebra, tv, inferred, bound)
+                                : checker.algebra.assignable(inferred, bound);
+                if (!ok) {
                     return null;
                 }
             }

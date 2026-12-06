@@ -350,6 +350,20 @@ public final class Operators {
                 "Not comparable: " + site.leftText() + " and " + site.rightText());
     }
 
+    /** Element-wise value comparison shared with {@link Tuple#compareTo(Tuple)}. */
+    static int compareValues(Object a, Object b) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            return compareNumbers(na, nb);
+        }
+        if (a instanceof Comparable<?> && b != null && a.getClass().isInstance(b)) {
+            @SuppressWarnings("unchecked")
+            Comparable<Object> comparable = (Comparable<Object>) a;
+            return comparable.compareTo(b);
+        }
+        throw new BabbleException(
+                "Not comparable: " + Types.describe(a) + " and " + Types.describe(b));
+    }
+
     private static int compareNumbers(Number a, Number b) {
         if (isIntegral(a) && isIntegral(b)) {
             return Long.compare(a.longValue(), b.longValue());
