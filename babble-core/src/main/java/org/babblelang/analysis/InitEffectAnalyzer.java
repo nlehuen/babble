@@ -937,9 +937,7 @@ final class InitEffectAnalyzer {
         if (w.accum.mutParams[index] && !imm) {
             Type defExprType = w.effectiveType(defaultExpr);
             boolean samAdapt = EffectEscapeRules.isImplicitSamAdaptation(defExprType, pType);
-            if (!defCap.isMut()
-                    && !w.ec.javaResolver.isDeeplyImmutable(defExprType)
-                    && !samAdapt) {
+            if (!defCap.isMut() && !w.ec.javaResolver.isDeeplyImmutable(defExprType) && !samAdapt) {
                 reportedDefaultErr = true;
                 w.reportOnce(
                         "Default value for mut parameter "
@@ -1456,15 +1454,17 @@ final class InitEffectAnalyzer {
             return;
         }
         Capability targetCap = resolveBindingCap(w, decl);
-        if (info != null && info.declaredType() != null && targetCap != null) {
-            w.checkTransfer(
-                    assignedVal,
-                    rhsCap,
-                    targetCap,
-                    rhsType,
-                    dType,
-                    "variable " + assignedName,
-                    assign);
+        if (info != null && info.declaredType() != null) {
+            if (targetCap != null) {
+                w.checkTransfer(
+                        assignedVal,
+                        rhsCap,
+                        targetCap,
+                        rhsType,
+                        dType,
+                        "variable " + assignedName,
+                        assign);
+            }
             return;
         }
         boolean mustShare =

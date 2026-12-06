@@ -23,7 +23,7 @@ assert(escaped.v == 1)
 ```
 
 ```error
-Cannot transfer const borrowed to const shared (outer variable s)
+Cannot transfer const borrowed to const shared (variable s)
 ```
 
 ## Frame-local closure rejects storing mut unique into shared outer var without freeze
@@ -41,7 +41,7 @@ assert(f().v == 1)
 ```
 
 ```error
-Cannot transfer mut shared to const shared (outer variable s)
+Cannot transfer mut shared to const shared (variable s)
 ```
 
 ## Frame-local closure rejects storing const shared into mut shared outer var
@@ -60,7 +60,7 @@ assert(cs.v == 1)
 ```
 
 ```error
-Cannot transfer const shared to mut shared (outer variable ms)
+Cannot transfer const shared to mut shared (variable ms)
 ```
 
 ## Escaping closure rejects storing const shared into mut shared outer var
@@ -78,7 +78,7 @@ assert(cs.v == 1)
 ```
 
 ```error
-Cannot transfer const shared to mut shared (outer variable ms)
+Cannot transfer const shared to mut shared (variable ms)
 ```
 
 ## Catching a thrown local shared object does not allow mutation
@@ -96,7 +96,7 @@ assert(s.v == 1 and r == 0)
 ```
 
 ```error
-Cannot assign to field .v through const borrowed reference
+Cannot assign to field .v through const shared reference
 ```
 
 ## Catching a shared object thrown through a helper does not allow mutation
