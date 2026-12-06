@@ -938,6 +938,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.JavaFieldRead jfr ->
                     evalMemberRead(
                             jfr, jfr.receiver(), jfr.fieldName(), tree.textOf(jfr.receiverSpan()));
+            case TypedExpr.BabbleEnumConstRef er -> {
+                if (er.receiver() != null) {
+                    evalIgnored(er.receiver());
+                }
+                yield EvalResult.EMPTY_CONST_SHARED;
+            }
             case TypedExpr.BoundMethod bm ->
                     evalMemberRead(
                             bm, bm.receiver(), bm.methodName(), tree.textOf(bm.receiverSpan()));
@@ -1041,6 +1047,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case OBJECT -> InitEffectAnalyzer.evalObjectExpression(ec, this, tdExpr, td);
             case INTERFACE -> InitEffectAnalyzer.evalInterfaceExpression(ec, this, tdExpr, td);
             case CLASS, VALUE_CLASS -> InitEffectAnalyzer.evalClassExpression(ec, this, tdExpr, td);
+            case ENUM -> InitEffectAnalyzer.evalEnumExpression(ec, this, tdExpr, td);
         };
     }
 

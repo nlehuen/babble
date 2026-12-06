@@ -32,7 +32,8 @@ final class StaticRefs {
             current = ScopeAnalysis.unwrap(blockExpr.block().expression(0));
         }
         if (current instanceof BabbleParser.ClassExpressionContext
-                || current instanceof BabbleParser.InterfaceExpressionContext) {
+                || current instanceof BabbleParser.InterfaceExpressionContext
+                || current instanceof BabbleParser.EnumExpressionContext) {
             if (!isStaticTopLevelTypeExpr(current)) {
                 return null;
             }

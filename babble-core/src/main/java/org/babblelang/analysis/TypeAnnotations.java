@@ -297,6 +297,11 @@ final class TypeAnnotations {
             return imported != null ? imported : Type.ERROR;
         }
         if (index >= node.parentTypes.size()) {
+            if (desc.isEnum()
+                    && index < desc.parents.size()
+                    && desc.parents.get(index) == Comparable.class) {
+                return new Type.JavaInstance(Comparable.class, List.of(new Type.Instance(desc)));
+            }
             return Type.ERROR;
         }
         BabbleParser.TypeContext parentType = node.parentTypes.get(index);
@@ -1952,7 +1957,8 @@ final class TypeAnnotations {
         }
         value = ScopeAnalysis.unwrap(value);
         if (value instanceof BabbleParser.ClassExpressionContext
-                || value instanceof BabbleParser.InterfaceExpressionContext) {
+                || value instanceof BabbleParser.InterfaceExpressionContext
+                || value instanceof BabbleParser.EnumExpressionContext) {
             return checker.pass.typeNodes.get(value);
         }
         if (value instanceof BabbleParser.SelectorContext selector

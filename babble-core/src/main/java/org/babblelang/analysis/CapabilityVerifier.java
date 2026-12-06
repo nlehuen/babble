@@ -472,6 +472,12 @@ final class CapabilityVerifier {
                 boolean staticRecv = jfr.isStatic() || isStaticNamespaceReceiver(jfr.receiver());
                 verifyExpr(jfr.receiver(), owner, inCtor, !staticRecv && requireCap);
             }
+            case TypedExpr.BabbleEnumConstRef er -> {
+                if (er.receiver() != null) {
+                    boolean staticRecv = isStaticNamespaceReceiver(er.receiver());
+                    verifyExpr(er.receiver(), owner, inCtor, !staticRecv && requireCap);
+                }
+            }
             case TypedExpr.BoundMethod bm -> {
                 boolean staticRecv = bm.isStatic() || isStaticNamespaceReceiver(bm.receiver());
                 verifyExpr(bm.receiver(), owner, inCtor, !staticRecv && requireCap);

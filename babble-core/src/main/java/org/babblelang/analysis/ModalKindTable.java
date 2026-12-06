@@ -12,6 +12,7 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.CharRange;
 import org.babblelang.runtime.jvm.DoubleRange;
+import org.babblelang.runtime.jvm.EnumRange;
 import org.babblelang.runtime.jvm.IntRange;
 import org.babblelang.runtime.jvm.LongRange;
 import org.babblelang.runtime.jvm.Range;
@@ -253,6 +254,9 @@ final class ModalKindTable {
         }
         if (type instanceof Type.Instance inst) {
             ClassShape.Kind kind = inst.descriptor().kind;
+            if (kind == ClassShape.Kind.ENUM) {
+                return ModalKind.ALWAYS;
+            }
             if (kind == ClassShape.Kind.OBJECT) {
                 return (hasFields(inst.descriptor()) || types.capturesEnclosing(inst.descriptor()))
                         ? ModalKind.NEVER
@@ -476,7 +480,8 @@ final class ModalKindTable {
             if (cls == IntRange.class
                     || cls == LongRange.class
                     || cls == CharRange.class
-                    || cls == DoubleRange.class) {
+                    || cls == DoubleRange.class
+                    || cls == EnumRange.class) {
                 return ModalKind.ALWAYS;
             }
             if (ji.typeArguments().isEmpty()) {
@@ -491,9 +496,13 @@ final class ModalKindTable {
             }
             return kind;
         }
-        if (type instanceof Type.Instance inst
-                && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
-            return instantiateValue(valueNodeKind(inst.descriptor()), types.instanceEnv(inst));
+        if (type instanceof Type.Instance inst) {
+            if (inst.descriptor().kind == ClassShape.Kind.ENUM) {
+                return ModalKind.ALWAYS;
+            }
+            if (inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
+                return instantiateValue(valueNodeKind(inst.descriptor()), types.instanceEnv(inst));
+            }
         }
         return ModalKind.NEVER;
     }

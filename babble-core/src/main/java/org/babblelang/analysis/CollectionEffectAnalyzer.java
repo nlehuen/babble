@@ -1150,6 +1150,9 @@ final class CollectionEffectAnalyzer {
         if (elemType == Type.FLOAT || elemType == Type.DOUBLE) {
             return org.babblelang.runtime.jvm.DoubleRange.class;
         }
+        if (elemType instanceof Type.Instance inst && inst.descriptor().isEnum()) {
+            return org.babblelang.runtime.jvm.EnumRange.class;
+        }
         return org.babblelang.runtime.jvm.Range.class;
     }
 }

@@ -23,7 +23,7 @@ ident: ID | IO;
 effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW
               | IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
 
 effectPrefix: effectWord+ callingClause?
             | callingClause;
@@ -103,6 +103,8 @@ nonOrExpr:
           | INTERFACE (EXTENDS typeList)? NL* interfaceBlock=block
                 (NL* STATIC NL* staticBlock=block)?           # interfaceExpression
           | OBJECT (IMPLEMENTS typeList)? NL* createBlock=block   # objectExpression
+          | ENUM (OF NL* valueType=type)? (IMPLEMENTS typeList)? NL* enumBlock=block
+                (NL* STATIC NL* staticBlock=block)?           # enumExpression
           | FN (OF typeParameters)? effectPrefix? fnParameters (':' type)? '->' NL* functionBlock=block  # functionLiteral
           | OVERLOAD '(' NL* expression (NL* ',' NL* expression)* NL* ')'   # overloadExpression
           | THIS                                              # thisExpression
@@ -362,6 +364,7 @@ RECURSE: 'recurse';
 OBJECT: 'object';
 CLASS: 'class';
 RECORD: 'record';
+ENUM: 'enum';
 INIT: 'init';
 TYPE: 'type';
 INTERFACE: 'interface';

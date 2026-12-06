@@ -63,6 +63,7 @@ final class TypedDeclEmitter {
         BabbleParser.BlockContext staticBlock = null;
         BabbleParser.TypeListContext typeList = null;
         boolean hasPrimaryHeader = false;
+        List<TypedTypeDecl.TypedEnumConstant> enumConstants = List.of();
         if (node.ctx instanceof BabbleParser.ClassExpressionContext cls) {
             bodyBlock = cls.classBlock;
             staticBlock = cls.staticBlock;
@@ -76,6 +77,24 @@ final class TypedDeclEmitter {
             bodyBlock = iface.interfaceBlock;
             staticBlock = iface.staticBlock;
             typeList = iface.typeList();
+        } else if (node.ctx instanceof BabbleParser.EnumExpressionContext en) {
+            staticBlock = en.staticBlock;
+            typeList = en.typeList();
+            // Build enum constant initializers outside instance `this` scope.
+            b.typeDeclStack.push(-1);
+            List<TypedTypeDecl.TypedEnumConstant> consts =
+                    new ArrayList<>(node.enumConstAsts.size());
+            for (TypeNode.EnumConstAst c : node.enumConstAsts) {
+                TypedExpr initExpr = c.initExpr != null ? b.buildExpr(c.initExpr) : null;
+                consts.add(
+                        new TypedTypeDecl.TypedEnumConstant(
+                                c.name,
+                                c.ordinal,
+                                initExpr,
+                                TypedTreeEmitter.spanOf(c.declaration)));
+            }
+            b.typeDeclStack.pop();
+            enumConstants = consts;
         }
         if (bodyBlock != null) {
             for (BabbleParser.ExpressionContext e : bodyBlock.expression()) {
@@ -137,6 +156,7 @@ final class TypedDeclEmitter {
                         captures,
                         hasPrimaryHeader,
                         node.uninitializedFields,
+                        enumConstants,
                         TypedTreeEmitter.spanOf(node.ctx),
                         b.origin(node.ctx));
         b.builtTypes.add(decl);
@@ -200,6 +220,12 @@ final class TypedDeclEmitter {
             List<TypedFieldDecl> outFields,
             List<TypedCallable> outMethods) {
         for (TypeNode.Member m : members) {
+            if (node.isEnum()
+                    && (m.declaration == node.ctx
+                            || (m.declaration instanceof BabbleParser.DefExpressionContext def
+                                    && b.pass.enumConstantDefs.containsKey(def)))) {
+                continue;
+            }
             int methodCid = -1;
             List<Integer> ovCids = List.of();
             if (m.function != null) {

@@ -106,6 +106,44 @@ public final class TypeDescriptor {
     }
 
     /**
+     * Compile-time value-order classification for a value-backed {@code enum of T} ({@code
+     * BIP056-D7}).
+     */
+    public enum ValueOrder {
+        NONE,
+        STRICTLY_INCREASING,
+        STRICTLY_DECREASING,
+        DISTINCT_UNORDERED
+    }
+
+    /**
+     * Metadata for one canonical constant of a Babble {@code enum} ({@code BIP056-D11}).
+     *
+     * @param name canonical declared identifier
+     * @param ordinal 0-based canonical declaration index
+     * @param constScalarValue compile-time literal backing value (or {@code null} when symbolic or
+     *     non-literal)
+     * @param constScalarKind primitive kind of {@code constScalarValue} (or {@link
+     *     PrimitiveKind#NONE})
+     * @param hasConstNull {@code true} when {@code constScalarValue == null} represents a literal
+     *     {@code null} backing value (e.g. {@code enum of int?})
+     */
+    public record EnumConstant(
+            String name,
+            int ordinal,
+            Object constScalarValue,
+            PrimitiveKind constScalarKind,
+            boolean hasConstNull) {
+        public EnumConstant {
+            constScalarKind = constScalarKind != null ? constScalarKind : PrimitiveKind.NONE;
+        }
+
+        public boolean hasConstValue() {
+            return constScalarValue != null || hasConstNull;
+        }
+    }
+
+    /**
      * AST-free default method provider metadata: {@code owner} is either a {@link TypeDescriptor}
      * (Babble interface) or a {@link Class} (Java interface).
      */
@@ -176,6 +214,21 @@ public final class TypeDescriptor {
     public boolean detached;
     public boolean resolving;
 
+    /** Enum metadata ({@code BIP056-D11}), populated iff {@code kind == ClassShape.Kind.ENUM}. */
+    public final List<EnumConstant> enumConstants = new ArrayList<>();
+
+    /** Declared alias name -> canonical constant ordinal ({@code BIP056-D4}). */
+    public final Map<String, Integer> enumAliases = new LinkedHashMap<>();
+
+    /** Backing type {@code T} for {@code enum of T}, or {@code null} for symbolic enums. */
+    public Type enumValueType;
+
+    /** Compile-time value-order monotonicity classification ({@code BIP056-D7}). */
+    public ValueOrder enumValueOrder = ValueOrder.NONE;
+
+    /** Whether runtime duplicate-value checking is required during enum initialization. */
+    public boolean enumNeedsRuntimeDuplicateCheck;
+
     public TypeDescriptor(
             String id,
             ClassShape.Kind kind,
@@ -214,6 +267,31 @@ public final class TypeDescriptor {
 
     public boolean isRecord() {
         return kind == ClassShape.Kind.VALUE_CLASS;
+    }
+
+    public boolean isEnum() {
+        return kind == ClassShape.Kind.ENUM;
+    }
+
+    public boolean hasEnumValue() {
+        return isEnum() && enumValueType != null;
+    }
+
+    /** Returns the canonical ordinal of a canonical constant or alias name, or {@code -1}. */
+    public int enumOrdinal(String constantOrAlias) {
+        for (EnumConstant c : enumConstants) {
+            if (c.name().equals(constantOrAlias)) {
+                return c.ordinal();
+            }
+        }
+        Integer aliasOrd = enumAliases.get(constantOrAlias);
+        return aliasOrd != null ? aliasOrd : -1;
+    }
+
+    /** Resolves a canonical constant or alias name to its canonical {@link EnumConstant}. */
+    public EnumConstant enumConstantByName(String constantOrAlias) {
+        int ord = enumOrdinal(constantOrAlias);
+        return ord >= 0 && ord < enumConstants.size() ? enumConstants.get(ord) : null;
     }
 
     public boolean isStaticTopLevel() {

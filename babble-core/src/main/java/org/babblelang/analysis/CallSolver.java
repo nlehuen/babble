@@ -203,6 +203,17 @@ final class CallSolver {
             return instantiateCapturedCallings(result, function.parameters(), arguments);
         }
         if (callee instanceof Type.ClassValue value && !value.descriptor().isInterface()) {
+            if (value.descriptor().isEnum()) {
+                String enumName = value.descriptor().name;
+                checker.warn(
+                        "Cannot instantiate enum: "
+                                + enumName
+                                + ". Use enum constants or "
+                                + enumName
+                                + ".fromValue(...)",
+                        ctx);
+                return Type.ERROR;
+            }
             return constructors.callClassConstructor(
                     value.descriptor(),
                     value.typeArguments(),

@@ -118,6 +118,9 @@ final class TypeChecks {
         }
         for (TypeNode type : pass.types) {
             resolveParents(type);
+            if (type.isEnum() && !type.parents.contains(Comparable.class)) {
+                type.addParent(Comparable.class);
+            }
         }
         for (TypeNode type : pass.types) {
             if (type.isInterface()) {
@@ -509,6 +512,11 @@ final class TypeChecks {
         }
         for (Requirement requirement : requirements) {
             String required = name(requirement.owner()) + "." + requirement.name();
+            if (type.isEnum()
+                    && (requirement.name().equals("compareTo")
+                            || requirement.name().equals("toString"))) {
+                continue;
+            }
             TypeNode.Member member = type.members.get(requirement.name());
             if (member != null) {
                 if (member.isPrivate()) {
@@ -566,6 +574,11 @@ final class TypeChecks {
         }
         for (Class<?> javaInterface : java) {
             for (Method method : JavaTypes.abstractMethods(javaInterface)) {
+                if (type.isEnum()
+                        && (method.getName().equals("compareTo")
+                                || method.getName().equals("toString"))) {
+                    continue;
+                }
                 if (overloadedMethods.contains(method.getName())) {
                     continue;
                 }

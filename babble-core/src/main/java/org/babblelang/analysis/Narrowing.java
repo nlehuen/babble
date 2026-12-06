@@ -41,7 +41,8 @@ final class Narrowing {
         if (tree instanceof BabbleParser.FunctionLiteralContext
                 || tree instanceof BabbleParser.ClassExpressionContext
                 || tree instanceof BabbleParser.ObjectExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext) {
+                || tree instanceof BabbleParser.InterfaceExpressionContext
+                || tree instanceof BabbleParser.EnumExpressionContext) {
             return;
         }
         if (tree instanceof BabbleParser.AssignExpressionContext assign

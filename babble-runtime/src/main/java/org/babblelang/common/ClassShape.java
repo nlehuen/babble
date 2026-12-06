@@ -25,7 +25,8 @@ public final class ClassShape {
         CLASS,
         VALUE_CLASS,
         OBJECT,
-        INTERFACE
+        INTERFACE,
+        ENUM
     }
 
     /**
@@ -141,6 +142,10 @@ public final class ClassShape {
 
     public boolean isValue() {
         return kind == Kind.VALUE_CLASS;
+    }
+
+    public boolean isEnum() {
+        return kind == Kind.ENUM;
     }
 
     public String name() {

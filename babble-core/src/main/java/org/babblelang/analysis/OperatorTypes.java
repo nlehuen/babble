@@ -214,7 +214,19 @@ final class OperatorTypes {
                 return integralUnaryResult(left);
             default:
                 if (!comparable(left, right)) {
-                    checker.warn("Not comparable: " + leftText + " and " + rightText, ctx);
+                    if (left instanceof Type.Instance li
+                            && right instanceof Type.Instance ri
+                            && li.descriptor().isEnum()
+                            && ri.descriptor().isEnum()) {
+                        checker.warn(
+                                "Cannot compare "
+                                        + li.descriptor().name
+                                        + " and "
+                                        + ri.descriptor().name,
+                                ctx);
+                    } else {
+                        checker.warn("Not comparable: " + leftText + " and " + rightText, ctx);
+                    }
                 }
                 return Type.BOOL;
         }
@@ -569,6 +581,12 @@ final class OperatorTypes {
         }
         if (isNumeric(left) && isNumeric(right)) {
             return true;
+        }
+        if (left instanceof Type.Instance li
+                && right instanceof Type.Instance ri
+                && li.descriptor().isEnum()
+                && ri.descriptor().isEnum()) {
+            return li.descriptor() == ri.descriptor();
         }
         Class<?> leftClass = JavaTypeBridge.javaClassOf(left);
         Class<?> rightClass = JavaTypeBridge.javaClassOf(right);

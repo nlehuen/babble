@@ -313,6 +313,8 @@ public final class Liveness {
                 useTypeDeclCaptures(in, td.typeDeclId());
                 yield in;
             }
+            case TypedExpr.BabbleEnumConstRef er ->
+                    er.receiver() != null ? transfer(er.receiver(), out) : copy(out);
             case TypedExpr.LocalDecl d -> {
                 BitSet afterInit = copy(out);
                 kill(afterInit, d.binding());

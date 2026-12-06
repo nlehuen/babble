@@ -81,7 +81,12 @@ public sealed interface Type {
     }
 
     static boolean isDiscreteRangeElement(Type type) {
-        return type == BYTE || type == SHORT || type == INT || type == LONG || type == CHAR;
+        return type == BYTE
+                || type == SHORT
+                || type == INT
+                || type == LONG
+                || type == CHAR
+                || (type instanceof Instance inst && inst.descriptor().isEnum());
     }
 
     static Type rangeElement(Type type) {

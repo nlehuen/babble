@@ -431,6 +431,46 @@ final class InitEffectAnalyzer {
                         ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", clsExpr));
     }
 
+    static EvalResult evalEnumExpression(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            TypedExpr.TypeDeclExpr enumExpr,
+            TypedTypeDecl enumDecl) {
+        for (TypedTypeDecl.TypedEnumConstant c : enumDecl.enumConstants()) {
+            if (c.initExpr() == null) {
+                continue;
+            }
+            boolean prevHerm = w.accum.hermetic;
+            boolean prevDet = w.accum.deterministic;
+            boolean prevMutThis = w.accum.mutThis;
+            w.accum.hermetic = true;
+            w.accum.deterministic = true;
+            w.accum.mutThis = false;
+            EvalResult initEval = w.eval(c.initExpr());
+            boolean initHerm = w.accum.hermetic;
+            boolean initDet = w.accum.deterministic;
+            boolean initMutThis = w.accum.mutThis;
+            w.accum.hermetic = prevHerm && initHerm;
+            w.accum.deterministic = prevDet && initDet;
+            w.accum.mutThis = prevMutThis || initMutThis;
+            if (!initHerm || !initDet || initMutThis) {
+                w.report("Enum constant initializer must be pure: " + c.name(), c.initExpr());
+            } else if (enumDecl.typeDescriptor() != null
+                    && enumDecl.typeDescriptor().enumValueType != null
+                    && !ec.javaResolver.isDeeplyImmutable(w.effectiveType(c.initExpr()))) {
+                w.checkTransfer(
+                        initEval.ref(),
+                        initEval.cap(),
+                        org.babblelang.analysis.model.Capability.CONST_SHARED,
+                        w.effectiveType(c.initExpr()),
+                        enumDecl.typeDescriptor().enumValueType,
+                        "enum constant " + c.name(),
+                        c.initExpr());
+            }
+        }
+        return EvalResult.EMPTY_CONST_SHARED;
+    }
+
     static EvalResult evalInterfaceExpression(
             EffectChecker ec,
             CoreEffectAnalyzer w,

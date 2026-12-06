@@ -835,6 +835,18 @@ final class FieldInitAnalysis {
         }
         return switch (expr) {
             case TypedExpr.TypeDeclExpr ignored -> state;
+            case TypedExpr.BabbleEnumConstRef er ->
+                    er.receiver() != null
+                            ? walkExpr(
+                                    decl,
+                                    fm,
+                                    er.receiver(),
+                                    state,
+                                    loopDepth,
+                                    inClosure,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe)
+                            : state;
             case TypedExpr.Lambda lam -> {
                 if (lambdaContainsThis(tree, lam.callableId())) {
                     if (decl.isValueClass()) {

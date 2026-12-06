@@ -31,6 +31,7 @@ import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.CharRange;
 import org.babblelang.runtime.jvm.DoubleRange;
+import org.babblelang.runtime.jvm.EnumRange;
 import org.babblelang.runtime.jvm.IntRange;
 import org.babblelang.runtime.jvm.JavaTypes;
 import org.babblelang.runtime.jvm.LongRange;
@@ -58,6 +59,7 @@ final class DispatchTargetDeriver {
         CHAR(CharRange.class, "Char", char.class, int.class, true),
         DOUBLE(DoubleRange.class, "Double", double.class, null, true),
         FLOAT(DoubleRange.class, "Double", double.class, null, false),
+        ENUM(EnumRange.class, "", Object.class, int.class, false),
         GENERIC(Range.class, "", Object.class, null, false);
 
         final Method start;
@@ -105,6 +107,9 @@ final class DispatchTargetDeriver {
             }
             if (elem == Type.FLOAT) {
                 return FLOAT;
+            }
+            if (elem instanceof Type.Instance inst && inst.descriptor().isEnum()) {
+                return ENUM;
             }
             return GENERIC;
         }

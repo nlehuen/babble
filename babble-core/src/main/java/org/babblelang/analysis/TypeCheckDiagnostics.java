@@ -257,6 +257,26 @@ final class TypeCheckDiagnostics {
         } else if (tree instanceof BabbleParser.ExpressionContext expr
                 && expr.getParent() instanceof BabbleParser.FileContext) {
             checker.stmt(expr);
+        } else if (tree instanceof BabbleParser.EnumExpressionContext enumCtx) {
+            checker.synth(enumCtx);
+            if (enumCtx.typeList() != null) {
+                walk(enumCtx.typeList());
+            }
+            for (BabbleParser.ExpressionContext stmt : enumCtx.enumBlock.expression()) {
+                if (stmt instanceof BabbleParser.DefExpressionContext def
+                        && checker.pass.enumConstantDefs.containsKey(def)) {
+                    if (def.value != null && !checker.pass.enumConstantDefs.get(def).isAlias()) {
+                        walk(def.value);
+                    }
+                } else {
+                    walk(stmt);
+                }
+            }
+            if (enumCtx.staticBlock != null) {
+                checker.stmt(enumCtx.staticBlock);
+                walk(enumCtx.staticBlock);
+            }
+            return;
         } else if (tree instanceof BabbleParser.BlockContext block
                 && (block.getParent() instanceof BabbleParser.ClassExpressionContext
                         || block.getParent() instanceof BabbleParser.InterfaceExpressionContext
