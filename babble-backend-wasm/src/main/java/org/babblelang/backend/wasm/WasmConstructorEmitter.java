@@ -421,6 +421,8 @@ public final class WasmConstructorEmitter {
 
     public void emitClassConstructors(WasmObjectSystem.ClassInfo ci) {
         for (CtorInfo ctor : ci.ctors) {
+            linker.registerUserFunc(
+                    ctor.directFuncIdx, ci.modInfo.input.displayName(), ci.shape.name() + ".init");
             if (ctor.hir != null && ctor.hir.isDelegating()) {
                 emitDelegatingConstructor(ci, ctor);
             } else {

@@ -975,6 +975,9 @@ final class WasmValueRuntimeGen {
 
     void emitMakeExn(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        if (rt.impCaptureStack >= 0) {
+            c.call(rt.impCaptureStack);
+        }
         c.localGet(0)
                 .localGet(1)
                 .refNull(ts.anyArrType)
@@ -996,6 +999,9 @@ final class WasmValueRuntimeGen {
 
     void emitThrowJavaRuntime(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        if (rt.impCaptureStack >= 0) {
+            c.call(rt.impCaptureStack);
+        }
         c.localGet(0)
                 .refNull(ts.anyType)
                 .refNull(ts.anyArrType)

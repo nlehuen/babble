@@ -39,6 +39,7 @@ public final class WasmRuntimeGen {
     public final int impParseF32;
     public final int impArgsCount;
     public final int impArgsGet;
+    public final int impCaptureStack;
 
     // ---- Tag & Core Globals ----
     public final int babbleExnTag;
@@ -53,6 +54,7 @@ public final class WasmRuntimeGen {
     public final int gArgs;
     public final int gLastResult;
     public final int gLastError;
+    public final int gLastErrorSite;
 
     // ---- Interned String Pool ----
     private record StringEntry(
@@ -194,6 +196,7 @@ public final class WasmRuntimeGen {
             int tArgsGet =
                     ts.internFuncType(
                             "EnvArgAt", List.of(WasmValType.I32), List.of(WasmValType.EXTERNREF));
+            int tCaptureStack = ts.internFuncType("EnvCaptureStack", List.of(), List.of());
 
             this.impJsStrFromArr =
                     mod.addFuncImport(
@@ -226,6 +229,9 @@ public final class WasmRuntimeGen {
             this.impArgsCount =
                     mod.addFuncImport("babble:env", "args_count", tArgsCount, "env_args_count");
             this.impArgsGet = mod.addFuncImport("babble:env", "arg_at", tArgsGet, "env_arg_at");
+            this.impCaptureStack =
+                    mod.addFuncImport(
+                            "babble:env", "capture_stack", tCaptureStack, "env_capture_stack");
         } else {
             this.impJsStrFromArr = -1;
             this.impJsStrIntoArr = -1;
@@ -241,6 +247,7 @@ public final class WasmRuntimeGen {
             this.impEqualsIgnoreCase = -1;
             this.impArgsCount = -1;
             this.impArgsGet = -1;
+            this.impCaptureStack = -1;
         }
 
         // 2. Tag & core globals
@@ -326,6 +333,12 @@ public final class WasmRuntimeGen {
                         WasmValType.refNull(ts.stringType),
                         true,
                         ts.defaultConstExpr(WasmValType.refNull(ts.stringType)));
+        this.gLastErrorSite =
+                mod.addGlobal(
+                        "G_LAST_ERROR_SITE",
+                        WasmValType.I32,
+                        true,
+                        List.of(new WasmInstr.I32Const(0)));
 
         // Common interned strings
         this.sNull = internString("null");

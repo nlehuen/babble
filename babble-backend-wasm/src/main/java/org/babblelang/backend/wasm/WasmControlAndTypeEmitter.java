@@ -432,7 +432,7 @@ final class WasmControlAndTypeEmitter {
         } else {
             rt.emitStringLit(c, "Type error: expected " + desc.display() + ", got ");
             c.localGet(tmp).call(ops.fnDescribeType).call(rt.fnStrConcat);
-            c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
+            c.i32Const(fn.siteId(a)).call(rt.fnThrowMsg).unreachable();
         }
         c.end();
 
@@ -530,7 +530,7 @@ final class WasmControlAndTypeEmitter {
                 "Type error: expected "
                         + (n.expectedType() != null ? n.expectedType() : "any")
                         + ", got null");
-        c.i32Const(n.meta().line()).call(rt.fnThrowMsg).unreachable().end();
+        c.i32Const(fn.siteId(n)).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(tmp);
         ctx.stackKind = PrimitiveKind.NONE;
         if (n.meta().kind().isPrimitive()) {
@@ -624,7 +624,7 @@ final class WasmControlAndTypeEmitter {
         WasmFuncEmitter.LoopFrame targetLoop = ctx.loops.peek();
         if (targetLoop == null) {
             rt.emitStringLit(c, "break outside of loop");
-            c.i32Const(b.meta().line()).call(rt.fnThrowMsg).unreachable();
+            c.i32Const(fn.siteId(b)).call(rt.fnThrowMsg).unreachable();
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -705,10 +705,16 @@ final class WasmControlAndTypeEmitter {
         WasmCodeBuilder c = ctx.code;
         fn.emitBoxed(t.value());
         int tmp = ctx.newLocal("$throwVal", ts.anyRef());
+        int site = fn.siteId(t);
         c.localTee(tmp).refIsNull().if_();
         rt.emitStringLit(c, "Cannot throw null");
-        c.i32Const(t.meta().line()).call(rt.fnThrowMsg).unreachable().end();
-        c.localGet(tmp).refAsNonNull().i32Const(t.meta().line()).throw_(rt.babbleExnTag);
+        c.i32Const(site).call(rt.fnThrowMsg).unreachable().end();
+        if (rt.impCaptureStack >= 0) {
+            c.localGet(tmp).refTest(ts.babbleExnType).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+            c.call(rt.impCaptureStack);
+            c.end();
+        }
+        c.localGet(tmp).refAsNonNull().i32Const(site).throw_(rt.babbleExnTag);
         ctx.stackKind = t.meta().kind();
     }
 

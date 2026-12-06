@@ -34,9 +34,30 @@ import org.babblelang.runtime.wasm.WasmStringOpsGen;
  */
 public final class WasmProgramLinker {
     public record ModuleInput(
-            String key, String displayName, HirModule hir, Map<String, String> staticImports) {
+            String key,
+            String displayName,
+            HirModule hir,
+            Map<String, String> staticImports,
+            String sourceText) {
         public ModuleInput {
             staticImports = staticImports != null ? Map.copyOf(staticImports) : Map.of();
+        }
+
+        public ModuleInput(
+                String key, String displayName, HirModule hir, Map<String, String> staticImports) {
+            this(key, displayName, hir, staticImports, null);
+        }
+    }
+
+    /** Result of linking a closed-world Wasm program with runtime span &amp; symbol metadata. */
+    public record LinkResult(
+            WasmModule module, WasmSpanTableGen spanTable, Map<Integer, String[]> userFuncSymbols) {
+        public LinkResult {
+            userFuncSymbols =
+                    userFuncSymbols != null
+                            ? java.util.Collections.unmodifiableMap(
+                                    new LinkedHashMap<>(userFuncSymbols))
+                            : Map.of();
         }
     }
 
@@ -171,6 +192,9 @@ public final class WasmProgramLinker {
 
     private final List<ModuleInput> inputs;
     private final CompilationTarget target;
+    private final boolean debug;
+    private final WasmSpanTableGen spanTable;
+    private final Map<Integer, String[]> userFuncSymbols = new LinkedHashMap<>();
     private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final Map<String, WasmImportBinding> wasmImports = new LinkedHashMap<>();
@@ -187,9 +211,11 @@ public final class WasmProgramLinker {
     private final Map<String, ModuleLinkInfo> modulesByKey = new LinkedHashMap<>();
     private final WasmModule.FuncDef fnInitSingletonsDef;
 
-    private WasmProgramLinker(List<ModuleInput> inputs, CompilationTarget target) {
+    private WasmProgramLinker(List<ModuleInput> inputs, CompilationTarget target, boolean debug) {
         this.inputs = List.copyOf(inputs);
         this.target = target;
+        this.debug = debug;
+        this.spanTable = new WasmSpanTableGen(debug);
         String modName = inputs.isEmpty() ? "babble" : sanitizeName(inputs.get(0).displayName());
         this.mod = new WasmModule(modName);
         this.ts = new WasmTypeSystem(mod, target);
@@ -277,9 +303,38 @@ public final class WasmProgramLinker {
     }
 
     public static WasmModule link(List<ModuleInput> inputs, CompilationTarget target) {
-        WasmProgramLinker linker = new WasmProgramLinker(inputs, target);
+        return linkWithMetadata(inputs, target, false).module();
+    }
+
+    public static LinkResult linkWithMetadata(
+            List<ModuleInput> inputs, CompilationTarget target, boolean debug) {
+        WasmProgramLinker linker = new WasmProgramLinker(inputs, target, debug);
         linker.build();
-        return linker.mod;
+        return new LinkResult(linker.mod, linker.spanTable, linker.userFuncSymbols);
+    }
+
+    public boolean isDebug() {
+        return debug;
+    }
+
+    public WasmSpanTableGen spanTable() {
+        return spanTable;
+    }
+
+    public void registerUserFunc(int funcIndex, String moduleName, String symbolName) {
+        if (funcIndex >= 0) {
+            userFuncSymbols.put(
+                    funcIndex,
+                    new String[] {
+                        moduleName != null ? moduleName : "<input>",
+                        symbolName != null && !symbolName.isEmpty() ? symbolName : "<fn>"
+                    });
+        }
+    }
+
+    public String userFuncSymbol(int funcIndex) {
+        String[] entry = userFuncSymbols.get(funcIndex);
+        return entry != null ? entry[1] : "<module>";
     }
 
     public WasmModule module() {
@@ -400,6 +455,7 @@ public final class WasmProgramLinker {
 
             int initSig = ts.internFuncType(List.of(), List.of(ts.anyRef()));
             info.initFuncDef = mod.addFunction("M" + m + "_init", initSig);
+            registerUserFunc(info.initFuncDef.funcIndex(), info.input.displayName(), "<module>");
             info.initFuncIdx = info.initFuncDef.funcIndex();
         }
 
@@ -1200,6 +1256,22 @@ public final class WasmProgramLinker {
                                 ? "_" + sanitizeName(fn.name())
                                 : "");
         WasmModule.FuncDef directDef = mod.addFunction(fnLabel, directSig, paramNames);
+        String babbleSym;
+        if (ownerClass != null && fn.memberName() != null) {
+            babbleSym = ownerClass.hir.shape().name() + "." + fn.memberName();
+        } else if (ownerIface != null && fn.memberName() != null) {
+            babbleSym = ownerIface.hir.shape().name() + "." + fn.memberName();
+        } else if (fn.name() != null && !fn.name().isEmpty()) {
+            babbleSym = fn.name();
+        } else if (fn.jvmMethodName() != null && fn.jvmMethodName().contains("$fn$")) {
+            babbleSym =
+                    fn.jvmMethodName().substring(0, fn.jvmMethodName().indexOf("$fn$")) + ".<fn>";
+        } else if (fn.line() > 0) {
+            babbleSym = "<fn at " + modInfo.input.displayName() + ":" + fn.line() + ">";
+        } else {
+            babbleSym = "<fn>";
+        }
+        registerUserFunc(directDef.funcIndex(), modInfo.input.displayName(), babbleSym);
 
         WasmModule.FuncDef genericDef = null;
         int singletonGlobal = -1;
@@ -1270,6 +1342,7 @@ public final class WasmProgramLinker {
         int exnLine = runFn.addLocal("exnLine", WasmValType.I32, 0);
         WasmCodeBuilder rc = runFn.code();
         rc.refNull(ts.stringType).globalSet(rt.gLastError);
+        rc.i32Const(0).globalSet(rt.gLastErrorSite);
         rc.block(WasmValType.I32)
                 .blockType(ts.exnCatchPairType)
                 .tryTable(List.of(WasmInstr.CatchClause.catchTag(rt.babbleExnTag, 0)))
@@ -1280,12 +1353,18 @@ public final class WasmProgramLinker {
                 .end()
                 .localSet(exnLine)
                 .localSet(exnVal)
+                .localGet(exnLine)
+                .globalSet(rt.gLastErrorSite)
                 .localGet(exnVal)
                 .call(rt.fnFormat)
                 .globalSet(rt.gLastError)
                 .i32Const(1)
                 .end();
         mod.addExport("_babble_run", WasmModule.ExportKind.FUNC, runFn.funcIndex());
+
+        WasmModule.FuncDef errSite = mod.addFunction("_babble_error_site", tI32);
+        errSite.code().globalGet(rt.gLastErrorSite);
+        mod.addExport("_babble_error_site", WasmModule.ExportKind.FUNC, errSite.funcIndex());
 
         WasmModule.FuncDef resStrLen = mod.addFunction("_babble_result_len", tI32);
         resStrLen
