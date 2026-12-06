@@ -1,0 +1,463 @@
+;; Pure-Babble Canonical Length-Limited Huffman Codec (RFC 8878 §4.2, BIP060-I2).
+;; Supports direct 4-bit and FSE-compressed weight headers, 1-stream and 4-stream
+;; decoding & encoding, and guaranteed <= 11-bit length-limited tree construction.
+
+def common = import("common.ba")
+def fse = import("fse.ba")
+
+export def HuffDecodeTable = record (
+    maxBits: int,
+    symbols: array of byte,
+    numBits: array of int
+) ()
+
+export def HuffEncodeTable = record (
+    maxBits: int,
+    maxSymbol: int,
+    weights: array of int,
+    codes: array of int,
+    numBits: array of int
+) ()
+
+export def HuffReadResult = record (
+    table: HuffDecodeTable,
+    encodeTable: HuffEncodeTable,
+    bytesRead: int
+) ()
+
+;; Build canonical Huffman decode + encode tables from weights[0 .. numWeights - 1]
+;; (including the implicit last symbol computed by caller or here).
+def buildTablesFromWeights = fn (weights: array of int, numReadWeights: int, errOff: int): HuffReadResult -> (
+    if numReadWeights <= 0 or numReadWeights > 255 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid Huffman weight count: " + numReadWeights, errOff)
+    )
+    var weightSum = 0
+    var i = 0
+    while i < numReadWeights then (
+        def w = weights.get(i)
+        if w < 0 or w > common.MAX_HUFF_BITS then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid Huffman weight: " + w, errOff)
+        )
+        if w > 0 then (
+            weightSum += 1 << (w - 1)
+        )
+        i += 1
+    )
+    if weightSum <= 0 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman weight sum is zero", errOff)
+    )
+    def maxBits = common.highestBit32(weightSum) + 1
+    if maxBits > common.MAX_HUFF_BITS then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman maxBits exceeds 11: " + maxBits, errOff)
+    )
+    def totalWeight = 1 << maxBits
+    def leftover = totalWeight - weightSum
+    if leftover <= 0 or (leftover & (leftover - 1)) != 0 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman leftover weight not power of 2: " + leftover, errOff)
+    )
+    def lastWeight = common.highestBit32(leftover) + 1
+    if lastWeight > common.MAX_HUFF_BITS then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman implicit weight exceeds 11", errOff)
+    )
+    def numSymbols = numReadWeights + 1
+    def fullWeights = array of int (numSymbols)
+    i = 0
+    while i < numReadWeights then (
+        fullWeights.set(i, weights.get(i))
+        i += 1
+    )
+    fullWeights.set(numReadWeights, lastWeight)
+
+    def rankCount = array of int (maxBits + 2)
+    i = 0
+    while i < numSymbols then (
+        def w = fullWeights.get(i)
+        if w > 0 then (
+            rankCount.set(w, rankCount.get(w) + 1)
+        )
+        i += 1
+    )
+    def rankStart = array of int (maxBits + 2)
+    var idx = 0
+    var w = 1
+    while w <= maxBits then (
+        rankStart.set(w, idx)
+        idx += rankCount.get(w) << (w - 1)
+        w += 1
+    )
+    if idx != totalWeight then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Huffman table Kraft sum mismatch", errOff)
+    )
+
+    def decSymbols = array of byte (totalWeight)
+    def decBits = array of int (totalWeight)
+    def encCodes = array of int (256)
+    def encBits = array of int (256)
+
+    i = 0
+    while i < numSymbols then (
+        def sw = fullWeights.get(i)
+        if sw > 0 then (
+            def nb = maxBits + 1 - sw
+            def len = 1 << (sw - 1)
+            def start = rankStart.get(sw)
+            rankStart.set(sw, start + len)
+            def sb = common.u8(i)
+            var j = 0
+            while j < len then (
+                decSymbols.set(start + j, sb)
+                decBits.set(start + j, nb)
+                j += 1
+            )
+            encCodes.set(i, start >>> (sw - 1))
+            encBits.set(i, nb)
+        )
+        i += 1
+    )
+
+    def decTable = HuffDecodeTable(maxBits, freeze(move(decSymbols)), freeze(move(decBits)))
+    def encTable = HuffEncodeTable(maxBits, numReadWeights, freeze(move(fullWeights)), freeze(move(encCodes)), freeze(move(encBits)))
+    HuffReadResult(decTable, encTable, 0)
+)
+
+;; Read a Huffman tree description (RFC 8878 §4.2.1).
+export def readHuffTable = fn (src: array of byte, off: int, maxEnd: int): HuffReadResult -> (
+    if off >= maxEnd then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated Huffman table header", off)
+    )
+    def headerByte = int(src.get(off)) & 255
+    def weights = array of int (256)
+    var numWeights = 0
+    var bytesRead = 0
+
+    if headerByte < 128 then (
+        def compSize = headerByte
+        if compSize == 0 or off + 1 + compSize > maxEnd then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE Huffman weight header", off)
+        )
+        numWeights = fse.decodeHuffWeightsFse(src, off + 1, compSize, weights)
+        bytesRead = 1 + compSize
+    ) else (
+        numWeights = headerByte - 127
+        def numBytes = (numWeights + 1) >>> 1
+        if off + 1 + numBytes > maxEnd then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated direct Huffman weight header", off)
+        )
+        var i = 0
+        while i < numWeights then (
+            def b = int(src.get(off + 1 + (i >>> 1))) & 255
+            def w = if (i & 1) == 0 then (b >>> 4) else (b & 15)
+            weights.set(i, w)
+            i += 1
+        )
+        bytesRead = 1 + numBytes
+    )
+
+    def built = buildTablesFromWeights(weights, numWeights, off)
+    HuffReadResult(built.table, built.encodeTable, bytesRead)
+)
+
+;; Decode a single Huffman-compressed stream into dst[dstOff .. dstOff + regenSize).
+export def decode1Stream = fn (
+    table: HuffDecodeTable,
+    src: array of byte,
+    off: int,
+    compSize: int,
+    dst: mut array of byte,
+    dstOff: int,
+    regenSize: int
+): null -> (
+    def reader = common.BackBitReader(off, compSize)
+    reader.open(src)
+    def maxBits = table.maxBits
+    def syms = table.symbols
+    def bits = table.numBits
+    var i = 0
+    while i < regenSize then (
+        def idx = reader.peekBitsZeroPadded(src, maxBits)
+        dst.set(dstOff + i, syms.get(idx))
+        reader.consumeBits(src, bits.get(idx))
+        i += 1
+    )
+    reader.verifyConsumed()
+    null
+)
+
+;; Decode a 4-stream Huffman-compressed literals payload into dst[dstOff .. dstOff + regenSize).
+export def decode4Stream = fn (
+    table: HuffDecodeTable,
+    src: array of byte,
+    off: int,
+    compSize: int,
+    dst: mut array of byte,
+    dstOff: int,
+    regenSize: int
+): null -> (
+    if compSize < 6 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated 4-stream Huffman jump table", off)
+    )
+    def s1 = common.readU16LE(src, off)
+    def s2 = common.readU16LE(src, off + 2)
+    def s3 = common.readU16LE(src, off + 4)
+    def s4 = compSize - 6 - s1 - s2 - s3
+    if s1 <= 0 or s2 <= 0 or s3 <= 0 or s4 <= 0 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid 4-stream Huffman jump table sizes", off)
+    )
+    def segSize = (regenSize + 3) >>> 2
+    if 3 * segSize > regenSize then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid 4-stream Huffman regenerated size", off)
+    )
+    def seg4 = regenSize - 3 * segSize
+    decode1Stream(table, src, off + 6, s1, dst, dstOff, segSize)
+    decode1Stream(table, src, off + 6 + s1, s2, dst, dstOff + segSize, segSize)
+    decode1Stream(table, src, off + 6 + s1 + s2, s3, dst, dstOff + 2 * segSize, segSize)
+    decode1Stream(table, src, off + 6 + s1 + s2 + s3, s4, dst, dstOff + 3 * segSize, seg4)
+    null
+)
+
+;; Build an optimal length-limited (<= maxTableLog bits) canonical Huffman encode table
+;; from byte frequency counts[0..255]. Returns null if < 2 distinct symbols exist.
+export def buildEncodeTable = fn (counts: array of int, maxTableLog: int = 11): HuffEncodeTable? -> (
+    def activeSyms = array of int (256)
+    var numActive = 0
+    var maxSym = 0
+    var s = 0
+    while s < 256 then (
+        if counts.get(s) > 0 then (
+            activeSyms.set(numActive, s)
+            numActive += 1
+            maxSym = s
+        )
+        s += 1
+    )
+    if numActive < 2 then (return null)
+
+    ;; Build Huffman tree over active symbols using an O(n^2) min-pair scan (n <= 256).
+    def maxNodes = numActive * 2
+    def nodeFreq = array of long (maxNodes)
+    def nodeLeft = array of int (maxNodes)
+    def nodeRight = array of int (maxNodes)
+    def nodeAlive = array of bool (maxNodes)
+    var i = 0
+    while i < numActive then (
+        nodeFreq.set(i, long(counts.get(activeSyms.get(i))))
+        nodeLeft.set(i, -1)
+        nodeRight.set(i, -1)
+        nodeAlive.set(i, true)
+        i += 1
+    )
+
+    var nextNode = numActive
+    var aliveCount = numActive
+    while aliveCount > 1 then (
+        var min1 = -1
+        var min2 = -1
+        var k = 0
+        while k < nextNode then (
+            if nodeAlive.get(k) then (
+                if min1 < 0 or nodeFreq.get(k) < nodeFreq.get(min1) then (
+                    min2 = min1
+                    min1 = k
+                ) else if min2 < 0 or nodeFreq.get(k) < nodeFreq.get(min2) then (
+                    min2 = k
+                )
+            )
+            k += 1
+        )
+        nodeAlive.set(min1, false)
+        nodeAlive.set(min2, false)
+        nodeFreq.set(nextNode, nodeFreq.get(min1) + nodeFreq.get(min2))
+        nodeLeft.set(nextNode, min1)
+        nodeRight.set(nextNode, min2)
+        nodeAlive.set(nextNode, true)
+        nextNode += 1
+        aliveCount -= 1
+    )
+
+    ;; Compute depths from root (nextNode - 1) down to leaves.
+    def nodeDepth = array of int (nextNode)
+    var idx = nextNode - 1
+    while idx >= numActive then (
+        def d = nodeDepth.get(idx) + 1
+        nodeDepth.set(nodeLeft.get(idx), d)
+        nodeDepth.set(nodeRight.get(idx), d)
+        idx -= 1
+    )
+
+    def lengths = array of int (256)
+    var maxLen = 0
+    i = 0
+    while i < numActive then (
+        def sym = activeSyms.get(i)
+        var d = nodeDepth.get(i)
+        if d > maxTableLog then (d = maxTableLog)
+        lengths.set(sym, d)
+        if d > maxLen then (maxLen = d)
+        i += 1
+    )
+
+    ;; Rebalance Kraft sum to exactly (1 << maxLen) if any code was clamped to maxTableLog.
+    def target = 1 << maxLen
+    var kraft = 0
+    i = 0
+    while i < numActive then (
+        kraft += 1 << (maxLen - lengths.get(activeSyms.get(i)))
+        i += 1
+    )
+    while kraft > target then (
+        ;; Pick lowest-frequency symbol with len < maxLen (preferring largest len to minimize overshoot).
+        var bestSym = -1
+        var bestLen = -1
+        var bestFreq = 2147483647
+        i = 0
+        while i < numActive then (
+            def sym = activeSyms.get(i)
+            def l = lengths.get(sym)
+            if l < maxLen then (
+                def f = counts.get(sym)
+                if l > bestLen or (l == bestLen and f < bestFreq) then (
+                    bestSym = sym
+                    bestLen = l
+                    bestFreq = f
+                )
+            )
+            i += 1
+        )
+        if bestSym < 0 then (break)
+        def newLen = bestLen + 1
+        lengths.set(bestSym, newLen)
+        kraft -= 1 << (maxLen - newLen)
+    )
+    while kraft < target then (
+        def diff = target - kraft
+        ;; Pick highest-frequency symbol whose step (1 << (maxLen - len)) <= diff.
+        var bestSym = -1
+        var bestFreq = -1
+        i = 0
+        while i < numActive then (
+            def sym = activeSyms.get(i)
+            def l = lengths.get(sym)
+            if l > 1 then (
+                def step = 1 << (maxLen - l)
+                if step <= diff then (
+                    def f = counts.get(sym)
+                    if f > bestFreq then (
+                        bestSym = sym
+                        bestFreq = f
+                    )
+                )
+            )
+            i += 1
+        )
+        if bestSym < 0 then (break)
+        def oldLen = lengths.get(bestSym)
+        lengths.set(bestSym, oldLen - 1)
+        kraft += 1 << (maxLen - oldLen)
+    )
+
+    ;; Recompute exact maxBits (in case rebalancing shortened the longest code).
+    var actualMax = 0
+    i = 0
+    while i < numActive then (
+        def l = lengths.get(activeSyms.get(i))
+        if l > actualMax then (actualMax = l)
+        i += 1
+    )
+
+    def weights = array of int (maxSym + 1)
+    s = 0
+    while s <= maxSym then (
+        def l = lengths.get(s)
+        if l > 0 then (
+            weights.set(s, actualMax + 1 - l)
+        )
+        s += 1
+    )
+
+    ;; Build canonical code assignments directly via buildTablesFromWeights.
+    def built = buildTablesFromWeights(weights, maxSym, -1)
+    built.encodeTable
+)
+
+;; Encode Huffman weight header (chooses smaller of direct 4-bit vs FSE-compressed).
+;; Returns null if header cannot be represented in RFC 8878 (< 128 FSE bytes or <= 128 direct weights).
+export def writeHuffHeader = fn (enc: HuffEncodeTable): (mut unique array of byte)? -> (
+    def numWritten = enc.maxSymbol
+    if numWritten <= 0 then (return null)
+    def directSize = if numWritten <= 128 then (1 + ((numWritten + 1) >>> 1)) else (2147483647)
+    def fseBytes = fse.encodeHuffWeightsFse(enc.weights, numWritten)
+    if fseBytes != null and (1 + fseBytes.size()) < directSize then (
+        def out = array of byte (1 + fseBytes.size())
+        out.set(0, common.u8(fseBytes.size()))
+        common.copyBytes(fseBytes, 0, out, 1, fseBytes.size())
+        return out
+    )
+    if numWritten > 128 then (return null)
+    def numBytes = (numWritten + 1) >>> 1
+    def out = array of byte (1 + numBytes)
+    out.set(0, common.u8(127 + numWritten))
+    var i = 0
+    while i < numWritten then (
+        def hi = enc.weights.get(i)
+        def lo = if i + 1 < numWritten then (enc.weights.get(i + 1)) else (0)
+        out.set(1 + (i >>> 1), common.u8((hi << 4) | lo))
+        i += 2
+    )
+    out
+)
+
+;; Encode a single Huffman stream (returns null if any byte lacks a code).
+export def encode1Stream = fn (
+    enc: HuffEncodeTable,
+    src: array of byte,
+    off: int,
+    len: int
+): (mut unique array of byte)? -> (
+    def bw = common.BackBitWriter(len + 8)
+    def codes = enc.codes
+    def bits = enc.numBits
+    var i = len - 1
+    while i >= 0 then (
+        def sym = int(src.get(off + i)) & 255
+        def nb = bits.get(sym)
+        if nb == 0 then (return null)
+        bw.writeBits(codes.get(sym), nb)
+        i -= 1
+    )
+    bw.finishToBytes()
+)
+
+;; Encode a 4-stream Huffman payload (6-byte jump table + 4 streams).
+;; Returns null if any byte lacks a code or any sub-stream exceeds 65535 bytes.
+export def encode4Stream = fn (
+    enc: HuffEncodeTable,
+    src: array of byte,
+    off: int,
+    len: int
+): (mut unique array of byte)? -> (
+    def segSize = (len + 3) >>> 2
+    if 3 * segSize >= len then (return null)
+    def s1 = encode1Stream(enc, src, off, segSize)
+    if s1 == null or s1.size() > 65535 then (return null)
+    def s2 = encode1Stream(enc, src, off + segSize, segSize)
+    if s2 == null or s2.size() > 65535 then (return null)
+    def s3 = encode1Stream(enc, src, off + 2 * segSize, segSize)
+    if s3 == null or s3.size() > 65535 then (return null)
+    def s4 = encode1Stream(enc, src, off + 3 * segSize, len - 3 * segSize)
+    if s4 == null then (return null)
+
+    def total = 6 + s1.size() + s2.size() + s3.size() + s4.size()
+    def out = array of byte (total)
+    common.writeU16LE(out, 0, s1.size())
+    common.writeU16LE(out, 2, s2.size())
+    common.writeU16LE(out, 4, s3.size())
+    var pos = 6
+    common.copyBytes(s1, 0, out, pos, s1.size())
+    pos += s1.size()
+    common.copyBytes(s2, 0, out, pos, s2.size())
+    pos += s2.size()
+    common.copyBytes(s3, 0, out, pos, s3.size())
+    pos += s3.size()
+    common.copyBytes(s4, 0, out, pos, s4.size())
+    out
+)

@@ -1,0 +1,185 @@
+;; WebAssembly 3.0 self-test entrypoint for babble-zstd (BIP060-I6 / BIP060-D10).
+;; Compiled via babble:compile-wasm (wasm-js) and executed in Node.js to verify full Wasm parity.
+
+def zstd = import("zstd.ba")
+
+def bytesEqual = fn (a: array of byte, b: array of byte): bool -> (
+    if a.size() != b.size() then (return false)
+    var i = 0
+    while i < a.size() then (
+        if a.get(i) != b.get(i) then (return false)
+        i += 1
+    )
+    true
+)
+
+def makePattern = fn (n: int): mut unique array of byte -> (
+    def out = array of byte (n)
+    var i = 0
+    while i < n then (
+        def v = if (i & 31) < 16 then (65 + (i & 7)) else (97 + ((i * 7 + (i >>> 3)) & 15))
+        out.set(i, byte((v << 24) >> 24))
+        i += 1
+    )
+    out
+)
+
+def makeRle = fn (n: int, b: byte): mut unique array of byte -> (
+    def out = array of byte (n)
+    var i = 0
+    while i < n then (
+        out.set(i, b)
+        i += 1
+    )
+    out
+)
+
+;; 1. Empty 0-byte input parity
+def empty = array of byte (0)
+assert(zstd.decompress(empty).size() == 0)
+def compEmpty = zstd.compress(empty, 3, true)
+assert(zstd.decompress(compEmpty).size() == 0)
+def emptyInfo = zstd.inspectFrame(compEmpty)
+assert(emptyInfo.kind == zstd.FrameKind.STANDARD)
+assert(emptyInfo.hasChecksum)
+assert(emptyInfo.contentSize == 0L)
+
+;; 2. RLE block round-trip + checksum
+def rleData = makeRle(4096, byte(42))
+def rleComp = zstd.compress(rleData, 3, true)
+assert(rleComp.size() < 64)
+assert(bytesEqual(zstd.decompress(rleComp), rleData))
+
+;; 3. All 5 CompressionStrategy tiers (levels 1, 3, 5, 9, 15, 19)
+def payload = makePattern(8192)
+def levels = (array of int).of(1, 3, 5, 9, 15, 19)
+var li = 0
+while li < levels.size() then (
+    def lvl = levels.get(li)
+    def c = zstd.compress(payload, lvl, true)
+    assert(c.size() < payload.size())
+    def d = zstd.decompress(c)
+    assert(bytesEqual(d, payload))
+    li += 1
+)
+
+;; 4. Concatenated frames + skippable frames
+def p1 = makePattern(300)
+def p2 = makeRle(500, byte(90))
+def f1 = zstd.compress(p1, 3, true)
+def skip = zstd.writeSkippableFrame((array of byte).of(byte(1), byte(2), byte(3), byte(4)), 7)
+def f2 = zstd.compress(p2, 5, true)
+def skipInfo = zstd.inspectFrame(skip)
+assert(skipInfo.kind == zstd.FrameKind.SKIPPABLE)
+assert(skipInfo.skippableSize == 4L)
+
+def combined = array of byte (f1.size() + skip.size() + f2.size())
+var ci = 0
+while ci < f1.size() then (
+    combined.set(ci, f1.get(ci))
+    ci += 1
+)
+var si = 0
+while si < skip.size() then (
+    combined.set(f1.size() + si, skip.get(si))
+    si += 1
+)
+var fi = 0
+while fi < f2.size() then (
+    combined.set(f1.size() + skip.size() + fi, f2.get(fi))
+    fi += 1
+)
+def decCombined = zstd.decompress(combined)
+assert(decCombined.size() == p1.size() + p2.size())
+
+;; 5. Raw dictionary round-trip
+def dictData = makePattern(2048)
+def rawDict = zstd.rawDictionary(dictData)
+def smallMsg = makePattern(256)
+def dictComp = zstd.compress(smallMsg, 5, true, rawDict)
+assert(bytesEqual(zstd.decompress(dictComp, rawDict), smallMsg))
+
+;; 6. Zero-alloc streaming step() backpressure (tiny src & tiny dst)
+def enc = zstd.encoder(3, true, null, long(payload.size()))
+def streamComp = list of byte ()
+def tinyDst = array of byte (13)
+var sp = 0
+while sp < payload.size() or enc.hasPendingOutput() then (
+    def stepLen = if payload.size() - sp < 37 then (payload.size() - sp) else (37)
+    def r = enc.step(payload, sp, stepLen, tinyDst, 0, tinyDst.size())
+    var k = 0
+    while k < r.produced then (
+        streamComp.add(tinyDst.get(k))
+        k += 1
+    )
+    sp += r.consumed
+)
+while true then (
+    def r = enc.finishStep(tinyDst, 0, tinyDst.size())
+    var k = 0
+    while k < r.produced then (
+        streamComp.add(tinyDst.get(k))
+        k += 1
+    )
+    if r.done then (break)
+)
+def compArr = array of byte (streamComp.size())
+var qi = 0
+while qi < streamComp.size() then (
+    compArr.set(qi, streamComp.get(qi))
+    qi += 1
+)
+
+def dec = zstd.decoder()
+def outBytes = array of byte (payload.size())
+var outPos = 0
+var inPos = 0
+def tinyOut = array of byte (7)
+while inPos < compArr.size() or dec.hasPendingOutput() then (
+    def inChunk = if compArr.size() - inPos < 1 then (0) else (1)
+    def r = dec.step(compArr, inPos, inChunk, tinyOut, 0, tinyOut.size())
+    var k = 0
+    while k < r.produced then (
+        outBytes.set(outPos, tinyOut.get(k))
+        outPos += 1
+        k += 1
+    )
+    inPos += r.consumed
+)
+assert(dec.isAtFrameBoundary())
+assert(outPos == payload.size())
+assert(bytesEqual(outBytes, payload))
+
+;; 7. Error detection (CHECKSUM_MISMATCH, TRUNCATED, LIMIT_EXCEEDED)
+def badCsum = array of byte (rleComp.size())
+var bi = 0
+while bi < rleComp.size() then (
+    badCsum.set(bi, rleComp.get(bi))
+    bi += 1
+)
+badCsum.set(badCsum.size() - 1, byte(((int(badCsum.get(badCsum.size() - 1)) ^ 1) << 24) >> 24))
+var sawChecksumErr = false
+try (
+    zstd.decompress(badCsum)
+) catch e: zstd.ZstdError then (
+    sawChecksumErr = e.kind == zstd.ZstdErrorKind.CHECKSUM_MISMATCH
+)
+assert(sawChecksumErr)
+
+var sawTruncErr = false
+try (
+    zstd.inspectFrame(empty)
+) catch e: zstd.ZstdError then (
+    sawTruncErr = e.kind == zstd.ZstdErrorKind.TRUNCATED
+)
+assert(sawTruncErr)
+
+var sawLimitErr = false
+try (
+    zstd.decompress(rleComp, null, 100)
+) catch e: zstd.ZstdError then (
+    sawLimitErr = e.kind == zstd.ZstdErrorKind.LIMIT_EXCEEDED
+)
+assert(sawLimitErr)
+
+println("ZSTD_WASM_SELFTEST_OK")

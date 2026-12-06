@@ -408,12 +408,7 @@ final class AeGraphExtractor {
                     && uo.safeBoxedExpr() != null
                     && isSafeBoxedOriginLive(uo, state)) {
                 org.babblelang.ir.hir.IrEffect opEff = fx.effectOf(cur.operand());
-                if (opEff.nothrow()
-                        && opEff.terminates()
-                        && (opEff.kind() == org.babblelang.ir.hir.IrEffect.Kind.PURE
-                                || opEff.alias()
-                                        instanceof
-                                        org.babblelang.ir.hir.IrEffect.AliasClass.None)) {
+                if (opEff.isRemovableIfUnused()) {
                     rewrites[0]++;
                     return new AeGraphBuilder.Res(uo.safeBoxedExpr(), uo.sourceValId());
                 }

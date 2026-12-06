@@ -1,0 +1,960 @@
+;; Pure-Babble LZ77 Match Finder (levels 1..19 across FAST..LAZY2), Repeat Offset
+;; Tracking, and Cheapest-Mode Sequence Section Encoder (RFC 8878 §3.1.1.3.2, BIP060-I5).
+
+def common = import("common.ba")
+def fse = import("fse.ba")
+def dict = import("dict.ba")
+
+export def LevelParams = record (
+    strategy: common.CompressionStrategy,
+    windowLog: int,
+    hashLog: int,
+    chainLog: int,
+    maxChain: int,
+    minMatch: int,
+    stepSize: int
+) ()
+
+export def paramsForLevel = fn (level: int, srcSizeHint: long, dictSize: int): LevelParams -> (
+    def strat = common.strategyForLevel(level)
+    var wLog = 20
+    var hLog = 15
+    var cLog = 0
+    var maxChain = 0
+    var minMatch = 4
+    var stepSize = 1
+
+    match level
+        case 1 then (
+            wLog = 19
+            hLog = 14
+            stepSize = 2
+        )
+        case 2 then (
+            wLog = 20
+            hLog = 15
+        )
+        case 3 then (
+            wLog = 20
+            hLog = 15
+            cLog = 14
+        )
+        case 4 then (
+            wLog = 21
+            hLog = 16
+            cLog = 15
+        )
+        case 5 then (
+            wLog = 21
+            hLog = 16
+            cLog = 15
+            maxChain = 4
+        )
+        case 6 then (
+            wLog = 21
+            hLog = 16
+            cLog = 16
+            maxChain = 8
+        )
+        case 7 then (
+            wLog = 21
+            hLog = 16
+            cLog = 16
+            maxChain = 16
+        )
+        case 8 then (
+            wLog = 21
+            hLog = 17
+            cLog = 16
+            maxChain = 16
+        )
+        case 9 | 10 then (
+            wLog = 22
+            hLog = 17
+            cLog = 17
+            maxChain = 32
+        )
+        case 11 | 12 then (
+            wLog = 22
+            hLog = 17
+            cLog = 17
+            maxChain = 64
+            minMatch = 3
+        )
+        case 13 then (
+            wLog = 22
+            hLog = 17
+            cLog = 17
+            maxChain = 64
+            minMatch = 3
+        )
+        case 14 then (
+            wLog = 22
+            hLog = 18
+            cLog = 18
+            maxChain = 64
+            minMatch = 3
+        )
+        case 15 | 16 then (
+            wLog = 23
+            hLog = 18
+            cLog = 18
+            maxChain = 128
+            minMatch = 3
+        )
+        case 17 | 18 then (
+            wLog = 23
+            hLog = 18
+            cLog = 18
+            maxChain = 256
+            minMatch = 3
+        )
+        else (
+            wLog = 23
+            hLog = 18
+            cLog = 18
+            maxChain = 512
+            minMatch = 3
+        )
+
+    ;; Adaptive small-input table shrinking (BIP060-D4)
+    if srcSizeHint >= 0L then (
+        def totalHint = srcSizeHint + long(dictSize)
+        if totalHint < 8388608L then (
+            def t = if totalHint <= 1L then (1) else (int(totalHint))
+            def needLog = common.highestBit32(t - 1) + 1
+            var targetW = needLog
+            if targetW < common.MIN_WINDOW_LOG then (targetW = common.MIN_WINDOW_LOG)
+            if targetW < wLog then (wLog = targetW)
+            var targetH = needLog + 1
+            if targetH < 8 then (targetH = 8)
+            if targetH < hLog then (hLog = targetH)
+            if cLog > 0 then (
+                var targetC = needLog
+                if targetC < 8 then (targetC = 8)
+                if targetC < cLog then (cLog = targetC)
+            )
+        )
+    )
+
+    LevelParams(strat, wLog, hLog, cLog, maxChain, minMatch, stepSize)
+)
+
+;; Hash 4 bytes at buf[pos..pos+3] into [0 .. (1 << hashLog) - 1].
+def hash4 = fn (buf: array of byte, pos: int, hashLog: int): int -> (
+    def v = common.readI32LE(buf, pos)
+    (v * -1640531535) >>> (32 - hashLog)
+)
+
+;; Hash 3 bytes at buf[pos..pos+2] into [0 .. (1 << hashLog) - 1].
+def hash3 = fn (buf: array of byte, pos: int, hashLog: int): int -> (
+    def v = common.readU24LE(buf, pos)
+    (v * 506832829) >>> (32 - hashLog)
+)
+
+;; Hash 6 bytes at buf[pos..pos+5] for DFAST long hash table.
+def hash6 = fn (buf: array of byte, pos: int, hashLog: int): int -> (
+    def lo = long(common.readI32LE(buf, pos)) & 4294967295L
+    def hi = long(common.readU16LE(buf, pos + 4)) << 32
+    def v = lo | hi
+    int(((v * -7046029288634856825L) >>> (64 - hashLog)))
+)
+
+;; Mutable per-block sequence store.
+export def SeqStore = class () (
+    var litBuf: mut array of byte = array of byte (1024)
+    var litLen: int = 0
+    var seqLL: mut array of int = array of int (256)
+    var seqML: mut array of int = array of int (256)
+    var seqOfVal: mut array of int = array of int (256)
+    var seqCount: int = 0
+
+    def reset = fn mut (): null -> (
+        this.litLen = 0
+        this.seqCount = 0
+        null
+    )
+
+    def appendLiterals = fn mut (src: array of byte, off: int, len: int): null -> (
+        if len <= 0 then (return null)
+        if this.litLen + len > this.litBuf.size() then (
+            var newCap = this.litBuf.size() * 2
+            while newCap < this.litLen + len then (newCap = newCap * 2)
+            def next = array of byte (newCap)
+            common.copyBytes(this.litBuf, 0, next, 0, this.litLen)
+            this.litBuf = next
+        )
+        common.copyBytes(src, off, this.litBuf, this.litLen, len)
+        this.litLen += len
+        null
+    )
+
+    def addSeq = fn mut (ll: int, ml: int, ofVal: int): null -> (
+        if this.seqCount >= this.seqLL.size() then (
+            def newCap = this.seqLL.size() * 2
+            def nLL = array of int (newCap)
+            def nML = array of int (newCap)
+            def nOF = array of int (newCap)
+            var i = 0
+            while i < this.seqCount then (
+                nLL.set(i, this.seqLL.get(i))
+                nML.set(i, this.seqML.get(i))
+                nOF.set(i, this.seqOfVal.get(i))
+                i += 1
+            )
+            this.seqLL = nLL
+            this.seqML = nML
+            this.seqOfVal = nOF
+        )
+        this.seqLL.set(this.seqCount, ll)
+        this.seqML.set(this.seqCount, ml)
+        this.seqOfVal.set(this.seqCount, ofVal)
+        this.seqCount += 1
+        null
+    )
+)
+
+;; Mutable repeat-offset + sequence-table state across blocks of a frame.
+export def EncoderSeqState = class () (
+    def llDefault: fse.FseEncodeTable = fse.llDefaultEncode()
+    def mlDefault: fse.FseEncodeTable = fse.mlDefaultEncode()
+    def ofDefault: fse.FseEncodeTable = fse.ofDefaultEncode()
+    var rep1: int = 1
+    var rep2: int = 4
+    var rep3: int = 8
+    var prevLL: fse.FseEncodeTable? = null
+    var prevML: fse.FseEncodeTable? = null
+    var prevOF: fse.FseEncodeTable? = null
+    var prevLLProbs: array of int = freeze(array of int (0))
+    var prevMLProbs: array of int = freeze(array of int (0))
+    var prevOFProbs: array of int = freeze(array of int (0))
+
+    def reset = fn mut (d: dict.Dictionary?): null -> (
+        if d != null and d.formatted then (
+            this.rep1 = d.rep1
+            this.rep2 = d.rep2
+            this.rep3 = d.rep3
+        ) else (
+            this.rep1 = 1
+            this.rep2 = 4
+            this.rep3 = 8
+        )
+        this.prevLL = null
+        this.prevML = null
+        this.prevOF = null
+        this.prevLLProbs = freeze(array of int (0))
+        this.prevMLProbs = freeze(array of int (0))
+        this.prevOFProbs = freeze(array of int (0))
+        null
+    )
+
+    def encodeOffset = fn mut (ll: int, offset: int): int -> (
+        if ll > 0 then (
+            if offset == this.rep1 then (
+                1
+            ) else if offset == this.rep2 then (
+                this.rep2 = this.rep1
+                this.rep1 = offset
+                2
+            ) else if offset == this.rep3 then (
+                this.rep3 = this.rep2
+                this.rep2 = this.rep1
+                this.rep1 = offset
+                3
+            ) else (
+                this.rep3 = this.rep2
+                this.rep2 = this.rep1
+                this.rep1 = offset
+                offset + 3
+            )
+        ) else (
+            if offset == this.rep2 then (
+                this.rep2 = this.rep1
+                this.rep1 = offset
+                1
+            ) else if offset == this.rep3 then (
+                this.rep3 = this.rep2
+                this.rep2 = this.rep1
+                this.rep1 = offset
+                2
+            ) else if offset == this.rep1 - 1 and this.rep1 > 1 then (
+                this.rep3 = this.rep2
+                this.rep2 = this.rep1
+                this.rep1 = offset
+                3
+            ) else (
+                this.rep3 = this.rep2
+                this.rep2 = this.rep1
+                this.rep1 = offset
+                offset + 3
+            )
+        )
+    )
+)
+
+export def SeqStateSnapshot = record (
+    rep1: int,
+    rep2: int,
+    rep3: int,
+    prevLL: fse.FseEncodeTable?,
+    prevML: fse.FseEncodeTable?,
+    prevOF: fse.FseEncodeTable?,
+    prevLLProbs: array of int,
+    prevMLProbs: array of int,
+    prevOFProbs: array of int
+) ()
+
+;; Sliding-window LZ77 match finder supporting FAST, DFAST, GREEDY, LAZY, and LAZY2.
+export def MatchFinder = class () (
+    private var params: LevelParams = LevelParams(common.CompressionStrategy.DFAST, 10, 8, 8, 0, 4, 1)
+    private var windowSize: int = 1024
+    private var histBuf: mut array of byte = array of byte (1024)
+    private var histLen: int = 0
+    private var dictSeedLen: int = 0
+    private var frameBytesBeforeBlock: long = 0L
+
+    private var hashTable: mut array of int = array of int (256)
+    private var chainTable: mut array of int = array of int (1)
+    private var longHashTable: mut array of int = array of int (1)
+    private var chainMask: int = 0
+    private var bestOff: int = 0
+    private var bestLen: int = 0
+    private def store: mut SeqStore = SeqStore()
+    private def seqState: mut EncoderSeqState = EncoderSeqState()
+
+    def initFrame = fn mut (p: LevelParams, d: dict.Dictionary?): null -> (
+        this.params = p
+        this.windowSize = 1 << p.windowLog
+        this.histLen = 0
+        this.dictSeedLen = 0
+        this.frameBytesBeforeBlock = 0L
+        this.store.reset()
+        this.seqState.reset(d)
+
+        def hSize = 1 << p.hashLog
+        if this.hashTable.size() != hSize then (
+            this.hashTable = array of int (hSize)
+        )
+        var i = 0
+        while i < hSize then (
+            this.hashTable.set(i, -1)
+            i += 1
+        )
+
+        if p.strategy == common.CompressionStrategy.DFAST then (
+            def lSize = 1 << p.chainLog
+            if this.longHashTable.size() != lSize then (
+                this.longHashTable = array of int (lSize)
+            )
+            i = 0
+            while i < lSize then (
+                this.longHashTable.set(i, -1)
+                i += 1
+            )
+            this.chainMask = 0
+        ) else if p.chainLog > 0 then (
+            def cSize = 1 << p.chainLog
+            if this.chainTable.size() != cSize then (
+                this.chainTable = array of int (cSize)
+            )
+            i = 0
+            while i < cSize then (
+                this.chainTable.set(i, -1)
+                i += 1
+            )
+            this.chainMask = cSize - 1
+        ) else (
+            this.chainMask = 0
+        )
+
+        ;; Seed dictionary prefix history (if present)
+        if d != null and d.content.size() > 0 then (
+            def maxSeed = 1 << common.MAX_ENCODER_WINDOW_LOG
+            def dLen = d.content.size()
+            def seedLen = if dLen > maxSeed then (maxSeed) else (dLen)
+            def seedOff = dLen - seedLen
+            this.ensureHist(seedLen + common.MAX_BLOCK_SIZE)
+            common.copyBytes(d.content, seedOff, this.histBuf, 0, seedLen)
+            this.histLen = seedLen
+            this.dictSeedLen = seedLen
+            ;; Index dictionary prefix positions
+            def limit = seedLen - 6
+            var pos = 0
+            def step = if seedLen > 65536 and p.strategy == common.CompressionStrategy.FAST then (2) else (1)
+            while pos <= limit then (
+                this.insertPos(pos)
+                pos += step
+            )
+        )
+        null
+    )
+
+    private def ensureHist = fn mut (needed: int): null -> (
+        if needed <= this.histBuf.size() then (return null)
+        var cap = this.histBuf.size() * 2
+        while cap < needed then (cap = cap * 2)
+        def next = array of byte (cap)
+        if this.histLen > 0 then (
+            common.copyBytes(this.histBuf, 0, next, 0, this.histLen)
+        )
+        this.histBuf = next
+        null
+    )
+
+    private def compactIfNeeded = fn mut (incoming: int): null -> (
+        def maxHist = this.windowSize + common.MAX_BLOCK_SIZE * 2
+        if this.histLen + incoming <= this.histBuf.size() then (return null)
+        if this.histLen + incoming <= maxHist then (
+            this.ensureHist(this.histLen + incoming)
+            return null
+        )
+        def keep = if this.histLen > this.windowSize then (this.windowSize) else (this.histLen)
+        def shift = this.histLen - keep
+        if shift > 0 then (
+            var i = 0
+            while i < keep then (
+                this.histBuf.set(i, this.histBuf.get(shift + i))
+                i += 1
+            )
+            this.histLen = keep
+            def hSize = this.hashTable.size()
+            i = 0
+            while i < hSize then (
+                def v = this.hashTable.get(i)
+                this.hashTable.set(i, if v >= shift then (v - shift) else (-1))
+                i += 1
+            )
+            if this.params.strategy == common.CompressionStrategy.DFAST then (
+                def lSize = this.longHashTable.size()
+                i = 0
+                while i < lSize then (
+                    def v = this.longHashTable.get(i)
+                    this.longHashTable.set(i, if v >= shift then (v - shift) else (-1))
+                    i += 1
+                )
+            ) else if this.chainMask > 0 then (
+                def cSize = this.chainTable.size()
+                i = 0
+                while i < cSize then (
+                    def v = this.chainTable.get(i)
+                    this.chainTable.set(i, if v >= shift then (v - shift) else (-1))
+                    i += 1
+                )
+            )
+        )
+        this.ensureHist(this.histLen + incoming)
+        null
+    )
+
+    private def hashAt = fn (pos: int): int -> (
+        if this.params.minMatch == 3 then (
+            hash3(this.histBuf, pos, this.params.hashLog)
+        ) else (
+            hash4(this.histBuf, pos, this.params.hashLog)
+        )
+    )
+
+    private def insertPos = fn mut (pos: int): null -> (
+        def h = this.hashAt(pos)
+        def prev = this.hashTable.get(h)
+        this.hashTable.set(h, pos)
+        if this.params.strategy == common.CompressionStrategy.DFAST then (
+            if pos + 6 <= this.histLen then (
+                def lh = hash6(this.histBuf, pos, this.params.chainLog)
+                this.longHashTable.set(lh, pos)
+            )
+        ) else if this.chainMask > 0 then (
+            this.chainTable.set(pos & this.chainMask, prev)
+        )
+        null
+    )
+
+    private def matchLength = fn (p1: int, p2: int, endPos: int): int -> (
+        var len = 0
+        def maxLen = endPos - p2
+        while len < maxLen and this.histBuf.get(p1 + len) == this.histBuf.get(p2 + len) then (
+            len += 1
+        )
+        len
+    )
+
+    private def maxOffsetAt = fn (pos: int, blockStart: int): int -> (
+        def availFrame = this.frameBytesBeforeBlock + long(pos - blockStart)
+        if availFrame <= long(this.windowSize) then (pos) else (this.windowSize)
+    )
+
+    ;; Search best match at pos (stores result in this.bestLen / this.bestOff).
+    private def searchAt = fn mut (pos: int, blockStart: int, blockEnd: int, repOffset: int): null -> (
+        this.bestLen = 0
+        this.bestOff = 0
+        def maxOff = this.maxOffsetAt(pos, blockStart)
+        def minM = this.params.minMatch
+        def rem = blockEnd - pos
+        if rem < minM then (return null)
+
+        ;; Quick repeat-offset check (preferring repeat offset on short matches)
+        if repOffset > 0 and repOffset <= maxOff and repOffset <= pos then (
+            def cand = pos - repOffset
+            if this.histBuf.get(cand) == this.histBuf.get(pos) and this.histBuf.get(cand + 1) == this.histBuf.get(pos + 1) and this.histBuf.get(cand + 2) == this.histBuf.get(pos + 2) then (
+                def ml = this.matchLength(cand, pos, blockEnd)
+                if ml >= 3 then (
+                    this.bestLen = ml
+                    this.bestOff = repOffset
+                )
+            )
+        )
+
+        match this.params.strategy
+            case common.CompressionStrategy.FAST then (
+                def h = this.hashAt(pos)
+                def cand = this.hashTable.get(h)
+                this.hashTable.set(h, pos)
+                if cand >= 0 and pos - cand <= maxOff and cand < pos then (
+                    def ml = this.matchLength(cand, pos, blockEnd)
+                    if ml >= minM and ml > this.bestLen then (
+                        this.bestLen = ml
+                        this.bestOff = pos - cand
+                    )
+                )
+            )
+            case common.CompressionStrategy.DFAST then (
+                if pos + 6 <= blockEnd then (
+                    def lh = hash6(this.histBuf, pos, this.params.chainLog)
+                    def candL = this.longHashTable.get(lh)
+                    this.longHashTable.set(lh, pos)
+                    if candL >= 0 and pos - candL <= maxOff and candL < pos then (
+                        def ml = this.matchLength(candL, pos, blockEnd)
+                        if ml >= minM and ml > this.bestLen then (
+                            this.bestLen = ml
+                            this.bestOff = pos - candL
+                        )
+                    )
+                )
+                def h = this.hashAt(pos)
+                def cand = this.hashTable.get(h)
+                this.hashTable.set(h, pos)
+                if cand >= 0 and pos - cand <= maxOff and cand < pos then (
+                    def ml = this.matchLength(cand, pos, blockEnd)
+                    if ml >= minM and ml > this.bestLen then (
+                        this.bestLen = ml
+                        this.bestOff = pos - cand
+                    )
+                )
+            )
+            case common.CompressionStrategy.GREEDY | common.CompressionStrategy.LAZY | common.CompressionStrategy.LAZY2 then (
+                def h = this.hashAt(pos)
+                var cand = this.hashTable.get(h)
+                this.hashTable.set(h, pos)
+                this.chainTable.set(pos & this.chainMask, cand)
+                var depth = this.params.maxChain
+                def minCand = pos - maxOff
+                def niceLen = if this.params.strategy == common.CompressionStrategy.LAZY2 then (128) else (64)
+                while cand >= minCand and cand >= 0 and depth > 0 then (
+                    if pos + this.bestLen >= blockEnd then (break)
+                    if this.bestLen < minM or this.histBuf.get(cand + this.bestLen) == this.histBuf.get(pos + this.bestLen) then (
+                        def ml = this.matchLength(cand, pos, blockEnd)
+                        if ml >= minM and ml > this.bestLen then (
+                            this.bestLen = ml
+                            this.bestOff = pos - cand
+                            if ml >= niceLen then (break)
+                        )
+                    )
+                    def prev = this.chainTable.get(cand & this.chainMask)
+                    if prev >= cand then (break)
+                    cand = prev
+                    depth -= 1
+                )
+            )
+        null
+    )
+
+    ;; Append a block's raw bytes to history without running LZ77 or mutating seqState (for RLE blocks).
+    def appendHistoryOnly = fn mut (block: array of byte, off: int, len: int): null -> (
+        if len <= 0 then (return null)
+        this.compactIfNeeded(len)
+        def blockStart = this.histLen
+        common.copyBytes(block, off, this.histBuf, blockStart, len)
+        this.histLen += len
+        if len >= 6 then (
+            this.insertPos(blockStart)
+            if len >= 12 then (
+                this.insertPos(blockStart + len - 6)
+            )
+        )
+        this.frameBytesBeforeBlock += long(len)
+        null
+    )
+
+    def snapshotState = fn (): SeqStateSnapshot -> (
+        SeqStateSnapshot(
+            this.seqState.rep1,
+            this.seqState.rep2,
+            this.seqState.rep3,
+            this.seqState.prevLL,
+            this.seqState.prevML,
+            this.seqState.prevOF,
+            this.seqState.prevLLProbs,
+            this.seqState.prevMLProbs,
+            this.seqState.prevOFProbs
+        )
+    )
+
+    def restoreState = fn mut (snap: SeqStateSnapshot): null -> (
+        this.seqState.rep1 = snap.rep1
+        this.seqState.rep2 = snap.rep2
+        this.seqState.rep3 = snap.rep3
+        this.seqState.prevLL = snap.prevLL
+        this.seqState.prevML = snap.prevML
+        this.seqState.prevOF = snap.prevOF
+        this.seqState.prevLLProbs = snap.prevLLProbs
+        this.seqState.prevMLProbs = snap.prevMLProbs
+        this.seqState.prevOFProbs = snap.prevOFProbs
+        null
+    )
+
+    def literalBytes = fn (): mut unique array of byte -> (
+        common.sliceBytes(this.store.litBuf, 0, this.store.litLen)
+    )
+
+    def encodeSequences = fn mut (): mut unique array of byte -> (
+        def out = common.ByteBuf(this.store.seqCount * 4 + 32)
+        encodeSequencesSection(this.store, this.seqState, out)
+        out.toBytes()
+    )
+
+    ;; Compress block[off .. off + len) into internal SeqStore, updating history and repeat offsets.
+    def findSequences = fn mut (
+        block: array of byte,
+        off: int,
+        len: int
+    ): null -> (
+        this.store.reset()
+        this.compactIfNeeded(len)
+        def blockStart = this.histLen
+        common.copyBytes(block, off, this.histBuf, blockStart, len)
+        this.histLen += len
+        def blockEnd = blockStart + len
+
+        if len < 8 then (
+            this.store.appendLiterals(this.histBuf, blockStart, len)
+            this.frameBytesBeforeBlock += long(len)
+            return null
+        )
+
+        def isLazy = this.params.strategy == common.CompressionStrategy.LAZY or this.params.strategy == common.CompressionStrategy.LAZY2
+        def isLazy2 = this.params.strategy == common.CompressionStrategy.LAZY2
+        def searchLimit = blockEnd - 4
+        var anchor = blockStart
+        var pos = blockStart
+
+        while pos <= searchLimit then (
+            def repCand = if pos > anchor then (this.seqState.rep1) else (this.seqState.rep2)
+            this.searchAt(pos, blockStart, blockEnd, repCand)
+            var mLen = this.bestLen
+            var mOff = this.bestOff
+
+            if mLen >= this.params.minMatch or (mLen == 3 and mOff == repCand) then (
+                ;; Lazy 1-step and Lazy2 2-step lookahead evaluation
+                if isLazy and pos + 1 <= searchLimit and mLen < 128 then (
+                    def rep1Next = this.seqState.rep1
+                    this.searchAt(pos + 1, blockStart, blockEnd, rep1Next)
+                    if this.bestLen > mLen + 1 then (
+                        pos += 1
+                        mLen = this.bestLen
+                        mOff = this.bestOff
+                        if isLazy2 and pos + 1 <= searchLimit and mLen < 128 then (
+                            this.searchAt(pos + 1, blockStart, blockEnd, rep1Next)
+                            if this.bestLen > mLen + 1 then (
+                                pos += 1
+                                mLen = this.bestLen
+                                mOff = this.bestOff
+                            )
+                        )
+                    ) else if isLazy2 and pos + 2 <= searchLimit and mLen < 128 then (
+                        this.searchAt(pos + 2, blockStart, blockEnd, rep1Next)
+                        if this.bestLen > mLen + 2 then (
+                            pos += 2
+                            mLen = this.bestLen
+                            mOff = this.bestOff
+                        )
+                    )
+                )
+
+                def ll = pos - anchor
+                if ll > 0 then (
+                    this.store.appendLiterals(this.histBuf, anchor, ll)
+                )
+                def ofVal = this.seqState.encodeOffset(ll, mOff)
+                this.store.addSeq(ll, mLen, ofVal)
+
+                ;; Insert skipped match interior positions for hash-chain strategies
+                def nextPos = pos + mLen
+                if this.chainMask > 0 and mLen > 1 then (
+                    var ip = pos + 1
+                    def ipLimit = if nextPos - 1 < searchLimit then (nextPos - 1) else (searchLimit)
+                    def maxInserts = if isLazy2 then (32) else (16)
+                    var ins = 0
+                    while ip <= ipLimit and ins < maxInserts then (
+                        this.insertPos(ip)
+                        ip += 1
+                        ins += 1
+                    )
+                )
+                pos = nextPos
+                anchor = pos
+            ) else (
+                def step = if this.params.stepSize > 1 then (this.params.stepSize + ((pos - anchor) >>> 6)) else (1)
+                pos += step
+            )
+        )
+
+        if anchor < blockEnd then (
+            this.store.appendLiterals(this.histBuf, anchor, blockEnd - anchor)
+        )
+        this.frameBytesBeforeBlock += long(len)
+        null
+    )
+)
+
+def SeqModeChoice = record (
+    mode: common.SymbolMode,
+    table: fse.FseEncodeTable,
+    rleSym: int,
+    headerBytes: array of byte,
+    probs: array of int
+) ()
+
+def canUseTable = fn (counts: array of int, maxSym: int, probs: array of int): bool -> (
+    var s = 0
+    while s <= maxSym then (
+        if counts.get(s) > 0 then (
+            if s >= probs.size() or probs.get(s) == 0 then (return false)
+        )
+        s += 1
+    )
+    true
+)
+
+def estimateTableBits = fn (counts: array of int, maxSym: int, accLog: int, probs: array of int): int -> (
+    var totalBits = accLog
+    var s = 0
+    while s <= maxSym then (
+        def c = counts.get(s)
+        if c > 0 then (
+            def p = probs.get(s)
+            def absP = if p == -1 then (1) else (p)
+            def bitsPerSym = accLog - common.highestBit32(absP)
+            totalBits += c * bitsPerSym
+        )
+        s += 1
+    )
+    totalBits
+)
+
+def chooseSeqMode = fn (
+    counts: array of int,
+    seqCount: int,
+    maxSym: int,
+    maxAccLog: int,
+    predef: fse.FseEncodeTable,
+    predefMaxSym: int,
+    prevTable: fse.FseEncodeTable?,
+    prevProbs: shared array of int
+): SeqModeChoice -> (
+    var distinct = 0
+    var onlySym = 0
+    var highestSym = 0
+    var s = 0
+    while s <= maxSym then (
+        if counts.get(s) > 0 then (
+            distinct += 1
+            onlySym = s
+            highestSym = s
+        )
+        s += 1
+    )
+
+    if distinct == 1 then (
+        return SeqModeChoice(
+            common.SymbolMode.RLE,
+            fse.buildRleEncodeTable(onlySym),
+            onlySym,
+            freeze((array of byte).of(common.u8(onlySym))),
+            freeze(array of int (0))
+        )
+    )
+
+    ;; Candidate 1: REPEAT (if previous table covers all symbols)
+    var bestCost = 2147483647
+    var bestMode = common.SymbolMode.FSE_COMPRESSED
+    var bestTable: fse.FseEncodeTable? = null
+    var bestHdr: shared array of byte = freeze(array of byte (0))
+    var bestProbs: shared array of int = freeze(array of int (0))
+
+    if prevTable != null and prevProbs.size() > 0 and canUseTable(counts, maxSym, prevProbs) then (
+        def cost = estimateTableBits(counts, maxSym, prevTable.accuracyLog, prevProbs)
+        bestCost = cost
+        bestMode = common.SymbolMode.REPEAT
+        bestTable = prevTable
+        bestProbs = prevProbs
+    )
+
+    ;; Candidate 2: PREDEFINED (if all symbols fit within predefined table)
+    if highestSym <= predefMaxSym then (
+        ;; Estimate predefined cost conservatively using accuracyLog per symbol * 0.75
+        def preCost = predef.accuracyLog + seqCount * (predef.accuracyLog - 1)
+        if bestTable == null or preCost < bestCost then (
+            bestCost = preCost
+            bestMode = common.SymbolMode.PREDEFINED
+            bestTable = predef
+            bestHdr = freeze(array of byte (0))
+            bestProbs = freeze(array of int (0))
+        )
+    )
+
+    ;; Candidate 3: custom FSE_COMPRESSED (always built when predefined cannot cover highestSym,
+    ;; or when seqCount >= 16 so custom distribution can beat predefined).
+    if bestTable == null or seqCount >= 16 then (
+        def norm = fse.normalizeCounts(counts, seqCount, maxSym, maxAccLog)
+        def hdrBuf = common.ByteBuf(32)
+        fse.writeFseHeader(norm.probs, norm.numSymbols, norm.accuracyLog, hdrBuf)
+        def hdrBytes = hdrBuf.toBytes()
+        def fseCost = hdrBytes.size() * 8 + estimateTableBits(counts, maxSym, norm.accuracyLog, norm.probs)
+        if bestTable == null or fseCost < bestCost then (
+            bestCost = fseCost
+            bestMode = common.SymbolMode.FSE_COMPRESSED
+            bestTable = fse.buildEncodeTable(norm.probs, norm.numSymbols, norm.accuracyLog)
+            bestHdr = freeze(move(hdrBytes))
+            bestProbs = norm.probs
+        )
+    )
+
+    def chosenTable = if bestTable != null then (bestTable) else (predef)
+    SeqModeChoice(bestMode, chosenTable, 0, bestHdr, bestProbs)
+)
+
+;; Encode the Sequences Section of a compressed block into out.
+export def encodeSequencesSection = fn (
+    store: SeqStore,
+    seqState: mut EncoderSeqState,
+    out: mut common.ByteBuf
+): null -> (
+    def n = store.seqCount
+    if n == 0 then (
+        out.writeByte(0)
+        return null
+    )
+    if n < 128 then (
+        out.writeByte(n)
+    ) else if n < 32512 then (
+        out.writeByte((n >>> 8) + 128)
+        out.writeByte(n & 255)
+    ) else (
+        out.writeByte(255)
+        out.writeU16LE(n - 32512)
+    )
+
+    def llCodes = array of int (n)
+    def mlCodes = array of int (n)
+    def ofCodes = array of int (n)
+    def llCounts = array of int (common.MAX_LL_CODE + 1)
+    def mlCounts = array of int (common.MAX_ML_CODE + 1)
+    def ofCounts = array of int (common.MAX_OF_CODE + 1)
+
+    var i = 0
+    while i < n then (
+        def llC = common.llCode(store.seqLL.get(i))
+        def mlC = common.mlCode(store.seqML.get(i))
+        def ofC = common.ofCode(store.seqOfVal.get(i))
+        llCodes.set(i, llC)
+        mlCodes.set(i, mlC)
+        ofCodes.set(i, ofC)
+        llCounts.set(llC, llCounts.get(llC) + 1)
+        mlCounts.set(mlC, mlCounts.get(mlC) + 1)
+        ofCounts.set(ofC, ofCounts.get(ofC) + 1)
+        i += 1
+    )
+
+    def llChoice = chooseSeqMode(llCounts, n, common.MAX_LL_CODE, common.LL_MAX_ACC_LOG, seqState.llDefault, 35, seqState.prevLL, seqState.prevLLProbs)
+    def ofChoice = chooseSeqMode(ofCounts, n, common.MAX_OF_CODE, common.OF_MAX_ACC_LOG, seqState.ofDefault, 28, seqState.prevOF, seqState.prevOFProbs)
+    def mlChoice = chooseSeqMode(mlCounts, n, common.MAX_ML_CODE, common.ML_MAX_ACC_LOG, seqState.mlDefault, 52, seqState.prevML, seqState.prevMLProbs)
+
+    ;; Record chosen tables for REPEAT in subsequent blocks
+    seqState.prevLL = llChoice.table
+    seqState.prevLLProbs = llChoice.probs
+    seqState.prevOF = ofChoice.table
+    seqState.prevOFProbs = ofChoice.probs
+    seqState.prevML = mlChoice.table
+    seqState.prevMLProbs = mlChoice.probs
+
+    def modesByte = (llChoice.mode.value << 6) | (ofChoice.mode.value << 4) | (mlChoice.mode.value << 2)
+    out.writeByte(modesByte)
+
+    if llChoice.headerBytes.size() > 0 then (out.writeBytes(llChoice.headerBytes, 0, llChoice.headerBytes.size()))
+    if ofChoice.headerBytes.size() > 0 then (out.writeBytes(ofChoice.headerBytes, 0, ofChoice.headerBytes.size()))
+    if mlChoice.headerBytes.size() > 0 then (out.writeBytes(mlChoice.headerBytes, 0, mlChoice.headerBytes.size()))
+
+    def llEnc = llChoice.table
+    def ofEnc = ofChoice.table
+    def mlEnc = mlChoice.table
+    def bw = common.BackBitWriter(n * 4 + 16)
+
+    ;; Last sequence initializes states and writes extra bits (LL -> ML -> OF)
+    def last = n - 1
+    def lastLLC = llCodes.get(last)
+    def lastMLC = mlCodes.get(last)
+    def lastOFC = ofCodes.get(last)
+    var llState = llEnc.initStates.get(lastLLC)
+    var ofState = ofEnc.initStates.get(lastOFC)
+    var mlState = mlEnc.initStates.get(lastMLC)
+
+    bw.writeBits(store.seqLL.get(last) - common.llBaseline(lastLLC), common.llBits(lastLLC))
+    bw.writeBits(store.seqML.get(last) - common.mlBaseline(lastMLC), common.mlBits(lastMLC))
+    bw.writeBits(store.seqOfVal.get(last) - (1 << lastOFC), lastOFC)
+
+    ;; Remaining sequences in reverse order (n - 2 down to 0)
+    i = n - 2
+    while i >= 0 then (
+        def llC = llCodes.get(i)
+        def mlC = mlCodes.get(i)
+        def ofC = ofCodes.get(i)
+
+        ;; State updates in reverse of decoder (OF -> ML -> LL)
+        if not ofEnc.isRle then (
+            def ofNb = (ofState + ofEnc.deltaNbBits.get(ofC)) >> 16
+            bw.writeBits(ofState, ofNb)
+            ofState = ofEnc.stateTable.get((ofState >>> ofNb) + ofEnc.deltaFindState.get(ofC))
+        )
+        if not mlEnc.isRle then (
+            def mlNb = (mlState + mlEnc.deltaNbBits.get(mlC)) >> 16
+            bw.writeBits(mlState, mlNb)
+            mlState = mlEnc.stateTable.get((mlState >>> mlNb) + mlEnc.deltaFindState.get(mlC))
+        )
+        if not llEnc.isRle then (
+            def llNb = (llState + llEnc.deltaNbBits.get(llC)) >> 16
+            bw.writeBits(llState, llNb)
+            llState = llEnc.stateTable.get((llState >>> llNb) + llEnc.deltaFindState.get(llC))
+        )
+
+        ;; Extra bits in reverse of decoder (LL -> ML -> OF)
+        bw.writeBits(store.seqLL.get(i) - common.llBaseline(llC), common.llBits(llC))
+        bw.writeBits(store.seqML.get(i) - common.mlBaseline(mlC), common.mlBits(mlC))
+        bw.writeBits(store.seqOfVal.get(i) - (1 << ofC), ofC)
+        i -= 1
+    )
+
+    ;; Flush initial decoder states in reverse of decoder (ML -> OF -> LL)
+    if not mlEnc.isRle then (
+        bw.writeBits(mlState - (1 << mlEnc.accuracyLog), mlEnc.accuracyLog)
+    )
+    if not ofEnc.isRle then (
+        bw.writeBits(ofState - (1 << ofEnc.accuracyLog), ofEnc.accuracyLog)
+    )
+    if not llEnc.isRle then (
+        bw.writeBits(llState - (1 << llEnc.accuracyLog), llEnc.accuracyLog)
+    )
+
+    def streamBytes = bw.finishToBytes()
+    out.writeBytes(streamBytes, 0, streamBytes.size())
+    null
+)

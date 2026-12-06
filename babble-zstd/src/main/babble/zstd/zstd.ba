@@ -1,0 +1,48 @@
+;; Pure-Babble Zstandard (RFC 8878) Public Facade (BIP060-I6).
+;; 100% pure portable wasm-bare-clean Babble importing only zstd/* and std/math.
+
+def common = import("common.ba")
+def dictMod = import("dict.ba")
+def decMod = import("decode.ba")
+def encMod = import("encode.ba")
+
+;; Public constants
+export def MIN_LEVEL: int = common.MIN_LEVEL
+export def DEFAULT_LEVEL: int = common.DEFAULT_LEVEL
+export def MAX_LEVEL: int = common.MAX_LEVEL
+export def MAX_BLOCK_SIZE: int = common.MAX_BLOCK_SIZE
+export def DEFAULT_MAX_WINDOW_SIZE: int = common.DEFAULT_MAX_WINDOW_SIZE
+export def DEFAULT_MAX_OUTPUT_SIZE: int = common.DEFAULT_MAX_OUTPUT_SIZE
+
+;; Public BIP056 symbolic enums
+export def ZstdErrorKind = common.ZstdErrorKind
+export def FrameKind = common.FrameKind
+export def CompressionStrategy = common.CompressionStrategy
+
+;; Public records
+export def ZstdError = common.ZstdError
+export def FrameInfo = common.FrameInfo
+export def StepResult = common.StepResult
+
+;; Dictionaries
+export def Dictionary = dictMod.Dictionary
+export def dictionary = dictMod.dictionary
+export def rawDictionary = dictMod.rawDictionary
+
+;; Utilities
+export def strategyForLevel = common.strategyForLevel
+export def compressBound = common.compressBound
+export def writeSkippableFrame = common.writeSkippableFrame
+export def inspectFrame = decMod.inspectFrame
+
+;; One-shot compression & decompression
+export def compress = encMod.compress
+export def compressSlice = encMod.compressSlice
+export def decompress = decMod.decompress
+export def decompressSlice = decMod.decompressSlice
+
+;; Streaming Decoder & Encoder
+export def Decoder = decMod.Decoder
+export def decoder = decMod.decoder
+export def Encoder = encMod.Encoder
+export def encoder = encMod.encoder

@@ -751,3 +751,48 @@ fn doCse (o:obj) -> int {pure unique}
     (def $cse0 (call-iface var(o).combine 3:int 10:int))
     (+:int (*:int var($cse0) 100:int) var($cse0)))
 ```
+
+## AEGraph convert simplification: preserves local VarAssign inside box(set local (narrow ...)) at -O2
+
+```babble
+def f = fn (s: bool, k: int, v: long): long -> (
+    var w = 0L; if not s then (w = 1024L)
+    var c: long? = null; if k == 1 then (c = v) else if k == 2 then (c = v + 256L)
+    if s and c != null then (w = c)
+    w
+)
+assert(f(true, 1, 77L) == 77L and f(true, 2, 3840L) == 4096L and f(true, 0, 9L) == 0L and f(false, 2, 3840L) == 1024L)
+```
+
+```hir
+;; hir -O0 fn=f
+fn f (s:bool, k:int, v:long) -> long {nothrow unique}
+  (def w 0:long)
+  (if (not var(s)) (box (block (set w 1024:long))))
+  (def c null)
+  (if (==:bool var(k) 1:int) (box (block (set c (box var(v))))) (if (==:bool var(k) 2:int) (box (block (set c (box (+:long var(v) 256:long)))))))
+  (if (and var(s) (<>:bool var(c) null)) (box (block (set w (narrow.nonnull var(c))))))
+  var(w)
+```
+
+```hir
+;; hir -O1 fn=f
+fn f (s:bool, k:int, v:long) -> long {nothrow unique}
+  (def w 0:long)
+  (if (not var(s)) (box (set w 1024:long)))
+  (def c null)
+  (if (==:bool var(k) 1:int) (box (set c (box var(v)))) (if (==:bool var(k) 2:int) (box (set c (box (+:long var(v) 256:long))))))
+  (if (and var(s) (<>:bool var(c) null)) (box (set w (narrow.nonnull var(c)))))
+  var(w)
+```
+
+```hir
+;; hir -O2 fn=f
+fn f (s:bool, k:int, v:long) -> long {nothrow unique}
+  (def w 0:long)
+  (if (not var(s)) (box (set w 1024:long)))
+  (def c null)
+  (if (==:bool var(k) 1:int) (box (set c (box var(v)))) (if (==:bool var(k) 2:int) (box (set c (box (+:long var(v) 256:long))))))
+  (if (and var(s) (<>:bool var(c) null)) (box (set w (narrow.nonnull var(c)))))
+  var(w)
+```
