@@ -534,7 +534,7 @@ final class MatchEffectAnalyzer {
                     w.flow.setBindingCap(scrutRef.sourceBinding(), Capability.CONST_BORROWED);
                 }
                 w.recordTargetRead(subScrut, scrutType);
-                if (!sd.isArray()) {
+                if (!sd.isArray() && !sd.isTuple()) {
                     Class<?> listCls =
                             scrutType instanceof Type.JavaInstance ji
                                             && java.util.List.class.isAssignableFrom(ji.type())
@@ -566,11 +566,31 @@ final class MatchEffectAnalyzer {
                                 : scrutCap;
                 Capability elemCap = resolveSeqElemCap(w, scrutType, effScrutCap, elemType);
                 List<TypedPattern> prefix = sd.prefix();
+                Type.Tuple tupScrut =
+                        sd.isTuple() && scrutType instanceof Type.Tuple t
+                                ? t
+                                : (sd.isTuple() && sd.targetType() instanceof Type.Tuple t
+                                        ? t
+                                        : null);
                 for (int i = 0; i < prefix.size(); i++) {
                     ReadResult er =
                             w.flow.heap.readElement(subScrut, "[lit:i:" + i + "]", Set.of());
                     w.flow.heap = er.heap();
-                    evalPatternEffects(w, prefix.get(i), er.value(), elemType, elemCap, false);
+                    Type slotType =
+                            sd.isTuple() && i < sd.elementTypes().size()
+                                    ? sd.elementTypes().get(i)
+                                    : elemType;
+                    Capability slotCap = elemCap;
+                    if (sd.isTuple()) {
+                        if (w.ec.javaResolver.isDeeplyImmutable(slotType)) {
+                            slotCap = Capability.CONST_SHARED;
+                        } else if (tupScrut != null && i < tupScrut.fixedPrefixCount()) {
+                            slotCap =
+                                    Capability.adapt(
+                                            effScrutCap, tupScrut.elements().get(i).capability());
+                        }
+                    }
+                    evalPatternEffects(w, prefix.get(i), er.value(), slotType, slotCap, false);
                 }
                 if (sd.restBinding() != null) {
                     BindingId rp = sd.restBinding();

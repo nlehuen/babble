@@ -1240,7 +1240,8 @@ final class MatchExhaustiveness {
     private static boolean isRecordType(Type base) {
         return (base instanceof Type.Instance inst
                         && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS)
-                || (base instanceof Type.JavaInstance ji && ji.type().isRecord());
+                || (base instanceof Type.JavaInstance ji && ji.type().isRecord())
+                || (base instanceof Type.Tuple tup && tup.isConcrete());
     }
 
     private static String recordSimpleName(Type base) {
@@ -1250,12 +1251,22 @@ final class MatchExhaustiveness {
         if (base instanceof Type.JavaInstance ji) {
             return ji.type().getSimpleName();
         }
+        if (base instanceof Type.Tuple) {
+            return "tuple";
+        }
         return TypeDisplay.display(base);
     }
 
     private boolean recordMatchesType(Pat.RecordPat rp, Type base) {
         if (base == Type.ANY) {
             return true;
+        }
+        if (rp.recordType() instanceof Type.Tuple rt) {
+            return base instanceof Type.Tuple bt
+                    && rt.isConcrete()
+                    && bt.isConcrete()
+                    && rt.size() == bt.size()
+                    && algebra.overlapsErased(bt, rt);
         }
         if (!rp.isJavaRecord()) {
             if (base instanceof Type.Instance inst) {

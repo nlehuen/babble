@@ -87,6 +87,11 @@ public record TypedCallable(
         return kind == CallableKind.PRIMARY_CTOR;
     }
 
+    /** Index of the trailing heterogeneous pack rest parameter ({@code args: Args...}), or -1. */
+    public int packRestIndex() {
+        return signature != null ? signature.packRestIndex() : -1;
+    }
+
     public org.babblelang.analysis.model.Capability declaredReturnCapability() {
         return declaredReturnType != null && signature != null
                 ? signature.returnCapability()

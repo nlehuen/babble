@@ -213,7 +213,7 @@ final class OperatorTypes {
                 }
                 return integralUnaryResult(left);
             default:
-                if (!comparable(left, right)) {
+                if (!comparable(left, right, checker.algebra)) {
                     if (left instanceof Type.Instance li
                             && right instanceof Type.Instance ri
                             && li.descriptor().isEnum()
@@ -570,17 +570,53 @@ final class OperatorTypes {
 
     /** {@code Operators.compare}: two numbers, or a Comparable and a value of its class. */
     static boolean comparable(Type left, Type right) {
+        return comparable(left, right, null);
+    }
+
+    static boolean comparable(Type left, Type right, TypeAlgebra algebra) {
         if (TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
             return true;
         }
         if (left instanceof Type.Union uLeft) {
-            return uLeft.members().stream().allMatch(m -> comparable(m, right));
+            return uLeft.members().stream().allMatch(m -> comparable(m, right, algebra));
         }
         if (right instanceof Type.Union uRight) {
-            return uRight.members().stream().allMatch(m -> comparable(left, m));
+            return uRight.members().stream().allMatch(m -> comparable(left, m, algebra));
         }
         if (isNumeric(left) && isNumeric(right)) {
             return true;
+        }
+        if (left instanceof Type.Tuple lt && right instanceof Type.Tuple rt) {
+            if (algebra != null) {
+                if (!TuplePackAlgebra.isComparableTuple(algebra, lt)
+                        || !TuplePackAlgebra.isComparableTuple(algebra, rt)) {
+                    return false;
+                }
+            } else {
+                for (Type.TupleElem e : lt.elements()) {
+                    if (!comparable(e.type(), e.type(), null)) {
+                        return false;
+                    }
+                }
+                for (Type.TupleElem e : rt.elements()) {
+                    if (!comparable(e.type(), e.type(), null)) {
+                        return false;
+                    }
+                }
+            }
+            if (lt.isConcrete() && rt.isConcrete()) {
+                int min = Math.min(lt.size(), rt.size());
+                for (int i = 0; i < min; i++) {
+                    if (!comparable(
+                            lt.elements().get(i).type(), rt.elements().get(i).type(), algebra)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        if (left instanceof Type.Tuple || right instanceof Type.Tuple) {
+            return false;
         }
         if (left instanceof Type.Instance li
                 && right instanceof Type.Instance ri

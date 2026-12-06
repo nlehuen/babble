@@ -51,6 +51,15 @@ final class ArgumentBinder {
                 boolean[] argIsSpread,
                 PrimitiveKind restElementKind,
                 LoweringTargets.SpreadAdapt[] argAdapts) {
+            return toArgumentBinding(argCount, argIsSpread, restElementKind, argAdapts, false);
+        }
+
+        LoweringTargets.ArgumentBinding toArgumentBinding(
+                int argCount,
+                boolean[] argIsSpread,
+                PrimitiveKind restElementKind,
+                LoweringTargets.SpreadAdapt[] argAdapts,
+                boolean isPackRest) {
             boolean reordered = restParam >= 0;
             int missingParamBits = 0;
             boolean seenOmitted = false;
@@ -86,7 +95,8 @@ final class ArgumentBinder {
                     restArgs,
                     restSpreads,
                     restElementKind != null ? restElementKind : PrimitiveKind.NONE,
-                    argAdapts);
+                    argAdapts,
+                    isPackRest);
         }
     }
 
@@ -101,7 +111,7 @@ final class ArgumentBinder {
 
     static int restParamIndex(List<Type.Parameter> parameters) {
         for (int i = 0; i < parameters.size(); i++) {
-            if (parameters.get(i).rest()) {
+            if (parameters.get(i).rest() || parameters.get(i).packRest()) {
                 return i;
             }
         }
@@ -197,11 +207,20 @@ final class ArgumentBinder {
         if (res.hasErrors(parameters)) {
             return null;
         }
+        boolean isPackRest = res.restParam() >= 0 && parameters.get(res.restParam()).packRest();
+        // Tuple spreads into fixed-arity callees are expanded dynamically at call time.
+        if (res.restParam() < 0) {
+            for (int i = 0; i < arguments.size(); i++) {
+                if (spreads[i] && arguments.get(i).expr().type() instanceof Type.Tuple) {
+                    return null;
+                }
+            }
+        }
         PrimitiveKind rk = restElementKind;
-        if (rk == null && res.restParam() >= 0) {
+        if (rk == null && res.restParam() >= 0 && !isPackRest) {
             rk = PrimitiveKind.of(parameters.get(res.restParam()).type());
         }
-        return res.toArgumentBinding(arguments.size(), spreads, rk, argAdapts);
+        return res.toArgumentBinding(arguments.size(), spreads, rk, argAdapts, isPackRest);
     }
 
     /** Returns the formal parameter index that {@code arguments.get(argPos)} binds to, or -1. */

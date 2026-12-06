@@ -451,6 +451,14 @@ final class CallSolver {
         return checker.algebra.substitute(unparameterized, inferred);
     }
 
+    boolean checkBabbleBoundsPublic(
+            List<Type.TypeVar> vars,
+            Map<Type.TypeVar, Type> env,
+            ParserRuleContext ctx,
+            BabbleParser.TypeArgumentsContext typeArgsCtx) {
+        return checkBabbleBounds(vars, env, ctx, typeArgsCtx);
+    }
+
     /** Verifies every declared upper bound on {@code vars} against {@code env} (BIP021-D19). */
     private boolean checkBabbleBounds(
             List<Type.TypeVar> vars,
@@ -619,6 +627,17 @@ final class CallSolver {
             ParserRuleContext ctx,
             boolean frozenBorrowSafe,
             Set<Integer> forwardedEffectParams) {
+        if (TupleTypeChecker.tryBindWithTupleSpreadOrPack(
+                checker,
+                this,
+                parameters,
+                declarations,
+                arguments,
+                ctx,
+                frozenBorrowSafe,
+                forwardedEffectParams)) {
+            return;
+        }
         String[] names = argumentNames(arguments);
         ArgumentBinder.BindResult res = bindArguments(parameters, names);
         boolean bindingError = false;
@@ -1166,6 +1185,23 @@ final class CallSolver {
             BabbleParser.CallContext ctx,
             String description,
             Type expected) {
+        Type packHandled =
+                TupleTypeChecker.tryGenericPackOrTupleSpreadCall(
+                        checker,
+                        this,
+                        solvingList,
+                        parameters,
+                        declarations,
+                        resultPattern,
+                        forwardedEffectParams,
+                        ctorNode,
+                        arguments,
+                        ctx,
+                        description,
+                        expected);
+        if (packHandled != null) {
+            return packHandled;
+        }
         Type.Parameter[] argParams = mapArgumentsToParameters(parameters, arguments);
         Set<Type.TypeVar> solving = Set.copyOf(solvingList);
         ConstraintStore store = checker.algebra.store(solving, true);
@@ -1315,10 +1351,9 @@ final class CallSolver {
         }
         Type substitutedResult = checker.algebra.substitute(resultPattern, inferred);
         boolean frozenBorrowSafe = true;
-        List<Type.Parameter> substitutedParams = new ArrayList<>(parameters.size());
-        for (Type.Parameter p : parameters) {
-            substitutedParams.add(p.withType(checker.algebra.substitute(p.type(), inferred)));
-        }
+        List<Type.Parameter> substitutedParams =
+                TuplePackAlgebra.substituteFunctionParams(
+                        checker.algebra, new Type.Function(parameters, resultPattern), inferred);
         bind(
                 substitutedParams,
                 declarations,
@@ -1667,6 +1702,9 @@ final class CallSolver {
                 checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
                 return Type.ERROR;
             }
+            if ("tuple".equals(cc.kind())) {
+                return TupleTypeChecker.applyTypesForTuple(checker, ctx);
+            }
             int expectedArity =
                     ("map".equals(cc.kind())
                                     || "sortedmap".equals(cc.kind())
@@ -1729,10 +1767,8 @@ final class CallSolver {
                         TypeAnnotations.typeArgumentNode(ctx.typeArguments(), Math.max(0, idx)));
                 return Type.ERROR;
             }
-            List<Type.Parameter> substitutedParams = new ArrayList<>(fn.parameters().size());
-            for (Type.Parameter p : fn.parameters()) {
-                substitutedParams.add(p.withType(checker.algebra.substitute(p.type(), env)));
-            }
+            List<Type.Parameter> substitutedParams =
+                    TuplePackAlgebra.substituteFunctionParams(checker.algebra, fn, env);
             Type substitutedResult = checker.algebra.substitute(fn.result(), env);
             Type.Function specialized =
                     new Type.Function(

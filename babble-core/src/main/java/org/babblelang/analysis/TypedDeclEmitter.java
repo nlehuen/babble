@@ -320,6 +320,11 @@ final class TypedDeclEmitter {
                         ? b.pass.analysis.calls().requiredParameters(fn)
                         : rawParams.size();
 
+        int packRestIdx = sig != null ? sig.packRestIndex() : -1;
+        if (packRestIdx >= 0) {
+            b.pass.analysis.calls().markPackRest(fn, packRestIdx);
+            restIdx = -1;
+        }
         List<TypedParam> params = new ArrayList<>(rawParams.size());
         for (int i = 0; i < rawParams.size(); i++) {
             BabbleParser.FnParamContext p = rawParams.get(i);
@@ -347,7 +352,7 @@ final class TypedDeclEmitter {
                             false,
                             false,
                             -1,
-                            p.rest != null,
+                            p.rest != null && i != packRestIdx,
                             p.rest != null && p.rest.getText().equals("?..."),
                             i >= kwStart,
                             cap,

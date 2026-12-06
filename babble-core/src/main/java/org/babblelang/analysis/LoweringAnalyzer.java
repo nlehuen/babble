@@ -904,6 +904,20 @@ final class LoweringAnalyzer {
         if (type instanceof Type.JavaInstance java) {
             return "java|" + java.type().getName() + "|" + java.type().getName();
         }
+        if (type instanceof Type.Tuple tup && tup.isConcrete()) {
+            StringBuilder payload = new StringBuilder();
+            for (Type.TupleElem elem : tup.elements()) {
+                String sub = descriptor(elem.type());
+                if (sub == null) {
+                    sub = "nullable_any|any?|";
+                }
+                if (!payload.isEmpty()) {
+                    payload.append(',');
+                }
+                payload.append(org.babblelang.runtime.jvm.Types.encodeComponent(sub));
+            }
+            return "tuple|" + tup + "|" + payload;
+        }
         if (type instanceof Type.Array array) {
             BabbleArrayTarget babbleArr = babbleArrayTarget(array);
             if (babbleArr != null) {
@@ -1102,6 +1116,7 @@ final class LoweringAnalyzer {
                 LoweringTargets.SequenceDestructureTarget sdt =
                         new LoweringTargets.SequenceDestructureTarget(
                                 sd.isArray(),
+                                sd.isTuple(),
                                 sd.arrayClass(),
                                 elemKind,
                                 sd.prefix().size(),

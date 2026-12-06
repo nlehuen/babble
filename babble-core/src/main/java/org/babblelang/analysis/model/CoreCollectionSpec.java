@@ -19,7 +19,8 @@ public enum CoreCollectionSpec {
     SORTEDSET("sortedset", SortedSet.class, 1, false, KeyProtocol.COMPARE, true),
     MAP("map", Map.class, 2, true, KeyProtocol.HASH_EQ, false),
     SORTEDMAP("sortedmap", SortedMap.class, 2, true, KeyProtocol.COMPARE, true),
-    ENTRY("entry", Map.Entry.class, 2, false, KeyProtocol.NONE, false);
+    ENTRY("entry", Map.Entry.class, 2, false, KeyProtocol.NONE, false),
+    TUPLE("tuple", org.babblelang.runtime.jvm.Tuple.class, 0, false, KeyProtocol.NONE, false);
 
     public enum KeyProtocol {
         NONE,
@@ -65,6 +66,7 @@ public enum CoreCollectionSpec {
             case "map" -> MAP;
             case "sortedmap" -> SORTEDMAP;
             case "entry" -> ENTRY;
+            case "tuple" -> TUPLE;
             default -> throw new IllegalStateException("Unknown core collection: " + kind);
         };
     }
