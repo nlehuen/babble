@@ -102,6 +102,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP033** | [Tensors as core types with dimensional safety](02-decided/bip033_tensors.md)                                                               | 2026-11-25 | Decided (`BIP033-P1`–`P6` planned)                                                                                   | Core `float16`/`bfloat16` scalars and immutable `tensor of (DType, ...)` types with static/symbolic/dynamic/labeled shapes, E-graph algebraic dim solving, scalar + labeled-subset broadcasting, `matmul`/`einsum`, `const unique` FBIP reuse (via `BIP053`), and a `java.base` strided runtime behind `TensorBackend` SPI in `babble-runtime` (`RM045`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **BIP058** | [Rich compiler & runtime diagnostics, source spans, error codes & `babblebabble` parity](02-decided/bip058_diagnostics-and-source-spans.md) | 2026-12-05 | Decided (`BIP058-D1`–`D10` settled; `BIP058-P1`–`P6` planned)                                                        | Extracts and supersedes `BIP049` §6 / `BIP049-D5` / `BIP049-P4` into an end-to-end diagnostics architecture across the compiler, Java `Interpreter`, and pure-Babble `babblebabble`: file-carrying `SourceSpan` propagation from lexer through `TypedTree`, `HIR` `ExprMeta`, and cold JVM/Wasm dev/`-dbg` span side-tables (genuine `LineNumberTable`); structured cross-module multi-span `Diagnostic` model; fine-grained unique error codes (`E0001`–`E0699`, `W0001`–`W0099`) with doctested `babble --explain <CODE>` Markdown resources; always-rich human rendering (TTY-gated ANSI color) + `--error-format=rich\|plain\|json` preserving plain JSR-223/`.batest.md`; rich fail-fast syntax diagnostics + multi-error semantic accumulation; `WASM_BARE`-clean `babblebabble/diagnostic.ba` parity; and optional `.batest.md` `diagnostic` golden blocks (`RM039`). |
 | **BIP059** | [Tuple types & variadic type parameter packs (arbitrary-arity polymorphism)](02-decided/bip059_tuples-and-variadic-type-packs.md)           | 2026-12-06 | Decided (`BIP059-D1`–`D12` settled; `BIP059-P0`–`P7` planned)                                                        | First-class structural `tuple of (...)` product types (`t.get(i)` literal-narrowed / dynamic-union, `t.size()`, `Iterable`, lexicographic `Comparable`, reified-on-elements `is`/`as`, `BIP038` `case is tuple(...)` destructuring & product exhaustiveness, `tuple(...)` `toString()`) paired with capability-free `BIP053-D11` variadic type parameter packs (`Args...` / `Args...: Bound`, trailing in `fn (...)`, arbitrary splices in `tuple of (...)`, generic `class`/`record`/`interface`/`type` packs); zero-monomorphization lowering across `Interpreter`, `HIR`, JVM, WebAssembly 3.0, and `babblebabble`; generic-callback capability-transfer inference fixes; and arbitrary-arity pure-only `memo`, `memoFix`, `Memo`, `MemoFix`, `compose`, and `partial` in `std/func.ba`.                                                                                  |
+| **BIP060** | [`babble-zstd`: pure-Babble Zstandard (RFC 8878) compression module](02-decided/bip060_babble-zstd.md)                                      | 2026-12-06 | Decided (`BIP060-D1`–`D10` settled; `BIP060-P1`–`P8` planned)                                                        | Standalone Maven module `babble-zstd/` (`org.babblelang:babble-zstd`, built with `babble-maven-plugin`) implementing full RFC 8878 Zstandard decoding & encoding (levels `1..19` across `FAST`..`LAZY2`, 8 MiB window cap, raw & `0xEC30A437` formatted dictionaries, concatenated & skippable frames, internal XXH64 checksums, zero-alloc backpressure `step()` + allocating `feed`/`write`/`flush`/`finish` streaming) in 100% pure `wasm-bare`-clean Babble using `BIP056` enums, plus a `babble-runtime`-only Java facade (`Launcher.open`), standalone `babble-zstd-cli.jar`, Wasm 3.0 parity, and continuous `libzstd` differential fuzzing via test-only `zstd-jni`.                                                                                                                                                                                                 |
 
 ### In progress (`03-in-progress/`)
 
@@ -241,6 +242,7 @@ flowchart BT
     BIP057["BIP057\nCranelift-style AEGraph"]
     BIP058["BIP058\nDiagnostics & source spans"]
     BIP059["BIP059\nTuples & variadic type packs"]
+    BIP060["BIP060\nbabble-zstd (RFC 8878)"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -390,6 +392,8 @@ flowchart BT
     BIP059 --> BIP035
     BIP059 --> BIP052
     BIP059 --> BIP053
+    BIP060 --> BIP055
+    BIP060 --> BIP056
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -400,7 +404,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056 implemented
     class BIP026,BIP032,BIP035,BIP036,BIP047 partial
-    class BIP018,BIP033,BIP058,BIP059 decided
+    class BIP018,BIP033,BIP058,BIP059,BIP060 decided
     class BIP015,BIP043,BIP046,BIP049,BIP050,BIP054,BIP057 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039 archived
     class BIP044,BIP045 reference
@@ -465,6 +469,7 @@ flowchart BT
     click BIP057 "01-drafts/bip057_cranelift-style-acyclic-egraph.md"
     click BIP058 "02-decided/bip058_diagnostics-and-source-spans.md"
     click BIP059 "02-decided/bip059_tuples-and-variadic-type-packs.md"
+    click BIP060 "02-decided/bip060_babble-zstd.md"
 ```
 
 ## Milestones done
