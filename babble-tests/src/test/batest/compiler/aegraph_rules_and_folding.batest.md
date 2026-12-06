@@ -1,6 +1,6 @@
 # BIP057: AEGraph Bitwise, Constant Folding, Conversion & Branch-Equality Coverage
 
-References: `BIP057-D1`–`D6`, `BIP057-I1`–`I4`, `BitwiseRules`, `ENodeConstFolder`, `ConversionRules`, `HirENodeSupport`, `AeGraphState`.
+References: `BIP057-D1`–`BIP057-D6`, `BIP057-I1`–`BIP057-I4`, `BitwiseRules`, `ENodeConstFolder`, `ConversionRules`, `HirENodeSupport`, `AeGraphState`.
 
 ## Left-constant and symmetric int/long bitwise identities and absorbers
 
@@ -139,32 +139,32 @@ fn bitCompL (l:long, k:int) -> long {nothrow unique}
 ## Boolean bitwise identities, absorbers, self, and xor-to-not
 
 ```babble
-def bitBool = fn (p: bool): int -> (
+def f = fn (p: bool): int -> (
     (if (true & p) and (false | p) and (p & p) and (p | p) then (1) else (0)) +
         (if (false & p) or (p & false) or (p ^ p) then (10) else (0)) +
         (if (true | p) and (p | true) then (2) else (0)) +
         (if (p ^ false) and (false ^ p) then (4) else (0)) +
         (if (p ^ true) and (true ^ p) then (8) else (0))
 )
-assert(bitBool(true) == 7)
+assert(f(true) - f(false) == -3)
 ```
 
 ```hir
-;; hir -O0 fn=bitBool
-fn bitBool (p:bool) -> int {nothrow unique}
+;; hir -O0 fn=f
+fn f (p:bool) -> int {nothrow unique}
   (+:int (+:int (+:int (+:int (if (and (and (and (&:bool true:bool var(p)) (|:bool false:bool var(p))) (&:bool var(p) var(p))) (|:bool var(p) var(p))) (block 1:int) (block 0:int)) (if (or (or (&:bool false:bool var(p)) (&:bool var(p) false:bool)) (^:bool var(p) var(p))) (block 10:int) (block 0:int))) (if (and (|:bool true:bool var(p)) (|:bool var(p) true:bool)) (block 2:int) (block 0:int))) (if (and (^:bool var(p) false:bool) (^:bool false:bool var(p))) (block 4:int) (block 0:int))) (if (and (^:bool var(p) true:bool) (^:bool true:bool var(p))) (block 8:int) (block 0:int)))
 ```
 
 ```hir
-;; hir -O1 fn=bitBool
-fn bitBool (p:bool) -> int {nothrow unique}
-  (+:int (+:int (+:int (if (and (and (and var(p) var(p)) var(p)) var(p)) 1:int 0:int) 2:int) (if (and var(p) var(p)) 4:int 0:int)) (if (and (^:bool var(p) true:bool) (^:bool true:bool var(p))) 8:int 0:int))
+;; hir -O1 fn=f
+fn f (p:bool) -> int {nothrow unique}
+  (+:int (+:int (+:int (if (and (and (and var(p) var(p)) var(p)) var(p)) 1:int 0:int) 2:int) (if (and var(p) var(p)) 4:int 0:int)) (if (and (not var(p)) (not var(p))) 8:int 0:int))
 ```
 
 ```hir
-;; hir -O2 fn=bitBool
-fn bitBool (p:bool) -> int {nothrow unique}
-  (+:int (+:int (+:int (if (and (and (and var(p) var(p)) var(p)) var(p)) 1:int 0:int) 2:int) (if (and var(p) var(p)) 4:int 0:int)) (if (and (^:bool var(p) true:bool) (^:bool true:bool var(p))) 8:int 0:int))
+;; hir -O2 fn=f
+fn f (p:bool) -> int {nothrow unique}
+  (+:int (+:int (+:int (if (and (and (and var(p) var(p)) var(p)) var(p)) 1:int 0:int) 2:int) (if (and var(p) var(p)) 4:int 0:int)) (if (and (not var(p)) (not var(p))) 8:int 0:int))
 ```
 
 ## ENodeConstFolder: rewrite-produced int bitwise, shifts, and div/mod-by-zero guards
@@ -469,6 +469,38 @@ fn nonNullElim (s:obj) -> int {pure unique}
 fn nonNullElim (s:obj) -> int {pure unique}
   (def a (nonnull var(s)))
   (+:int (jcall String.length var(a)) (jcall String.length var(s)))
+```
+
+## ConversionRules: NonNull elimination preserves stringType for STR_ADD gathering
+
+```babble
+def nonNullStrAdd = fn (s: string?): string -> (
+    def a = s!
+    a + ((s! + "x") + "y")
+)
+assert(nonNullStrAdd("hi") == "hihixy")
+assert(try (nonNullStrAdd(null); false) catch e then (true))
+```
+
+```hir
+;; hir -O0 fn=nonNullStrAdd
+fn nonNullStrAdd (s:obj) -> obj {pure unique}
+  (def a (nonnull var(s)))
+  (+:obj var(a) (+:obj (+:obj (nonnull var(s)) "x") "y"))
+```
+
+```hir
+;; hir -O1 fn=nonNullStrAdd
+fn nonNullStrAdd (s:obj) -> obj {pure unique}
+  (def a (nonnull var(s)))
+  (+:obj var(a) (+:obj (nonnull var(s)) "xy"))
+```
+
+```hir
+;; hir -O2 fn=nonNullStrAdd
+fn nonNullStrAdd (s:obj) -> obj {pure unique}
+  (def a (nonnull var(s)))
+  (+:obj var(a) (+:obj var(s) "xy"))
 ```
 
 ## Scoped branch equality: const-left, var-to-const, not-eq else, and discrete kinds

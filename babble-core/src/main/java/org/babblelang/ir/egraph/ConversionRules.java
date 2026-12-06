@@ -67,22 +67,13 @@ public final class ConversionRules {
         return narrowKind + "|" + guardId + "|" + (targetDesc != null ? targetDesc : "");
     }
 
-    private static boolean hasKind(EGraphView g, int classId, PrimitiveKind expected) {
-        for (ENode node : g.nodesIn(classId)) {
-            if (node.kind() == expected) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static int findBoxedPrimitiveSource(
             EGraphView g, int boxedClassId, PrimitiveKind expectedPrim) {
         for (ENode inner : g.nodesIn(boxedClassId)) {
             if (inner.op() == ENode.Op.CONVERT
                     && inner.kind() == PrimitiveKind.NONE
                     && inner.arity() == 1
-                    && hasKind(g, inner.child(0), expectedPrim)) {
+                    && RuleSupport.hasKind(g, inner.child(0), expectedPrim)) {
                 return inner.child(0);
             }
         }
@@ -97,7 +88,7 @@ public final class ConversionRules {
         PrimitiveKind to = n.kind();
         if (to.isPrimitive()) {
             // Identity primitive conversion: convert[T](x:T) -> x
-            if (hasKind(g, x, to)) {
+            if (RuleSupport.hasKind(g, x, to)) {
                 out.union(id, x);
                 return;
             }
@@ -141,7 +132,7 @@ public final class ConversionRules {
                 if (inner.op() == ENode.Op.NARROW
                         && inner.kind().isPrimitive()
                         && inner.arity() == 1
-                        && hasKind(g, inner.child(0), PrimitiveKind.NONE)) {
+                        && RuleSupport.hasKind(g, inner.child(0), PrimitiveKind.NONE)) {
                     out.addAndUnion(
                             id, ENode.narrow(inner.symbol(), PrimitiveKind.NONE, inner.child(0)));
                     return;
@@ -149,21 +140,12 @@ public final class ConversionRules {
                 if (inner.op() == ENode.Op.NON_NULL
                         && inner.kind().isPrimitive()
                         && inner.arity() == 1
-                        && hasKind(g, inner.child(0), PrimitiveKind.NONE)) {
+                        && RuleSupport.hasKind(g, inner.child(0), PrimitiveKind.NONE)) {
                     out.union(id, inner.child(0));
                     return;
                 }
             }
         }
-    }
-
-    private static PrimitiveKind inferPrimitiveKind(EGraphView g, int classId) {
-        for (ENode node : g.nodesIn(classId)) {
-            if (node.kind().isPrimitive()) {
-                return node.kind();
-            }
-        }
-        return null;
     }
 
     private static void widenRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
@@ -172,7 +154,7 @@ public final class ConversionRules {
         }
         int x = n.child(0);
         int r2 = n.intTag();
-        if (n.kind().isPrimitive() && hasKind(g, x, n.kind())) {
+        if (n.kind().isPrimitive() && RuleSupport.hasKind(g, x, n.kind())) {
             out.union(id, x);
             return;
         }
@@ -236,7 +218,7 @@ public final class ConversionRules {
         }
         int x = n.child(0);
         if (n.kind() == PrimitiveKind.NONE) {
-            if (g.isNonNull(x) && hasKind(g, x, PrimitiveKind.NONE)) {
+            if (g.isNonNull(x) && RuleSupport.hasKind(g, x, PrimitiveKind.NONE)) {
                 out.union(id, x);
             }
             return;
@@ -247,5 +229,14 @@ public final class ConversionRules {
                 out.union(id, src);
             }
         }
+    }
+
+    private static PrimitiveKind inferPrimitiveKind(EGraphView g, int classId) {
+        for (ENode node : g.nodesIn(classId)) {
+            if (node.kind().isPrimitive()) {
+                return node.kind();
+            }
+        }
+        return null;
     }
 }

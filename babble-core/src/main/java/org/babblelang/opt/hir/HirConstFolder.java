@@ -6,7 +6,7 @@ import java.util.List;
 import org.babblelang.analysis.BuiltinAxioms;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
-import org.babblelang.ir.egraph.EGraph;
+import org.babblelang.ir.egraph.ENodeConstFolder;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
@@ -238,7 +238,7 @@ final class HirConstFolder {
                 && b.right().meta().stringType()
                 && lc.value() instanceof String ls
                 && rc.value() instanceof String rs) {
-            if (ls.length() + rs.length() <= EGraph.MAX_FOLDED_STRING_LENGTH) {
+            if (ls.length() + rs.length() <= ENodeConstFolder.MAX_FOLDED_STRING_LENGTH) {
                 return new HirExpr.Const(
                         ls + rs,
                         new ExprMeta(

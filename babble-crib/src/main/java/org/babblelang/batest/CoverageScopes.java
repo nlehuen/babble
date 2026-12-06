@@ -105,6 +105,8 @@ public final class CoverageScopes {
                     "org.babblelang.opt.hir.HirAeGraphPass",
                     "org.babblelang.opt.hir.AeGraphState",
                     "org.babblelang.opt.hir.AeGraphBuilder",
+                    "org.babblelang.opt.hir.AeGraphMemoryAndCalls",
+                    "org.babblelang.opt.hir.AeGraphControlFlow",
                     "org.babblelang.opt.hir.AeGraphExtractor",
                     "org.babblelang.ir.egraph.AeGraph",
                     "org.babblelang.ir.egraph.ScopedHashMap",

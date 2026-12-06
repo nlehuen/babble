@@ -63,7 +63,7 @@ final class AeGraphExtractor {
 
     record HoistEntry(HirVar var, HirExpr origExpr) {}
 
-    record SubExpr(HirExpr expr, int cost, boolean droppable) {}
+    record SubExpr(HirExpr expr, int cost, boolean droppable, int seqOrder) {}
 
     private sealed interface Plan
             permits ConstPlan,
@@ -115,7 +115,7 @@ final class AeGraphExtractor {
         }
     }
 
-    private record SubExprPlan(int valId, HirExpr expr, int cost, boolean droppable)
+    private record SubExprPlan(int valId, HirExpr expr, int cost, boolean droppable, int seqOrder)
             implements Plan {
         @Override
         public int maxLeafId() {
@@ -316,9 +316,11 @@ final class AeGraphExtractor {
             Map<Integer, SubExpr> stmtSubExprs,
             Map<Long, Plan> memo) {
         int id = state.graph.find(rawId);
+        boolean canExpand = allowReconstruct && depth < MAX_EXTRACT_DEPTH;
         long key =
-                (((long) id) << 6)
-                        | ((long) wantKind.ordinal() << 2)
+                (((long) id) << 7)
+                        | ((long) wantKind.ordinal() << 3)
+                        | (canExpand ? 4L : 0L)
                         | (wantString ? 2L : 0L)
                         | (allowCse ? 1L : 0L);
         if (depth > 0 && wantCheckedType == null && memo.containsKey(key)) {
@@ -409,7 +411,7 @@ final class AeGraphExtractor {
                         || java.util.Objects.equals(
                                 sub.expr().meta().checkedType(), wantCheckedType))
                 && (!wantString || sub.expr().meta().stringType())) {
-            Plan sp = new SubExprPlan(id, sub.expr(), sub.cost(), sub.droppable());
+            Plan sp = new SubExprPlan(id, sub.expr(), sub.cost(), sub.droppable(), sub.seqOrder());
             if (isBetter(sp, best)) {
                 best = sp;
             }
@@ -519,19 +521,25 @@ final class AeGraphExtractor {
             maxLeaf = Math.max(maxLeaf, kp.maxLeafId());
         }
         NodePlan np = new NodePlan(sumCost, maxLeaf, node, kids);
-        if (depth == 0 && hasDuplicateNonDroppableSubExpr(np, new HashSet<>())) {
+        if (depth == 0 && violatesNonDroppableOrder(np, new int[] {-1})) {
             return null;
         }
         return np;
     }
 
-    private static boolean hasDuplicateNonDroppableSubExpr(Plan plan, Set<HirExpr> seen) {
+    private static boolean violatesNonDroppableOrder(Plan plan, int[] lastSeq) {
         if (plan instanceof SubExprPlan sp) {
-            return !sp.droppable() && !seen.add(sp.expr());
+            if (!sp.droppable()) {
+                if (sp.seqOrder() <= lastSeq[0]) {
+                    return true;
+                }
+                lastSeq[0] = sp.seqOrder();
+            }
+            return false;
         }
         if (plan instanceof NodePlan np) {
             for (Plan k : np.kids()) {
-                if (hasDuplicateNonDroppableSubExpr(k, seen)) {
+                if (violatesNonDroppableOrder(k, lastSeq)) {
                     return true;
                 }
             }
@@ -994,10 +1002,21 @@ final class AeGraphExtractor {
             Set<Integer> liveIds,
             IdentityHashMap<HirExpr, HirVar> activeReplacements) {
         if (hoists != null) {
+            List<HoistEntry> ordered = new ArrayList<>(hoists.size());
             for (HoistEntry h : hoists) {
                 if (!liveIds.contains(h.var().id())) {
                     continue;
                 }
+                int insertAt = ordered.size();
+                for (int i = 0; i < ordered.size(); i++) {
+                    if (isStrictDescendant(h.origExpr(), ordered.get(i).origExpr())) {
+                        insertAt = i;
+                        break;
+                    }
+                }
+                ordered.add(insertAt, h);
+            }
+            for (HoistEntry h : ordered) {
                 HirExpr rhs =
                         replaceFirstOccurrences(h.origExpr(), activeReplacements, h.origExpr());
                 out.add(

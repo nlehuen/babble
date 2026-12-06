@@ -39,11 +39,11 @@ public class EGraphTestCase {
         g.saturate(AlgebraicRules.optimizerRules(), 6, 128);
 
         Assertions.assertTrue(g.areEquivalent(root, x));
-        EGraph.ExtractedTree extracted = g.extract(root, EGraph::defaultCost);
+        EGraph.ExtractedTree extracted = extractDefault(g, root);
         Assertions.assertEquals(ENode.Op.OPAQUE, extracted.node().op());
         Assertions.assertEquals("x", extracted.node().symbol());
 
-        EGraph.ExtractedTree acExtracted = g.extract(acSum, EGraph::defaultCost);
+        EGraph.ExtractedTree acExtracted = extractDefault(g, acSum);
         Assertions.assertEquals(ENode.Op.ADD, acExtracted.node().op());
         Assertions.assertEquals("x", acExtracted.children().get(0).node().symbol());
         Assertions.assertEquals(6, acExtracted.children().get(1).node().literal());
@@ -84,7 +84,7 @@ public class EGraphTestCase {
 
         g.saturate(AlgebraicRules.optimizerRules(), 6, 128);
 
-        EGraph.ExtractedTree extracted = g.extract(expr, EGraph::defaultCost);
+        EGraph.ExtractedTree extracted = extractDefault(g, expr);
         Assertions.assertEquals(ENode.Op.STR_ADD, extracted.node().op());
         Assertions.assertEquals("s", extracted.children().get(0).node().symbol());
         Assertions.assertEquals("ab", extracted.children().get(1).node().literal());
@@ -94,9 +94,9 @@ public class EGraphTestCase {
     @Test
     public void testCallAlgebraicPropertiesAndVerifierRules() {
         EGraph g = new EGraph();
-        g.registerCallProps("abs", new EGraph.CallProps(true, false, false, false));
-        g.registerCallProps("flip", new EGraph.CallProps(false, false, false, true));
-        g.registerCallProps("max", new EGraph.CallProps(false, true, true, false));
+        g.registerCallProps("abs", new EGraph.CallProps(true, false, false, false, false, false));
+        g.registerCallProps("flip", new EGraph.CallProps(false, false, false, true, false, false));
+        g.registerCallProps("max", new EGraph.CallProps(false, true, true, false, false, false));
 
         int x = g.add(ENode.opaque("x", PrimitiveKind.INT));
         int y = g.add(ENode.opaque("y", PrimitiveKind.INT));
@@ -147,7 +147,7 @@ public class EGraphTestCase {
 
         Assertions.assertTrue(g.areEquivalent(eqTrue, b));
         Assertions.assertTrue(g.areEquivalent(notNotB, b));
-        EGraph.ExtractedTree negExtracted = g.extract(eqFalse, EGraph::defaultCost);
+        EGraph.ExtractedTree negExtracted = extractDefault(g, eqFalse);
         Assertions.assertEquals(ENode.Op.NOT, negExtracted.node().op());
         Assertions.assertTrue(g.totalNodes() <= 32);
     }
@@ -424,8 +424,8 @@ public class EGraphTestCase {
         Assertions.assertTrue(g.areEquivalent(notGt, lte));
         Assertions.assertTrue(g.areEquivalent(notGte, lt));
         Assertions.assertTrue(g.areEquivalent(notDLt, dGte));
-        Assertions.assertEquals(ENode.Op.NEQ, g.extract(notEq, EGraph::defaultCost).node().op());
-        Assertions.assertEquals(ENode.Op.GTE, g.extract(notLt, EGraph::defaultCost).node().op());
+        Assertions.assertEquals(ENode.Op.NEQ, extractDefault(g, notEq).node().op());
+        Assertions.assertEquals(ENode.Op.GTE, extractDefault(g, notLt).node().op());
     }
 
     @Test
@@ -557,10 +557,25 @@ public class EGraphTestCase {
         Assertions.assertFalse(
                 g.areEquivalent(lteClamp, lteAB), "monotone alone must not cancel <=");
 
-        EGraph.ExtractedTree bestLt = g.extract(ltEnc, EGraph::defaultCost);
+        EGraph.ExtractedTree bestLt = extractDefault(g, ltEnc);
         Assertions.assertEquals(ENode.Op.LT, bestLt.node().op());
         Assertions.assertEquals("a", bestLt.children().get(0).node().symbol());
         Assertions.assertEquals("b", bestLt.children().get(1).node().symbol());
+    }
+
+    private static EGraph.ExtractedTree extractDefault(EGraph g, int rootId) {
+        return g.extract(
+                rootId,
+                (node, childCosts) -> {
+                    int sum = EGraph.defaultCost(node);
+                    for (int c : childCosts) {
+                        sum += c;
+                        if (sum < 0 || sum > 1_000_000) {
+                            return 1_000_000;
+                        }
+                    }
+                    return sum;
+                });
     }
 
     @Test

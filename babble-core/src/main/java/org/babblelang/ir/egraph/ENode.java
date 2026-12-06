@@ -70,10 +70,6 @@ public final class ENode {
             return ordinal() >= PIPE_SRC.ordinal() && ordinal() <= PIPE_FOLD_PAIRWISE.ordinal();
         }
 
-        public boolean isBitwiseOp() {
-            return ordinal() >= BIT_NOT.ordinal() && ordinal() <= USHR.ordinal();
-        }
-
         public boolean isCommutativeBinaryOp() {
             return switch (this) {
                 case ADD, MUL, EQ, NEQ, BIT_AND, BIT_OR, BIT_XOR -> true;

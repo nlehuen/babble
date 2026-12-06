@@ -1,6 +1,12 @@
 package org.babblelang.tests;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -63,6 +69,257 @@ public class AeGraphPropertyTestCase {
         Assertions.assertFalse(map.containsKey("c"));
         Assertions.assertFalse(map.containsKey("d"));
         Assertions.assertThrows(IllegalStateException.class, map::exitScope);
+    }
+
+    @Test
+    public void testL2RandomizedScopedHashMapModelEquivalence() {
+        Random rng = new Random(0x5C09EDL);
+        for (int trial = 0; trial < 25; trial++) {
+            ScopedHashMap<Integer, Integer> actual = new ScopedHashMap<>();
+            Deque<Map<Integer, Integer>> modelStack = new ArrayDeque<>();
+            Map<Integer, Integer> model = new HashMap<>();
+            for (int step = 0; step < 120; step++) {
+                int action = rng.nextInt(10);
+                int key = rng.nextInt(12);
+                int val = rng.nextInt(50);
+                if (action == 0 && modelStack.size() < 6) {
+                    actual.enterScope();
+                    modelStack.push(new HashMap<>(model));
+                } else if (action == 1 && !modelStack.isEmpty()) {
+                    actual.exitScope();
+                    model = modelStack.pop();
+                } else if (action <= 4) {
+                    Assertions.assertEquals(model.put(key, val), actual.put(key, val));
+                } else if (action <= 6) {
+                    Assertions.assertEquals(
+                            model.putIfAbsent(key, val), actual.putIfAbsent(key, val));
+                } else if (action <= 8) {
+                    Assertions.assertEquals(model.remove(key), actual.remove(key));
+                } else {
+                    int cutoff = rng.nextInt(50);
+                    model.entrySet().removeIf(e -> e.getValue() >= cutoff);
+                    actual.removeValuesIf(v -> v >= cutoff);
+                }
+                Assertions.assertEquals(modelStack.size(), actual.scopeDepth());
+                Assertions.assertEquals(model.size(), actual.size());
+                Assertions.assertEquals(model.keySet(), new HashSet<>(actual.keysSnapshot()));
+                for (int k = 0; k < 12; k++) {
+                    Assertions.assertEquals(model.containsKey(k), actual.containsKey(k));
+                    Assertions.assertEquals(model.get(k), actual.get(k));
+                }
+            }
+            while (!modelStack.isEmpty()) {
+                actual.exitScope();
+                model = modelStack.pop();
+                Assertions.assertEquals(model.size(), actual.size());
+                for (int k = 0; k < 12; k++) {
+                    Assertions.assertEquals(model.get(k), actual.get(k));
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testL1SemanticOracleNestedScopesAndNonDroppableOrder() {
+        Random rng = new Random(0xAE67A94L);
+        ENode.Op[] binOps = {
+            ENode.Op.ADD,
+            ENode.Op.SUB,
+            ENode.Op.MUL,
+            ENode.Op.BIT_AND,
+            ENode.Op.BIT_OR,
+            ENode.Op.BIT_XOR,
+            ENode.Op.SHL,
+            ENode.Op.SHR,
+            ENode.Op.USHR
+        };
+        int[][] assignments = {
+            {0, 0, 0, 0, 0, 0},
+            {1, 2, 3, 4, 5, 6},
+            {-1, 7, -13, 42, -99, 255},
+            {Integer.MIN_VALUE, 1, -1, Integer.MAX_VALUE, 31, 32},
+            {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, -2147483648, 0, 63},
+            {123456789, -987654321, 65536, -65536, 17, -17}
+        };
+
+        for (int trial = 0; trial < 20; trial++) {
+            AeGraph g = new AeGraph(AlgebraicRules.aeGraphRules(), 512, 8, 3);
+            List<Integer> pool = new ArrayList<>();
+            Map<Integer, int[]> expectedVals = new HashMap<>();
+            Map<Integer, List<String>> expectedEffects = new HashMap<>();
+            Deque<Integer> scopeMarks = new ArrayDeque<>();
+
+            String[] pureNames = {"x", "y", "z"};
+            for (int i = 0; i < 3; i++) {
+                int id = g.addOpaque(pureNames[i], PrimitiveKind.INT, true, false, true, null);
+                int[] vals = new int[assignments.length];
+                for (int a = 0; a < assignments.length; a++) vals[a] = assignments[a][i];
+                pool.add(id);
+                expectedVals.put(id, vals);
+                expectedEffects.put(id, List.of());
+            }
+            String[] effNames = {"e0", "e1", "e2"};
+            for (int i = 0; i < 3; i++) {
+                int id = g.addOpaque(effNames[i], PrimitiveKind.INT, false, false, true, null);
+                int[] vals = new int[assignments.length];
+                for (int a = 0; a < assignments.length; a++) vals[a] = assignments[a][3 + i];
+                pool.add(id);
+                expectedVals.put(id, vals);
+                expectedEffects.put(id, List.of(effNames[i]));
+            }
+            for (int c : new int[] {0, 1, -1, 7, 32, Integer.MIN_VALUE}) {
+                int id = g.addConst(c, PrimitiveKind.INT);
+                int[] vals = new int[assignments.length];
+                java.util.Arrays.fill(vals, c);
+                pool.add(id);
+                expectedVals.put(id, vals);
+                expectedEffects.put(id, List.of());
+            }
+
+            for (int step = 0; step < 60; step++) {
+                int scopeAct = rng.nextInt(8);
+                if (scopeAct == 0 && scopeMarks.size() < 4) {
+                    g.enterScope();
+                    scopeMarks.push(pool.size());
+                } else if (scopeAct == 1 && !scopeMarks.isEmpty()) {
+                    g.exitScope();
+                    int mark = scopeMarks.pop();
+                    while (pool.size() > mark) {
+                        pool.remove(pool.size() - 1);
+                    }
+                }
+                int id;
+                int[] refVals = new int[assignments.length];
+                List<String> refEffs = new ArrayList<>();
+                if (rng.nextInt(4) == 0) {
+                    int a = pool.get(rng.nextInt(pool.size()));
+                    ENode.Op uop = rng.nextBoolean() ? ENode.Op.NEG : ENode.Op.BIT_NOT;
+                    boolean drop = g.isDroppable(a);
+                    int[] va = expectedVals.get(a);
+                    for (int k = 0; k < assignments.length; k++) {
+                        refVals[k] = uop == ENode.Op.NEG ? -va[k] : ~va[k];
+                    }
+                    refEffs.addAll(expectedEffects.get(a));
+                    id = g.addAndElaborate(ENode.unary(uop, PrimitiveKind.INT, a), drop);
+                } else {
+                    int a = pool.get(rng.nextInt(pool.size()));
+                    int b = pool.get(rng.nextInt(pool.size()));
+                    ENode.Op bop = binOps[rng.nextInt(binOps.length)];
+                    boolean drop = g.isDroppable(a) && g.isDroppable(b);
+                    int[] va = expectedVals.get(a);
+                    int[] vb = expectedVals.get(b);
+                    for (int k = 0; k < assignments.length; k++) {
+                        refVals[k] = evalIntBinary(bop, va[k], vb[k]);
+                    }
+                    refEffs.addAll(expectedEffects.get(a));
+                    refEffs.addAll(expectedEffects.get(b));
+                    id = g.addAndElaborate(ENode.binary(bop, PrimitiveKind.INT, a, b), drop);
+                }
+                int root = g.find(id);
+                expectedVals.putIfAbsent(root, refVals);
+                expectedEffects.putIfAbsent(root, refEffs);
+                pool.add(root);
+                expectedVals.put(id, refVals);
+                expectedEffects.put(id, refEffs);
+
+                // Every constant and every ENode in root must match the semantic oracle & effect
+                // order
+                ENode cn = g.constantOf(root);
+                if (cn != null) {
+                    Assertions.assertTrue(
+                            refEffs.isEmpty(), "Non-droppable expression folded to constant");
+                    int cv = ((Number) cn.literal()).intValue();
+                    for (int k = 0; k < assignments.length; k++) {
+                        Assertions.assertEquals(refVals[k], cv);
+                    }
+                }
+                for (ENode alt : g.nodesIn(root)) {
+                    for (int k = 0; k < assignments.length; k++) {
+                        int actual = evalClassNode(g, alt, assignments[k], new HashMap<>());
+                        Assertions.assertEquals(refVals[k], actual);
+                    }
+                    List<String> altEffs = new ArrayList<>();
+                    collectNodeEffects(g, alt, altEffs);
+                    Assertions.assertEquals(refEffs, altEffs);
+                }
+            }
+            while (!scopeMarks.isEmpty()) {
+                g.exitScope();
+                scopeMarks.pop();
+            }
+            g.verifyAcyclicityInvariants();
+        }
+
+        // Frozen nodesIn must return an unmodifiable view
+        AeGraph snap = new AeGraph(AlgebraicRules.aeGraphRules());
+        int c = snap.addConst(1, PrimitiveKind.INT);
+        Assertions.assertThrows(
+                UnsupportedOperationException.class,
+                () -> snap.nodesIn(c).add(ENode.constVal(2, PrimitiveKind.INT)));
+    }
+
+    private static int evalIntBinary(ENode.Op op, int a, int b) {
+        return switch (op) {
+            case ADD -> a + b;
+            case SUB -> a - b;
+            case MUL -> a * b;
+            case BIT_AND -> a & b;
+            case BIT_OR -> a | b;
+            case BIT_XOR -> a ^ b;
+            case SHL -> a << b;
+            case SHR -> a >> b;
+            case USHR -> a >>> b;
+            default -> throw new IllegalStateException("Unexpected op: " + op);
+        };
+    }
+
+    private static int evalClassNode(AeGraph g, ENode node, int[] env, Map<Integer, Integer> memo) {
+        return switch (node.op()) {
+            case CONST -> ((Number) node.literal()).intValue();
+            case OPAQUE ->
+                    switch (node.symbol()) {
+                        case "x" -> env[0];
+                        case "y" -> env[1];
+                        case "z" -> env[2];
+                        case "e0" -> env[3];
+                        case "e1" -> env[4];
+                        case "e2" -> env[5];
+                        default -> throw new IllegalStateException("Unknown sym: " + node.symbol());
+                    };
+            case NEG -> -evalClass(g, node.child(0), env, memo);
+            case BIT_NOT -> ~evalClass(g, node.child(0), env, memo);
+            default ->
+                    evalIntBinary(
+                            node.op(),
+                            evalClass(g, node.child(0), env, memo),
+                            evalClass(g, node.child(1), env, memo));
+        };
+    }
+
+    private static int evalClass(AeGraph g, int id, int[] env, Map<Integer, Integer> memo) {
+        int root = g.find(id);
+        Integer cached = memo.get(root);
+        if (cached != null) {
+            return cached;
+        }
+        ENode first = g.nodesIn(root).iterator().next();
+        int v = evalClassNode(g, first, env, memo);
+        memo.put(root, v);
+        return v;
+    }
+
+    private static void collectNodeEffects(AeGraph g, ENode node, List<String> out) {
+        if (node.op() == ENode.Op.OPAQUE
+                && node.symbol() != null
+                && node.symbol().startsWith("e")) {
+            out.add(node.symbol());
+            return;
+        }
+        for (int i = 0; i < node.arity(); i++) {
+            int ch = g.find(node.child(i));
+            ENode first = g.nodesIn(ch).iterator().next();
+            collectNodeEffects(g, first, out);
+        }
     }
 
     @Test

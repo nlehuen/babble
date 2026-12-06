@@ -29,7 +29,8 @@ public final class HirAeGraphPass implements HirPass {
         int[] nextVarId = {module.nextVarId()};
         int[] rewrites = {0};
         int maxNodes = AeGraph.configuredMaxNodes();
-        boolean verify = Boolean.getBoolean("babble.verify");
+        boolean verify =
+                (context != null && context.verify()) || Boolean.getBoolean("babble.verify");
         HirEffectAnalysis moduleFx = HirEffectAnalysis.forModule(module);
 
         HirModule updated =

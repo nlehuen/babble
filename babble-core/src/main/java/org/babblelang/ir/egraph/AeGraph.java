@@ -2,11 +2,13 @@ package org.babblelang.ir.egraph;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.common.TestOnly;
 
 /**
  * Cranelift-style Acyclic E-Graph ({@code AEGraph}) for Babble's unified structured {@code HIR}
@@ -110,6 +112,7 @@ public final class AeGraph implements EGraphView {
         return arena.size() >= maxNodes;
     }
 
+    @TestOnly
     public int classCount() {
         return arena.size();
     }
@@ -137,6 +140,7 @@ public final class AeGraph implements EGraphView {
         }
     }
 
+    @TestOnly
     public boolean areEquivalent(int a, int b) {
         return find(a) == find(b);
     }
@@ -144,7 +148,9 @@ public final class AeGraph implements EGraphView {
     @Override
     public Collection<ENode> nodesIn(int classId) {
         EClassEntry entry = arena.get(find(classId));
-        return entry.frozen ? entry.enodes : new ArrayList<>(entry.enodes);
+        return entry.frozen
+                ? Collections.unmodifiableList(entry.enodes)
+                : new ArrayList<>(entry.enodes);
     }
 
     @Override
@@ -288,7 +294,7 @@ public final class AeGraph implements EGraphView {
         if (canon.isConst()) {
             return internConst(canon);
         }
-        ENode folded = ENodeConstFolder.tryFold(this, canon);
+        ENode folded = allChildrenDroppable(canon) ? ENodeConstFolder.tryFold(this, canon) : null;
         if (folded != null) {
             int constId = internConst(folded);
             if (allowGvn) {
@@ -329,7 +335,7 @@ public final class AeGraph implements EGraphView {
         if (canon.isConst()) {
             return internConst(canon);
         }
-        ENode folded = ENodeConstFolder.tryFold(this, canon);
+        ENode folded = allChildrenDroppable(canon) ? ENodeConstFolder.tryFold(this, canon) : null;
         if (folded != null) {
             return internConst(folded);
         }
@@ -344,7 +350,7 @@ public final class AeGraph implements EGraphView {
                         "Cyclic helper edge to active class #" + activeElaboratingId);
             }
         }
-        boolean helperDroppable = allChildrenDroppable(canon);
+        boolean helperDroppable = isSafeHelperOp(canon) && allChildrenDroppable(canon);
         EClassEntry helper = allocateEntry(canon, helperDroppable);
         if (helperDroppable) {
             gvn.put(canon, helper.id);
@@ -353,10 +359,50 @@ public final class AeGraph implements EGraphView {
         return helper.id;
     }
 
+    private static boolean isSafeHelperOp(ENode node) {
+        return switch (node.op()) {
+            case CONST,
+                    NOT,
+                    NEG,
+                    BIT_NOT,
+                    ADD,
+                    SUB,
+                    MUL,
+                    BIT_AND,
+                    BIT_OR,
+                    BIT_XOR,
+                    SHL,
+                    SHR,
+                    USHR,
+                    EQ,
+                    NEQ,
+                    LT,
+                    LTE,
+                    GT,
+                    GTE,
+                    STR_ADD,
+                    AND,
+                    OR,
+                    ITE ->
+                    true;
+            case CALL -> {
+                String sym = node.symbol();
+                yield AlgebraicRules.SYM_MIN.equals(sym)
+                        || AlgebraicRules.SYM_MAX.equals(sym)
+                        || AlgebraicRules.SYM_ABS.equals(sym);
+            }
+            default -> false;
+        };
+    }
+
     private int internConst(ENode constNode) {
         Integer existing = gvn.get(constNode);
         if (existing != null) {
-            return find(existing);
+            int root = find(existing);
+            EClassEntry found = arena.get(root);
+            if (found.droppable && constNode.equals(found.constNode)) {
+                return root;
+            }
         }
         EClassEntry entry = allocateEntry(constNode, true);
         entry.constNode = constNode;
@@ -500,12 +546,22 @@ public final class AeGraph implements EGraphView {
             if (referencesSelf(altCanon, entry.id)) {
                 continue;
             }
-            ENode folded = altCanon.isConst() ? altCanon : ENodeConstFolder.tryFold(this, altCanon);
+            ENode folded =
+                    altCanon.isConst()
+                            ? altCanon
+                            : (allChildrenDroppable(altCanon)
+                                    ? ENodeConstFolder.tryFold(this, altCanon)
+                                    : null);
             if (folded != null) {
+                entry.droppable = true;
                 Integer existingConst = gvn.get(folded);
                 if (existingConst != null && find(existingConst) < entry.id) {
-                    if (tryRedirectDownward(entry, node, existingConst, allowGvn)) {
-                        return;
+                    int rootConst = find(existingConst);
+                    EClassEntry ce = arena.get(rootConst);
+                    if (ce.droppable && folded.equals(ce.constNode)) {
+                        if (tryRedirectDownward(entry, node, rootConst, allowGvn)) {
+                            return;
+                        }
                     }
                 }
                 if (entry.constNode == null) {
@@ -552,6 +608,13 @@ public final class AeGraph implements EGraphView {
             return false;
         }
         if (t < entry.id) {
+            EClassEntry targetEntry = arena.get(t);
+            if (entry.constNode != null && targetEntry.constNode == null) {
+                targetEntry.constNode = entry.constNode;
+                targetEntry.droppable = true;
+            }
+            targetEntry.nonNull |= entry.nonNull;
+            targetEntry.reflexiveEq |= entry.reflexiveEq;
             entry.redirect = t;
             if (allowGvn) {
                 gvn.put(primaryNode, t);
@@ -566,8 +629,10 @@ public final class AeGraph implements EGraphView {
                     && entry.enodes.size() < maxEClassNodes
                     && !entry.enodes.contains(hn)) {
                 entry.enodes.add(hn);
-                updateEntryMetadata(entry, hn);
-                if (allowGvn) {
+                if (!hn.isConst() || entry.droppable) {
+                    updateEntryMetadata(entry, hn);
+                }
+                if (allowGvn && (!hn.isConst() || entry.droppable)) {
                     gvn.put(hn, entry.id);
                 }
             }
@@ -605,6 +670,9 @@ public final class AeGraph implements EGraphView {
                     throw new AssertionError(
                             "Redirect target #" + e.redirect + " is not canonical");
                 }
+            } else if (e.constNode != null && !isDroppable(id)) {
+                throw new AssertionError(
+                        "Non-droppable canonical class #" + id + " carries constNode");
             }
         }
         for (int id = 0; id < n; id++) {

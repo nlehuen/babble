@@ -26,24 +26,6 @@ public final class BitwiseRules {
         return RULES;
     }
 
-    private static ENode integralConst(PrimitiveKind kind, long value) {
-        Object boxed =
-                kind == PrimitiveKind.LONG
-                        ? (Object) Long.valueOf(value)
-                        : Integer.valueOf((int) value);
-        return ENode.constVal(boxed, kind);
-    }
-
-    private static Long integralValue(EGraphView g, int classId) {
-        ENode c = g.constantOf(classId);
-        return c != null ? c.asIntegralLong() : null;
-    }
-
-    private static Boolean boolValue(EGraphView g, int classId) {
-        ENode c = g.constantOf(classId);
-        return c != null ? c.asBool() : null;
-    }
-
     private static boolean isBitNotOf(
             EGraphView g, int classId, int targetClassId, PrimitiveKind k) {
         int t = g.find(targetClassId);
@@ -79,8 +61,8 @@ public final class BitwiseRules {
         if (!n.isIntegral()) {
             return;
         }
-        Long va = integralValue(g, a);
-        Long vb = integralValue(g, b);
+        Long va = RuleSupport.integralValue(g, a);
+        Long vb = RuleSupport.integralValue(g, b);
         Long vc = vb != null ? vb : va;
         int other = vb != null ? a : b;
         if (vc != null) {
@@ -89,7 +71,7 @@ public final class BitwiseRules {
                 return;
             }
             if (vc == 0L && g.isDroppable(other)) {
-                out.addAndUnion(id, integralConst(n.kind(), 0L));
+                out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
                 return;
             }
         }
@@ -100,7 +82,7 @@ public final class BitwiseRules {
         if ((isBitNotOf(g, b, a, n.kind()) || isBitNotOf(g, a, b, n.kind()))
                 && g.isDroppable(a)
                 && g.isDroppable(b)) {
-            out.addAndUnion(id, integralConst(n.kind(), 0L));
+            out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             return;
         }
         if (vc != null) {
@@ -108,7 +90,7 @@ public final class BitwiseRules {
         } else {
             foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
-        emitCommutativeAndAssociative(g, id, n, a, b, out);
+        RuleSupport.emitCommutativeAndAssociative(g, id, n, a, b, out);
     }
 
     private static void bitOrRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
@@ -124,8 +106,8 @@ public final class BitwiseRules {
         if (!n.isIntegral()) {
             return;
         }
-        Long va = integralValue(g, a);
-        Long vb = integralValue(g, b);
+        Long va = RuleSupport.integralValue(g, a);
+        Long vb = RuleSupport.integralValue(g, b);
         Long vc = vb != null ? vb : va;
         int other = vb != null ? a : b;
         if (vc != null) {
@@ -134,7 +116,7 @@ public final class BitwiseRules {
                 return;
             }
             if (vc == -1L && g.isDroppable(other)) {
-                out.addAndUnion(id, integralConst(n.kind(), -1L));
+                out.addAndUnion(id, RuleSupport.integralConst(n.kind(), -1L));
                 return;
             }
         }
@@ -145,7 +127,7 @@ public final class BitwiseRules {
         if ((isBitNotOf(g, b, a, n.kind()) || isBitNotOf(g, a, b, n.kind()))
                 && g.isDroppable(a)
                 && g.isDroppable(b)) {
-            out.addAndUnion(id, integralConst(n.kind(), -1L));
+            out.addAndUnion(id, RuleSupport.integralConst(n.kind(), -1L));
             return;
         }
         if (vc != null) {
@@ -153,7 +135,7 @@ public final class BitwiseRules {
         } else {
             foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
-        emitCommutativeAndAssociative(g, id, n, a, b, out);
+        RuleSupport.emitCommutativeAndAssociative(g, id, n, a, b, out);
     }
 
     private static void bitXorRules(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
@@ -169,8 +151,8 @@ public final class BitwiseRules {
         if (!n.isIntegral()) {
             return;
         }
-        Long va = integralValue(g, a);
-        Long vb = integralValue(g, b);
+        Long va = RuleSupport.integralValue(g, a);
+        Long vb = RuleSupport.integralValue(g, b);
         Long vc = vb != null ? vb : va;
         int other = vb != null ? a : b;
         if (vc != null) {
@@ -184,13 +166,13 @@ public final class BitwiseRules {
             }
         }
         if (g.find(a) == g.find(b) && g.isDroppable(a)) {
-            out.addAndUnion(id, integralConst(n.kind(), 0L));
+            out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             return;
         }
         if ((isBitNotOf(g, b, a, n.kind()) || isBitNotOf(g, a, b, n.kind()))
                 && g.isDroppable(a)
                 && g.isDroppable(b)) {
-            out.addAndUnion(id, integralConst(n.kind(), -1L));
+            out.addAndUnion(id, RuleSupport.integralConst(n.kind(), -1L));
             return;
         }
         // Self-inverse cancellation: (x ^ y) ^ y -> x and (x ^ y) ^ x -> y
@@ -202,7 +184,7 @@ public final class BitwiseRules {
         } else {
             foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
-        emitCommutativeAndAssociative(g, id, n, a, b, out);
+        RuleSupport.emitCommutativeAndAssociative(g, id, n, a, b, out);
     }
 
     private static boolean tryCancelXor(
@@ -249,10 +231,10 @@ public final class BitwiseRules {
             EGraphView.MatchRecorder out) {
         for (ENode left : g.nodesIn(innerClass)) {
             if (left.op() == n.op() && left.kind() == n.kind()) {
-                Long c1 = integralValue(g, left.child(1));
+                Long c1 = RuleSupport.integralValue(g, left.child(1));
                 if (c1 != null) {
                     long merged = combineBitwiseConst(n.op(), c1, outerConst);
-                    int cId = g.addHelper(integralConst(n.kind(), merged));
+                    int cId = g.addHelper(RuleSupport.integralConst(n.kind(), merged));
                     out.addAndUnion(id, ENode.binary(n.op(), n.kind(), left.child(0), cId));
                 }
             }
@@ -265,7 +247,7 @@ public final class BitwiseRules {
             if (left.op() != n.op() || left.kind() != n.kind()) {
                 continue;
             }
-            Long c1 = integralValue(g, left.child(1));
+            Long c1 = RuleSupport.integralValue(g, left.child(1));
             if (c1 == null) {
                 continue;
             }
@@ -273,45 +255,23 @@ public final class BitwiseRules {
                 if (right.op() != n.op() || right.kind() != n.kind()) {
                     continue;
                 }
-                Long c2 = integralValue(g, right.child(1));
+                Long c2 = RuleSupport.integralValue(g, right.child(1));
                 if (c2 != null) {
                     long merged = combineBitwiseConst(n.op(), c1, c2);
                     int xy =
                             g.addHelper(
                                     ENode.binary(n.op(), n.kind(), left.child(0), right.child(0)));
-                    int cId = g.addHelper(integralConst(n.kind(), merged));
+                    int cId = g.addHelper(RuleSupport.integralConst(n.kind(), merged));
                     out.addAndUnion(id, ENode.binary(n.op(), n.kind(), xy, cId));
                 }
             }
         }
     }
 
-    private static void emitCommutativeAndAssociative(
-            EGraphView g, int id, ENode n, int a, int b, EGraphView.MatchRecorder out) {
-        if (!g.canonicalizesCommutative() && g.find(a) != g.find(b)) {
-            out.addAndUnion(id, ENode.binary(n.op(), n.kind(), b, a));
-        }
-        if (!g.allowAssociativeExpansion()) {
-            return;
-        }
-        for (ENode left : g.nodesIn(a)) {
-            if (left.op() == n.op() && left.kind() == n.kind()) {
-                int yz = g.addHelper(ENode.binary(n.op(), n.kind(), left.child(1), b));
-                out.addAndUnion(id, ENode.binary(n.op(), n.kind(), left.child(0), yz));
-            }
-        }
-        for (ENode right : g.nodesIn(b)) {
-            if (right.op() == n.op() && right.kind() == n.kind()) {
-                int xy = g.addHelper(ENode.binary(n.op(), n.kind(), a, right.child(0)));
-                out.addAndUnion(id, ENode.binary(n.op(), n.kind(), xy, right.child(1)));
-            }
-        }
-    }
-
     private static void boolAndOrRules(
             EGraphView g, int id, int a, int b, boolean isAnd, EGraphView.MatchRecorder out) {
-        Boolean va = boolValue(g, a);
-        Boolean vb = boolValue(g, b);
+        Boolean va = RuleSupport.boolValue(g, a);
+        Boolean vb = RuleSupport.boolValue(g, b);
         Boolean vc = vb != null ? vb : va;
         int other = vb != null ? a : b;
         if (vc != null) {
@@ -331,8 +291,8 @@ public final class BitwiseRules {
 
     private static void boolXorRules(
             EGraphView g, int id, int a, int b, EGraphView.MatchRecorder out) {
-        Boolean va = boolValue(g, a);
-        Boolean vb = boolValue(g, b);
+        Boolean va = RuleSupport.boolValue(g, a);
+        Boolean vb = RuleSupport.boolValue(g, b);
         Boolean vc = vb != null ? vb : va;
         int other = vb != null ? a : b;
         if (vc != null) {
@@ -359,17 +319,17 @@ public final class BitwiseRules {
         int a = n.child(0);
         int b = n.child(1);
         long mask = n.kind() == PrimitiveKind.LONG ? 63L : 31L;
-        Long vb = integralValue(g, b);
+        Long vb = RuleSupport.integralValue(g, b);
         if (vb != null && (vb & mask) == 0L) {
             out.union(id, a);
             return;
         }
-        Long va = integralValue(g, a);
+        Long va = RuleSupport.integralValue(g, a);
         if (va != null && g.isDroppable(b)) {
             if (va == 0L) {
-                out.addAndUnion(id, integralConst(n.kind(), 0L));
+                out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             } else if (op == ENode.Op.SHR && va == -1L) {
-                out.addAndUnion(id, integralConst(n.kind(), -1L));
+                out.addAndUnion(id, RuleSupport.integralConst(n.kind(), -1L));
             }
         }
     }

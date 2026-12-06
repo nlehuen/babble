@@ -84,7 +84,7 @@ final class AeGraphState {
 
     final Map<String, HirExpr.Narrow> narrowTemplates = new HashMap<>();
     final Map<Integer, HirExpr.EnumConstRef> enumConstExprs = new HashMap<>();
-    final Set<Integer> stringClasses = new HashSet<>();
+    private final ScopedHashMap<Integer, Boolean> stringClasses = new ScopedHashMap<>();
     private final Map<Field, String> javaFieldSymbols = new HashMap<>();
 
     AeGraphState(int maxNodes) {
@@ -108,6 +108,7 @@ final class AeGraphState {
         valIdToName.enterScope();
         cseCandidates.enterScope();
         uniqueEpochs.enterScope();
+        stringClasses.enterScope();
         scopeStack.push(
                 new ScopeFrame(sharedEpoch, impureEpoch, new HashSet<>(), new ArrayList<>()));
     }
@@ -116,6 +117,7 @@ final class AeGraphState {
         ScopeFrame popped = scopeStack.pop();
         sharedEpoch = popped.savedSharedEpoch();
         impureEpoch = popped.savedImpureEpoch();
+        stringClasses.exitScope();
         uniqueEpochs.exitScope();
         cseCandidates.exitScope();
         valIdToName.exitScope();
@@ -142,19 +144,24 @@ final class AeGraphState {
     }
 
     int lookupVarValId(HirVar var, ExprMeta meta) {
+        return lookupVarValId(var, meta, true);
+    }
+
+    int lookupVarValId(HirVar var, ExprMeta meta, boolean trustMeta) {
+        boolean sameKind = meta != null && meta.kind() == var.primitiveKind();
         Integer existing = varToValId.get(var.id());
         if (existing != null) {
             int root = graph.find(existing);
-            if (meta != null && meta.bounds() != null) {
+            if (trustMeta && sameKind && meta.bounds() != null) {
                 graph.recordBounds(root, meta.bounds());
             }
-            if (meta != null && meta.stringType()) {
-                stringClasses.add(root);
+            if (trustMeta && sameKind && meta.stringType()) {
+                markStringClass(root);
             }
             return root;
         }
         int ep = varEpoch(var.id());
-        boolean isString = meta != null && meta.stringType();
+        boolean isString = trustMeta && sameKind && meta.stringType();
         int id =
                 graph.addOpaque(
                         "v#" + var.id() + "@" + ep,
@@ -162,25 +169,43 @@ final class AeGraphState {
                         true,
                         false,
                         var.primitiveKind().isPrimitive() || isString,
-                        meta != null ? meta.bounds() : null);
+                        trustMeta && sameKind ? meta.bounds() : null);
         varToValId.put(var.id(), id);
         valIdToVar.putIfAbsent(id, new VarBinding(var, ep, var.primitiveKind()));
         if (isString) {
-            stringClasses.add(id);
+            markStringClass(id);
         }
         return id;
     }
 
-    void bindVarToVal(HirVar var, int rawValId) {
+    /**
+     * Updates {@code var -> valId} for subsequent reads in left-to-right order without exposing
+     * {@code valId -> var} to sibling operands of an enclosing expression until statement
+     * completion ({@link #promoteCompletedVarBinding}).
+     */
+    int bindVarToVal(HirVar var, int rawValId) {
         int valId = graph.find(rawValId);
         int ep = nextVarEpoch++;
         varEpoch.put(var.id(), ep);
         scopeStack.peek().modifiedVars().add(var.id());
         varToValId.put(var.id(), valId);
+        return ep;
+    }
+
+    /**
+     * Publishes {@code valId -> var} and marks {@code valId} droppable once a top-level {@code Def}
+     * or {@code VarAssign} statement has completely finished executing.
+     */
+    void promoteCompletedVarBinding(HirVar var, int epoch, int rawValId) {
+        if (varEpoch(var.id()) != epoch) {
+            return;
+        }
+        int valId = graph.find(rawValId);
         VarBinding cur = valIdToVar.get(valId);
         if (cur == null || !isBindingLive(cur)) {
-            valIdToVar.put(valId, new VarBinding(var, ep, var.primitiveKind()));
+            valIdToVar.put(valId, new VarBinding(var, epoch, var.primitiveKind()));
         }
+        graph.markDroppableInScope(valId);
     }
 
     /**
@@ -505,9 +530,13 @@ final class AeGraphState {
         return "ef#" + externalClassJvmName + "#" + memberName;
     }
 
+    void markStringClass(int rawValId) {
+        stringClasses.put(graph.find(rawValId), Boolean.TRUE);
+    }
+
     boolean isStringClass(int rawValId) {
         int id = graph.find(rawValId);
-        if (stringClasses.contains(id)) {
+        if (Boolean.TRUE.equals(stringClasses.get(id))) {
             return true;
         }
         ENode c = graph.constantOf(id);
