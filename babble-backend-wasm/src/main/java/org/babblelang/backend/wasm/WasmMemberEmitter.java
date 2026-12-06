@@ -681,7 +681,7 @@ public final class WasmMemberEmitter {
                             call.overloadAltIndex(),
                             call.externalSignature());
         }
-        if (mfi == null) {
+        if (mfi == null || mfi.hir.packRestIndex() >= 0) {
             emitDynamicMethodCall(
                     call.receiver(),
                     call.memberName(),
@@ -772,7 +772,9 @@ public final class WasmMemberEmitter {
             WasmProgramLinker.FuncInfo mfi =
                     objects.findClassOrDefaultImpl(
                             onlyImpl, ii, slot.memberName(), slot.overloadAltIndex(), slot.sig());
-            if (mfi != null && mfi.hir.effectiveRestIndex() == slot.sig().restIndex()) {
+            if (mfi != null
+                    && mfi.hir.packRestIndex() < 0
+                    && mfi.hir.effectiveRestIndex() == slot.sig().restIndex()) {
                 fe.emitBoxed(call.receiver());
                 int recvLocal =
                         ctx.newLocal(
@@ -1836,6 +1838,9 @@ public final class WasmMemberEmitter {
             boolean boxedOpt = hasBoxedMissingOpt && hp.defaultValue() != null;
             if (p == binding.restParam()) {
                 emitRestListFromLocals(binding, argLocals, argKinds, line);
+                if (binding.isPackRest()) {
+                    c.call(linker.tuples().fnTupleFromList);
+                }
                 continue;
             }
             int srcIdx = p < binding.paramToArg().length ? binding.paramToArg()[p] : -1;

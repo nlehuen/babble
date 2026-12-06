@@ -190,6 +190,7 @@ final class AeGraphBuilder {
                     case HirExpr.Unary u -> visitUnary(u, state);
                     case HirExpr.Binary b -> visitBinary(b, state);
                     case HirExpr.JavaMethodCall jm -> visitJavaMethodCall(jm, state);
+                    case HirExpr.CoreMethodCall cm -> visitCoreMethodCall(cm, state);
                     case HirExpr.DirectBabbleCall dc -> visitDirectBabbleCall(dc, state);
                     case HirExpr.DirectStaticMethodCall sc ->
                             visitDirectStaticMethodCall(sc, state);
@@ -1718,6 +1719,19 @@ final class AeGraphBuilder {
             mutatedVarInStmt = true;
         }
         return freshOpaqueRes(l, l.meta().kind(), false, state);
+    }
+
+    private Res visitCoreMethodCall(HirExpr.CoreMethodCall cm, AeGraphState state) {
+        HirExpr.CoreMethodCall cur =
+                (HirExpr.CoreMethodCall)
+                        HirRewriter.rewriteChildren(cm, child -> visit(child, state).expr());
+        HirExpr folded = HirConstFolder.tryFoldCoreMethodCall(cur, module);
+        if (folded != null) {
+            rewrites[0]++;
+            return visit(folded, state);
+        }
+        noteEffect(fx.shallowEffectOf(cur), state);
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     private Res visitGeneric(HirExpr expr, AeGraphState state) {

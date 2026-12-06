@@ -172,6 +172,16 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                     return v is vals.InstanceVal and v.cls.id == resolved.id
                 )
                 if resolved is vals.InterfaceVal then (
+                    if resolved.name == "Iterable" then (
+                        if v is vals.ListVal or v is vals.SetVal or v is vals.TupleVal or v is vals.ArrayVal or v is vals.RangeVal then (
+                            return true
+                        )
+                    )
+                    if resolved.name == "Comparable" then (
+                        if v is vals.IntVal or v is vals.LongVal or v is vals.DoubleVal or v is vals.FloatVal or v is vals.ByteVal or v is vals.ShortVal or v is vals.CharVal or v is vals.BoolVal or v is vals.StringVal or v is vals.TupleVal then (
+                            return true
+                        )
+                    )
                     return v is vals.InstanceVal and classImplements(v.cls, resolved.id)
                 )
                 if resolved is vals.TypeVal then (
