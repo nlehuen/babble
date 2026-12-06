@@ -194,14 +194,14 @@ final class TuplePackAlgebra {
         if (et == null || et == Type.ERROR || et == Type.NOTHING) {
             return false;
         }
+        if (et instanceof Type.TypeVar tv) {
+            Type bound = tv.bound();
+            return bound != null
+                    && bound != Type.ERROR
+                    && !TypeAlgebra.canBeNull(bound)
+                    && isElementComparable(algebra, bound, active);
+        }
         if (TypeAlgebra.canBeNull(et)) {
-            if (et instanceof Type.TypeVar tv) {
-                Type bound = tv.bound();
-                return bound != null
-                        && bound != Type.ERROR
-                        && !TypeAlgebra.canBeNull(bound)
-                        && isElementComparable(algebra, bound, active);
-            }
             return false;
         }
         if (et instanceof Type.Tuple inner) {
@@ -263,91 +263,13 @@ final class TuplePackAlgebra {
             return true;
         }
         ConstraintStore store = deriv.currentStore();
-        // Target has a single spread pack var (prefix..., Pack..., suffix...) and src is concrete.
         if (src.isConcrete() && target.spreadCount() == 1) {
-            int k = target.fixedPrefixCount();
-            int suffixLen = target.fixedSuffixCount();
-            if (src.size() < k + suffixLen) {
-                return false;
-            }
-            for (int i = 0; i < k; i++) {
-                if (!tupleElemRelates(
-                        algebra,
-                        deriv,
-                        src.elements().get(i),
-                        target.elements().get(i),
-                        mode,
-                        borrow)) {
-                    return false;
-                }
-            }
-            for (int j = 0; j < suffixLen; j++) {
-                int si = src.size() - suffixLen + j;
-                int ti = k + 1 + j;
-                if (!tupleElemRelates(
-                        algebra,
-                        deriv,
-                        src.elements().get(si),
-                        target.elements().get(ti),
-                        mode,
-                        borrow)) {
-                    return false;
-                }
-            }
-            Type.TupleElem spreadElem = target.elements().get(k);
-            if (!(spreadElem.type() instanceof Type.TypeVar packVar)) {
-                return false;
-            }
-            List<Type.TupleElem> middle =
-                    new ArrayList<>(src.elements().subList(k, src.size() - suffixLen));
-            Type.Tuple slice = new Type.Tuple(middle);
-            if (store != null && store.isSolving(packVar)) {
-                return deriv.rel(slice, packVar, mode, borrow, false) != null;
-            }
-            return false;
+            return relateConcreteAndSingleSpread(
+                    algebra, deriv, store, src, target, true, mode, borrow);
         }
-        // Source has a single spread pack var being solved and target is concrete.
         if (target.isConcrete() && src.spreadCount() == 1) {
-            int k = src.fixedPrefixCount();
-            int suffixLen = src.fixedSuffixCount();
-            if (target.size() < k + suffixLen) {
-                return false;
-            }
-            for (int i = 0; i < k; i++) {
-                if (!tupleElemRelates(
-                        algebra,
-                        deriv,
-                        src.elements().get(i),
-                        target.elements().get(i),
-                        mode,
-                        borrow)) {
-                    return false;
-                }
-            }
-            for (int j = 0; j < suffixLen; j++) {
-                int si = k + 1 + j;
-                int ti = target.size() - suffixLen + j;
-                if (!tupleElemRelates(
-                        algebra,
-                        deriv,
-                        src.elements().get(si),
-                        target.elements().get(ti),
-                        mode,
-                        borrow)) {
-                    return false;
-                }
-            }
-            Type.TupleElem spreadElem = src.elements().get(k);
-            if (!(spreadElem.type() instanceof Type.TypeVar packVar)) {
-                return false;
-            }
-            List<Type.TupleElem> middle =
-                    new ArrayList<>(target.elements().subList(k, target.size() - suffixLen));
-            Type.Tuple slice = new Type.Tuple(middle);
-            if (store != null && store.isSolving(packVar)) {
-                return deriv.rel(packVar, slice, mode, borrow, false) != null;
-            }
-            return false;
+            return relateConcreteAndSingleSpread(
+                    algebra, deriv, store, target, src, false, mode, borrow);
         }
         // Structural match when both tuples have the same element/spread shape (e.g. (A..., B...)).
         if (src.size() != target.size()) {
@@ -356,14 +278,68 @@ final class TuplePackAlgebra {
         for (int i = 0; i < src.size(); i++) {
             Type.TupleElem se = src.elements().get(i);
             Type.TupleElem te = target.elements().get(i);
-            if (se.spread() != te.spread()) {
-                return false;
-            }
-            if (!tupleElemRelates(algebra, deriv, se, te, mode, borrow)) {
+            if (se.spread() != te.spread()
+                    || !tupleElemRelates(algebra, deriv, se, te, mode, borrow)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean relateConcreteAndSingleSpread(
+            TypeAlgebra algebra,
+            TypeAlgebra.Derivation deriv,
+            ConstraintStore store,
+            Type.Tuple concrete,
+            Type.Tuple spreadTuple,
+            boolean concreteIsSrc,
+            TypeAlgebra.RelateMode mode,
+            boolean borrow) {
+        int k = spreadTuple.fixedPrefixCount();
+        int suffixLen = spreadTuple.fixedSuffixCount();
+        if (concrete.size() < k + suffixLen) {
+            return false;
+        }
+        for (int i = 0; i < k; i++) {
+            Type.TupleElem cElem = concrete.elements().get(i);
+            Type.TupleElem sElem = spreadTuple.elements().get(i);
+            if (!tupleElemRelates(
+                    algebra,
+                    deriv,
+                    concreteIsSrc ? cElem : sElem,
+                    concreteIsSrc ? sElem : cElem,
+                    mode,
+                    borrow)) {
+                return false;
+            }
+        }
+        for (int j = 0; j < suffixLen; j++) {
+            Type.TupleElem cElem = concrete.elements().get(concrete.size() - suffixLen + j);
+            Type.TupleElem sElem = spreadTuple.elements().get(k + 1 + j);
+            if (!tupleElemRelates(
+                    algebra,
+                    deriv,
+                    concreteIsSrc ? cElem : sElem,
+                    concreteIsSrc ? sElem : cElem,
+                    mode,
+                    borrow)) {
+                return false;
+            }
+        }
+        Type.TupleElem spreadElem = spreadTuple.elements().get(k);
+        if (!(spreadElem.type() instanceof Type.TypeVar packVar)
+                || store == null
+                || !store.isSolving(packVar)) {
+            return false;
+        }
+        Type.Tuple slice =
+                new Type.Tuple(
+                        new ArrayList<>(
+                                concrete.elements().subList(k, concrete.size() - suffixLen)));
+        return (concreteIsSrc
+                        ? deriv.rel(slice, packVar, mode, borrow, false)
+                        : deriv.rel(packVar, slice, mode, borrow, false))
+                != null;
     }
 
     private static boolean tupleElemRelates(
@@ -413,15 +389,11 @@ final class TuplePackAlgebra {
         int toPack = to.packRestIndex();
         ConstraintStore store = deriv.currentStore();
         if (toPack >= 0 && fromPack >= 0) {
+            int prefix = Math.min(fromPack, toPack);
+            if (!prefixParamsRelate(deriv, from, to, prefix, withEffects)) {
+                return false;
+            }
             if (fromPack == toPack) {
-                for (int i = 0; i < toPack; i++) {
-                    Type.Parameter fp = from.parameters().get(i);
-                    Type.Parameter tp = to.parameters().get(i);
-                    if (tp.optional() && !fp.optional()
-                            || !deriv.paramRelates(from, i, fp, to, i, tp, withEffects)) {
-                        return false;
-                    }
-                }
                 if (!deriv.paramRelates(
                         from,
                         fromPack,
@@ -433,70 +405,21 @@ final class TuplePackAlgebra {
                     return false;
                 }
             } else if (fromPack < toPack) {
-                // from = fn (Fixed..., Args...), to = fn (Fixed..., Extra..., Rest...)
-                for (int i = 0; i < fromPack; i++) {
-                    Type.Parameter fp = from.parameters().get(i);
-                    Type.Parameter tp = to.parameters().get(i);
-                    if (tp.optional() && !fp.optional()
-                            || !deriv.paramRelates(from, i, fp, to, i, tp, withEffects)) {
-                        return false;
-                    }
-                }
-                Type.Parameter fPack = from.parameters().get(fromPack);
-                if (!(fPack.type() instanceof Type.TypeVar fVar)
-                        || store == null
-                        || !store.isSolving(fVar)) {
-                    return false;
-                }
-                List<Type.TupleElem> elems = new ArrayList<>();
-                for (int i = fromPack; i < toPack; i++) {
-                    elems.add(new Type.TupleElem(to.parameters().get(i).type()));
-                }
-                elems.add(
-                        new Type.TupleElem(
-                                to.parameters().get(toPack).type(), Capability.CONST_SHARED, true));
-                if (deriv.rel(
-                                new Type.Tuple(elems),
-                                fVar,
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                false,
-                                false)
-                        == null) {
+                if (!solvePackTail(
+                        deriv,
+                        store,
+                        from.parameters().get(fromPack),
+                        buildPackTailTuple(to.parameters(), fromPack, toPack, toPack),
+                        true)) {
                     return false;
                 }
             } else {
-                // fromPack > toPack: from = fn (Fixed..., Extra..., Rest...), to = fn (Fixed...,
-                // Args...)
-                for (int i = 0; i < toPack; i++) {
-                    Type.Parameter fp = from.parameters().get(i);
-                    Type.Parameter tp = to.parameters().get(i);
-                    if (tp.optional() && !fp.optional()
-                            || !deriv.paramRelates(from, i, fp, to, i, tp, withEffects)) {
-                        return false;
-                    }
-                }
-                Type.Parameter tPack = to.parameters().get(toPack);
-                if (!(tPack.type() instanceof Type.TypeVar tVar)
-                        || store == null
-                        || !store.isSolving(tVar)) {
-                    return false;
-                }
-                List<Type.TupleElem> elems = new ArrayList<>();
-                for (int i = toPack; i < fromPack; i++) {
-                    elems.add(new Type.TupleElem(from.parameters().get(i).type()));
-                }
-                elems.add(
-                        new Type.TupleElem(
-                                from.parameters().get(fromPack).type(),
-                                Capability.CONST_SHARED,
-                                true));
-                if (deriv.rel(
-                                tVar,
-                                new Type.Tuple(elems),
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                false,
-                                false)
-                        == null) {
+                if (!solvePackTail(
+                        deriv,
+                        store,
+                        to.parameters().get(toPack),
+                        buildPackTailTuple(from.parameters(), toPack, fromPack, fromPack),
+                        false)) {
                     return false;
                 }
             }
@@ -520,10 +443,8 @@ final class TuplePackAlgebra {
                     int fi = Math.min(i, fromRest);
                     Type.Parameter fp = from.parameters().get(fi);
                     Type.Parameter tp = to.parameters().get(i);
-                    if (i < fromRest && tp.optional() && !fp.optional()) {
-                        return false;
-                    }
-                    if (!deriv.paramRelates(from, fi, fp, to, i, tp, withEffects)) {
+                    if (i < fromRest && tp.optional() && !fp.optional()
+                            || !deriv.paramRelates(from, fi, fp, to, i, tp, withEffects)) {
                         return false;
                     }
                 }
@@ -566,41 +487,20 @@ final class TuplePackAlgebra {
                         fromPos++;
                     }
                 }
-                if (fromPos < toPack) {
-                    return false;
-                }
-                for (int i = 0; i < toPack; i++) {
-                    Type.Parameter fp = from.parameters().get(i);
-                    Type.Parameter tp = to.parameters().get(i);
-                    if (tp.optional() && !fp.optional()
-                            || !deriv.paramRelates(from, i, fp, to, i, tp, withEffects)) {
-                        return false;
-                    }
-                }
-                if (!solvingPack) {
-                    return false;
-                }
-                List<Type.TupleElem> packElems = new ArrayList<>(fromPos - toPack);
-                for (int i = toPack; i < fromPos; i++) {
-                    packElems.add(new Type.TupleElem(from.parameters().get(i).type()));
-                }
-                Type.Tuple packTuple = new Type.Tuple(packElems);
-                if (deriv.rel(
-                                tPack.type(),
-                                packTuple,
-                                TypeAlgebra.RelateMode.ASSIGNABLE,
-                                false,
-                                false)
-                        == null) {
+                if (fromPos < toPack
+                        || !prefixParamsRelate(deriv, from, to, toPack, withEffects)
+                        || !solvePackTail(
+                                deriv,
+                                store,
+                                tPack,
+                                buildPackTailTuple(from.parameters(), toPack, fromPos, -1),
+                                false)) {
                     return false;
                 }
             }
         } else {
             // fromPack >= 0, to has no packRest.
-            Type.Parameter fPack = from.parameters().get(fromPack);
-            boolean solvingPack =
-                    fPack.type() instanceof Type.TypeVar tv && store != null && store.isSolving(tv);
-            if (to.restIndex() >= 0) {
+            if (to.restIndex() >= 0 || to.parameters().size() < fromPack) {
                 return false;
             }
             for (Type.Parameter tp : to.parameters()) {
@@ -608,31 +508,67 @@ final class TuplePackAlgebra {
                     return false;
                 }
             }
-            if (to.parameters().size() < fromPack) {
-                return false;
-            }
-            for (int i = 0; i < fromPack; i++) {
-                Type.Parameter fp = from.parameters().get(i);
-                Type.Parameter tp = to.parameters().get(i);
-                if (tp.optional() && !fp.optional()
-                        || !deriv.paramRelates(from, i, fp, to, i, tp, withEffects)) {
-                    return false;
-                }
-            }
-            if (!solvingPack) {
-                return false;
-            }
-            List<Type.TupleElem> packElems = new ArrayList<>(to.parameters().size() - fromPack);
-            for (int i = fromPack; i < to.parameters().size(); i++) {
-                packElems.add(new Type.TupleElem(to.parameters().get(i).type()));
-            }
-            Type.Tuple packTuple = new Type.Tuple(packElems);
-            if (deriv.rel(packTuple, fPack.type(), TypeAlgebra.RelateMode.ASSIGNABLE, false, false)
-                    == null) {
+            if (!prefixParamsRelate(deriv, from, to, fromPack, withEffects)
+                    || !solvePackTail(
+                            deriv,
+                            store,
+                            from.parameters().get(fromPack),
+                            buildPackTailTuple(
+                                    to.parameters(), fromPack, to.parameters().size(), -1),
+                            true)) {
                 return false;
             }
         }
         return deriv.returnAndEffectsRelate(from, to, withEffects);
+    }
+
+    private static boolean prefixParamsRelate(
+            TypeAlgebra.Derivation deriv,
+            Type.Function from,
+            Type.Function to,
+            int count,
+            boolean withEffects) {
+        for (int i = 0; i < count; i++) {
+            Type.Parameter fp = from.parameters().get(i);
+            Type.Parameter tp = to.parameters().get(i);
+            if (tp.optional() && !fp.optional()
+                    || !deriv.paramRelates(from, i, fp, to, i, tp, withEffects)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Type.Tuple buildPackTailTuple(
+            List<Type.Parameter> params, int start, int end, int trailingSpreadIdx) {
+        List<Type.TupleElem> elems = new ArrayList<>();
+        for (int i = start; i < end; i++) {
+            elems.add(new Type.TupleElem(params.get(i).type()));
+        }
+        if (trailingSpreadIdx >= 0) {
+            elems.add(
+                    new Type.TupleElem(
+                            params.get(trailingSpreadIdx).type(), Capability.CONST_SHARED, true));
+        }
+        return new Type.Tuple(elems);
+    }
+
+    private static boolean solvePackTail(
+            TypeAlgebra.Derivation deriv,
+            ConstraintStore store,
+            Type.Parameter packParam,
+            Type.Tuple tailTuple,
+            boolean tupleIsSub) {
+        if (!(packParam.type() instanceof Type.TypeVar var)
+                || store == null
+                || !store.isSolving(var)) {
+            return false;
+        }
+        return (tupleIsSub
+                        ? deriv.rel(tailTuple, var, TypeAlgebra.RelateMode.ASSIGNABLE, false, false)
+                        : deriv.rel(
+                                var, tailTuple, TypeAlgebra.RelateMode.ASSIGNABLE, false, false))
+                != null;
     }
 
     /**

@@ -228,7 +228,9 @@ final class CallableTyper {
 
     Type restElementType(BabbleParser.FnParamContext parameter, ScopeNode scope) {
         Type elem = checker.annotator.annotation(parameter.type(), scope);
-        if (elem != Type.ERROR && ScopeAnalysis.isParamRestNullable(parameter)) {
+        if (elem != Type.ERROR
+                && !(elem instanceof Type.TypeVar tv && tv.isVariadic())
+                && ScopeAnalysis.isParamRestNullable(parameter)) {
             elem = Type.nullable(elem);
         }
         return elem;

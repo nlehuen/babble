@@ -574,18 +574,7 @@ final class TupleTypeChecker {
                         List.of(
                                 new Type.TupleElem(
                                         packParam.type(), Capability.CONST_SHARED, true)));
-        if (!actualTail.elements().isEmpty() || !(packParam.type() instanceof Type.TypeVar)) {
-            if (!checker.algebra.relate(
-                    actualTail,
-                    expectedPackTuple,
-                    TypeAlgebra.RelateMode.ASSIGNABLE,
-                    null,
-                    frozenBorrowSafe && !packParam.mut(),
-                    false)) {
-                checker.warn(
-                        "Type error: expected " + expectedPackTuple + ", got " + actualTail, ctx);
-            }
-        } else if (!checker.algebra.relate(
+        if (!checker.algebra.relate(
                 actualTail,
                 expectedPackTuple,
                 TypeAlgebra.RelateMode.ASSIGNABLE,
@@ -767,6 +756,15 @@ final class TupleTypeChecker {
                                 new LogicalArg(
                                         i, arg.expression(), elem.type(), true, elem.spread()));
                     }
+                } else if (packIdx >= 0) {
+                    if (!TypeChecker.isUnresolved(st)) {
+                        checker.warn(
+                                "Type error: cannot spread non-tuple value of type "
+                                        + st
+                                        + " into variadic pack parameter",
+                                arg.expression());
+                    }
+                    return Type.ERROR;
                 } else {
                     positional.add(new LogicalArg(i, arg.expression(), st, false, false));
                 }

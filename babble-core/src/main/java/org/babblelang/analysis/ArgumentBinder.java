@@ -208,12 +208,16 @@ final class ArgumentBinder {
             return null;
         }
         boolean isPackRest = res.restParam() >= 0 && parameters.get(res.restParam()).packRest();
-        // Tuple spreads into fixed-arity callees are expanded dynamically at call time.
-        if (res.restParam() < 0) {
-            for (int i = 0; i < arguments.size(); i++) {
-                if (spreads[i] && arguments.get(i).expr().type() instanceof Type.Tuple) {
-                    return null;
-                }
+        // Tuple spreads feeding fixed positional parameters (including prefix params before a
+        // rest/packRest param) must be expanded dynamically at call time unless already adapted as
+        // a BIP021 sequence argument.
+        for (int i = 0; i < arguments.size(); i++) {
+            boolean adapted = argAdapts != null && i < argAdapts.length && argAdapts[i] != null;
+            if (spreads[i]
+                    && !adapted
+                    && (res.restParam() < 0 || i < res.restParam())
+                    && arguments.get(i).expr().type() instanceof Type.Tuple) {
+                return null;
             }
         }
         PrimitiveKind rk = restElementKind;

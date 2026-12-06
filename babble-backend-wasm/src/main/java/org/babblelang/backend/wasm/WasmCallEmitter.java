@@ -509,7 +509,37 @@ public final class WasmCallEmitter {
             c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         }
         c.else_();
-        emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
+        if (("size".equals(ds.memberName()) && call.args().isEmpty())
+                || ("get".equals(ds.memberName()) && call.args().size() == 1)) {
+            c.localGet(r).refTest(ts.tupleType).if_(ts.anyRef());
+            ctx.pushBlock("dyn_tup_call");
+            if ("size".equals(ds.memberName())) {
+                c.localGet(r)
+                        .refCast(ts.tupleType)
+                        .call(linker.tuples().fnTupleSize)
+                        .call(rt.fnBoxInt);
+            } else {
+                HirCallArg a0 = call.args().get(0);
+                c.localGet(r).refCast(ts.tupleType);
+                if (a0.spread()) {
+                    fe.emitBoxed(a0.value());
+                    c.refCast(ts.tupleType)
+                            .i32Const(0)
+                            .i32Const(line)
+                            .call(linker.tuples().fnTupleGet);
+                    fe.convertRawValue(PrimitiveKind.NONE, PrimitiveKind.INT, line);
+                } else {
+                    fe.emitAs(a0.value(), PrimitiveKind.INT);
+                }
+                c.i32Const(line).call(linker.tuples().fnTupleGet);
+            }
+            c.else_();
+            emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
+            ctx.popBlock();
+            c.end();
+        } else {
+            emitDynamicMethodOnReceiverLocal(r, ds.memberName(), call.args(), call.binding(), line);
+        }
         ctx.popBlock();
         c.end();
         finishBoxedResult(call.meta().kind(), line);

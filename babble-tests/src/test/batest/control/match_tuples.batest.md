@@ -158,3 +158,14 @@ assert(f(tuple(2, Pair(0, 9))) == "small:9")
 assert(f(tuple(20, Pair(4, 5))) == "big:4")
 assert(f(tuple(5, Pair(3, 4))) == "5:7")
 ```
+
+## Rest tuple pattern rejects tuples shorter than fixed prefix
+
+```babble
+def f = fn (v: any): string -> (
+    match v
+    case is tuple(def a: int, def b: string, ...def rest) then (b + a + ":" + rest.size())
+    else ("short")
+)
+assert(f(tuple(1)) == "short" and f(tuple(1, "x")) == "x1:0" and f(tuple(1, "x", 9)) == "x1:1")
+```

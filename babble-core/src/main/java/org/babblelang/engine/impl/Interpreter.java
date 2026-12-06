@@ -863,7 +863,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             if (!ArraySupport.isArray(value)) {
                 return false;
             }
-        } else if (sd.isTuple()) {
+        } else {
             if (!(value instanceof org.babblelang.runtime.jvm.Tuple)) {
                 return false;
             }
@@ -1856,7 +1856,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     private boolean[] tupleSpreadMask(BabbleParser.CallContext ctx, Object[] rawArgs) {
         List<BabbleParser.CallParameterContext> params = ctx.callParameters().callParameter();
         boolean[] mask = null;
-        for (int i = 0; i < params.size() && i < rawArgs.length; i++) {
+        for (int i = 0; i < rawArgs.length; i++) {
             if (ScopeAnalysis.isSpread(params.get(i))
                     && rawArgs[i] instanceof org.babblelang.runtime.jvm.Tuple) {
                 if (mask == null) {
