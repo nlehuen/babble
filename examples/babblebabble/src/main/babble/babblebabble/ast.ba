@@ -300,6 +300,14 @@ export def ObjectExpr = record (
     span: Span
 ) implements Expr ()
 
+export def EnumExpr = record (
+    valueType: TypeAst?,
+    implementsList: list of TypeAst,
+    body: BlockExpr,
+    staticBody: BlockExpr?,
+    span: Span
+) implements Expr ()
+
 export def FnExpr = record (
     typeParams: list of TypeParamAst,
     effects: EffectPrefixAst?,

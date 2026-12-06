@@ -27,7 +27,7 @@ def canStartExpression = fn (k: int): bool -> (
         case tok.TK_IF | tok.TK_MATCH | tok.TK_EXPORT | tok.TK_PRIVATE |
         tok.TK_DEF | tok.TK_VAR | tok.TK_INIT | tok.TK_AXIOM |
         tok.TK_TYPE | tok.TK_WHILE | tok.TK_FOR | tok.TK_FOREVER |
-        tok.TK_LITERALLY | tok.TK_TRY | tok.TK_CLASS | tok.TK_RECORD |
+        tok.TK_LITERALLY | tok.TK_TRY | tok.TK_CLASS | tok.TK_RECORD | tok.TK_ENUM |
         tok.TK_INTERFACE | tok.TK_OBJECT | tok.TK_FN | tok.TK_OVERLOAD |
         tok.TK_THIS | tok.TK_SUPER | tok.TK_ID | tok.TK_IO |
         tok.TK_EXCEPTION | tok.TK_LPAREN | tok.TK_MINUS | tok.TK_TILDE |
@@ -622,6 +622,34 @@ def parseObjectExpr = fn volatile (c: mut Cursor): ast.ObjectExpr -> (
     ast.ObjectExpr(impls, body, pt.spanFrom(startSpan, body.span))
 )
 
+def parseEnumExpr = fn volatile (c: mut Cursor): ast.EnumExpr -> (
+    def startSpan = c.expect(tok.TK_ENUM).span()
+    var valueType: shared ast.TypeAst? = null
+    if c.curKind() == tok.TK_OF then (
+        c.advance()
+        c.skipNls()
+        valueType = pt.parseType(c)
+    )
+    var impls: shared list of ast.TypeAst = list()
+    if c.curKind() == tok.TK_IMPLEMENTS then (
+        c.advance()
+        impls = pt.parseTypeList(c)
+    )
+    c.skipNls()
+    def body = parseBlock(c)
+    var endSpan = body.span
+    var staticBody: ast.BlockExpr? = null
+    if c.peekAfterNls().kind == tok.TK_STATIC then (
+        c.skipNls()
+        c.advance()
+        c.skipNls()
+        def sb = parseBlock(c)
+        staticBody = sb
+        endSpan = sb.span
+    )
+    ast.EnumExpr(valueType, impls, body, staticBody, pt.spanFrom(startSpan, endSpan))
+)
+
 def parseFnExpr = fn volatile (c: mut Cursor): ast.FnExpr -> (
     def startSpan = c.expect(tok.TK_FN).span()
     var tparams: shared list of ast.TypeParamAst = list()
@@ -707,6 +735,7 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
         case tok.TK_CLASS | tok.TK_RECORD then (parseClassExpr(c))
         case tok.TK_INTERFACE then (parseInterfaceExpr(c))
         case tok.TK_OBJECT then (parseObjectExpr(c))
+        case tok.TK_ENUM then (parseEnumExpr(c))
         case tok.TK_FN then (parseFnExpr(c))
         case tok.TK_OVERLOAD then (parseOverloadExpr(c))
         case tok.TK_THIS then (c.advance(); ast.ThisExpr(t.span()))

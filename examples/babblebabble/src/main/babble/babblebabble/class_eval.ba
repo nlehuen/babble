@@ -233,8 +233,11 @@ def buildClassMeta = fn io (
         name,
         isRecord,
         isObject,
+        false,
+        false,
         classExpr,
         objExpr,
+        null,
         env,
         freeze(move(ifaces)),
         headerParams,
@@ -305,6 +308,242 @@ export def evalObjectExpr = fn io (
         sourcePath
     )
     constructInstance(cls, list(), list(), hook)
+)
+
+def EnumValuesImpl = class (
+    private def constants: list of Val
+) implements vals.NativeFn (
+    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+        if not args.isEmpty() then (
+            vals.runtimeError("values() takes 0 arguments")
+        )
+        def copy = list of Val ()
+        for c in this.constants then (copy.add(c))
+        vals.newListVal(copy)
+    )
+)
+
+def EnumValueOfImpl = class (
+    private def byName: map of (string, int),
+    private def constants: list of Val
+) implements vals.NativeFn (
+    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+        if args.size() != 1 then (
+            vals.runtimeError("valueOf() takes 1 argument")
+        )
+        def arg = args.get(0)
+        if arg is vals.StringVal and this.byName.containsKey(arg.v) then (
+            return this.constants.get(this.byName.get(arg.v)!)
+        )
+        vals.NULL_VAL
+    )
+)
+
+def EnumFromValueImpl = class (
+    private def constants: list of Val
+) implements vals.NativeFn (
+    def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+        if args.size() != 1 then (
+            vals.runtimeError("fromValue() takes 1 argument")
+        )
+        def query = args.get(0)
+        for c in this.constants then (
+            if c is vals.InstanceVal and ops.valEqual(vals.instGetField(c, 2), query, hook) then (
+                return c
+            )
+        )
+        vals.NULL_VAL
+    )
+)
+
+def bareEnumAliasTarget = fn (expr: ast.Expr?): string? -> (
+    if expr == null then (return null)
+    var cur = expr
+    while cur is ast.BlockExpr and cur.exprs.size() == 1 then (
+        cur = cur.exprs.get(0)
+    )
+    if cur is ast.IdentExpr then (return cur.name)
+    null
+)
+
+def enumCache: mut map of (string, vals.ClassVal) = map()
+
+export def evalEnumExpr = fn io (
+    rtId: int,
+    ee: shared ast.EnumExpr,
+    env: Env,
+    nameHint: string?,
+    hook: shared CallHook,
+    sourcePath: string?
+): shared Val -> (
+    def cacheKey = string(rtId) + ":" + (if sourcePath != null then (sourcePath) else ("<repl>")) + ":" + string(ee.span.start) + ":" + string(ee.span.end)
+    if enumCache.containsKey(cacheKey) then (
+        def cached = enumCache.get(cacheKey)!
+        if cached.enumExpr != null and same(cached.enumExpr!, ee) then (
+            return cached
+        )
+    )
+    envMod.markCaptured(env)
+    def enumName = if nameHint != null then (nameHint) else ("<enum>")
+    def hasValue = ee.valueType != null
+    def ifaces = resolveInterfaceList(ee.implementsList, env)
+    def compIfaces = resolveInterfaceList(list(ast.SimpleTypeAst("Comparable", list(), ast.NULL_NONE, ee.span)), env)
+    for compIface in compIfaces then (
+        var alreadyComp = false
+        for iface in ifaces then (
+            if objs.ifaceExtends(iface, compIface.id) then (
+                alreadyComp = true
+                break
+            )
+        )
+        if not alreadyComp then (ifaces.add(compIface))
+    )
+
+    def fieldDecls = list of vals.FieldDecl ()
+    def fieldIndex = map of (string, int) ()
+    fieldDecls.add(vals.FieldDecl("name", false, false, null, null, false))
+    fieldIndex.put("name", 0)
+    fieldDecls.add(vals.FieldDecl("ordinal", false, false, null, null, false))
+    fieldIndex.put("ordinal", 1)
+    if hasValue then (
+        fieldDecls.add(vals.FieldDecl("value", false, false, ee.valueType, null, false))
+        fieldIndex.put("value", 2)
+    )
+
+    def methodStmts = list of ast.DefExpr ()
+    def constantDefs = list of ast.DefExpr ()
+    def privateMembers = set of string ()
+    for stmt in ee.body.exprs then (
+        if stmt is ast.DefExpr then (
+            if stmt.visibility == ast.VIS_PRIVATE then (
+                privateMembers.add(stmt.name)
+            )
+            if not stmt.isVar and stmt.value != null and (stmt.value is ast.FnExpr or stmt.value is ast.OverloadExpr) then (
+                methodStmts.add(stmt)
+            ) else (
+                constantDefs.add(stmt)
+            )
+        )
+    )
+
+    def staticId = vals.allocStatics(map())
+    def staticMut: shared set of string = if ee.staticBody != null then (
+        collectStaticMut(ee.staticBody!)
+    ) else (
+        set()
+    )
+    def clsId = allocTypeId()
+    def methods = map of (string, Val) ()
+    for ms in methodStmts then (
+        def mv = tagMethodOwner(hook.evalExprNamed(ms.value!, env, ms.name), clsId, -1)
+        methods.put(ms.name, mv)
+    )
+
+    def cls = vals.ClassVal(
+        clsId,
+        enumName,
+        false,
+        false,
+        true,
+        hasValue,
+        null,
+        null,
+        ee,
+        env,
+        freeze(move(ifaces)),
+        list(),
+        -1,
+        freeze(move(fieldDecls)),
+        freeze(move(fieldIndex)),
+        freeze(move(methods)),
+        freeze(move(privateMembers)),
+        list(),
+        list(),
+        false,
+        staticId,
+        staticMut,
+        sourcePath
+    )
+
+    def sm = vals.getStaticMap(staticId)
+    def canonical = list of Val ()
+    def seenVals = list of Val ()
+    def byName = map of (string, int) ()
+    def srcEnv = env.childWithSource(sourcePath)
+    def initEnv = srcEnv.childWithThis(cls, cls)
+    try (
+        var ord = 0
+        for cdef in constantDefs then (
+            def cname = cdef.name
+            def aliasTarget = bareEnumAliasTarget(cdef.value)
+            if aliasTarget != null and byName.containsKey(aliasTarget) then (
+                def targetOrd = byName.get(aliasTarget)!
+                def target = sm.get(aliasTarget)!
+                byName.put(cname, targetOrd)
+                sm.put(cname, target)
+                initEnv.defineLocal(cname, target, true, false)
+            ) else (
+                var cval: shared Val = vals.NULL_VAL
+                if hasValue and cdef.value != null then (
+                    cval = hook.evalExprIn(cdef.value!, initEnv)
+                    cval = objs.maybeWidenAnnotated(cval, ee.valueType!, initEnv)
+                    for prev in seenVals then (
+                        if ops.valEqual(prev, cval, hook) then (
+                            vals.runtimeErrorAt("Duplicate enum value: " + ops.formatVal(cval, hook), cdef.span, sourcePath)
+                        )
+                    )
+                    seenVals.add(cval)
+                )
+                def fvals = list of Val ()
+                fvals.add(vals.StringVal(cname))
+                fvals.add(vals.IntVal(ord))
+                if hasValue then (fvals.add(cval))
+                def ec = vals.newImmutableInstance(cls, freeze(move(fvals)))
+                byName.put(cname, ord)
+                ord += 1
+                canonical.add(ec)
+                sm.put(cname, ec)
+                initEnv.defineLocal(cname, ec, true, false)
+            )
+        )
+
+        def frozenCanonical = freeze(move(canonical))
+        def frozenByName = freeze(move(byName))
+        vals.registerEnumConstants(clsId, frozenCanonical)
+
+        def valuesFn = vals.NativeVal("values", EnumValuesImpl(frozenCanonical))
+        def valueOfFn = vals.NativeVal("valueOf", EnumValueOfImpl(frozenByName, frozenCanonical))
+        sm.put("values", valuesFn)
+        sm.put("valueOf", valueOfFn)
+        initEnv.defineLocal("values", valuesFn, true, false)
+        initEnv.defineLocal("valueOf", valueOfFn, true, false)
+        if hasValue then (
+            def fromValueFn = vals.NativeVal("fromValue", EnumFromValueImpl(frozenCanonical))
+            sm.put("fromValue", fromValueFn)
+            initEnv.defineLocal("fromValue", fromValueFn, true, false)
+        )
+
+        if ee.staticBody != null then (
+            scopes.hoistExprs(ee.staticBody!.exprs, initEnv, false, sourcePath, true)
+            for stmt in ee.staticBody!.exprs then (
+                hook.evalExprIn(stmt, initEnv)
+                if stmt is ast.DefExpr then (
+                    def slot = initEnv.findSlot(stmt.name)
+                    if slot != null and slot.isSet then (
+                        sm.put(stmt.name, slot.value)
+                    )
+                )
+            )
+            for e in initEnv.collectAllSet().entrySet() then (
+                sm.put(e.getKey(), e.getValue())
+            )
+        )
+    ) finally (
+        envMod.releaseIfUncaptured(initEnv)
+        envMod.releaseIfUncaptured(srcEnv)
+    )
+    enumCache.put(cacheKey, cls)
+    cls
 )
 
 def classParamsToFnParams = fn (cparams: list of ast.ClassParamAst): mut unique list of ast.ParamAst -> (

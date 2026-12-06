@@ -477,13 +477,27 @@ export def InterfaceVal = class (
     def kind = fn (): int -> (VK_INTERFACE)
 )
 
+def enumConstantsHeap: mut map of (int, list of Val) = map()
+
+export def registerEnumConstants = fn io (clsId: int, constants: shared list of Val): null -> (
+    enumConstantsHeap.put(clsId, constants)
+    null
+)
+
+export def getEnumConstants = fn io (clsId: int): shared list of Val -> (
+    enumConstantsHeap.get(clsId)!
+)
+
 export def ClassVal = class (
     def id: int,
     def name: string,
     def isRecord: bool,
     def isObject: bool,
+    def isEnum: bool,
+    def enumHasValue: bool,
     def expr: ast.ClassExpr?,
     def objExpr: ast.ObjectExpr?,
+    def enumExpr: ast.EnumExpr?,
     def closure: EnvRef,
     def interfaces: list of InterfaceVal,
     def headerParams: list of ast.ClassParamAst,
@@ -698,6 +712,7 @@ export def RK_LONG = 1
 export def RK_CHAR = 2
 export def RK_DOUBLE = 3
 export def RK_COMPARABLE = 4
+export def RK_ENUM = 5
 
 export def GuestIterator = interface (
     def hasNext: fn io shared (): bool

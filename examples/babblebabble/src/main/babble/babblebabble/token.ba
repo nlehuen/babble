@@ -117,6 +117,7 @@ export def TK_OVERLOAD = 141
 export def TK_OF = 142
 export def TK_CALLING = 143
 export def TK_AXIOM = 144
+export def TK_ENUM = 145
 
 ;; Effect & capability modifiers
 export def TK_PURE = 150
@@ -189,6 +190,7 @@ export def lookupKeyword = fn (word: string): int -> (
         case "object" then (TK_OBJECT)
         case "class" then (TK_CLASS)
         case "record" then (TK_RECORD)
+        case "enum" then (TK_ENUM)
         case "init" then (TK_INIT)
         case "type" then (TK_TYPE)
         case "interface" then (TK_INTERFACE)
@@ -290,7 +292,7 @@ export def isMemberName = fn (k: int): bool -> (
     k == TK_ID or
         isCoreTypeKeyword(k) or
         isEffectModifier(k) or
-        k == TK_AXIOM or k == TK_RECORD or k == TK_OF or
+        k == TK_AXIOM or k == TK_RECORD or k == TK_ENUM or k == TK_OF or
         k == TK_UNIQUE or k == TK_CONST or k == TK_BORROWED or k == TK_IN or
         k == TK_BREAK or k == TK_CONTINUE or k == TK_CALLING or
         k == TK_TYPE or k == TK_OVERLOAD or k == TK_AND or

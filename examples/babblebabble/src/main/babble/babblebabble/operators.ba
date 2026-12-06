@@ -148,7 +148,7 @@ export def classofVal = fn (v: Val): shared Val -> (
 def formatRange = fn io (v: shared vals.RangeVal, hook: shared CallHook?): string -> (
     def sep = if v.inclusive then ("..") else ("..<")
     def base = formatVal(v.startVal, hook) + sep + formatVal(v.endVal, hook)
-    def hasStep = if v.rangeKind == vals.RK_INT or v.rangeKind == vals.RK_CHAR then (
+    def hasStep = if v.rangeKind == vals.RK_INT or v.rangeKind == vals.RK_CHAR or v.rangeKind == vals.RK_ENUM then (
         asInt(v.stepVal) != 1
     ) else if v.rangeKind == vals.RK_LONG then (
         asLong(v.stepVal) != 1L
@@ -188,6 +188,9 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
             if custom != null then (
                 return formatVal(custom, null)
             )
+        )
+        if v.cls.isEnum then (
+            return (vals.instGetField(v, 0) as vals.StringVal).v
         )
         if v.cls.isRecord then (
             def sb = text.StringBuilder()
@@ -384,6 +387,9 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
         return valHash(pair.key, hook) ^ valHash(pair.value, hook)
     )
     if v is vals.InstanceVal then (
+        if v.cls.isEnum then (
+            return 31 * v.cls.id + asInt(vals.instGetField(v, 1))
+        )
         if hook != null then (
             def custom = hook.invokeMethod(v, "hashCode", list(), list())
             if custom != null and isIntegral(custom) then (
@@ -505,6 +511,9 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
             valEqual(a.stepVal, b.stepVal, hook)
     )
     if a is vals.InstanceVal then (
+        if a.cls.isEnum then (
+            return b is vals.InstanceVal and a.cls.id == b.cls.id and asInt(vals.instGetField(a, 1)) == asInt(vals.instGetField(b, 1))
+        )
         if hook != null then (
             def res = hook.invokeMethod(a, "equals", oneArg(b), oneNullName())
             if res != null then (
@@ -576,6 +585,9 @@ export def valSame = fn io (a: shared Val, b: shared Val): bool -> (
             valSame(a.stepVal, b.stepVal)
     )
     if a is vals.InstanceVal and b is vals.InstanceVal then (
+        if a.cls.isEnum and a.cls.id == b.cls.id then (
+            return asInt(vals.instGetField(a, 1)) == asInt(vals.instGetField(b, 1))
+        )
         if a.cls.isRecord and a.cls.id == b.cls.id then (
             def cnt = vals.instFieldCount(a)
             if cnt != vals.instFieldCount(b) then (return false)
@@ -614,6 +626,12 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
     )
     if a is vals.BoolVal and b is vals.BoolVal then (
         return if a.v == b.v then (0) else if a.v then (1) else (-1)
+    )
+    if a is vals.InstanceVal and a.cls.isEnum then (
+        if b is vals.InstanceVal and b.cls.id == a.cls.id then (
+            return asInt(vals.instGetField(a, 1)) - asInt(vals.instGetField(b, 1))
+        )
+        vals.runtimeError("Cannot compare " + a.cls.name + " with " + describeVal(b))
     )
     if a is vals.InstanceVal and hook != null then (
         def res = hook.invokeMethod(a, "compareTo", oneArg(b), oneNullName())
