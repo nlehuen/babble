@@ -1,0 +1,629 @@
+;; Pure-Babble Finite State Entropy (FSE / tANS) codec (RFC 8878 §4.1, BIP060-P2).
+;; Includes decode/encode tables, predefined LL/ML/OF tables, table header codec,
+;; probability normalizer, and 2-state interleaved codec for Huffman weights.
+
+def common = import("common.ba")
+
+export def FseDecodeTable = record (
+    accuracyLog: int,
+    symbols: array of int,
+    numBits: array of int,
+    baselines: array of int,
+    isRle: bool
+) ()
+
+export def FseEncodeTable = record (
+    accuracyLog: int,
+    maxSymbol: int,
+    stateTable: array of int,
+    deltaNbBits: array of int,
+    deltaFindState: array of int,
+    initStates: array of int,
+    isRle: bool
+) ()
+
+export def FseReadResult = record (
+    table: FseDecodeTable,
+    bytesRead: int
+) ()
+
+export def FseNormalized = record (
+    probs: array of int,
+    numSymbols: int,
+    accuracyLog: int
+) ()
+
+;; Build an RLE FSE decode table (accuracyLog = 0, single symbol, 0 bits read).
+export def buildRleDecodeTable = fn (symbol: int): FseDecodeTable -> (
+    FseDecodeTable(0, (array of int).of(symbol), (array of int).of(0), (array of int).of(0), true)
+)
+
+;; Build an RLE FSE encode table.
+export def buildRleEncodeTable = fn (symbol: int): FseEncodeTable -> (
+    def n = symbol + 1
+    def dnb = array of int (n)
+    def dfs = array of int (n)
+    def initSt = array of int (n)
+    initSt.set(symbol, 1)
+    FseEncodeTable(0, symbol, (array of int).of(1), freeze(move(dnb)), freeze(move(dfs)), freeze(move(initSt)), true)
+)
+
+;; Build an FSE decode table from normalized probabilities (RFC 8878 §4.1.1).
+export def buildDecodeTable = fn (probs: array of int, numSymbols: int, accuracyLog: int): FseDecodeTable -> (
+    if accuracyLog < 0 or accuracyLog > 15 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid FSE accuracyLog: " + accuracyLog)
+    )
+    def tableSize = 1 << accuracyLog
+    def tableMask = tableSize - 1
+    def step = (tableSize >>> 1) + (tableSize >>> 3) + 3
+    def symbols = array of int (tableSize)
+    def numBits = array of int (tableSize)
+    def baselines = array of int (tableSize)
+    def symbolNext = array of int (numSymbols)
+
+    var highThreshold = tableSize - 1
+    var sum = 0
+    var s = 0
+    while s < numSymbols then (
+        def p = probs.get(s)
+        if p == -1 then (
+            if highThreshold < 0 then (
+                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE low-prob symbol overflow")
+            )
+            symbols.set(highThreshold, s)
+            highThreshold -= 1
+            symbolNext.set(s, 1)
+            sum += 1
+        ) else if p > 0 then (
+            symbolNext.set(s, p)
+            sum += p
+        ) else if p < -1 then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Invalid FSE probability: " + p)
+        )
+        s += 1
+    )
+    if sum != tableSize then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE probabilities sum " + sum + " != " + tableSize)
+    )
+
+    var pos = 0
+    s = 0
+    while s < numSymbols then (
+        def p = probs.get(s)
+        if p > 0 then (
+            var k = 0
+            while k < p then (
+                symbols.set(pos, s)
+                pos = (pos + step) & tableMask
+                while pos > highThreshold then (
+                    pos = (pos + step) & tableMask
+                )
+                k += 1
+            )
+        )
+        s += 1
+    )
+    if pos != 0 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE symbol spread did not wrap to 0")
+    )
+
+    var i = 0
+    while i < tableSize then (
+        def sym = symbols.get(i)
+        def nextState = symbolNext.get(sym)
+        symbolNext.set(sym, nextState + 1)
+        def nb = accuracyLog - common.highestBit32(nextState)
+        numBits.set(i, nb)
+        baselines.set(i, (nextState << nb) - tableSize)
+        i += 1
+    )
+
+    FseDecodeTable(accuracyLog, freeze(move(symbols)), freeze(move(numBits)), freeze(move(baselines)), false)
+)
+
+;; Build an FSE encode table from normalized probabilities (exact inverse of buildDecodeTable).
+export def buildEncodeTable = fn (probs: array of int, numSymbols: int, accuracyLog: int): FseEncodeTable -> (
+    def tableSize = 1 << accuracyLog
+    def tableMask = tableSize - 1
+    def step = (tableSize >>> 1) + (tableSize >>> 3) + 3
+    def tableSymbol = array of int (tableSize)
+    def cumul = array of int (numSymbols + 1)
+    def symPos = array of int (numSymbols)
+
+    var highThreshold = tableSize - 1
+    var total = 0
+    var s = 0
+    while s < numSymbols then (
+        cumul.set(s, total)
+        symPos.set(s, total)
+        def p = probs.get(s)
+        if p == -1 then (
+            tableSymbol.set(highThreshold, s)
+            highThreshold -= 1
+            total += 1
+        ) else if p > 0 then (
+            total += p
+        )
+        s += 1
+    )
+    cumul.set(numSymbols, total)
+
+    var pos = 0
+    s = 0
+    while s < numSymbols then (
+        def p = probs.get(s)
+        if p > 0 then (
+            var k = 0
+            while k < p then (
+                tableSymbol.set(pos, s)
+                pos = (pos + step) & tableMask
+                while pos > highThreshold then (
+                    pos = (pos + step) & tableMask
+                )
+                k += 1
+            )
+        )
+        s += 1
+    )
+
+    def stateTable = array of int (tableSize)
+    var u = 0
+    while u < tableSize then (
+        def sym = tableSymbol.get(u)
+        def idx = symPos.get(sym)
+        stateTable.set(idx, tableSize + u)
+        symPos.set(sym, idx + 1)
+        u += 1
+    )
+
+    def deltaNbBits = array of int (numSymbols)
+    def deltaFindState = array of int (numSymbols)
+    def initStates = array of int (numSymbols)
+    s = 0
+    while s < numSymbols then (
+        def p = probs.get(s)
+        if p != 0 then (
+            def c = if p == -1 then (1) else (p)
+            def maxBitsOut = if c == 1 then (accuracyLog) else (accuracyLog - common.highestBit32(c - 1))
+            def minStatePlus = c << maxBitsOut
+            deltaNbBits.set(s, (maxBitsOut << 16) - minStatePlus)
+            deltaFindState.set(s, cumul.get(s) - c)
+            initStates.set(s, stateTable.get(cumul.get(s)))
+        )
+        s += 1
+    )
+
+    FseEncodeTable(accuracyLog, numSymbols - 1, freeze(move(stateTable)), freeze(move(deltaNbBits)), freeze(move(deltaFindState)), freeze(move(initStates)), false)
+)
+
+;; Forward LSB-first bitstream reader for FSE table headers (borrows src per call).
+def ForwardBitReader = class (
+    private def start: int,
+    private def maxEnd: int
+) (
+    private var bytePos: int = this.start
+    private var bits: long = 0L
+    private var bitsCount: int = 0
+    private var totalConsumed: int = 0
+
+    def refill = fn mut (src: array of byte): null -> (
+        while this.bitsCount <= 56 and this.bytePos < this.maxEnd then (
+            def b = int(src.get(this.bytePos)) & 255
+            this.bits = this.bits | (long(b) << this.bitsCount)
+            this.bitsCount += 8
+            this.bytePos += 1
+        )
+        null
+    )
+
+    def readBits = fn mut (src: array of byte, n: int): int -> (
+        if n == 0 then (return 0)
+        if this.bitsCount < n then (this.refill(src))
+        if this.bitsCount < n then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE table header", this.start)
+        )
+        def val = int(this.bits & ((1L << n) - 1L))
+        this.bits = this.bits >>> n
+        this.bitsCount -= n
+        this.totalConsumed += n
+        val
+    )
+
+    def bytesRead = fn (): int -> (
+        (this.totalConsumed + 7) >>> 3
+    )
+)
+
+;; Read an FSE distribution header and construct the decode table (RFC 8878 §4.1.1).
+export def readFseTable = fn (
+    src: array of byte,
+    off: int,
+    maxEnd: int,
+    maxSymbol: int,
+    maxAccLog: int
+): FseReadResult -> (
+    if off >= maxEnd then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE header", off)
+    )
+    def reader = ForwardBitReader(off, maxEnd)
+    def accuracyLog = reader.readBits(src, 4) + 5
+    if accuracyLog > maxAccLog then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE accuracyLog " + accuracyLog + " exceeds max " + maxAccLog, off)
+    )
+
+    var remaining = (1 << accuracyLog) + 1
+    var threshold = 1 << accuracyLog
+    var nbBits = accuracyLog + 1
+    def probs = array of int (maxSymbol + 1)
+    var sym = 0
+    var prevIsZero = false
+
+    while remaining > 1 and sym <= maxSymbol then (
+        if prevIsZero then (
+            while true then (
+                def rep = reader.readBits(src, 2)
+                sym += rep
+                if rep < 3 then (break)
+            )
+            if sym > maxSymbol then (
+                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE symbol index exceeds maxSymbol", off)
+            )
+        )
+        def maxVal = (2 * threshold - 1) - remaining
+        def small = reader.readBits(src, nbBits - 1)
+        var count = small
+        if small >= maxVal then (
+            def hiBit = reader.readBits(src, 1)
+            def full = small | (hiBit << (nbBits - 1))
+            count = if full >= threshold then (full - maxVal) else (full)
+        )
+        count -= 1
+        if count == -1 then (
+            remaining -= 1
+        ) else (
+            remaining -= count
+        )
+        if remaining < 1 then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE probability sum overflow", off)
+        )
+        probs.set(sym, count)
+        sym += 1
+        prevIsZero = count == 0
+        while remaining < threshold then (
+            nbBits -= 1
+            threshold = threshold >>> 1
+        )
+    )
+
+    if remaining != 1 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE header incomplete: remaining=" + remaining, off)
+    )
+    def bytesRead = reader.bytesRead()
+    if off + bytesRead > maxEnd then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "FSE header exceeds block boundary", off)
+    )
+    def table = buildDecodeTable(probs, sym, accuracyLog)
+    FseReadResult(table, bytesRead)
+)
+
+;; Forward LSB-first bitstream writer for FSE table headers (borrows out per call).
+def ForwardBitWriter = class () (
+    private var bits: long = 0L
+    private var bitsCount: int = 0
+
+    def writeBits = fn mut (out: mut common.ByteBuf, value: int, n: int): null -> (
+        if n == 0 then (return null)
+        this.bits = this.bits | ((long(value) & ((1L << n) - 1L)) << this.bitsCount)
+        this.bitsCount += n
+        while this.bitsCount >= 8 then (
+            out.writeByte(int(this.bits & 255L))
+            this.bits = this.bits >>> 8
+            this.bitsCount -= 8
+        )
+        null
+    )
+
+    def flush = fn mut (out: mut common.ByteBuf): null -> (
+        if this.bitsCount > 0 then (
+            out.writeByte(int(this.bits & 255L))
+            this.bits = 0L
+            this.bitsCount = 0
+        )
+        null
+    )
+)
+
+;; Write an FSE distribution header (exact inverse of readFseTable).
+export def writeFseHeader = fn (
+    probs: array of int,
+    numSymbols: int,
+    accuracyLog: int,
+    out: mut common.ByteBuf
+): null -> (
+    def writer = ForwardBitWriter()
+    writer.writeBits(out, accuracyLog - 5, 4)
+    var remaining = (1 << accuracyLog) + 1
+    var threshold = 1 << accuracyLog
+    var nbBits = accuracyLog + 1
+    var prevIsZero = false
+    var sym = 0
+
+    while sym < numSymbols and remaining > 1 then (
+        if prevIsZero then (
+            var zeroRun = 0
+            while sym < numSymbols and probs.get(sym) == 0 then (
+                zeroRun += 1
+                sym += 1
+            )
+            while zeroRun >= 3 then (
+                writer.writeBits(out, 3, 2)
+                zeroRun -= 3
+            )
+            writer.writeBits(out, zeroRun, 2)
+            if sym >= numSymbols then (break)
+        )
+        def p = probs.get(sym)
+        def count = p + 1
+        def maxVal = (2 * threshold - 1) - remaining
+        if count < maxVal then (
+            writer.writeBits(out, count, nbBits - 1)
+        ) else (
+            def v = if count >= threshold then (count + maxVal) else (count)
+            writer.writeBits(out, v, nbBits)
+        )
+        if p == -1 then (
+            remaining -= 1
+        ) else (
+            remaining -= p
+        )
+        prevIsZero = p == 0
+        sym += 1
+        while remaining < threshold then (
+            nbBits -= 1
+            threshold = threshold >>> 1
+        )
+    )
+    writer.flush(out)
+    null
+)
+
+;; Normalize symbol frequency counts into an FSE probability table summing to (1 << accuracyLog).
+export def normalizeCounts = fn (
+    counts: array of int,
+    total: int,
+    maxSymbol: int,
+    maxAccLog: int
+): FseNormalized -> (
+    var lastSym = 0
+    var nonZero = 0
+    var s = 0
+    while s <= maxSymbol then (
+        if counts.get(s) > 0 then (
+            lastSym = s
+            nonZero += 1
+        )
+        s += 1
+    )
+    def numSymbols = lastSym + 1
+    var accLog = maxAccLog
+    def totalLog = if total <= 1 then (5) else (common.highestBit32(total - 1) + 1)
+    if totalLog < accLog then (accLog = totalLog)
+    if accLog < 5 then (accLog = 5)
+    while (1 << accLog) < nonZero and accLog < maxAccLog then (
+        accLog += 1
+    )
+
+    def tableSize = 1 << accLog
+    def probs = array of int (numSymbols)
+    var assigned = 0
+    var maxIdx = 0
+    var maxCount = -1
+
+    s = 0
+    while s < numSymbols then (
+        def c = counts.get(s)
+        if c > 0 then (
+            if c > maxCount then (
+                maxCount = c
+                maxIdx = s
+            )
+            def scaled = int((long(c) * long(tableSize)) / long(total))
+            if scaled == 0 then (
+                probs.set(s, -1)
+                assigned += 1
+            ) else (
+                probs.set(s, scaled)
+                assigned += scaled
+            )
+        )
+        s += 1
+    )
+
+    var diff = tableSize - assigned
+    if diff > 0 then (
+        def cur = probs.get(maxIdx)
+        if cur == -1 then (
+            probs.set(maxIdx, 1 + diff)
+        ) else (
+            probs.set(maxIdx, cur + diff)
+        )
+    ) else if diff < 0 then (
+        var toRemove = -diff
+        def curMax = probs.get(maxIdx)
+        if curMax > 1 then (
+            def canTake = curMax - 1
+            def take = if canTake < toRemove then (canTake) else (toRemove)
+            probs.set(maxIdx, curMax - take)
+            toRemove -= take
+        )
+        while toRemove > 0 then (
+            var bestIdx = -1
+            var bestVal = 1
+            s = 0
+            while s < numSymbols then (
+                def p = probs.get(s)
+                if p > bestVal then (
+                    bestVal = p
+                    bestIdx = s
+                )
+                s += 1
+            )
+            if bestIdx < 0 then (break)
+            probs.set(bestIdx, bestVal - 1)
+            toRemove -= 1
+        )
+    )
+
+    FseNormalized(freeze(move(probs)), numSymbols, accLog)
+)
+
+;; Predefined default FSE tables (RFC 8878 §3.1.1.3.2.2) constructed deterministically on demand.
+def llDefaultProbs = fn (): mut unique array of int -> (
+    (array of int).of(
+        4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1,
+        2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1,
+        -1, -1, -1, -1
+    )
+)
+
+def mlDefaultProbs = fn (): mut unique array of int -> (
+    (array of int).of(
+        1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        -1, -1, -1, -1, -1, -1, -1
+    )
+)
+
+def ofDefaultProbs = fn (): mut unique array of int -> (
+    (array of int).of(
+        1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1
+    )
+)
+
+export def llDefaultDecode = fn (): FseDecodeTable -> (buildDecodeTable(llDefaultProbs(), 36, 6))
+export def mlDefaultDecode = fn (): FseDecodeTable -> (buildDecodeTable(mlDefaultProbs(), 53, 6))
+export def ofDefaultDecode = fn (): FseDecodeTable -> (buildDecodeTable(ofDefaultProbs(), 29, 5))
+
+export def llDefaultEncode = fn (): FseEncodeTable -> (buildEncodeTable(llDefaultProbs(), 36, 6))
+export def mlDefaultEncode = fn (): FseEncodeTable -> (buildEncodeTable(mlDefaultProbs(), 53, 6))
+export def ofDefaultEncode = fn (): FseEncodeTable -> (buildEncodeTable(ofDefaultProbs(), 29, 5))
+
+;; Interleaved 2-state FSE decoding for Huffman weight headers (RFC 8878 §4.2.1.2).
+;; Returns number of decoded weights written to weightsOut.
+export def decodeHuffWeightsFse = fn (
+    src: array of byte,
+    off: int,
+    compressedSize: int,
+    weightsOut: mut array of int
+): int -> (
+    def res = readFseTable(src, off, off + compressedSize, 12, common.HUF_WEIGHT_MAX_ACC_LOG)
+    def table = res.table
+    def streamOff = off + res.bytesRead
+    def streamLen = compressedSize - res.bytesRead
+    if streamLen <= 0 then (
+        throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Empty FSE Huffman weight stream", off)
+    )
+    def reader = common.BackBitReader(streamOff, streamLen)
+    reader.open(src)
+    var state1 = reader.readBits(src, table.accuracyLog)
+    var state2 = reader.readBits(src, table.accuracyLog)
+    var count = 0
+
+    while true then (
+        if count >= 255 then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Too many FSE Huffman weights (> 255)", off)
+        )
+        weightsOut.set(count, table.symbols.get(state1))
+        count += 1
+        def nb1 = table.numBits.get(state1)
+        if reader.remainingBits() < nb1 then (
+            if count >= 255 then (
+                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Too many FSE Huffman weights (> 255)", off)
+            )
+            weightsOut.set(count, table.symbols.get(state2))
+            count += 1
+            break
+        )
+        state1 = table.baselines.get(state1) + reader.readBits(src, nb1)
+
+        if count >= 255 then (
+            throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Too many FSE Huffman weights (> 255)", off)
+        )
+        weightsOut.set(count, table.symbols.get(state2))
+        count += 1
+        def nb2 = table.numBits.get(state2)
+        if reader.remainingBits() < nb2 then (
+            if count >= 255 then (
+                throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Too many FSE Huffman weights (> 255)", off)
+            )
+            weightsOut.set(count, table.symbols.get(state1))
+            count += 1
+            break
+        )
+        state2 = table.baselines.get(state2) + reader.readBits(src, nb2)
+    )
+    count
+)
+
+;; Interleaved 2-state FSE encoding for Huffman weight headers (returns null if not compressible).
+export def encodeHuffWeightsFse = fn (weights: array of int, count: int): (mut unique array of byte)? -> (
+    if count < 2 then (return null)
+    def freqs = array of int (13)
+    var distinct = 0
+    var i = 0
+    while i < count then (
+        def w = weights.get(i)
+        if freqs.get(w) == 0 then (distinct += 1)
+        freqs.set(w, freqs.get(w) + 1)
+        i += 1
+    )
+    if distinct < 2 then (return null)
+
+    def norm = normalizeCounts(freqs, count, 12, common.HUF_WEIGHT_MAX_ACC_LOG)
+    def enc = buildEncodeTable(norm.probs, norm.numSymbols, norm.accuracyLog)
+    def tableSize = 1 << enc.accuracyLog
+    def out = common.ByteBuf(64)
+    writeFseHeader(norm.probs, norm.numSymbols, enc.accuracyLog, out)
+
+    def bw = common.BackBitWriter(64)
+    var state1 = 0
+    var state2 = 0
+    var idx = count
+    if (count & 1) == 1 then (
+        idx -= 1
+        state1 = enc.initStates.get(weights.get(idx))
+        idx -= 1
+        state2 = enc.initStates.get(weights.get(idx))
+        idx -= 1
+        def s0 = weights.get(idx)
+        def nb0 = (state1 + enc.deltaNbBits.get(s0)) >> 16
+        bw.writeBits(state1, nb0)
+        state1 = enc.stateTable.get((state1 >>> nb0) + enc.deltaFindState.get(s0))
+    ) else (
+        idx -= 1
+        state2 = enc.initStates.get(weights.get(idx))
+        idx -= 1
+        state1 = enc.initStates.get(weights.get(idx))
+    )
+    while idx >= 2 then (
+        idx -= 1
+        def sb = weights.get(idx)
+        def nbB = (state2 + enc.deltaNbBits.get(sb)) >> 16
+        bw.writeBits(state2, nbB)
+        state2 = enc.stateTable.get((state2 >>> nbB) + enc.deltaFindState.get(sb))
+
+        idx -= 1
+        def sa = weights.get(idx)
+        def nbA = (state1 + enc.deltaNbBits.get(sa)) >> 16
+        bw.writeBits(state1, nbA)
+        state1 = enc.stateTable.get((state1 >>> nbA) + enc.deltaFindState.get(sa))
+    )
+    bw.writeBits(state2 - tableSize, enc.accuracyLog)
+    bw.writeBits(state1 - tableSize, enc.accuracyLog)
+    def streamBytes = bw.finishToBytes()
+    out.writeBytes(streamBytes, 0, streamBytes.size())
+    if out.size() >= 128 then (return null)
+    out.toBytes()
+)

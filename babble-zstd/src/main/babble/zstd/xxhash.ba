@@ -1,0 +1,168 @@
+;; Internal XXH64 checksum implementation (RFC 8878 §3.1.1, BIP060-P1).
+;; Pure portable Babble importing only std/math and zstd/common.
+
+def math = import("std/math")
+def common = import("common.ba")
+
+;; XXH64 primes as verified signed 64-bit two's-complement decimal literals
+def PRIME64_1: long = -7046029288634856825L  ;; 0x9E3779B185EBCA87
+def PRIME64_2: long = -4417276706812531889L  ;; 0xC2B2AE3D27D4EB4F
+def PRIME64_3: long = 1609587929392839161L   ;; 0x165667B19E3779F9
+def PRIME64_4: long = -8796714831421723037L  ;; 0x85EBCA77C2B2AE63
+def PRIME64_5: long = 2870177450012600261L   ;; 0x27D4EB2F165667C5
+
+def round = fn nothrow (acc: long, input: long): long -> (
+    math.rotateLeft(acc + input * PRIME64_2, 31) * PRIME64_1
+)
+
+def mergeRound = fn nothrow (acc: long, val: long): long -> (
+    ((acc ^ round(0L, val)) * PRIME64_1) + PRIME64_4
+)
+
+def avalanche = fn nothrow (h0: long): long -> (
+    var h = h0
+    h = (h ^ (h >>> 33)) * PRIME64_2
+    h = (h ^ (h >>> 29)) * PRIME64_3
+    h ^ (h >>> 32)
+)
+
+def finalizeTail = fn (h0: long, buf: array of byte, off: int, len: int): long -> (
+    var h = h0
+    var p = off
+    def end = off + len
+    while p + 8 <= end then (
+        def k1 = round(0L, common.readI64LE(buf, p))
+        h = math.rotateLeft(h ^ k1, 27) * PRIME64_1 + PRIME64_4
+        p += 8
+    )
+    if p + 4 <= end then (
+        h = math.rotateLeft(h ^ (common.readU32LE(buf, p) * PRIME64_1), 23) * PRIME64_2 + PRIME64_3
+        p += 4
+    )
+    while p < end then (
+        h = math.rotateLeft(h ^ (long(int(buf.get(p)) & 255) * PRIME64_5), 11) * PRIME64_1
+        p += 1
+    )
+    avalanche(h)
+)
+
+export def Xxh64State = class (
+    private def seed: long = 0L
+) (
+    private var v1: long = this.seed + PRIME64_1 + PRIME64_2
+    private var v2: long = this.seed + PRIME64_2
+    private var v3: long = this.seed
+    private var v4: long = this.seed - PRIME64_1
+    private var totalLen: long = 0L
+    private def buf: mut array of byte = array of byte (32)
+    private var bufLen: int = 0
+
+    def reset = fn mut (): null -> (
+        this.v1 = this.seed + PRIME64_1 + PRIME64_2
+        this.v2 = this.seed + PRIME64_2
+        this.v3 = this.seed
+        this.v4 = this.seed - PRIME64_1
+        this.totalLen = 0L
+        this.bufLen = 0
+        null
+    )
+
+    private def processStripe = fn mut (data: array of byte, off: int): null -> (
+        this.v1 = round(this.v1, common.readI64LE(data, off))
+        this.v2 = round(this.v2, common.readI64LE(data, off + 8))
+        this.v3 = round(this.v3, common.readI64LE(data, off + 16))
+        this.v4 = round(this.v4, common.readI64LE(data, off + 24))
+        null
+    )
+
+    def update = fn mut (data: array of byte, off: int, len: int): null -> (
+        if len <= 0 then (return null)
+        this.totalLen += long(len)
+        var p = off
+        def end = off + len
+        if this.bufLen + len < 32 then (
+            var i = 0
+            while i < len then (
+                this.buf.set(this.bufLen + i, data.get(p + i))
+                i += 1
+            )
+            this.bufLen += len
+            return null
+        )
+        if this.bufLen > 0 then (
+            def need = 32 - this.bufLen
+            var i = 0
+            while i < need then (
+                this.buf.set(this.bufLen + i, data.get(p + i))
+                i += 1
+            )
+            this.processStripe(this.buf, 0)
+            p += need
+            this.bufLen = 0
+        )
+        while p + 32 <= end then (
+            this.processStripe(data, p)
+            p += 32
+        )
+        if p < end then (
+            def rem = end - p
+            var i = 0
+            while i < rem then (
+                this.buf.set(i, data.get(p + i))
+                i += 1
+            )
+            this.bufLen = rem
+        )
+        null
+    )
+
+    def digest = fn (): long -> (
+        var h = if this.totalLen >= 32L then (
+            var acc = math.rotateLeft(this.v1, 1) + math.rotateLeft(this.v2, 7) + math.rotateLeft(this.v3, 12) + math.rotateLeft(this.v4, 18)
+            acc = mergeRound(acc, this.v1)
+            acc = mergeRound(acc, this.v2)
+            acc = mergeRound(acc, this.v3)
+            mergeRound(acc, this.v4)
+        ) else (
+            this.seed + PRIME64_5
+        )
+        h += this.totalLen
+        finalizeTail(h, this.buf, 0, this.bufLen)
+    )
+
+    def digestLow32 = fn (): int -> (
+        common.low32(this.digest())
+    )
+)
+
+export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: long = 0L): long -> (
+    def actualLen = if len < 0 then (data.size() - off) else (len)
+    var p = off
+    def end = off + actualLen
+    var h = if actualLen >= 32 then (
+        var v1 = seed + PRIME64_1 + PRIME64_2
+        var v2 = seed + PRIME64_2
+        var v3 = seed
+        var v4 = seed - PRIME64_1
+        while p + 32 <= end then (
+            v1 = round(v1, common.readI64LE(data, p))
+            v2 = round(v2, common.readI64LE(data, p + 8))
+            v3 = round(v3, common.readI64LE(data, p + 16))
+            v4 = round(v4, common.readI64LE(data, p + 24))
+            p += 32
+        )
+        var acc = math.rotateLeft(v1, 1) + math.rotateLeft(v2, 7) + math.rotateLeft(v3, 12) + math.rotateLeft(v4, 18)
+        acc = mergeRound(acc, v1)
+        acc = mergeRound(acc, v2)
+        acc = mergeRound(acc, v3)
+        mergeRound(acc, v4)
+    ) else (
+        seed + PRIME64_5
+    )
+    h += long(actualLen)
+    finalizeTail(h, data, p, end - p)
+)
+
+export def xxh64Low32 = fn (data: array of byte, off: int = 0, len: int = -1): int -> (
+    common.low32(xxh64(data, off, len, 0L))
+)
