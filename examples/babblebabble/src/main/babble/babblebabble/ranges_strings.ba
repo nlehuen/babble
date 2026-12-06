@@ -353,17 +353,20 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
         case "step" then (
             if args.size() != 1 then (vals.runtimeError("step() takes 1 argument"))
             def arg = args.get(0)
-            if r.rangeKind == vals.RangeKind.INT or r.rangeKind == vals.RangeKind.CHAR or r.rangeKind == vals.RangeKind.ENUM then (
-                def st = ops.asInt(arg)
-                if st <= 0 then (vals.runtimeError("Range step must be positive: " + string(st)))
-                return vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.IntVal(st), r.reversed)
-            )
-            if r.rangeKind == vals.RangeKind.LONG then (
-                def st = ops.asLong(arg)
-                if st <= 0L then (vals.runtimeError("Range step must be positive: " + string(st)))
-                return vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.LongVal(st), r.reversed)
-            )
-            vals.runtimeError("step() is not supported on this range")
+            match r.rangeKind
+                case vals.RangeKind.INT | vals.RangeKind.CHAR | vals.RangeKind.ENUM then (
+                    def st = ops.asInt(arg)
+                    if st <= 0 then (vals.runtimeError("Range step must be positive: " + string(st)))
+                    vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.IntVal(st), r.reversed)
+                )
+                case vals.RangeKind.LONG then (
+                    def st = ops.asLong(arg)
+                    if st <= 0L then (vals.runtimeError("Range step must be positive: " + string(st)))
+                    vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.LongVal(st), r.reversed)
+                )
+                case vals.RangeKind.DOUBLE | vals.RangeKind.COMPARABLE then (
+                    vals.runtimeError("step() is not supported on this range")
+                )
         )
         case "reversed" then (
             vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, r.stepVal, not r.reversed)
