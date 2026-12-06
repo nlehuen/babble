@@ -54,8 +54,9 @@ def f = fn (k: sys.SysErrorKind): int -> (
     case K.PERMISSION_DENIED | K.NOT_FOUND | K.EXEC_FAILED then (1)
     case K.INVALID_ARGUMENT | K.UNSUPPORTED | K.OTHER then (2)
 )
-assert(K.values().size() == 6 and K.valueOf("NOT_FOUND") == K.NOT_FOUND)
-assert(K.valueOf("NOPE") == null and f(K.NOT_FOUND) == 1 and f(K.OTHER) == 2)
+assert(K.values().size() == 6 and K.valueOf("NOPE") == null)
+for k in K.values() then (assert(K.valueOf(k.name) == k))
+assert(f(K.NOT_FOUND) == 1 and f(K.OTHER) == 2)
 ```
 
 ## `BumpArena` alignment, byte access, reset, and bounds errors
@@ -118,8 +119,8 @@ assert(ffi.FfiErrorKind.OTHER.toString() == "OTHER")
 
 ```babble
 def K = ffi.FfiErrorKind
-assert(K.values().size() == 7 and K.valueOf("ARENA_CLOSED") == K.ARENA_CLOSED)
-assert(K.valueOf("OTHER") == K.OTHER and K.valueOf("NOPE") == null)
+assert(K.values().size() == 7 and K.valueOf("NOPE") == null)
+for k in K.values() then (assert(K.valueOf(k.name) == k))
 ```
 
 ## `FfiErrorKind` exhaustive `match`

@@ -112,8 +112,8 @@ assert(io.IoErrorKind.NOT_FOUND.toString() == "NOT_FOUND")
 
 ```babble
 def K = io.IoErrorKind
-assert(K.values().size() == 10 and K.valueOf("NOT_FOUND") == K.NOT_FOUND)
-assert(K.valueOf("OTHER") == K.OTHER and K.valueOf("NOPE") == null)
+assert(K.values().size() == 10 and K.valueOf("NOPE") == null)
+for k in K.values() then (assert(K.valueOf(k.name) == k))
 ```
 
 ## `IoErrorKind` exhaustive `match`
@@ -186,8 +186,8 @@ resp.close()
 ```babble
 def net = import("std/net")
 def K = net.NetErrorKind
-assert(K.values().size() == 8 and K.valueOf("HTTP_ERROR") == K.HTTP_ERROR)
-assert(K.valueOf("TIMED_OUT") == K.TIMED_OUT and K.valueOf("NOPE") == null)
+assert(K.values().size() == 8 and K.valueOf("NOPE") == null)
+for k in K.values() then (assert(K.valueOf(k.name) == k))
 ```
 
 ## `NetErrorKind` exhaustive `match`
