@@ -1305,6 +1305,27 @@ final class DispatchTargetDeriver {
         sink.onJavaCallTarget(astOrigin, target);
     }
 
+    private int resolveLocalBabbleTarget(Type.Function function, TypedExpr rawCalleeExpr) {
+        TypedExpr calleeExpr = unwrapSingleExprBlock(rawCalleeExpr);
+        int litCid = facts.functionLiteralId(function);
+        TypedCallable litCallable = litCid > 0 ? tree.callable(litCid) : null;
+        if (litCallable != null && litCallable.inFile() && litCallable.ownerTypeDeclId() < 0) {
+            if (calleeExpr instanceof TypedExpr.Lambda lam && lam.callableId() == litCid) {
+                return litCid;
+            }
+            if (calleeExpr instanceof TypedExpr.VarRef vr && vr.binding() != null) {
+                BindingInfo bi = tree.bindingInfo(vr.binding());
+                if (bi != null
+                        && bi.inFile()
+                        && !bi.isReassigned()
+                        && tree.boundCallableId(vr.binding()) == litCid) {
+                    return litCid;
+                }
+            }
+        }
+        return -1;
+    }
+
     private void deriveBabbleCall(
             Type.Function function,
             LoweringTargets.ArgumentBinding binding,
@@ -1312,6 +1333,11 @@ final class DispatchTargetDeriver {
             Object astOrigin,
             TypedExpr rawCalleeExpr) {
         if (binding == null) {
+            int targetCallableId = resolveLocalBabbleTarget(function, rawCalleeExpr);
+            if (targetCallableId > 0) {
+                lowering.setBabbleCallTarget(nodeId, targetCallableId, null);
+                sink.onBabbleCallTarget(astOrigin, targetCallableId, null, tree);
+            }
             return;
         }
         List<Type.Parameter> params = function.parameters();
@@ -1342,22 +1368,9 @@ final class DispatchTargetDeriver {
         }
         if (slots <= 200) {
             TypedExpr calleeExpr = unwrapSingleExprBlock(rawCalleeExpr);
-            int targetCallableId = -1;
-            int litCid = facts.functionLiteralId(function);
-            TypedCallable litCallable = litCid > 0 ? tree.callable(litCid) : null;
-            if (litCallable != null && litCallable.inFile() && litCallable.ownerTypeDeclId() < 0) {
-                if (calleeExpr instanceof TypedExpr.Lambda lam && lam.callableId() == litCid) {
-                    targetCallableId = litCid;
-                } else if (calleeExpr instanceof TypedExpr.VarRef vr && vr.binding() != null) {
-                    BindingInfo bi = tree.bindingInfo(vr.binding());
-                    if (bi != null
-                            && bi.inFile()
-                            && !bi.isReassigned()
-                            && tree.boundCallableId(vr.binding()) == litCid) {
-                        targetCallableId = litCid;
-                    }
-                }
-            } else if (calleeExpr instanceof TypedExpr.FieldRead fr
+            int targetCallableId = resolveLocalBabbleTarget(function, rawCalleeExpr);
+            if (targetCallableId < 0
+                    && calleeExpr instanceof TypedExpr.FieldRead fr
                     && !fr.safeNull()
                     && fr.receiver() != null
                     && rawType(fr.receiver()) instanceof Type.Module modType) {
