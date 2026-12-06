@@ -187,7 +187,7 @@ public final class ScopeAnalysis {
 
     /**
      * The static type of the file's last statement, as type diagnostics show it, or null for an
-     * empty file: what {@code :type} shows in the interactive mode (docs/design/bip004_repl.md §9).
+     * empty file: what {@code :type} shows in the interactive mode (BIP004 §9).
      */
     public String resultType() {
         return resultType;

@@ -1,6 +1,6 @@
 # Babble Axioms (`org.babblelang.axioms`)
 
-Every assumption the analysis, compiler, interpreter, and optimizer make about specific Java classes, third-party nullability annotations, or Babble built-ins lives in this directory ([BIP019](../../../../../../docs/design/bip019_refactoring-axioms.md)).
+Every assumption the analysis, compiler, interpreter, and optimizer make about specific Java classes, third-party nullability annotations, or Babble built-ins lives in this directory ([BIP019](../../../../../../../docs/design/04-implemented/bip019_refactoring-axioms.md)).
 
 ## Format and Canonical Order
 

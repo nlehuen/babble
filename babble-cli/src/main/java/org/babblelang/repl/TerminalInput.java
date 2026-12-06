@@ -13,10 +13,10 @@ import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 
 /**
- * The line editor of the interactive mode on a terminal (docs/design/bip004_repl.md §9), with
- * JLine: editing, a history kept between sessions, and completion. A multi-line input is edited as
- * one buffer ({@link BabbleLineParser}), and comes back whole: the loop sees it complete at once.
- * Ctrl-C drops the input being typed, Ctrl-D on an empty line leaves.
+ * The line editor of the interactive mode on a terminal (BIP004 §9), with JLine: editing, a history
+ * kept between sessions, and completion. A multi-line input is edited as one buffer ({@link
+ * BabbleLineParser}), and comes back whole: the loop sees it complete at once. Ctrl-C drops the
+ * input being typed, Ctrl-D on an empty line leaves.
  */
 public final class TerminalInput implements LineSource {
     /** Inputs kept in the history file. */

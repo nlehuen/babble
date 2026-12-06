@@ -184,9 +184,9 @@ public final class BabbleCompiler {
 
     /**
      * The canonical internal name of a module from its key: the same every time the module is
-     * compiled (docs/design/bip006_module-sources-and-aot.md §5.2). {@code lib/vec3.ba} is {@code
-     * babble/lib/vec3$ba}; a scheme ({@code file:}, {@code classpath:}) is dropped, each "."
-     * becomes "$", and a character a class name can't hold, "_".
+     * compiled (BIP006 §5.2). {@code lib/vec3.ba} is {@code babble/lib/vec3$ba}; a scheme ({@code
+     * file:}, {@code classpath:}) is dropped, each "." becomes "$", and a character a class name
+     * can't hold, "_".
      */
     public static String className(String moduleKey) {
         String path = moduleKey.replaceFirst("^[a-z]+:", "");

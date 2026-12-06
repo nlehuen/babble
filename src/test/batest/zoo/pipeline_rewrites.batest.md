@@ -1,8 +1,8 @@
 # BIP045 zoo: Enclosure 8 — E-Graph Pipeline & Algebraic Loop Rewrites (`-O2`)
 
-[← Enclosure 7 — Loop Motion & Predicate Reordering](loop_motion.batest.md) · [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) · [Enclosure 9 — Representation, Lowering & Backend Optimizations →](representation_and_backends.batest.md)
+[← Enclosure 7 — Loop Motion & Predicate Reordering](loop_motion.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 9 — Representation, Lowering & Backend Optimizations →](representation_and_backends.batest.md)
 
-The exhibits of [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) §10 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
+The exhibits of [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §10 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 ```babble
 ;; babble preamble
@@ -14,7 +14,7 @@ def isExpensive = fn (x: int): bool -> (x * x + 1 > 10)
 
 ## Z8.1 — Multi-Stage Stream Fusion (`R1`)
 
-Exhibit [Z8.1](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.1) of BIP045.
+Exhibit [Z8.1](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.1) of BIP045.
 
 ```babble
 def sumSquares = fn (xs: list of int): int -> (
@@ -42,7 +42,7 @@ def sumSquares = fn (xs: list of int): int -> (
 
 ## Z8.2 — Guard-Safe Filter Fusion & Cost-Guided Filter Reordering (`R2` / `R3`)
 
-Exhibit [Z8.2](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.2) of BIP045.
+Exhibit [Z8.2](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.2) of BIP045.
 
 ```babble
 def countGood = fn (xs: list of int): int -> (
@@ -73,7 +73,7 @@ def countGood = fn (xs: list of int): int -> (
 
 ## Z8.3 — Map–Filter Push-Down (`R4`)
 
-Exhibit [Z8.3](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.3) of BIP045.
+Exhibit [Z8.3](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.3) of BIP045.
 
 ```babble
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
@@ -112,7 +112,7 @@ def sumHigh = fn (xs: list of int, threshold: int): double -> (
 
 ## Z8.4 — `injective` `distinct` Push-Down (`R5`)
 
-Exhibit [Z8.4](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.4) of BIP045.
+Exhibit [Z8.4](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.4) of BIP045.
 
 ```babble
 def tag = fn injective (s: string): string -> (
@@ -153,7 +153,7 @@ def uniqueTags = fn (xs: list of string): list of string -> (
 
 ## Z8.5 — Counted-Range Bound Clamping (`R6`)
 
-Exhibit [Z8.5](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.5) of BIP045.
+Exhibit [Z8.5](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.5) of BIP045.
 
 ```babble
 def sumWindow = fn (lo: int, hi: int, ub: int): int -> (
@@ -182,7 +182,7 @@ def sumWindow = fn (lo: int, hi: int, ub: int): int -> (
 
 ## Z8.6 — `monotone` Range Early-Exit & $O(1)$ Whole-Range Skip (`R7`)
 
-Exhibit [Z8.6](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.6) of BIP045.
+Exhibit [Z8.6](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.6) of BIP045.
 
 ```babble
 def clampPos = fn monotone (x: int): int -> (
@@ -237,7 +237,7 @@ def sumSuffix = fn (lo: int, hi: int, lim: int): int -> (
 
 ## Z8.7 — `associative` Pairwise Loop Tree Reduction (`R8`)
 
-Exhibit [Z8.7](../../../../docs/design/bip045_the-optimization-zoo.md#Z8.7) of BIP045.
+Exhibit [Z8.7](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.7) of BIP045.
 
 ```babble
 def combineMax = fn associative (a: int, b: int): int -> (
@@ -275,4 +275,4 @@ def maxInRange = fn (lo: int, hi: int): int -> (
 )
 ```
 
-[← Enclosure 7 — Loop Motion & Predicate Reordering](loop_motion.batest.md) · [BIP045](../../../../docs/design/bip045_the-optimization-zoo.md) · [Enclosure 9 — Representation, Lowering & Backend Optimizations →](representation_and_backends.batest.md)
+[← Enclosure 7 — Loop Motion & Predicate Reordering](loop_motion.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 9 — Representation, Lowering & Backend Optimizations →](representation_and_backends.batest.md)

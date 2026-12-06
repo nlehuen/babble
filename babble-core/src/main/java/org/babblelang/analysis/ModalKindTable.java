@@ -17,9 +17,8 @@ import org.babblelang.runtime.jvm.LongRange;
 import org.babblelang.runtime.jvm.Range;
 
 /**
- * Modal kinds of types by mode crossing ({@code BIP027-I5},
- * docs/design/bip027_tackling-complexity-in-the-compiler.md §3.3, after Peters et al., <i>Mode
- * Crossing</i>, ICFP 2026): the one place that decides whether a value of a type is deeply
+ * Modal kinds of types by mode crossing ({@code BIP027-I5}, BIP027 §3.3, after Peters et al.,
+ * <i>Mode Crossing</i>, ICFP 2026): the one place that decides whether a value of a type is deeply
  * immutable, for the type checker and the effect checker alike.
  *
  * <p>A type's {@link ModalKind} says which {@link Axis modal axes} its values cross, provided the

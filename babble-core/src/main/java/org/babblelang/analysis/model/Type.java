@@ -10,7 +10,7 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
-/** A static type, as the type checker computes it (see docs/design/bip008_static-typing.md). */
+/** A static type, as the type checker computes it (see BIP008). */
 public sealed interface Type {
     /** The built-in types, and the special ones. */
     record Simple(String name, Class<?> javaClass) implements Type {
@@ -1002,10 +1002,7 @@ public sealed interface Type {
         }
     }
 
-    /**
-     * A module imported statically: its exports are its members (docs/design/bip005_modules.md
-     * §8.2).
-     */
+    /** A module imported statically: its exports are its members (BIP005 §8.2). */
     record Module(ModuleDescriptor module) implements Type {
         @Override
         public String toString() {

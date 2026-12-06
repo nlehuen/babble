@@ -18,11 +18,10 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * The runtime boundary (docs/design/bip006_module-sources-and-aot.md §3): what a compiled Babble
- * program needs to run references nothing of the front end (parser, analysis, compiler,
- * interpreter, engine), no third-party library, and no JDK module but {@code java.base}. The
- * runtime is the {@code runtime} package and the built-ins of {@code engine.impl.natives} and
- * {@code engine.impl.natives.java}.
+ * The runtime boundary (BIP006 §3): what a compiled Babble program needs to run references nothing
+ * of the front end (parser, analysis, compiler, interpreter, engine), no third-party library, and
+ * no JDK module but {@code java.base}. The runtime is the {@code runtime} package and the built-ins
+ * of {@code engine.impl.natives} and {@code engine.impl.natives.java}.
  */
 public class RuntimeBoundaryTestCase {
     private static final Pattern DESCRIPTOR_CLASS = Pattern.compile("L([A-Za-z_$][\\w/$]*);");

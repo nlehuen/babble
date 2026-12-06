@@ -21,10 +21,9 @@ import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * Unified polymorphic call, operator, and function-value instantiation solver ({@code
- * docs/design/bip010_type-checker-simplification.md} §4.3): argument binding, iterative {@code open
- * -> closed} deferred lambda rounds, Spine-Local {@code Peek}, and coalescing with {@code
- * BIP010-D4} double-widening.
+ * Unified polymorphic call, operator, and function-value instantiation solver ({@code BIP010}
+ * §4.3): argument binding, iterative {@code open -> closed} deferred lambda rounds, Spine-Local
+ * {@code Peek}, and coalescing with {@code BIP010-D4} double-widening.
  *
  * <p>Core collection/array factories, Java reflection call solving, and overload-set resolution
  * live in {@link CollectionCallChecker}, {@link JavaCallSolver}, and {@link OverloadCallResolver}

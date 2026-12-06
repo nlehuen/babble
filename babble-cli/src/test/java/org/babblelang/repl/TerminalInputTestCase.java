@@ -23,9 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Line editing, history and completion in the interactive mode (docs/design/bip004_repl.md §9):
- * what Tab offers, how Enter reads an unfinished input, and the line editor end to end on a dumb
- * terminal. Like the rest of the suite, it runs interpreted, then compiled.
+ * Line editing, history and completion in the interactive mode (BIP004 §9): what Tab offers, how
+ * Enter reads an unfinished input, and the line editor end to end on a dumb terminal. Like the rest
+ * of the suite, it runs interpreted, then compiled.
  */
 public class TerminalInputTestCase {
     @TempDir Path directory;

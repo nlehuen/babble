@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Enforcement tests for BIP019 ({@code docs/design/bip019_refactoring-axioms.md} §7).
+ * Enforcement tests for {@code BIP019} (§7).
  *
  * <p>Verifies:
  *

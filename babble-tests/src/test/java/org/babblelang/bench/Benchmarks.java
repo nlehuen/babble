@@ -17,9 +17,8 @@ import org.babblelang.engine.ModuleSource;
 
 /**
  * A plain warm-up and timing harness comparing interpret, compile -O0, compile -O1 and compile -O2
- * (docs/design/bip001_bytecode-compiler.md §11, docs/design/bip014_optimization-passes.md). Not a
- * test: run its main method from the repository root, with the test class path (it imports the
- * modules of {@code examples/raytracer}).
+ * (BIP001 §11, BIP014). Not a test: run its main method from the repository root, with the test
+ * class path (it imports the modules of {@code examples/raytracer}).
  *
  * <p>Arguments: an optional filter on the benchmark names, then optionally the modes to run, among
  * {@code interpret}, {@code O0}, {@code O1} and {@code O2} (all of them by default); a mode left

@@ -15,8 +15,7 @@ import org.babblelang.parser.BabbleParser;
 /**
  * AST-detached, immutable type and effect summary published by a finished module (or committed REPL
  * input) so importers and subsequent inputs never retain another file's {@link TypeChecker}, {@link
- * EffectChecker}, or AST ({@code docs/design/bip010_type-checker-simplification.md} §4.6, {@code
- * BIP010-D3}).
+ * EffectChecker}, or AST ({@code BIP010} §4.6, {@code BIP010-D3}).
  */
 final class TypedModuleSummary {
 

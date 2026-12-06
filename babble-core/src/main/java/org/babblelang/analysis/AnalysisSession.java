@@ -14,10 +14,9 @@ import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 
 /**
- * What the analysis remembers between the inputs of an interactive session
- * (docs/design/bip004_repl.md), so that an input sees the definitions of the earlier ones: it can
- * implement an interface defined earlier, name an earlier class in a type annotation, and have its
- * calls to earlier functions checked.
+ * What the analysis remembers between the inputs of an interactive session (BIP004), so that an
+ * input sees the definitions of the earlier ones: it can implement an interface defined earlier,
+ * name an earlier class in a type annotation, and have its calls to earlier functions checked.
  *
  * <p>Each input that defines names is analysed as a scope nested in the previous one, as the
  * session nests their namespaces at runtime. A name defined again shadows the earlier definition

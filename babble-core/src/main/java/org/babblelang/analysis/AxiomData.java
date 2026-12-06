@@ -32,7 +32,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Parsed representation, parser, hierarchy lookup, and canonical-order checker for BIP019 axioms
- * ({@code docs/design/bip019_refactoring-axioms.md} §3).
+ * ({@code BIP019} §3).
  */
 final class AxiomData {
 

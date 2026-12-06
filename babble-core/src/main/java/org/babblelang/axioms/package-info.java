@@ -1,6 +1,6 @@
 /**
  * Built-in assumptions about Java and Babble functions, methods, classes, and third-party
- * nullability annotations ({@code docs/design/bip019_refactoring-axioms.md}).
+ * nullability annotations ({@code BIP019}).
  *
  * <p>Every assumption the interpreter, compiler, analysis, and optimizer make about specific Java
  * classes or Babble built-ins lives in this package: curated {@code curated.ba} files (one per Java

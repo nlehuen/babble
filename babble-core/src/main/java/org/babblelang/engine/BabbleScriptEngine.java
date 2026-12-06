@@ -135,9 +135,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     private final Namespace implicits;
 
     /**
-     * A compiled module, as the cache keeps it (docs/design/bip005_modules.md §9): for the source
-     * and mode it was compiled with, and the versions of every module its analysis read, its own
-     * included. It is stale when one of them changed.
+     * A compiled module, as the cache keeps it (BIP005 §9): for the source and mode it was compiled
+     * with, and the versions of every module its analysis read, its own included. It is stale when
+     * one of them changed.
      */
     private record CompiledModule(
             ModuleSource source,
@@ -653,10 +653,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * Compiles a program ahead of time (docs/design/bip006_module-sources-and-aot.md §5): its main
-     * script, as a module of the source, and every module it imports statically, transitively. The
-     * main module comes first, the others by key. Modules it only imports dynamically are not
-     * compiled.
+     * Compiles a program ahead of time (BIP006 §5): its main script, as a module of the source, and
+     * every module it imports statically, transitively. The main module comes first, the others by
+     * key. Modules it only imports dynamically are not compiled.
      */
     public List<ProgramModule> compileProgram(ModuleSource source, String mainName)
             throws ScriptException {

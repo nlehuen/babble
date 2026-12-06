@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Golden tests of the self tail calls the analysis marks (docs/design/bip024_tail-calls.md, {@code
- * BIP024-D1}–{@code D4}): the text of each marked call, in the order of the parse tree. Both
- * backends optimize exactly these.
+ * Golden tests of the self tail calls the analysis marks (BIP024, {@code BIP024-D1}–{@code D4}):
+ * the text of each marked call, in the order of the parse tree. Both backends optimize exactly
+ * these.
  */
 public class TailCallsTestCase {
     private static List<String> tailCalls(String source) {

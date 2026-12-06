@@ -21,13 +21,12 @@ import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
- * The algebra of {@link Type}s ({@code docs/design/bip010_type-checker-simplification.md} §4.1),
- * bound to the {@link Env} of one analysis: a cycle-guarded polarized relation that returns its
- * evidence (a {@link Coercion}, so the conversion backends perform is the one the derivation chose)
- * and solves type variables in a persistent {@link ConstraintStore}, erased runtime overlap ({@link
- * #overlapsErased}), directional {@link #canCast}, union elimination ({@link #narrowTarget} /
- * {@link #subtractType}), the two joins, projections onto Babble and Java supertypes, and
- * type-variable substitution.
+ * The algebra of {@link Type}s ({@code BIP010} §4.1), bound to the {@link Env} of one analysis: a
+ * cycle-guarded polarized relation that returns its evidence (a {@link Coercion}, so the conversion
+ * backends perform is the one the derivation chose) and solves type variables in a persistent
+ * {@link ConstraintStore}, erased runtime overlap ({@link #overlapsErased}), directional {@link
+ * #canCast}, union elimination ({@link #narrowTarget} / {@link #subtractType}), the two joins,
+ * projections onto Babble and Java supertypes, and type-variable substitution.
  */
 final class TypeAlgebra {
     enum RelateMode {

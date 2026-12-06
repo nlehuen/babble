@@ -159,8 +159,8 @@ public final class CallMetadata {
     }
 
     /**
-     * Whether a call is a self tail call (docs/design/bip024_tail-calls.md): both backends run it
-     * as a jump back to the start of the calling function instead of a nested call.
+     * Whether a call is a self tail call (BIP024): both backends run it as a jump back to the start
+     * of the calling function instead of a nested call.
      */
     public boolean isSelfTailCall(BabbleParser.CallContext call) {
         return selfTailCalls.contains(call);

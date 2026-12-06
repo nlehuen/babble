@@ -49,9 +49,9 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
 /**
- * Keeps {@code docs/design/bip045_the-optimization-zoo.md} ({@code BIP045}) and its specs in {@code
- * src/test/batest/zoo/} ({@code BIP045-I1}) together, checks what a {@code .batest.md} case cannot
- * observe, and tests end-to-end compiler determinism:
+ * Keeps {@code BIP045} ({@code docs/design/05-reference/bip045_the-optimization-zoo.md}) and its
+ * specs in {@code src/test/batest/zoo/} ({@code BIP045-I1}) together, checks what a {@code
+ * .batest.md} case cannot observe, and tests end-to-end compiler determinism:
  *
  * <ol>
  *   <li>The document describes the exhibits and links to their code: its directory deep-links each
@@ -74,7 +74,7 @@ import org.objectweb.asm.tree.MethodNode;
  */
 public class OptimizationZooTestCase {
     private static final Path ZOO_DOC =
-            RepoPaths.resolve("docs/design/bip045_the-optimization-zoo.md");
+            RepoPaths.resolve("docs/design/05-reference/bip045_the-optimization-zoo.md");
 
     private static final Path ZOO_SPECS = BatestTestCase.BATEST_ROOT.resolve("zoo");
 
@@ -144,7 +144,7 @@ public class OptimizationZooTestCase {
     private static final Pattern EXHIBIT_HEADING =
             Pattern.compile("^### (Z\\d+\\.\\d+|Showcase [AB]) — (.+)$");
     private static final Pattern SPEC_LINK =
-            Pattern.compile("\\]\\((\\.\\./\\.\\./src/test/batest/zoo/[^)#]+)#([^)]+)\\)");
+            Pattern.compile("\\]\\((\\.\\./\\.\\./\\.\\./src/test/batest/zoo/[^)#]+)#([^)]+)\\)");
 
     static String anchor(String id) {
         return id.replace(' ', '-');
@@ -231,7 +231,7 @@ public class OptimizationZooTestCase {
         for (ZooExhibit e : exhibits) {
             specLinks.put(
                     e.id(),
-                    "../../"
+                    "../../../"
                             + RepoPaths.root()
                                     .relativize(
                                             BatestTestCase.BATEST_ROOT
@@ -312,7 +312,8 @@ public class OptimizationZooTestCase {
             assertFormatterClean(name + " Before", e.before());
             String spec = Files.readString(e.spec());
             Assertions.assertTrue(
-                    spec.contains("bip045_the-optimization-zoo.md#" + anchor(e.id()) + ")"),
+                    spec.contains(
+                            "05-reference/bip045_the-optimization-zoo.md#" + anchor(e.id()) + ")"),
                     name + ": its case must link back to BIP045");
             linked.add(e.spec().getFileName() + " " + name);
             if (REPRESENTATION_EXHIBITS.contains(e.id())) {
@@ -377,7 +378,8 @@ public class OptimizationZooTestCase {
             if (i > 0) {
                 parts.add("[← " + titles.get(i - 1) + "](" + files.get(i - 1).getFileName() + ")");
             }
-            parts.add("[BIP045](../../../../docs/design/bip045_the-optimization-zoo.md)");
+            parts.add(
+                    "[BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md)");
             if (i < files.size() - 1) {
                 parts.add("[" + titles.get(i + 1) + " →](" + files.get(i + 1).getFileName() + ")");
             }

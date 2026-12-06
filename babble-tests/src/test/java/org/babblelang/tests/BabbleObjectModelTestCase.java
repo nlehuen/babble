@@ -10,9 +10,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * The object model (docs/design/bip002_object-model.md): classes, members, privacy, statics,
- * interfaces, super, value classes, is, same and classof. Java interop is in {@link
- * BabbleJavaObjectsTestCase}.
+ * The object model (BIP002): classes, members, privacy, statics, interfaces, super, value classes,
+ * is, same and classof. Java interop is in {@link BabbleJavaObjectsTestCase}.
  */
 public class BabbleObjectModelTestCase extends BabbleTestBase {
     private void assertFails(String script, String message) {

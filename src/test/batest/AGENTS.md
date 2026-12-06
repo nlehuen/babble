@@ -1,6 +1,6 @@
 # Authoring and reviewing `.batest.md` files
 
-This guide applies to all `.batest.md` specification files under `src/test/batest/` (defined in [BIP009](../../../docs/design/bip009_test-coverage.md) and redesigned in [BIP029](../../../docs/design/bip029_batest-v2-and-ir-goldens.md), executed by [`BatestTestCase`](../java/org/babblelang/tests/batest/BatestTestCase.java) and [`WasmBatestTestCase`](../java/org/babblelang/tests/batest/WasmBatestTestCase.java)). For overall test-suite policy (when to write `.batest.md` vs Java JUnit tests, legacy-suite rules, and test layout), see [`../AGENTS.md`](../AGENTS.md).
+This guide applies to all `.batest.md` specification files under `src/test/batest/` (defined in [BIP009](../../../docs/design/06-archived/bip009_test-coverage.md) and redesigned in [BIP029](../../../docs/design/04-implemented/bip029_batest-v2-and-ir-goldens.md), executed by [`BatestTestCase`](../java/org/babblelang/tests/batest/BatestTestCase.java) and [`WasmBatestTestCase`](../java/org/babblelang/tests/batest/WasmBatestTestCase.java)). For overall test-suite policy (when to write `.batest.md` vs Java JUnit tests, legacy-suite rules, and test layout), see [`../AGENTS.md`](../AGENTS.md).
 
 ## Why small, readable cases matter: multi-backend oracle plus manual review
 
@@ -59,7 +59,7 @@ Each `.batest.md` file should test **one coherent aspect of the language** and l
 - `java/`: Java packages, classes, overloads, fields, arrays, functional interfaces, exceptions, nullability
 - `compiler/`: JVM interface lowering, Java bridges, HIR optimizer passes & IR goldens, bytecode edge cases
 - `std/`: Standard library (`std/*`) behavioral contracts, portable overlays, and parity specs
-- `zoo/`: The exhibits of the `BIP045` Optimization Zoo, one file per enclosure: Before as the case, After as its `babble equivalent` block (`BIP045-I1`); each case is anchored `<a id="<id>"></a>` and links back to its exhibit, which `docs/design/bip045_the-optimization-zoo.md` describes and links to instead of copying the code; each file opens and closes with a link to the previous enclosure, BIP045 and the next one (`OptimizationZooTestCase` checks the links)
+- `zoo/`: The exhibits of the `BIP045` Optimization Zoo, one file per enclosure: Before as the case, After as its `babble equivalent` block (`BIP045-I1`); each case is anchored `<a id="<id>"></a>` and links back to its exhibit, which `docs/design/05-reference/bip045_the-optimization-zoo.md` describes and links to instead of copying the code; each file opens and closes with a link to the previous enclosure, BIP045 and the next one (`OptimizationZooTestCase` checks the links)
 - `caches/`: Polymorphic and megamorphic `invokedynamic` inline caches
 - `runtime/`: Shared runtime helpers and boundary edge cases
 - `soundness/`: Permanent CI regressions promoted from `BIP032` adversarial soundness campaigns

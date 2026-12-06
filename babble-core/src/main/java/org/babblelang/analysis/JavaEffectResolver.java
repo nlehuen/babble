@@ -322,10 +322,7 @@ final class JavaEffectResolver {
                 rawSam.capturedCallings());
     }
 
-    /**
-     * Profile of converting {@code type} to string in {@code string + x} (bip007_effects.md §4.3,
-     * §4.6).
-     */
+    /** Profile of converting {@code type} to string in {@code string + x} (BIP007 §4.3, §4.6). */
     EffectSet toStringProfile(Type type) {
         return toStringProfile(type, Collections.newSetFromMap(new IdentityHashMap<>()));
     }

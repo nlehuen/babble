@@ -8,10 +8,10 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Type;
 
 /**
- * Persistent lexical occurrence-typing environment ({@code
- * docs/design/bip010_type-checker-simplification.md} §4.4): wraps an immutable map of narrowed
- * types for local {@code def} and parameter declarations, with algebraic {@link Refinement}
- * combinators and explicit {@link #evict}, {@link #evictAll}, and {@link #enterCallable} barriers.
+ * Persistent lexical occurrence-typing environment ({@code BIP010} §4.4): wraps an immutable map of
+ * narrowed types for local {@code def} and parameter declarations, with algebraic {@link
+ * Refinement} combinators and explicit {@link #evict}, {@link #evictAll}, and {@link
+ * #enterCallable} barriers.
  */
 final class TypeEnv {
     static final TypeEnv EMPTY = new TypeEnv(Collections.emptyMap());

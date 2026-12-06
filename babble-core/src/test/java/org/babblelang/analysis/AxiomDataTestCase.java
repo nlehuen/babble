@@ -19,10 +19,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Direct unit tests of {@link AxiomData}: parsing axiom declarations about fixture classes, then
- * the hierarchy lookup rules that pick the axiom governing a Java call ({@code
- * docs/design/bip019_refactoring-axioms.md} §3). The {@code .batest.md} corpus observes the outcome
- * of these rules through effect diagnostics; these tests pin the specificity order and the scope of
- * {@code exact} directly.
+ * the hierarchy lookup rules that pick the axiom governing a Java call ({@code BIP019} §3). The
+ * {@code .batest.md} corpus observes the outcome of these rules through effect diagnostics; these
+ * tests pin the specificity order and the scope of {@code exact} directly.
  */
 public class AxiomDataTestCase {
 

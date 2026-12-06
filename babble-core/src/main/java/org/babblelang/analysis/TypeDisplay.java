@@ -5,10 +5,10 @@ import java.util.stream.Collectors;
 import org.babblelang.analysis.model.Type;
 
 /**
- * Types as Babble source writes them (docs/design/bip012_grammar-improvements.md): {@code list of
- * int}, {@code map of (string, int)}, {@code fn io (n: int): string}, {@code (list of int)?}. What
- * {@code :type} shows in the interactive mode (docs/design/bip004_repl.md §9). Diagnostics keep
- * {@link Type#toString()}, which their wording relies on.
+ * Types as Babble source writes them (BIP012): {@code list of int}, {@code map of (string, int)},
+ * {@code fn io (n: int): string}, {@code (list of int)?}. What {@code :type} shows in the
+ * interactive mode (BIP004 §9). Diagnostics keep {@link Type#toString()}, which their wording
+ * relies on.
  */
 final class TypeDisplay {
     private TypeDisplay() {}

@@ -498,7 +498,7 @@ public class BabbleModulesTestCase extends BabbleTestBase {
 
     /**
      * The selection cache reads the fields of another file's compiled class with private access to
-     * it (docs/design/bip005_modules.md §8.3): Babble's private members stay private.
+     * it (BIP005 §8.3): Babble's private members stay private.
      */
     @Test
     public void privateMembersOfImportedClassesStayPrivateOnceCached() throws Exception {
@@ -681,9 +681,8 @@ public class BabbleModulesTestCase extends BabbleTestBase {
     }
 
     /**
-     * A module's types keep their ids when it is compiled again
-     * (docs/design/bip006_module-sources-and-aot.md §5.2): a script compiled before the module
-     * changed still recognises its classes.
+     * A module's types keep their ids when it is compiled again (BIP006 §5.2): a script compiled
+     * before the module changed still recognises its classes.
      */
     @Test
     public void aModuleChangedAfterCompilationKeepsItsTypes() throws Exception {

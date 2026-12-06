@@ -28,8 +28,7 @@ import org.objectweb.asm.Type;
 
 /**
  * Formats and dumps what the compiler assumes (curated or inferred) about a Java class or every
- * public class of a Java package in canonical §3.4 {@code curated.ba} syntax ({@code
- * docs/design/bip019_refactoring-axioms.md} §5.1).
+ * public class of a Java package in canonical §3.4 {@code curated.ba} syntax ({@code BIP019} §5.1).
  */
 public final class AxiomDumper {
 

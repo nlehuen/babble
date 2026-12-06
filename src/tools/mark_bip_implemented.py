@@ -561,7 +561,7 @@ def find_bare_phase_hints(
     for bip, toks in sorted(by_bip.items()):
         bip_lower = bip.lower()
         if design_dir.is_dir():
-            for p in sorted(design_dir.glob(f"{bip_lower}_*.md")):
+            for p in sorted(design_dir.rglob(f"{bip_lower}_*.md")):
                 candidates.append((p.resolve(), toks))
     all_toks = {tok for _, tok in targets}
     for extra in (design_dir / "README.md", root / "AGENTS.md"):

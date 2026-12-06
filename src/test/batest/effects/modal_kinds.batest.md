@@ -2,7 +2,7 @@
 
 checker and the effect checker. A record crosses what its fields' types cross; a generic
 record, or a Java class the axioms call immutable (Optional), what its type arguments cross.
-References: BIP027-I5 (ModalKindTable, docs/design/bip027_tackling-complexity-in-the-compiler.md §3.3), BIP016, BIP019
+References: BIP027-I5 (ModalKindTable, docs/design/06-archived/bip027_tackling-complexity-in-the-compiler.md §3.3), BIP016, BIP019
 
 ```babble
 ;; babble preamble

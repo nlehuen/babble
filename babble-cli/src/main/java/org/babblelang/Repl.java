@@ -14,9 +14,9 @@ import org.babblelang.repl.PlainInput;
 import org.babblelang.runtime.jvm.ArraySupport;
 
 /**
- * Babble's interactive mode (docs/design/bip004_repl.md): reads an input, evaluates it in a {@link
- * BabbleSession}, prints its value, and starts again. An input spans several lines when it stops in
- * the middle of something, an open parenthesis for instance.
+ * Babble's interactive mode (BIP004): reads an input, evaluates it in a {@link BabbleSession},
+ * prints its value, and starts again. An input spans several lines when it stops in the middle of
+ * something, an open parenthesis for instance.
  *
  * <p>Lines come from a {@link LineSource}: plain lines, or a line editor on a terminal, with
  * history and completion (§9). {@link Main} starts it, on its own or after a script.

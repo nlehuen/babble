@@ -23,7 +23,7 @@ import org.babblelang.repl.TerminalInput;
 import org.babblelang.runtime.jvm.natives.java.JavaObject;
 
 /**
- * Babble's command line, and the main class of its jar (docs/design/bip004_repl.md):
+ * Babble's command line, and the main class of its jar (BIP004):
  *
  * <pre>
  * java -jar babble.jar                              the interactive mode
@@ -106,7 +106,7 @@ public final class Main {
 
     /**
      * @param console whether a person is typing: the interactive mode then shows its prompts, and
-     *     edits lines with history and completion (docs/design/bip004_repl.md §9)
+     *     edits lines with history and completion (BIP004 §9)
      * @return the exit status
      */
     public static int run(

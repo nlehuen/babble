@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code babblec} (docs/design/bip006_module-sources-and-aot.md §5): a program compiled ahead of
- * time into a jar, run in a fresh JVM with that jar alone on its class path.
+ * {@code babblec} (BIP006 §5): a program compiled ahead of time into a jar, run in a fresh JVM with
+ * that jar alone on its class path.
  */
 public class BabblecTestCase {
     @TempDir Path directory;

@@ -9,9 +9,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Java interop of the object model (bip002_object-model.md §9): Babble functions converted to
- * functional interfaces, Babble classes implementing Java interfaces, and Babble interfaces
- * extending them.
+ * Java interop of the object model (BIP002 §9): Babble functions converted to functional
+ * interfaces, Babble classes implementing Java interfaces, and Babble interfaces extending them.
  */
 public class BabbleJavaObjectsTestCase extends BabbleTestBase {
     private static final String DEMO =

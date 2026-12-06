@@ -37,7 +37,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Loader and immutable query registry for Babble's curated axioms ({@code org.babblelang.axioms},
- * {@code docs/design/bip019_refactoring-axioms.md} §2.4, §3.4).
+ * {@code BIP019} §2.4, §3.4).
  *
  * <p>Each Java package's {@code curated.ba} is loaded lazily on first use and cached per package.
  * {@link #EMPTY} knows nothing and is used by tests to verify that no assumption survives outside
