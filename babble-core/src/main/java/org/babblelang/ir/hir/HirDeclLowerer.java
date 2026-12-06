@@ -130,12 +130,23 @@ final class HirDeclLowerer {
                 int id = builder.nextOwnerId++;
                 builder.classIds.put(tid, id);
                 builder.orderedClasses.add(tid);
-                if (!decl.isObject() && shape != null && decl.isStaticTopLevel()) {
+                if (!decl.isObject()
+                        && shape != null
+                        && (decl.isStaticTopLevel() || decl.isEnum())) {
                     String jvmName =
                             builder.className + "$C" + (builder.classCount++) + "$" + shape.name();
                     builder.ownClassJvmNames.put(shape.id(), jvmName);
                     builder.allClassJvmNames.put(shape.id(), jvmName);
                     builder.preassignedClassNames.put(tid, jvmName);
+                }
+                for (TypedTypeDecl.TypedEnumConstant c : decl.enumConstants()) {
+                    discoverExpr(c.initExpr(), seenTypes, seenCallables);
+                }
+                for (TypedCallable m : decl.methods()) {
+                    discoverCallable(m, seenTypes, seenCallables);
+                }
+                for (TypedCallable m : decl.staticMethods()) {
+                    discoverCallable(m, seenTypes, seenCallables);
                 }
                 for (TypedCallable init : decl.inits()) {
                     if (init.kind() == TypedCallable.CallableKind.PRIMARY_CTOR) {
@@ -185,6 +196,41 @@ final class HirDeclLowerer {
             return;
         }
         TypedTreeWalk.forEachChild(expr, child -> discoverExpr(child, seenTypes, seenCallables));
+    }
+
+    private void discoverCallable(
+            TypedCallable fn, Set<Integer> seenTypes, Set<Integer> seenCallables) {
+        if (fn == null || !seenCallables.add(fn.id())) {
+            return;
+        }
+        int id = builder.nextOwnerId++;
+        builder.functionIds.put(fn.id(), id);
+        builder.orderedFunctions.add(fn.id());
+        for (TypedParam p : fn.params()) {
+            discoverExpr(p.defaultValue(), seenTypes, seenCallables);
+        }
+        discoverExpr(fn.body(), seenTypes, seenCallables);
+    }
+
+    static String jvmDescriptorForEnumValue(
+            org.babblelang.analysis.model.Type valType, PrimitiveKind kind) {
+        if (kind != null && kind.isPrimitive()) {
+            return switch (kind) {
+                case BYTE -> "B";
+                case SHORT -> "S";
+                case INT -> "I";
+                case LONG -> "J";
+                case FLOAT -> "F";
+                case DOUBLE -> "D";
+                case BOOL -> "Z";
+                case CHAR -> "C";
+                case NONE -> "Ljava/lang/Object;";
+            };
+        }
+        if (valType == org.babblelang.analysis.model.Type.STRING) {
+            return "Ljava/lang/String;";
+        }
+        return "Ljava/lang/Object;";
     }
 
     private void collectOverloadFunctionIds(TypedExpr.OverloadLiteral ov, List<Integer> out) {
@@ -349,6 +395,18 @@ final class HirDeclLowerer {
                 }
             }
             int primDefCount = bits;
+            if (decl.isEnum() && decl.typeDescriptor() != null) {
+                int ordIdx = shape.memberIndex("ordinal");
+                if (ordIdx >= 0 && ordIdx < memberKinds.length) {
+                    memberKinds[ordIdx] = PrimitiveKind.INT;
+                }
+                if (decl.typeDescriptor().hasEnumValue()) {
+                    int valIdx = shape.memberIndex("value");
+                    if (valIdx >= 0 && valIdx < memberKinds.length) {
+                        memberKinds[valIdx] = PrimitiveKind.of(decl.typeDescriptor().enumValueType);
+                    }
+                }
+            }
 
             Map<String, Integer> methodFnIds = new LinkedHashMap<>();
             Map<String, List<Integer>> overloadMethodFnIds = new LinkedHashMap<>();
@@ -435,6 +493,44 @@ final class HirDeclLowerer {
                 }
             }
 
+            HirEnumInfo enumInfo = null;
+            if (decl.isEnum() && decl.typeDescriptor() != null) {
+                var desc = decl.typeDescriptor();
+                List<HirEnumInfo.HirEnumConstant> hirConsts =
+                        new ArrayList<>(decl.enumConstants().size());
+                for (int ci = 0; ci < decl.enumConstants().size(); ci++) {
+                    TypedTypeDecl.TypedEnumConstant tc = decl.enumConstants().get(ci);
+                    var dc = ci < desc.enumConstants.size() ? desc.enumConstants.get(ci) : null;
+                    HirExpr initExpr =
+                            tc.initExpr() != null ? builder.lowerExpr(tc.initExpr()) : null;
+                    hirConsts.add(
+                            new HirEnumInfo.HirEnumConstant(
+                                    tc.name(),
+                                    tc.ordinal(),
+                                    initExpr,
+                                    dc != null ? dc.constScalarValue() : null,
+                                    dc != null ? dc.constScalarKind() : PrimitiveKind.NONE,
+                                    dc != null && dc.hasConstNull()));
+                }
+                PrimitiveKind valKind =
+                        desc.hasEnumValue()
+                                ? PrimitiveKind.of(desc.enumValueType)
+                                : PrimitiveKind.NONE;
+                String valDesc =
+                        desc.hasEnumValue()
+                                ? jvmDescriptorForEnumValue(desc.enumValueType, valKind)
+                                : null;
+                enumInfo =
+                        new HirEnumInfo(
+                                hirConsts,
+                                desc.enumAliases,
+                                valKind,
+                                valDesc,
+                                desc.enumValueOrder,
+                                desc.hasEnumValue(),
+                                desc.enumNeedsRuntimeDuplicateCheck);
+            }
+
             return new HirClass(
                     id,
                     isObject,
@@ -457,6 +553,7 @@ final class HirDeclLowerer {
                     lowerStaticBlock(decl),
                     fastRecord,
                     fastConstructorMask,
+                    enumInfo,
                     decl.span().line());
         } finally {
             builder.currentCallableId = savedFn;

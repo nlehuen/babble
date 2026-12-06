@@ -212,7 +212,13 @@ public final class HirRewriter {
                 yield (ns == r.start() && ne == r.end())
                         ? r
                         : new HirExpr.Range(
-                                ns, ne, r.inclusive(), r.elemKind(), r.stringElement(), r.meta());
+                                ns,
+                                ne,
+                                r.inclusive(),
+                                r.elemKind(),
+                                r.stringElement(),
+                                r.enumTypeId(),
+                                r.meta());
             }
             case HirExpr.Logic l -> {
                 HirExpr nl = transform.apply(l.left());
@@ -648,12 +654,42 @@ public final class HirRewriter {
                 HirExpr no = transform.apply(w.operand());
                 yield no == w.operand() ? w : new HirExpr.Widen(no, w.wideningRank(), w.meta());
             }
+            case HirExpr.EnumConstRef e -> {
+                HirExpr nr = e.receiver() != null ? transform.apply(e.receiver()) : null;
+                yield nr == e.receiver()
+                        ? e
+                        : new HirExpr.EnumConstRef(
+                                nr,
+                                e.classId(),
+                                e.typeId(),
+                                e.enumName(),
+                                e.constantName(),
+                                e.ordinal(),
+                                e.meta());
+            }
+            case HirExpr.EnumOp e -> {
+                HirExpr nr = transform.apply(e.receiver());
+                HirExpr na = e.arg() != null ? transform.apply(e.arg()) : null;
+                yield (nr == e.receiver() && na == e.arg())
+                        ? e
+                        : new HirExpr.EnumOp(
+                                e.op(),
+                                nr,
+                                na,
+                                e.typeId(),
+                                e.enumName(),
+                                e.valueKind(),
+                                e.valueJvmDesc(),
+                                e.nothrowOp(),
+                                e.meta());
+            }
         };
     }
 
     public static HirPattern rewritePattern(HirPattern pattern, UnaryOperator<HirExpr> transform) {
         return switch (pattern) {
             case HirPattern.Const c -> c;
+            case HirPattern.BabbleEnumConst e -> e;
             case HirPattern.Wildcard w -> w;
             case HirPattern.TypeTest t -> t;
             case HirPattern.ValueExpr v -> {
@@ -697,6 +733,7 @@ public final class HirRewriter {
                                 r.inclusive(),
                                 r.elemKind(),
                                 r.stringElement(),
+                                r.enumTypeId(),
                                 r.line());
             }
             case HirPattern.Membership m -> {
@@ -929,9 +966,25 @@ public final class HirRewriter {
                     ns = ns.withBody(nsb);
                 }
             }
-            if (np != cls.params() || nb != cls.body() || ctorsChanged || ns != cls.staticBlock()) {
+            org.babblelang.ir.hir.HirEnumInfo ne = cls.enumInfo();
+            if (ne != null) {
+                int cid = cls.id();
+                ne =
+                        ne.rewriteInits(init -> {
+                            List<HirExpr> res = bodyRewriter.rewrite(cid, -1, List.of(init));
+                            return res.size() == 1 ? res.get(0) : init;
+                        });
+            }
+            if (np != cls.params()
+                    || nb != cls.body()
+                    || ctorsChanged
+                    || ns != cls.staticBlock()
+                    || ne != cls.enumInfo()) {
                 changed = true;
                 cls = cls.withBodyAndStatic(np, nb, newCtors, ns);
+                if (ne != cls.enumInfo()) {
+                    cls = cls.withEnumInfo(ne);
+                }
             }
             newClasses.put(e.getKey(), cls);
         }

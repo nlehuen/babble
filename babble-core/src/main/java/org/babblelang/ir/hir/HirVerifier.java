@@ -85,6 +85,20 @@ public final class HirVerifier {
                         module, ctor.body(), -1, 0, new VarTracker(bodyDefined, bodyReads));
                 checkReadsDefined(bodyReads, ctor.ownerId(), bodyDefined, ctorLabel + " body");
             }
+            if (cls.enumInfo() != null) {
+                for (HirEnumInfo.HirEnumConstant c : cls.enumInfo().constants()) {
+                    if (c.ordinal() < 0 || c.ordinal() >= cls.enumInfo().constants().size()) {
+                        throw new IllegalStateException(
+                                "HirVerifier: invalid enum constant ordinal "
+                                        + c.ordinal()
+                                        + " on "
+                                        + cls.shape().name());
+                    }
+                    if (c.initExpr() != null) {
+                        verifyExpr(module, c.initExpr(), -1, 0, null);
+                    }
+                }
+            }
             if (cls.staticBlock() != null) {
                 verifyStatements(module, cls.staticBlock().body(), -1, 0, null);
             }
@@ -585,6 +599,23 @@ public final class HirVerifier {
                 }
                 verifyExpr(module, w.operand(), enclosingFunctionId, loopDepth, vars);
             }
+            case HirExpr.EnumConstRef e -> {
+                if (e.typeId() == null || e.constantName() == null || e.ordinal() < 0) {
+                    throw new IllegalStateException("HirVerifier: invalid EnumConstRef " + e);
+                }
+                if (e.receiver() != null) {
+                    verifyExpr(module, e.receiver(), enclosingFunctionId, loopDepth, vars);
+                }
+            }
+            case HirExpr.EnumOp e -> {
+                if (e.op() == null || e.typeId() == null) {
+                    throw new IllegalStateException("HirVerifier: invalid EnumOp " + e);
+                }
+                verifyExpr(module, e.receiver(), enclosingFunctionId, loopDepth, vars);
+                if (e.arg() != null) {
+                    verifyExpr(module, e.arg(), enclosingFunctionId, loopDepth, vars);
+                }
+            }
         }
     }
 
@@ -599,6 +630,11 @@ public final class HirVerifier {
         }
         switch (pattern) {
             case HirPattern.Const ignored -> {}
+            case HirPattern.BabbleEnumConst e -> {
+                if (e.typeId() == null || e.constantName() == null || e.ordinal() < 0) {
+                    throw new IllegalStateException("HirVerifier: invalid BabbleEnumConst " + e);
+                }
+            }
             case HirPattern.Wildcard ignored -> {}
             case HirPattern.TypeTest ignored -> {}
             case HirPattern.ValueExpr v ->

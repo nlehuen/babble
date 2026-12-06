@@ -1552,6 +1552,7 @@ public final class InlinePass implements HirPass {
         }
         return switch (pat) {
             case HirPattern.Const c -> c;
+            case HirPattern.BabbleEnumConst e -> e;
             case HirPattern.Wildcard w -> w;
             case HirPattern.TypeTest t -> t;
             case HirPattern.ValueExpr v ->
@@ -1658,6 +1659,7 @@ public final class InlinePass implements HirPass {
                             r.inclusive(),
                             r.elemKind(),
                             r.stringElement(),
+                            r.enumTypeId(),
                             r.line());
             case HirPattern.Membership m ->
                     new HirPattern.Membership(
@@ -1744,6 +1746,7 @@ public final class InlinePass implements HirPass {
         }
         return switch (pat) {
             case HirPattern.Const ignored -> 1;
+            case HirPattern.BabbleEnumConst ignored -> 1;
             case HirPattern.Wildcard ignored -> 0;
             case HirPattern.TypeTest ignored -> 1;
             case HirPattern.ValueExpr ignored -> 1;

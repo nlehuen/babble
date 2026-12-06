@@ -37,10 +37,11 @@ import org.babblelang.runtime.jvm.Types;
 import org.babblelang.runtime.jvm.Values;
 
 public class Interpreter extends BabbleBaseVisitor<Object> {
-    private final ScriptRuntime runtime;
+    final ScriptRuntime runtime;
     private final String sourceName;
-    private ScopeAnalysis scopes;
-    private Namespace namespace;
+    ScopeAnalysis scopes;
+    Namespace namespace;
+    private final java.util.Map<String, BabbleClass> enumCache = new java.util.HashMap<>();
     private ParserRuleContext last;
     private BabbleClass activeCtorClass;
     private InterpretedClassBody activeCtorBody;
@@ -191,6 +192,14 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     @Override
+    public Object visitEnumExpression(BabbleParser.EnumExpressionContext ctx) {
+        last = ctx;
+        BabbleClass result = EnumInterpreter.evaluateEnum(this, ctx, enumCache);
+        last = ctx;
+        return result;
+    }
+
+    @Override
     public Object visitInterfaceExpression(BabbleParser.InterfaceExpressionContext ctx) {
         last = ctx;
         BabbleInterface babbleInterface =
@@ -203,7 +212,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return babbleInterface;
     }
 
-    private void runIn(Namespace scope, List<BabbleParser.ExpressionContext> statements) {
+    void runIn(Namespace scope, List<BabbleParser.ExpressionContext> statements) {
         Namespace before = namespace;
         namespace = scope;
         try {
@@ -213,7 +222,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         }
     }
 
-    private Object[] types(BabbleParser.TypeListContext typeList) {
+    Object[] types(BabbleParser.TypeListContext typeList) {
         if (typeList == null) {
             return new Object[0];
         }
@@ -1060,6 +1069,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         boolean inclusive = ctx.op.getType() == BabbleLexer.RANGE;
         // The analysis types both bounds and rejects null or incomparable ones.
         LoweringTargets.RangeTarget target = scopes.lowering().rangeTarget(ctx);
+        if (target.isEnum()) {
+            return org.babblelang.runtime.jvm.Ranges.ofEnumValues(left, right, inclusive);
+        }
         return switch (target.elemKind()) {
             case BYTE ->
                     org.babblelang.runtime.jvm.Ranges.ofByte(
@@ -1844,7 +1856,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return scopes.calls().argumentBinding(ctx) != null ? null : callNames.get(ctx);
     }
 
-    private Object widen(ParserRuleContext ctx, Object value) {
+    Object widen(ParserRuleContext ctx, Object value) {
         int rank = scopes.lowering().numericWideningRank(ctx);
         if (rank >= 0) {
             value = Values.widenNumeric(value, rank);

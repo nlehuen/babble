@@ -39,6 +39,29 @@ public final class WasmLoopEmitter {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int incl = r.inclusive() ? 1 : 0;
+        if (r.isEnum()) {
+            WasmEnumSystem.EnumInfo ei = fe.linker().enums().byTypeId(r.enumTypeId());
+            int sOrd = ctx.newLocal("$erS", WasmValType.I32);
+            int eOrd = ctx.newLocal("$erE", WasmValType.I32);
+            fe.emitBoxed(r.start());
+            c.refCast(ei.ci.structTypeIdx)
+                    .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
+                    .localSet(sOrd);
+            fe.emitBoxed(r.end());
+            c.refCast(ei.ci.structTypeIdx)
+                    .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
+                    .localSet(eOrd);
+            c.i32Const(WasmRangeOpsGen.KIND_ENUM)
+                    .i32Const(incl)
+                    .localGet(sOrd)
+                    .localGet(eOrd)
+                    .i32Const(1)
+                    .i32Const(0)
+                    .call(ei.fnValues())
+                    .structNew(ts.enumRangeType);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
         PrimitiveKind ek = r.elemKind();
         switch (ek) {
             case BYTE, SHORT, INT, CHAR -> {

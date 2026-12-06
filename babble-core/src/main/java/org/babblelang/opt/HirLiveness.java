@@ -619,6 +619,7 @@ public final class HirLiveness {
                 BitSet exnOut) {
             return switch (p) {
                 case HirPattern.Const ignored -> out;
+                case HirPattern.BabbleEnumConst ignored -> out;
                 case HirPattern.Wildcard ignored -> out;
                 case HirPattern.TypeTest ignored -> out;
                 case HirPattern.ValueExpr v ->

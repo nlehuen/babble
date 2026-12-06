@@ -72,6 +72,8 @@ public sealed interface HirExpr
                 HirExpr.FunctionRef,
                 HirExpr.ClassExpr,
                 HirExpr.InterfaceExpr,
+                HirExpr.EnumConstRef,
+                HirExpr.EnumOp,
                 HirExpr.TypeApply,
                 HirExpr.RecordNew,
                 HirExpr.RecordReuse,
@@ -549,10 +551,25 @@ public sealed interface HirExpr
             boolean inclusive,
             PrimitiveKind elemKind,
             boolean stringElement,
+            String enumTypeId,
             ExprMeta meta)
             implements HirExpr {
         public Range {
             elemKind = elemKind != null ? elemKind : PrimitiveKind.NONE;
+        }
+
+        public Range(
+                HirExpr start,
+                HirExpr end,
+                boolean inclusive,
+                PrimitiveKind elemKind,
+                boolean stringElement,
+                ExprMeta meta) {
+            this(start, end, inclusive, elemKind, stringElement, null, meta);
+        }
+
+        public boolean isEnum() {
+            return enumTypeId != null;
         }
     }
 
@@ -997,6 +1014,47 @@ public sealed interface HirExpr
 
         public InterfaceExpr(int interfaceId, ExprMeta meta) {
             this(interfaceId, List.of(), meta);
+        }
+    }
+
+    /**
+     * Direct reference to a Babble {@code enum} constant (or resolved alias) ({@code BIP056-D11}).
+     */
+    record EnumConstRef(
+            HirExpr receiver,
+            int classId,
+            String typeId,
+            String enumName,
+            String constantName,
+            int ordinal,
+            ExprMeta meta)
+            implements HirExpr {}
+
+    /** Built-in target-neutral Babble {@code enum} operations ({@code BIP056-D5}, {@code D11}). */
+    enum EnumOpKind {
+        NAME,
+        ORDINAL,
+        VALUE,
+        VALUES,
+        VALUE_OF,
+        FROM_VALUE,
+        COMPARE_TO
+    }
+
+    /** Built-in enum field read or static/instance helper call ({@code BIP056-D5}, {@code D11}). */
+    record EnumOp(
+            EnumOpKind op,
+            HirExpr receiver,
+            HirExpr arg,
+            String typeId,
+            String enumName,
+            PrimitiveKind valueKind,
+            String valueJvmDesc,
+            boolean nothrowOp,
+            ExprMeta meta)
+            implements HirExpr {
+        public EnumOp {
+            valueKind = valueKind != null ? valueKind : PrimitiveKind.NONE;
         }
     }
 

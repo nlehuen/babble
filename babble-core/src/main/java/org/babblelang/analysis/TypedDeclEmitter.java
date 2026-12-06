@@ -95,6 +95,15 @@ final class TypedDeclEmitter {
             }
             b.typeDeclStack.pop();
             enumConstants = consts;
+            if (en.enumBlock != null) {
+                for (BabbleParser.ExpressionContext e : en.enumBlock.expression()) {
+                    if (e instanceof BabbleParser.DefExpressionContext def
+                            && b.pass.enumConstantDefs.containsKey(def)) {
+                        continue;
+                    }
+                    bodyStmts.add(b.buildExpr(e));
+                }
+            }
         }
         if (bodyBlock != null) {
             for (BabbleParser.ExpressionContext e : bodyBlock.expression()) {

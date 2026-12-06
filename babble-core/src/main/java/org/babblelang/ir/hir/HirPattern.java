@@ -10,6 +10,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
  */
 public sealed interface HirPattern
         permits HirPattern.Const,
+                HirPattern.BabbleEnumConst,
                 HirPattern.ValueExpr,
                 HirPattern.TypeTest,
                 HirPattern.Bind,
@@ -42,6 +43,11 @@ public sealed interface HirPattern
             return value == null && enumClass == null;
         }
     }
+
+    /** Target-neutral canonical Babble {@code enum} constant pattern ({@code BIP056-D11}). */
+    record BabbleEnumConst(
+            String typeId, String enumName, String constantName, int ordinal, int line)
+            implements HirPattern {}
 
     /** Runtime expression value pattern compared via Babble {@code ==}. */
     record ValueExpr(HirExpr expr, int line) implements HirPattern {}
@@ -94,10 +100,26 @@ public sealed interface HirPattern
             boolean inclusive,
             PrimitiveKind elemKind,
             boolean stringElement,
+            String enumTypeId,
             int line)
             implements HirPattern {
         public RangeTest {
             elemKind = elemKind != null ? elemKind : PrimitiveKind.NONE;
+        }
+
+        public RangeTest(
+                HirExpr lo,
+                HirExpr hi,
+                HirExpr step,
+                boolean inclusive,
+                PrimitiveKind elemKind,
+                boolean stringElement,
+                int line) {
+            this(lo, hi, step, inclusive, elemKind, stringElement, null, line);
+        }
+
+        public boolean isEnum() {
+            return enumTypeId != null;
         }
     }
 

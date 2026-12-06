@@ -75,6 +75,7 @@ public final class HirLoweringRules {
     public enum MatchRunKind {
         INT_OR_CHAR,
         ENUM,
+        BABBLE_ENUM,
         STRING
     }
 
@@ -83,10 +84,32 @@ public final class HirLoweringRules {
             int startInclusive,
             int endExclusive,
             Class<?> enumClass,
+            String babbleEnumTypeId,
             boolean scrutineeGuaranteedString,
             int nullArmIndex,
             Map<Integer, Integer> intKeysToArm,
-            Map<String, Integer> stringOrEnumKeysToArm) {}
+            Map<String, Integer> stringOrEnumKeysToArm) {
+        public MatchConstantRun(
+                MatchRunKind kind,
+                int startInclusive,
+                int endExclusive,
+                Class<?> enumClass,
+                boolean scrutineeGuaranteedString,
+                int nullArmIndex,
+                Map<Integer, Integer> intKeysToArm,
+                Map<String, Integer> stringOrEnumKeysToArm) {
+            this(
+                    kind,
+                    startInclusive,
+                    endExclusive,
+                    enumClass,
+                    null,
+                    scrutineeGuaranteedString,
+                    nullArmIndex,
+                    intKeysToArm,
+                    stringOrEnumKeysToArm);
+        }
+    }
 
     public static MatchConstantRun detectMatchConstantRun(
             List<HirExpr.MatchArm> arms,
@@ -105,6 +128,10 @@ public final class HirLoweringRules {
             }
         }
         if (scrutKind == PrimitiveKind.NONE) {
+            MatchConstantRun babbleEnumRun = scanBabbleEnumRun(arms, start);
+            if (babbleEnumRun != null) {
+                return babbleEnumRun;
+            }
             MatchConstantRun enumRun = scanEnumRun(arms, start);
             if (enumRun != null) {
                 return enumRun;
@@ -183,6 +210,79 @@ public final class HirLoweringRules {
         }
         return new MatchConstantRun(
                 MatchRunKind.INT_OR_CHAR, start, end, null, false, -1, keys, Map.of());
+    }
+
+    private static List<HirPattern> collectPureBabbleEnumAlts(HirPattern p) {
+        if (p instanceof HirPattern.BabbleEnumConst
+                || (p instanceof HirPattern.Const c && c.isNull())) {
+            return List.of(p);
+        }
+        if (p instanceof HirPattern.Or o) {
+            List<HirPattern> out = new ArrayList<>(o.alternatives().size());
+            for (HirPattern alt : o.alternatives()) {
+                List<HirPattern> sub = collectPureBabbleEnumAlts(alt);
+                if (sub == null) {
+                    return null;
+                }
+                out.addAll(sub);
+            }
+            return out;
+        }
+        return null;
+    }
+
+    private static MatchConstantRun scanBabbleEnumRun(List<HirExpr.MatchArm> arms, int start) {
+        String enumTypeId = null;
+        TreeMap<Integer, Integer> ordToArm = new TreeMap<>();
+        int nullArm = -1;
+        int end = start;
+        while (end < arms.size()) {
+            HirExpr.MatchArm arm = arms.get(end);
+            if (arm.guard() != null || !arm.boundVars().isEmpty()) {
+                break;
+            }
+            List<HirPattern> alts = collectPureBabbleEnumAlts(arm.pattern());
+            if (alts == null || alts.isEmpty()) {
+                break;
+            }
+            boolean ok = true;
+            for (HirPattern a : alts) {
+                if (a instanceof HirPattern.BabbleEnumConst bec) {
+                    if (enumTypeId == null) {
+                        enumTypeId = bec.typeId();
+                    } else if (!enumTypeId.equals(bec.typeId())) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if (!ok) {
+                break;
+            }
+            for (HirPattern a : alts) {
+                if (a instanceof HirPattern.Const) {
+                    if (nullArm < 0) {
+                        nullArm = end;
+                    }
+                } else if (a instanceof HirPattern.BabbleEnumConst bec) {
+                    ordToArm.putIfAbsent(bec.ordinal(), end);
+                }
+            }
+            end++;
+        }
+        if (enumTypeId == null || ordToArm.size() < MIN_SWITCH_KEYS) {
+            return null;
+        }
+        return new MatchConstantRun(
+                MatchRunKind.BABBLE_ENUM,
+                start,
+                end,
+                null,
+                enumTypeId,
+                false,
+                nullArm,
+                ordToArm,
+                Map.of());
     }
 
     private static MatchConstantRun scanEnumRun(List<HirExpr.MatchArm> arms, int start) {

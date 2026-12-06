@@ -22,6 +22,7 @@ import org.babblelang.ir.hir.HirTypeRef;
 import org.babblelang.ir.hir.HirVar;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Type;
 
@@ -168,8 +169,13 @@ final class HirEmitter {
             if (!cls.hasCompiledClass()) {
                 continue;
             }
-            List<String> parents = new ArrayList<>(1 + cls.implementedJvmInterfaces().size());
-            parents.add(OBJECT);
+            List<String> parents = new ArrayList<>(2 + cls.implementedJvmInterfaces().size());
+            if (cls.isEnum()) {
+                parents.add("java/lang/Enum");
+                parents.add(RUNTIME + "BabbleEnumConstant");
+            } else {
+                parents.add(OBJECT);
+            }
             parents.addAll(cls.implementedJvmInterfaces());
             generatedClassParents.put(cls.jvmName(), List.copyOf(parents));
             ClassGen gen = new ClassGen(this, cls, fbipReusedClassIds.contains(cls.id()));
@@ -579,6 +585,8 @@ final class HirEmitter {
             case HirExpr.FunctionRef f -> emitFunctionRef(f);
             case HirExpr.ClassExpr c -> emitClassExpr(c);
             case HirExpr.InterfaceExpr i -> emitInterfaceExpr(i);
+            case HirExpr.EnumConstRef e -> emitEnumConstRef(e);
+            case HirExpr.EnumOp e -> emitEnumOp(e);
             case HirExpr.TypeApply t -> emitBoxed(t.inner());
             case HirExpr.RecordNew r -> calls.emitRecordNew(r);
             case HirExpr.RecordReuse r -> calls.emitRecordReuse(r);
@@ -846,6 +854,10 @@ final class HirEmitter {
         MethodVisitor mv = ctx.mv;
         HirClass cls = module.clazz(expr.classId());
         ClassGen gen = classGens.get(cls.id());
+        if (cls.isEnum() && gen != null) {
+            emitEnumClassExpr(expr, cls, gen);
+            return;
+        }
         boolean multiCtor = !cls.isObject() && cls.constructors().size() > 1;
         if (multiCtor) {
             classValueMultiCtorArguments(cls);
@@ -931,6 +943,207 @@ final class HirEmitter {
             emitStaticBlock(cls.staticBlock());
         }
         ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitEnumClassExpr(HirExpr.ClassExpr expr, HirClass cls, ClassGen gen) {
+        MethodVisitor mv = ctx.mv;
+        String enumJvm = gen.name;
+        org.babblelang.ir.hir.HirEnumInfo info = cls.enumInfo();
+        Label alreadyInit = new Label();
+        mv.visitFieldInsn(GETSTATIC, enumJvm, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.visitInsn(DUP);
+        mv.visitJumpInsn(IFNONNULL, alreadyInit);
+        mv.visitInsn(POP);
+
+        // 1. Create BabbleClass for this enum (singleton per declaration site).
+        constantPool.emitClassShape(mv, cls.shape());
+        mv.visitVarInsn(ALOAD, ctx.nsLocal);
+        mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+        mv.visitFieldInsn(
+                GETSTATIC, RUNTIME + "EnumRuntime", "CANNOT_INSTANTIATE", "L" + CLASS_BODY + ";");
+        emitTypeRefs(cls.implementedTypes());
+        mv.visitInsn(ACONST_NULL);
+        mv.visitMethodInsn(
+                INVOKESTATIC,
+                CLASSES,
+                "newClass",
+                "(L"
+                        + CLASS_SHAPE
+                        + ";L"
+                        + NAMESPACE
+                        + ";[Ljava/lang/Object;L"
+                        + CLASS_BODY
+                        + ";[Ljava/lang/Object;L"
+                        + INSTANCE_FACTORY
+                        + ";)L"
+                        + BABBLE_CLASS
+                        + ";",
+                false);
+
+        // 2. Bind $babble$class/$babble$rt on all constants and register static members.
+        mv.visitInsn(DUP);
+        mv.visitVarInsn(ALOAD, ctx.rtLocal);
+        mv.visitMethodInsn(
+                INVOKESTATIC,
+                enumJvm,
+                "$bindRuntime",
+                "(L" + BABBLE_CLASS + ";L" + SCRIPT_RUNTIME + ";)V",
+                false);
+
+        // 3. Evaluate runtime constant initializers (when not all compile-time scalar literals).
+        if (info != null && info.hasValue() && !EnumClassGen.allConstInit(info)) {
+            PrimitiveKind valKind = info.valueKind();
+            String valDesc = jvmDescriptor(valKind);
+            String selfDesc = "L" + enumJvm + ";";
+            List<org.babblelang.ir.hir.HirEnumInfo.HirEnumConstant> consts = info.constants();
+            for (org.babblelang.ir.hir.HirEnumInfo.HirEnumConstant c : consts) {
+                if (c.initExpr() != null) {
+                    mv.visitFieldInsn(GETSTATIC, enumJvm, c.name(), selfDesc);
+                    emitAs(c.initExpr(), valKind);
+                    mv.visitFieldInsn(PUTFIELD, enumJvm, "f$value", valDesc);
+                }
+            }
+            if (info.needsRuntimeDuplicateCheck()) {
+                ConstantPool.pushInt(mv, consts.size());
+                mv.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+                for (int i = 0; i < consts.size(); i++) {
+                    mv.visitInsn(DUP);
+                    ConstantPool.pushInt(mv, i);
+                    mv.visitFieldInsn(GETSTATIC, enumJvm, consts.get(i).name(), selfDesc);
+                    mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", valDesc);
+                    if (valKind.isPrimitive()) {
+                        boxOn(mv, valKind);
+                    }
+                    mv.visitInsn(AASTORE);
+                }
+                ctx.line(expr.meta().line());
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        RUNTIME + "EnumRuntime",
+                        "checkUniqueValues",
+                        "([Ljava/lang/Object;)V",
+                        false);
+            }
+        }
+
+        // 4. Run optional static block with constants & statics already bound.
+        emitStaticBlock(cls.staticBlock());
+
+        // 5. Publish cached singleton BabbleClass.
+        mv.visitInsn(DUP);
+        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.visitLabel(alreadyInit);
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    String resolveEnumJvmName(String typeId) {
+        if (typeId == null) {
+            return null;
+        }
+        String jvm = allClassJvmNames.get(typeId);
+        if (jvm != null) {
+            return jvm;
+        }
+        for (HirClass c : module.classes().values()) {
+            if (typeId.equals(c.typeId())) {
+                return c.jvmName();
+            }
+        }
+        return null;
+    }
+
+    private static boolean isPureEnumTypeReceiver(HirExpr recv) {
+        return recv == null
+                || recv instanceof HirExpr.NameRead
+                || recv instanceof HirExpr.VarRead
+                || recv instanceof HirExpr.ThisRef
+                || recv instanceof HirExpr.ModuleExportGet;
+    }
+
+    private void emitEnumConstRef(HirExpr.EnumConstRef e) {
+        MethodVisitor mv = ctx.mv;
+        if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
+            emitExpr(e.receiver());
+            popOn(mv, ctx.stackKind);
+        }
+        String enumJvm =
+                e.classId() >= 0 && classGens.containsKey(e.classId())
+                        ? classGens.get(e.classId()).name
+                        : resolveEnumJvmName(e.typeId());
+        mv.visitFieldInsn(GETSTATIC, enumJvm, e.constantName(), "L" + enumJvm + ";");
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitEnumOp(HirExpr.EnumOp e) {
+        MethodVisitor mv = ctx.mv;
+        String enumJvm = resolveEnumJvmName(e.typeId());
+        switch (e.op()) {
+            case NAME -> {
+                emitBoxed(e.receiver());
+                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+                mv.visitMethodInsn(
+                        INVOKEVIRTUAL, "java/lang/Enum", "name", "()Ljava/lang/String;", false);
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
+            case ORDINAL -> {
+                emitBoxed(e.receiver());
+                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+                mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+                ctx.stackKind = PrimitiveKind.INT;
+            }
+            case VALUE -> {
+                emitBoxed(e.receiver());
+                mv.visitTypeInsn(CHECKCAST, enumJvm);
+                mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", jvmDescriptor(e.valueKind()));
+                ctx.stackKind = e.valueKind();
+            }
+            case VALUES -> {
+                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
+                    emitExpr(e.receiver());
+                    popOn(mv, ctx.stackKind);
+                }
+                mv.visitMethodInsn(INVOKESTATIC, enumJvm, "m$values", "()Ljava/util/List;", false);
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
+            case VALUE_OF -> {
+                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
+                    emitExpr(e.receiver());
+                    popOn(mv, ctx.stackKind);
+                }
+                emitBoxed(e.arg());
+                mv.visitTypeInsn(CHECKCAST, "java/lang/String");
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        enumJvm,
+                        "m$valueOf",
+                        "(Ljava/lang/String;)L" + enumJvm + ";",
+                        false);
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
+            case FROM_VALUE -> {
+                if (e.receiver() != null && !isPureEnumTypeReceiver(e.receiver())) {
+                    emitExpr(e.receiver());
+                    popOn(mv, ctx.stackKind);
+                }
+                emitAs(e.arg(), e.valueKind());
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        enumJvm,
+                        "m$fromValue",
+                        "(" + jvmDescriptor(e.valueKind()) + ")L" + enumJvm + ";",
+                        false);
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
+            case COMPARE_TO -> {
+                emitBoxed(e.receiver());
+                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+                emitBoxed(e.arg());
+                mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+                mv.visitMethodInsn(
+                        INVOKEVIRTUAL, "java/lang/Enum", "compareTo", "(Ljava/lang/Enum;)I", false);
+                ctx.stackKind = PrimitiveKind.INT;
+            }
+        }
     }
 
     private void classValueArguments(HirClass cls) {

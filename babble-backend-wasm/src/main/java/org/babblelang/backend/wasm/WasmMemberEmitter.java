@@ -41,6 +41,10 @@ public final class WasmMemberEmitter {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci = objects.classByLocal(ctx.modInfo.index, ce.classId());
+        if (ci.hir.isEnum()) {
+            linker.enums().emitEnumClassExpr(fe, this, ci, ce.meta().line());
+            return;
+        }
         if (ci.perEval) {
             emitPerEvalClassExpr(ci, ce.meta().line());
             return;
@@ -315,7 +319,7 @@ public final class WasmMemberEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitStaticBlockBody(
+    void emitStaticBlockBody(
             WasmObjectSystem.ClassInfo staticOwner,
             HirStaticBlock sb,
             int staticArrLocal,

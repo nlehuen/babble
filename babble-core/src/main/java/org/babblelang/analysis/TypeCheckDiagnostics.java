@@ -322,6 +322,9 @@ final class TypeCheckDiagnostics {
 
             @Override
             public Void visitDefExpression(BabbleParser.DefExpressionContext def) {
+                if (checker.pass.enumConstantDefs.containsKey(def)) {
+                    return super.visitDefExpression(def);
+                }
                 if (def.type() == null && !checker.walk.failedDefs.contains(def)) {
                     LoweringTargets.DefKind kind =
                             checker.pass.analysis.lowering().defTarget(def).kind();

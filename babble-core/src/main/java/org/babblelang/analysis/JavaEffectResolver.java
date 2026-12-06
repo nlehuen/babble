@@ -708,6 +708,17 @@ final class JavaEffectResolver {
                     false,
                     true);
         }
+        if (left instanceof Type.Instance li
+                && right instanceof Type.Instance ri
+                && li.descriptor().isEnum()
+                && li.descriptor().id.equals(ri.descriptor().id)) {
+            return EffectSet.ofInferred(
+                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    false,
+                    true,
+                    false,
+                    true);
+        }
         if (left instanceof Type.JavaInstance ji) {
             Method cmp = lookupPublicMethod(ji.type(), "compareTo", ji.type());
             if (cmp == null) {

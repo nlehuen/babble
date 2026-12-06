@@ -154,6 +154,31 @@ final class MatchEmitter {
                 }
                 emitIntSwitch(mv, keys, targets, afterRun);
             }
+            case BABBLE_ENUM -> {
+                String enumInternal = emitter.resolveEnumJvmName(run.babbleEnumTypeId());
+                Label nullLabel =
+                        run.nullArmIndex() >= 0
+                                ? armLabels[run.nullArmIndex() - run.startInclusive()]
+                                : afterRun;
+                mv.visitVarInsn(ALOAD, scrutSlot);
+                mv.visitJumpInsn(IFNULL, nullLabel);
+                mv.visitVarInsn(ALOAD, scrutSlot);
+                mv.visitTypeInsn(INSTANCEOF, enumInternal);
+                mv.visitJumpInsn(IFEQ, afterRun);
+                mv.visitVarInsn(ALOAD, scrutSlot);
+                mv.visitTypeInsn(CHECKCAST, enumInternal);
+                mv.visitMethodInsn(INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
+                int count = run.intKeysToArm().size();
+                int[] keys = new int[count];
+                Label[] targets = new Label[count];
+                int idx = 0;
+                for (Map.Entry<Integer, Integer> e : run.intKeysToArm().entrySet()) {
+                    keys[idx] = e.getKey();
+                    targets[idx] = armLabels[e.getValue() - run.startInclusive()];
+                    idx++;
+                }
+                emitIntSwitch(mv, keys, targets, afterRun);
+            }
             case ENUM -> {
                 String enumInternal = run.enumClass().getName().replace('.', '/');
                 Label nullLabel =
@@ -267,6 +292,8 @@ final class MatchEmitter {
         switch (pattern) {
             case HirPattern.Wildcard ignored -> {}
             case HirPattern.Const pc -> emitConstTest(pc, valSlot, valKind, failLabel);
+            case HirPattern.BabbleEnumConst bec ->
+                    emitBabbleEnumConstTest(bec, valSlot, valKind, failLabel);
             case HirPattern.ValueExpr ve ->
                     emitValueEqualityTest(ve.expr(), valSlot, valKind, false, failLabel);
             case HirPattern.TypeTest tt -> emitTypeTest(tt, valSlot, valKind, failLabel);
@@ -540,6 +567,19 @@ final class MatchEmitter {
         };
     }
 
+    private void emitBabbleEnumConstTest(
+            HirPattern.BabbleEnumConst bec, int valSlot, PrimitiveKind valKind, Label failLabel) {
+        MethodVisitor mv = ctx().mv;
+        if (valKind.isPrimitive()) {
+            mv.visitJumpInsn(GOTO, failLabel);
+            return;
+        }
+        String enumInternal = emitter.resolveEnumJvmName(bec.typeId());
+        mv.visitVarInsn(ALOAD, valSlot);
+        mv.visitFieldInsn(GETSTATIC, enumInternal, bec.constantName(), "L" + enumInternal + ";");
+        mv.visitJumpInsn(IF_ACMPNE, failLabel);
+    }
+
     private void emitConstTest(
             HirPattern.Const pc, int valSlot, PrimitiveKind valKind, Label failLabel) {
         MethodVisitor mv = ctx().mv;
@@ -747,6 +787,54 @@ final class MatchEmitter {
             HirPattern.RangeTest rt, int valSlot, PrimitiveKind valKind, Label failLabel) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        if (rt.isEnum()) {
+            String enumInternal = emitter.resolveEnumJvmName(rt.enumTypeId());
+            int loLocal = c.newLocal(PrimitiveKind.INT);
+            int hiLocal = c.newLocal(PrimitiveKind.INT);
+            emitter.emitBoxed(rt.lo());
+            mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+            mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+            mv.visitVarInsn(ISTORE, loLocal);
+            emitter.emitBoxed(rt.hi());
+            mv.visitTypeInsn(CHECKCAST, "java/lang/Enum");
+            mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+            mv.visitVarInsn(ISTORE, hiLocal);
+            int stepLocal = -1;
+            if (rt.step() != null) {
+                stepLocal = c.newLocal(PrimitiveKind.INT);
+                emitter.emitAs(rt.step(), PrimitiveKind.INT);
+                c.line(rt.line());
+                mv.visitMethodInsn(INVOKESTATIC, RANGE_CLASS, "validateStep", "(I)I", true);
+                mv.visitVarInsn(ISTORE, stepLocal);
+            }
+            if (valKind.isPrimitive()) {
+                mv.visitJumpInsn(GOTO, failLabel);
+                return;
+            }
+            mv.visitVarInsn(ALOAD, valSlot);
+            mv.visitTypeInsn(INSTANCEOF, enumInternal);
+            mv.visitJumpInsn(IFEQ, failLabel);
+            int ordLocal = c.newLocal(PrimitiveKind.INT);
+            mv.visitVarInsn(ALOAD, valSlot);
+            mv.visitTypeInsn(CHECKCAST, enumInternal);
+            mv.visitMethodInsn(INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
+            mv.visitVarInsn(ISTORE, ordLocal);
+            mv.visitVarInsn(ILOAD, ordLocal);
+            mv.visitVarInsn(ILOAD, loLocal);
+            mv.visitJumpInsn(IF_ICMPLT, failLabel);
+            mv.visitVarInsn(ILOAD, ordLocal);
+            mv.visitVarInsn(ILOAD, hiLocal);
+            mv.visitJumpInsn(rt.inclusive() ? IF_ICMPGT : IF_ICMPGE, failLabel);
+            if (stepLocal >= 0) {
+                mv.visitVarInsn(ILOAD, ordLocal);
+                mv.visitVarInsn(ILOAD, loLocal);
+                mv.visitInsn(ISUB);
+                mv.visitVarInsn(ILOAD, stepLocal);
+                mv.visitInsn(IREM);
+                mv.visitJumpInsn(IFNE, failLabel);
+            }
+            return;
+        }
         PrimitiveKind ek = rt.elemKind();
         if (valKind.isPrimitive() && ek.isPrimitive() && ek != PrimitiveKind.BOOL) {
             PrimitiveKind cmpKind =

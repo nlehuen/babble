@@ -333,6 +333,10 @@ public final class HirEffectAnalysis {
             case HirExpr.CoreCollectionRef ignored -> IrEffect.PURE_NOTHROW;
             case HirExpr.CoreExceptionRef ignored -> IrEffect.PURE_NOTHROW;
             case HirExpr.FunctionRef ignored -> IrEffect.PURE_NOTHROW;
+            case HirExpr.EnumConstRef ignored ->
+                    hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+            case HirExpr.EnumOp op ->
+                    (op.nothrowOp() && !hasCheck) ? IrEffect.PURE_NOTHROW : IrEffect.PURE_MAY_THROW;
             case HirExpr.IntParseFallback ignored -> IrEffect.PURE_MAY_THROW;
             case HirExpr.ThisRef t ->
                     t.var() != null ? varReadEffect(t.var(), hasCheck) : IrEffect.READ_SHARED_THROW;

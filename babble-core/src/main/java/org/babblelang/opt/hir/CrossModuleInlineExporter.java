@@ -538,6 +538,20 @@ final class CrossModuleInlineExporter {
                     }
                 }
             }
+            case HirExpr.EnumConstRef ignored -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.EnumOp ignored -> {
+                ok[0] = false;
+                return;
+            }
+            case HirExpr.Range r -> {
+                if (r.isEnum()) {
+                    ok[0] = false;
+                    return;
+                }
+            }
             default -> {}
         }
         HirRewriter.rewriteChildren(
@@ -566,10 +580,11 @@ final class CrossModuleInlineExporter {
         }
         return switch (pat) {
             case HirPattern.Const ignored -> true;
+            case HirPattern.BabbleEnumConst ignored -> false;
             case HirPattern.Wildcard ignored -> true;
             case HirPattern.ValueExpr ignored -> true;
             case HirPattern.Relational ignored -> true;
-            case HirPattern.RangeTest ignored -> true;
+            case HirPattern.RangeTest r -> !r.isEnum();
             case HirPattern.Membership ignored -> true;
             case HirPattern.TypeTest t ->
                     t.builtin() != null

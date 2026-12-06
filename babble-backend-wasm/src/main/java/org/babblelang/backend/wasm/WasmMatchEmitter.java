@@ -99,6 +99,12 @@ final class WasmMatchEmitter {
                 i += intRun.armCount;
                 continue;
             }
+            BabbleEnumRun enumRun = tryCollectBabbleEnumRun(arms, i, sk);
+            if (enumRun != null) {
+                emitBabbleEnumBrTableRun(arms, i, enumRun, scrLocal, resKind, doneDepth);
+                i += enumRun.ordRun.armCount;
+                continue;
+            }
             StringRun strRun = tryCollectStringRun(arms, i, sk);
             if (strRun != null) {
                 emitStringHashRun(arms, i, strRun, scrLocal, resKind, doneDepth);
@@ -170,6 +176,107 @@ final class WasmMatchEmitter {
     // ---------------------------------------------------------------- dense integer/char br_table
 
     private record IntRun(int armCount, int min, int max, Map<Integer, Integer> keyToArmOffset) {}
+
+    private record BabbleEnumRun(String typeId, IntRun ordRun) {}
+
+    private BabbleEnumRun tryCollectBabbleEnumRun(
+            List<HirExpr.MatchArm> arms, int start, PrimitiveKind sk) {
+        if (sk != PrimitiveKind.NONE) {
+            return null;
+        }
+        String enumTypeId = null;
+        Map<Integer, Integer> keyToOffset = new LinkedHashMap<>();
+        int min = Integer.MAX_VALUE;
+        int max = Integer.MIN_VALUE;
+        int count = 0;
+        for (int idx = start; idx < arms.size(); idx++) {
+            HirExpr.MatchArm arm = arms.get(idx);
+            if (arm.guard() != null || !arm.boundVars().isEmpty()) {
+                break;
+            }
+            List<HirPattern.BabbleEnumConst> consts = extractBabbleEnumConsts(arm.pattern());
+            if (consts == null || consts.isEmpty()) {
+                break;
+            }
+            boolean ok = true;
+            for (HirPattern.BabbleEnumConst bec : consts) {
+                if (enumTypeId == null) {
+                    enumTypeId = bec.typeId();
+                } else if (!enumTypeId.equals(bec.typeId())) {
+                    ok = false;
+                    break;
+                }
+                if (keyToOffset.containsKey(bec.ordinal())) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) {
+                break;
+            }
+            int nextMin = min;
+            int nextMax = max;
+            for (HirPattern.BabbleEnumConst bec : consts) {
+                if (bec.ordinal() < nextMin) nextMin = bec.ordinal();
+                if (bec.ordinal() > nextMax) nextMax = bec.ordinal();
+            }
+            long span = (long) nextMax - (long) nextMin + 1L;
+            if (span > MAX_BR_TABLE_SPAN) {
+                break;
+            }
+            for (HirPattern.BabbleEnumConst bec : consts) {
+                keyToOffset.put(bec.ordinal(), count);
+            }
+            min = nextMin;
+            max = nextMax;
+            count++;
+        }
+        if (enumTypeId == null
+                || keyToOffset.size() < org.babblelang.ir.hir.HirLoweringRules.MIN_SWITCH_KEYS) {
+            return null;
+        }
+        return new BabbleEnumRun(enumTypeId, new IntRun(count, min, max, keyToOffset));
+    }
+
+    private static List<HirPattern.BabbleEnumConst> extractBabbleEnumConsts(HirPattern p) {
+        if (p instanceof HirPattern.BabbleEnumConst bec) {
+            return List.of(bec);
+        }
+        if (p instanceof HirPattern.Or o) {
+            List<HirPattern.BabbleEnumConst> out = new ArrayList<>();
+            for (HirPattern alt : o.alternatives()) {
+                List<HirPattern.BabbleEnumConst> sub = extractBabbleEnumConsts(alt);
+                if (sub == null) {
+                    return null;
+                }
+                out.addAll(sub);
+            }
+            return out;
+        }
+        return null;
+    }
+
+    private void emitBabbleEnumBrTableRun(
+            List<HirExpr.MatchArm> arms,
+            int start,
+            BabbleEnumRun run,
+            int scrLocal,
+            PrimitiveKind resKind,
+            int doneDepth) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        WasmEnumSystem.EnumInfo ei = linker.enums().byTypeId(run.typeId);
+        int ordLocal = ctx.newLocal("$eOrd", WasmValType.I32);
+        c.localGet(scrLocal).refTest(ei.ci.structTypeIdx).if_();
+        ctx.pushBlock("enum_sw");
+        c.localGet(scrLocal)
+                .refCast(ei.ci.structTypeIdx)
+                .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
+                .localSet(ordLocal);
+        emitIntBrTableRun(arms, start, run.ordRun, ordLocal, resKind, doneDepth);
+        ctx.popBlock();
+        c.end();
+    }
 
     private static IntRun tryCollectIntRun(
             List<HirExpr.MatchArm> arms, int start, PrimitiveKind sk) {
@@ -439,6 +546,8 @@ final class WasmMatchEmitter {
         switch (pat) {
             case HirPattern.Wildcard w -> c.i32Const(1);
             case HirPattern.Const cst -> emitConstPattern(cst, valLocal, valKind);
+            case HirPattern.BabbleEnumConst bec ->
+                    emitBabbleEnumConstPattern(bec, valLocal, valKind);
             case HirPattern.ValueExpr ve -> emitValueExprPattern(ve, valLocal, valKind);
             case HirPattern.TypeTest tt -> emitTypeTestPattern(tt, valLocal, valKind);
             case HirPattern.Bind b -> {
@@ -465,6 +574,19 @@ final class WasmMatchEmitter {
             case HirPattern.SequenceDestructure sd ->
                     emitSequenceDestructure(sd, valLocal, valKind);
         }
+    }
+
+    private void emitBabbleEnumConstPattern(
+            HirPattern.BabbleEnumConst bec, int valLocal, PrimitiveKind valKind) {
+        WasmCodeBuilder c = fe.ctx().code;
+        if (valKind.isPrimitive()) {
+            c.i32Const(0);
+            return;
+        }
+        WasmEnumSystem.EnumInfo ei = linker.enums().byTypeId(bec.typeId());
+        c.localGet(valLocal)
+                .globalGet(ei.constGlobals[bec.ordinal()])
+                .op(WasmInstr.SimpleOp.REF_EQ);
     }
 
     private void emitRecordDestructure(
@@ -878,6 +1000,38 @@ final class WasmMatchEmitter {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int line = rp.line();
+        if (rp.isEnum()) {
+            WasmEnumSystem.EnumInfo ei = linker.enums().byTypeId(rp.enumTypeId());
+            int lo = ctx.newLocal("$erLo", WasmValType.I32);
+            int hi = ctx.newLocal("$erHi", WasmValType.I32);
+            int step = -1;
+            fe.emitBoxed(rp.lo());
+            c.refCast(ei.ci.structTypeIdx)
+                    .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
+                    .localSet(lo);
+            fe.emitBoxed(rp.hi());
+            c.refCast(ei.ci.structTypeIdx)
+                    .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
+                    .localSet(hi);
+            if (rp.step() != null) {
+                step = ctx.newLocal("$erStep", WasmValType.I32);
+                fe.emitAs(rp.step(), PrimitiveKind.INT);
+                c.i32Const(line).call(ranges.fnValidateStepInt).localSet(step);
+            }
+            if (valKind.isPrimitive()) {
+                c.i32Const(0);
+                return;
+            }
+            int ord = ctx.newLocal("$erVal", WasmValType.I32);
+            c.localGet(valLocal).refTest(ei.ci.structTypeIdx).if_(WasmValType.I32);
+            c.localGet(valLocal)
+                    .refCast(ei.ci.structTypeIdx)
+                    .structGet(ei.ci.structTypeIdx, ei.ordinalFieldIdx)
+                    .localSet(ord);
+            emitIntRangeCheck(ord, lo, hi, step, rp.inclusive());
+            c.else_().i32Const(0).end();
+            return;
+        }
         PrimitiveKind ek = rp.elemKind();
         if (ek == PrimitiveKind.BYTE
                 || ek == PrimitiveKind.SHORT

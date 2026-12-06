@@ -625,6 +625,7 @@ public final class ScalarReplacePass implements HirPass {
         }
         switch (pattern) {
             case org.babblelang.ir.hir.HirPattern.Const ignored -> {}
+            case org.babblelang.ir.hir.HirPattern.BabbleEnumConst ignored -> {}
             case org.babblelang.ir.hir.HirPattern.Wildcard ignored -> {}
             case org.babblelang.ir.hir.HirPattern.TypeTest ignored -> {}
             case org.babblelang.ir.hir.HirPattern.ValueExpr v ->

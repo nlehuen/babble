@@ -479,12 +479,14 @@ public final class HirBuilder {
                 LoweringTargets.RangeTarget rt = lowering.rangeTarget(range.nodeId());
                 PrimitiveKind elemKind = rt != null ? rt.elemKind() : PrimitiveKind.NONE;
                 boolean stringElem = rt != null && rt.stringElement();
+                String enumTypeId = rt != null ? rt.enumTypeId() : null;
                 yield new HirExpr.Range(
                         lowerExpr(range.start()),
                         lowerExpr(range.end()),
                         !range.exclusive(),
                         elemKind,
                         stringElem,
+                        enumTypeId,
                         metaOf(range));
             }
             case TypedExpr.CallBabble cb ->
@@ -530,9 +532,19 @@ public final class HirBuilder {
                 }
                 yield new HirExpr.ClassExpr(classIds.get(tde.typeDeclId()), refs, metaOf(tde));
             }
-            case TypedExpr.BabbleEnumConstRef er ->
-                    throw new UnsupportedOperationException(
-                            "Enum HIR lowering pending BIP056-P3: " + er.constantName());
+            case TypedExpr.BabbleEnumConstRef er -> {
+                var ed = er.enumDescriptor();
+                Integer localCid = localClassIdsByShapeId.get(ed.id);
+                HirExpr recv = er.receiver() != null ? lowerExpr(er.receiver()) : null;
+                yield new HirExpr.EnumConstRef(
+                        recv,
+                        localCid != null ? localCid : -1,
+                        ed.id,
+                        ed.name,
+                        er.constantName(),
+                        er.ordinal(),
+                        metaOf(er));
+            }
             case TypedExpr.Widen w -> lowerExprCore(w.expr());
         };
     }
@@ -740,6 +752,54 @@ public final class HirBuilder {
                     case ">" -> HirExpr.BinaryOp.GT;
                     default -> throw new IllegalStateException("Bad op: " + bin.op());
                 };
+        if ((op == HirExpr.BinaryOp.LT
+                        || op == HirExpr.BinaryOp.LTE
+                        || op == HirExpr.BinaryOp.GT
+                        || op == HirExpr.BinaryOp.GTE)
+                && bin.left().type() instanceof org.babblelang.analysis.model.Type.Instance li
+                && bin.right().type() instanceof org.babblelang.analysis.model.Type.Instance ri
+                && li.descriptor().isEnum()
+                && li.descriptor() == ri.descriptor()) {
+            var ed = li.descriptor();
+            ExprMeta ordMeta =
+                    new ExprMeta(
+                            bin.span().line(),
+                            PrimitiveKind.INT,
+                            0,
+                            null,
+                            EffectSet.EMPTY,
+                            true,
+                            false);
+            HirExpr leftOrd =
+                    new HirExpr.EnumOp(
+                            HirExpr.EnumOpKind.ORDINAL,
+                            lowerExpr(bin.left()),
+                            null,
+                            ed.id,
+                            ed.name,
+                            PrimitiveKind.INT,
+                            "I",
+                            true,
+                            ordMeta);
+            HirExpr rightOrd =
+                    new HirExpr.EnumOp(
+                            HirExpr.EnumOpKind.ORDINAL,
+                            lowerExpr(bin.right()),
+                            null,
+                            ed.id,
+                            ed.name,
+                            PrimitiveKind.INT,
+                            "I",
+                            true,
+                            ordMeta);
+            return new HirExpr.Binary(
+                    op,
+                    leftOrd,
+                    rightOrd,
+                    tree.textOf(bin.leftSpan()),
+                    tree.textOf(bin.rightSpan()),
+                    metaOf(bin));
+        }
         return new HirExpr.Binary(
                 op,
                 lowerExpr(bin.left()),
@@ -1008,6 +1068,48 @@ public final class HirBuilder {
         LoweringTargets.ModuleExportTarget exportTarget = lowering.moduleExportTarget(fr.nodeId());
         if (exportTarget != null) {
             return new HirExpr.ModuleExportGet(lowerExpr(fr.receiver()), exportTarget, metaOf(fr));
+        }
+        if (fr.receiver().type() instanceof org.babblelang.analysis.model.Type.Instance inst
+                && inst.descriptor().isEnum()) {
+            var ed = inst.descriptor();
+            if ("name".equals(fr.fieldName())) {
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.NAME,
+                        lowerExpr(fr.receiver()),
+                        null,
+                        ed.id,
+                        ed.name,
+                        PrimitiveKind.NONE,
+                        "Ljava/lang/String;",
+                        true,
+                        metaOf(fr));
+            }
+            if ("ordinal".equals(fr.fieldName())) {
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.ORDINAL,
+                        lowerExpr(fr.receiver()),
+                        null,
+                        ed.id,
+                        ed.name,
+                        PrimitiveKind.INT,
+                        "I",
+                        true,
+                        metaOf(fr));
+            }
+            if ("value".equals(fr.fieldName()) && ed.hasEnumValue()) {
+                PrimitiveKind vk = PrimitiveKind.of(ed.enumValueType);
+                String vDesc = HirDeclLowerer.jvmDescriptorForEnumValue(ed.enumValueType, vk);
+                return new HirExpr.EnumOp(
+                        HirExpr.EnumOpKind.VALUE,
+                        lowerExpr(fr.receiver()),
+                        null,
+                        ed.id,
+                        ed.name,
+                        vk,
+                        vDesc,
+                        true,
+                        metaOf(fr));
+            }
         }
         if (fr.receiver() instanceof TypedExpr.ThisRef thisRef) {
             return lowerThisFieldGet(fr, thisRef, fr.fieldName());

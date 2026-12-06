@@ -204,6 +204,11 @@ public final class HirCanonicalPrinter {
             }
             norm.scanList(ctor.body());
         }
+        if (cls.enumInfo() != null) {
+            for (HirEnumInfo.HirEnumConstant c : cls.enumInfo().constants()) {
+                norm.scanExpr(c.initExpr());
+            }
+        }
         if (cls.staticBlock() != null) {
             norm.scanList(cls.staticBlock().body());
         }
@@ -268,6 +273,18 @@ public final class HirCanonicalPrinter {
                 sb.append('\n');
                 indent(sb, indent + 2);
                 printExpr(sb, stmt, norm, indent + 2);
+            }
+        }
+        if (cls.enumInfo() != null) {
+            for (HirEnumInfo.HirEnumConstant c : cls.enumInfo().constants()) {
+                sb.append('\n');
+                indent(sb, indent + 1);
+                sb.append("(enum-const ").append(c.name()).append('#').append(c.ordinal());
+                if (c.initExpr() != null) {
+                    sb.append(' ');
+                    printExpr(sb, c.initExpr(), norm, indent + 2);
+                }
+                sb.append(')');
             }
         }
         if (cls.staticBlock() != null && !cls.staticBlock().body().isEmpty()) {
@@ -949,6 +966,25 @@ public final class HirCanonicalPrinter {
                     sb.append("(class-ref ").append(norm.classRef(c.classId())).append(')');
             case HirExpr.InterfaceExpr i ->
                     sb.append("(iface-ref ").append(norm.ifaceRef(i.interfaceId())).append(')');
+            case HirExpr.EnumConstRef e ->
+                    sb.append("(enum-const ")
+                            .append(e.enumName())
+                            .append('.')
+                            .append(e.constantName())
+                            .append('#')
+                            .append(e.ordinal())
+                            .append(')');
+            case HirExpr.EnumOp e -> {
+                sb.append("(enum-op.")
+                        .append(e.op().name().toLowerCase(java.util.Locale.ROOT))
+                        .append(' ');
+                printExpr(sb, e.receiver(), norm, indent + 1);
+                if (e.arg() != null) {
+                    sb.append(' ');
+                    printExpr(sb, e.arg(), norm, indent + 1);
+                }
+                sb.append(')');
+            }
             case HirExpr.TypeApply t -> {
                 sb.append("(type-apply ");
                 printExpr(sb, t.inner(), norm, indent + 1);
@@ -1056,6 +1092,14 @@ public final class HirCanonicalPrinter {
                     sb.append(c.value()).append(':').append(kindTag(c.kind()));
                 }
             }
+            case HirPattern.BabbleEnumConst e ->
+                    sb.append("(babble-enum ")
+                            .append(e.enumName())
+                            .append('.')
+                            .append(e.constantName())
+                            .append('#')
+                            .append(e.ordinal())
+                            .append(')');
             case HirPattern.Wildcard ignored -> sb.append('_');
             case HirPattern.ValueExpr v -> printExpr(sb, v.expr(), norm, indent);
             case HirPattern.TypeTest t -> {
@@ -1309,6 +1353,7 @@ public final class HirCanonicalPrinter {
             }
             switch (pattern) {
                 case HirPattern.Const ignored -> {}
+                case HirPattern.BabbleEnumConst ignored -> {}
                 case HirPattern.Wildcard ignored -> {}
                 case HirPattern.TypeTest ignored -> {}
                 case HirPattern.ValueExpr v -> scanExpr(v.expr());
@@ -1393,6 +1438,11 @@ public final class HirCanonicalPrinter {
                     scanList(op.args());
                 }
                 case HirExpr.ModuleExportGet g -> scanExpr(g.receiver());
+                case HirExpr.EnumConstRef e -> scanExpr(e.receiver());
+                case HirExpr.EnumOp e -> {
+                    scanExpr(e.receiver());
+                    scanExpr(e.arg());
+                }
                 case HirExpr.DynamicSelect s -> scanExpr(s.receiver());
                 case HirExpr.Unary u -> scanExpr(u.operand());
                 case HirExpr.Binary b -> {

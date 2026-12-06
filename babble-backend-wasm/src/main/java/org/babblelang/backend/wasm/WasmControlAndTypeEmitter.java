@@ -202,7 +202,32 @@ final class WasmControlAndTypeEmitter {
                                 .op(WasmInstr.SimpleOp.I32_OR)
                                 .localGet(valLocal)
                                 .refTest(ts.longRangeType)
+                                .op(WasmInstr.SimpleOp.I32_OR)
+                                .localGet(valLocal)
+                                .refTest(ts.enumRangeType)
                                 .op(WasmInstr.SimpleOp.I32_OR);
+                    }
+                    case "java.lang.Comparable" -> {
+                        c.localGet(valLocal)
+                                .refTest(ts.stringType)
+                                .localGet(valLocal)
+                                .refTest(ts.boxBoolType)
+                                .op(WasmInstr.SimpleOp.I32_OR)
+                                .localGet(valLocal)
+                                .refTest(ts.boxCharType)
+                                .op(WasmInstr.SimpleOp.I32_OR)
+                                .localGet(valLocal)
+                                .call(rt.fnNumRank)
+                                .i32Const(0)
+                                .op(WasmInstr.SimpleOp.I32_GE_S)
+                                .op(WasmInstr.SimpleOp.I32_OR);
+                        for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+                            if (ci.hir.javaInterfaces().contains(Comparable.class)) {
+                                c.localGet(valLocal)
+                                        .refTest(ci.structTypeIdx)
+                                        .op(WasmInstr.SimpleOp.I32_OR);
+                            }
+                        }
                     }
                     case "java.util.Iterator" ->
                             c.localGet(valLocal)
@@ -234,7 +259,7 @@ final class WasmControlAndTypeEmitter {
                                 case LONG_RANGE -> c.localGet(valLocal).refTest(ts.longRangeType);
                                 case DOUBLE_RANGE ->
                                         c.localGet(valLocal).refTest(ts.doubleRangeType);
-                                case ENUM_RANGE -> c.localGet(valLocal).refTest(ts.rangeBaseType);
+                                case ENUM_RANGE -> c.localGet(valLocal).refTest(ts.enumRangeType);
                                 case COMPARABLE_RANGE ->
                                         c.localGet(valLocal).refTest(ts.stringRangeType);
                                 case EXCEPTION -> emitBabbleExnOnlyTest(c, valLocal);

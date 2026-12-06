@@ -44,6 +44,7 @@ final class HirTreeRewrite {
     static HirPattern rewritePattern(HirPattern p, UnaryOperator<HirExpr> fn) {
         return switch (p) {
             case HirPattern.Const c -> c;
+            case HirPattern.BabbleEnumConst e -> e;
             case HirPattern.Wildcard w -> w;
             case HirPattern.TypeTest t -> t;
             case HirPattern.ValueExpr v -> {
@@ -87,6 +88,7 @@ final class HirTreeRewrite {
                                 r.inclusive(),
                                 r.elemKind(),
                                 r.stringElement(),
+                                r.enumTypeId(),
                                 r.line());
             }
             case HirPattern.Membership m -> {
@@ -331,7 +333,13 @@ final class HirTreeRewrite {
                 yield (ns == r.start() && ne == r.end())
                         ? r
                         : new HirExpr.Range(
-                                ns, ne, r.inclusive(), r.elemKind(), r.stringElement(), r.meta());
+                                ns,
+                                ne,
+                                r.inclusive(),
+                                r.elemKind(),
+                                r.stringElement(),
+                                r.enumTypeId(),
+                                r.meta());
             }
             case HirExpr.Logic l -> {
                 HirExpr nl = fn.apply(l.left());
@@ -767,6 +775,35 @@ final class HirTreeRewrite {
                 HirExpr no = fn.apply(w.operand());
                 yield no == w.operand() ? w : new HirExpr.Widen(no, w.wideningRank(), w.meta());
             }
+            case HirExpr.EnumConstRef e -> {
+                HirExpr nr = e.receiver() != null ? fn.apply(e.receiver()) : null;
+                yield nr == e.receiver()
+                        ? e
+                        : new HirExpr.EnumConstRef(
+                                nr,
+                                e.classId(),
+                                e.typeId(),
+                                e.enumName(),
+                                e.constantName(),
+                                e.ordinal(),
+                                e.meta());
+            }
+            case HirExpr.EnumOp e -> {
+                HirExpr nr = fn.apply(e.receiver());
+                HirExpr na = e.arg() != null ? fn.apply(e.arg()) : null;
+                yield (nr == e.receiver() && na == e.arg())
+                        ? e
+                        : new HirExpr.EnumOp(
+                                e.op(),
+                                nr,
+                                na,
+                                e.typeId(),
+                                e.enumName(),
+                                e.valueKind(),
+                                e.valueJvmDesc(),
+                                e.nothrowOp(),
+                                e.meta());
+            }
         };
     }
 
@@ -880,6 +917,7 @@ final class HirTreeRewrite {
                             r.inclusive(),
                             r.elemKind(),
                             r.stringElement(),
+                            r.enumTypeId(),
                             meta);
             case HirExpr.Logic l ->
                     new HirExpr.Logic(l.op(), l.left(), l.right(), l.rightNarrowed(), meta);
@@ -1096,6 +1134,26 @@ final class HirTreeRewrite {
                             n.operand(), n.narrowKind(), n.guardId(), n.targetDesc(), meta);
             case HirExpr.Convert cv -> new HirExpr.Convert(cv.operand(), cv.targetKind(), meta);
             case HirExpr.Widen w -> new HirExpr.Widen(w.operand(), w.wideningRank(), meta);
+            case HirExpr.EnumConstRef e ->
+                    new HirExpr.EnumConstRef(
+                            e.receiver(),
+                            e.classId(),
+                            e.typeId(),
+                            e.enumName(),
+                            e.constantName(),
+                            e.ordinal(),
+                            meta);
+            case HirExpr.EnumOp e ->
+                    new HirExpr.EnumOp(
+                            e.op(),
+                            e.receiver(),
+                            e.arg(),
+                            e.typeId(),
+                            e.enumName(),
+                            e.valueKind(),
+                            e.valueJvmDesc(),
+                            e.nothrowOp(),
+                            meta);
         };
     }
 }

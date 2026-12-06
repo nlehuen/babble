@@ -216,6 +216,9 @@ public final class IrCanonicalSupport {
     }
 
     public static String typeKindLabel(HirClass cls) {
+        if (cls.isEnum()) {
+            return "enum";
+        }
         if (cls.isObject()) {
             return "object";
         }

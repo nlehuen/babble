@@ -206,13 +206,21 @@ final class HirNameInitAnalysis {
                         newStatic = newStatic.withBody(sb);
                     }
                 }
+                HirEnumInfo newEnumInfo = cls.enumInfo();
+                if (newEnumInfo != null && !staticDefs.isEmpty()) {
+                    newEnumInfo = newEnumInfo.rewriteInits(e -> rewriteExpr(e, staticDefs));
+                }
                 if (newParams != cls.params()
                         || newBody != cls.body()
                         || newCtors != cls.constructors()
-                        || newStatic != cls.staticBlock()) {
-                    classesMap.put(
-                            cls.id(),
-                            cls.withBodyAndStatic(newParams, newBody, newCtors, newStatic));
+                        || newStatic != cls.staticBlock()
+                        || newEnumInfo != cls.enumInfo()) {
+                    HirClass updated =
+                            cls.withBodyAndStatic(newParams, newBody, newCtors, newStatic);
+                    if (newEnumInfo != updated.enumInfo()) {
+                        updated = updated.withEnumInfo(newEnumInfo);
+                    }
+                    classesMap.put(cls.id(), updated);
                 }
             }
 
@@ -406,6 +414,7 @@ final class HirNameInitAnalysis {
                 HirPattern pattern, java.util.function.UnaryOperator<HirExpr> fn) {
             return switch (pattern) {
                 case HirPattern.Const c -> c;
+                case HirPattern.BabbleEnumConst e -> e;
                 case HirPattern.Wildcard w -> w;
                 case HirPattern.TypeTest t -> t;
                 case HirPattern.ValueExpr v -> {
@@ -449,6 +458,7 @@ final class HirNameInitAnalysis {
                                     r.inclusive(),
                                     r.elemKind(),
                                     r.stringElement(),
+                                    r.enumTypeId(),
                                     r.line());
                 }
                 case HirPattern.Membership m -> {
@@ -561,6 +571,35 @@ final class HirNameInitAnalysis {
                 case HirExpr.FunctionRef f -> f;
                 case HirExpr.ClassExpr c -> c;
                 case HirExpr.InterfaceExpr i -> i;
+                case HirExpr.EnumConstRef e -> {
+                    HirExpr nr = e.receiver() != null ? fn.apply(e.receiver()) : null;
+                    yield nr == e.receiver()
+                            ? e
+                            : new HirExpr.EnumConstRef(
+                                    nr,
+                                    e.classId(),
+                                    e.typeId(),
+                                    e.enumName(),
+                                    e.constantName(),
+                                    e.ordinal(),
+                                    e.meta());
+                }
+                case HirExpr.EnumOp e -> {
+                    HirExpr nr = fn.apply(e.receiver());
+                    HirExpr na = e.arg() != null ? fn.apply(e.arg()) : null;
+                    yield (nr == e.receiver() && na == e.arg())
+                            ? e
+                            : new HirExpr.EnumOp(
+                                    e.op(),
+                                    nr,
+                                    na,
+                                    e.typeId(),
+                                    e.enumName(),
+                                    e.valueKind(),
+                                    e.valueJvmDesc(),
+                                    e.nothrowOp(),
+                                    e.meta());
+                }
                 case HirExpr.Def d -> {
                     HirExpr nv = d.value() != null ? fn.apply(d.value()) : null;
                     yield nv == d.value()
@@ -740,6 +779,7 @@ final class HirNameInitAnalysis {
                                     r.inclusive(),
                                     r.elemKind(),
                                     r.stringElement(),
+                                    r.enumTypeId(),
                                     r.meta());
                 }
                 case HirExpr.Logic l -> {

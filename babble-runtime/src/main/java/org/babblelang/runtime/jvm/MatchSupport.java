@@ -134,6 +134,23 @@ public final class MatchSupport {
             }
             return true;
         }
+        int vo = enumOrdinal(value);
+        int loOrd = enumOrdinal(lo);
+        int hiOrd = enumOrdinal(hi);
+        if (vo >= 0 && loOrd >= 0 && hiOrd >= 0) {
+            if (!sameEnumType(value, lo) || !sameEnumType(value, hi)) {
+                return false;
+            }
+            boolean inBounds = vo >= loOrd && (inclusive ? vo <= hiOrd : vo < hiOrd);
+            if (!inBounds) {
+                return false;
+            }
+            if (stepObj != null) {
+                int step = ((Number) stepObj).intValue();
+                return Math.floorMod(vo - loOrd, step) == 0;
+            }
+            return true;
+        }
         if (!Boolean.TRUE.equals(Operators.ge(value, lo, MATCH_OP_SITE))) {
             return false;
         }
@@ -144,6 +161,26 @@ public final class MatchSupport {
 
     private static boolean isIntegral(Number n) {
         return n instanceof Byte || n instanceof Short || n instanceof Integer || n instanceof Long;
+    }
+
+    private static int enumOrdinal(Object obj) {
+        if (obj instanceof Enum<?> e) {
+            return e.ordinal();
+        }
+        if (obj instanceof BabbleEnumConstant c) {
+            return c.ordinal();
+        }
+        return -1;
+    }
+
+    private static boolean sameEnumType(Object a, Object b) {
+        if (a instanceof Enum<?> ea && b instanceof Enum<?> eb) {
+            return ea.getDeclaringClass() == eb.getDeclaringClass();
+        }
+        if (a instanceof BabbleEnumConstant ca && b instanceof BabbleEnumConstant cb) {
+            return ca.enumValues() == cb.enumValues();
+        }
+        return false;
     }
 
     /**

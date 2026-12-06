@@ -44,11 +44,18 @@ final class HirConvertMaterializer {
             List<HirExpr> newBody = m.materializeList(cls.body(), true);
             List<HirConstructor> newCtors = m.materializeConstructors(cls.constructors());
             HirStaticBlock newStatic = m.materializeStaticBlock(cls.staticBlock());
+            HirEnumInfo newEnumInfo =
+                    cls.enumInfo() != null ? cls.enumInfo().rewriteInits(m::materializeExpr) : null;
             if (newParams != cls.params()
                     || newBody != cls.body()
                     || newCtors != cls.constructors()
-                    || newStatic != cls.staticBlock()) {
-                entry.setValue(cls.withBodyAndStatic(newParams, newBody, newCtors, newStatic));
+                    || newStatic != cls.staticBlock()
+                    || newEnumInfo != cls.enumInfo()) {
+                HirClass updated = cls.withBodyAndStatic(newParams, newBody, newCtors, newStatic);
+                if (newEnumInfo != updated.enumInfo()) {
+                    updated = updated.withEnumInfo(newEnumInfo);
+                }
+                entry.setValue(updated);
             }
         }
         for (Map.Entry<Integer, HirInterface> entry : interfaces.entrySet()) {
