@@ -18,11 +18,13 @@ export def MapModuleLoader = vals.MapModuleLoader
 export def newMapModuleLoader = vals.newMapModuleLoader
 export def LoadedModule = vals.LoadedModule
 export def Val = vals.Val
+export def ValKind = vals.ValKind
 export def parseFile = parser.parseFile
+export def InputStatus = sessMod.InputStatus
 export def classify = sessMod.classify
-export def INPUT_EMPTY = sessMod.INPUT_EMPTY
-export def INPUT_COMPLETE = sessMod.INPUT_COMPLETE
-export def INPUT_INCOMPLETE = sessMod.INPUT_INCOMPLETE
+export def INPUT_EMPTY = sessMod.InputStatus.EMPTY.value
+export def INPUT_COMPLETE = sessMod.InputStatus.COMPLETE.value
+export def INPUT_INCOMPLETE = sessMod.InputStatus.INCOMPLETE.value
 
 export def newSession = fn io (
     stdoutSink: shared vals.OutputSink? = null,
@@ -54,7 +56,7 @@ export def runWith = fn io (
 
 ;; --- Value inspection helpers for host adapters (JVM / Wasm / JS) ---
 
-export def valKind = fn (v: Val): int -> (v.kind())
+export def valKind = fn (v: Val): int -> (v.kind().ordinal)
 export def isNull = fn (v: Val): bool -> (v is vals.NullVal)
 export def asBoolVal = fn (v: Val): bool -> ((v as vals.BoolVal).v)
 export def asByteVal = fn (v: Val): byte -> ((v as vals.ByteVal).v)

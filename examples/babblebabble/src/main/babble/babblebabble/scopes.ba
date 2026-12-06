@@ -20,17 +20,17 @@ export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport
     while i < n then (
         def e = exprs.get(i)
         if e is ast.DefExpr then (
-            if e.visibility == ast.VIS_EXPORT and not allowExport then (
+            if e.visibility == ast.Visibility.EXPORT and not allowExport then (
                 vals.runtimeErrorAt("Export is only allowed at top level", e.span, sourcePath)
             )
-            if e.visibility == ast.VIS_PRIVATE and not allowPrivate then (
+            if e.visibility == ast.Visibility.PRIVATE and not allowPrivate then (
                 vals.runtimeErrorAt("Private is only allowed inside a class, record, or object body", e.span, sourcePath)
             )
             if seen.contains(e.name) then (
                 vals.runtimeErrorAt("Duplicate definition: " + e.name, e.span, sourcePath)
             )
             seen.add(e.name)
-            target.hoist(e.name, not e.isVar, e.visibility == ast.VIS_EXPORT)
+            target.hoist(e.name, not e.isVar, e.visibility == ast.Visibility.EXPORT)
         ) else if e is ast.InitExpr then (
             vals.runtimeErrorAt("init is only allowed inside a class or record body", e.span, sourcePath)
         )

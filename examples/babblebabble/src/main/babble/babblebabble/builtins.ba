@@ -212,19 +212,23 @@ def MathIntrinsicImpl = class (private def op: string) implements vals.NativeFn 
             case "min" then (
                 def a = args.get(0)
                 def b = args.get(1)
-                def mr = if ops.numericRank(a) > ops.numericRank(b) then (ops.numericRank(a)) else (ops.numericRank(b))
-                if mr <= 2 then (return vals.IntVal(math.min(ops.asInt(a), ops.asInt(b))))
-                if mr == 3 then (return vals.LongVal(math.min(ops.asLong(a), ops.asLong(b))))
-                if mr == 4 then (return vals.FloatVal(math.min(ops.asFloat(a), ops.asFloat(b))))
+                def ra = ops.numericRank(a)!
+                def rb = ops.numericRank(b)!
+                def mr = if ra > rb then (ra) else (rb)
+                if mr <= ops.NumericRank.INT then (return vals.IntVal(math.min(ops.asInt(a), ops.asInt(b))))
+                if mr == ops.NumericRank.LONG then (return vals.LongVal(math.min(ops.asLong(a), ops.asLong(b))))
+                if mr == ops.NumericRank.FLOAT then (return vals.FloatVal(math.min(ops.asFloat(a), ops.asFloat(b))))
                 vals.DoubleVal(math.min(ops.asDouble(a), ops.asDouble(b)))
             )
             case "max" then (
                 def a = args.get(0)
                 def b = args.get(1)
-                def mr = if ops.numericRank(a) > ops.numericRank(b) then (ops.numericRank(a)) else (ops.numericRank(b))
-                if mr <= 2 then (return vals.IntVal(math.max(ops.asInt(a), ops.asInt(b))))
-                if mr == 3 then (return vals.LongVal(math.max(ops.asLong(a), ops.asLong(b))))
-                if mr == 4 then (return vals.FloatVal(math.max(ops.asFloat(a), ops.asFloat(b))))
+                def ra = ops.numericRank(a)!
+                def rb = ops.numericRank(b)!
+                def mr = if ra > rb then (ra) else (rb)
+                if mr <= ops.NumericRank.INT then (return vals.IntVal(math.max(ops.asInt(a), ops.asInt(b))))
+                if mr == ops.NumericRank.LONG then (return vals.LongVal(math.max(ops.asLong(a), ops.asLong(b))))
+                if mr == ops.NumericRank.FLOAT then (return vals.FloatVal(math.max(ops.asFloat(a), ops.asFloat(b))))
                 vals.DoubleVal(math.max(ops.asDouble(a), ops.asDouble(b)))
             )
             case "copySign" then (
@@ -430,11 +434,18 @@ export def createGlobalEnv = fn io (
     )
 
     ;; Core collection constructors + bare array constructor
-    for cc in list("list", "set", "sortedset", "map", "sortedmap", "entry") then (
-        env.defineLocal(cc, vals.CoreCtorVal(cc), true, false)
+    for cc in list(
+        ast.CoreCollectionKind.LIST,
+        ast.CoreCollectionKind.SET,
+        ast.CoreCollectionKind.SORTED_SET,
+        ast.CoreCollectionKind.MAP,
+        ast.CoreCollectionKind.SORTED_MAP,
+        ast.CoreCollectionKind.ENTRY
+    ) then (
+        env.defineLocal(cc.value, vals.CoreCtorVal(cc), true, false)
     )
     def sp0 = tok.Span(0, 0, 0, 0)
-    env.defineLocal("array", vals.ArrayCtorVal(ast.SimpleTypeAst("any", list(), ast.NULL_NONE, sp0), "any", null, 0, true), true, false)
+    env.defineLocal("array", vals.ArrayCtorVal(ast.SimpleTypeAst("any", list(), ast.NullMod.NONE, sp0), "any", null, 0, true), true, false)
 
     ;; Wasm-portable java.* intrinsic namespace
     def javaNs = buildJavaNamespace(state, env)

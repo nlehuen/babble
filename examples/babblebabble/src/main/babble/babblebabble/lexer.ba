@@ -103,7 +103,7 @@ def Lexer = class (private def source: string) (
         if err != null then (
             return err
         )
-        def kind = if raw then (tok.TK_RAW_MULTILINE_STRING) else (tok.TK_MULTILINE_STRING)
+        def kind = if raw then (tok.TokenKind.TK_RAW_MULTILINE_STRING) else (tok.TokenKind.TK_MULTILINE_STRING)
         Token(kind, lit, startLine, startCol, startPos, this.pos)
     )
 
@@ -115,7 +115,7 @@ def Lexer = class (private def source: string) (
             if c == '"' then (
                 this.advance()
                 def lit = this.source.substring(startPos, this.pos)
-                return Token(tok.TK_RAW_STRING, lit, startLine, startCol, startPos, this.pos)
+                return Token(tok.TokenKind.TK_RAW_STRING, lit, startLine, startCol, startPos, this.pos)
             )
             if c == '\r' or c == '\n' then (
                 return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
@@ -132,7 +132,7 @@ def Lexer = class (private def source: string) (
             if c == '"' then (
                 this.advance()
                 def lit = this.source.substring(startPos, this.pos)
-                return Token(tok.TK_STRING, lit, startLine, startCol, startPos, this.pos)
+                return Token(tok.TokenKind.TK_STRING, lit, startLine, startCol, startPos, this.pos)
             )
             if c == '\r' or c == '\n' then (
                 return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
@@ -173,7 +173,7 @@ def Lexer = class (private def source: string) (
             return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
         )
         this.advance()
-        Token(tok.TK_CHAR, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos)
+        Token(tok.TokenKind.TK_CHAR, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos)
     )
 
     private def scanNumber = fn mut (startPos: int, startLine: int, startCol: int): Token -> (
@@ -210,18 +210,18 @@ def Lexer = class (private def source: string) (
                 )
             )
         )
-        var kind = if isFrac or hasExp then (tok.TK_DOUBLE) else (tok.TK_INT)
+        var kind = if isFrac or hasExp then (tok.TokenKind.TK_DOUBLE) else (tok.TokenKind.TK_INT)
         if this.pos < this.len then (
             def suf = this.source.charAt(this.pos)
             if suf == 'f' or suf == 'F' then (
                 this.advance()
-                kind = tok.TK_FLOAT
+                kind = tok.TokenKind.TK_FLOAT
             ) else if suf == 'd' or suf == 'D' then (
                 this.advance()
-                kind = tok.TK_DOUBLE
+                kind = tok.TokenKind.TK_DOUBLE
             ) else if not isFrac and not hasExp and (suf == 'l' or suf == 'L') then (
                 this.advance()
-                kind = tok.TK_LONG
+                kind = tok.TokenKind.TK_LONG
             )
         )
         Token(kind, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos)
@@ -243,14 +243,14 @@ def Lexer = class (private def source: string) (
                     this.pos += 2
                     this.line += 1
                     this.col = 0
-                    tokens.add(Token(tok.TK_NL, "\r\n", startLine, startCol, startPos, this.pos))
+                    tokens.add(Token(tok.TokenKind.TK_NL, "\r\n", startLine, startCol, startPos, this.pos))
                     continue
                 )
                 return LexResult(list(), LexError("token recognition error at: '\r'", startLine, startCol, false))
             )
             if c == '\n' then (
                 this.advance()
-                tokens.add(Token(tok.TK_NL, "\n", startLine, startCol, startPos, this.pos))
+                tokens.add(Token(tok.TokenKind.TK_NL, "\n", startLine, startCol, startPos, this.pos))
                 continue
             )
             ;; Comments: ;;( ... ;;) or ;; ...
@@ -349,76 +349,76 @@ def Lexer = class (private def source: string) (
             def next1 = this.peekAt(1)
             def next2 = this.peekAt(2)
             def next3 = this.peekAt(3)
-            var matchedKind = -1
+            var matchedKind: tok.TokenKind? = null
             var matchedLen = 1
             match c
                 case '+' then (
-                    if next1 == int('=') then (matchedKind = tok.TK_PLUS_ASSIGN; matchedLen = 2) else (matchedKind = tok.TK_PLUS)
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_PLUS_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_PLUS)
                 )
                 case '-' then (
-                    if next1 == int('>') then (matchedKind = tok.TK_ARROW; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TK_MINUS_ASSIGN; matchedLen = 2) else (matchedKind = tok.TK_MINUS)
+                    if next1 == int('>') then (matchedKind = tok.TokenKind.TK_ARROW; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_MINUS_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_MINUS)
                 )
                 case '*' then (
-                    if next1 == int('=') then (matchedKind = tok.TK_MUL_ASSIGN; matchedLen = 2) else (matchedKind = tok.TK_MUL)
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_MUL_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_MUL)
                 )
                 case '/' then (
-                    if next1 == int('/') and next2 == int('=') then (matchedKind = tok.TK_FLOOR_DIV_ASSIGN; matchedLen = 3) else if next1 == int('/') then (matchedKind = tok.TK_FLOOR_DIV; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TK_DIV_ASSIGN; matchedLen = 2) else (matchedKind = tok.TK_DIV)
+                    if next1 == int('/') and next2 == int('=') then (matchedKind = tok.TokenKind.TK_FLOOR_DIV_ASSIGN; matchedLen = 3) else if next1 == int('/') then (matchedKind = tok.TokenKind.TK_FLOOR_DIV; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_DIV_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_DIV)
                 )
                 case '<' then (
-                    if next1 == int('<') and next2 == int('=') then (matchedKind = tok.TK_SHL_ASSIGN; matchedLen = 3) else if next1 == int('<') then (matchedKind = tok.TK_SHL; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TK_LTE; matchedLen = 2) else if next1 == int('>') then (matchedKind = tok.TK_NEQ; matchedLen = 2) else (matchedKind = tok.TK_LT)
+                    if next1 == int('<') and next2 == int('=') then (matchedKind = tok.TokenKind.TK_SHL_ASSIGN; matchedLen = 3) else if next1 == int('<') then (matchedKind = tok.TokenKind.TK_SHL; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_LTE; matchedLen = 2) else if next1 == int('>') then (matchedKind = tok.TokenKind.TK_NEQ; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_LT)
                 )
                 case '>' then (
-                    if next1 == int('>') and next2 == int('>') and next3 == int('=') then (matchedKind = tok.TK_USHR_ASSIGN; matchedLen = 4) else if next1 == int('>') and next2 == int('>') then (matchedKind = tok.TK_USHR; matchedLen = 3) else if next1 == int('>') and next2 == int('=') then (matchedKind = tok.TK_SHR_ASSIGN; matchedLen = 3) else if next1 == int('>') then (matchedKind = tok.TK_SHR; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TK_GTE; matchedLen = 2) else (matchedKind = tok.TK_GT)
+                    if next1 == int('>') and next2 == int('>') and next3 == int('=') then (matchedKind = tok.TokenKind.TK_USHR_ASSIGN; matchedLen = 4) else if next1 == int('>') and next2 == int('>') then (matchedKind = tok.TokenKind.TK_USHR; matchedLen = 3) else if next1 == int('>') and next2 == int('=') then (matchedKind = tok.TokenKind.TK_SHR_ASSIGN; matchedLen = 3) else if next1 == int('>') then (matchedKind = tok.TokenKind.TK_SHR; matchedLen = 2) else if next1 == int('=') then (matchedKind = tok.TokenKind.TK_GTE; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_GT)
                 )
                 case '=' then (
-                    if next1 == int('=') then (matchedKind = tok.TK_EQ; matchedLen = 2) else (matchedKind = tok.TK_ASSIGN)
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_EQ; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_ASSIGN)
                 )
                 case '!' then (
-                    if next1 == int('=') then (matchedKind = tok.TK_NEQ; matchedLen = 2) else (matchedKind = tok.TK_BANG)
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_NEQ; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_BANG)
                 )
                 case '&' then (
-                    if next1 == int('=') then (matchedKind = tok.TK_AMP_ASSIGN; matchedLen = 2) else (matchedKind = tok.TK_AMP)
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_AMP_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_AMP)
                 )
                 case '|' then (
-                    if next1 == int('=') then (matchedKind = tok.TK_PIPE_ASSIGN; matchedLen = 2) else (matchedKind = tok.TK_PIPE)
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_PIPE_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_PIPE)
                 )
                 case '^' then (
-                    if next1 == int('=') then (matchedKind = tok.TK_CARET_ASSIGN; matchedLen = 2) else (matchedKind = tok.TK_CARET)
+                    if next1 == int('=') then (matchedKind = tok.TokenKind.TK_CARET_ASSIGN; matchedLen = 2) else (matchedKind = tok.TokenKind.TK_CARET)
                 )
-                case '~' then (matchedKind = tok.TK_TILDE)
+                case '~' then (matchedKind = tok.TokenKind.TK_TILDE)
                 case '?' then (
                     if next1 == int('.') and next2 == int('.') and next3 == int('.') then (
-                        matchedKind = tok.TK_Q_ELLIPSIS
+                        matchedKind = tok.TokenKind.TK_Q_ELLIPSIS
                         matchedLen = 4
                     ) else if next1 == int('.') then (
-                        matchedKind = tok.TK_SAFE_DOT
+                        matchedKind = tok.TokenKind.TK_SAFE_DOT
                         matchedLen = 2
                     ) else (
-                        matchedKind = tok.TK_QUESTION
+                        matchedKind = tok.TokenKind.TK_QUESTION
                     )
                 )
                 case '.' then (
                     if next1 == int('.') and next2 == int('.') then (
-                        matchedKind = tok.TK_ELLIPSIS
+                        matchedKind = tok.TokenKind.TK_ELLIPSIS
                         matchedLen = 3
                     ) else if next1 == int('.') and next2 == int('<') then (
-                        matchedKind = tok.TK_RANGE_EXCL
+                        matchedKind = tok.TokenKind.TK_RANGE_EXCL
                         matchedLen = 3
                     ) else if next1 == int('.') then (
-                        matchedKind = tok.TK_RANGE
+                        matchedKind = tok.TokenKind.TK_RANGE
                         matchedLen = 2
                     ) else (
-                        matchedKind = tok.TK_DOT
+                        matchedKind = tok.TokenKind.TK_DOT
                     )
                 )
-                case ':' then (matchedKind = tok.TK_COLON)
-                case ';' then (matchedKind = tok.TK_SEMICOLON)
-                case '(' then (matchedKind = tok.TK_LPAREN)
-                case ')' then (matchedKind = tok.TK_RPAREN)
-                case ',' then (matchedKind = tok.TK_COMMA)
+                case ':' then (matchedKind = tok.TokenKind.TK_COLON)
+                case ';' then (matchedKind = tok.TokenKind.TK_SEMICOLON)
+                case '(' then (matchedKind = tok.TokenKind.TK_LPAREN)
+                case ')' then (matchedKind = tok.TokenKind.TK_RPAREN)
+                case ',' then (matchedKind = tok.TokenKind.TK_COMMA)
                 else (null)
 
-            if matchedKind >= 0 then (
+            if matchedKind != null then (
                 this.pos += matchedLen
                 this.col += matchedLen
                 tokens.add(Token(matchedKind, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos))
@@ -426,7 +426,7 @@ def Lexer = class (private def source: string) (
             )
             return LexResult(list(), LexError("token recognition error at: '" + string(c) + "'", startLine, startCol, false))
         )
-        tokens.add(Token(tok.TK_EOF, "", this.line, this.col, this.pos, this.pos))
+        tokens.add(Token(tok.TokenKind.TK_EOF, "", this.line, this.col, this.pos, this.pos))
         LexResult(freeze(move(tokens)), null)
     )
 )
@@ -441,7 +441,7 @@ export def hasNonTrivialTokens = fn (source: string): bool -> (
         return true
     )
     for t in res.tokens then (
-        if t.kind != tok.TK_EOF and t.kind != tok.TK_NL and t.kind != tok.TK_SEMICOLON then (
+        if t.kind != tok.TokenKind.TK_EOF and t.kind != tok.TokenKind.TK_NL and t.kind != tok.TokenKind.TK_SEMICOLON then (
             return true
         )
     )

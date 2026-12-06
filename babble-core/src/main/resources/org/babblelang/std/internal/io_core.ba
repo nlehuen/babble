@@ -3,24 +3,17 @@
 
 def text = import("std/text")
 
-def _IoSeal = record () ()
-
-export def IoErrorKind = record (
-    name: string,
-    private _seal: _IoSeal
-) (
-    def toString = fn (): string -> (this.name)
-) static (
-    def NOT_FOUND: IoErrorKind = this("NOT_FOUND", _IoSeal())
-    def PERMISSION_DENIED: IoErrorKind = this("PERMISSION_DENIED", _IoSeal())
-    def ALREADY_EXISTS: IoErrorKind = this("ALREADY_EXISTS", _IoSeal())
-    def IS_DIRECTORY: IoErrorKind = this("IS_DIRECTORY", _IoSeal())
-    def NOT_DIRECTORY: IoErrorKind = this("NOT_DIRECTORY", _IoSeal())
-    def BROKEN_PIPE: IoErrorKind = this("BROKEN_PIPE", _IoSeal())
-    def UNEXPECTED_EOF: IoErrorKind = this("UNEXPECTED_EOF", _IoSeal())
-    def INVALID_DATA: IoErrorKind = this("INVALID_DATA", _IoSeal())
-    def UNSUPPORTED: IoErrorKind = this("UNSUPPORTED", _IoSeal())
-    def OTHER: IoErrorKind = this("OTHER", _IoSeal())
+export def IoErrorKind = enum (
+    def NOT_FOUND
+    def PERMISSION_DENIED
+    def ALREADY_EXISTS
+    def IS_DIRECTORY
+    def NOT_DIRECTORY
+    def BROKEN_PIPE
+    def UNEXPECTED_EOF
+    def INVALID_DATA
+    def UNSUPPORTED
+    def OTHER
 )
 
 export def IoError = record (

@@ -83,7 +83,7 @@ export def closeSession = fn io (sess: api.Session): null -> (
 )
 
 export def classifyInput = fn volatile (source: string): int -> (
-    api.classify(source)
+    api.classify(source).value
 )
 
 export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (

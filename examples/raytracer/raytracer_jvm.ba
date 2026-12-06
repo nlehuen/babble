@@ -15,21 +15,31 @@
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube sdf_cube.png 800 96 16
 ;;)
 
+def func = import("std/func")
 def io = import("std/io")
 def sys = import("std/sys")
+def text = import("std/text")
 def cli = import("io/cli.ba")
 def registry = import("scenes/registry.ba")
 def png = import("io/jvm/png.ba")
 
 def sceneName: string = cli.argStr(0, "cover")
-def defaultOut: string = io.Path("examples/raytracer/assets").join(sceneName + ".png").raw
+def parsedScene: registry.SceneId? = registry.SceneId.parse(sceneName)
+def sceneId: registry.SceneId = if parsedScene != null then (parsedScene) else (
+    def valid: string = text.join(
+        func.seq(registry.SceneId.values()).map(fn (s: registry.SceneId): string -> (s.value)),
+        ", "
+    )
+    throw exception("Unknown scene: " + sceneName + " (expected " + valid + ")")
+)
+def defaultOut: string = io.Path("examples/raytracer/assets").join(sceneId.value + ".png").raw
 def outputPath: string = cli.argStr(1, defaultOut)
 def width: int = cli.argInt(2, 0)
 def samples: int = cli.argInt(3, 0)
 def threads: int = cli.argInt(4, sys.runtimeInfo().cpuCount)
 
 def scene = registry.buildScene(
-    name: sceneName,
+    sceneId: sceneId,
     imageWidth: width,
     samplesPerPixel: samples
 )

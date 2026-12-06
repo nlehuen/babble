@@ -14,19 +14,29 @@
     Scenes: cover (default), three-spheres, triceratops, cornell-box, sdf-cube.
 ;;)
 
+def func = import("std/func")
+def text = import("std/text")
 def cli = import("io/cli.ba")
 def registry = import("scenes/registry.ba")
 def sink = import("io/sink.ba")
 def PpmSink = import("io/ppm.ba").PpmSink
 
 def sceneName: string = cli.argStr(0, "cover")
+def parsedScene: registry.SceneId? = registry.SceneId.parse(sceneName)
+def sceneId: registry.SceneId = if parsedScene != null then (parsedScene) else (
+    def valid: string = text.join(
+        func.seq(registry.SceneId.values()).map(fn (s: registry.SceneId): string -> (s.value)),
+        ", "
+    )
+    throw exception("Unknown scene: " + sceneName + " (expected " + valid + ")")
+)
 def width: int = cli.argInt(1, 0)
 def samples: int = cli.argInt(2, 0)
 def maxDepth: int = cli.argInt(3, 0)
 def gridRadius: int = cli.argInt(4, 11)
 
 def scene = registry.buildScene(
-    name: sceneName,
+    sceneId: sceneId,
     imageWidth: width,
     samplesPerPixel: samples,
     maxDepth: maxDepth,

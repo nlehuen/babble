@@ -62,7 +62,7 @@ def f = fn io (): int -> (
 Use of moved variable r
 ```
 
-## Sealed ErrorKind cannot be forged outside its module
+## Native enum ErrorKind cannot be instantiated outside its constants
 
 ```babble
 def io = import("std/io")
@@ -70,5 +70,5 @@ def forged = io.IoErrorKind("FAKE")
 ```
 
 ```error
-Missing parameter: _seal
+Cannot instantiate enum: IoErrorKind. Use enum constants or IoErrorKind.fromValue(...)
 ```

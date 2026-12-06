@@ -45,6 +45,19 @@ alloc.free(alloc.realloc(alloc.realloc(alloc.alloc(2), 4), 0))
 assert(sys.SysErrorKind.OTHER.toString() == "OTHER")
 ```
 
+## `SysErrorKind` enum `values`, `valueOf`, and exhaustive `match`
+
+```babble
+def K = sys.SysErrorKind
+def f = fn (k: sys.SysErrorKind): int -> (
+    match k
+    case K.PERMISSION_DENIED | K.NOT_FOUND | K.EXEC_FAILED then (1)
+    case K.INVALID_ARGUMENT | K.UNSUPPORTED | K.OTHER then (2)
+)
+assert(K.values().size() == 6 and K.valueOf("NOT_FOUND") == K.NOT_FOUND)
+assert(K.valueOf("NOPE") == null and f(K.NOT_FOUND) == 1 and f(K.OTHER) == 2)
+```
+
 ## `BumpArena` alignment, byte access, reset, and bounds errors
 
 ```babble
@@ -99,6 +112,26 @@ def out = ffi.withArena(fn (a: mut ffi.Arena): int -> (
 ))
 assert(out == 5 and ffi.fromCString(ffi.ByteSlice(text.encodeUtf8("xyz"))) == "xyz")
 assert(ffi.FfiErrorKind.OTHER.toString() == "OTHER")
+```
+
+## `FfiErrorKind` enum `values` and `valueOf`
+
+```babble
+def K = ffi.FfiErrorKind
+assert(K.values().size() == 7 and K.valueOf("ARENA_CLOSED") == K.ARENA_CLOSED)
+assert(K.valueOf("OTHER") == K.OTHER and K.valueOf("NOPE") == null)
+```
+
+## `FfiErrorKind` exhaustive `match`
+
+```babble
+def K = ffi.FfiErrorKind
+def f = fn (k: ffi.FfiErrorKind): int -> (
+    match k
+    case K.LIBRARY_NOT_FOUND | K.SYMBOL_NOT_FOUND | K.INVALID_SIGNATURE then (1)
+    case K.OUT_OF_BOUNDS | K.ARENA_CLOSED | K.UNSUPPORTED | K.OTHER then (2)
+)
+assert(f(K.LIBRARY_NOT_FOUND) == 1 and f(K.ARENA_CLOSED) == 2 and f(K.OTHER) == 2)
 ```
 
 ## `ByteSlice` and `Arena` error paths

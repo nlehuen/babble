@@ -3,21 +3,14 @@
 
 def text = import("std/text")
 
-def _FfiSeal = record () ()
-
-export def FfiErrorKind = record (
-    name: string,
-    private _seal: _FfiSeal
-) (
-    def toString = fn (): string -> (this.name)
-) static (
-    def LIBRARY_NOT_FOUND: FfiErrorKind = this("LIBRARY_NOT_FOUND", _FfiSeal())
-    def SYMBOL_NOT_FOUND: FfiErrorKind = this("SYMBOL_NOT_FOUND", _FfiSeal())
-    def INVALID_SIGNATURE: FfiErrorKind = this("INVALID_SIGNATURE", _FfiSeal())
-    def OUT_OF_BOUNDS: FfiErrorKind = this("OUT_OF_BOUNDS", _FfiSeal())
-    def ARENA_CLOSED: FfiErrorKind = this("ARENA_CLOSED", _FfiSeal())
-    def UNSUPPORTED: FfiErrorKind = this("UNSUPPORTED", _FfiSeal())
-    def OTHER: FfiErrorKind = this("OTHER", _FfiSeal())
+export def FfiErrorKind = enum (
+    def LIBRARY_NOT_FOUND
+    def SYMBOL_NOT_FOUND
+    def INVALID_SIGNATURE
+    def OUT_OF_BOUNDS
+    def ARENA_CLOSED
+    def UNSUPPORTED
+    def OTHER
 )
 
 export def FfiError = record (

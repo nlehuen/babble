@@ -46,6 +46,21 @@ def runTests = fn () -> (
     assert(boxSpan != null and math.abs(boxSpan.min - 1.0) < 0.0000001 and math.abs(boxSpan.max - 3.0) < 0.0000001, "AABB.intersect failed")
     assert(boxAabb.intersect(Ray(Vec3(5.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0)), 0.001, math.INFINITY) == null, "AABB.intersect miss failed")
 
+    assert(core.Axis.values().size() == 3, "Axis.values size failed")
+    var axisCount: int = 0
+    for ax in core.Axis.X..core.Axis.Z then (
+        axisCount += 1
+        def expectedCentroid: double = match ax
+            case core.Axis.X then (0.0)
+            case core.Axis.Y then (0.0)
+            case core.Axis.Z then (-2.0)
+        assert(boxAabb.centroid(ax) == expectedCentroid, "AABB.centroid Axis match failed")
+    )
+    assert(axisCount == 3, "Axis range iteration count failed")
+    assert(AABB(-1.0, 5.0, -1.0, 1.0, -1.0, 1.0).longestAxis() == core.Axis.X, "AABB.longestAxis X failed")
+    assert(AABB(-1.0, 1.0, -1.0, 5.0, -1.0, 1.0).longestAxis() == core.Axis.Y, "AABB.longestAxis Y failed")
+    assert(AABB(-1.0, 1.0, -1.0, 1.0, -1.0, 5.0).longestAxis() == core.Axis.Z, "AABB.longestAxis Z failed")
+
     ;; 3. Geometries: Sphere, Ellipsoid, RoundCone, SculptedLobe, and interface conformance
     def r: Ray = Ray(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
     def lamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
@@ -134,7 +149,15 @@ def runTests = fn () -> (
     assert(color.packRgb(1, 2, 3) == 66051, "color.packRgb failed")
 
     ;; 7. Scene registry & pure scanline rendering (`fn calling emit`)
-    def coverScene: core.Scene = registry.buildScene("cover", imageWidth: 16, samplesPerPixel: 2, maxDepth: 6, gridRadius: 2)
+    assert(registry.SceneId.values().size() == 5, "SceneId.values size failed")
+    assert(registry.SceneId.parse("cover") == registry.SceneId.COVER, "SceneId.parse cover failed")
+    assert(registry.SceneId.parse("weekend") == registry.SceneId.COVER, "SceneId.parse weekend alias failed")
+    assert(registry.SceneId.parse("cornell") == registry.SceneId.CORNELL_BOX, "SceneId.parse cornell alias failed")
+    assert(registry.SceneId.parse("cube") == registry.SceneId.SDF_CUBE, "SceneId.parse cube alias failed")
+    assert(registry.SceneId.fromValue("three-spheres") == registry.SceneId.THREE_SPHERES, "SceneId.fromValue failed")
+    assert(registry.SceneId.parse("unknown") == null, "SceneId.parse unknown should return null")
+
+    def coverScene: core.Scene = registry.buildScene(registry.SceneId.COVER, imageWidth: 16, samplesPerPixel: 2, maxDepth: 6, gridRadius: 2)
     assert(coverScene.camera.imageHeight == 9, "cover aspect ratio failed")
     var coverPixels: int = 0
     coverScene.camera.renderRow(4, coverScene.world, coverScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
@@ -143,7 +166,7 @@ def runTests = fn () -> (
     ))
     assert(coverPixels == 16, "cover renderRow pixel count failed")
 
-    def triScene: core.Scene = registry.buildScene("triceratops", imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)
+    def triScene: core.Scene = registry.buildScene(registry.SceneId.TRICERATOPS, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)
     assert(triScene.camera.imageHeight == 16, "triceratops aspect ratio failed")
     var triPixels: int = 0
     triScene.camera.renderRow(8, triScene.world, triScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (
@@ -152,7 +175,7 @@ def runTests = fn () -> (
     ))
     assert(triPixels == 16, "triceratops renderRow pixel count failed")
 
-    def cornellScene: core.Scene = registry.buildScene("cornell-box", imageWidth: 16, samplesPerPixel: 2, maxDepth: 6)
+    def cornellScene: core.Scene = registry.buildScene(registry.SceneId.CORNELL_BOX, imageWidth: 16, samplesPerPixel: 2, maxDepth: 6)
     assert(cornellScene.camera.imageHeight == 16, "cornell-box aspect ratio failed")
     var cornellPixels: int = 0
     var cornellLit: int = 0
@@ -266,7 +289,7 @@ def runTests = fn () -> (
     assert(outlinedSphere.hit(Ray(Vec3(0.0, 0.0, -1.999), Vec3(0.0, 1.0, 0.0)), 0.001, math.INFINITY) == null, "RaymarchedSdf surface bounce falsely self-outlined")
 
     ;; Sculpted CSG Cube demo scene via registry
-    def sdfScene: core.Scene = registry.buildScene("sdf-cube", imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)
+    def sdfScene: core.Scene = registry.buildScene(registry.SceneId.SDF_CUBE, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4)
     assert(sdfScene.camera.imageHeight == 9, "sdf-cube aspect ratio failed")
     var sdfPixels: int = 0
     sdfScene.camera.renderRow(4, sdfScene.world, sdfScene.defaultSeed, fn (x: int, y: int, cr: int, cg: int, cb: int) -> (

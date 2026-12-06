@@ -5,58 +5,62 @@ def tok = import("token.ba")
 def ast = import("ast.ba")
 
 ;; --- Value kind tags ---
-export def VK_NULL = 0
-export def VK_BOOL = 1
-export def VK_BYTE = 2
-export def VK_SHORT = 3
-export def VK_INT = 4
-export def VK_LONG = 5
-export def VK_FLOAT = 6
-export def VK_DOUBLE = 7
-export def VK_CHAR = 8
-export def VK_STRING = 9
-export def VK_FN = 10
-export def VK_BOUND = 11
-export def VK_OVERLOAD = 12
-export def VK_NATIVE = 13
-export def VK_CLASS = 14
-export def VK_INTERFACE = 15
-export def VK_INSTANCE = 16
-export def VK_ARRAY = 17
-export def VK_RANGE = 18
-export def VK_LIST = 19
-export def VK_SET = 20
-export def VK_MAP = 21
-export def VK_ENTRY = 22
-export def VK_MODULE = 23
-export def VK_NAMESPACE = 24
-export def VK_EXCEPTION = 25
-export def VK_SINK = 26
-export def VK_CORE_CTOR = 27
-export def VK_ARRAY_CTOR = 28
-export def VK_ITERATOR = 29
-export def VK_TYPE_VAL = 30
-export def VK_ADAPTED = 31
+export def ValKind = enum (
+    def VK_NULL
+    def VK_BOOL
+    def VK_BYTE
+    def VK_SHORT
+    def VK_INT
+    def VK_LONG
+    def VK_FLOAT
+    def VK_DOUBLE
+    def VK_CHAR
+    def VK_STRING
+    def VK_FN
+    def VK_BOUND
+    def VK_OVERLOAD
+    def VK_NATIVE
+    def VK_CLASS
+    def VK_INTERFACE
+    def VK_INSTANCE
+    def VK_ARRAY
+    def VK_RANGE
+    def VK_LIST
+    def VK_SET
+    def VK_MAP
+    def VK_ENTRY
+    def VK_MODULE
+    def VK_NAMESPACE
+    def VK_EXCEPTION
+    def VK_SINK
+    def VK_CORE_CTOR
+    def VK_ARRAY_CTOR
+    def VK_ITERATOR
+    def VK_TYPE_VAL
+    def VK_ADAPTED
+)
 
 ;; --- Flow signal tags (zero-exception return/break/continue/tail-call) ---
-export def SIG_NONE = 0
-export def SIG_RETURN = 1
-export def SIG_BREAK = 2
-export def SIG_CONTINUE = 3
-export def SIG_TAIL = 4
+export def FlowSignal = enum (
+    def NONE
+    def RETURN
+    def BREAK
+    def CONTINUE
+    def TAIL
+)
 
 export def Val = interface (
-    def kind: fn (): int
+    def kind: fn (): ValKind
 )
 
 export def NullVal = record () implements Val (
-    def kind = fn (): int -> (VK_NULL)
+    def kind = fn (): ValKind -> (ValKind.VK_NULL)
 )
 
 export def NULL_VAL = NullVal()
 
 export def BoolVal = record (v: bool) implements Val (
-    def kind = fn (): int -> (VK_BOOL)
+    def kind = fn (): ValKind -> (ValKind.VK_BOOL)
 )
 
 export def TRUE_VAL = BoolVal(true)
@@ -67,35 +71,35 @@ export def boolVal = fn (b: bool): shared Val -> (
 )
 
 export def ByteVal = record (v: byte) implements Val (
-    def kind = fn (): int -> (VK_BYTE)
+    def kind = fn (): ValKind -> (ValKind.VK_BYTE)
 )
 
 export def ShortVal = record (v: short) implements Val (
-    def kind = fn (): int -> (VK_SHORT)
+    def kind = fn (): ValKind -> (ValKind.VK_SHORT)
 )
 
 export def IntVal = record (v: int) implements Val (
-    def kind = fn (): int -> (VK_INT)
+    def kind = fn (): ValKind -> (ValKind.VK_INT)
 )
 
 export def LongVal = record (v: long) implements Val (
-    def kind = fn (): int -> (VK_LONG)
+    def kind = fn (): ValKind -> (ValKind.VK_LONG)
 )
 
 export def FloatVal = record (v: float) implements Val (
-    def kind = fn (): int -> (VK_FLOAT)
+    def kind = fn (): ValKind -> (ValKind.VK_FLOAT)
 )
 
 export def DoubleVal = record (v: double) implements Val (
-    def kind = fn (): int -> (VK_DOUBLE)
+    def kind = fn (): ValKind -> (ValKind.VK_DOUBLE)
 )
 
 export def CharVal = record (v: char) implements Val (
-    def kind = fn (): int -> (VK_CHAR)
+    def kind = fn (): ValKind -> (ValKind.VK_CHAR)
 )
 
 export def StringVal = record (v: string) implements Val (
-    def kind = fn (): int -> (VK_STRING)
+    def kind = fn (): ValKind -> (ValKind.VK_STRING)
 )
 
 ;; --- Environment handle interface (implemented by env.Env as deeply-immutable record(id)) ---
@@ -276,7 +280,7 @@ export def ExceptionVal = class (
     def cause: Val?,
     def suppressed: list of Val
 ) implements Val (
-    def kind = fn (): int -> (VK_EXCEPTION)
+    def kind = fn (): ValKind -> (ValKind.VK_EXCEPTION)
 )
 
 export def newExceptionVal = fn (message: string, cause: shared Val?): shared ExceptionVal -> (
@@ -317,14 +321,14 @@ export def NativeVal = class (
     def name: string,
     def impl: NativeFn
 ) implements Val (
-    def kind = fn (): int -> (VK_NATIVE)
+    def kind = fn (): ValKind -> (ValKind.VK_NATIVE)
 )
 
 export def SinkVal = class (
     def name: string,
     def sink: OutputSink
 ) implements Val (
-    def kind = fn (): int -> (VK_SINK)
+    def kind = fn (): ValKind -> (ValKind.VK_SINK)
 )
 
 def moduleExportsHeap: mut map of (int, mut map of (string, Val)) = map()
@@ -335,7 +339,7 @@ export def ModuleVal = class (
     def path: string,
     def heapId: int
 ) implements Val (
-    def kind = fn (): int -> (VK_MODULE)
+    def kind = fn (): ValKind -> (ValKind.VK_MODULE)
 )
 
 export def newModuleVal = fn io (path: string): shared ModuleVal -> (
@@ -358,13 +362,13 @@ export def NamespaceVal = class (
     def name: string,
     def members: map of (string, Val)
 ) implements Val (
-    def kind = fn (): int -> (VK_NAMESPACE)
+    def kind = fn (): ValKind -> (ValKind.VK_NAMESPACE)
 )
 
 export def CoreCtorVal = class (
-    def name: string
+    def collKind: ast.CoreCollectionKind
 ) implements Val (
-    def kind = fn (): int -> (VK_CORE_CTOR)
+    def kind = fn (): ValKind -> (ValKind.VK_CORE_CTOR)
 )
 
 export def ArrayCtorVal = class (
@@ -374,7 +378,7 @@ export def ArrayCtorVal = class (
     def nestedDims: int,
     def elemNullable: bool
 ) implements Val (
-    def kind = fn (): int -> (VK_ARRAY_CTOR)
+    def kind = fn (): ValKind -> (ValKind.VK_ARRAY_CTOR)
 )
 
 export def TypeVal = class (
@@ -382,7 +386,7 @@ export def TypeVal = class (
     def typeAst: ast.TypeAst,
     def env: EnvRef
 ) implements Val (
-    def kind = fn (): int -> (VK_TYPE_VAL)
+    def kind = fn (): ValKind -> (ValKind.VK_TYPE_VAL)
 )
 
 ;; --- Function, BoundMethod, Overload values ---
@@ -396,7 +400,7 @@ export def FnVal = class (
     def ownerIfaceId: int,
     def sourcePath: string?
 ) implements Val (
-    def kind = fn (): int -> (VK_FN)
+    def kind = fn (): ValKind -> (ValKind.VK_FN)
 )
 
 export def BoundMethodVal = class (
@@ -404,21 +408,21 @@ export def BoundMethodVal = class (
     def method: Val,
     def ownerType: Val?
 ) implements Val (
-    def kind = fn (): int -> (VK_BOUND)
+    def kind = fn (): ValKind -> (ValKind.VK_BOUND)
 )
 
 export def OverloadVal = class (
     def name: string?,
     def alts: list of Val
 ) implements Val (
-    def kind = fn (): int -> (VK_OVERLOAD)
+    def kind = fn (): ValKind -> (ValKind.VK_OVERLOAD)
 )
 
 export def AdaptedFnVal = class (
     def inner: Val,
     def fnType: ast.FnTypeAst
 ) implements Val (
-    def kind = fn (): int -> (VK_ADAPTED)
+    def kind = fn (): ValKind -> (ValKind.VK_ADAPTED)
 )
 
 ;; --- Class, Interface, Instance values (records GC'd directly, mutable classes use instHeap) ---
@@ -474,7 +478,7 @@ export def InterfaceVal = class (
     def staticMut: set of string,
     def sourcePath: string?
 ) implements Val (
-    def kind = fn (): int -> (VK_INTERFACE)
+    def kind = fn (): ValKind -> (ValKind.VK_INTERFACE)
 )
 
 def enumConstantsHeap: mut map of (int, list of Val) = map()
@@ -513,7 +517,7 @@ export def ClassVal = class (
     def staticMut: set of string,
     def sourcePath: string?
 ) implements Val (
-    def kind = fn (): int -> (VK_CLASS)
+    def kind = fn (): ValKind -> (ValKind.VK_CLASS)
 )
 
 def InstBox = class (
@@ -530,7 +534,7 @@ export def InstanceVal = class (
     def mutId: int,
     def immValues: list of Val
 ) implements Val (
-    def kind = fn (): int -> (VK_INSTANCE)
+    def kind = fn (): ValKind -> (ValKind.VK_INSTANCE)
 )
 
 export def newImmutableInstance = fn (cls: shared ClassVal, values: shared list of Val): shared InstanceVal -> (
@@ -608,7 +612,7 @@ export def ArrayVal = class (
     def nestedDims: int,
     def elemNullable: bool
 ) implements Val (
-    def kind = fn (): int -> (VK_ARRAY)
+    def kind = fn (): ValKind -> (ValKind.VK_ARRAY)
 )
 
 export def newArrayVal = fn io (elemTag: string, elemTypeVal: shared Val?, nestedDims: int, items: mut shared list of Val, elemNullable: bool = false): shared ArrayVal -> (
@@ -622,7 +626,7 @@ export def arrayItems = fn io (arr: ArrayVal): mut shared list of Val -> (
 export def ListVal = class (
     def heapId: int
 ) implements Val (
-    def kind = fn (): int -> (VK_LIST)
+    def kind = fn (): ValKind -> (ValKind.VK_LIST)
 )
 
 export def newListVal = fn io (items: mut shared list of Val): shared ListVal -> (
@@ -638,7 +642,7 @@ export def SetVal = class (
     def isSorted: bool,
     def comparator: Val?
 ) implements Val (
-    def kind = fn (): int -> (VK_SET)
+    def kind = fn (): ValKind -> (ValKind.VK_SET)
 )
 
 export def newSetVal = fn io (isSorted: bool, items: mut shared list of Val, comparator: shared Val? = null): shared SetVal -> (
@@ -662,7 +666,7 @@ export def MapVal = class (
     def isSorted: bool,
     def comparator: Val?
 ) implements Val (
-    def kind = fn (): int -> (VK_MAP)
+    def kind = fn (): ValKind -> (ValKind.VK_MAP)
 )
 
 export def newMapVal = fn io (isSorted: bool, entries: mut shared list of mut MapEntryPair, comparator: shared Val? = null): shared MapVal -> (
@@ -682,7 +686,7 @@ var nextEntryId: int = 1
 export def EntryVal = class (
     def heapId: int
 ) implements Val (
-    def kind = fn (): int -> (VK_ENTRY)
+    def kind = fn (): ValKind -> (ValKind.VK_ENTRY)
 )
 
 export def newEntryVal = fn io (pair: mut shared MapEntryPair): shared EntryVal -> (
@@ -696,23 +700,25 @@ export def entryPair = fn io (e: EntryVal): mut shared MapEntryPair -> (
     entryHeap.get(e.heapId)!
 )
 
+export def RangeKind = enum (
+    def INT
+    def LONG
+    def CHAR
+    def DOUBLE
+    def COMPARABLE
+    def ENUM
+)
+
 export def RangeVal = class (
-    def rangeKind: int,
+    def rangeKind: RangeKind,
     def startVal: Val,
     def endVal: Val,
     def inclusive: bool,
     def stepVal: Val,
     def reversed: bool
 ) implements Val (
-    def kind = fn (): int -> (VK_RANGE)
+    def kind = fn (): ValKind -> (ValKind.VK_RANGE)
 )
-
-export def RK_INT = 0
-export def RK_LONG = 1
-export def RK_CHAR = 2
-export def RK_DOUBLE = 3
-export def RK_COMPARABLE = 4
-export def RK_ENUM = 5
 
 export def GuestIterator = interface (
     def hasNext: fn io shared (): bool
@@ -722,11 +728,11 @@ export def GuestIterator = interface (
 export def IteratorVal = class (
     def iter: GuestIterator
 ) implements Val (
-    def kind = fn (): int -> (VK_ITERATOR)
+    def kind = fn (): ValKind -> (ValKind.VK_ITERATOR)
 )
 
 export def EvalState = class () (
-    var sig: int = SIG_NONE
+    var sig: FlowSignal = FlowSignal.NONE
     var sigVal: Val = NullVal()
     var tailArgs: list of Val = list()
     var tailNames: list of string? = list()
@@ -734,7 +740,7 @@ export def EvalState = class () (
     var steps: long = 0L
 
     def resetSignal = fn mut (): null -> (
-        this.sig = SIG_NONE
+        this.sig = FlowSignal.NONE
         this.sigVal = NULL_VAL
         null
     )

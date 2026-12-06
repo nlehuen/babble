@@ -8,19 +8,21 @@ def envMod = import("env.ba")
 def ops = import("operators.ba")
 def evalMod = import("eval.ba")
 
-export def INPUT_EMPTY = 0
-export def INPUT_COMPLETE = 1
-export def INPUT_INCOMPLETE = 2
+export def InputStatus = enum of int (
+    def EMPTY = 0
+    def COMPLETE = 1
+    def INCOMPLETE = 2
+)
 
-export def classify = fn volatile (source: string): int -> (
+export def classify = fn volatile (source: string): InputStatus -> (
     if not lexMod.hasNonTrivialTokens(source) then (
-        return INPUT_EMPTY
+        return InputStatus.EMPTY
     )
     def pr = parser.parseFile(source)
     if pr.error != null and pr.error!.atEnd then (
-        return INPUT_INCOMPLETE
+        return InputStatus.INCOMPLETE
     )
-    INPUT_COMPLETE
+    InputStatus.COMPLETE
 )
 
 export def EvalResult = record (

@@ -18,20 +18,37 @@ export def TypeAst = interface (
     def span: Span
 )
 
-;; Visibility constants for DefExpr
-export def VIS_LOCAL = 0
-export def VIS_EXPORT = 1
-export def VIS_PRIVATE = 2
+;; Visibility for DefExpr
+export def Visibility = enum (
+    def LOCAL
+    def EXPORT
+    def PRIVATE
+)
 
-;; Nullability modifier constants for TypeAst
-export def NULL_NONE = 0
-export def NULL_NULLABLE = 1
-export def NULL_NONNULL = 2
+;; Nullability modifier for TypeAst
+export def NullMod = enum (
+    def NONE
+    def NULLABLE
+    def NONNULL
+)
 
-;; Rest parameter constants for ParamAst / FnTypeParamAst
-export def REST_NONE = 0
-export def REST_VARIADIC = 1
-export def REST_OPTIONAL_VARIADIC = 2
+;; Rest parameter kind for ParamAst / FnTypeParamAst
+export def RestKind = enum (
+    def NONE
+    def VARIADIC
+    def OPTIONAL_VARIADIC
+)
+
+;; Core collection keyword kind for CoreCollectionRef / CoreCtorVal
+export def CoreCollectionKind = enum of string (
+    def LIST = "list"
+    def SET = "set"
+    def SORTED_SET = "sortedset"
+    def MAP = "map"
+    def SORTED_MAP = "sortedmap"
+    def ENTRY = "entry"
+    def ARRAY = "array"
+)
 
 ;; --- Type AST nodes ---
 
@@ -41,7 +58,7 @@ export def FnTypeParamAst = record (
     modifiers: list of string,
     name: string?,
     paramType: TypeAst,
-    restKind: int,
+    restKind: RestKind,
     optional: bool,
     span: Span
 ) ()
@@ -55,13 +72,13 @@ export def EffectPrefixAst = record (
 export def SimpleTypeAst = record (
     name: string,
     typeArgs: list of TypeAst,
-    nullMod: int,
+    nullMod: NullMod,
     span: Span
 ) implements TypeAst ()
 
 export def ParenTypeAst = record (
     inner: TypeAst,
-    nullMod: int,
+    nullMod: NullMod,
     span: Span
 ) implements TypeAst ()
 
@@ -156,7 +173,7 @@ export def ParamAst = record (
     modifiers: list of string,
     name: string,
     paramType: TypeAst?,
-    restKind: int,
+    restKind: RestKind,
     defaultValue: Expr?,
     span: Span
 ) ()
@@ -216,7 +233,7 @@ export def MatchExpr = record (
 ) implements Expr ()
 
 export def DefExpr = record (
-    visibility: int,
+    visibility: Visibility,
     isVar: bool,
     name: string,
     typeParams: list of TypeParamAst,
@@ -338,7 +355,7 @@ export def MemberExpr = record (
 
 export def NonNullExpr = record (target: Expr, span: Span) implements Expr ()
 
-export def CoreCollectionRef = record (kind: string, span: Span) implements Expr ()
+export def CoreCollectionRef = record (kind: CoreCollectionKind, span: Span) implements Expr ()
 
 export def CoreScalarRef = record (kind: string, span: Span) implements Expr ()
 

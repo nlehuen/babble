@@ -4,22 +4,15 @@
 def text = import("std/text")
 def io = import("std/io")
 
-def _NetSeal = record () ()
-
-export def NetErrorKind = record (
-    name: string,
-    private _seal: _NetSeal
-) (
-    def toString = fn (): string -> (this.name)
-) static (
-    def CONNECTION_REFUSED: NetErrorKind = this("CONNECTION_REFUSED", _NetSeal())
-    def TIMED_OUT: NetErrorKind = this("TIMED_OUT", _NetSeal())
-    def DNS_FAILED: NetErrorKind = this("DNS_FAILED", _NetSeal())
-    def INVALID_URL: NetErrorKind = this("INVALID_URL", _NetSeal())
-    def HTTP_ERROR: NetErrorKind = this("HTTP_ERROR", _NetSeal())
-    def ADDR_IN_USE: NetErrorKind = this("ADDR_IN_USE", _NetSeal())
-    def UNSUPPORTED: NetErrorKind = this("UNSUPPORTED", _NetSeal())
-    def OTHER: NetErrorKind = this("OTHER", _NetSeal())
+export def NetErrorKind = enum (
+    def CONNECTION_REFUSED
+    def TIMED_OUT
+    def DNS_FAILED
+    def INVALID_URL
+    def HTTP_ERROR
+    def ADDR_IN_USE
+    def UNSUPPORTED
+    def OTHER
 )
 
 export def NetError = record (
