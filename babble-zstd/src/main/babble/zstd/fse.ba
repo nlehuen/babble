@@ -1,4 +1,4 @@
-;; Pure-Babble Finite State Entropy (FSE / tANS) codec (RFC 8878 §4.1, BIP060-P2).
+;; Pure-Babble Finite State Entropy (FSE / tANS) codec (RFC 8878 §4.1, BIP060-I2).
 ;; Includes decode/encode tables, predefined LL/ML/OF tables, table header codec,
 ;; probability normalizer, and 2-state interleaved codec for Huffman weights.
 

@@ -1,4 +1,4 @@
-;; Standalone zstd-like CLI packaged into babble-zstd-cli.jar via babble:package-jar (BIP060-P6).
+;; Standalone zstd-like CLI packaged into babble-zstd-cli.jar via babble:package-jar (BIP060-I6).
 
 def io = import("std/io")
 def sys = import("std/sys")

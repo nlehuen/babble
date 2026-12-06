@@ -1,4 +1,4 @@
-;; WebAssembly 3.0 self-test entrypoint for babble-zstd (BIP060-P6 / BIP060-D10).
+;; WebAssembly 3.0 self-test entrypoint for babble-zstd (BIP060-I6 / BIP060-D10).
 ;; Compiled via babble:compile-wasm (wasm-js) and executed in Node.js to verify full Wasm parity.
 
 def zstd = import("zstd.ba")

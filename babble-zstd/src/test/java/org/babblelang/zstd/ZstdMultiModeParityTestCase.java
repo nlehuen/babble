@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /**
- * 6-mode parity tests for {@code babble-zstd} ({@code BIP060-D10}, {@code BIP060-P7}): verifies
+ * 6-mode parity tests for {@code babble-zstd} ({@code BIP060-D10}, {@code BIP060-I7}): verifies
  * identical execution across {@code interpret}, {@code -O0}, {@code -O1}, {@code -O2}, {@code
  * wasm-bare} (zero host imports), and Node.js {@code wasm-js}.
  */
