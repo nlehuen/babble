@@ -11,7 +11,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.ToIntFunction;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.TestOnly;
@@ -22,8 +21,6 @@ import org.babblelang.common.TestOnly;
  * saturation, and cost-based extraction ({@code BIP027-D1}).
  */
 public final class EGraph implements EGraphView {
-    public static final int MAX_FOLDED_STRING_LENGTH = ENodeConstFolder.MAX_FOLDED_STRING_LENGTH;
-
     /** Algebraic properties attached to pure call symbols ({@link ENode.Op#CALL}). */
     public record CallProps(
             boolean idempotent,
@@ -32,12 +29,6 @@ public final class EGraph implements EGraphView {
             boolean involution,
             boolean monotone,
             boolean injective) {
-        @TestOnly
-        public CallProps(
-                boolean idempotent, boolean associative, boolean commutative, boolean involution) {
-            this(idempotent, associative, commutative, involution, false, false);
-        }
-
         public static final CallProps NONE =
                 new CallProps(false, false, false, false, false, false);
     }
@@ -407,22 +398,6 @@ public final class EGraph implements EGraphView {
     // ---------------------------------------------------------------- cost-based extraction
 
     private record BestNode(int cost, ENode node) {}
-
-    /** Extracts the minimum-cost expression tree rooted at {@code rootId}. */
-    public ExtractedTree extract(int rootId, ToIntFunction<ENode> nodeCost) {
-        return extract(
-                rootId,
-                (node, childCosts) -> {
-                    int sum = nodeCost.applyAsInt(node);
-                    for (int c : childCosts) {
-                        sum += c;
-                        if (sum < 0 || sum > 1_000_000) {
-                            return 1_000_000;
-                        }
-                    }
-                    return sum;
-                });
-    }
 
     /**
      * Extracts the minimum-cost expression tree rooted at {@code rootId} under a monotonic

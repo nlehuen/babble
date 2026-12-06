@@ -1,6 +1,6 @@
 # BIP057: Acyclic E-Graph Cross-Statement, Bitwise, Conversion & Branch-Equality Specs
 
-References: `BIP057-D1`–`D6`, `BIP057-P1`–`P4`, `AeGraph`, `BitwiseRules`, `ConversionRules`, `HirAeGraphPass`, `HirENodeSupport`.
+References: `BIP057-D1`–`BIP057-D6`, `BIP057-I1`–`BIP057-I4`, `AeGraph`, `BitwiseRules`, `ConversionRules`, `HirAeGraphPass`, `HirENodeSupport`.
 
 ## Cross-statement additive/subtractive inverse folding and constant gathering
 
@@ -461,4 +461,145 @@ fn convChain (b:byte, x:int) -> double {pure unique}
   (def l (widen[long] var(b)))
   (def d (widen[double] var(l)))
   (+:double var(d) (call name(double) var(x)))
+```
+
+## Cascading int and bool constant folding after algebraic identities
+
+```babble
+def cascadeInt = fn (x: int, p: bool): int -> (
+    def a = ~(x ^ ~x) + ((x - x) << 2) + ((x - x) >> 2) + ((x - x) >>> 2)
+    def b = ((x - x) // 3) + (if (p == p) ^ (p != p) then (7) else (0))
+    a + b
+)
+assert(cascadeInt(9, true) == 7)
+```
+
+```hir
+;; hir -O0 fn=cascadeInt
+fn cascadeInt (x:int, p:bool) -> int {nothrow unique}
+  (def a (+:int (+:int (+:int (bitnot (^:int var(x) (bitnot var(x)))) (<<:int (-:int var(x) var(x)) 2:int)) (>>:int (-:int var(x) var(x)) 2:int)) (>>>:int (-:int var(x) var(x)) 2:int)))
+  (def b (+:int (//:int (-:int var(x) var(x)) 3:int) (if (^:bool (==:bool var(p) var(p)) (<>:bool var(p) var(p))) (block 7:int) (block 0:int))))
+  (+:int var(a) var(b))
+```
+
+```hir
+;; hir -O1 fn=cascadeInt
+fn cascadeInt (x:int, p:bool) -> int {nothrow unique}
+  7:int
+```
+
+```hir
+;; hir -O2 fn=cascadeInt
+fn cascadeInt (x:int, p:bool) -> int {nothrow unique}
+  7:int
+```
+
+## Cascading long bitwise, shift, and division constant folding
+
+```babble
+def cascadeLong = fn (y: long): long -> (
+    ~(y ^ ~y) + ((y - y) & 3L) + ((y - y) | 5L) + ((y - y) ^ 6L) +
+        ((y - y) << 2) + ((y - y) >> 2) + ((y - y) >>> 2) +
+        ((y - y) // 3L) + ((y - y) mod 3L)
+)
+assert(cascadeLong(11L) == 11L)
+```
+
+```hir
+;; hir -O0 fn=cascadeLong
+fn cascadeLong (y:long) -> long {nothrow unique}
+  (+:long (+:long (+:long (+:long (+:long (+:long (+:long (+:long (bitnot (^:long var(y) (bitnot var(y)))) (&:long (-:long var(y) var(y)) 3:long)) (|:long (-:long var(y) var(y)) 5:long)) (^:long (-:long var(y) var(y)) 6:long)) (<<:long (-:long var(y) var(y)) 2:int)) (>>:long (-:long var(y) var(y)) 2:int)) (>>>:long (-:long var(y) var(y)) 2:int)) (//:long (-:long var(y) var(y)) 3:long)) (mod:long (-:long var(y) var(y)) 3:long))
+```
+
+```hir
+;; hir -O1 fn=cascadeLong
+fn cascadeLong (y:long) -> long {nothrow unique}
+  11:long
+```
+
+```hir
+;; hir -O2 fn=cascadeLong
+fn cascadeLong (y:long) -> long {nothrow unique}
+  11:long
+```
+
+## Narrow-origin factor cancellation and constant-pair difference folding
+
+```babble
+def narrowMulDiv = fn (s: short, n: int, nz: int): long -> (
+    def a: int = (s * 6) // 6
+    def b: long = (n * 10L) // 10L
+    def c: int = ((n + 5) + -5) + ((n + 5) - 5) + ((5 - n) - 5)
+    def d: int = if nz != 0 then (0 // nz) else (0)
+    a + b + c + d
+)
+assert(narrowMulDiv(short(-7), 12, 3) == 17L)
+```
+
+```hir
+;; hir -O0 fn=narrowMulDiv
+fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
+  (def a (//:int (*:int (convert[int] var(s)) 6:int) 6:int))
+  (def b (//:long (*:long (convert[long] var(n)) 10:long) 10:long))
+  (def c (+:int (+:int (+:int (+:int var(n) 5:int) -5:int) (-:int (+:int var(n) 5:int) 5:int)) (-:int (-:int 5:int var(n)) 5:int)))
+  (def d (if (<>:bool var(nz) 0:int) (block (//:int 0:int var(nz))) (block 0:int)))
+  (+:long (+:long (+:long (convert[long] var(a)) var(b)) (convert[long] var(c))) (convert[long] var(d)))
+```
+
+```hir
+;; hir -O1 fn=narrowMulDiv
+fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
+  (def a (convert[int] var(s)))
+  (def b (convert[long] var(n)))
+  (def c var(n))
+  (def d (if (<>:bool var(nz) 0:int) (//:int 0:int var(nz)) 0:int))
+  (+:long (+:long (+:long (convert[long] var(a)) var(b)) (convert[long] var(c))) (convert[long] var(d)))
+```
+
+```hir
+;; hir -O2 fn=narrowMulDiv
+fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
+  (def b (convert[long] var(n)))
+  (+:long (+:long (convert[long] var(s)) var(b)) var(b))
+```
+
+## Cross-statement arithmetic `convert` widening chain collapse
+
+```babble
+def convStep = fn (b: byte, s: short): double -> (
+    def bi = b + 0
+    def bl = bi + 0L
+    def si = s + 0
+    def sd = si + 0.0
+    bl + sd
+)
+assert(convStep(byte(3), short(4)) == 7.0)
+```
+
+```hir
+;; hir -O0 fn=convStep
+fn convStep (b:byte, s:short) -> double {nothrow unique}
+  (def bi (+:int (convert[int] var(b)) 0:int))
+  (def bl (+:long (convert[long] var(bi)) 0:long))
+  (def si (+:int (convert[int] var(s)) 0:int))
+  (def sd (+:double (convert[double] var(si)) 0.0:double))
+  (+:double (convert[double] var(bl)) var(sd))
+```
+
+```hir
+;; hir -O1 fn=convStep
+fn convStep (b:byte, s:short) -> double {nothrow unique}
+  (def bi (convert[int] var(b)))
+  (def bl (convert[long] var(bi)))
+  (def si (convert[int] var(s)))
+  (def sd (+:double (convert[double] var(si)) 0.0:double))
+  (+:double (convert[double] var(bl)) var(sd))
+```
+
+```hir
+;; hir -O2 fn=convStep
+fn convStep (b:byte, s:short) -> double {nothrow unique}
+  (def bl (convert[long] var(b)))
+  (def sd (+:double (convert[double] var(s)) 0.0:double))
+  (+:double (convert[double] var(bl)) var(sd))
 ```

@@ -458,4 +458,129 @@ public class AeGraphRulesTestCase {
         Assertions.assertTrue(cg.areEquivalent(cXorT, cNotP));
         g.verifyAcyclicityInvariants();
     }
+
+    @Test
+    public void testNonDroppableOperandsPreserveEvaluationAndOrderAcrossAllRules() {
+        AeGraph g = new AeGraph(AlgebraicRules.aeGraphRules());
+        int effA = g.addOpaque("effA", PrimitiveKind.INT, false, false, true, null);
+        int effB = g.addOpaque("effB", PrimitiveKind.INT, false, false, true, null);
+        int pureX = g.addOpaque("x", PrimitiveKind.INT, true, false, true, null);
+        int pureY = g.addOpaque("y", PrimitiveKind.INT, true, false, true, null);
+        int zero = g.addConst(0, PrimitiveKind.INT);
+        int one = g.addConst(1, PrimitiveKind.INT);
+        int minusOne = g.addConst(-1, PrimitiveKind.INT);
+
+        // Regression for Blocker #1: (-effA) + effB and (-pureX) + effB and (-effA) + pureY must
+        // NEVER emit SUB(rhs, lhs), whereas (-pureX) + pureY DOES emit SUB(pureY, pureX) and
+        // effA + (-effB) DOES emit SUB(effA, effB).
+        int negEffA = g.addAndElaborate(ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, effA), false);
+        int negPureX = g.addAndElaborate(ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, pureX), true);
+        int negEffB = g.addAndElaborate(ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, effB), false);
+
+        int swapImpureBoth =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, negEffA, effB), false);
+        for (ENode n : g.nodesIn(swapImpureBoth)) {
+            Assertions.assertNotEquals(
+                    ENode.Op.SUB, n.op(), "(-effA) + effB must not swap to effB - effA");
+        }
+        int swapImpureRight =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, negPureX, effB), false);
+        for (ENode n : g.nodesIn(swapImpureRight)) {
+            Assertions.assertNotEquals(
+                    ENode.Op.SUB, n.op(), "(-pureX) + effB must not swap to effB - pureX");
+        }
+        int swapImpureLeft =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, negEffA, pureY), false);
+        for (ENode n : g.nodesIn(swapImpureLeft)) {
+            Assertions.assertNotEquals(
+                    ENode.Op.SUB, n.op(), "(-effA) + pureY must not swap to pureY - effA");
+        }
+
+        int swapPureBoth =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, negPureX, pureY), true);
+        int pureYSubX =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, pureY, pureX), true);
+        Assertions.assertEquals(pureYSubX, swapPureBoth);
+
+        int keepOrderAddNeg =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, effA, negEffB), false);
+        boolean foundOrderPreservingSub = false;
+        for (ENode n : g.nodesIn(keepOrderAddNeg)) {
+            if (n.op() == ENode.Op.SUB
+                    && g.find(n.child(0)) == effA
+                    && g.find(n.child(1)) == effB) {
+                foundOrderPreservingSub = true;
+            }
+        }
+        Assertions.assertTrue(foundOrderPreservingSub);
+
+        // Inverse cancellations must NOT drop non-droppable operands:
+        int xPlusEffA =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, pureX, effA), false);
+        Assertions.assertNotEquals(
+                pureX,
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, xPlusEffA, effA), false));
+        int xSubEffA =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, pureX, effA), false);
+        Assertions.assertNotEquals(
+                pureX,
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, xSubEffA, effA), false));
+        int xXorEffA =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, pureX, effA), false);
+        Assertions.assertNotEquals(
+                pureX,
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, xXorEffA, effA), false));
+
+        // Absorbers, shifts, mod, bool, and conversions must NOT drop non-droppable operands:
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.SHL, PrimitiveKind.INT, zero, effA), false)));
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.SHR, PrimitiveKind.INT, minusOne, effA),
+                                false)));
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.MOD, PrimitiveKind.INT, effA, one), false)));
+        int effBool = g.addOpaque("effP", PrimitiveKind.BOOL, false, false, true, null);
+        int bFalse = g.addConst(false, PrimitiveKind.BOOL);
+        int bTrue = g.addConst(true, PrimitiveKind.BOOL);
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.BOOL, bFalse, effBool),
+                                false)));
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.BIT_OR, PrimitiveKind.BOOL, bTrue, effBool),
+                                false)));
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(
+                                        ENode.Op.BIT_XOR, PrimitiveKind.BOOL, effBool, effBool),
+                                false)));
+
+        int obj = g.addOpaque("obj", PrimitiveKind.NONE, true, false, false, null);
+        int throwingNnInt = g.addAndElaborate(ENode.nonNull(PrimitiveKind.INT, obj), false, true);
+        Assertions.assertNotEquals(
+                obj, g.addAndElaborate(ENode.convert(PrimitiveKind.NONE, throwingNnInt), false));
+        g.verifyAcyclicityInvariants();
+    }
 }

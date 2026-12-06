@@ -1,10 +1,12 @@
 package org.babblelang.opt.hir;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.babblelang.analysis.BuiltinAxioms;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
@@ -154,8 +156,7 @@ final class HirENodeSupport {
             case OPAQUE, THIS_REF, NAME_READ -> 1;
             case CONVERT, WIDEN, AS, NARROW, NON_NULL -> 2;
             case EQ, NEQ, LT, LTE, GT, GTE -> 2;
-            case NEG, BIT_NOT -> 3;
-            case NOT -> 4;
+            case NEG, BIT_NOT, NOT -> 3;
             case ADD,
                     SUB,
                     MUL,
@@ -269,24 +270,17 @@ final class HirENodeSupport {
     // ---------------------------------------------------------------- -O1 expression-local AeGraph
 
     /**
-     * Simplifies a single HIR expression via an expression-local {@link AeGraph} ({@code
-     * BIP057-D2}), unifying pure algebraic/bitwise rewrites and non-dropping identities on
-     * effectful operands.
+     * Preserves {@code impure mod 1 -> (impure; 0)} and {@code impure mod -1 -> (impure; 0)} when
+     * the dividend is not droppable (shared by {@code -O1} and {@code -O2}).
      */
-    static HirExpr trySimplifyExpressionLocal(HirExpr root, HirModule module) {
-        if (!isLocalCandidateRoot(root, module)) {
-            return null;
-        }
-        // Preserve `impure mod 1 -> (impure; 0)` and `impure mod -1 -> (impure; 0)` when the
-        // dividend is not droppable.
-        if (root instanceof HirExpr.Binary b
-                && b.op() == HirExpr.BinaryOp.MOD
+    static HirExpr tryFoldImpureModUnit(HirExpr.Binary b, boolean dividendDroppable) {
+        if (b.op() == HirExpr.BinaryOp.MOD
                 && b.meta().checkedType() == null
                 && b.meta().wideningRank() < 0
                 && HirPurity.isIntegralKind(b.meta().kind())
                 && b.left().meta().kind() == b.meta().kind()
                 && b.right().meta().kind() == b.meta().kind()
-                && !HirPurity.isPureNothrowTerminating(b.left(), module)) {
+                && !dividendDroppable) {
             Long rVal = HirConstFolder.asIntegral(HirRewriter.unwrapTransparent(b.right()));
             if (rVal != null && (rVal == 1L || rVal == -1L)) {
                 Object zeroVal =
@@ -296,12 +290,34 @@ final class HirENodeSupport {
                         List.of(b.left(), zero), false, new String[0], List.of(), -1, b.meta());
             }
         }
+        return null;
+    }
 
-        LocalContext lc = new LocalContext(module);
+    /**
+     * Simplifies a single HIR expression via an expression-local {@link AeGraph} ({@code
+     * BIP057-D2}), unifying pure algebraic/bitwise rewrites and non-dropping identities on
+     * effectful operands.
+     */
+    static HirExpr trySimplifyExpressionLocal(HirExpr root, HirModule module, boolean verify) {
+        if (!isLocalCandidateRoot(root, module)) {
+            return null;
+        }
+        if (root instanceof HirExpr.Binary b) {
+            HirExpr modUnit =
+                    tryFoldImpureModUnit(b, HirPurity.isPureNothrowTerminating(b.left(), module));
+            if (modUnit != null) {
+                return modUnit;
+            }
+        }
+
+        LocalContext lc = new LocalContext(module, root);
         int origCost = lc.treeCost(root);
         int rootId = lc.lower(root);
+        if (verify) {
+            lc.graph.verifyAcyclicityInvariants();
+        }
         Plan best = lc.extractPlan(rootId, new HashMap<>());
-        if (best == null) {
+        if (best == null || !lc.preservesNonDroppableOrder(best)) {
             return null;
         }
         boolean canonicalizedConstRight =
@@ -341,19 +357,43 @@ final class HirENodeSupport {
     private static final class LocalContext {
         final AeGraph graph = new AeGraph(AlgebraicRules.optimizerRules(), LOCAL_MAX_NODES, 8, 3);
         final HirModule module;
+        final Set<Integer> modifiedVars = new HashSet<>();
         final Map<String, HirExpr> leaves = new HashMap<>();
         final Map<String, Integer> varIds = new HashMap<>();
         final Map<String, HirExpr> callTemplates = new HashMap<>();
+        final List<String> nonDroppableOrder = new ArrayList<>();
         int nextOpaque = 0;
 
-        LocalContext(HirModule module) {
+        LocalContext(HirModule module, HirExpr root) {
             this.module = module;
+            HirPurity.collectModifiedVars(root, modifiedVars);
         }
 
         int lower(HirExpr raw) {
             int id = lowerCore(raw);
             if (raw != null && raw.meta().bounds() != null) {
                 graph.recordBounds(id, raw.meta().bounds());
+            } else {
+                HirExpr u = HirRewriter.unwrapTransparent(raw);
+                HirExpr src =
+                        u instanceof HirExpr.Widen w
+                                ? w.operand()
+                                : (u instanceof HirExpr.Convert cv ? cv.operand() : null);
+                if (src != null && u.meta().wideningRank() < 0 && src.meta().wideningRank() < 0) {
+                    PrimitiveKind sk = src.meta().kind();
+                    PrimitiveKind dk = u.meta().kind();
+                    if ((dk == PrimitiveKind.INT
+                                    && (sk == PrimitiveKind.BYTE
+                                            || sk == PrimitiveKind.SHORT
+                                            || sk == PrimitiveKind.CHAR))
+                            || (dk == PrimitiveKind.LONG
+                                    && (sk == PrimitiveKind.BYTE
+                                            || sk == PrimitiveKind.SHORT
+                                            || sk == PrimitiveKind.CHAR
+                                            || sk == PrimitiveKind.INT))) {
+                        graph.recordBounds(id, IntBounds.full(sk));
+                    }
+                }
             }
             return id;
         }
@@ -366,6 +406,7 @@ final class HirENodeSupport {
                 return graph.addConst(c.value(), c.meta().kind());
             }
             if (expr instanceof HirExpr.VarRead v
+                    && !modifiedVars.contains(v.var().id())
                     && v.meta().wideningRank() < 0
                     && v.meta().checkedType() == null
                     && HirPurity.isPureNothrowTerminating(v, module)) {
@@ -467,7 +508,12 @@ final class HirENodeSupport {
             }
             String key = "p#" + (nextOpaque++);
             leaves.put(key, raw);
-            boolean drop = HirPurity.isPureNothrowTerminating(raw, module);
+            boolean drop =
+                    !(expr instanceof HirExpr.VarRead v && modifiedVars.contains(v.var().id()))
+                            && HirPurity.isPureNothrowTerminating(raw, module);
+            if (!drop) {
+                nonDroppableOrder.add(key);
+            }
             return graph.addOpaque(
                     key,
                     raw.meta().kind(),
@@ -475,6 +521,28 @@ final class HirENodeSupport {
                     false,
                     raw.meta().kind().isPrimitive() || raw.meta().stringType(),
                     raw.meta().bounds());
+        }
+
+        boolean preservesNonDroppableOrder(Plan plan) {
+            if (nonDroppableOrder.isEmpty()) {
+                return true;
+            }
+            List<String> actual = new ArrayList<>(nonDroppableOrder.size());
+            collectNonDroppableLeaves(plan, actual);
+            return actual.equals(nonDroppableOrder);
+        }
+
+        private void collectNonDroppableLeaves(Plan plan, List<String> out) {
+            if (plan.node.op() == ENode.Op.OPAQUE) {
+                String sym = plan.node.symbol();
+                if (sym != null && sym.startsWith("p#") && nonDroppableOrder.contains(sym)) {
+                    out.add(sym);
+                }
+                return;
+            }
+            for (Plan child : plan.children) {
+                collectNonDroppableLeaves(child, out);
+            }
         }
 
         private boolean isNonZeroKnown(int classId) {
@@ -489,7 +557,9 @@ final class HirENodeSupport {
 
         int treeCost(HirExpr raw) {
             HirExpr expr = HirRewriter.unwrapTransparent(raw);
-            if (expr instanceof HirExpr.Const) {
+            if (expr instanceof HirExpr.Const c
+                    && c.meta().wideningRank() < 0
+                    && c.meta().checkedType() == null) {
                 return 0;
             }
             if (expr instanceof HirExpr.Unary u
@@ -619,7 +689,7 @@ final class HirENodeSupport {
                 }
                 case OPAQUE -> leaves.get(n.symbol());
                 case NOT, NEG, BIT_NOT -> {
-                    HirExpr op = rebuild(plan.children.get(0), rootMeta);
+                    HirExpr op = rebuild(plan.children.get(0), rootMeta.withoutBounds());
                     HirExpr.UnaryOp uop =
                             switch (n.op()) {
                                 case NOT -> HirExpr.UnaryOp.NOT;
@@ -647,8 +717,9 @@ final class HirENodeSupport {
                         LTE,
                         GT,
                         GTE -> {
-                    HirExpr l = rebuild(plan.children.get(0), rootMeta);
-                    HirExpr r = rebuild(plan.children.get(1), rootMeta);
+                    ExprMeta childMeta = rootMeta.withoutBounds();
+                    HirExpr l = rebuild(plan.children.get(0), childMeta);
+                    HirExpr r = rebuild(plan.children.get(1), childMeta);
                     yield new HirExpr.Binary(
                             toHirBinaryOp(n.op()),
                             l,
@@ -658,8 +729,9 @@ final class HirENodeSupport {
                             rootMeta.withKind(n.kind()).withWideningRank(-1));
                 }
                 case STR_ADD -> {
-                    HirExpr l = rebuild(plan.children.get(0), rootMeta);
-                    HirExpr r = rebuild(plan.children.get(1), rootMeta);
+                    ExprMeta childMeta = rootMeta.withoutBounds();
+                    HirExpr l = rebuild(plan.children.get(0), childMeta);
+                    HirExpr r = rebuild(plan.children.get(1), childMeta);
                     ExprMeta sm =
                             new ExprMeta(
                                     rootMeta.line(),
@@ -673,7 +745,7 @@ final class HirENodeSupport {
                 }
                 case CALL -> {
                     HirExpr tmpl = callTemplates.get(n.symbol());
-                    HirExpr arg = rebuild(plan.children.get(0), rootMeta);
+                    HirExpr arg = rebuild(plan.children.get(0), rootMeta.withoutBounds());
                     if (tmpl instanceof HirExpr.DirectBabbleCall dc) {
                         yield new HirExpr.DirectBabbleCall(
                                 dc.callee(),

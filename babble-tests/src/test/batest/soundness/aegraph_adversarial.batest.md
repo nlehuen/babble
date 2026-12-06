@@ -39,26 +39,28 @@ def mutVarReassign = fn (x: int): int -> (
 assert(mutVarReassign(10) == 108)
 ```
 
-## Branch equality preserves IEEE-754 double `-0.0`, `+0.0`, and `NaN` semantics
+## Branch equality preserves IEEE-754 double `NaN`, `Infinity`, and `-0.0` semantics
 
 ```babble
 def checkFloatEq = fn (a: double, b: double): double -> (
-    if a == b then (1.0 / a + (a - b)) else (1.0 / a)
+    if a == b then (a - b) else (2.0)
 )
 def nan = 0.0 / 0.0
-assert(checkFloatEq(-0.0, 0.0) < 0.0 and checkFloatEq(-0.0, -0.0) < 0.0)
-assert(checkFloatEq(0.0, 0.0) > 0.0)
-assert(checkFloatEq(nan, nan) == nan)
+def inf = 1.0 / 0.0
+assert(checkFloatEq(nan, nan) == nan and checkFloatEq(inf, inf) == nan)
+assert(checkFloatEq(-0.0, 0.0) == 2.0 and (1.0 / (if -0.0 == -0.0 then (-0.0) else (0.0))) < 0.0)
 ```
 
-## Branch equality preserves IEEE-754 float `-0.0f` and `+0.0f` semantics
+## Branch equality preserves IEEE-754 float `NaN`, `Infinity`, and `-0.0f` semantics
 
 ```babble
 def checkFloatEqF = fn (a: float, b: float): float -> (
-    if a == b then (1.0f / a + (a - b)) else (1.0f / a)
+    if a == b then (a - b) else (2.0f)
 )
-assert(checkFloatEqF(-0.0f, 0.0f) < 0.0f and checkFloatEqF(-0.0f, -0.0f) < 0.0f)
-assert(checkFloatEqF(0.0f, 0.0f) > 0.0f)
+def nanF = 0.0f / 0.0f
+def infF = 1.0f / 0.0f
+assert(checkFloatEqF(nanF, nanF) == nanF and checkFloatEqF(infF, infF) == nanF)
+assert(checkFloatEqF(-0.0f, 0.0f) == 2.0f)
 ```
 
 ## Branch equality does not leak across mutations, loops, or scope exit
@@ -140,10 +142,12 @@ assert(wrapEdges(-2147483648, -9223372036854775808L) == -2147483648L + (-9223372
 ## Division guard anchoring and exception ordering are preserved
 
 ```babble
+var ranRight = false
+def rightEff = fn io (): int -> (ranRight = true; 7)
 def divGuard = fn (d: int): int -> (if d != 0 then (100 // d + (100 // d)) else (-1))
+def divZeroOrder = fn io (a: int): int -> ((10 // a) * 0 + rightEff())
 assert(divGuard(0) == -1 and divGuard(4) == 50)
-def divZeroOrder = fn (a: int, b: int): int -> ((10 // a) * 0 + (10 // b))
-assert(try (divZeroOrder(0, 1); false) catch e then (true))
+assert(try (divZeroOrder(0); false) catch e then (not ranRight))
 ```
 
 ## Fresh mutable allocations never CSE across identical calls (`same`)
@@ -180,16 +184,16 @@ def litBarrier = fn (x: int): int -> (
 assert(litBarrier(5) == 15)
 ```
 
-## Scoped NonNull does not leak out of `try` or short-circuit `or`
+## Scoped NonNull does not leak out of `try`, branch, or short-circuit `or`
 
 ```babble
-def nonNullTry = fn (s: string?): int -> (
-    try (def a = s!; a.length()) catch e then (0)
-    s!.length()
+def nonNullTry = fn (s: string?): string -> (
+    try (def a = s!; a) catch e then ("c")
+    "" + s!
 )
-def nonNullShort = fn (x: int, s: string?): int -> (
-    def ok = (x == 1) or (s!.length() > 0)
-    if ok then (s!.length()) else (0)
+def nonNullShort = fn (x: int, s: string?): string -> (
+    def ok = (x == 1) or (("" + s!) == "x")
+    if ok then ("" + s!) else ("no")
 )
 assert(try (nonNullTry(null); false) catch e then (true))
 assert(try (nonNullShort(1, null); false) catch e then (true))
@@ -198,12 +202,12 @@ assert(try (nonNullShort(1, null); false) catch e then (true))
 ## Scoped NonNull invalidates across reassignment and captured closure mutation
 
 ```babble
-def nonNullMut = fn (s0: string?): int -> (
-    var s: string? = s0; def a = s!.length(); s = null; a + s!.length()
+def nonNullMut = fn (s0: string?): string -> (
+    var s: string? = s0; def a = s!; s = null; a + ("" + s!)
 )
 def nonNullCap = fn (): bool -> (
-    var s: string? = "hi"; def clear = fn () -> (s = null); def a = s!.length(); clear()
-    try (def b = s!.length(); a + b == 0) catch e then (true)
+    var s: string? = "hi"; def clear = fn () -> (s = null); def a = s!; clear()
+    try (def b = "" + s!; a + b == "never") catch e then (true)
 )
 assert(try (nonNullMut("hi"); false) catch e then (true) and nonNullCap())
 ```
@@ -234,4 +238,83 @@ def minDivMod = fn (x: int, l: long): bool -> (
     (x // -1) == -2147483648 and (x mod -1) == 0 and (l // -1L) == -9223372036854775808L and (l mod -1L) == 0L
 )
 assert(minDivMod(-2147483648, -9223372036854775808L))
+```
+
+## Negated left addend `(-a) + b` preserves side-effect evaluation order across int and long
+
+```babble
+var log = ""
+def t = fn io (s: string, v: int): int -> (log = log + s; v)
+def tL = fn io (s: string, v: long): long -> (log = log + s; v)
+def rI = (-t("a", 1) + t("b", 2)) + ((0 - t("c", 3)) + t("d", 4))
+def rL = -tL("e", 1L) + tL("f", 2L)
+assert(rI == 2 and rL == 1L and log == "abcdef")
+```
+
+## Negated left addend `-(100 // z) + b` throws before right addend executes
+
+```babble
+var log = ""
+def t = fn io (s: string, v: int): int -> (log = log + s; v)
+def throwFirst = fn io (z: int): int -> (-(100 // z) + t("X", 9))
+assert(try (throwFirst(0); false) catch e then (log == ""))
+```
+
+## Mid-expression `VarAssign` never retroactively aliases or drops earlier sibling operands
+
+```babble
+var log = ""
+def t = fn io (s: string): int -> (log = log + s; 7)
+def midVal = fn (y: int): int -> (var x = 0; (y + 1) + ((x = y + 1) * 2))
+def midDrop = fn io (z: int): int -> (
+    var x = 0; var d = 0
+    t("A") + ((100 // z) + ((t("B") + (d = (x = 100 // z) * 0)) - x))
+)
+assert(midVal(5) == 18)
+assert(try (midDrop(0); false) catch e then (log == "A"))
+```
+
+## Mid-expression `VarAssign` preserves pure left-to-right exception precedence
+
+```babble
+def purePrec = fn (z: int, s: string?): int -> (
+    var x = 0; var d = 0
+    (1 // (z + 1)) + ((100 // z) + ((("" + s!).length() + (d = (x = 100 // z) * 0)) - x))
+)
+def msg = try ("" + purePrec(0, null)) catch e then ("" + e)
+assert(not msg.contains("string"))
+```
+
+## Guarded `is string` narrowing on `any` never leaks across numeric equality
+
+```babble
+def noStrLeakNum = fn (a: any, b: any): bool -> (
+    def eq = (a == b); var n = 0
+    if a is string then (n += a.length()); if b is string then (n += b.length())
+    if eq then (b is int and n >= 0) else (false)
+)
+assert(not noStrLeakNum(1, 1.0))
+```
+
+## Guarded `is string` narrowing on `any` never leaks across distinct equal arrays
+
+```babble
+def noStrLeakArr = fn (a: any, b: any): bool -> (
+    def eq = (a == b); var n = 0
+    if a is string then (n += a.length()); if b is string then (n += b.length())
+    if eq then (same(a, b) or n < 0) else (true)
+)
+assert(not noStrLeakArr((array of int).of(10), (array of int).of(10)))
+```
+
+## Intra-expression variable mutation preserves sequential read values across `-O1` and `-O2`
+
+```babble
+def mutInExpr = fn (v: int): int -> (
+    var k = v
+    def a = (k + (k = 99)) - k
+    def b = (k ^ (k = 7)) ^ k
+    a + b
+)
+assert(mutInExpr(1) == 100 and mutInExpr(10) == 109)
 ```

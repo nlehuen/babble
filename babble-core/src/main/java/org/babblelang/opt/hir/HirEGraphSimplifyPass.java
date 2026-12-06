@@ -36,21 +36,24 @@ public final class HirEGraphSimplifyPass implements HirPass {
     @Override
     public Result run(HirModule module, PassContext context) {
         int[] rewrites = {0};
+        boolean verify =
+                (context != null && context.verify()) || Boolean.getBoolean("babble.verify");
         HirModule updated =
                 HirRewriter.rewriteModule(
                         module,
-                        (ownerId, fnId, stmts) -> simplifyBody(stmts, module, rewrites),
-                        expr -> simplifyExpr(expr, Map.of(), Set.of(), module, rewrites),
+                        (ownerId, fnId, stmts) -> simplifyBody(stmts, module, verify, rewrites),
+                        expr -> simplifyExpr(expr, Map.of(), Set.of(), module, verify, rewrites),
                         module::nextVarId);
         return updated == module ? Result.unchanged(module) : new Result(updated, rewrites[0]);
     }
 
-    private List<HirExpr> simplifyBody(List<HirExpr> stmts, HirModule module, int[] rewrites) {
+    private List<HirExpr> simplifyBody(
+            List<HirExpr> stmts, HirModule module, boolean verify, int[] rewrites) {
         Set<Integer> assigned = new HashSet<>();
         for (HirExpr s : stmts) {
             collectAssignedVars(s, assigned);
         }
-        return simplifyStatements(stmts, new HashMap<>(), assigned, module, rewrites);
+        return simplifyStatements(stmts, new HashMap<>(), assigned, module, verify, rewrites);
     }
 
     private List<HirExpr> simplifyStatements(
@@ -58,11 +61,12 @@ public final class HirEGraphSimplifyPass implements HirPass {
             Map<Integer, HirExpr> env,
             Set<Integer> assigned,
             HirModule module,
+            boolean verify,
             int[] rewrites) {
         List<HirExpr> copy = null;
         for (int i = 0; i < stmts.size(); i++) {
             HirExpr old = stmts.get(i);
-            HirExpr nw = simplifyExpr(old, env, assigned, module, rewrites);
+            HirExpr nw = simplifyExpr(old, env, assigned, module, verify, rewrites);
             if (nw != old) {
                 if (copy == null) {
                     copy = new ArrayList<>(stmts);
@@ -94,6 +98,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
             Map<Integer, HirExpr> env,
             Set<Integer> assigned,
             HirModule module,
+            boolean verify,
             int[] rewrites) {
         if (expr == null) {
             return null;
@@ -104,7 +109,8 @@ public final class HirEGraphSimplifyPass implements HirPass {
         if (expr instanceof HirExpr.Block b) {
             Map<Integer, HirExpr> innerEnv = new HashMap<>(env);
             List<HirExpr> ns =
-                    simplifyStatements(b.statements(), innerEnv, assigned, module, rewrites);
+                    simplifyStatements(
+                            b.statements(), innerEnv, assigned, module, verify, rewrites);
             HirExpr.Block nb =
                     ns == b.statements()
                             ? b
@@ -122,13 +128,19 @@ public final class HirEGraphSimplifyPass implements HirPass {
             return nb;
         }
         if (expr instanceof HirExpr.If i) {
-            HirExpr nc = simplifyExpr(i.cond(), env, assigned, module, rewrites);
+            HirExpr nc = simplifyExpr(i.cond(), env, assigned, module, verify, rewrites);
             HirExpr nt =
-                    simplifyExpr(i.thenBranch(), new HashMap<>(env), assigned, module, rewrites);
+                    simplifyExpr(
+                            i.thenBranch(), new HashMap<>(env), assigned, module, verify, rewrites);
             HirExpr ne =
                     i.elseBranch() != null
                             ? simplifyExpr(
-                                    i.elseBranch(), new HashMap<>(env), assigned, module, rewrites)
+                                    i.elseBranch(),
+                                    new HashMap<>(env),
+                                    assigned,
+                                    module,
+                                    verify,
+                                    rewrites)
                             : null;
             HirExpr.If rebuilt =
                     (nc == i.cond() && nt == i.thenBranch() && ne == i.elseBranch())
@@ -142,17 +154,18 @@ public final class HirEGraphSimplifyPass implements HirPass {
             return rebuilt;
         }
         if (expr instanceof HirExpr.Match m) {
-            return simplifyMatch(m, env, assigned, module, rewrites);
+            return simplifyMatch(m, env, assigned, module, verify, rewrites);
         }
         if (expr instanceof HirExpr.Try t) {
             List<HirExpr> ntb =
-                    simplifyStatements(t.tryBody(), new HashMap<>(env), assigned, module, rewrites);
+                    simplifyStatements(
+                            t.tryBody(), new HashMap<>(env), assigned, module, verify, rewrites);
             List<HirExpr.HirCatch> ncs = null;
             for (int idx = 0; idx < t.catches().size(); idx++) {
                 HirExpr.HirCatch cc = t.catches().get(idx);
                 List<HirExpr> ncb =
                         simplifyStatements(
-                                cc.body(), new HashMap<>(env), assigned, module, rewrites);
+                                cc.body(), new HashMap<>(env), assigned, module, verify, rewrites);
                 if (ncb != cc.body()) {
                     if (ncs == null) {
                         ncs = new ArrayList<>(t.catches());
@@ -172,7 +185,12 @@ public final class HirEGraphSimplifyPass implements HirPass {
             }
             List<HirExpr> nfb =
                     simplifyStatements(
-                            t.finallyBody(), new HashMap<>(env), assigned, module, rewrites);
+                            t.finallyBody(),
+                            new HashMap<>(env),
+                            assigned,
+                            module,
+                            verify,
+                            rewrites);
             return (ntb == t.tryBody() && ncs == null && nfb == t.finallyBody())
                     ? t
                     : new HirExpr.Try(
@@ -191,28 +209,29 @@ public final class HirEGraphSimplifyPass implements HirPass {
                             t.meta());
         }
         if (expr instanceof HirExpr.While w) {
-            HirExpr nc = simplifyExpr(w.cond(), env, assigned, module, rewrites);
+            HirExpr nc = simplifyExpr(w.cond(), env, assigned, module, verify, rewrites);
             if (nc instanceof HirExpr.Const c && !Truth.test(c.value())) {
                 rewrites[0]++;
                 return new HirExpr.Const(
                         null, w.meta().withKind(PrimitiveKind.NONE).withWideningRank(-1));
             }
-            HirExpr nb = simplifyExpr(w.body(), new HashMap<>(env), assigned, module, rewrites);
+            HirExpr nb =
+                    simplifyExpr(w.body(), new HashMap<>(env), assigned, module, verify, rewrites);
             return (nc == w.cond() && nb == w.body()) ? w : new HirExpr.While(nc, nb, w.meta());
         }
         if (expr instanceof HirExpr.For f) {
             HirExpr ni =
                     f.iterable() != null
-                            ? simplifyExpr(f.iterable(), env, assigned, module, rewrites)
+                            ? simplifyExpr(f.iterable(), env, assigned, module, verify, rewrites)
                             : null;
             HirExpr.CountedRangeLoop cr = f.countedRange();
             HirExpr.CountedRangeLoop ncr = cr;
             if (cr != null) {
-                HirExpr ns = simplifyExpr(cr.start(), env, assigned, module, rewrites);
-                HirExpr ne = simplifyExpr(cr.end(), env, assigned, module, rewrites);
+                HirExpr ns = simplifyExpr(cr.start(), env, assigned, module, verify, rewrites);
+                HirExpr ne = simplifyExpr(cr.end(), env, assigned, module, verify, rewrites);
                 HirExpr nk =
                         cr.step() != null
-                                ? simplifyExpr(cr.step(), env, assigned, module, rewrites)
+                                ? simplifyExpr(cr.step(), env, assigned, module, verify, rewrites)
                                 : null;
                 if (ns != cr.start() || ne != cr.end() || nk != cr.step()) {
                     ncr =
@@ -221,7 +240,8 @@ public final class HirEGraphSimplifyPass implements HirPass {
                 }
             }
             List<HirExpr> nb =
-                    simplifyStatements(f.body(), new HashMap<>(env), assigned, module, rewrites);
+                    simplifyStatements(
+                            f.body(), new HashMap<>(env), assigned, module, verify, rewrites);
             return (ni == f.iterable() && ncr == cr && nb == f.body())
                     ? f
                     : new HirExpr.For(
@@ -270,7 +290,8 @@ public final class HirEGraphSimplifyPass implements HirPass {
         // Rewrite children bottom-up
         HirExpr cur =
                 HirRewriter.rewriteChildren(
-                        expr, child -> simplifyExpr(child, env, assigned, module, rewrites));
+                        expr,
+                        child -> simplifyExpr(child, env, assigned, module, verify, rewrites));
 
         // Constant-propagate immutable primitive exports from non-cyclic modules
         if (cur instanceof HirExpr.ModuleExportGet meg) {
@@ -357,7 +378,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
         }
 
         // Expression-local AeGraph algebraic, bitwise, and non-dropping simplification (BIP057-D2)
-        HirExpr simplified = HirENodeSupport.trySimplifyExpressionLocal(cur, module);
+        HirExpr simplified = HirENodeSupport.trySimplifyExpressionLocal(cur, module, verify);
         if (simplified != null && simplified != cur) {
             rewrites[0]++;
             return simplified;
@@ -374,22 +395,23 @@ public final class HirEGraphSimplifyPass implements HirPass {
             Map<Integer, HirExpr> env,
             Set<Integer> assigned,
             HirModule module,
+            boolean verify,
             int[] rewrites) {
-        HirExpr ns = simplifyExpr(m.scrutinee(), env, assigned, module, rewrites);
+        HirExpr ns = simplifyExpr(m.scrutinee(), env, assigned, module, verify, rewrites);
         boolean changed = ns != m.scrutinee();
         List<HirExpr.MatchArm> narms = new ArrayList<>(m.arms().size());
         for (HirExpr.MatchArm arm : m.arms()) {
             HirPattern np =
                     HirRewriter.rewritePattern(
                             arm.pattern(),
-                            child -> simplifyExpr(child, env, assigned, module, rewrites));
+                            child -> simplifyExpr(child, env, assigned, module, verify, rewrites));
             Map<Integer, HirExpr> armEnv = new HashMap<>(env);
             for (HirVar bv : arm.boundVars()) {
                 armEnv.remove(bv.id());
             }
             HirExpr ng =
                     arm.guard() != null
-                            ? simplifyExpr(arm.guard(), armEnv, assigned, module, rewrites)
+                            ? simplifyExpr(arm.guard(), armEnv, assigned, module, verify, rewrites)
                             : null;
             if (ng != null) {
                 HirExpr unwrappedG = HirRewriter.unwrapTransparent(ng);
@@ -406,7 +428,8 @@ public final class HirEGraphSimplifyPass implements HirPass {
                 }
             }
             HirExpr nb =
-                    simplifyExpr(arm.body(), new HashMap<>(armEnv), assigned, module, rewrites);
+                    simplifyExpr(
+                            arm.body(), new HashMap<>(armEnv), assigned, module, verify, rewrites);
             if (np != arm.pattern() || ng != arm.guard() || nb != arm.body()) {
                 changed = true;
                 narms.add(
@@ -422,7 +445,7 @@ public final class HirEGraphSimplifyPass implements HirPass {
             if (ne.var() != null) {
                 elseEnv.remove(ne.var().id());
             }
-            HirExpr neb = simplifyExpr(ne.body(), elseEnv, assigned, module, rewrites);
+            HirExpr neb = simplifyExpr(ne.body(), elseEnv, assigned, module, verify, rewrites);
             if (neb != ne.body()) {
                 changed = true;
                 ne = new HirExpr.MatchElse(ne.var(), neb, ne.bodyWideningRank(), ne.line());
