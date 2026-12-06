@@ -267,6 +267,17 @@ export def arraySlice = fn io (arr: shared vals.ArrayVal, start: int): vals.Arra
     vals.newArrayVal(arr.elemTag, arr.elemTypeVal, arr.nestedDims, items, arr.elemNullable)
 )
 
+export def tupleSlice = fn io (t: shared vals.TupleVal, start: int): vals.TupleVal -> (
+    def src = vals.tupleItems(t)
+    def items = list of Val ()
+    var i = start
+    while i < src.size() then (
+        items.add(src.get(i))
+        i += 1
+    )
+    vals.newTupleVal(items)
+)
+
 export def listSlice = fn io (l: shared vals.ListVal, start: int): vals.ListVal -> (
     def items = list of Val ()
     var i = start
@@ -372,7 +383,7 @@ export def constructCoreCollection = fn io (
                 case CoreCollectionKind.LIST then (vals.newListVal(list()))
                 case CoreCollectionKind.SET then (vals.newSetVal(false, list()))
                 case CoreCollectionKind.MAP then (vals.newMapVal(false, list()))
-                case CoreCollectionKind.SORTED_SET | CoreCollectionKind.SORTED_MAP | CoreCollectionKind.ENTRY | CoreCollectionKind.ARRAY then (
+                case CoreCollectionKind.SORTED_SET | CoreCollectionKind.SORTED_MAP | CoreCollectionKind.ENTRY | CoreCollectionKind.TUPLE | CoreCollectionKind.ARRAY then (
                     vals.runtimeError("capacity: not supported for " + kind.value)
                 )
         )
@@ -381,7 +392,7 @@ export def constructCoreCollection = fn io (
             return match kind
                 case CoreCollectionKind.SORTED_SET then (vals.newSetVal(true, list(), cmp))
                 case CoreCollectionKind.SORTED_MAP then (vals.newMapVal(true, list(), cmp))
-                case CoreCollectionKind.LIST | CoreCollectionKind.SET | CoreCollectionKind.MAP | CoreCollectionKind.ENTRY | CoreCollectionKind.ARRAY then (
+                case CoreCollectionKind.LIST | CoreCollectionKind.SET | CoreCollectionKind.MAP | CoreCollectionKind.ENTRY | CoreCollectionKind.TUPLE | CoreCollectionKind.ARRAY then (
                     vals.runtimeError("comparator: not supported for " + kind.value)
                 )
         )
@@ -432,6 +443,11 @@ export def constructCoreCollection = fn io (
                 )
             )
             vals.newMapVal(sorted, entries)
+        )
+        case CoreCollectionKind.TUPLE then (
+            def items = list of Val ()
+            for a in args then (items.add(a))
+            vals.newTupleVal(items)
         )
         case CoreCollectionKind.ENTRY | CoreCollectionKind.ARRAY then (
             vals.runtimeError("Unknown core collection: " + kind.value)
@@ -495,7 +511,7 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
             )
             vals.newMapVal(sorted, entries, effCmp)
         )
-        case CoreCollectionKind.ENTRY | CoreCollectionKind.ARRAY then (
+        case CoreCollectionKind.ENTRY | CoreCollectionKind.TUPLE | CoreCollectionKind.ARRAY then (
             vals.runtimeError("Unknown core collection: " + kind.value)
         )
 )
@@ -531,7 +547,7 @@ export def evalCoreCtorMethod = fn io (kind: CoreCollectionKind, name: string, a
                 case CoreCollectionKind.LIST then (vals.newListVal(list()))
                 case CoreCollectionKind.SET then (vals.newSetVal(false, list()))
                 case CoreCollectionKind.MAP then (vals.newMapVal(false, list()))
-                case CoreCollectionKind.SORTED_SET | CoreCollectionKind.SORTED_MAP | CoreCollectionKind.ENTRY | CoreCollectionKind.ARRAY then (
+                case CoreCollectionKind.SORTED_SET | CoreCollectionKind.SORTED_MAP | CoreCollectionKind.ENTRY | CoreCollectionKind.TUPLE | CoreCollectionKind.ARRAY then (
                     vals.runtimeError("withCapacity() not supported for " + kind.value)
                 )
         )
@@ -539,6 +555,27 @@ export def evalCoreCtorMethod = fn io (kind: CoreCollectionKind, name: string, a
 )
 
 ;; --- List / Set / Map / Entry instance methods ---
+
+export def evalTupleMethod = fn io (t: shared vals.TupleVal, name: string, args: shared list of Val, hook: shared CallHook): shared Val -> (
+    def items = vals.tupleItems(t)
+    match name
+        case "size" then (vals.IntVal(items.size()))
+        case "get" then (
+            def idx = ops.asInt(args.get(0))
+            if idx < 0 or idx >= items.size() then (
+                vals.runtimeError("Index " + string(idx) + " out of bounds for length " + string(items.size()))
+            )
+            items.get(idx)
+        )
+        case "iterator" then (vals.IteratorVal(rs.makeIterator(t, hook)))
+        case "equals" then (vals.boolVal(ops.valEqual(t, args.get(0), hook)))
+        case "hashCode" then (vals.IntVal(ops.valHash(t, hook)))
+        case "toString" then (vals.StringVal(ops.formatVal(t, hook)))
+        case "compareTo" then (vals.IntVal(ops.valCompare(t, args.get(0), hook)))
+        else (
+            vals.runtimeError("No such member on tuple: " + name)
+        )
+)
 
 export def evalListMethod = fn io (l: shared vals.ListVal, name: string, args: shared list of Val, hook: shared CallHook): shared Val -> (
     match name
@@ -899,6 +936,12 @@ export def evalEntryMethod = fn io (e: shared vals.EntryVal, name: string, args:
 export def evalIn = fn io (elem: shared Val, container: shared Val, hook: shared CallHook): bool -> (
     if container is vals.RangeVal then (
         return rs.rangeContains(container, elem, hook)
+    )
+    if container is vals.TupleVal then (
+        for item in vals.tupleItems(container) then (
+            if ops.valEqual(item, elem, hook) then (return true)
+        )
+        return false
     )
     if container is vals.ListVal then (
         for item in vals.listItems(container) then (

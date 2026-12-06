@@ -37,6 +37,7 @@ export def RestKind = enum (
     def NONE
     def VARIADIC
     def OPTIONAL_VARIADIC
+    def PACK_VARIADIC
 )
 
 ;; Core collection keyword kind for CoreCollectionRef / CoreCtorVal
@@ -47,12 +48,13 @@ export def CoreCollectionKind = enum of string (
     def MAP = "map"
     def SORTED_MAP = "sortedmap"
     def ENTRY = "entry"
+    def TUPLE = "tuple"
     def ARRAY = "array"
 )
 
 ;; --- Type AST nodes ---
 
-export def TypeParamAst = record (name: string, bound: TypeAst?, span: Span) ()
+export def TypeParamAst = record (name: string, bound: TypeAst?, span: Span, variadic: bool = false) ()
 
 export def FnTypeParamAst = record (
     modifiers: list of string,
@@ -73,7 +75,8 @@ export def SimpleTypeAst = record (
     name: string,
     typeArgs: list of TypeAst,
     nullMod: NullMod,
-    span: Span
+    span: Span,
+    hasTypeArgs: bool = false
 ) implements TypeAst ()
 
 export def ParenTypeAst = record (

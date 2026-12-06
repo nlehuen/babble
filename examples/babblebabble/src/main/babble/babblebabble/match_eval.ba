@@ -58,6 +58,33 @@ def matchDestructure = fn io (
         return acc
     )
 
+    ;; 1b. Tuple destructuring: is tuple (a, b, ...rest)
+    if target is vals.TupleVal then (
+        def n = vals.tupleItems(target).size()
+        def k = argPats.size()
+        if restPat == null then (
+            if n != k then (return null)
+        ) else (
+            if n < k then (return null)
+        )
+        var i = 0
+        while i < k then (
+            def pa = argPats.get(i)
+            if pa.label != null then (return null)
+            def sub = matchPattern(pa.pattern, vals.tupleItems(target).get(i), env, hook)
+            if sub == null then (return null)
+            acc = mergeMaps(acc, sub)
+            i += 1
+        )
+        if restPat != null and restPat.bindingName != null then (
+            def tail = cols.tupleSlice(target, k)
+            def extra = map of (string, Val) ()
+            extra.put(restPat.bindingName!, tail)
+            acc = mergeMaps(acc, extra)
+        )
+        return acc
+    )
+
     ;; 2. Array destructuring: is array (a, b, ...rest)
     if target is vals.ArrayVal then (
         def n = vals.arrayItems(target).size()

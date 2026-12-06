@@ -29,6 +29,7 @@ export def ValKind = enum (
     def VK_SET
     def VK_MAP
     def VK_ENTRY
+    def VK_TUPLE
     def VK_MODULE
     def VK_NAMESPACE
     def VK_EXCEPTION
@@ -635,6 +636,20 @@ export def newListVal = fn io (items: mut shared list of Val): shared ListVal ->
 
 export def listItems = fn io (l: ListVal): mut shared list of Val -> (
     getValList(l.heapId)
+)
+
+export def TupleVal = class (
+    def heapId: int
+) implements Val (
+    def kind = fn (): ValKind -> (ValKind.VK_TUPLE)
+)
+
+export def newTupleVal = fn io (items: mut shared list of Val): shared TupleVal -> (
+    TupleVal(allocValList(items))
+)
+
+export def tupleItems = fn io (t: TupleVal): mut shared list of Val -> (
+    getValList(t.heapId)
 )
 
 export def SetVal = class (

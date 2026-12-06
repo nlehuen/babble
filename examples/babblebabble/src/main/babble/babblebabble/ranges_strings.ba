@@ -667,6 +667,11 @@ export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared v
         for item in vals.arrayItems(v) then (snap.add(item))
         return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
     )
+    if v is vals.TupleVal then (
+        def snap = list of Val ()
+        for item in vals.tupleItems(v) then (snap.add(item))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(move(snap)), 0)))
+    )
     if v is vals.ListVal then (
         def snap = list of Val ()
         for item in vals.listItems(v) then (snap.add(item))
