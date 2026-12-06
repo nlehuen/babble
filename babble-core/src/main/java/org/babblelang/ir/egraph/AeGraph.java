@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
-import org.babblelang.common.TestOnly;
 
 /**
  * Cranelift-style Acyclic E-Graph ({@code AEGraph}) for Babble's unified structured {@code HIR}
@@ -587,9 +586,8 @@ public final class AeGraph implements EGraphView {
 
     /**
      * Verifies the Cranelift AEGraph structural acyclicity invariant across the entire arena (used
-     * by Tier-3 property tests).
+     * under {@code -Dbabble.verify=true} and by Tier-3 property tests).
      */
-    @TestOnly
     public void verifyAcyclicityInvariants() {
         int n = arena.size();
         int[] color = new int[n]; // 0=unvisited, 1=visiting, 2=done

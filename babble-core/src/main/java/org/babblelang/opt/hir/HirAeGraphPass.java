@@ -29,6 +29,7 @@ public final class HirAeGraphPass implements HirPass {
         int[] nextVarId = {module.nextVarId()};
         int[] rewrites = {0};
         int maxNodes = AeGraph.configuredMaxNodes();
+        boolean verify = Boolean.getBoolean("babble.verify");
         HirEffectAnalysis moduleFx = HirEffectAnalysis.forModule(module);
 
         HirModule updated =
@@ -43,13 +44,20 @@ public final class HirAeGraphPass implements HirPass {
                             AeGraphState state = new AeGraphState(maxNodes);
                             AeGraphBuilder builder =
                                     new AeGraphBuilder(module, fx, ownerId, nextVarId, rewrites);
-                            return builder.rewriteBody(stmts, state, true);
+                            List<HirExpr> out = builder.rewriteBody(stmts, state, true);
+                            if (verify) {
+                                state.graph.verifyAcyclicityInvariants();
+                            }
+                            return out;
                         },
                         expr -> {
                             AeGraphState state = new AeGraphState(maxNodes);
                             AeGraphBuilder builder =
                                     new AeGraphBuilder(module, moduleFx, 0, nextVarId, rewrites);
                             List<HirExpr> r = builder.rewriteBody(List.of(expr), state, true);
+                            if (verify) {
+                                state.graph.verifyAcyclicityInvariants();
+                            }
                             return r.size() == 1 ? r.get(0) : expr;
                         },
                         () -> nextVarId[0]);

@@ -179,3 +179,59 @@ def litBarrier = fn (x: int): int -> (
 )
 assert(litBarrier(5) == 15)
 ```
+
+## Scoped NonNull does not leak out of `try` or short-circuit `or`
+
+```babble
+def nonNullTry = fn (s: string?): int -> (
+    try (def a = s!; a.length()) catch e then (0)
+    s!.length()
+)
+def nonNullShort = fn (x: int, s: string?): int -> (
+    def ok = (x == 1) or (s!.length() > 0)
+    if ok then (s!.length()) else (0)
+)
+assert(try (nonNullTry(null); false) catch e then (true))
+assert(try (nonNullShort(1, null); false) catch e then (true))
+```
+
+## Scoped NonNull invalidates across reassignment and captured closure mutation
+
+```babble
+def nonNullMut = fn (s0: string?): int -> (
+    var s: string? = s0; def a = s!.length(); s = null; a + s!.length()
+)
+def nonNullCap = fn (): bool -> (
+    var s: string? = "hi"; def clear = fn () -> (s = null); def a = s!.length(); clear()
+    try (def b = s!.length(); a + b == 0) catch e then (true)
+)
+assert(try (nonNullMut("hi"); false) catch e then (true) and nonNullCap())
+```
+
+## Lossy int/long to float to double conversion chains must not collapse
+
+```babble
+def lossyFloat = fn (i: int, l: long): bool -> (
+    def dfI: double = float(i); def dfL: double = float(l)
+    dfI == 16777216.0 and double(i) == 16777217.0 and dfL == 16777216.0 and double(l) == 16777217.0
+)
+assert(lossyFloat(16777217, 16777217L))
+```
+
+## Chained signed and unsigned right shifts do not combine past bit width
+
+```babble
+def rightShiftChain = fn (x: int, lx: long): bool -> (
+    ((x >> 20) >> 20) == -1 and ((x >>> 20) >>> 20) == 0 and ((lx >> 40) >> 40) == -1L and ((lx >>> 40) >>> 40) == 0L
+)
+assert(rightShiftChain(-1, -1L))
+```
+
+## MIN_VALUE division and modulo by -1 across int and long
+
+```babble
+def minDivMod = fn (x: int, l: long): bool -> (
+    (x // -1) == -2147483648 and (x mod -1) == 0 and (l // -1L) == -9223372036854775808L and (l mod -1L) == 0L
+)
+assert(minDivMod(-2147483648, -9223372036854775808L))
+```

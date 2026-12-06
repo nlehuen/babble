@@ -189,12 +189,6 @@ final class HirENodeSupport {
                 fn, c.meta().effects(), module, new HashSet<>());
     }
 
-    static boolean isIdempotentBabbleEligible(HirExpr.DirectBabbleCall c, HirModule module) {
-        return isUnaryBabbleCallShape(c, module)
-                && HirPurity.isIdempotentCall(c, module)
-                && isCalleeNothrowTerminating(c, module);
-    }
-
     static boolean isAlgebraicUnaryBabbleEligible(HirExpr.DirectBabbleCall c, HirModule module) {
         if (!isUnaryBabbleCallShape(c, module)) {
             return false;
@@ -366,13 +360,6 @@ final class HirENodeSupport {
 
         private int lowerCore(HirExpr raw) {
             HirExpr expr = HirRewriter.unwrapTransparent(raw);
-            if (expr instanceof HirExpr.Narrow n && n.narrowKind() == HirExpr.NarrowKind.BOUNDS) {
-                int innerId = lower(n.operand());
-                if (n.meta().bounds() != null) {
-                    graph.recordBounds(innerId, n.meta().bounds());
-                }
-                return innerId;
-            }
             if (expr instanceof HirExpr.Const c
                     && c.meta().wideningRank() < 0
                     && c.meta().checkedType() == null) {

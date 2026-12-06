@@ -81,22 +81,14 @@ public final class BitwiseRules {
         }
         Long va = integralValue(g, a);
         Long vb = integralValue(g, b);
-        if (vb != null) {
-            if (vb == -1L) {
-                out.union(id, a);
+        Long vc = vb != null ? vb : va;
+        int other = vb != null ? a : b;
+        if (vc != null) {
+            if (vc == -1L) {
+                out.union(id, other);
                 return;
             }
-            if (vb == 0L && g.isDroppable(a)) {
-                out.addAndUnion(id, integralConst(n.kind(), 0L));
-                return;
-            }
-        }
-        if (va != null) {
-            if (va == -1L) {
-                out.union(id, b);
-                return;
-            }
-            if (va == 0L && g.isDroppable(b)) {
+            if (vc == 0L && g.isDroppable(other)) {
                 out.addAndUnion(id, integralConst(n.kind(), 0L));
                 return;
             }
@@ -111,8 +103,8 @@ public final class BitwiseRules {
             out.addAndUnion(id, integralConst(n.kind(), 0L));
             return;
         }
-        if (vb != null) {
-            foldBitwiseConstChain(g, id, n, a, vb, out);
+        if (vc != null) {
+            foldBitwiseConstChain(g, id, n, other, vc, out);
         } else {
             foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
@@ -134,22 +126,14 @@ public final class BitwiseRules {
         }
         Long va = integralValue(g, a);
         Long vb = integralValue(g, b);
-        if (vb != null) {
-            if (vb == 0L) {
-                out.union(id, a);
+        Long vc = vb != null ? vb : va;
+        int other = vb != null ? a : b;
+        if (vc != null) {
+            if (vc == 0L) {
+                out.union(id, other);
                 return;
             }
-            if (vb == -1L && g.isDroppable(a)) {
-                out.addAndUnion(id, integralConst(n.kind(), -1L));
-                return;
-            }
-        }
-        if (va != null) {
-            if (va == 0L) {
-                out.union(id, b);
-                return;
-            }
-            if (va == -1L && g.isDroppable(b)) {
+            if (vc == -1L && g.isDroppable(other)) {
                 out.addAndUnion(id, integralConst(n.kind(), -1L));
                 return;
             }
@@ -164,8 +148,8 @@ public final class BitwiseRules {
             out.addAndUnion(id, integralConst(n.kind(), -1L));
             return;
         }
-        if (vb != null) {
-            foldBitwiseConstChain(g, id, n, a, vb, out);
+        if (vc != null) {
+            foldBitwiseConstChain(g, id, n, other, vc, out);
         } else {
             foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
@@ -187,23 +171,15 @@ public final class BitwiseRules {
         }
         Long va = integralValue(g, a);
         Long vb = integralValue(g, b);
-        if (vb != null) {
-            if (vb == 0L) {
-                out.union(id, a);
+        Long vc = vb != null ? vb : va;
+        int other = vb != null ? a : b;
+        if (vc != null) {
+            if (vc == 0L) {
+                out.union(id, other);
                 return;
             }
-            if (vb == -1L) {
-                out.addAndUnion(id, ENode.unary(ENode.Op.BIT_NOT, n.kind(), a));
-                return;
-            }
-        }
-        if (va != null) {
-            if (va == 0L) {
-                out.union(id, b);
-                return;
-            }
-            if (va == -1L) {
-                out.addAndUnion(id, ENode.unary(ENode.Op.BIT_NOT, n.kind(), b));
+            if (vc == -1L) {
+                out.addAndUnion(id, ENode.unary(ENode.Op.BIT_NOT, n.kind(), other));
                 return;
             }
         }
@@ -221,8 +197,8 @@ public final class BitwiseRules {
         if (tryCancelXor(g, id, n.kind(), a, b, out) || tryCancelXor(g, id, n.kind(), b, a, out)) {
             return;
         }
-        if (vb != null) {
-            foldBitwiseConstChain(g, id, n, a, vb, out);
+        if (vc != null) {
+            foldBitwiseConstChain(g, id, n, other, vc, out);
         } else {
             foldTwoSidedBitwiseConst(g, id, n, a, b, out);
         }
@@ -255,6 +231,15 @@ public final class BitwiseRules {
         return false;
     }
 
+    private static long combineBitwiseConst(ENode.Op op, long c1, long c2) {
+        return switch (op) {
+            case BIT_AND -> c1 & c2;
+            case BIT_OR -> c1 | c2;
+            case BIT_XOR -> c1 ^ c2;
+            default -> throw new IllegalStateException();
+        };
+    }
+
     private static void foldBitwiseConstChain(
             EGraphView g,
             int id,
@@ -266,13 +251,7 @@ public final class BitwiseRules {
             if (left.op() == n.op() && left.kind() == n.kind()) {
                 Long c1 = integralValue(g, left.child(1));
                 if (c1 != null) {
-                    long merged =
-                            switch (n.op()) {
-                                case BIT_AND -> c1 & outerConst;
-                                case BIT_OR -> c1 | outerConst;
-                                case BIT_XOR -> c1 ^ outerConst;
-                                default -> throw new IllegalStateException();
-                            };
+                    long merged = combineBitwiseConst(n.op(), c1, outerConst);
                     int cId = g.addHelper(integralConst(n.kind(), merged));
                     out.addAndUnion(id, ENode.binary(n.op(), n.kind(), left.child(0), cId));
                 }
@@ -296,13 +275,7 @@ public final class BitwiseRules {
                 }
                 Long c2 = integralValue(g, right.child(1));
                 if (c2 != null) {
-                    long merged =
-                            switch (n.op()) {
-                                case BIT_AND -> c1 & c2;
-                                case BIT_OR -> c1 | c2;
-                                case BIT_XOR -> c1 ^ c2;
-                                default -> throw new IllegalStateException();
-                            };
+                    long merged = combineBitwiseConst(n.op(), c1, c2);
                     int xy =
                             g.addHelper(
                                     ENode.binary(n.op(), n.kind(), left.child(0), right.child(0)));
@@ -339,22 +312,14 @@ public final class BitwiseRules {
             EGraphView g, int id, int a, int b, boolean isAnd, EGraphView.MatchRecorder out) {
         Boolean va = boolValue(g, a);
         Boolean vb = boolValue(g, b);
-        if (vb != null) {
-            if (vb == isAnd) {
-                out.union(id, a);
+        Boolean vc = vb != null ? vb : va;
+        int other = vb != null ? a : b;
+        if (vc != null) {
+            if (vc == isAnd) {
+                out.union(id, other);
                 return;
             }
-            if (g.isDroppable(a)) {
-                out.addAndUnion(id, ENode.constVal(!isAnd, PrimitiveKind.BOOL));
-                return;
-            }
-        }
-        if (va != null) {
-            if (va == isAnd) {
-                out.union(id, b);
-                return;
-            }
-            if (g.isDroppable(b)) {
+            if (g.isDroppable(other)) {
                 out.addAndUnion(id, ENode.constVal(!isAnd, PrimitiveKind.BOOL));
                 return;
             }
@@ -368,19 +333,13 @@ public final class BitwiseRules {
             EGraphView g, int id, int a, int b, EGraphView.MatchRecorder out) {
         Boolean va = boolValue(g, a);
         Boolean vb = boolValue(g, b);
-        if (vb != null) {
-            if (!vb) {
-                out.union(id, a);
+        Boolean vc = vb != null ? vb : va;
+        int other = vb != null ? a : b;
+        if (vc != null) {
+            if (!vc) {
+                out.union(id, other);
             } else {
-                out.addAndUnion(id, ENode.unary(ENode.Op.NOT, PrimitiveKind.BOOL, a));
-            }
-            return;
-        }
-        if (va != null) {
-            if (!va) {
-                out.union(id, b);
-            } else {
-                out.addAndUnion(id, ENode.unary(ENode.Op.NOT, PrimitiveKind.BOOL, b));
+                out.addAndUnion(id, ENode.unary(ENode.Op.NOT, PrimitiveKind.BOOL, other));
             }
             return;
         }

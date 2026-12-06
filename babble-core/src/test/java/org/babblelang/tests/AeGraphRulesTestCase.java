@@ -3,9 +3,11 @@ package org.babblelang.tests;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.egraph.AeGraph;
 import org.babblelang.ir.egraph.AlgebraicRules;
+import org.babblelang.ir.egraph.BitwiseRules;
 import org.babblelang.ir.egraph.ConversionRules;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
+import org.babblelang.ir.egraph.ENodeConstFolder;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -217,6 +219,243 @@ public class AeGraphRulesTestCase {
                 g.constantOf(
                         g.addAndElaborate(
                                 ENode.binary(ENode.Op.MUL, PrimitiveKind.DOUBLE, d, dZero), true)));
+        g.verifyAcyclicityInvariants();
+    }
+
+    @Test
+    public void testENodeConstFolderAllKindsAndEdgeCases() {
+        AeGraph g = new AeGraph(AlgebraicRules.aeGraphRules());
+        int i5 = g.addConst(5, PrimitiveKind.INT);
+        int i0 = g.addConst(0, PrimitiveKind.INT);
+        int l5 = g.addConst(5L, PrimitiveKind.LONG);
+        int l0 = g.addConst(0L, PrimitiveKind.LONG);
+        int f2 = g.addConst(2.0f, PrimitiveKind.FLOAT);
+        int d2 = g.addConst(2.0, PrimitiveKind.DOUBLE);
+        int bT = g.addConst(true, PrimitiveKind.BOOL);
+        int bF = g.addConst(false, PrimitiveKind.BOOL);
+        int chA = g.addConst('a', PrimitiveKind.CHAR);
+        int chB = g.addConst('b', PrimitiveKind.CHAR);
+        int sA = g.addConst("hi", PrimitiveKind.NONE);
+        int sB = g.addConst("lo", PrimitiveKind.NONE);
+
+        // foldConvertOrWiden across all primitive kinds + non-primitive/mismatched guards
+        Assertions.assertEquals(
+                (byte) 5,
+                ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.BYTE, i5)).literal());
+        Assertions.assertEquals(
+                (short) 5,
+                ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.SHORT, i5)).literal());
+        Assertions.assertEquals(
+                5, ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.INT, l5)).literal());
+        Assertions.assertEquals(
+                5L, ENodeConstFolder.tryFold(g, ENode.widen(3, PrimitiveKind.LONG, i5)).literal());
+        Assertions.assertEquals(
+                5.0f,
+                ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.FLOAT, i5)).literal());
+        Assertions.assertEquals(
+                5.0,
+                ENodeConstFolder.tryFold(g, ENode.widen(5, PrimitiveKind.DOUBLE, i5)).literal());
+        Assertions.assertEquals(
+                true, ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.BOOL, bT)).literal());
+        Assertions.assertEquals(
+                'a', ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.CHAR, chA)).literal());
+        Assertions.assertNull(ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.NONE, i5)));
+        Assertions.assertNull(ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.INT, sA)));
+        Assertions.assertNull(ENodeConstFolder.tryFold(g, ENode.convert(PrimitiveKind.CHAR, i5)));
+
+        // Unary BIT_NOT, NEG, NOT + guards
+        Assertions.assertEquals(
+                ~5,
+                ENodeConstFolder.tryFold(g, ENode.unary(ENode.Op.BIT_NOT, PrimitiveKind.INT, i5))
+                        .literal());
+        Assertions.assertEquals(
+                ~5L,
+                ENodeConstFolder.tryFold(g, ENode.unary(ENode.Op.BIT_NOT, PrimitiveKind.LONG, l5))
+                        .literal());
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(
+                        g, ENode.unary(ENode.Op.BIT_NOT, PrimitiveKind.DOUBLE, d2)));
+        Assertions.assertEquals(
+                -2.0f,
+                ENodeConstFolder.tryFold(g, ENode.unary(ENode.Op.NEG, PrimitiveKind.FLOAT, f2))
+                        .literal());
+        Assertions.assertEquals(
+                -2.0,
+                ENodeConstFolder.tryFold(g, ENode.unary(ENode.Op.NEG, PrimitiveKind.DOUBLE, d2))
+                        .literal());
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(g, ENode.unary(ENode.Op.NEG, PrimitiveKind.BYTE, i5)));
+
+        // Binary div/mod by zero, shifts, float/double/bool/string
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.DIV, PrimitiveKind.INT, i5, i0)));
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.MOD, PrimitiveKind.INT, i5, i0)));
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(
+                        g, ENode.binary(ENode.Op.DIV, PrimitiveKind.LONG, l5, l0)));
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(
+                        g, ENode.binary(ENode.Op.MOD, PrimitiveKind.LONG, l5, l0)));
+        Assertions.assertEquals(
+                true,
+                ENodeConstFolder.tryFold(
+                                g, ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.BOOL, bT, bF))
+                        .literal());
+        Assertions.assertEquals(
+                4.0f,
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.ADD, PrimitiveKind.FLOAT, f2, f2))
+                        .literal());
+        Assertions.assertEquals(
+                4.0,
+                ENodeConstFolder.tryFold(
+                                g, ENode.binary(ENode.Op.MUL, PrimitiveKind.DOUBLE, d2, d2))
+                        .literal());
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(
+                        g, ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.FLOAT, f2, f2)));
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(
+                        g, ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.DOUBLE, d2, d2)));
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(
+                        g, ENode.binary(ENode.Op.ADD, PrimitiveKind.BYTE, i5, i5)));
+        String longStr = "x".repeat(700);
+        int sLong = g.addConst(longStr, PrimitiveKind.NONE);
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(
+                        g, ENode.binary(ENode.Op.ADD, PrimitiveKind.NONE, sLong, sLong)));
+
+        // Comparisons: bool, string, char, float, double, unsupported
+        Assertions.assertEquals(
+                true,
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.NEQ, PrimitiveKind.BOOL, bT, bF))
+                        .literal());
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.LT, PrimitiveKind.BOOL, bT, bF)));
+        Assertions.assertEquals(
+                true,
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.NEQ, PrimitiveKind.BOOL, sA, sB))
+                        .literal());
+        Assertions.assertEquals(
+                false,
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.EQ, PrimitiveKind.BOOL, sA, sB))
+                        .literal());
+        Assertions.assertNull(
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.LT, PrimitiveKind.BOOL, sA, sB)));
+        Assertions.assertEquals(
+                true,
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.LT, PrimitiveKind.BOOL, chA, chB))
+                        .literal());
+        Assertions.assertEquals(
+                true,
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.EQ, PrimitiveKind.BOOL, f2, f2))
+                        .literal());
+        Assertions.assertEquals(
+                false,
+                ENodeConstFolder.tryFold(g, ENode.binary(ENode.Op.GT, PrimitiveKind.BOOL, d2, d2))
+                        .literal());
+    }
+
+    @Test
+    public void testConversionRulesDescriptorsChainsAndEdgeCases() {
+        for (PrimitiveKind k : PrimitiveKind.values()) {
+            String desc = ConversionRules.exactPrimitiveDescriptor(k);
+            Assertions.assertNotNull(desc);
+        }
+        Assertions.assertEquals("", ConversionRules.exactPrimitiveDescriptor(PrimitiveKind.NONE));
+        Assertions.assertFalse(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.INT, null));
+        Assertions.assertFalse(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.NONE, "int"));
+        Assertions.assertTrue(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.BYTE, "byte"));
+        Assertions.assertTrue(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.SHORT, "short"));
+        Assertions.assertTrue(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.LONG, "long"));
+        Assertions.assertTrue(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.FLOAT, "float"));
+        Assertions.assertTrue(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.DOUBLE, "double"));
+        Assertions.assertTrue(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.BOOL, "bool"));
+        Assertions.assertTrue(
+                ConversionRules.matchesExactPrimitiveNarrow(PrimitiveKind.CHAR, "char"));
+        Assertions.assertEquals("NON_NULL|1|", ConversionRules.narrowKey("NON_NULL", 1, null));
+
+        AeGraph g = new AeGraph(AlgebraicRules.aeGraphRules());
+        int b = g.addOpaque("b", PrimitiveKind.BYTE, true, false, true, null);
+        int i = g.addOpaque("i", PrimitiveKind.INT, true, false, true, null);
+        int obj = g.addOpaque("o", PrimitiveKind.NONE, true, false, false, null);
+
+        // Same-kind convert and widen identity
+        Assertions.assertEquals(i, g.addAndElaborate(ENode.convert(PrimitiveKind.INT, i), true));
+        Assertions.assertEquals(i, g.addAndElaborate(ENode.widen(2, PrimitiveKind.INT, i), true));
+
+        // Lossless convert chains: byte -> int -> long collapses to byte -> long;
+        // byte -> int -> double collapses to byte -> double
+        int bToI = g.addAndElaborate(ENode.convert(PrimitiveKind.INT, b), true);
+        int bToLDirect = g.addAndElaborate(ENode.convert(PrimitiveKind.LONG, b), true);
+        Assertions.assertEquals(
+                bToLDirect, g.addAndElaborate(ENode.convert(PrimitiveKind.LONG, bToI), true));
+        int bToDDirect = g.addAndElaborate(ENode.convert(PrimitiveKind.DOUBLE, b), true);
+        Assertions.assertEquals(
+                bToDDirect, g.addAndElaborate(ENode.convert(PrimitiveKind.DOUBLE, bToI), true));
+
+        // box(narrow[int](obj)) -> narrow[obj](obj); box(nonNull[int](obj)) -> obj when droppable
+        int narrowedInt =
+                g.addAndElaborate(
+                        ENode.narrow(
+                                ConversionRules.narrowKey("IS_TYPE", 4, "int"),
+                                PrimitiveKind.INT,
+                                obj),
+                        true,
+                        true);
+        int boxedNarrow = g.addAndElaborate(ENode.convert(PrimitiveKind.NONE, narrowedInt), true);
+        int directNarrowObj =
+                g.addAndElaborate(
+                        ENode.narrow(
+                                ConversionRules.narrowKey("IS_TYPE", 4, "int"),
+                                PrimitiveKind.NONE,
+                                obj),
+                        true,
+                        true);
+        Assertions.assertEquals(directNarrowObj, boxedNarrow);
+
+        int nnInt = g.addAndElaborate(ENode.nonNull(PrimitiveKind.INT, obj), true, true);
+        Assertions.assertEquals(
+                obj, g.addAndElaborate(ENode.convert(PrimitiveKind.NONE, nnInt), true));
+
+        // Mismatched AS / malformed NARROW keys do not collapse
+        int boxed = g.addAndElaborate(ENode.convert(PrimitiveKind.NONE, i), true);
+        int badAs = g.addAndElaborate(ENode.asCast("other", PrimitiveKind.INT, boxed), true);
+        Assertions.assertNotEquals(i, badAs);
+        int badNarrow1 =
+                g.addAndElaborate(ENode.narrow("malformed", PrimitiveKind.INT, boxed), true);
+        Assertions.assertNotEquals(i, badNarrow1);
+        int badNarrow2 =
+                g.addAndElaborate(
+                        ENode.narrow(
+                                ConversionRules.narrowKey("IS_TYPE", 3, "long"),
+                                PrimitiveKind.INT,
+                                boxed),
+                        true);
+        Assertions.assertNotEquals(i, badNarrow2);
+
+        // BitwiseRules on cyclic EGraph (hits non-canonicalizing commutativity & bool rules)
+        EGraph cg = new EGraph();
+        int ca = cg.add(ENode.opaque("a", PrimitiveKind.INT));
+        int cb = cg.add(ENode.opaque("b", PrimitiveKind.INT));
+        int cAnd = cg.add(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, ca, cb));
+        int cAndRev = cg.add(ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, cb, ca));
+        int cp = cg.add(ENode.opaque("p", PrimitiveKind.BOOL));
+        int cTrue = cg.add(ENode.constVal(true, PrimitiveKind.BOOL));
+        int cXorT = cg.add(ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.BOOL, cp, cTrue));
+        int cNotP = cg.add(ENode.unary(ENode.Op.NOT, PrimitiveKind.BOOL, cp));
+        cg.saturate(BitwiseRules.rules(), 6, 64);
+        Assertions.assertTrue(cg.areEquivalent(cAnd, cAndRev));
+        Assertions.assertTrue(cg.areEquivalent(cXorT, cNotP));
         g.verifyAcyclicityInvariants();
     }
 }
