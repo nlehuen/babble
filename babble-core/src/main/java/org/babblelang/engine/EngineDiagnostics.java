@@ -144,9 +144,14 @@ public final class EngineDiagnostics {
     }
 
     private static void writePlainLegacy(Writer writer, ScopeAnalysis scopes, String sourceName) {
+        if (scopes.importLoadFailed()) {
+            return;
+        }
         try {
-            for (ScopeAnalysis.Warning warning : scopes.warnings()) {
-                writer.write(legacyLine("Warning", warning, sourceName));
+            if (scopes.resolution() != null) {
+                for (ScopeAnalysis.Warning warning : scopes.warnings()) {
+                    writer.write(legacyLine("Warning", warning, sourceName));
+                }
             }
             for (ScopeAnalysis.Warning diagnostic : scopes.typeDiagnostics()) {
                 writer.write(legacyLine("Error", diagnostic, sourceName));

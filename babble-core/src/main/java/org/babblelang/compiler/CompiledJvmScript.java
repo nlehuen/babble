@@ -23,6 +23,11 @@ public interface CompiledJvmScript {
     /** Static implicit and import usage recorded for AOT jar tree-shaking. */
     AotUsage aotUsage();
 
+    /** Cold per-module debug metadata ({@code BIP062-D3}), empty in Release builds. */
+    default org.babblelang.common.DebugIndex debugIndex() {
+        return org.babblelang.common.DebugIndex.EMPTY;
+    }
+
     /** Internal JVM names of Babble interfaces compiled by this script, keyed by shape id. */
     Map<String, String> interfaceJvmNames();
 

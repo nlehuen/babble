@@ -35,6 +35,7 @@ public final class ScopeAnalysis {
             new ArrayList<>();
     private final List<org.babblelang.diagnostics.Diagnostic> structuredErrors = new ArrayList<>();
     private String sourceName;
+    private boolean importLoadFailed;
     private String resultType;
     private AnalysisSession session;
     private List<ModuleInterface> importedModules = List.of();
@@ -171,6 +172,15 @@ public final class ScopeAnalysis {
     /** Canonical display source name of the analysed file, if known. */
     public String sourceName() {
         return sourceName;
+    }
+
+    void markImportLoadFailed() {
+        this.importLoadFailed = true;
+    }
+
+    /** Whether static {@code import(...)} loading failed during Pass 1. */
+    public boolean importLoadFailed() {
+        return importLoadFailed;
     }
 
     void warn(String message, int line) {

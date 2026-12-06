@@ -27,6 +27,29 @@ import org.babblelang.parser.BabbleParser;
  */
 public final class BabbleCompiler {
     public static final String VERIFY = "babble.verify";
+
+    /**
+     * Engine attribute / system property controlling debug metadata emission ({@code BIP062-D1}):
+     * defaults to {@code true} for in-memory {@link BabbleScriptEngine}, and {@code false} for AOT
+     * ({@code babblec} / {@code babble-maven-plugin}) unless {@code -dbg} is passed.
+     */
+    public static final String DEBUG = "babble.debug";
+
+    public static boolean resolveDebug(BabbleScriptEngine engine) {
+        Object attr = engine != null ? engine.get(DEBUG) : null;
+        if (attr instanceof Boolean b) {
+            return b;
+        }
+        if (attr != null) {
+            return !"false".equalsIgnoreCase(attr.toString().trim());
+        }
+        String prop = System.getProperty(DEBUG);
+        if (prop != null && !prop.isBlank()) {
+            return !"false".equalsIgnoreCase(prop.trim());
+        }
+        return true;
+    }
+
     public static final String OPT_LEVEL = "babble.opt";
     public static final String DUMP_IR = "babble.dumpIr";
 

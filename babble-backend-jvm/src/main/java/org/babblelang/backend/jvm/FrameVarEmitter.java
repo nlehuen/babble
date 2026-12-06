@@ -71,6 +71,7 @@ final class FrameVarEmitter {
                     String cc = cellClass(vk);
                     mv.visitMethodInsn(INVOKESTATIC, cc, "undefined", "()L" + cc + ";", false);
                     mv.visitVarInsn(ASTORE, slot);
+                    emitter.localVars.onVarDefined(variable, slot, ctx);
                     publishHidden(variable);
                 } else if (pre != null) {
                     // Non-cell colorable locals are definitely initialized before any read; omit
@@ -116,11 +117,15 @@ final class FrameVarEmitter {
             String cc = cellClass(vk);
             mv.visitMethodInsn(
                     INVOKESTATIC, cc, "of", "(" + jvmDescriptor(vk) + ")L" + cc + ";", false);
-            mv.visitVarInsn(ASTORE, ctx.slots.get(variable.id()));
+            int slot = ctx.slots.get(variable.id());
+            mv.visitVarInsn(ASTORE, slot);
+            emitter.localVars.onVarDefined(variable, slot, ctx);
             publishHidden(variable);
             return;
         }
-        storeKindOn(mv, vk, ctx.slots.get(variable.id()));
+        int slot = ctx.slots.get(variable.id());
+        storeKindOn(mv, vk, slot);
+        emitter.localVars.onVarDefined(variable, slot, ctx);
         Integer defSlot = ctx.definedSlots.get(variable.id());
         if (defSlot != null) {
             mv.visitInsn(ICONST_1);
@@ -273,10 +278,14 @@ final class FrameVarEmitter {
                             INVOKESTATIC, FRAMES, "checkDefined", "(ZLjava/lang/String;)V", false);
                 }
             }
+            if (definition) {
+                ctx.line(lineNumber);
+            }
             if (valueNeeded) {
                 dupOn(mv, vk);
             }
             storeKindOn(mv, vk, slot);
+            emitter.localVars.onVarDefined(variable, slot, ctx);
             if (definition && variable.capturedByValue()) {
                 publishHidden(variable);
             }
@@ -294,10 +303,14 @@ final class FrameVarEmitter {
                     "(Ljava/lang/Object;Ljava/lang/String;)V",
                     false);
         }
+        if (definition) {
+            ctx.line(lineNumber);
+        }
         if (valueNeeded) {
             mv.visitInsn(DUP);
         }
         mv.visitVarInsn(ASTORE, slot);
+        emitter.localVars.onVarDefined(variable, slot, ctx);
         if (definition && variable.capturedByValue()) {
             publishHidden(variable);
         }

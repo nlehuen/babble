@@ -112,6 +112,7 @@ public final class JvmAotCompiler {
         if (request.optLevel() != null) {
             engine.put(BabbleCompiler.OPT_LEVEL, request.optLevel());
         }
+        engine.put(BabbleCompiler.DEBUG, request.debug());
         if (request.verify() != null) {
             engine.put(BabbleCompiler.VERIFY, request.verify());
         }
@@ -138,6 +139,7 @@ public final class JvmAotCompiler {
 
         Map<String, ProgramIndex.Entry> entries = new LinkedHashMap<>();
         Map<String, byte[]> programFiles = new TreeMap<>();
+        Map<String, byte[]> debugFiles = new TreeMap<>();
         boolean hasDynamicImport = false;
         boolean hasJavaImport = false;
         Set<String> usedImplicits = new TreeSet<>();
@@ -153,6 +155,12 @@ public final class JvmAotCompiler {
                             module.exports()));
             for (Map.Entry<String, byte[]> file : script.getClasses().entrySet()) {
                 programFiles.put(file.getKey() + ".class", file.getValue());
+            }
+            if (request.debug() && !script.debugIndex().isEmpty()) {
+                String scriptInternal = className.replace('.', '/');
+                debugFiles.put(
+                        scriptInternal + org.babblelang.common.DebugIndex.EXTENSION,
+                        script.debugIndex().toBytes());
             }
             AotUsage usage = script.aotUsage();
             hasDynamicImport |= usage.hasDynamicImport();
@@ -183,6 +191,7 @@ public final class JvmAotCompiler {
                         entries,
                         implicitsClass);
         Map<String, byte[]> files = new TreeMap<>(programFiles);
+        files.putAll(debugFiles);
         files.putAll(runtime);
         write(jar, index, files);
         return index;
@@ -235,6 +244,17 @@ public final class JvmAotCompiler {
                 if (shouldEmit || !Files.exists(target)) {
                     Files.createDirectories(target.getParent());
                     Files.write(target, cls.getValue());
+                }
+            }
+            if (request.debug() && !script.debugIndex().isEmpty()) {
+                String relDebugPath =
+                        script.getScriptClass().getName().replace('.', '/')
+                                + org.babblelang.common.DebugIndex.EXTENSION;
+                classPaths.add(relDebugPath);
+                Path target = outputDir.resolve(relDebugPath);
+                if (shouldEmit || !Files.exists(target)) {
+                    Files.createDirectories(target.getParent());
+                    Files.write(target, script.debugIndex().toBytes());
                 }
             }
             emittedClasses.put(key, classPaths);

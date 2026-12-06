@@ -47,7 +47,8 @@ final class InterfaceGen {
                 null,
                 OBJECT,
                 extended.length == 0 ? null : extended);
-        this.writer.visitSource(emitter.sourceFile, null);
+        this.writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
+        emitter.writerClassNames.put(this.writer, name);
         var typeIdAnn =
                 this.writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
         typeIdAnn.visit("value", shape.id());

@@ -63,7 +63,7 @@ final class ParseFailure extends RuntimeException {
         if (lexical) {
             // Preserve legacy JSR-223 ScriptException message (which already contains line:col).
             return new DiagnosticScriptException(
-                    error.toString(), sourceName, -1, -1, List.of(diag), List.of());
+                    error.toString(), null, -1, -1, List.of(diag), List.of());
         }
         return new DiagnosticScriptException(
                 error.toString(), sourceName, line, column, List.of(diag), List.of());

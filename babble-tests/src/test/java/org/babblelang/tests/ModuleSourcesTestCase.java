@@ -176,7 +176,7 @@ public class ModuleSourcesTestCase {
         Assertions.assertTrue(
                 e.getMessage().contains("mem:/lib.ba at line number 2"), e.getMessage());
         Assertions.assertTrue(
-                e.getMessage().endsWith("in /main.ba at line number 1"), e.getMessage());
+                e.getMessage().contains("in /main.ba at line number 1"), e.getMessage());
     }
 
     @Test

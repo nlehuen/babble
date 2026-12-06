@@ -98,9 +98,11 @@ public final class JvmCompiler {
                         ? runtimeLoader
                         : new CompositeClassLoader(runtimeLoader, delegates);
 
-        HirEmitter emitter = new HirEmitter(hir, parentLoader, sourceFileOverride);
+        boolean debug = BabbleCompiler.resolveDebug(engine);
+        HirEmitter emitter = new HirEmitter(hir, parentLoader, sourceFileOverride, debug);
         emitter.cacheNameReadsInBodies = hirRes.passCtx().optLevel() >= 1;
         Map<String, byte[]> classes = emitter.generate();
+        org.babblelang.common.DebugIndex debugIndex = emitter.debugIndex();
 
         String dump = System.getProperty(DUMP_CLASSES);
         Map<String, byte[]> byBinaryName = new LinkedHashMap<>();
@@ -114,7 +116,16 @@ public final class JvmCompiler {
             byBinaryName.put(generated.getKey().replace('/', '.'), generated.getValue());
         }
 
-        ScriptClassLoader loader = new ScriptClassLoader(parentLoader, byBinaryName);
+        Map<String, byte[]> resources =
+                debug && !debugIndex.isEmpty()
+                        ? Map.of(
+                                internalName + org.babblelang.common.DebugIndex.EXTENSION,
+                                debugIndex.toBytes())
+                        : Map.of();
+        ScriptClassLoader loader = new ScriptClassLoader(parentLoader, byBinaryName, resources);
+        if (debug && !debugIndex.isEmpty()) {
+            org.babblelang.common.DebugIndex.register(loader, internalName, debugIndex);
+        }
         Class<?> scriptClass;
         try {
             scriptClass = loader.loadClass(internalName.replace('/', '.'));
@@ -159,7 +170,8 @@ public final class JvmCompiler {
                 hir.ownExportedFunctions(),
                 ownExportedConstants,
                 ownInlineExports,
-                aotUsage);
+                aotUsage,
+                debugIndex);
     }
 
     private static void dump(Path directory, String internalName, byte[] bytes) {
