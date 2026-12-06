@@ -1492,7 +1492,7 @@ public final class WasmObjectSystem {
         } else {
             c.localGet(0);
         }
-        int implRest = impl.hir.restIndex();
+        int implRest = impl.hir.effectiveRestIndex();
         int slotRest = slot.sig().restIndex();
         if (implRest >= 0 && slotRest < 0) {
             int restLocal =
@@ -1758,7 +1758,10 @@ public final class WasmObjectSystem {
                 WasmProgramLinker.FuncInfo fi = modInfo.functions.get(id);
                 if (fi == null) continue;
                 int req = fi.hir.requiredParams();
-                int max = fi.hir.restIndex() >= 0 ? Integer.MAX_VALUE : fi.hir.params().size();
+                int max =
+                        fi.hir.effectiveRestIndex() >= 0
+                                ? Integer.MAX_VALUE
+                                : fi.hir.params().size();
                 if (tParams.length >= req && tParams.length <= max) {
                     return fi;
                 }

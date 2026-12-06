@@ -885,6 +885,7 @@ public final class WasmPortabilityChecker {
                 || fqcn.equals("java.util.Map")
                 || fqcn.equals("java.util.SortedMap")
                 || fqcn.equals("java.util.Map$Entry")
+                || fqcn.equals("org.babblelang.runtime.jvm.Tuple")
                 || fqcn.equals("java.lang.Throwable")
                 || fqcn.equals("java.lang.Exception")
                 || fqcn.equals("java.lang.RuntimeException")

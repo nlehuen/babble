@@ -122,6 +122,7 @@ public final class WasmRuntimeGen {
     private final WasmModule.FuncDef dEqualsDef;
     private final WasmModule.FuncDef dSameDef;
     private final WasmModule.FuncDef dHashCodeDef;
+    private final WasmModule.FuncDef dCompareDef;
     private final WasmModule.FuncDef dFormatDef;
 
     // Common interned strings
@@ -730,6 +731,7 @@ public final class WasmRuntimeGen {
         valueGen.emitJavaEquals(dJavaEquals);
         valueGen.emitJavaHash(dJavaHash);
         this.dHashCodeDef = dHashCode;
+        this.dCompareDef = dCompare;
         this.dFormatDef = dFormat;
 
         numericGen.emitF64Compare(dF64Cmp);
@@ -739,7 +741,6 @@ public final class WasmRuntimeGen {
         numericGen.emitNumAsLong(dNumAsLong);
         numericGen.emitNumAsDouble(dNumAsDouble);
         numericGen.emitWidenNumeric(dWidenNum);
-        valueGen.emitCompare(dCompare);
 
         valueGen.emitMakeExn(dMakeExn);
         valueGen.emitThrowMsg(dThrowMsg);
@@ -762,11 +763,17 @@ public final class WasmRuntimeGen {
             int fnColFmt,
             int fnRangeEq,
             int fnRangeHash,
-            int fnRangeFmt) {
-        valueGen.emitEquals(dEqualsDef, fnArrEq, fnColEq, fnRangeEq);
-        valueGen.emitSame(dSameDef, fnRangeEq);
-        valueGen.emitHashCode(dHashCodeDef, fnArrHash, fnColHash, fnRangeHash);
-        valueGen.emitFormat(dFormatDef, fnArrFmt, fnColFmt, fnRangeFmt);
+            int fnRangeFmt,
+            int fnTupleEq,
+            int fnTupleSame,
+            int fnTupleHash,
+            int fnTupleCmp,
+            int fnTupleFmt) {
+        valueGen.emitEquals(dEqualsDef, fnArrEq, fnColEq, fnRangeEq, fnTupleEq);
+        valueGen.emitSame(dSameDef, fnRangeEq, fnTupleSame);
+        valueGen.emitHashCode(dHashCodeDef, fnArrHash, fnColHash, fnRangeHash, fnTupleHash);
+        valueGen.emitCompare(dCompareDef, fnTupleCmp);
+        valueGen.emitFormat(dFormatDef, fnArrFmt, fnColFmt, fnRangeFmt, fnTupleFmt);
     }
 
     private void emitInitArgs(WasmModule.FuncDef fn) {

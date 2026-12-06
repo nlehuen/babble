@@ -163,6 +163,13 @@ public final class WasmLoopEmitter {
             ctx.pushBlock("for_is_list");
             c.localGet(srcLocal).refCast(ts.listType).call(cols.fnListIter).localSet(itLocal);
             c.else_();
+            c.localGet(srcLocal).refTest(ts.tupleType).if_();
+            ctx.pushBlock("for_is_tuple");
+            c.localGet(srcLocal)
+                    .refCast(ts.tupleType)
+                    .call(fe.linker().tuples().fnTupleIter)
+                    .localSet(itLocal);
+            c.else_();
             c.localGet(srcLocal).refTest(ts.setType).if_();
             ctx.pushBlock("for_is_set");
             c.localGet(srcLocal).refCast(ts.setType).call(cols.fnSetIter).localSet(itLocal);
@@ -210,7 +217,7 @@ public final class WasmLoopEmitter {
                 emitCallZeroArgMember(srcLocal, "iterator", line);
                 c.localSet(itLocal);
             }
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 6; i++) {
                 ctx.popBlock();
                 c.end();
             }

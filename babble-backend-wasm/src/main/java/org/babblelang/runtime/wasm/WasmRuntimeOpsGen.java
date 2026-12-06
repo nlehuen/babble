@@ -33,6 +33,7 @@ public final class WasmRuntimeOpsGen {
     public static final int BUILTIN_SORTEDMAP = 15;
     public static final int BUILTIN_ENTRY = 16;
     public static final int BUILTIN_RANGE = 17;
+    public static final int BUILTIN_TUPLE = 18;
 
     private final WasmModule mod;
     private final WasmTypeSystem ts;
@@ -330,6 +331,7 @@ public final class WasmRuntimeOpsGen {
             case "sortedmap" -> BUILTIN_SORTEDMAP;
             case "entry" -> BUILTIN_ENTRY;
             case "range" -> BUILTIN_RANGE;
+            case "tuple" -> BUILTIN_TUPLE;
             default -> -1;
         };
     }
@@ -1409,7 +1411,8 @@ public final class WasmRuntimeOpsGen {
             BUILTIN_STRING, ts.stringType,
             BUILTIN_LIST, ts.listType,
             BUILTIN_ENTRY, ts.entryType,
-            BUILTIN_RANGE, ts.rangeBaseType
+            BUILTIN_RANGE, ts.rangeBaseType,
+            BUILTIN_TUPLE, ts.tupleType
         };
         for (int i = 0; i < boxMap.length; i += 2) {
             c.localGet(1)
@@ -1790,6 +1793,9 @@ public final class WasmRuntimeOpsGen {
                         .arrayGet(ts.anyArrType)
                         .call(colOps.fnEntryNew);
             }
+            case "col_tuple" -> {
+                c.localGet(1).call(tupleOps.fnTupleFromArr);
+            }
             default -> {
                 rt.emitStringLit(c, "Unsupported built-in: " + name);
                 c.i32Const(0).call(rt.fnThrowMsg).unreachable();
@@ -1797,8 +1803,14 @@ public final class WasmRuntimeOpsGen {
         }
     }
 
+    private WasmTupleOpsGen tupleOps;
+
     public void setCollections(WasmCollectionOpsGen colOps) {
         this.colOps = colOps;
+    }
+
+    public void setTuples(WasmTupleOpsGen tupleOps) {
+        this.tupleOps = tupleOps;
     }
 
     private void emitDescribeType(WasmModule.FuncDef fn) {
@@ -1820,6 +1832,7 @@ public final class WasmRuntimeOpsGen {
         emitTypeNameCase(c, ts.mapType, "map");
         emitTypeNameCase(c, ts.entryType, "entry");
         emitTypeNameCase(c, ts.rangeBaseType, "range");
+        emitTypeNameCase(c, ts.tupleType, "tuple");
         c.localGet(0)
                 .refTest(ts.arrayBaseType)
                 .if_()

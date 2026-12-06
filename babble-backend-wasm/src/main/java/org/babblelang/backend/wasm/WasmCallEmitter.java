@@ -307,6 +307,9 @@ public final class WasmCallEmitter {
                     }
                 }
                 c.localGet(restList);
+                if (binding.isPackRest()) {
+                    c.call(linker.tuples().fnTupleFromList);
+                }
             } else {
                 int srcIdx = p < binding.paramToArg().length ? binding.paramToArg()[p] : -1;
                 if (srcIdx >= 0) {
@@ -690,7 +693,7 @@ public final class WasmCallEmitter {
         if (binding != null) {
             return binding.paramCount() == hf.params().size();
         }
-        if (hf.restIndex() >= 0) {
+        if (hf.effectiveRestIndex() >= 0) {
             return false;
         }
         List<HirCallArg> args = call.args();
@@ -698,7 +701,7 @@ public final class WasmCallEmitter {
             return false;
         }
         for (HirCallArg a : args) {
-            if (a.name() != null || a.value() instanceof HirExpr.SpreadAdapt) {
+            if (a.name() != null || a.spread() || a.value() instanceof HirExpr.SpreadAdapt) {
                 return false;
             }
         }
@@ -1115,29 +1118,106 @@ public final class WasmCallEmitter {
         }
 
         boolean hasNames = false;
+        boolean hasSpreads = false;
         for (HirCallArg a : args) {
             if (a.name() != null) {
                 hasNames = true;
-                break;
+            }
+            if (a.spread()) {
+                hasSpreads = true;
             }
         }
-        for (HirCallArg a : args) {
-            fe.emitBoxed(a.value());
-        }
-        int arrLocal = ctx.newLocal("$callArgs", WasmValType.ref(ts.anyArrType));
-        c.arrayNewFixed(ts.anyArrType, args.size()).localSet(arrLocal);
-
+        int arrLocal;
         int namesLocal = -1;
-        if (hasNames) {
+        if (hasSpreads) {
+            int argList = ctx.newLocal("$spArgL", WasmValType.ref(ts.listType));
+            c.i32Const(Math.max(4, args.size()))
+                    .call(linker.collections().fnListNew)
+                    .localSet(argList);
+            int nameList = -1;
+            if (hasNames) {
+                nameList = ctx.newLocal("$spNameL", WasmValType.ref(ts.listType));
+                c.i32Const(Math.max(4, args.size()))
+                        .call(linker.collections().fnListNew)
+                        .localSet(nameList);
+            }
             for (HirCallArg a : args) {
-                if (a.name() != null) {
-                    rt.emitStringLit(c, a.name());
+                if (a.spread()) {
+                    int tupL = ctx.newLocal("$spTup", WasmValType.ref(ts.tupleType));
+                    fe.emitBoxed(a.value());
+                    c.refCast(ts.tupleType).localSet(tupL);
+                    c.localGet(argList)
+                            .localGet(tupL)
+                            .i32Const(line)
+                            .call(linker.collections().fnListAddAll)
+                            .drop();
+                    if (hasNames) {
+                        int n = ctx.newLocal("$spN", WasmValType.I32);
+                        int k = ctx.newLocal("$spK", WasmValType.I32);
+                        c.localGet(tupL)
+                                .call(linker.tuples().fnTupleSize)
+                                .localSet(n)
+                                .i32Const(0)
+                                .localSet(k);
+                        ctx.pushBlock("sp_nb");
+                        c.block();
+                        ctx.pushBlock("sp_nl");
+                        c.loop()
+                                .localGet(k)
+                                .localGet(n)
+                                .op(WasmInstr.SimpleOp.I32_GE_S)
+                                .brIf(1)
+                                .localGet(nameList)
+                                .refNull(ts.anyType)
+                                .call(linker.collections().fnListAdd)
+                                .drop()
+                                .localGet(k)
+                                .i32Const(1)
+                                .op(WasmInstr.SimpleOp.I32_ADD)
+                                .localSet(k)
+                                .br(0)
+                                .end()
+                                .end();
+                        ctx.popBlock();
+                        ctx.popBlock();
+                    }
                 } else {
-                    c.refNull(ts.anyType);
+                    c.localGet(argList);
+                    fe.emitBoxed(a.value());
+                    c.call(linker.collections().fnListAdd).drop();
+                    if (hasNames) {
+                        c.localGet(nameList);
+                        if (a.name() != null) {
+                            rt.emitStringLit(c, a.name());
+                        } else {
+                            c.refNull(ts.anyType);
+                        }
+                        c.call(linker.collections().fnListAdd).drop();
+                    }
                 }
             }
-            namesLocal = ctx.newLocal("$callNames", WasmValType.refNull(ts.anyArrType));
-            c.arrayNewFixed(ts.anyArrType, args.size()).localSet(namesLocal);
+            arrLocal = copyListToAnyArray(argList, "sp_al", "$callArgs", "$spAlLen");
+            if (hasNames) {
+                namesLocal = copyListToAnyArray(nameList, "sp_nlc", "$callNames", "$spNlLen");
+            }
+        } else {
+            for (HirCallArg a : args) {
+                fe.emitBoxed(a.value());
+            }
+            arrLocal = ctx.newLocal("$callArgs", WasmValType.ref(ts.anyArrType));
+            c.arrayNewFixed(ts.anyArrType, args.size()).localSet(arrLocal);
+
+            if (hasNames) {
+                for (HirCallArg a : args) {
+                    if (a.name() != null) {
+                        rt.emitStringLit(c, a.name());
+                    } else {
+                        c.refNull(ts.anyType);
+                    }
+                }
+                namesLocal = ctx.newLocal("$callNames", WasmValType.refNull(ts.anyArrType));
+                c.arrayNewFixed(ts.anyArrType, args.size()).localSet(namesLocal);
+            }
         }
 
         c.localGet(fnLocal).refAsNonNull().localGet(arrLocal);

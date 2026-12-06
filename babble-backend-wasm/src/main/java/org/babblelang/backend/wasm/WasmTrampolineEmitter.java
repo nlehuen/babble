@@ -72,7 +72,8 @@ final class WasmTrampolineEmitter {
             c.globalGet(rt.gMissing).localSet(pLocals[p]);
         }
 
-        int restIdx = hf.restIndex();
+        int restIdx = hf.effectiveRestIndex();
+        boolean isPackRest = hf.packRestIndex() >= 0;
         int restListLocal = -1;
         if (restIdx >= 0) {
             restListLocal = fn.addLocal("restL", WasmValType.ref(ts.listType), 3);
@@ -190,6 +191,11 @@ final class WasmTrampolineEmitter {
                 .end()
                 .end();
         c.end();
+        if (isPackRest) {
+            c.localGet(restListLocal)
+                    .call(linker.tuples().fnTupleFromList)
+                    .localSet(pLocals[restIdx]);
+        }
 
         // Push leading $env or $this receiver
         emitLeadingArg.accept(c);

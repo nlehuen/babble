@@ -106,7 +106,7 @@ final class WasmObjectOpHooks {
 
     static boolean acceptsArity(WasmProgramLinker.FuncInfo mfi, int provided) {
         var params = mfi.hir.params();
-        int restIdx = mfi.hir.restIndex();
+        int restIdx = mfi.hir.effectiveRestIndex();
         int required = 0;
         for (int i = 0; i < params.size(); i++) {
             if (i != restIdx && params.get(i).defaultValue() == null) {
@@ -123,7 +123,7 @@ final class WasmObjectOpHooks {
             WasmProgramLinker.FuncInfo mfi,
             int providedCount) {
         var params = mfi.hir.params();
-        int restIdx = mfi.hir.restIndex();
+        int restIdx = mfi.hir.effectiveRestIndex();
         for (int p = providedCount; p < params.size(); p++) {
             var hp = params.get(p);
             if (p == restIdx) {

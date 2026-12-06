@@ -312,7 +312,7 @@ public final class WasmCoreEmitter {
         return switch (kind) {
             case "exception" -> emitExceptionMethod(name, recv, args);
             case "string" -> emitStringMethod(name, recv, args, line);
-            case "list", "set", "sortedset", "collection", "map", "sortedmap", "entry" ->
+            case "list", "set", "sortedset", "collection", "map", "sortedmap", "entry", "tuple" ->
                     dispatchCollectionMethod(kind, name, () -> fe.emitBoxed(recv), args, line);
             case "iterator" -> emitIteratorMethod(name, recv, line);
             case "comparable" -> emitComparableMethod(name, recv, args, line);
@@ -345,6 +345,7 @@ public final class WasmCoreEmitter {
             case "collection" -> collections.emitCollectionMethod(name, recv, args, line);
             case "map", "sortedmap" -> collections.emitMapMethod(name, recv, args, line);
             case "entry" -> collections.emitEntryMethod(name, recv, args, line);
+            case "tuple" -> collections.emitTupleMethod(name, recv, args, line);
             default -> false;
         };
     }
