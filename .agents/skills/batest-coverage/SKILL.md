@@ -110,7 +110,7 @@ The script runs ProGuard `-printusage` over the production module `target/classe
 - `tests` marks a method `babble-*/src/test/java` mentions: removing it may need a test change, or it is API kept for tests on purpose. Mark a member kept for tests `@TestOnly` (`org.babblelang.common.TestOnly`): the script keeps it as an entry point, and `ArchitectureBoundaryTestCase` fails if production code calls it, other than from another `@TestOnly` member. A pure helper is better moved to a same-package class under `babble-tests/src/test/java`.
 - Code that is statically reachable but that the type checker makes unreachable (paths only a value typed `any` could take) doesn't appear: the probes find it, as lines no Babble program reaches.
 
-Removing dead code changes production code: do it only when the user asks, one scope per pull request, with the full suite and the coverage gate (`./src/tools/ci_gate.sh`).
+Removing dead code changes production code: do it only when the user asks, one scope per pull request, with the full suite and the coverage gate (`./src/tools/ci_gate.sh --full`).
 
 ## Step 5: Verify and report
 
