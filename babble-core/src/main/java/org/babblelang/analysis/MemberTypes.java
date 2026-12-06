@@ -115,11 +115,23 @@ final class MemberTypes {
                 Type substituted = checker.algebra.substitute(rawMember, resolved.env());
                 return applyGenericMemberParamCaps(rawMember, substituted, instance);
             }
+            if (instance.descriptor().isEnum()) {
+                if ("toString".equals(name)) {
+                    return EnumChecker.builtinToStringType();
+                }
+                if ("compareTo".equals(name)) {
+                    return EnumChecker.builtinCompareToType(instance.descriptor());
+                }
+            }
             Type inherited = inheritedMember(instance, name);
             if (inherited != null) {
                 return inherited;
             }
-            checker.warn("No such member: " + name, at);
+            checker.warn(
+                    instance.descriptor().isEnum()
+                            ? "No such member: " + name + " on " + instance.descriptor().name
+                            : "No such member: " + name,
+                    at);
             return Type.ERROR;
         }
         if (receiver instanceof Type.ClassValue value) {
@@ -131,7 +143,11 @@ final class MemberTypes {
                 }
                 return checker.memberType(value.descriptor(), member);
             }
-            checker.warn("No such member: " + name, at);
+            checker.warn(
+                    value.descriptor().isEnum()
+                            ? "No such member: " + name + " on " + value.descriptor().name
+                            : "No such member: " + name,
+                    at);
             return Type.ERROR;
         }
         if (receiver instanceof Type.Module module) {
@@ -766,6 +782,10 @@ final class MemberTypes {
                                     : Map.of();
             for (java.lang.reflect.Method jm :
                     org.babblelang.runtime.jvm.JavaTypes.abstractMethods(javaIface)) {
+                if (type.isEnum()
+                        && ("compareTo".equals(jm.getName()) || "toString".equals(jm.getName()))) {
+                    continue;
+                }
                 String sigKey = jm.getName() + "#" + org.objectweb.asm.Type.getMethodDescriptor(jm);
                 if (!checked.add(sigKey)) {
                     continue;
@@ -1039,6 +1059,29 @@ final class MemberTypes {
             }
             Type required = checker.algebra.substitute(checker.memberType(iface, req), ifaceEnv);
             if (TypeChecker.isUnresolved(required)) {
+                continue;
+            }
+            if (type.isEnum()
+                    && required instanceof Type.Function reqFn
+                    && reqFn.effects().mutThis()) {
+                checker.warn(
+                        "Enum cannot implement mut interface method: "
+                                + iface.name
+                                + "."
+                                + req.name,
+                        type.ctx);
+                continue;
+            }
+            if (type.isEnum()
+                    && type.members.get(req.name) == null
+                    && ("toString".equals(req.name) || "compareTo".equals(req.name))) {
+                Type builtin =
+                        "toString".equals(req.name)
+                                ? EnumChecker.builtinToStringType()
+                                : EnumChecker.builtinCompareToType(type.descriptor);
+                if (!checker.algebra.subtype(builtin, required)) {
+                    checker.reportTypeMismatch(builtin, required, type.ctx);
+                }
                 continue;
             }
             TypeNode.Member impl = type.members.get(req.name);

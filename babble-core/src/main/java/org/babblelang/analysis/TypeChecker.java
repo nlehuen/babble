@@ -1510,6 +1510,12 @@ final class TypeChecker {
      * typed yet is still typed, as when it is used.
      */
     Type memberType(TypeDescriptor owner, TypeDescriptor.Member memberDesc, boolean probe) {
+        if (owner != null && owner.isEnum()) {
+            Type builtin = EnumChecker.builtinEnumMemberType(this, owner, memberDesc);
+            if (builtin != null) {
+                return builtin;
+            }
+        }
         TypeNode ownerNode = pass.typeNode(owner);
         TypeNode.Member member = null;
         if (ownerNode != null) {

@@ -530,6 +530,9 @@ public final class HirBuilder {
                 }
                 yield new HirExpr.ClassExpr(classIds.get(tde.typeDeclId()), refs, metaOf(tde));
             }
+            case TypedExpr.BabbleEnumConstRef er ->
+                    throw new UnsupportedOperationException(
+                            "Enum HIR lowering pending BIP056-P3: " + er.constantName());
             case TypedExpr.Widen w -> lowerExprCore(w.expr());
         };
     }

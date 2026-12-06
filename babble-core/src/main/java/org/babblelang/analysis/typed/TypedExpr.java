@@ -795,6 +795,22 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {}
 
+    /**
+     * Static reference to a Babble {@code enum} constant (or resolved alias), e.g., {@code
+     * state.CANCELLED} or bare {@code DRAFT} inside a sibling constant initializer ({@code
+     * BIP056-D11}).
+     */
+    record BabbleEnumConstRef(
+            int nodeId,
+            TypedExpr receiver,
+            TypeDescriptor enumDescriptor,
+            String constantName,
+            int ordinal,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {}
+
     record BoundMethod(
             int nodeId,
             TypedExpr receiver,

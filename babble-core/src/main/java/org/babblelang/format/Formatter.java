@@ -293,6 +293,7 @@ public final class Formatter {
                 || parent instanceof BabbleParser.ClassExpressionContext
                 || parent instanceof BabbleParser.InterfaceExpressionContext
                 || parent instanceof BabbleParser.ObjectExpressionContext
+                || parent instanceof BabbleParser.EnumExpressionContext
                 || parent instanceof BabbleParser.FunctionLiteralContext
                 || parent instanceof BabbleParser.InitExpressionContext
                 || parent instanceof BabbleParser.ForeverExpressionContext

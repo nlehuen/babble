@@ -53,6 +53,29 @@ axiom org.babblelang.runtime.jvm.DoubleRange of T: class notnull immutable (
     def ofFloat: fn nothrow fresh (start: float, end: float, inclusive: bool): (org.babblelang.runtime.jvm.DoubleRange of java.lang.Float!)!
 )
 
+axiom org.babblelang.runtime.jvm.EnumRange of T: class notnull immutable (
+    def contains: fn nothrow (value: any?): bool
+    def containsOrdinal: fn nothrow (ord: int): bool
+    def descending: fn nothrow (): bool
+    def end: fn nothrow (): T
+    def endOrdinal: fn nothrow (): int
+    def equals: fn nothrow (obj: any?): bool
+    def hashCode: fn nothrow (): int
+    def inclusive: fn nothrow (): bool
+    def isEmpty: fn nothrow (): bool
+    def iterator: fn nothrow view (): mut (java.util.Iterator of T)!
+    def reversed: fn nothrow fresh (): (org.babblelang.runtime.jvm.EnumRange of T)!
+    def start: fn nothrow (): T
+    def startOrdinal: fn nothrow (): int
+    def step: fn nothrow positive (): int
+    def step: fn fresh (k: int): (org.babblelang.runtime.jvm.EnumRange of T)!
+    def toString: fn nothrow (): string!
+    def values: fn nothrow (): shared (list of T)!
+) static (
+    def of: fn of T nothrow fresh (values: shared (list of T)!, startOrdinal: int, endOrdinal: int, inclusive: bool): (org.babblelang.runtime.jvm.EnumRange of T)!
+    def of: fn of T fresh (values: shared (list of T)!, startOrdinal: int, endOrdinal: int, inclusive: bool, step: int): (org.babblelang.runtime.jvm.EnumRange of T)!
+)
+
 axiom org.babblelang.runtime.jvm.IntRange of T: class notnull immutable (
     def contains: fn nothrow (value: any?): bool
     def containsInt: fn nothrow (value: int): bool
@@ -123,6 +146,9 @@ axiom org.babblelang.runtime.jvm.Ranges: class notnull immutable () static (
     def ofChar: fn fresh (start: char, end: char, inclusive: bool, step: int): org.babblelang.runtime.jvm.CharRange!
     def ofComparable: fn of T fresh (start: shared (java.lang.Comparable of any?)!, end: shared (java.lang.Comparable of any?)!, inclusive: bool): (org.babblelang.runtime.jvm.ComparableRange of T)!
     def ofDouble: fn nothrow fresh (start: double, end: double, inclusive: bool): (org.babblelang.runtime.jvm.DoubleRange of java.lang.Double!)!
+    def ofEnum: fn of T nothrow fresh (values: shared (list of T)!, startOrdinal: int, endOrdinal: int, inclusive: bool): (org.babblelang.runtime.jvm.EnumRange of T)!
+    def ofEnum: fn of T fresh (values: shared (list of T)!, startOrdinal: int, endOrdinal: int, inclusive: bool, step: int): (org.babblelang.runtime.jvm.EnumRange of T)!
+    def ofEnumValues: fn of T fresh (start: shared T, end: shared T, inclusive: bool): (org.babblelang.runtime.jvm.EnumRange of T)!
     def ofFloat: fn nothrow fresh (start: float, end: float, inclusive: bool): (org.babblelang.runtime.jvm.DoubleRange of java.lang.Float!)!
     def ofInt: fn nothrow fresh (start: int, end: int, inclusive: bool): (org.babblelang.runtime.jvm.IntRange of java.lang.Integer!)!
     def ofInt: fn fresh (start: int, end: int, inclusive: bool, step: int): (org.babblelang.runtime.jvm.IntRange of java.lang.Integer!)!

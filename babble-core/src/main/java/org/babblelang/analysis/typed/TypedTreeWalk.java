@@ -169,6 +169,7 @@ public final class TypedTreeWalk {
             }
             case TypedExpr.FieldRead fr -> acceptIfNonNull(fr.receiver(), visitor);
             case TypedExpr.JavaFieldRead jfr -> acceptIfNonNull(jfr.receiver(), visitor);
+            case TypedExpr.BabbleEnumConstRef er -> acceptIfNonNull(er.receiver(), visitor);
             case TypedExpr.BoundMethod bm -> acceptIfNonNull(bm.receiver(), visitor);
             case TypedExpr.OverloadLiteral ov -> {
                 for (TypedExpr alt : ov.alternatives()) {

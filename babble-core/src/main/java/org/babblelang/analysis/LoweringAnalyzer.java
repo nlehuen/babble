@@ -314,9 +314,13 @@ final class LoweringAnalyzer {
             case TypedExpr.RangeExpr re -> {
                 Type elem = Type.rangeElement(type);
                 if (elem != null) {
+                    String enumTypeId =
+                            elem instanceof Type.Instance ei && ei.descriptor().isEnum()
+                                    ? ei.descriptor().id
+                                    : null;
                     LoweringTargets.RangeTarget rt =
                             new LoweringTargets.RangeTarget(
-                                    PrimitiveKind.of(elem), elem == Type.STRING);
+                                    PrimitiveKind.of(elem), elem == Type.STRING, enumTypeId);
                     lowering.setRangeTarget(nid, rt);
                     sink.onRangeTarget(origin, rt);
                 }
@@ -699,7 +703,9 @@ final class LoweringAnalyzer {
             return null;
         }
         Type elem = Type.rangeElement(range.type());
-        if (elem == null || !Type.isDiscreteRangeElement(elem)) {
+        if (elem == null
+                || PrimitiveKind.of(elem) == PrimitiveKind.NONE
+                || !Type.isDiscreteRangeElement(elem)) {
             return null;
         }
         return new TypedExpr.TypedCountedRange(

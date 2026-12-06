@@ -5,7 +5,10 @@ import java.util.Set;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.common.ClassShape;
 
-/** A resolved {@code class}, {@code record}, {@code object}, or {@code interface} declaration. */
+/**
+ * A resolved {@code class}, {@code record}, {@code object}, {@code interface}, or {@code enum}
+ * declaration.
+ */
 public record TypedTypeDecl(
         int id,
         String typeNodeId,
@@ -32,8 +35,13 @@ public record TypedTypeDecl(
         List<BindingId> capturedBindings,
         boolean hasPrimaryHeader,
         Set<String> uninitializedFields,
+        List<TypedEnumConstant> enumConstants,
         SourceSpan span,
         Object astOrigin) {
+
+    /** Canonical enum constant AST-free declaration ({@code BIP056-D11}). */
+    public record TypedEnumConstant(
+            String name, int ordinal, TypedExpr initExpr, SourceSpan span) {}
 
     public TypedTypeDecl {
         typeParameters = TypedTreeWalk.copyList(typeParameters);
@@ -50,6 +58,66 @@ public record TypedTypeDecl(
         declaredFrameBindings = TypedTreeWalk.copyList(declaredFrameBindings);
         capturedBindings = TypedTreeWalk.copyList(capturedBindings);
         uninitializedFields = TypedTreeWalk.copySet(uninitializedFields);
+        enumConstants = TypedTreeWalk.copyList(enumConstants);
+    }
+
+    public TypedTypeDecl(
+            int id,
+            String typeNodeId,
+            ClassShape.Kind kind,
+            String name,
+            TypeDescriptor typeDescriptor,
+            boolean inFile,
+            boolean isStaticTopLevel,
+            List<String> typeParameters,
+            List<Object> parents,
+            List<TypedTypeRef> parentTypeRefs,
+            List<TypedFieldDecl> fields,
+            List<TypedFieldDecl> staticFields,
+            List<TypedCallable> inits,
+            List<TypedCallable> methods,
+            List<TypedCallable> staticMethods,
+            List<TypedExpr> bodyStatements,
+            List<TypedExpr> staticStatements,
+            boolean hasStaticBlock,
+            SourceSpan staticBlockSpan,
+            boolean staticBlockIsNamespaceScope,
+            List<BindingId> staticBlockDeclaredBindings,
+            List<BindingId> declaredFrameBindings,
+            List<BindingId> capturedBindings,
+            boolean hasPrimaryHeader,
+            Set<String> uninitializedFields,
+            SourceSpan span,
+            Object astOrigin) {
+        this(
+                id,
+                typeNodeId,
+                kind,
+                name,
+                typeDescriptor,
+                inFile,
+                isStaticTopLevel,
+                typeParameters,
+                parents,
+                parentTypeRefs,
+                fields,
+                staticFields,
+                inits,
+                methods,
+                staticMethods,
+                bodyStatements,
+                staticStatements,
+                hasStaticBlock,
+                staticBlockSpan,
+                staticBlockIsNamespaceScope,
+                staticBlockDeclaredBindings,
+                declaredFrameBindings,
+                capturedBindings,
+                hasPrimaryHeader,
+                uninitializedFields,
+                List.of(),
+                span,
+                astOrigin);
     }
 
     public boolean isInterface() {
@@ -62,5 +130,9 @@ public record TypedTypeDecl(
 
     public boolean isValueClass() {
         return kind == ClassShape.Kind.VALUE_CLASS;
+    }
+
+    public boolean isEnum() {
+        return kind == ClassShape.Kind.ENUM;
     }
 }

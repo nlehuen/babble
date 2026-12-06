@@ -75,6 +75,7 @@ final class ExpressionTyper {
             case BabbleParser.InterfaceExpressionContext c ->
                     visitInterfaceExpression(c, expected, role);
             case BabbleParser.ObjectExpressionContext c -> visitObjectExpression(c, expected, role);
+            case BabbleParser.EnumExpressionContext c -> visitEnumExpression(c, expected, role);
             case BabbleParser.ThisExpressionContext c -> visitThisExpression(c, expected, role);
             case BabbleParser.SuperExpressionContext c -> visitSuperExpression(c, expected, role);
             case BabbleParser.SelectorContext c -> visitSelector(c, expected, role);
@@ -195,6 +196,10 @@ final class ExpressionTyper {
 
     private Type visitDefExpression(
             BabbleParser.DefExpressionContext ctx, Type expected, TypeChecker.Role role) {
+        EnumScopes.EnumConstBinding enumConst = checker.pass.enumConstantDefs.get(ctx);
+        if (enumConst != null) {
+            return new Type.Instance(enumConst.owner().descriptor);
+        }
         LoweringTargets.DefKind kind = checker.pass.analysis.lowering().defTarget(ctx).kind();
         if (kind == LoweringTargets.DefKind.REQUIRED) {
             if (ctx.type() != null) {
@@ -508,6 +513,13 @@ final class ExpressionTyper {
         return new Type.Instance(checker.pass.typeNodes.get(ctx).descriptor);
     }
 
+    private Type visitEnumExpression(
+            BabbleParser.EnumExpressionContext ctx, Type expected, TypeChecker.Role role) {
+        TypeNode node = checker.pass.typeNodes.get(ctx);
+        EnumChecker.checkEnum(checker, node, ctx);
+        return new Type.ClassValue(node.descriptor);
+    }
+
     private Type visitThisExpression(
             BabbleParser.ThisExpressionContext ctx, Type expected, TypeChecker.Role role) {
         Type result = checker.callableTyper.thisType(checker.facts.occurrenceScopes.get(ctx));
@@ -573,6 +585,13 @@ final class ExpressionTyper {
             ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
             Object resolved = checker.resolveName(ctx, name, scope);
             if (resolved instanceof ParserRuleContext declaration) {
+                if (declaration instanceof BabbleParser.DefExpressionContext defCtx) {
+                    EnumScopes.EnumConstBinding enumConst =
+                            checker.pass.enumConstantDefs.get(defCtx);
+                    if (enumConst != null) {
+                        return new Type.Instance(enumConst.owner().descriptor);
+                    }
+                }
                 Type narrowed = checker.narrowing.narrowedType(declaration);
                 return narrowed != null ? narrowed : checker.typeOfDeclaration(declaration);
             }
@@ -993,6 +1012,12 @@ final class ExpressionTyper {
         if (left == Type.CHAR && right == Type.CHAR) {
             return new Type.JavaInstance(
                     org.babblelang.runtime.jvm.Range.class, List.of(Type.CHAR));
+        }
+        if (left instanceof Type.Instance li
+                && right instanceof Type.Instance ri
+                && li.descriptor().isEnum()
+                && li.descriptor() == ri.descriptor()) {
+            return new Type.JavaInstance(org.babblelang.runtime.jvm.Range.class, List.of(left));
         }
         if (OperatorTypes.comparable(left, right)) {
             Type elem;

@@ -349,6 +349,8 @@ final class ScpTerminationExtractor {
                 case TypedExpr.RecurseRef ignored -> false;
                 case TypedExpr.Lambda lam -> !callableReferencesComponent(lam.callableId());
                 case TypedExpr.TypeDeclExpr td -> !typeDeclReferencesComponent(td.typeDeclId());
+                case TypedExpr.BabbleEnumConstRef er ->
+                        er.receiver() == null || walkExpr(er.receiver(), env);
                 case TypedExpr.If ifExpr -> walkIf(ifExpr, env);
                 case TypedExpr.Match m -> walkMatch(m, env);
                 case TypedExpr.BooleanOp bo ->

@@ -77,6 +77,12 @@ final class EffectCallGraph {
             case TypedExpr.TypeDeclExpr ignored -> {
                 return;
             }
+            case TypedExpr.BabbleEnumConstRef er -> {
+                if (er.receiver() != null) {
+                    collectInExpr(ctx, er.receiver(), owner, frameLocals, callableSet, out);
+                }
+                return;
+            }
             case TypedExpr.CallBabble cb -> {
                 if (cb.isDelegatingThis() && owner.ownerTypeDeclId() >= 0) {
                     addCtorTarget(

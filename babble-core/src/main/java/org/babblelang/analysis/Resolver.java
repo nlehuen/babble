@@ -112,6 +112,7 @@ final class Resolver {
                 }
             }
         }
+        EnumScopes.checkZeroCapture(pass, resolution);
         return resolution;
     }
 
@@ -328,6 +329,9 @@ final class Resolver {
         }
         if (owner instanceof BabbleParser.ObjectExpressionContext obj && obj.createBlock != null) {
             return obj.createBlock.expression();
+        }
+        if (owner instanceof BabbleParser.EnumExpressionContext en && en.enumBlock != null) {
+            return en.enumBlock.expression();
         }
         return List.of();
     }

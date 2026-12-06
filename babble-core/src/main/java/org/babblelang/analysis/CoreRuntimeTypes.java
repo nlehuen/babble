@@ -7,6 +7,7 @@ import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.CharRange;
 import org.babblelang.runtime.jvm.ComparableRange;
 import org.babblelang.runtime.jvm.DoubleRange;
+import org.babblelang.runtime.jvm.EnumRange;
 import org.babblelang.runtime.jvm.IntRange;
 import org.babblelang.runtime.jvm.LongRange;
 import org.babblelang.runtime.jvm.Range;
@@ -27,6 +28,7 @@ public final class CoreRuntimeTypes {
         CHAR_RANGE(true),
         LONG_RANGE(true),
         DOUBLE_RANGE(true),
+        ENUM_RANGE(true),
         COMPARABLE_RANGE(true);
 
         private final boolean range;
@@ -51,6 +53,7 @@ public final class CoreRuntimeTypes {
         byClass.put(CharRange.class, Kind.CHAR_RANGE);
         byClass.put(LongRange.class, Kind.LONG_RANGE);
         byClass.put(DoubleRange.class, Kind.DOUBLE_RANGE);
+        byClass.put(EnumRange.class, Kind.ENUM_RANGE);
         byClass.put(ComparableRange.class, Kind.COMPARABLE_RANGE);
         BY_CLASS = Collections.unmodifiableMap(byClass);
 

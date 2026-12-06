@@ -408,6 +408,7 @@ final class TypedTreeEmitter {
             case BabbleParser.ClassExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.InterfaceExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.ObjectExpressionContext c -> buildTypeDeclExpr(c);
+            case BabbleParser.EnumExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.FunctionLiteralContext c -> buildLambdaExpr(c);
             case BabbleParser.OverloadExpressionContext c -> buildOverloadLiteral(c);
             case BabbleParser.ThisExpressionContext c -> buildThis(c);
@@ -1014,6 +1015,23 @@ final class TypedTreeEmitter {
     private TypedExpr buildSelector(BabbleParser.SelectorContext ctx) {
         String name = ScopeAnalysis.selectorName(ctx);
         if (ctx.nonOrExpr() == null) {
+            ScopeNode occScope = checker.occurrenceScopeOf(ctx);
+            if (occScope != null
+                    && TypeChecker.resolveName(ctx, name, occScope)
+                            instanceof BabbleParser.DefExpressionContext def) {
+                EnumScopes.EnumConstBinding ecb = pass.enumConstantDefs.get(def);
+                if (ecb != null) {
+                    return new TypedExpr.BabbleEnumConstRef(
+                            nextNodeId++,
+                            null,
+                            ecb.owner().descriptor,
+                            ecb.canonicalName(),
+                            ecb.ordinal(),
+                            typeOf(ctx),
+                            spanOf(ctx),
+                            origin(ctx));
+                }
+            }
             BindingId binding = bindings.resolveRefBinding(ctx, name);
             boolean isFrame = binding != null && bindings.isFrameBinding(binding);
             TypedExpr.VarRefKind refKind = bindings.classifyVarRef(ctx, name, binding);
@@ -1072,6 +1090,20 @@ final class TypedTreeEmitter {
         } else if (recvType instanceof Type.ClassValue cv) {
             ownerNode = cv.descriptor();
             isStatic = true;
+            if (!safe && ownerNode.isEnum()) {
+                TypeDescriptor.EnumConstant ec = ownerNode.enumConstantByName(name);
+                if (ec != null) {
+                    return new TypedExpr.BabbleEnumConstRef(
+                            nextNodeId++,
+                            recv,
+                            ownerNode,
+                            ec.name(),
+                            ec.ordinal(),
+                            typeOf(ctx),
+                            spanOf(ctx),
+                            origin(ctx));
+                }
+            }
             member = ownerNode.statics.get(name);
         }
         if (member != null) {

@@ -152,6 +152,32 @@ final class TypeNode {
         }
     }
 
+    /**
+     * Front-end AST holder for one canonical constant of a Babble {@code enum} ({@code BIP056}).
+     */
+    static final class EnumConstAst {
+        final String name;
+        final int ordinal;
+        BabbleParser.DefExpressionContext declaration;
+        BabbleParser.ExpressionContext initExpr;
+
+        EnumConstAst(
+                String name,
+                int ordinal,
+                BabbleParser.DefExpressionContext declaration,
+                BabbleParser.ExpressionContext initExpr) {
+            this.name = name;
+            this.ordinal = ordinal;
+            this.declaration = declaration;
+            this.initExpr = initExpr;
+        }
+
+        void detachAst() {
+            this.declaration = null;
+            this.initExpr = null;
+        }
+    }
+
     static String nextId() {
         return TypeDescriptor.nextId();
     }
@@ -187,6 +213,12 @@ final class TypeNode {
     final Map<String, LoweringTargets.FunctionSignature> methodSignatures;
     final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures;
     boolean resolving;
+
+    /** Front-end AST pointers for {@code ClassShape.Kind.ENUM} ({@code BIP056}). */
+    BabbleParser.TypeContext enumValueTypeCtx;
+
+    final List<EnumConstAst> enumConstAsts = new ArrayList<>();
+    final Map<String, BabbleParser.DefExpressionContext> enumAliasDefs = new LinkedHashMap<>();
 
     TypeNode(
             ParserRuleContext ctx,
@@ -288,6 +320,10 @@ final class TypeNode {
         return descriptor.isInterface();
     }
 
+    public boolean isEnum() {
+        return descriptor.isEnum();
+    }
+
     int line() {
         return ctx != null ? ctx.getStart().getLine() : 0;
     }
@@ -310,6 +346,11 @@ final class TypeNode {
         this.scope = null;
         this.parentTypes = List.of();
         this.objectInit = null;
+        this.enumValueTypeCtx = null;
+        for (EnumConstAst c : enumConstAsts) {
+            c.detachAst();
+        }
+        enumAliasDefs.clear();
         for (Member m : members.values()) {
             m.detachAst();
         }

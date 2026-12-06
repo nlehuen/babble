@@ -37,7 +37,7 @@ import org.babblelang.parser.BabbleParser;
  * name.
  */
 public final class BlockScopes extends BabbleBaseVisitor<Void> {
-    private enum ReturnTarget {
+    enum ReturnTarget {
         NONE,
         FUNCTION,
         DEFAULT,
@@ -76,6 +76,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     org.babblelang.analysis.typed.LoweringSink loweringSink =
             org.babblelang.analysis.typed.LoweringSink.NOOP;
     final List<TypeNode> types = new ArrayList<>();
+    final Map<BabbleParser.DefExpressionContext, EnumScopes.EnumConstBinding> enumConstantDefs =
+            new java.util.IdentityHashMap<>();
+
     final List<PendingSuper> supers = new ArrayList<>();
     final List<PendingAccess> accesses = new ArrayList<>();
     final List<PendingAssignment> assignments = new ArrayList<>();
@@ -298,12 +301,11 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         return pass.analysis;
     }
 
-    private ScopeNode current() {
+    ScopeNode current() {
         return scopes.element();
     }
 
-    private ScopeNode inScope(
-            ScopeNode.Kind kind, ParserRuleContext owner, TypeNode type, Runnable body) {
+    ScopeNode inScope(ScopeNode.Kind kind, ParserRuleContext owner, TypeNode type, Runnable body) {
         return inScopeWithParent(kind, scopes.peek(), owner, type, body);
     }
 
@@ -332,7 +334,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         return scope;
     }
 
-    private void inReturnTarget(ReturnTarget target, Runnable body) {
+    void inReturnTarget(ReturnTarget target, Runnable body) {
         ReturnTarget outer = returnTarget;
         int outerLoopDepth = loopDepth;
         boolean outerInFinally = inFinally;
@@ -360,11 +362,11 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
     }
 
-    private static AnalysisException error(String message, Token token) {
+    static AnalysisException error(String message, Token token) {
         return new AnalysisException(message, token.getLine());
     }
 
-    private static AnalysisException error(String message, ParserRuleContext ctx) {
+    static AnalysisException error(String message, ParserRuleContext ctx) {
         return new AnalysisException(message, ctx.getStart().getLine());
     }
 
@@ -383,7 +385,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         }
     }
 
-    private TypeNode.Member addMember(
+    TypeNode.Member addMember(
             TypeNode owner,
             boolean isStatic,
             Token name,
@@ -393,7 +395,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         return addMember(owner, isStatic, name, flags, declaration, function, false, List.of());
     }
 
-    private TypeNode.Member addMember(
+    TypeNode.Member addMember(
             TypeNode owner,
             boolean isStatic,
             Token name,
@@ -465,7 +467,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         return allLiterals;
     }
 
-    private static String typeName(ParserRuleContext ctx, String anonymous) {
+    static String typeName(ParserRuleContext ctx, String anonymous) {
         String name = ScopeAnalysis.definedName(ctx);
         return name != null ? name : anonymous;
     }
@@ -482,7 +484,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         return moduleKey + "#" + name + (seen > 0 ? "#" + seen : "");
     }
 
-    private TypeNode newType(
+    TypeNode newType(
             ParserRuleContext ctx,
             ClassShape.Kind kind,
             String name,
@@ -1024,6 +1026,12 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     }
 
     @Override
+    public Void visitEnumExpression(BabbleParser.EnumExpressionContext ctx) {
+        EnumScopes.visitEnumExpression(this, ctx);
+        return null;
+    }
+
+    @Override
     public Void visitInitExpression(BabbleParser.InitExpressionContext ctx) {
         throw error("init is only allowed in a class, record, or object body", ctx);
     }
@@ -1129,6 +1137,11 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
 
         if (ctx.typeParameters() != null) {
             visit(ctx.typeParameters());
+            if (unwrappedValue instanceof BabbleParser.EnumExpressionContext) {
+                throw error(
+                        "Enum declarations cannot have type parameters: " + ctx.name.getText(),
+                        ctx.typeParameters());
+            }
             if (function != null && function.typeParameters() != null) {
                 throw error(
                         "Type parameters declared twice: " + ctx.name.getText(),
@@ -1483,6 +1496,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     cls.RECORD() != null ? "record" : "class";
             case BabbleParser.InterfaceExpressionContext ignored -> "interface";
             case BabbleParser.ObjectExpressionContext ignored -> "object";
+            case BabbleParser.EnumExpressionContext ignored -> "enum";
             default -> null;
         };
     }

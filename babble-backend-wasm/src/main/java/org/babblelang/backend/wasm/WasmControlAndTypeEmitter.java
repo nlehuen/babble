@@ -234,6 +234,7 @@ final class WasmControlAndTypeEmitter {
                                 case LONG_RANGE -> c.localGet(valLocal).refTest(ts.longRangeType);
                                 case DOUBLE_RANGE ->
                                         c.localGet(valLocal).refTest(ts.doubleRangeType);
+                                case ENUM_RANGE -> c.localGet(valLocal).refTest(ts.rangeBaseType);
                                 case COMPARABLE_RANGE ->
                                         c.localGet(valLocal).refTest(ts.stringRangeType);
                                 case EXCEPTION -> emitBabbleExnOnlyTest(c, valLocal);

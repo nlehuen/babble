@@ -491,21 +491,50 @@ public final class LoweringTargets {
         DYNAMIC_UNION
     }
 
-    public record RangeTarget(PrimitiveKind elemKind, boolean stringElement) {}
+    public record RangeTarget(PrimitiveKind elemKind, boolean stringElement, String enumTypeId) {
+        public RangeTarget(PrimitiveKind elemKind, boolean stringElement) {
+            this(elemKind, stringElement, null);
+        }
 
-    /** Compile-time constant for a {@code match} value pattern ({@code BIP038}). */
+        public boolean isEnum() {
+            return enumTypeId != null;
+        }
+    }
+
+    /** Compile-time constant for a {@code match} value pattern ({@code BIP038}, {@code BIP056}). */
     public record PatternConst(
-            Object value, Class<?> enumClass, String enumConstantName, PrimitiveKind kind) {
+            Object value,
+            Class<?> enumClass,
+            String enumConstantName,
+            PrimitiveKind kind,
+            String babbleEnumTypeId,
+            String babbleEnumName,
+            int babbleEnumOrdinal) {
         public PatternConst {
             kind = kind != null ? kind : PrimitiveKind.NONE;
+        }
+
+        public PatternConst(
+                Object value, Class<?> enumClass, String enumConstantName, PrimitiveKind kind) {
+            this(value, enumClass, enumConstantName, kind, null, null, -1);
+        }
+
+        public static PatternConst babbleEnum(
+                String typeId, String enumName, String constantName, int ordinal) {
+            return new PatternConst(
+                    null, null, constantName, PrimitiveKind.NONE, typeId, enumName, ordinal);
         }
 
         public boolean isEnum() {
             return enumClass != null && enumConstantName != null;
         }
 
+        public boolean isBabbleEnum() {
+            return babbleEnumTypeId != null && babbleEnumOrdinal >= 0;
+        }
+
         public boolean isNull() {
-            return value == null && enumClass == null;
+            return value == null && enumClass == null && babbleEnumTypeId == null;
         }
     }
 
