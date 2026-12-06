@@ -414,17 +414,22 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
             if rt.state.sig != vals.FlowSignal.NONE then (return cond)
             if not ops.isTruthy(cond) then (break)
             def bodyVal = evalBlock(rtId, e.body, env)
-            if rt.state.sig == vals.FlowSignal.BREAK then (
-                result = rt.state.sigVal
-                rt.state.resetSignal()
-                break
-            ) else if rt.state.sig == vals.FlowSignal.CONTINUE then (
-                rt.state.resetSignal()
-                continue
-            ) else if rt.state.sig != vals.FlowSignal.NONE then (
-                return bodyVal
-            )
-            result = bodyVal
+            match rt.state.sig
+                case vals.FlowSignal.NONE then (
+                    result = bodyVal
+                )
+                case vals.FlowSignal.BREAK then (
+                    result = rt.state.sigVal
+                    rt.state.resetSignal()
+                    break
+                )
+                case vals.FlowSignal.CONTINUE then (
+                    rt.state.resetSignal()
+                    continue
+                )
+                case vals.FlowSignal.RETURN | vals.FlowSignal.TAIL then (
+                    return bodyVal
+                )
         )
         return result
     )
@@ -448,17 +453,22 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
             ) finally (
                 envMod.releaseIfUncaptured(iterEnv)
             )
-            if rt.state.sig == vals.FlowSignal.BREAK then (
-                result = rt.state.sigVal
-                rt.state.resetSignal()
-                break
-            ) else if rt.state.sig == vals.FlowSignal.CONTINUE then (
-                rt.state.resetSignal()
-                continue
-            ) else if rt.state.sig != vals.FlowSignal.NONE then (
-                return bodyVal
-            )
-            result = bodyVal
+            match rt.state.sig
+                case vals.FlowSignal.NONE then (
+                    result = bodyVal
+                )
+                case vals.FlowSignal.BREAK then (
+                    result = rt.state.sigVal
+                    rt.state.resetSignal()
+                    break
+                )
+                case vals.FlowSignal.CONTINUE then (
+                    rt.state.resetSignal()
+                    continue
+                )
+                case vals.FlowSignal.RETURN | vals.FlowSignal.TAIL then (
+                    return bodyVal
+                )
         )
         return result
     )
@@ -1205,25 +1215,30 @@ def invokeFn = fn io (
             ) finally (
                 envMod.releaseIfUncaptured(callEnv)
             )
-            if rt.state.sig == vals.FlowSignal.TAIL then (
-                curArgs = rt.state.tailArgs
-                curNames = rt.state.tailNames
-                rt.state.resetSignal()
-                continue
-            )
-            if rt.state.sig == vals.FlowSignal.RETURN then (
-                result = rt.state.sigVal
-                rt.state.resetSignal()
-                break
-            )
-            if rt.state.sig != vals.FlowSignal.NONE then (
-                def sig = rt.state.sig
-                rt.state.resetSignal()
-                if sig == vals.FlowSignal.BREAK then (vals.runtimeError("break outside loop"))
-                if sig == vals.FlowSignal.CONTINUE then (vals.runtimeError("continue outside loop"))
-            )
-            result = bodyVal
-            break
+            match rt.state.sig
+                case vals.FlowSignal.NONE then (
+                    result = bodyVal
+                    break
+                )
+                case vals.FlowSignal.TAIL then (
+                    curArgs = rt.state.tailArgs
+                    curNames = rt.state.tailNames
+                    rt.state.resetSignal()
+                    continue
+                )
+                case vals.FlowSignal.RETURN then (
+                    result = rt.state.sigVal
+                    rt.state.resetSignal()
+                    break
+                )
+                case vals.FlowSignal.BREAK then (
+                    rt.state.resetSignal()
+                    vals.runtimeError("break outside loop")
+                )
+                case vals.FlowSignal.CONTINUE then (
+                    rt.state.resetSignal()
+                    vals.runtimeError("continue outside loop")
+                )
         )
     ) finally (
         rt.currentTailSpans = prevTailSpans
