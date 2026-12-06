@@ -102,7 +102,7 @@ final class SyntaxDiagnostics {
                             : "expected ')' before " + friendlyToken(offending);
         } else {
             String expected = expectedHint(recognition, parser);
-            code = classifySyntaxCode(recognition, parser);
+            code = classifySyntaxCode(recognition, parser, tokens, offending);
             primaryLabel =
                     expected != null
                             ? "expected " + expected
@@ -133,14 +133,42 @@ final class SyntaxDiagnostics {
         if (lower.contains("escape") || lower.contains("\\u")) {
             return DiagnosticCode.E0003;
         }
-        if (lower.contains("number") || lower.contains("numeric") || lower.contains("digit")) {
+        if (lower.contains("number")
+                || lower.contains("numeric")
+                || lower.contains("digit")
+                || lower.contains("token recognition error at: '0x")
+                || lower.contains("token recognition error at: '0b")) {
             return DiagnosticCode.E0004;
         }
         return DiagnosticCode.E0001;
     }
 
     private static DiagnosticCode classifySyntaxCode(
-            RecognitionException recognition, BabbleParser parser) {
+            RecognitionException recognition,
+            BabbleParser parser,
+            CommonTokenStream tokens,
+            Token offending) {
+        if (tokens != null && offending != null) {
+            Token prev = prevDefaultToken(tokens, offending.getTokenIndex());
+            if (prev != null
+                    && (prev.getType() == BabbleLexer.INT
+                            || prev.getType() == BabbleLexer.DOUBLE_LIT)
+                    && offending.getType() == BabbleLexer.ID
+                    && prev.getStopIndex() + 1 == offending.getStartIndex()) {
+                return DiagnosticCode.E0004;
+            }
+            if (prev != null && prev.getType() == BabbleLexer.COLON) {
+                return DiagnosticCode.E0013;
+            }
+            if (prev != null
+                    && (prev.getType() == BabbleLexer.ASSIGN
+                            || "+".equals(prev.getText())
+                            || "-".equals(prev.getText())
+                            || "*".equals(prev.getText())
+                            || "/".equals(prev.getText()))) {
+                return DiagnosticCode.E0012;
+            }
+        }
         if (recognition == null || parser == null) {
             return DiagnosticCode.E0010;
         }

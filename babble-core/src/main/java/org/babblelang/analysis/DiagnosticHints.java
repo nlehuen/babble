@@ -18,7 +18,7 @@ import org.babblelang.parser.BabbleParser;
  * SourceSpan}s, Levenshtein typo suggestions, and same-file or cross-module provenance secondary
  * spans ({@code BIP062-D13}).
  */
-final class DiagnosticHints {
+public final class DiagnosticHints {
     private static final List<String> BUILTIN_TYPES =
             List.of(
                     "any", "bool", "byte", "char", "double", "float", "int", "long", "null",
@@ -277,7 +277,7 @@ final class DiagnosticHints {
     }
 
     /** Classifies any front-end diagnostic message into its semantic {@link DiagnosticCode}. */
-    static DiagnosticCode classify(String message, Severity severity) {
+    public static DiagnosticCode classify(String message, Severity severity) {
         if (severity == Severity.WARNING) {
             if (message == null) {
                 return DiagnosticCode.W0001;
@@ -285,11 +285,13 @@ final class DiagnosticHints {
             if (message.contains("else") && message.contains("match")) {
                 return DiagnosticCode.W0002;
             }
-            if (message.contains("array")
-                    && (message.contains("unchecked") || message.contains("erased"))) {
+            if (message.contains("Unchecked cast")
+                    || (message.contains("array")
+                            && (message.contains("unchecked") || message.contains("erased")))) {
                 return DiagnosticCode.W0003;
             }
-            if (message.contains("always")
+            if (message.contains("Redundant cast")
+                    || message.contains("always")
                     || message.contains("redundant null")
                     || message.contains("never null")) {
                 return DiagnosticCode.W0004;
@@ -303,6 +305,18 @@ final class DiagnosticHints {
             return DiagnosticCode.E0201;
         }
         // Scope & declarations
+        if (message.startsWith("Spread ")
+                || message.contains("spread")
+                || message.contains("pack expansion ...")
+                || message.contains("?...")) {
+            return DiagnosticCode.E0222;
+        }
+        if (message.startsWith("No such name in tuple")
+                || message.contains("tuple")
+                || message.contains("variadic")
+                || message.contains("pack")) {
+            return DiagnosticCode.E0209;
+        }
         if (message.startsWith("No such name:")) {
             return DiagnosticCode.E0101;
         }
@@ -311,16 +325,23 @@ final class DiagnosticHints {
                 || message.startsWith("Duplicate ")) {
             return DiagnosticCode.E0102;
         }
+        if (message.startsWith("Cannot assign to def field:")) {
+            return DiagnosticCode.E0402;
+        }
         if (message.startsWith("Cannot assign to def:")
-                || message.startsWith("Cannot assign to ")
-                || message.startsWith("Cannot assign method:")) {
+                || message.startsWith("Cannot assign method:")
+                || message.startsWith("Cannot assign to expression")) {
             return DiagnosticCode.E0103;
         }
         if (message.contains("outside a loop")
+                || message.contains("outside of a loop")
                 || message.contains("outside a function")
                 || message.contains("outside of a function")
                 || message.contains("in a finally")
-                || message.contains("return in ")) {
+                || message.contains("from a finally")
+                || message.contains("out of a finally")
+                || message.contains("return in ")
+                || message.contains("recurse ")) {
             return DiagnosticCode.E0104;
         }
         if (message.startsWith("Name used before definition:")) {
@@ -329,35 +350,54 @@ final class DiagnosticHints {
         if (message.startsWith("this ") || message.startsWith("super ")) {
             return DiagnosticCode.E0106;
         }
+        if (message.startsWith("Definition in a while test:")
+                || message.startsWith("Definition in ")) {
+            return DiagnosticCode.E0107;
+        }
+        if (message.contains("Cannot export a var")
+                || message.contains("export is only allowed")
+                || message.contains("private is only allowed")) {
+            return DiagnosticCode.E0109;
+        }
         if (message.startsWith("Cannot import ") || message.startsWith("Dynamic import")) {
             return message.contains("WebAssembly") ? DiagnosticCode.E0503 : DiagnosticCode.E0110;
         }
         if (message.startsWith("Use import(")) {
             return DiagnosticCode.E0112;
         }
-        if (message.startsWith("No such export:") || message.contains("export")) {
+        if (message.startsWith("No such export:")
+                || message.contains("module export")
+                || message.contains("export")) {
             return DiagnosticCode.E0111;
+        }
+        if (message.contains("constructor delegation")) {
+            return DiagnosticCode.E0403;
         }
         if (message.contains("extends itself")
                 || message.contains("Cyclic")
                 || message.contains("cycle")) {
             return DiagnosticCode.E0120;
         }
-        if (message.contains("does not implement") || message.contains("conflicting default")) {
+        if (message.contains("does not implement")
+                || message.contains("conflicting default")
+                || message.contains("cannot implement")) {
             return DiagnosticCode.E0121;
         }
         if (message.contains("No default ")
                 || message.contains("has no default")
-                || message.contains("implements needs")) {
+                || message.contains("implements needs")
+                || message.contains("Ambiguous super")) {
             return DiagnosticCode.E0122;
         }
-        if (message.contains("enum")
-                && (message.contains("cannot")
-                        || message.contains("must")
-                        || message.contains("generated"))) {
+        if (message.contains("Enum ")
+                || (message.contains("enum")
+                        && (message.contains("cannot")
+                                || message.contains("must")
+                                || message.contains("generated")
+                                || message.contains("can only")))) {
             return DiagnosticCode.E0123;
         }
-        if (message.contains("operator")) {
+        if (message.contains("operator") || message.startsWith("Operator ")) {
             return DiagnosticCode.E0124;
         }
         // Portability & axioms
@@ -373,9 +413,14 @@ final class DiagnosticHints {
         if (message.contains("axiom") || message.contains("Axiom")) {
             return DiagnosticCode.E0501;
         }
+        if (message.contains("bytecode limit") || message.contains("too many")) {
+            return DiagnosticCode.E0510;
+        }
         // Init & Match
         if (message.contains("not initialized")
+                || message.contains("may not be initialized")
                 || message.contains("uninitialized")
+                || message.contains("must be initialized")
                 || message.contains("before initialization")) {
             return DiagnosticCode.E0401;
         }
@@ -383,9 +428,7 @@ final class DiagnosticHints {
                 || message.contains("assigned more than once")) {
             return DiagnosticCode.E0402;
         }
-        if (message.contains("this(")
-                || message.contains("constructor delegation")
-                || message.contains("init ")) {
+        if (message.contains("this(") || message.contains("init ")) {
             return DiagnosticCode.E0403;
         }
         if (message.contains("Non-exhaustive") || message.contains("non-exhaustive")) {
@@ -397,29 +440,45 @@ final class DiagnosticHints {
         if (message.contains("pattern") || message.contains("Pattern")) {
             return DiagnosticCode.E0412;
         }
+        // Type aliases (before borrow/alias check)
+        if (message.contains("Type alias")
+                || message.contains("type alias")
+                || message.contains("recursive type")
+                || message.contains("Recursive type")) {
+            return DiagnosticCode.E0207;
+        }
         // Effects & capabilities
         if (message.contains("Top-level") && message.contains("io")) {
             return DiagnosticCode.E0310;
         }
-        if (message.contains("io effect")
+        if (message.contains("violates pure")
+                || message.contains("io effect")
                 || message.contains("performs io")
                 || message.contains("requires io")
-                || message.contains("pure function cannot call io")) {
+                || message.contains("pure function cannot call io")
+                || message.contains("mark function as io")) {
             return DiagnosticCode.E0301;
         }
-        if (message.contains("volatile")) {
+        if (message.contains("volatile") || message.contains("deterministic")) {
             return DiagnosticCode.E0302;
         }
         if (message.contains("move")
                 && (message.contains("after")
                         || message.contains("consumed")
-                        || message.contains("already"))) {
+                        || message.contains("already")
+                        || message.contains("moved"))) {
             return DiagnosticCode.E0305;
         }
         if (message.contains("borrow") || message.contains("alias")) {
             return DiagnosticCode.E0306;
         }
-        if (message.contains("shared")) {
+        if (message.contains("Cannot assign to field") && message.contains("shared")) {
+            return DiagnosticCode.E0313;
+        }
+        if (message.contains("shared")
+                && (message.contains("capture")
+                        || message.contains("escape")
+                        || message.contains("requires a receiver"))) {
             return DiagnosticCode.E0304;
         }
         if (message.contains("nothrow")) {
@@ -427,7 +486,8 @@ final class DiagnosticHints {
         }
         if (message.contains("TERMINATING")
                 || message.contains("termination")
-                || message.contains("forever")) {
+                || message.contains("forever")
+                || message.contains("base case")) {
             return DiagnosticCode.E0308;
         }
         if (message.contains("associative")
@@ -437,8 +497,25 @@ final class DiagnosticHints {
                 || message.contains("monotone")) {
             return DiagnosticCode.E0309;
         }
+        if (message.contains("Effect")
+                || message.contains("effect")
+                || (message.startsWith("Type error: expected ")
+                        && (message.contains(", got io ")
+                                || message.contains(", got volatile ")
+                                || message.contains(", got mut ")))) {
+            return DiagnosticCode.E0311;
+        }
+        if (message.contains("unique")
+                || message.contains("capability")
+                || message.contains("shared")) {
+            return DiagnosticCode.E0312;
+        }
         if (message.contains("frozen")) {
             return DiagnosticCode.E0313;
+        }
+        if (message.contains("Value members are read-only")
+                || message.contains("Cannot assign final field")) {
+            return DiagnosticCode.E0213;
         }
         if (message.contains("mut")
                 || message.contains("read-only")
@@ -446,6 +523,9 @@ final class DiagnosticHints {
             return DiagnosticCode.E0303;
         }
         // Types, generics, members, overloads
+        if (message.contains("cannot infer type") || message.contains("Cannot infer type")) {
+            return DiagnosticCode.E0206;
+        }
         if (message.startsWith("Missing type")) {
             return DiagnosticCode.E0202;
         }
@@ -453,25 +533,18 @@ final class DiagnosticHints {
             return DiagnosticCode.E0203;
         }
         if (message.contains("type argument")
-                && (message.contains("expected") || message.contains("expects"))) {
+                && (message.contains("expected")
+                        || message.contains("expects")
+                        || message.contains("takes"))) {
             return DiagnosticCode.E0204;
         }
         if (message.contains("bound") || message.contains("does not satisfy")) {
             return DiagnosticCode.E0205;
         }
-        if (message.contains("Cannot infer type")) {
-            return DiagnosticCode.E0206;
-        }
-        if (message.contains("Type alias") || message.contains("recursive type")) {
-            return DiagnosticCode.E0207;
-        }
         if (message.startsWith("Not a number") || message.startsWith("Cannot apply")) {
             return DiagnosticCode.E0208;
         }
-        if (message.contains("tuple") || message.contains("variadic") || message.contains("pack")) {
-            return DiagnosticCode.E0209;
-        }
-        if (message.startsWith("No such member:")) {
+        if (message.startsWith("No such member:") || message.contains("is not a member of")) {
             return DiagnosticCode.E0210;
         }
         if (message.contains(" is private")) {
@@ -479,7 +552,8 @@ final class DiagnosticHints {
         }
         if (message.contains("nullable")
                 || message.contains("may be null")
-                || message.startsWith("Not nullable")) {
+                || message.startsWith("Not nullable")
+                || message.startsWith("Not a scope:")) {
             return DiagnosticCode.E0212;
         }
         if (message.contains("Not callable")
@@ -487,20 +561,36 @@ final class DiagnosticHints {
                 || message.contains("indexable")) {
             return DiagnosticCode.E0214;
         }
+        if (message.startsWith("Ambiguous overloads of ")) {
+            return DiagnosticCode.E0108;
+        }
         if (message.contains("overload") || message.contains("Ambiguous")) {
             return DiagnosticCode.E0221;
-        }
-        if (message.contains("argument") || message.contains("parameter")) {
-            return DiagnosticCode.E0220;
         }
         if (message.contains("spread") || message.contains("...")) {
             return DiagnosticCode.E0222;
         }
-        if (message.contains(" is ") || message.contains(" as ")) {
+        if (message.contains(" is ")
+                || message.contains(" as ")
+                || message.contains("Cannot cast")
+                || message.contains("Cannot test")) {
             return DiagnosticCode.E0230;
+        }
+        if (message.contains("argument") || message.contains("parameter")) {
+            return DiagnosticCode.E0220;
         }
         if (message.contains("catch") || message.contains("throw")) {
             return DiagnosticCode.E0231;
+        }
+        if (message.contains("range")
+                || message.contains("array")
+                || message.startsWith("Not comparable:")) {
+            return DiagnosticCode.E0232;
+        }
+        if (message.contains("Java")
+                || message.contains("SAM")
+                || message.contains("expected java.")) {
+            return DiagnosticCode.E0233;
         }
         return DiagnosticCode.E0201;
     }

@@ -135,14 +135,16 @@ public final class WasmAotCompiler {
         WasmCompiler.CompileResult result =
                 WasmCompiler.compile(inputs, opts, outWasm.getFileName().toString());
         if (!result.ok()) {
+            String mainName = main.getFileName().toString();
+            List<org.babblelang.diagnostics.Diagnostic> structured =
+                    result.portabilityErrors().stream().map(d -> d.toDiagnostic(mainName)).toList();
             Writer err = context.getErrorWriter();
             for (WasmPortabilityChecker.Diagnostic d : result.portabilityErrors()) {
                 err.write(d.format() + "\n");
             }
             err.flush();
             WasmPortabilityChecker.Diagnostic first = result.portabilityErrors().get(0);
-            throw new TypeCheckException(
-                    first.format(), main.getFileName().toString(), first.line(), 1);
+            throw new TypeCheckException(first.format(), mainName, first.line(), 1, structured);
         }
         WasmCompiler.writeOutputs(result, outWasm, opts);
         return inputs.size();
