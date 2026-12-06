@@ -405,15 +405,6 @@ if [[ -n "${USER_CONTAINER}" ]]; then
     USE_CONTAINER="${USER_CONTAINER}"
 elif [[ "${FULL_MODE}" -eq 1 && "${REPORT_ONLY}" -eq 0 ]]; then
     USE_CONTAINER=1
-elif [[ "${RUN_PLUGIN_ITS}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
-    # maven-invoker-plugin's bundled Groovy verifier fails on JDK 27+ (class file version 71);
-    # use the JDK 21 CI container automatically unless --host was explicitly requested.
-    _host_java_major="$(java -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -n 1)"
-    if [[ -n "${_host_java_major}" && "${_host_java_major}" -gt 25 ]]; then
-        USE_CONTAINER=1
-    else
-        USE_CONTAINER=0
-    fi
 else
     USE_CONTAINER=0
 fi

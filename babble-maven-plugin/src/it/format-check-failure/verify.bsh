@@ -1,0 +1,11 @@
+import java.io.File;
+import java.nio.file.Files;
+
+File log = new File(basedir, "build.log");
+String logText = new String(Files.readAllBytes(log.toPath()), "UTF-8");
+if (!logText.contains("Unformatted Babble file: src/main/babble/messy.ba")) {
+    throw new RuntimeException("Expected unformatted diagnostic in build.log:\n" + logText);
+}
+if (!logText.contains("run 'mvn babble:format' to fix")) {
+    throw new RuntimeException("Expected fix hint in build.log:\n" + logText);
+}

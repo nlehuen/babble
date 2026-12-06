@@ -1,0 +1,88 @@
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.file.Files;
+
+int waitFor(Process proc) {
+    return ((Integer) Process.class.getMethod("waitFor", new Class[0])
+            .invoke(proc, new Object[0])).intValue();
+}
+
+void writeUtf8(File file, String content) {
+    File parent = file.getParentFile();
+    if (parent != null) {
+        parent.mkdirs();
+    }
+    FileOutputStream fos = new FileOutputStream(file);
+    try {
+        fos.write(content.getBytes("UTF-8"));
+    } finally {
+        fos.close();
+    }
+}
+
+File log = new File(basedir, "build.log");
+String logText = new String(Files.readAllBytes(log.toPath()), "UTF-8");
+if (!logText.contains("Compiling 2 Babble source files")) {
+    throw new RuntimeException("First compile did not run:\n" + logText);
+}
+if (!logText.contains("Nothing to compile - all Babble classes are up to date")) {
+    throw new RuntimeException("Second compile did not skip:\n" + logText);
+}
+
+File keepCls = new File(basedir, "target/classes/babble/keep$ba.class");
+File oldCls = new File(basedir, "target/classes/babble/old$ba.class");
+if (!keepCls.isFile()) {
+    throw new RuntimeException("Missing keep class: " + keepCls);
+}
+if (!oldCls.isFile()) {
+    throw new RuntimeException("Missing old class: " + oldCls);
+}
+
+File oldSrc = new File(basedir, "src/main/babble/old.ba");
+if (!oldSrc.delete()) {
+    throw new RuntimeException("Failed to delete " + oldSrc);
+}
+
+// Re-invoke Maven compile offline with matching repository IDs; stale old$ba.class must be pruned.
+File settings = new File(basedir, "target/it-settings.xml");
+String localRepoUrl = localRepositoryPath.toURI().toString();
+writeUtf8(settings,
+        "<settings>\n"
+                + "  <profiles>\n"
+                + "    <profile>\n"
+                + "      <id>it-repo</id>\n"
+                + "      <activation><activeByDefault>true</activeByDefault></activation>\n"
+                + "      <repositories>\n"
+                + "        <repository><id>local.central</id><url>" + localRepoUrl + "</url></repository>\n"
+                + "        <repository><id>google-maven-central</id><url>https://maven-central.storage-download.googleapis.com/maven2</url></repository>\n"
+                + "      </repositories>\n"
+                + "      <pluginRepositories>\n"
+                + "        <pluginRepository><id>local.central</id><url>" + localRepoUrl + "</url></pluginRepository>\n"
+                + "        <pluginRepository><id>google-maven-central</id><url>https://maven-central.storage-download.googleapis.com/maven2</url></pluginRepository>\n"
+                + "      </pluginRepositories>\n"
+                + "    </profile>\n"
+                + "  </profiles>\n"
+                + "</settings>\n");
+
+File outFile = new File(basedir, "target/verify-rebuild.out");
+Process proc = new ProcessBuilder(new String[] {
+        "mvn", "-B", "-o",
+        "-s", settings.getAbsolutePath(),
+        "-Dmaven.repo.local=" + localRepositoryPath.getAbsolutePath(),
+        "compile"
+})
+        .directory(basedir)
+        .redirectErrorStream(true)
+        .redirectOutput(outFile)
+        .start();
+int rc = waitFor(proc);
+String rebuildOut = new String(Files.readAllBytes(outFile.toPath()), "UTF-8");
+if (rc != 0) {
+    throw new RuntimeException("Third compile failed (exit " + rc + "):\n" + rebuildOut);
+}
+if (!keepCls.isFile()) {
+    throw new RuntimeException("keep class disappeared after prune");
+}
+if (oldCls.exists()) {
+    throw new RuntimeException("Stale class was not pruned: " + oldCls);
+}

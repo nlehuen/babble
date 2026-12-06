@@ -1,0 +1,186 @@
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+File settings = new File(basedir, "target/it-settings.xml");
+File outFile = new File(basedir, "target/verify-mvn.out");
+String localRepoUrl = localRepositoryPath.toURI().toString();
+
+int waitFor(Process proc) {
+    return ((Integer) Process.class.getMethod("waitFor", new Class[0])
+            .invoke(proc, new Object[0])).intValue();
+}
+
+void writeUtf8(File file, String content) {
+    File parent = file.getParentFile();
+    if (parent != null) {
+        parent.mkdirs();
+    }
+    FileOutputStream fos = new FileOutputStream(file);
+    try {
+        fos.write(content.getBytes("UTF-8"));
+    } finally {
+        fos.close();
+    }
+}
+
+void writeSettings() {
+    writeUtf8(settings,
+            "<settings>\n"
+                    + "  <profiles>\n"
+                    + "    <profile>\n"
+                    + "      <id>it-repo</id>\n"
+                    + "      <activation><activeByDefault>true</activeByDefault></activation>\n"
+                    + "      <repositories>\n"
+                    + "        <repository><id>local.central</id><url>" + localRepoUrl + "</url></repository>\n"
+                    + "        <repository><id>google-maven-central</id><url>https://maven-central.storage-download.googleapis.com/maven2</url></repository>\n"
+                    + "      </repositories>\n"
+                    + "      <pluginRepositories>\n"
+                    + "        <pluginRepository><id>local.central</id><url>" + localRepoUrl + "</url></pluginRepository>\n"
+                    + "        <pluginRepository><id>google-maven-central</id><url>https://maven-central.storage-download.googleapis.com/maven2</url></pluginRepository>\n"
+                    + "      </pluginRepositories>\n"
+                    + "    </profile>\n"
+                    + "  </profiles>\n"
+                    + "</settings>\n");
+}
+
+void deleteTree(File f) {
+    if (!f.exists()) {
+        return;
+    }
+    if (f.isDirectory()) {
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (int i = 0; i < children.length; i++) {
+                deleteTree(children[i]);
+            }
+        }
+    }
+    f.delete();
+}
+
+void cleanTarget() {
+    deleteTree(new File(basedir, "target/classes"));
+    deleteTree(new File(basedir, "target/babble-status"));
+}
+
+String runMvn(String[] args) {
+    writeSettings();
+    List cmd = new ArrayList();
+    cmd.add("mvn");
+    cmd.add("-B");
+    cmd.add("-o");
+    cmd.add("-s");
+    cmd.add(settings.getAbsolutePath());
+    cmd.add("-Dmaven.repo.local=" + localRepositoryPath.getAbsolutePath());
+    for (int i = 0; i < args.length; i++) {
+        cmd.add(args[i]);
+    }
+    Process proc = new ProcessBuilder(cmd)
+            .directory(basedir)
+            .redirectErrorStream(true)
+            .redirectOutput(outFile)
+            .start();
+    int rc = waitFor(proc);
+    String out = new String(Files.readAllBytes(outFile.toPath()), "UTF-8");
+    if (rc != 0) {
+        throw new RuntimeException("mvn " + Arrays.toString(args) + " failed (exit " + rc + "):\n" + out);
+    }
+    return out;
+}
+
+void collectFiles(String prefix, File dir, Map map) {
+    File[] children = dir.listFiles();
+    if (children == null) {
+        return;
+    }
+    for (int i = 0; i < children.length; i++) {
+        File child = children[i];
+        String rel = prefix.length() == 0 ? child.getName() : prefix + "/" + child.getName();
+        if (child.isDirectory()) {
+            collectFiles(rel, child, map);
+        } else if (child.isFile()) {
+            map.put(rel, Files.readAllBytes(child.toPath()));
+        }
+    }
+}
+
+Map snapshotOutputs(File classesDir) {
+    Map map = new TreeMap();
+    collectFiles("", classesDir, map);
+    return map;
+}
+
+File classesDir = new File(basedir, "target/classes");
+File srcDir = new File(basedir, "src/main/babble");
+File siblingCls = new File(classesDir, "babble/sibling$ba.class");
+File baseCls = new File(classesDir, "babble/base$ba.class");
+
+for (int opt = 0; opt <= 2; opt++) {
+    // 1. Clean baseline build at -O<opt>
+    cleanTarget();
+    runMvn(new String[] { "compile", "-Dbabble.opt=" + opt });
+    long siblingMtime0 = siblingCls.lastModified();
+    long baseMtime0 = baseCls.lastModified();
+    Thread.sleep(1100);
+
+    // 2. Edit leaf top.ba: ONLY top.ba should recompile; sibling.ba & base.ba stay untouched!
+    writeUtf8(new File(srcDir, "top.ba"),
+            "def mid = import(\"mid.ba\")\n"
+                    + "\n"
+                    + "export def compute = fn (x: int): int -> (\n"
+                    + "    mid.scale(x) + 10 + " + opt + "\n"
+                    + ")\n");
+    String leafOut = runMvn(new String[] { "compile", "-Dbabble.opt=" + opt });
+    if (!leafOut.contains("Incrementally compiling 1 of 4 Babble source files")) {
+        throw new RuntimeException("Expected 1-of-4 incremental compile at -O" + opt + ":\n" + leafOut);
+    }
+    if (siblingCls.lastModified() != siblingMtime0) {
+        throw new RuntimeException("Unrelated sibling.ba was recompiled on leaf edit at -O" + opt);
+    }
+    if (baseCls.lastModified() != baseMtime0) {
+        throw new RuntimeException("Unchanged upstream base.ba was recompiled on leaf edit at -O" + opt);
+    }
+
+    Thread.sleep(1100);
+
+    // 3. Edit upstream base.ba (inlined factor()!): base.ba, mid.ba, top.ba must all recompile,
+    //    while unrelated sibling.ba stays completely untouched!
+    writeUtf8(new File(srcDir, "base.ba"),
+            "export def factor = fn (): int -> (\n"
+                    + "    " + (5 + opt) + "\n"
+                    + ")\n");
+    String upstreamOut = runMvn(new String[] { "compile", "-Dbabble.opt=" + opt });
+    if (!upstreamOut.contains("Incrementally compiling 3 of 4 Babble source files")) {
+        throw new RuntimeException("Expected 3-of-4 transitive incremental compile at -O" + opt + ":\n" + upstreamOut);
+    }
+    if (siblingCls.lastModified() != siblingMtime0) {
+        throw new RuntimeException("Unrelated sibling.ba was recompiled on upstream edit at -O" + opt);
+    }
+    if (!(baseCls.lastModified() > baseMtime0)) {
+        throw new RuntimeException("Edited base.ba was not recompiled at -O" + opt);
+    }
+
+    Map incrementalSnapshot = snapshotOutputs(classesDir);
+
+    // 4. Clean build with exact same sources must produce 100% byte-identical .class files & index!
+    cleanTarget();
+    runMvn(new String[] { "compile", "-Dbabble.opt=" + opt });
+    Map cleanSnapshot = snapshotOutputs(classesDir);
+    List incKeys = new ArrayList(incrementalSnapshot.keySet());
+    List cleanKeys = new ArrayList(cleanSnapshot.keySet());
+    if (!incKeys.equals(cleanKeys)) {
+        throw new RuntimeException("File sets differ at -O" + opt + ": inc=" + incKeys + " clean=" + cleanKeys);
+    }
+    for (int i = 0; i < cleanKeys.size(); i++) {
+        String rel = (String) cleanKeys.get(i);
+        if (!Arrays.equals((byte[]) incrementalSnapshot.get(rel), (byte[]) cleanSnapshot.get(rel))) {
+            throw new RuntimeException("Byte mismatch after incremental compile at -O" + opt + " for " + rel);
+        }
+    }
+}

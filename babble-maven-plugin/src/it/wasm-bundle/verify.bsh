@@ -1,0 +1,44 @@
+import java.io.File;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+
+int waitFor(Process proc) {
+    return ((Integer) Process.class.getMethod("waitFor", new Class[0])
+            .invoke(proc, new Object[0])).intValue();
+}
+
+File wasm = new File(basedir, "target/wasm-bundle-1.0-SNAPSHOT.wasm");
+File mjs = new File(basedir, "target/wasm-bundle-1.0-SNAPSHOT.mjs");
+if (!wasm.isFile()) {
+    throw new RuntimeException("Missing .wasm: " + wasm);
+}
+if (!mjs.isFile()) {
+    throw new RuntimeException("Missing .mjs: " + mjs);
+}
+
+List cmd = new ArrayList();
+cmd.add("node");
+File probeOut = new File(basedir, "target/verify-node-probe.out");
+Process probe = new ProcessBuilder(new String[] { "node", "--experimental-wasm-exnref", "-e", "" })
+        .redirectErrorStream(true)
+        .redirectOutput(probeOut)
+        .start();
+if (waitFor(probe) == 0) {
+    cmd.add("--experimental-wasm-exnref");
+}
+cmd.add(mjs.getAbsolutePath());
+
+File outFile = new File(basedir, "target/verify-wasm.out");
+Process proc = new ProcessBuilder(cmd)
+        .redirectErrorStream(true)
+        .redirectOutput(outFile)
+        .start();
+int rc = waitFor(proc);
+String out = new String(Files.readAllBytes(outFile.toPath()), "UTF-8");
+if (rc != 0) {
+    throw new RuntimeException("node failed (exit " + rc + "): " + out);
+}
+if (!"Wasm sum: 55".equals(out.trim())) {
+    throw new RuntimeException("Unexpected output: " + out);
+}
