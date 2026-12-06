@@ -70,7 +70,7 @@ fn run (fl:bool) -> int {pure unique}
   (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) (get-field (nonnull var(q)).x))) 1:int) (if (==:bool null null) 0:int 1:int))
 ```
 
-## SROA verification bailouts: typed def/assign, value-used assign, and statement if/else
+## SROA verification: typed def/assign now scalarizes, value-used assign bails out, statement if/else scalarizes
 
 ```babble
 def valA = fn (): Vec3 -> ( var p = Vec3(1.0, 2.0, 3.0); p = Vec3(4.0, 5.0, 6.0) )
@@ -96,7 +96,10 @@ fn run (fl:bool) -> double {nothrow unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (fl:bool) -> double {nothrow unique}
-  (set t (record-new Vec3 2.0:double 3.0:double 4.0:double))
+  (block (def $sr_t_2 3.0:double))
+  (block
+    (set $sr_t_0 2.0:double)
+    (set $sr_t_2 4.0:double))
   (block (def $sr_s_2 0.0:double))
   (if var(fl)
     (block
@@ -105,13 +108,12 @@ fn run (fl:bool) -> double {nothrow unique}
     (block
       (set $sr_s_0 4.0:double)
       (set $sr_s_2 6.0:double)))
-  (+:double (get-field var(t).x) var($sr_s_0))
+  (+:double var($sr_t_0) var($sr_s_0))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (fl:bool) -> double {nothrow unique}
-  (set t (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (if var(fl)
     (block
       (set $sr_s_0 1.0:double)
@@ -119,7 +121,7 @@ fn run (fl:bool) -> double {nothrow unique}
     (block
       (set $sr_s_0 4.0:double)
       (set $sr_s_2 6.0:double)))
-  (+:double (get-field var(t).x) var($sr_s_0))
+  (+:double 2.0:double var($sr_s_0))
 ```
 
 ## SROA destructured RHS bailouts: mixed if/else with non-inlined call and assign to call

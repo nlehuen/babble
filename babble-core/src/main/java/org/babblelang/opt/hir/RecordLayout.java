@@ -7,8 +7,10 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
+import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirPurity;
 
 /**
@@ -170,5 +172,278 @@ record RecordLayout(
                 return expr;
             }
         }
+    }
+
+    record ForwardedClassRef(HirExpr expr, boolean isInstance) {}
+
+    private record DirectClassRef(
+            RecordLayout layout, HirExpr expr, boolean isInstance, Set<Integer> blockedLocalIds) {}
+
+    static Map<Integer, ForwardedClassRef> collectForwardableClassRefs(
+            HirFunction fn,
+            Map<Integer, RecordLayout> candidates,
+            Map<String, RecordLayout> localLayouts,
+            HirModule module,
+            Set<String> initBindings) {
+        if (candidates.isEmpty()) {
+            return Map.of();
+        }
+        Set<Integer> assignedVars = new java.util.HashSet<>();
+        for (HirExpr s : fn.body()) {
+            collectAssignedVars(s, assignedVars);
+        }
+        Map<Integer, DirectClassRef> directRefs = new LinkedHashMap<>();
+        Map<Integer, HirExpr> localAliases = new LinkedHashMap<>();
+        for (HirExpr s : fn.body()) {
+            collectDirectClassRefs(
+                    s, candidates, assignedVars, localLayouts, module, directRefs, localAliases);
+        }
+        if (directRefs.isEmpty()) {
+            return Map.of();
+        }
+        Map<Integer, ForwardedClassRef> result = new LinkedHashMap<>();
+        for (Map.Entry<Integer, DirectClassRef> e : directRefs.entrySet()) {
+            DirectClassRef dr = e.getValue();
+            HirExpr curExpr = dr.expr();
+            boolean curIsInst = dr.isInstance();
+            RecordLayout expected = dr.layout();
+            Set<Integer> blocked = new java.util.HashSet<>(dr.blockedLocalIds());
+            for (int depth = 0; depth < 16; depth++) {
+                if (curIsInst
+                        && curExpr instanceof HirExpr.VarRead vr
+                        && candidates.containsKey(vr.var().id())) {
+                    DirectClassRef next = directRefs.get(vr.var().id());
+                    if (next == null || !expected.sameType(next.layout())) {
+                        curExpr = vr;
+                        break;
+                    }
+                    blocked.addAll(next.blockedLocalIds());
+                    curExpr = next.expr();
+                    curIsInst = next.isInstance();
+                } else if (curIsInst
+                        && curExpr instanceof HirExpr.VarRead vr
+                        && localAliases.containsKey(vr.var().id())) {
+                    curExpr = localAliases.get(vr.var().id());
+                } else {
+                    break;
+                }
+            }
+            if (isForwardableRoot(
+                    curExpr, curIsInst, candidates, assignedVars, blocked, module, initBindings)) {
+                result.put(e.getKey(), new ForwardedClassRef(curExpr, curIsInst));
+            }
+        }
+        return result;
+    }
+
+    private static void collectAssignedVars(HirExpr expr, Set<Integer> out) {
+        if (expr == null) {
+            return;
+        }
+        if (expr instanceof HirExpr.VarAssign a) {
+            out.add(a.var().id());
+        }
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    collectAssignedVars(c, out);
+                    return c;
+                });
+    }
+
+    private static void collectDirectClassRefs(
+            HirExpr expr,
+            Map<Integer, RecordLayout> candidates,
+            Set<Integer> assignedVars,
+            Map<String, RecordLayout> localLayouts,
+            HirModule module,
+            Map<Integer, DirectClassRef> out,
+            Map<Integer, HirExpr> localAliases) {
+        if (expr == null) {
+            return;
+        }
+        if (expr instanceof HirExpr.Def d
+                && d.var() != null
+                && !d.var().mutable()
+                && !d.var().cell()
+                && !assignedVars.contains(d.var().id())
+                && d.meta().checkedType() == null
+                && d.value() != null) {
+            if (!candidates.containsKey(d.var().id())) {
+                HirExpr aliasTarget = unwrapSimpleAlias(d.value());
+                if (aliasTarget != null) {
+                    localAliases.put(d.var().id(), aliasTarget);
+                }
+            } else {
+                RecordLayout expected = candidates.get(d.var().id());
+                Set<Integer> blocked = new java.util.HashSet<>();
+                HirExpr cur = d.value();
+                while (cur != null && cur.meta().checkedType() == null) {
+                    if (cur instanceof HirExpr.Move m) {
+                        cur = m.operand();
+                    } else if (cur instanceof HirExpr.Freeze f) {
+                        cur = f.operand();
+                    } else if (cur instanceof HirExpr.Block b
+                            && !b.opensNamespaceScope()
+                            && !b.statements().isEmpty()
+                            && b.innerWideningRank() < 0
+                            && b.meta().wideningRank() < 0) {
+                        for (HirVar dv : b.declaredVars()) {
+                            blocked.add(dv.id());
+                        }
+                        cur = b.statements().get(b.statements().size() - 1);
+                    } else {
+                        break;
+                    }
+                }
+                if (cur instanceof HirExpr.RecordNew r && cur.meta().checkedType() == null) {
+                    RecordLayout rl = layoutOf(r, localLayouts, module);
+                    if (expected.sameType(rl) && resolveArgMapping(r) != null) {
+                        out.put(
+                                d.var().id(),
+                                new DirectClassRef(
+                                        expected, r.classRef(), r.classRefIsInstance(), blocked));
+                    }
+                } else if (cur instanceof HirExpr.VarRead vr && cur.meta().checkedType() == null) {
+                    RecordLayout vrLayout = candidates.get(vr.var().id());
+                    if (expected.sameType(vrLayout)) {
+                        out.put(d.var().id(), new DirectClassRef(expected, vr, true, blocked));
+                    }
+                }
+            }
+        }
+        org.babblelang.opt.HirRewriter.rewriteChildren(
+                expr,
+                c -> {
+                    collectDirectClassRefs(
+                            c, candidates, assignedVars, localLayouts, module, out, localAliases);
+                    return c;
+                });
+    }
+
+    private static HirExpr unwrapSimpleAlias(HirExpr expr) {
+        HirExpr cur = expr;
+        while (cur != null && cur.meta().checkedType() == null) {
+            if (cur instanceof HirExpr.Move m) {
+                cur = m.operand();
+            } else if (cur instanceof HirExpr.Freeze f) {
+                cur = f.operand();
+            } else {
+                break;
+            }
+        }
+        if (cur == null || cur.meta().checkedType() != null || cur.meta().wideningRank() >= 0) {
+            return null;
+        }
+        if (cur instanceof HirExpr.VarRead
+                || cur instanceof HirExpr.ThisRef
+                || cur instanceof HirExpr.ThisFieldGet) {
+            return cur;
+        }
+        return null;
+    }
+
+    private static boolean isForwardableRoot(
+            HirExpr expr,
+            boolean isInstance,
+            Map<Integer, RecordLayout> candidates,
+            Set<Integer> assignedVars,
+            Set<Integer> blockedLocalIds,
+            HirModule module,
+            Set<String> initBindings) {
+        if (!isInstance) {
+            if (expr == null) {
+                return true;
+            }
+            if (expr.meta().checkedType() != null || expr.meta().wideningRank() >= 0) {
+                return false;
+            }
+            if (expr instanceof HirExpr.ThisRef) {
+                return true;
+            }
+            if (expr instanceof HirExpr.NameRead nr) {
+                return (nr.finalBinding() && nr.definitelyDefined())
+                        || initBindings.contains(nr.name());
+            }
+            if (expr instanceof HirExpr.ModuleExportGet meg) {
+                return meg.target().definitelyInitialized()
+                        && isSafeStaticReceiver(
+                                meg.receiver(),
+                                candidates,
+                                assignedVars,
+                                blockedLocalIds,
+                                module,
+                                initBindings);
+            }
+            if (expr instanceof HirExpr.VarRead vr) {
+                return isSafeImmutableVarRead(vr, candidates, assignedVars, blockedLocalIds);
+            }
+            return false;
+        }
+        return isSafeInstanceBase(expr, candidates, assignedVars, blockedLocalIds);
+    }
+
+    private static boolean isSafeStaticReceiver(
+            HirExpr recv,
+            Map<Integer, RecordLayout> candidates,
+            Set<Integer> assignedVars,
+            Set<Integer> blockedLocalIds,
+            HirModule module,
+            Set<String> initBindings) {
+        if (recv instanceof HirExpr.NameRead nr) {
+            return (nr.finalBinding() && nr.definitelyDefined())
+                    || initBindings.contains(nr.name());
+        }
+        if (recv instanceof HirExpr.ModuleExportGet meg) {
+            return meg.target().definitelyInitialized()
+                    && isSafeStaticReceiver(
+                            meg.receiver(),
+                            candidates,
+                            assignedVars,
+                            blockedLocalIds,
+                            module,
+                            initBindings);
+        }
+        if (recv instanceof HirExpr.VarRead vr) {
+            return isSafeImmutableVarRead(vr, candidates, assignedVars, blockedLocalIds);
+        }
+        return false;
+    }
+
+    private static boolean isSafeInstanceBase(
+            HirExpr expr,
+            Map<Integer, RecordLayout> candidates,
+            Set<Integer> assignedVars,
+            Set<Integer> blockedLocalIds) {
+        if (expr == null || expr.meta().checkedType() != null || expr.meta().wideningRank() >= 0) {
+            return false;
+        }
+        if (expr instanceof HirExpr.ThisRef) {
+            return true;
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            return isSafeImmutableVarRead(vr, candidates, assignedVars, blockedLocalIds);
+        }
+        if (expr instanceof HirExpr.ThisFieldGet g) {
+            return g.immutableField()
+                    && g.definitelyDefined()
+                    && isSafeInstanceBase(g.receiver(), candidates, assignedVars, blockedLocalIds);
+        }
+        return false;
+    }
+
+    private static boolean isSafeImmutableVarRead(
+            HirExpr.VarRead vr,
+            Map<Integer, RecordLayout> candidates,
+            Set<Integer> assignedVars,
+            Set<Integer> blockedLocalIds) {
+        HirVar v = vr.var();
+        return v != null
+                && !v.mutable()
+                && !v.cell()
+                && (!v.mayBeUndefined() || v.definitelyDefined())
+                && !candidates.containsKey(v.id())
+                && !assignedVars.contains(v.id())
+                && !blockedLocalIds.contains(v.id());
     }
 }

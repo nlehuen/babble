@@ -248,9 +248,8 @@ fn initAndSwap (flag:bool) -> int {nothrow unique}
 ;; hir -O2 fn=initAndSwap
 fn initAndSwap (flag:bool) -> int {nothrow unique}
   (def r (if var(flag) 0:int (+:int var(u) (jcall String.length var(t)))))
-  (def t "xyz")
   (def a 2:int)
-  (def b (jcall String.length var(t)))
+  (def b 3:int)
   (def k 0:int)
   (while (<:bool var(k) 3:int)
     (block

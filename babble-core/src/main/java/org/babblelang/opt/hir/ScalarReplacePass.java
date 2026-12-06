@@ -144,9 +144,14 @@ public final class ScalarReplacePass implements HirPass {
         //    is defined/assigned in a value-used position, or is used in any way other than valid
         // ThisFieldGet
         //    or copy/destructuring into another surviving candidate.
+        Map<Integer, RecordLayout.ForwardedClassRef> forwardableClassRefs = Map.of();
         while (!candidates.isEmpty()) {
+            forwardableClassRefs =
+                    RecordLayout.collectForwardableClassRefs(
+                            fn, candidates, localLayouts, module, initBindings);
             Set<Integer> bad = new HashSet<>();
-            verifyBodyStatements(fn.body(), true, candidates, localLayouts, module, bad);
+            verifyBodyStatements(
+                    fn.body(), true, candidates, forwardableClassRefs, localLayouts, module, bad);
             if (bad.isEmpty()) {
                 break;
             }
@@ -184,16 +189,17 @@ public final class ScalarReplacePass implements HirPass {
 
         // 5. Rewrite function declaredVars and body.
         List<HirVar> newDeclVars = expandDeclaredVars(fn.declaredVars(), scalarVars);
-        List<HirExpr> newBody =
-                rewriteScalarizedStmts(
-                        fn.body(),
+        RewriteCtx rc =
+                new RewriteCtx(
                         fn.id(),
                         candidates,
+                        forwardableClassRefs,
                         scalarVars,
                         localLayouts,
                         module,
                         initBindings,
                         nextVarId);
+        List<HirExpr> newBody = rewriteScalarizedStmts(fn.body(), rc);
         rewrites[0] += candidates.size();
         return fn.withBodyAndDeclaredVars(newBody, newDeclVars);
     }
@@ -370,6 +376,7 @@ public final class ScalarReplacePass implements HirPass {
             List<HirExpr> stmts,
             boolean lastValueUsed,
             Map<Integer, RecordLayout> candidates,
+            Map<Integer, RecordLayout.ForwardedClassRef> forwardableClassRefs,
             Map<String, RecordLayout> localLayouts,
             HirModule module,
             Set<Integer> bad) {
@@ -379,6 +386,7 @@ public final class ScalarReplacePass implements HirPass {
                     stmts.get(i),
                     i == last && lastValueUsed,
                     candidates,
+                    forwardableClassRefs,
                     localLayouts,
                     module,
                     bad);
@@ -389,6 +397,7 @@ public final class ScalarReplacePass implements HirPass {
             HirExpr expr,
             boolean valueUsed,
             Map<Integer, RecordLayout> candidates,
+            Map<Integer, RecordLayout.ForwardedClassRef> forwardableClassRefs,
             Map<String, RecordLayout> localLayouts,
             HirModule module,
             Set<Integer> bad) {
@@ -399,11 +408,19 @@ public final class ScalarReplacePass implements HirPass {
                     int vid = d.var().id();
                     if (valueUsed || d.value() == null || d.meta().checkedType() != null) {
                         bad.add(vid);
-                        verifyExpr(d.value(), true, candidates, localLayouts, module, bad);
+                        verifyExpr(
+                                d.value(),
+                                true,
+                                candidates,
+                                forwardableClassRefs,
+                                localLayouts,
+                                module,
+                                bad);
                     } else if (!verifyDestructuredRhs(
                             d.value(),
                             candidates.get(vid),
                             candidates,
+                            forwardableClassRefs,
                             localLayouts,
                             module,
                             bad)) {
@@ -411,18 +428,33 @@ public final class ScalarReplacePass implements HirPass {
                     }
                     return;
                 }
-                verifyExpr(d.value(), true, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        d.value(),
+                        true,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
             }
             case HirExpr.VarAssign a -> {
                 if (candidates.containsKey(a.var().id())) {
                     int vid = a.var().id();
                     if (valueUsed || a.operator() != null || a.meta().checkedType() != null) {
                         bad.add(vid);
-                        verifyExpr(a.value(), true, candidates, localLayouts, module, bad);
+                        verifyExpr(
+                                a.value(),
+                                true,
+                                candidates,
+                                forwardableClassRefs,
+                                localLayouts,
+                                module,
+                                bad);
                     } else if (!verifyDestructuredRhs(
                             a.value(),
                             candidates.get(vid),
                             candidates,
+                            forwardableClassRefs,
                             localLayouts,
                             module,
                             bad)) {
@@ -430,7 +462,14 @@ public final class ScalarReplacePass implements HirPass {
                     }
                     return;
                 }
-                verifyExpr(a.value(), true, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        a.value(),
+                        true,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
             }
             case HirExpr.ThisFieldGet g -> {
                 if (g.receiver() instanceof HirExpr.VarRead vr
@@ -441,7 +480,37 @@ public final class ScalarReplacePass implements HirPass {
                     }
                     return;
                 }
-                verifyExpr(g.receiver(), true, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        g.receiver(),
+                        true,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
+            }
+            case HirExpr.RecordNew r -> {
+                boolean forwardable =
+                        r.classRefIsInstance()
+                                && r.classRef() instanceof HirExpr.VarRead cr
+                                && forwardableClassRefs.containsKey(cr.var().id())
+                                && candidates
+                                        .get(cr.var().id())
+                                        .sameType(RecordLayout.layoutOf(r, localLayouts, module));
+                if (!forwardable) {
+                    verifyExpr(
+                            r.classRef(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
+                }
+                for (HirExpr arg : r.args()) {
+                    verifyExpr(
+                            arg, true, candidates, forwardableClassRefs, localLayouts, module, bad);
+                }
             }
             case HirExpr.VarRead vr -> {
                 if (candidates.containsKey(vr.var().id())) {
@@ -450,12 +519,39 @@ public final class ScalarReplacePass implements HirPass {
             }
             case HirExpr.Block b ->
                     verifyBodyStatements(
-                            b.statements(), valueUsed, candidates, localLayouts, module, bad);
+                            b.statements(),
+                            valueUsed,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
             case HirExpr.If i -> {
-                verifyExpr(i.cond(), true, candidates, localLayouts, module, bad);
-                verifyExpr(i.thenBranch(), valueUsed, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        i.cond(),
+                        true,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
+                verifyExpr(
+                        i.thenBranch(),
+                        valueUsed,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
                 if (i.elseBranch() != null) {
-                    verifyExpr(i.elseBranch(), valueUsed, candidates, localLayouts, module, bad);
+                    verifyExpr(
+                            i.elseBranch(),
+                            valueUsed,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                 }
             }
             case HirExpr.Match m -> {
@@ -470,55 +566,151 @@ public final class ScalarReplacePass implements HirPass {
                                 res.isElse() ? m.elseArm().body() : res.arm().body(),
                                 valueUsed,
                                 candidates,
+                                forwardableClassRefs,
                                 localLayouts,
                                 module,
                                 bad);
                         return;
                     }
                 }
-                verifyExpr(m.scrutinee(), true, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        m.scrutinee(),
+                        true,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
                 for (HirExpr.MatchArm arm : m.arms()) {
-                    verifyPattern(arm.pattern(), candidates, localLayouts, module, bad);
+                    verifyPattern(
+                            arm.pattern(),
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                     if (arm.guard() != null) {
-                        verifyExpr(arm.guard(), true, candidates, localLayouts, module, bad);
+                        verifyExpr(
+                                arm.guard(),
+                                true,
+                                candidates,
+                                forwardableClassRefs,
+                                localLayouts,
+                                module,
+                                bad);
                     }
-                    verifyExpr(arm.body(), valueUsed, candidates, localLayouts, module, bad);
+                    verifyExpr(
+                            arm.body(),
+                            valueUsed,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                 }
                 if (m.elseArm() != null) {
                     verifyExpr(
-                            m.elseArm().body(), valueUsed, candidates, localLayouts, module, bad);
+                            m.elseArm().body(),
+                            valueUsed,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                 }
             }
             case HirExpr.While w -> {
-                verifyExpr(w.cond(), true, candidates, localLayouts, module, bad);
-                verifyExpr(w.body(), false, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        w.cond(),
+                        true,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
+                verifyExpr(
+                        w.body(),
+                        false,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
             }
             case HirExpr.For f -> {
                 if (f.countedRange() != null) {
                     verifyExpr(
-                            f.countedRange().start(), true, candidates, localLayouts, module, bad);
-                    verifyExpr(f.countedRange().end(), true, candidates, localLayouts, module, bad);
+                            f.countedRange().start(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
+                    verifyExpr(
+                            f.countedRange().end(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                     if (f.countedRange().step() != null) {
                         verifyExpr(
                                 f.countedRange().step(),
                                 true,
                                 candidates,
+                                forwardableClassRefs,
                                 localLayouts,
                                 module,
                                 bad);
                     }
                 } else {
-                    verifyExpr(f.iterable(), true, candidates, localLayouts, module, bad);
+                    verifyExpr(
+                            f.iterable(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                 }
-                verifyBodyStatements(f.body(), false, candidates, localLayouts, module, bad);
+                verifyBodyStatements(
+                        f.body(),
+                        false,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
             }
             case HirExpr.Try t -> {
-                verifyBodyStatements(t.tryBody(), valueUsed, candidates, localLayouts, module, bad);
+                verifyBodyStatements(
+                        t.tryBody(),
+                        valueUsed,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
                 for (HirExpr.HirCatch cc : t.catches()) {
                     verifyBodyStatements(
-                            cc.body(), valueUsed, candidates, localLayouts, module, bad);
+                            cc.body(),
+                            valueUsed,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                 }
-                verifyBodyStatements(t.finallyBody(), false, candidates, localLayouts, module, bad);
+                verifyBodyStatements(
+                        t.finallyBody(),
+                        false,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
             }
             case HirExpr.Parallel p -> {
                 Set<Integer> touched = new HashSet<>();
@@ -532,7 +724,13 @@ public final class ScalarReplacePass implements HirPass {
                 }
                 if (p.hasJoin()) {
                     verifyBodyStatements(
-                            p.joinBody(), valueUsed, candidates, localLayouts, module, bad);
+                            p.joinBody(),
+                            valueUsed,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                 }
             }
             case HirExpr.Literally l -> {
@@ -549,7 +747,14 @@ public final class ScalarReplacePass implements HirPass {
                     HirRewriter.rewriteChildren(
                             expr,
                             c -> {
-                                verifyExpr(c, true, candidates, localLayouts, module, bad);
+                                verifyExpr(
+                                        c,
+                                        true,
+                                        candidates,
+                                        forwardableClassRefs,
+                                        localLayouts,
+                                        module,
+                                        bad);
                                 return c;
                             });
         }
@@ -563,17 +768,18 @@ public final class ScalarReplacePass implements HirPass {
             HirExpr rhs,
             RecordLayout expected,
             Map<Integer, RecordLayout> candidates,
+            Map<Integer, RecordLayout.ForwardedClassRef> forwardableClassRefs,
             Map<String, RecordLayout> localLayouts,
             HirModule module,
             Set<Integer> bad) {
         if (rhs == null || rhs.meta().checkedType() != null) {
-            verifyExpr(rhs, true, candidates, localLayouts, module, bad);
+            verifyExpr(rhs, true, candidates, forwardableClassRefs, localLayouts, module, bad);
             return false;
         }
         if (rhs instanceof HirExpr.RecordNew r) {
             RecordLayout rl = RecordLayout.layoutOf(r, localLayouts, module);
             if (!expected.sameType(rl) || RecordLayout.resolveArgMapping(r) == null) {
-                verifyExpr(r, true, candidates, localLayouts, module, bad);
+                verifyExpr(r, true, candidates, forwardableClassRefs, localLayouts, module, bad);
                 return false;
             }
             // If classRef is an instance VarRead of a candidate (from InlinePass), it does not
@@ -581,20 +787,39 @@ public final class ScalarReplacePass implements HirPass {
             if (!(r.classRefIsInstance()
                     && r.classRef() instanceof HirExpr.VarRead cr
                     && candidates.containsKey(cr.var().id()))) {
-                verifyExpr(r.classRef(), true, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        r.classRef(),
+                        true,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
             }
             for (HirExpr arg : r.args()) {
-                verifyExpr(arg, true, candidates, localLayouts, module, bad);
+                verifyExpr(arg, true, candidates, forwardableClassRefs, localLayouts, module, bad);
             }
             return true;
         }
         if (rhs instanceof HirExpr.Move m) {
             return verifyDestructuredRhs(
-                    m.operand(), expected, candidates, localLayouts, module, bad);
+                    m.operand(),
+                    expected,
+                    candidates,
+                    forwardableClassRefs,
+                    localLayouts,
+                    module,
+                    bad);
         }
         if (rhs instanceof HirExpr.Freeze f) {
             return verifyDestructuredRhs(
-                    f.operand(), expected, candidates, localLayouts, module, bad);
+                    f.operand(),
+                    expected,
+                    candidates,
+                    forwardableClassRefs,
+                    localLayouts,
+                    module,
+                    bad);
         }
         if (rhs instanceof HirExpr.VarRead vr) {
             RecordLayout ul = candidates.get(vr.var().id());
@@ -610,28 +835,54 @@ public final class ScalarReplacePass implements HirPass {
                 && b.meta().wideningRank() < 0) {
             int last = b.statements().size() - 1;
             for (int i = 0; i < last; i++) {
-                verifyExpr(b.statements().get(i), false, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        b.statements().get(i),
+                        false,
+                        candidates,
+                        forwardableClassRefs,
+                        localLayouts,
+                        module,
+                        bad);
             }
             return verifyDestructuredRhs(
-                    b.statements().get(last), expected, candidates, localLayouts, module, bad);
+                    b.statements().get(last),
+                    expected,
+                    candidates,
+                    forwardableClassRefs,
+                    localLayouts,
+                    module,
+                    bad);
         }
         if (rhs instanceof HirExpr.If i && i.elseBranch() != null && i.meta().wideningRank() < 0) {
-            verifyExpr(i.cond(), true, candidates, localLayouts, module, bad);
+            verifyExpr(i.cond(), true, candidates, forwardableClassRefs, localLayouts, module, bad);
             boolean tok =
                     verifyDestructuredRhs(
-                            i.thenBranch(), expected, candidates, localLayouts, module, bad);
+                            i.thenBranch(),
+                            expected,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
             boolean eok =
                     verifyDestructuredRhs(
-                            i.elseBranch(), expected, candidates, localLayouts, module, bad);
+                            i.elseBranch(),
+                            expected,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
             return tok && eok;
         }
-        verifyExpr(rhs, true, candidates, localLayouts, module, bad);
+        verifyExpr(rhs, true, candidates, forwardableClassRefs, localLayouts, module, bad);
         return false;
     }
 
     private static void verifyPattern(
             org.babblelang.ir.hir.HirPattern pattern,
             Map<Integer, RecordLayout> candidates,
+            Map<Integer, RecordLayout.ForwardedClassRef> forwardableClassRefs,
             Map<String, RecordLayout> localLayouts,
             HirModule module,
             Set<Integer> bad) {
@@ -644,33 +895,64 @@ public final class ScalarReplacePass implements HirPass {
             case org.babblelang.ir.hir.HirPattern.Wildcard ignored -> {}
             case org.babblelang.ir.hir.HirPattern.TypeTest ignored -> {}
             case org.babblelang.ir.hir.HirPattern.ValueExpr v ->
-                    verifyExpr(v.expr(), true, candidates, localLayouts, module, bad);
+                    verifyExpr(
+                            v.expr(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
             case org.babblelang.ir.hir.HirPattern.Bind b ->
-                    verifyPattern(b.inner(), candidates, localLayouts, module, bad);
+                    verifyPattern(
+                            b.inner(), candidates, forwardableClassRefs, localLayouts, module, bad);
             case org.babblelang.ir.hir.HirPattern.Or o -> {
                 for (org.babblelang.ir.hir.HirPattern alt : o.alternatives()) {
-                    verifyPattern(alt, candidates, localLayouts, module, bad);
+                    verifyPattern(alt, candidates, forwardableClassRefs, localLayouts, module, bad);
                 }
             }
             case org.babblelang.ir.hir.HirPattern.Relational r ->
-                    verifyExpr(r.rhs(), true, candidates, localLayouts, module, bad);
+                    verifyExpr(
+                            r.rhs(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
             case org.babblelang.ir.hir.HirPattern.RangeTest r -> {
-                verifyExpr(r.lo(), true, candidates, localLayouts, module, bad);
-                verifyExpr(r.hi(), true, candidates, localLayouts, module, bad);
+                verifyExpr(
+                        r.lo(), true, candidates, forwardableClassRefs, localLayouts, module, bad);
+                verifyExpr(
+                        r.hi(), true, candidates, forwardableClassRefs, localLayouts, module, bad);
                 if (r.step() != null) {
-                    verifyExpr(r.step(), true, candidates, localLayouts, module, bad);
+                    verifyExpr(
+                            r.step(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
                 }
             }
             case org.babblelang.ir.hir.HirPattern.Membership m ->
-                    verifyExpr(m.container(), true, candidates, localLayouts, module, bad);
+                    verifyExpr(
+                            m.container(),
+                            true,
+                            candidates,
+                            forwardableClassRefs,
+                            localLayouts,
+                            module,
+                            bad);
             case org.babblelang.ir.hir.HirPattern.RecordDestructure rd -> {
                 for (org.babblelang.ir.hir.HirPattern fp : rd.fieldPatterns()) {
-                    verifyPattern(fp, candidates, localLayouts, module, bad);
+                    verifyPattern(fp, candidates, forwardableClassRefs, localLayouts, module, bad);
                 }
             }
             case org.babblelang.ir.hir.HirPattern.SequenceDestructure sd -> {
                 for (org.babblelang.ir.hir.HirPattern ep : sd.elemPatterns()) {
-                    verifyPattern(ep, candidates, localLayouts, module, bad);
+                    verifyPattern(ep, candidates, forwardableClassRefs, localLayouts, module, bad);
                 }
             }
         }
@@ -705,40 +987,25 @@ public final class ScalarReplacePass implements HirPass {
         return out;
     }
 
-    private List<HirExpr> rewriteScalarizedStmts(
-            List<HirExpr> stmts,
+    private record RewriteCtx(
             int ownerFnId,
             Map<Integer, RecordLayout> candidates,
+            Map<Integer, RecordLayout.ForwardedClassRef> forwardableClassRefs,
             Map<Integer, HirVar[]> scalarVars,
             Map<String, RecordLayout> localLayouts,
             HirModule module,
             Set<String> initBindings,
-            int[] nextVarId) {
+            int[] nextVarId) {}
+
+    private List<HirExpr> rewriteScalarizedStmts(List<HirExpr> stmts, RewriteCtx rc) {
         List<HirExpr> out = new ArrayList<>(stmts.size());
         for (HirExpr s : stmts) {
-            out.add(
-                    rewriteScalarizedExpr(
-                            s,
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId));
+            out.add(rewriteScalarizedExpr(s, rc));
         }
         return out;
     }
 
-    private HirExpr rewriteScalarizedExpr(
-            HirExpr expr,
-            int ownerFnId,
-            Map<Integer, RecordLayout> candidates,
-            Map<Integer, HirVar[]> scalarVars,
-            Map<String, RecordLayout> localLayouts,
-            HirModule module,
-            Set<String> initBindings,
-            int[] nextVarId) {
+    private HirExpr rewriteScalarizedExpr(HirExpr expr, RewriteCtx rc) {
         if (expr == null) {
             return null;
         }
@@ -746,21 +1013,46 @@ public final class ScalarReplacePass implements HirPass {
             return expr; // BIP048-D5: no candidate is touched inside (see verifyExpr)
         }
         if (expr instanceof HirExpr.ThisFieldGet g && g.receiver() instanceof HirExpr.VarRead vr) {
-            HirVar[] scalars = scalarVars.get(vr.var().id());
+            HirVar[] scalars = rc.scalarVars().get(vr.var().id());
             if (scalars != null) {
-                RecordLayout layout = candidates.get(vr.var().id());
+                RecordLayout layout = rc.candidates().get(vr.var().id());
                 int p = RecordLayout.matchingParamIndex(g, layout);
                 return new HirExpr.VarRead(scalars[p], g.meta());
+            }
+        }
+        if (expr instanceof HirExpr.RecordNew r
+                && r.classRefIsInstance()
+                && r.classRef() instanceof HirExpr.VarRead cr
+                && rc.scalarVars().containsKey(cr.var().id())) {
+            RecordLayout.ForwardedClassRef fwd = rc.forwardableClassRefs().get(cr.var().id());
+            if (fwd != null
+                    && rc.candidates()
+                            .get(cr.var().id())
+                            .sameType(RecordLayout.layoutOf(r, rc.localLayouts(), rc.module()))) {
+                List<HirExpr> newArgs = rewriteScalarizedStmts(r.args(), rc);
+                return new HirExpr.RecordNew(
+                        r.classId(),
+                        r.classTypeId(),
+                        r.classJvmName(),
+                        r.ctorIndex(),
+                        r.plainRecord(),
+                        fwd.expr(),
+                        fwd.isInstance(),
+                        r.paramKinds(),
+                        r.optionalParamBits(),
+                        newArgs,
+                        r.binding(),
+                        r.meta());
             }
         }
         if (expr instanceof HirExpr.Match m
                 && m.meta().checkedType() == null
                 && m.scrutinee() instanceof HirExpr.VarRead vr) {
-            HirVar[] scalars = scalarVars.get(vr.var().id());
+            HirVar[] scalars = rc.scalarVars().get(vr.var().id());
             if (scalars != null) {
-                RecordLayout layout = candidates.get(vr.var().id());
+                RecordLayout layout = rc.candidates().get(vr.var().id());
                 RecordBetaReducer.StaticMatchResult res =
-                        RecordBetaReducer.findStaticMatchArm(m, layout, module);
+                        RecordBetaReducer.findStaticMatchArm(m, layout, rc.module());
                 if (res != null) {
                     List<HirExpr> stmts = new ArrayList<>();
                     List<HirVar> decls = List.of();
@@ -793,14 +1085,7 @@ public final class ScalarReplacePass implements HirPass {
                     }
                     HirExpr body =
                             rewriteScalarizedExpr(
-                                    res.isElse() ? m.elseArm().body() : res.arm().body(),
-                                    ownerFnId,
-                                    candidates,
-                                    scalarVars,
-                                    localLayouts,
-                                    module,
-                                    initBindings,
-                                    nextVarId);
+                                    res.isElse() ? m.elseArm().body() : res.arm().body(), rc);
                     int bodyWiden =
                             res.isElse()
                                     ? m.elseArm().bodyWideningRank()
@@ -813,48 +1098,27 @@ public final class ScalarReplacePass implements HirPass {
         }
         if (expr instanceof HirExpr.Def d
                 && d.var() != null
-                && scalarVars.containsKey(d.var().id())) {
+                && rc.scalarVars().containsKey(d.var().id())) {
             return emitDestructuredStore(
                     d.value(),
-                    scalarVars.get(d.var().id()),
-                    candidates.get(d.var().id()),
+                    rc.scalarVars().get(d.var().id()),
+                    rc.candidates().get(d.var().id()),
                     true,
                     d.meta().line(),
-                    ownerFnId,
-                    candidates,
-                    scalarVars,
-                    localLayouts,
-                    module,
-                    initBindings,
-                    nextVarId);
+                    rc);
         }
-        if (expr instanceof HirExpr.VarAssign a && scalarVars.containsKey(a.var().id())) {
+        if (expr instanceof HirExpr.VarAssign a && rc.scalarVars().containsKey(a.var().id())) {
             return emitDestructuredStore(
                     a.value(),
-                    scalarVars.get(a.var().id()),
-                    candidates.get(a.var().id()),
+                    rc.scalarVars().get(a.var().id()),
+                    rc.candidates().get(a.var().id()),
                     false,
                     a.meta().line(),
-                    ownerFnId,
-                    candidates,
-                    scalarVars,
-                    localLayouts,
-                    module,
-                    initBindings,
-                    nextVarId);
+                    rc);
         }
         if (expr instanceof HirExpr.Block b) {
-            List<HirVar> newDecls = expandDeclaredVars(b.declaredVars(), scalarVars);
-            List<HirExpr> newStmts =
-                    rewriteScalarizedStmts(
-                            b.statements(),
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId);
+            List<HirVar> newDecls = expandDeclaredVars(b.declaredVars(), rc.scalarVars());
+            List<HirExpr> newStmts = rewriteScalarizedStmts(b.statements(), rc);
             return new HirExpr.Block(
                     newStmts,
                     b.opensNamespaceScope(),
@@ -864,66 +1128,20 @@ public final class ScalarReplacePass implements HirPass {
                     b.meta());
         }
         if (expr instanceof HirExpr.For f) {
-            HirExpr iter =
-                    f.iterable() != null
-                            ? rewriteScalarizedExpr(
-                                    f.iterable(),
-                                    ownerFnId,
-                                    candidates,
-                                    scalarVars,
-                                    localLayouts,
-                                    module,
-                                    initBindings,
-                                    nextVarId)
-                            : null;
+            HirExpr iter = f.iterable() != null ? rewriteScalarizedExpr(f.iterable(), rc) : null;
             HirExpr.CountedRangeLoop cr = f.countedRange();
             if (cr != null) {
                 cr =
                         new HirExpr.CountedRangeLoop(
-                                rewriteScalarizedExpr(
-                                        cr.start(),
-                                        ownerFnId,
-                                        candidates,
-                                        scalarVars,
-                                        localLayouts,
-                                        module,
-                                        initBindings,
-                                        nextVarId),
-                                rewriteScalarizedExpr(
-                                        cr.end(),
-                                        ownerFnId,
-                                        candidates,
-                                        scalarVars,
-                                        localLayouts,
-                                        module,
-                                        initBindings,
-                                        nextVarId),
-                                cr.step() != null
-                                        ? rewriteScalarizedExpr(
-                                                cr.step(),
-                                                ownerFnId,
-                                                candidates,
-                                                scalarVars,
-                                                localLayouts,
-                                                module,
-                                                initBindings,
-                                                nextVarId)
-                                        : null,
+                                rewriteScalarizedExpr(cr.start(), rc),
+                                rewriteScalarizedExpr(cr.end(), rc),
+                                cr.step() != null ? rewriteScalarizedExpr(cr.step(), rc) : null,
                                 cr.inclusive(),
                                 cr.descending(),
                                 cr.elemKind());
             }
-            List<HirVar> newDecls = expandDeclaredVars(f.bodyDeclaredVars(), scalarVars);
-            List<HirExpr> newBody =
-                    rewriteScalarizedStmts(
-                            f.body(),
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId);
+            List<HirVar> newDecls = expandDeclaredVars(f.bodyDeclaredVars(), rc.scalarVars());
+            List<HirExpr> newBody = rewriteScalarizedStmts(f.body(), rc);
             return new HirExpr.For(
                     iter,
                     f.target(),
@@ -936,30 +1154,12 @@ public final class ScalarReplacePass implements HirPass {
                     f.meta());
         }
         if (expr instanceof HirExpr.Try t) {
-            List<HirVar> newTryDecls = expandDeclaredVars(t.tryDeclaredVars(), scalarVars);
-            List<HirExpr> newTryBody =
-                    rewriteScalarizedStmts(
-                            t.tryBody(),
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId);
+            List<HirVar> newTryDecls = expandDeclaredVars(t.tryDeclaredVars(), rc.scalarVars());
+            List<HirExpr> newTryBody = rewriteScalarizedStmts(t.tryBody(), rc);
             List<HirExpr.HirCatch> newCatches = new ArrayList<>(t.catches().size());
             for (HirExpr.HirCatch cc : t.catches()) {
-                List<HirVar> cd = expandDeclaredVars(cc.declaredVars(), scalarVars);
-                List<HirExpr> cb =
-                        rewriteScalarizedStmts(
-                                cc.body(),
-                                ownerFnId,
-                                candidates,
-                                scalarVars,
-                                localLayouts,
-                                module,
-                                initBindings,
-                                nextVarId);
+                List<HirVar> cd = expandDeclaredVars(cc.declaredVars(), rc.scalarVars());
+                List<HirExpr> cb = rewriteScalarizedStmts(cc.body(), rc);
                 newCatches.add(
                         new HirExpr.HirCatch(
                                 cc.var(),
@@ -971,17 +1171,8 @@ public final class ScalarReplacePass implements HirPass {
                                 cc.wideningRank(),
                                 cc.line()));
             }
-            List<HirVar> newFinDecls = expandDeclaredVars(t.finallyDeclaredVars(), scalarVars);
-            List<HirExpr> newFinBody =
-                    rewriteScalarizedStmts(
-                            t.finallyBody(),
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId);
+            List<HirVar> newFinDecls = expandDeclaredVars(t.finallyDeclaredVars(), rc.scalarVars());
+            List<HirExpr> newFinBody = rewriteScalarizedStmts(t.finallyBody(), rc);
             return new HirExpr.Try(
                     newTryBody,
                     newTryDecls,
@@ -997,18 +1188,7 @@ public final class ScalarReplacePass implements HirPass {
                     t.hasFinally(),
                     t.meta());
         }
-        return HirRewriter.rewriteChildren(
-                expr,
-                c ->
-                        rewriteScalarizedExpr(
-                                c,
-                                ownerFnId,
-                                candidates,
-                                scalarVars,
-                                localLayouts,
-                                module,
-                                initBindings,
-                                nextVarId));
+        return HirRewriter.rewriteChildren(expr, c -> rewriteScalarizedExpr(c, rc));
     }
 
     private HirExpr emitDestructuredStore(
@@ -1017,47 +1197,17 @@ public final class ScalarReplacePass implements HirPass {
             RecordLayout layout,
             boolean isDef,
             int line,
-            int ownerFnId,
-            Map<Integer, RecordLayout> candidates,
-            Map<Integer, HirVar[]> scalarVars,
-            Map<String, RecordLayout> localLayouts,
-            HirModule module,
-            Set<String> initBindings,
-            int[] nextVarId) {
+            RewriteCtx rc) {
         if (rhs instanceof HirExpr.Move m) {
-            return emitDestructuredStore(
-                    m.operand(),
-                    targetScalars,
-                    layout,
-                    isDef,
-                    line,
-                    ownerFnId,
-                    candidates,
-                    scalarVars,
-                    localLayouts,
-                    module,
-                    initBindings,
-                    nextVarId);
+            return emitDestructuredStore(m.operand(), targetScalars, layout, isDef, line, rc);
         }
         if (rhs instanceof HirExpr.Freeze f) {
-            return emitDestructuredStore(
-                    f.operand(),
-                    targetScalars,
-                    layout,
-                    isDef,
-                    line,
-                    ownerFnId,
-                    candidates,
-                    scalarVars,
-                    localLayouts,
-                    module,
-                    initBindings,
-                    nextVarId);
+            return emitDestructuredStore(f.operand(), targetScalars, layout, isDef, line, rc);
         }
         ExprMeta voidMeta =
                 new ExprMeta(line, PrimitiveKind.NONE, -1, null, EffectSet.EMPTY, true, false);
         if (rhs instanceof HirExpr.VarRead vr) {
-            HirVar[] srcScalars = scalarVars.get(vr.var().id());
+            HirVar[] srcScalars = rc.scalarVars().get(vr.var().id());
             if (srcScalars == targetScalars) {
                 return new HirExpr.Const(null, voidMeta);
             }
@@ -1076,35 +1226,20 @@ public final class ScalarReplacePass implements HirPass {
             int n = layout.fieldCount();
             List<HirExpr> rewrittenArgs = new ArrayList<>(r.args().size());
             for (HirExpr arg : r.args()) {
-                rewrittenArgs.add(
-                        rewriteScalarizedExpr(
-                                arg,
-                                ownerFnId,
-                                candidates,
-                                scalarVars,
-                                localLayouts,
-                                module,
-                                initBindings,
-                                nextVarId));
+                rewrittenArgs.add(rewriteScalarizedExpr(arg, rc));
             }
             List<HirExpr> stmts = new ArrayList<>();
             boolean skipClassRef =
                     (r.classRefIsInstance()
                                     && r.classRef() instanceof HirExpr.VarRead cr
-                                    && scalarVars.containsKey(cr.var().id()))
+                                    && rc.scalarVars().containsKey(cr.var().id()))
                             || RecordLayout.isPureClassRef(
-                                    r.classRef(), r.classRefIsInstance(), module, initBindings);
+                                    r.classRef(),
+                                    r.classRefIsInstance(),
+                                    rc.module(),
+                                    rc.initBindings());
             if (!skipClassRef) {
-                stmts.add(
-                        rewriteScalarizedExpr(
-                                r.classRef(),
-                                ownerFnId,
-                                candidates,
-                                scalarVars,
-                                localLayouts,
-                                module,
-                                initBindings,
-                                nextVarId));
+                stmts.add(rewriteScalarizedExpr(r.classRef(), rc));
             }
             boolean inOrder = true;
             for (int i = 0; i < n; i++) {
@@ -1140,13 +1275,13 @@ public final class ScalarReplacePass implements HirPass {
             for (int aIdx = 0; aIdx < rewrittenArgs.size(); aIdx++) {
                 HirExpr a = rewrittenArgs.get(aIdx);
                 PrimitiveKind ak = sourceKind[aIdx] != null ? sourceKind[aIdx] : a.meta().kind();
-                int tid = nextVarId[0]++;
+                int tid = rc.nextVarId()[0]++;
                 HirVar tmp =
                         new HirVar(
                                 tid,
                                 "$sr_t" + tid,
                                 VariableKind.DEFINITION,
-                                ownerFnId,
+                                rc.ownerFnId(),
                                 ak,
                                 false,
                                 true,
@@ -1168,77 +1303,24 @@ public final class ScalarReplacePass implements HirPass {
             return new HirExpr.Block(stmts, false, new String[0], temps, -1, voidMeta);
         }
         if (rhs instanceof HirExpr.Block b) {
-            List<HirVar> newDecls = expandDeclaredVars(b.declaredVars(), scalarVars);
+            List<HirVar> newDecls = expandDeclaredVars(b.declaredVars(), rc.scalarVars());
             int last = b.statements().size() - 1;
             List<HirExpr> stmts = new ArrayList<>(b.statements().size());
             for (int i = 0; i < last; i++) {
-                stmts.add(
-                        rewriteScalarizedExpr(
-                                b.statements().get(i),
-                                ownerFnId,
-                                candidates,
-                                scalarVars,
-                                localLayouts,
-                                module,
-                                initBindings,
-                                nextVarId));
+                stmts.add(rewriteScalarizedExpr(b.statements().get(i), rc));
             }
             stmts.add(
                     emitDestructuredStore(
-                            b.statements().get(last),
-                            targetScalars,
-                            layout,
-                            isDef,
-                            line,
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId));
+                            b.statements().get(last), targetScalars, layout, isDef, line, rc));
             return new HirExpr.Block(stmts, false, new String[0], newDecls, -1, voidMeta);
         }
         if (rhs instanceof HirExpr.If i) {
-            HirExpr cond =
-                    rewriteScalarizedExpr(
-                            i.cond(),
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId);
+            HirExpr cond = rewriteScalarizedExpr(i.cond(), rc);
             // Both branches store into already-declared outer targetScalars using VarAssign.
             HirExpr tb =
-                    emitDestructuredStore(
-                            i.thenBranch(),
-                            targetScalars,
-                            layout,
-                            false,
-                            line,
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId);
+                    emitDestructuredStore(i.thenBranch(), targetScalars, layout, false, line, rc);
             HirExpr eb =
-                    emitDestructuredStore(
-                            i.elseBranch(),
-                            targetScalars,
-                            layout,
-                            false,
-                            line,
-                            ownerFnId,
-                            candidates,
-                            scalarVars,
-                            localLayouts,
-                            module,
-                            initBindings,
-                            nextVarId);
+                    emitDestructuredStore(i.elseBranch(), targetScalars, layout, false, line, rc);
             return new HirExpr.If(cond, tb, eb, voidMeta);
         }
         throw new IllegalStateException(
