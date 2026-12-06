@@ -50,8 +50,8 @@ import org.objectweb.asm.tree.MethodNode;
 
 /**
  * Keeps {@code BIP045} ({@code docs/design/05-reference/bip045_the-optimization-zoo.md}) and its
- * specs in {@code src/test/batest/zoo/} ({@code BIP045-I1}) together, checks what a {@code
- * .batest.md} case cannot observe, and tests end-to-end compiler determinism:
+ * specs in {@code babble-tests/src/test/batest/zoo/} ({@code BIP045-I1}) together, checks what a
+ * {@code .batest.md} case cannot observe, and tests end-to-end compiler determinism:
  *
  * <ol>
  *   <li>The document describes the exhibits and links to their code: its directory deep-links each
@@ -144,7 +144,8 @@ public class OptimizationZooTestCase {
     private static final Pattern EXHIBIT_HEADING =
             Pattern.compile("^### (Z\\d+\\.\\d+|Showcase [AB]) — (.+)$");
     private static final Pattern SPEC_LINK =
-            Pattern.compile("\\]\\((\\.\\./\\.\\./\\.\\./src/test/batest/zoo/[^)#]+)#([^)]+)\\)");
+            Pattern.compile(
+                    "\\]\\((\\.\\./\\.\\./\\.\\./babble-tests/src/test/batest/zoo/[^)#]+)#([^)]+)\\)");
 
     static String anchor(String id) {
         return id.replace(' ', '-');
@@ -379,7 +380,7 @@ public class OptimizationZooTestCase {
                 parts.add("[← " + titles.get(i - 1) + "](" + files.get(i - 1).getFileName() + ")");
             }
             parts.add(
-                    "[BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md)");
+                    "[BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md)");
             if (i < files.size() - 1) {
                 parts.add("[" + titles.get(i + 1) + " →](" + files.get(i + 1).getFileName() + ")");
             }

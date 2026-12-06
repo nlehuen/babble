@@ -1,10 +1,10 @@
-# Testing guidelines (`src/test/`)
+# Testing guidelines (`babble-tests/src/test/`)
 
 This file is the authoritative guide for authoring, organizing, and verifying tests across Babble's test suite (`BIP009`, `BIP029`, `BIP037`). For `.batest.md` file syntax, size budgets, IR golden directives, and the manual review checklist, see [`batest/AGENTS.md`](batest/AGENTS.md).
 
 ## Default to `.batest.md` (Spec-Driven Development)
 
-**Write `.batest.md` specification cases under `src/test/batest/<topic>/` by default** for every new language feature, bug fix, type/effect rule, module/session interaction, Java interop behavior, runtime edge case, compiler lowering, or optimizer transformation.
+**Write `.batest.md` specification cases under `babble-tests/src/test/batest/<topic>/` by default** for every new language feature, bug fix, type/effect rule, module/session interaction, Java interop behavior, runtime edge case, compiler lowering, or optimizer transformation.
 
 A single `.batest.md` case automatically verifies:
 
@@ -40,14 +40,14 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 
 ## Legacy suites & anti-patterns
 
-- **Never recreate `src/test/babble/`** or add standalone `.ba` test scripts; end-to-end language tests live in `src/test/batest/` (`BIP037-D2`).
+- **Never recreate `src/test/babble/`** or add standalone `.ba` test scripts; end-to-end language tests live in `babble-tests/src/test/batest/` (`BIP037-D2`).
 - **Do not embed Babble programs in Java tests** to check behavior, IR, Wasm, diagnostics, or effects: that is a `.batest.md` case (see above). Existing inline-Babble suites are legacy; migrate cases out of them rather than adding to them.
-- **Do not add new behavioral/feature tests to legacy JUnit suites** (`DifferentialTestCase` inline snippets, legacy `Babble*TestCase` behavioral classes such as `BabbleExpressionsTestCase` / `BabbleFunctionsTestCase` / `BabbleObjectModelTestCase`, or old phase-named `Bip###P#*` / `Rm###P#*` classes). Put new behavioral and IR-verifiable tests in `src/test/batest/`.
+- **Do not add new behavioral/feature tests to legacy JUnit suites** (`DifferentialTestCase` inline snippets, legacy `Babble*TestCase` behavioral classes such as `BabbleExpressionsTestCase` / `BabbleFunctionsTestCase` / `BabbleObjectModelTestCase`, or old phase-named `Bip###P#*` / `Rm###P#*` classes). Put new behavioral and IR-verifiable tests in `babble-tests/src/test/batest/`.
 - **Name files and classes after features or subsystems**, never after implementation phases (`Bip020P1*`, `Rm003P2*`), grab-bag buckets (`*_edges`), or numbered chunks (`*_1`, `*_2`). Never mention unimplemented `RM###` identifiers in test code, comments, filenames, or prose.
 
 ## Test suite layout
 
-- `src/test/batest/`: primary specification corpus (`syntax/`, `primitives/`, `control/`, `functions/`, `objects/`, `types/`, `effects/`, `modules/`, `sessions/`, `java/`, `compiler/`, `std/`, `zoo/`, `caches/`, `runtime/`, `soundness/`, `jailbreaks/`). See [`batest/AGENTS.md`](batest/AGENTS.md).
+- `babble-tests/src/test/batest/`: primary specification corpus (`syntax/`, `primitives/`, `control/`, `functions/`, `objects/`, `types/`, `effects/`, `modules/`, `sessions/`, `java/`, `compiler/`, `std/`, `zoo/`, `caches/`, `runtime/`, `soundness/`, `jailbreaks/`). See [`batest/AGENTS.md`](batest/AGENTS.md).
 - `babble-*/src/test/java/`: module-local package-private unit tests (e.g., `babble-core/src/test/java/org/babblelang/analysis/...`, `babble-crib/src/test/java/...`).
 - `babble-tests/src/test/java/org/babblelang/backend/jvm/` & `compiler/`: JVM bytecode/reflection & compiler internals (`CompilerClassLoaderAndLcaTestCase`, `JvmClassAndInterfaceBytecodeTestCase`).
 - `babble-tests/src/test/java/org/babblelang/analysis/`: direct unit tests of isolated front-end analysis cores (`TypeAlgebra`, `EffectCore`, `ModalKinds`, `JavaTypeBridge`, `AxiomData`, `AlgebraicAndTermination`).
@@ -57,7 +57,7 @@ When writing an ASM/reflection or Java-API test, **keep it strictly focused on t
 - `babble-tests/src/test/java/org/babblelang/tests/`: focused Java-API, CLI/AOT/REPL, formatter, parser-SLL, boundary, axiom, printer, stdlib property/contract, and legacy suites, plus test fixtures (`JavaClassDemo`, `NodeWasmRunner`, `BabbleTestBase`).
 - `babble-tests/src/test/java/org/babblelang/repl/`: terminal line-editing & completion tests (`TerminalInputTestCase`).
 - `babble-tests/src/test/java/org/babblelang/bench/`: microbenchmarks (`Benchmarks`, not a JUnit test).
-- `src/test/coverage-gate.properties`: per-scope settings of the combined (`.batest.md` + unit tests) gate (`combined.target.interpreter=98.0` and ratcheted branch floors; raise with `-Dbatest.updateCoverageFloors=true`, never lower).
+- `babble-tests/src/test/coverage-gate.properties`: per-scope settings of the combined (`.batest.md` + unit tests) gate (`combined.target.interpreter=98.0` and ratcheted branch floors; raise with `-Dbatest.updateCoverageFloors=true`, never lower).
 - `babble-tests/src/test/resources/`: JUnit Jupiter concurrency config (`junit-platform.properties`) and test fixtures.
 
 ## Concurrency, isolation & determinism
@@ -102,15 +102,15 @@ mvn -B package -PO2
 
 # Full 4-JVM 7-scope JaCoCo aggregate coverage gate (>= 80% line & branch per scope from .batest.md alone,
 # >= 90% combined with the unit-test coverage shard, or the scope's own target or branch floor in
-# src/test/coverage-gate.properties, 98% for the Interpreter); add -Dbatest.updateCoverageFloors=true
+# babble-tests/src/test/coverage-gate.properties, 98% for the Interpreter); add -Dbatest.updateCoverageFloors=true
 # to raise the floors
 mvn -q verify -Pbatest
 
 # Aim a new case at an uncovered hotspot of babble-tests/target/batest-report/uncovered.txt in milliseconds
 # (BIP041 §9): start `java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar` once (POST /recycle after
-# each rebuild), then probe the line, method or branch arms while editing the case (add probeBaseline=src/test/batest/**
+# each rebuild), then probe the line, method or branch arms while editing the case (add probeBaseline=babble-tests/src/test/batest/**
 # for exact net-new branch credit over suite-missed arms and already-covered detection)
-curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probeBaseline=src/test/batest/**&probe=org.babblelang.opt.HirPurity:840&probe=org.babblelang.opt.HirPurity:812:br" --data-binary @probe.batest.md
+curl -sS -X POST "http://127.0.0.1:7331/crib?format=text&probeBaseline=babble-tests/src/test/batest/**&probe=org.babblelang.opt.HirPurity:840&probe=org.babblelang.opt.HirPurity:812:br" --data-binary @probe.batest.md
 # Stop at full credit (true, or "all" for a branch) with commitReady; rerun misses on caches with probeConfirm=fresh
 # The batest-coverage skill (.agents/skills/batest-coverage/SKILL.md) wraps this loop (probe.py --baseline); uncovered.txt lists each line as its probe location
 

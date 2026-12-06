@@ -1,6 +1,6 @@
 # Authoring and reviewing `.batest.md` files
 
-This guide applies to all `.batest.md` specification files under `src/test/batest/` (defined in [BIP009](../../../docs/design/06-archived/bip009_test-coverage.md) and redesigned in [BIP029](../../../docs/design/04-implemented/bip029_batest-v2-and-ir-goldens.md), executed by [`BatestTestCase`](../java/org/babblelang/tests/batest/BatestTestCase.java) and [`WasmBatestTestCase`](../java/org/babblelang/tests/batest/WasmBatestTestCase.java)). For overall test-suite policy (when to write `.batest.md` vs Java JUnit tests, legacy-suite rules, and test layout), see [`../AGENTS.md`](../AGENTS.md).
+This guide applies to all `.batest.md` specification files under `babble-tests/src/test/batest/` (defined in [BIP009](../../../../docs/design/06-archived/bip009_test-coverage.md) and redesigned in [BIP029](../../../../docs/design/04-implemented/bip029_batest-v2-and-ir-goldens.md), executed by [`BatestTestCase`](../java/org/babblelang/tests/batest/BatestTestCase.java) and [`WasmBatestTestCase`](../java/org/babblelang/tests/batest/WasmBatestTestCase.java)). For overall test-suite policy (when to write `.batest.md` vs Java JUnit tests, legacy-suite rules, and test layout), see [`../AGENTS.md`](../AGENTS.md).
 
 ## Why small, readable cases matter: multi-backend oracle plus manual review
 
@@ -16,7 +16,7 @@ A spec's Babble code (cases, preambles and virtual modules) may not reach Babble
 
 ## Size budgets
 
-All three readability budgets are **enforced automatically by [`BatestParser`](../java/org/babblelang/tests/batest/BatestParser.java)**:
+All three readability budgets are **enforced automatically by [`BatestParser`](../../../../babble-crib/src/main/java/org/babblelang/batest/BatestParser.java)**:
 
 - **Whole file**: at most **1,000 lines** (`BatestParser.MAX_FILE_LINES`, hard limit — no override). When a file exceeds 1,000 lines, split it into logically grouped chunks `< 1,000` lines each and give every chunk a descriptive feature name (not `foo_1.batest.md`, `foo_2.batest.md`, etc.).
 - **Preamble** (`;; babble preamble`) and each **virtual module** (`;; babble module=<path>`): strictly **< 800 characters** of Babble code (comments excluded).
@@ -45,7 +45,7 @@ A non-empty `<reason>` is required — bare `large` or `large=""` is rejected by
 
 ## Organization: coherent directories and focused files
 
-Each `.batest.md` file should test **one coherent aspect of the language** and live in the matching topic directory under `src/test/batest/`:
+Each `.batest.md` file should test **one coherent aspect of the language** and live in the matching topic directory under `babble-tests/src/test/batest/`:
 
 - `syntax/`: Lexing, parsing, significant newlines, continuations, syntax errors
 - `primitives/`: Scalars (`byte`..`double`, `bool`, `char`, `string`), arithmetic, conversions
@@ -142,7 +142,7 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 
 ## Format and harness mechanics (quick reference)
 
-- **Fenced blocks and first-line option directives** ([`BatestV2Parser`](../java/org/babblelang/tests/batest/BatestV2Parser.java)):
+- **Fenced blocks and first-line option directives** ([`BatestV2Parser`](../../../../babble-crib/src/main/java/org/babblelang/batest/BatestV2Parser.java)):
   - Open with 3+ backticks and **only the block kind** (```` ```<kind> ````) and close with at least the same number of backticks. Use 4+ backticks if a block body contains ```` ``` ````.
   - Because Markdown renderers (GitHub, Antigravity) hide text after the language name on the opening fence line, **block options are placed on the first line inside the block** as `<comment> <kind> <options>` (options on the opening fence line are rejected):
     - `;; <kind> <options>` for Babble-family blocks (`babble`, `hir`, `wat`).
@@ -160,13 +160,13 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
   - `<opt-levels>`: `-O0`, `-O1`, `-O2`, or comma-separated combinations (`-O0,-O1`, `-O1,-O2`, `-O0,-O1,-O2`). Blocks whose opt-levels do not match the active run are skipped.
   - `<target>`: `fn=<name>`, `fn=<Type>.<method>`, `class=<name>`, `record=<name>`, `interface=<name>`, `top-level`, or `module`.
   - Default mode compares exact canonical IR (`HirCanonicalPrinter` / `WatPrinter`, preamble-independent and locally renumbered). `check` mode evaluates line predicates (`contains <s>`, `!contains <s>`, `count <N> <s>`, `regex <pat>`) and is only allowed when the actual canonical IR dump has at least `batest.minDumpSizeForUsingPartialChecks` lines (default `30`, `0` disables); shorter dumps must use exact goldens for readability.
-  - Every non-error, non-session case under `src/test/batest/compiler/` must include at least one `hir` expectation applicable to `-O0`, at least one `hir` applicable to `-O1`, and at least one `hir` applicable to `-O2` (enforced by `BatestV2Parser` and `BatestV2HarnessTestCase`; combined headers such as `hir -O0,-O1` or `hir -O1,-O2` are allowed when canonical HIR is identical across levels).
+  - Every non-error, non-session case under `babble-tests/src/test/batest/compiler/` must include at least one `hir` expectation applicable to `-O0`, at least one `hir` applicable to `-O1`, and at least one `hir` applicable to `-O2` (enforced by `BatestV2Parser` and `BatestV2HarnessTestCase`; combined headers such as `hir -O0,-O1` or `hir -O1,-O2` are allowed when canonical HIR is identical across levels).
   - Update stale exact-golden IR blocks safely after intentional optimizer/printer changes with `-Dbatest.updateIr=true` (rewrites only exact IR block bodies below their `;; hir` directive on behaviorally-passing verified cases and fails loudly afterward so CI can never pass with blessing enabled).
 - **`babble equivalent` blocks (`BIP029-D12`)**: a `babble` block whose first line is `;; babble equivalent [-O<levels>] [<target>...] [large="..."]` holds a program that must compile to the same canonical HIR as the case at each listed level (default `-O2`), on each listed target (default `module`), and print and fail like it in every JVM mode. Prefer one to an exact `hir` golden when the optimized code is easier to review as Babble (`def foo = fn (): int -> (6)` rather than `6:int` under a header):
   - The comparison renames locals by first occurrence (write `def m = k * k` where the compiler makes `$licm0`), dissolves statement blocks and discarded `box`es, and ignores the effects of function headers; parameters, fields, constants, operators, conversions and calls must match exactly, and so must exports.
   - The program is compiled with the case's preamble and modules; narrow the targets (`fn=total`) when the case's asserts differ from the program's, or repeat the asserts so `module` compares everything.
   - Under `compiler/` an equivalence counts as the `hir` assertion of each of its levels; each block has its own `< 400` code-character budget; session cases cannot have one; Wasm ignores them.
-- **Error normalization and `Kind`** ([`BatestRunner`](../java/org/babblelang/tests/batest/BatestRunner.java)):
+- **Error normalization and `Kind`** ([`BatestRunner`](../../../../babble-crib/src/main/java/org/babblelang/batest/BatestRunner.java)):
   - Wrapper prefixes (`BabbleException:`, `ScriptException:`), trailing `in <src> at line number N`, embedded line coordinates, dynamic type IDs (`expected T#, got T#`), OS-locale `FileNotFoundException` reasons (`(<OS error>)`), JDK 22+ reflective receiver wording, and `InvocationTargetException` wrappers are normalized; `StackOverflowError` becomes `Stack overflow`.
   - `INTERNAL_CRASH` (`VerifyError`, uncaught internal NPE/ISE) fails unconditionally.
 - **SLL grammar & formatter checks**: `ParserGrammarTestCase` parses every valid `.batest.md` snippet with pure `PredictionMode.SLL`, and `FormatterTestCase` verifies idempotent formatting across every valid `.batest.md` snippet.
@@ -189,8 +189,8 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 Find all cases currently tagged `;; QUESTIONABLE` or `large=`:
 
 ```bash
-rg -n ';; QUESTIONABLE' src/test/batest/
-rg -n 'large=' src/test/batest/
+rg -n ';; QUESTIONABLE' babble-tests/src/test/batest/
+rg -n 'large=' babble-tests/src/test/batest/
 ```
 
 Run a single file, glob, `#N` / `:line`, or `@caseName` (fast inner loop, no JaCoCo):
@@ -213,7 +213,7 @@ Verify pure `PredictionMode.SLL` parsing across all `.batest.md` files:
 mvn -q -pl babble-tests test -Dtest=ParserGrammarTestCase
 ```
 
-Run the full 4-JVM 7-scope JaCoCo coverage gate (`>= 80%` line and `>= 80%` branch coverage per scope from `.batest.md` alone, `>= 90%` combined with the Java unit-test coverage shard, or the scope's own target or branch floor in `src/test/coverage-gate.properties`, `98%` for the Interpreter):
+Run the full 4-JVM 7-scope JaCoCo coverage gate (`>= 80%` line and `>= 80%` branch coverage per scope from `.batest.md` alone, `>= 90%` combined with the Java unit-test coverage shard, or the scope's own target or branch floor in `babble-tests/src/test/coverage-gate.properties`, `98%` for the Interpreter):
 
 ```bash
 mvn -q verify -Pbatest

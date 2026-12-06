@@ -414,9 +414,10 @@ public final class BatestCoverageReporter {
     }
 
     /**
-     * The per-scope settings of the combined gate ({@code src/test/coverage-gate.properties}): a
-     * scope's own target for its combined line and branch coverage (instead of the default), and
-     * the ratcheted branch floor of a scope still below its target.
+     * The per-scope settings of the combined gate ({@code
+     * babble-tests/src/test/coverage-gate.properties}): a scope's own target for its combined line
+     * and branch coverage (instead of the default), and the ratcheted branch floor of a scope still
+     * below its target.
      */
     record CoverageGateConfig(EnumMap<Scope, Double> targets, EnumMap<Scope, Double> branchFloors) {
         static CoverageGateConfig empty() {
@@ -684,7 +685,7 @@ public final class BatestCoverageReporter {
                         Path.of(
                                 System.getProperty(
                                         "batest.coverageGate",
-                                        "src/test/coverage-gate.properties")),
+                                        "babble-tests/src/test/coverage-gate.properties")),
                         Boolean.parseBoolean(
                                 System.getProperty("batest.updateCoverageFloors", "false").trim()));
 
@@ -1628,11 +1629,11 @@ public final class BatestCoverageReporter {
 
     /**
      * Appended to a combined-gate failure: the branches Babble programs cannot reach are covered by
-     * Java unit tests built from Java values ({@code src/test/AGENTS.md}).
+     * Java unit tests built from Java values ({@code babble-tests/src/test/AGENTS.md}).
      */
     static final String COMBINED_GATE_HINT =
             " (combined gate: cover what no .batest.md case can reach with Java unit tests built"
-                    + " from Java values, as src/test/AGENTS.md describes)";
+                    + " from Java values, as babble-tests/src/test/AGENTS.md describes)";
 
     /**
      * Computes the gate's per-scope coverage from one set of JaCoCo reports: the {@code .batest.md}

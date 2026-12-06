@@ -74,7 +74,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
             }
         }
 
-        Path batestRoot = RepoPaths.resolve("src/test/batest");
+        Path batestRoot = RepoPaths.resolve("babble-tests/src/test/batest");
         try (Stream<Path> stream = Files.walk(batestRoot)) {
             for (Path file :
                     stream.filter(p -> p.toString().endsWith(".batest.md"))

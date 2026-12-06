@@ -11,7 +11,7 @@ credited (true, or "all" for a branch) and the draft fits the commit budgets.
   probe.py --start ...        # start a crib from target/ first if none answers
   probe.py --recycle ...      # recycle the workers first: always after rebuilding Babble
   probe.py --confirm ...      # recheck misses on a fresh worker (cache-miss paths)
-  probe.py --baseline 'src/test/batest/**' ...  # exact branch credit vs suite baseline
+  probe.py --baseline 'babble-tests/src/test/batest/**' ...  # exact branch credit vs suite baseline
 
 Exit status : 0 done, 1 not yet (a case fails, a probe isn't covered, nothing newly credited, or
 the draft is over budget), 2 the crib or the request failed.

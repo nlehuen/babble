@@ -1,14 +1,14 @@
 # BIP045 zoo: Feeding Time — How the Animals Cooperate
 
-[← Enclosure 9 — Representation, Lowering & Backend Optimizations](representation_and_backends.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md)
+[← Enclosure 9 — Representation, Lowering & Backend Optimizations](representation_and_backends.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md)
 
-The exhibits of [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §12 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
+The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §12 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Showcase-A"></a>
 
 ## Showcase A — Five-Step Joint Pipeline Saturation (`-O2`)
 
-Exhibit [Showcase A](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-A) of BIP045.
+Exhibit [Showcase A](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-A) of BIP045.
 
 ```babble
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
@@ -43,7 +43,7 @@ def jointSat = fn (): double -> (
 
 ## Showcase B — Zero-Allocation Vector Math (`-O1`)
 
-Exhibit [Showcase B](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-B) of BIP045.
+Exhibit [Showcase B](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-B) of BIP045.
 
 ```babble
 ;; babble large="BIP045 exhibit kept verbatim"
@@ -100,7 +100,7 @@ fn march (n:int, k:double) -> double {nothrow unique}
 
 ## Showcase B — After
 
-The After program of exhibit [Showcase B](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-B), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Showcase B](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Showcase-B), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def march = fn (n: int, k: double): double -> (
@@ -115,4 +115,4 @@ def march = fn (n: int, k: double): double -> (
 )
 ```
 
-[← Enclosure 9 — Representation, Lowering & Backend Optimizations](representation_and_backends.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md)
+[← Enclosure 9 — Representation, Lowering & Backend Optimizations](representation_and_backends.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md)

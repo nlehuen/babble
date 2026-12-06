@@ -1,14 +1,14 @@
 # BIP045 zoo: Enclosure 1 — Constant Evaluation & Control-Flow Pruning
 
-[BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 2 — Algebraic Simplification & E-Graph Saturation →](algebraic_simplification.batest.md)
+[BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 2 — Algebraic Simplification & E-Graph Saturation →](algebraic_simplification.batest.md)
 
-The exhibits of [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §3 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
+The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §3 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z1.1"></a>
 
 ## Z1.1 — Scalar, Boolean, Comparison & String Constant Folding
 
-Exhibit [Z1.1](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.1) of BIP045.
+Exhibit [Z1.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.1) of BIP045.
 
 ```babble
 def area = 2 * 3 + 4 * 5
@@ -27,7 +27,7 @@ def msg = "hello, babble"
 
 ## Z1.2 — Zero-Divisor Throw Folding
 
-Exhibit [Z1.2](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.2) of BIP045.
+Exhibit [Z1.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.2) of BIP045.
 
 ```babble
 def bad = fn (x: int): int -> (
@@ -50,7 +50,7 @@ def bad = fn (x: int): int -> (
 
 ## Z1.3 — Foldable JDK Axiom Evaluation
 
-Exhibit [Z1.3](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.3) of BIP045.
+Exhibit [Z1.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.3) of BIP045.
 
 ```babble
 def hyp = java.lang.Math.sqrt(9.0) + java.lang.Math.abs(-4.0)
@@ -69,7 +69,7 @@ def len = 6
 
 ## Z1.4 — Single-Assignment Constant Propagation
 
-Exhibit [Z1.4](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.4) of BIP045.
+Exhibit [Z1.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.4) of BIP045.
 
 ```babble
 def scale = fn (x: int): int -> (
@@ -90,7 +90,7 @@ def scale = fn (x: int): int -> (
 
 ## Z1.5 — Sparse Conditional Constant Propagation (SCCP)
 
-Exhibit [Z1.5](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.5) of BIP045.
+Exhibit [Z1.5](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.5) of BIP045.
 
 ```babble
 def compute = fn (flag: bool): int -> (
@@ -113,7 +113,7 @@ def compute = fn (flag: bool): int -> (
 
 ## Z1.6 — Short-Circuit Logic Folding
 
-Exhibit [Z1.6](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.6) of BIP045.
+Exhibit [Z1.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.6) of BIP045.
 
 ```babble
 def guard = fn (b: bool, expensive: fn (): bool): bool -> (
@@ -135,7 +135,7 @@ def guard = fn (b: bool, expensive: fn (): bool): bool -> (
 
 ## Z1.7 — Constant Branch & Dead-Loop Pruning
 
-Exhibit [Z1.7](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.7) of BIP045.
+Exhibit [Z1.7](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.7) of BIP045.
 
 ```babble
 def choose = fn (x: int): int -> (
@@ -156,7 +156,7 @@ def choose = fn (x: int): int -> (
 
 ## Z1.8 — Constant `match` Folding & Guard Pruning
 
-Exhibit [Z1.8](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.8) of BIP045.
+Exhibit [Z1.8](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.8) of BIP045.
 
 ```babble
 def classify = fn (x: int): string -> (
@@ -184,7 +184,7 @@ def classify = fn (x: int): string -> (
 
 ## Z1.9 — Conditional Value-Range & Hole Propagation (CVRP)
 
-Exhibit [Z1.9](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.9) of BIP045.
+Exhibit [Z1.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.9) of BIP045.
 
 ```babble
 def sumSafe = fn (n: int, x: int): int -> (
@@ -222,7 +222,7 @@ def sumSafe = fn (n: int, x: int): int -> (
 
 ## Z1.10 — Discrete Value-Set & Multi-Subrange `match` Pruning
 
-Exhibit [Z1.10](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.10) of BIP045.
+Exhibit [Z1.10](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.10) of BIP045.
 
 ```babble
 def classifyCode = fn (a: bool, b: bool): int -> (
@@ -242,4 +242,4 @@ def classifyCode = fn (a: bool, b: bool): int -> (
 )
 ```
 
-[BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 2 — Algebraic Simplification & E-Graph Saturation →](algebraic_simplification.batest.md)
+[BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 2 — Algebraic Simplification & E-Graph Saturation →](algebraic_simplification.batest.md)

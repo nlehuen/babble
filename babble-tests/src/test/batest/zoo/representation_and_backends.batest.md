@@ -1,14 +1,14 @@
 # BIP045 zoo: Enclosure 9 — Representation, Lowering & Backend Optimizations
 
-[← Enclosure 8 — E-Graph Pipeline & Algebraic Loop Rewrites (`-O2`)](pipeline_rewrites.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Feeding Time — How the Animals Cooperate →](showcases.batest.md)
+[← Enclosure 8 — E-Graph Pipeline & Algebraic Loop Rewrites (`-O2`)](pipeline_rewrites.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Feeding Time — How the Animals Cooperate →](showcases.batest.md)
 
-The exhibits of [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §11 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
+The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §11 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z9.1"></a>
 
 ## Z9.1 — Unboxed Primitive Lowering & `$spec` Specialized Entry Points
 
-Exhibit [Z9.1](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.1) of BIP045.
+Exhibit [Z9.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.1) of BIP045.
 
 ```babble
 ;; Written with static scalar types:
@@ -33,7 +33,7 @@ def mid = lerp(1.0, 5.0, 0.5)
 
 ## Z9.2 — Allocation-Free Counted Range Loops & Inline Range Deforestation
 
-Exhibit [Z9.2](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.2) of BIP045.
+Exhibit [Z9.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.2) of BIP045.
 
 ```babble
 def countEven = fn (n: int): int -> (
@@ -61,7 +61,7 @@ fn countEven (n:int) -> int {nothrow unique}
 
 ## Z9.2 — After
 
-The After program of exhibit [Z9.2](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z9.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def countEven = fn (n: int): int -> (
@@ -79,7 +79,7 @@ def countEven = fn (n: int): int -> (
 
 ## Z9.3 — Power-of-Two & Non-Negative Floored `mod` / `//` Strength Reduction
 
-Exhibit [Z9.3](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.3) of BIP045.
+Exhibit [Z9.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.3) of BIP045.
 
 ```babble
 def bucket = fn (n: int): int -> (
@@ -108,7 +108,7 @@ def bucket = fn (n: int): int -> (
 
 ## Z9.4 — Constant-Space Self Tail-Call Elimination (TCE)
 
-Exhibit [Z9.4](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.4) of BIP045.
+Exhibit [Z9.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.4) of BIP045.
 
 ```babble
 def sumTo = fn (n: int, acc: int): int -> (
@@ -126,7 +126,7 @@ fn sumTo (n:int, acc:int) -> int {nothrow unique}
 
 ## Z9.4 — After
 
-The After program of exhibit [Z9.4](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.4), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z9.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.4), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def sumTo = fn (n: int, acc: int): int -> (
@@ -146,7 +146,7 @@ def sumTo = fn (n: int, acc: int): int -> (
 
 ## Z9.5 — Immutable `def` Value Capture, `ACC_FINAL` Fields & TDZ-Free Reads
 
-Exhibit [Z9.5](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.5) of BIP045.
+Exhibit [Z9.5](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.5) of BIP045.
 
 ```babble
 def PI = 3.141592653589793
@@ -172,7 +172,7 @@ def makeScaler = fn (scale: double): fn (double): double -> (
 
 ## Z9.6 — Static Dispatch, `fastRecord`, Jump Tables, Devirtualization & Inline Caches
 
-Exhibit [Z9.6](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6) of BIP045.
+Exhibit [Z9.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6) of BIP045.
 
 ```babble
 def Shape = interface (
@@ -211,7 +211,7 @@ def measure = fn (s: Shape): double -> (s.area())
 
 ## Z9.6 — After
 
-The After program of exhibit [Z9.6](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z9.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def Shape = interface (
@@ -240,7 +240,7 @@ def measure = fn (s: Circle): double -> (s.area())
 
 ## Z9.7 — Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking
 
-Exhibit [Z9.7](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.7) of BIP045.
+Exhibit [Z9.7](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.7) of BIP045.
 
 ```babble
 def staged = fn (x: int): int -> (
@@ -255,7 +255,7 @@ def staged = fn (x: int): int -> (
 
 ## Z9.7 — After
 
-The After program of exhibit [Z9.7](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.7), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z9.7](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.7), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def staged = fn (x: int): int -> (
@@ -271,7 +271,7 @@ def staged = fn (x: int): int -> (
 
 ## Z9.8 — Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision
 
-Exhibit [Z9.8](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.8) of BIP045.
+Exhibit [Z9.8](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.8) of BIP045.
 
 ```babble
 def sumScaled = fn (a: array of int, d: int): int -> (
@@ -296,7 +296,7 @@ contains i32.div_u
 
 ## Z9.8 — After
 
-The After program of exhibit [Z9.8](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.8), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z9.8](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.8), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def sumScaled = fn (a: array of int, d: int): int -> (
@@ -310,4 +310,4 @@ def sumScaled = fn (a: array of int, d: int): int -> (
 )
 ```
 
-[← Enclosure 8 — E-Graph Pipeline & Algebraic Loop Rewrites (`-O2`)](pipeline_rewrites.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Feeding Time — How the Animals Cooperate →](showcases.batest.md)
+[← Enclosure 8 — E-Graph Pipeline & Algebraic Loop Rewrites (`-O2`)](pipeline_rewrites.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Feeding Time — How the Animals Cooperate →](showcases.batest.md)

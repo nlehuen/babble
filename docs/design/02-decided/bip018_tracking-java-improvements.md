@@ -387,7 +387,7 @@ babble/                                      (parent/aggregator pom.xml)
 ├── babble-25/                               (edition artifact: core + runtime + runtime-jdk25 + backend-classfile; ZERO asm!)
 ├── babble-28/                               (edition artifact: core + runtime + runtime-jdk25/28 + backend-classfile; ZERO asm!)
 ├── babble-28-preview/                       (edition artifact: babble-28 + runtime-valhalla + backend-valhalla)
-└── babble-tests/                            (shared src/test/batest/, examples/, JUnit suite)
+└── babble-tests/                            (shared babble-tests/src/test/batest/, examples/, JUnit suite)
 ```
 
 Notice how cleanly every architectural constraint snaps into place:

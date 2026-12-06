@@ -50,10 +50,11 @@ def find_repo_root(start: Path) -> Path:
     cur = start.resolve()
     for candidate in (cur, *cur.parents):
         if (candidate / "pom.xml").is_file() and (
-            (candidate / "src/test/batest").is_dir() or (candidate / "src/main").is_dir()
+            (candidate / "babble-tests/src/test/batest").is_dir()
+            or (candidate / "src/main").is_dir()
         ):
             return candidate
-    raise SystemExit("Error: could not locate Babble repository root (missing pom.xml / src/test/batest)")
+    raise SystemExit("Error: could not locate Babble repository root (missing pom.xml / babble-tests/src/test/batest)")
 
 
 def module_src_main_dirs(repo_root: Path) -> list[Path]:

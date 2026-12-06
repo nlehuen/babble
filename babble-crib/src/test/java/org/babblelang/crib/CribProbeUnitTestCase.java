@@ -212,7 +212,7 @@ public class CribProbeUnitTestCase {
                 new CribProbeBaseline.ProbeBaseline(true, List.of());
         CribProbeBaseline.BaselineSnapshot snapshot =
                 new CribProbeBaseline.BaselineSnapshot(
-                        "src/test/batest/**",
+                        "babble-tests/src/test/batest/**",
                         12,
                         45L,
                         false,
@@ -304,7 +304,7 @@ public class CribProbeUnitTestCase {
         // All arms already covered by baseline -> "none" 0/0 + baselineReached=true.
         CribProbeBaseline.BaselineSnapshot allCoveredSnapshot =
                 new CribProbeBaseline.BaselineSnapshot(
-                        "src/test/batest/**",
+                        "babble-tests/src/test/batest/**",
                         12,
                         0L,
                         true,
@@ -346,7 +346,8 @@ public class CribProbeUnitTestCase {
         String text = CribProtocol.formatText(fakeResp);
         Assertions.assertTrue(text.contains("1 already covered, 0 not covered"), text);
         Assertions.assertTrue(
-                text.contains("baseline: src/test/batest/** (12 files, cached)"), text);
+                text.contains("baseline: babble-tests/src/test/batest/** (12 files, cached)"),
+                text);
         Assertions.assertTrue(text.contains("[ALREADY COVERED]"), text);
         Assertions.assertTrue(text.contains("case 1 (baseline)"), text);
     }

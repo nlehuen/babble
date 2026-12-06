@@ -11,9 +11,9 @@ description: >-
 
 # Raising `.batest.md` coverage with `-crib` probes
 
-The `-Pbatest` gate holds seven scopes (`Interpreter (impl.*)`, `Compiler (-O0)`, `Optimizer (-O1)`, `Optimizer (-O2)`, `Shared Front-End (analysis)`, `Shared Runtime (combined)`, and `Stdlib (std/**/*.ba)`) at `>= 80%` line and branch coverage measured **only from `BatestTestCase` runs of `src/test/batest/**/*.batest.md`** (WebAssembly runs never count), and at `>= 90%` combined with the Java unit-test coverage shard (or the scope's own target or ratcheted branch floor in `src/test/coverage-gate.properties`, `98%` for the Interpreter). This skill raises the `.batest.md` part, the hotspots it ranks are those `.batest.md` leaves uncovered, and every case it lands also raises the combined figure; branches no Babble program can reach belong to Java unit tests built from Java values instead (`src/test/AGENTS.md`). A JaCoCo run takes minutes; a `-crib` trial with probes (`docs/design/04-implemented/bip041_crib-server.md` §9) answers *did this case reach that line, and would the gate credit it ?* in tens of milliseconds. This skill is the loop between the two: find a hotspot, understand it, draft a spec, probe it until credited, land it, and confirm with JaCoCo once per file.
+The `-Pbatest` gate holds seven scopes (`Interpreter (impl.*)`, `Compiler (-O0)`, `Optimizer (-O1)`, `Optimizer (-O2)`, `Shared Front-End (analysis)`, `Shared Runtime (combined)`, and `Stdlib (std/**/*.ba)`) at `>= 80%` line and branch coverage measured **only from `BatestTestCase` runs of `babble-tests/src/test/batest/**/*.batest.md`** (WebAssembly runs never count), and at `>= 90%` combined with the Java unit-test coverage shard (or the scope's own target or ratcheted branch floor in `babble-tests/src/test/coverage-gate.properties`, `98%` for the Interpreter). This skill raises the `.batest.md` part, the hotspots it ranks are those `.batest.md` leaves uncovered, and every case it lands also raises the combined figure; branches no Babble program can reach belong to Java unit tests built from Java values instead (`babble-tests/src/test/AGENTS.md`). A JaCoCo run takes minutes; a `-crib` trial with probes (`docs/design/04-implemented/bip041_crib-server.md` §9) answers *did this case reach that line, and would the gate credit it ?* in tens of milliseconds. This skill is the loop between the two: find a hotspot, understand it, draft a spec, probe it until credited, land it, and confirm with JaCoCo once per file.
 
-Read `src/test/batest/AGENTS.md` (format, budgets, file layout, review checklist) before writing any case.
+Read `babble-tests/src/test/batest/AGENTS.md` (format, budgets, file layout, review checklist) before writing any case.
 
 ## Ground rules
 
@@ -27,7 +27,7 @@ Read `src/test/batest/AGENTS.md` (format, budgets, file layout, review checklist
 ## Step 1: Baseline
 
 1. Build: `mvn -B -q install -DskipTests` (populates the local repo and builds `babble-crib/target/babble-crib-1.0-SNAPSHOT.jar`).
-2. Measure: `mvn -q verify -Pbatest` (minutes; `-Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0` keeps a failing gate from hiding the report). It prints the per-scope table and ranked hotspots, and writes `babble-tests/target/batest-report/uncovered.txt` (every missed line and partial branch line, with source text) and `summary.json`. Reuse an existing report only if nothing under `babble-*/src/main` or `src/test/batest` changed since it was written.
+2. Measure: `mvn -q verify -Pbatest` (minutes; `-Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0` keeps a failing gate from hiding the report). It prints the per-scope table and ranked hotspots, and writes `babble-tests/target/batest-report/uncovered.txt` (every missed line and partial branch line, with source text) and `summary.json`. Reuse an existing report only if nothing under `babble-*/src/main` or `babble-tests/src/test/batest` changed since it was written.
 3. Record the per-scope table as the baseline for the final report, and note the scopes printing `NEED +N br` / `+N ln`.
 
 A run filtered with `-Dbatest.filter` reports coverage of those files alone: useless for choosing hotspots, useful for confirming one (step 4).
@@ -37,7 +37,7 @@ A run filtered with `-Dbatest.filter` reports coverage of those files alone: use
 1. Choose the scope: one the user named, else the scopes below the gate, else the lowest.
 2. List each scope's classes, ranked by impact: `grep -E '^(# SCOPE|=== #)' babble-tests/target/batest-report/uncovered.txt` (the console summary shows the top 10 per scope). For a class's uncovered methods and lines without re-running tests: `./src/tools/ci_gate.sh --report-only --inspect <Class>` (or directly on host: `mvn -q -pl babble-tests exec:java@batest-report -Pbatest -Dbatest.inspect=<Class> -Dbatest.minLinePct=0 -Dbatest.minBranchPct=0 -Dbatest.minCombinedLinePct=0 -Dbatest.minCombinedBranchPct=0`).
 3. Take the probe locations straight from the report: each missed line is listed as `Class:line`, and each line with missed branches as `Class:line:br`, followed by its coverage tag and source text. `grep -E '^ +org\.babblelang\.opt\.HirPurity:' babble-tests/target/batest-report/uncovered.txt` lists a class's lines; `grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' babble-tests/target/batest-report/uncovered.txt | head -5` keeps the bare locations.
-4. Read the source around each line and work out which Babble program takes that path. Search `src/test/batest` for specs of the same feature: they show the syntax, and the file a new case belongs in.
+4. Read the source around each line and work out which Babble program takes that path. Search `babble-tests/src/test/batest` for specs of the same feature: they show the syntax, and the file a new case belongs in.
 5. Mind the mode a scope is measured from: `interpret` for the Interpreter, `-O0` for the Compiler, `-O1` for the Optimizer (`-O1`), the Front-End, and `Stdlib (std/**/*.ba)`, `-O2` for the Optimizer (`-O2`), any JVM mode for the Shared Runtime, never Wasm. A `compiler.*` line reached only at `-O1` counts for nothing; a Front-End line reached only in `interpret` neither.
 6. Group a few nearby lines (one method, one feature) per draft; skip lines that are unreachable from Babble source (ground rule 4).
 
@@ -50,7 +50,7 @@ grep -oE 'org\.babblelang\.opt\.HirPurity:[0-9]+(:br)?' babble-tests/target/bate
     | xargs python3 .agents/skills/batest-coverage/scripts/probe.py --start target/coverage-drafts/purity.batest.md
 ```
 
-`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every remaining uncovered probe is newly credited (with at least one probe newly credited), and the draft fits its budgets (`1`: not yet; `2`: the crib or the request failed). Pass `--baseline 'src/test/batest/**'` (`probeBaseline=src/test/batest/**`) on partial branch hotspots so `:br` credit counts strictly over suite-missed arms and already-covered lines or arms are flagged immediately (cached per probe with automatic refresh when `.batest.md` files change; `POST /recycle` clears the cache). For `Stdlib (std/**/*.ba)` targets, paste `babble.std.<mod>.ba:<line>[:br]` directly from `uncovered.txt` and pass `--portable` (`forcePortable=true`) when probing portable implementations shadowed by JVM overlays (e.g. `std/internal/fdlibm_*.ba`, `std/internal/col_tree.ba`). Keep the crib fresh (below): a stale one answers about code you no longer have.
+`probe.py` starts a crib if none answers (`--start`), posts the draft with one `probe=` per location across `interpret,O0,O1,O2`, prints the crib's report, and exits `0` once every case passes, every remaining uncovered probe is newly credited (with at least one probe newly credited), and the draft fits its budgets (`1`: not yet; `2`: the crib or the request failed). Pass `--baseline 'babble-tests/src/test/batest/**'` (`probeBaseline=babble-tests/src/test/batest/**`) on partial branch hotspots so `:br` credit counts strictly over suite-missed arms and already-covered lines or arms are flagged immediately (cached per probe with automatic refresh when `.batest.md` files change; `POST /recycle` clears the cache). For `Stdlib (std/**/*.ba)` targets, paste `babble.std.<mod>.ba:<line>[:br]` directly from `uncovered.txt` and pass `--portable` (`forcePortable=true`) when probing portable implementations shadowed by JVM overlays (e.g. `std/internal/fdlibm_*.ba`, `std/internal/col_tree.ba`). Keep the crib fresh (below): a stale one answers about code you no longer have.
 
 ### Keep the crib fresh
 
@@ -78,7 +78,7 @@ Each attempt costs tens of milliseconds: iterate freely, one change at a time. T
 
 ## Step 4: Land and confirm
 
-1. Move the cases into their feature file (or a new file named after the feature, per `src/test/batest/AGENTS.md`), one property per `##` case, within budgets.
+1. Move the cases into their feature file (or a new file named after the feature, per `babble-tests/src/test/batest/AGENTS.md`), one property per `##` case, within budgets.
 2. Run the file in every mode and the suite-wide checks:
 
    ```bash
@@ -94,7 +94,7 @@ Each attempt costs tens of milliseconds: iterate freely, one change at a time. T
 
    The targeted lines must no longer appear as `MISS` (or as `BR` for a branch you covered entirely). A probe and JaCoCo can disagree where JaCoCo filters bytecode (`finally` duplicates, string and enum `switch`es, `assert`): trust JaCoCo, and note the case.
 
-4. Commit each green file with a subject such as `BIP009: cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`. After a session's last file, raise the combined branch floors the new cases earned: `mvn -q verify -Pbatest -Dbatest.updateCoverageFloors=true`, then commit `src/test/coverage-gate.properties` (floors only go up).
+4. Commit each green file with a subject such as `BIP009: cover HirPurity folding guards in compiler/purity.batest.md`, on a branch from fresh `origin/master`. After a session's last file, raise the combined branch floors the new cases earned: `mvn -q verify -Pbatest -Dbatest.updateCoverageFloors=true`, then commit `babble-tests/src/test/coverage-gate.properties` (floors only go up).
 
 ## Dead code
 

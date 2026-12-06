@@ -1,14 +1,14 @@
 # BIP045 zoo: Enclosure 6 — `record` & Ownership Optimizations (SROA & FBIP)
 
-[← Enclosure 5 — Function Inlining & Higher-Order Specialization](inlining.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 7 — Loop Motion & Predicate Reordering →](loop_motion.batest.md)
+[← Enclosure 5 — Function Inlining & Higher-Order Specialization](inlining.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 7 — Loop Motion & Predicate Reordering →](loop_motion.batest.md)
 
-The exhibits of [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §8 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
+The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) §8 (`BIP045-I1`), which describes them and links here: each case is an exhibit's Before program, and its `babble equivalent` block (`BIP029-D12`) is the After program, which must compile to the same canonical HIR at `-O2`. Representation exhibits pin their transformation with `hir` or `wat` goldens instead, and run their After program in a case of its own. `OptimizationZooTestCase` checks that the document links every exhibit to its case, and checks what only Java can observe (AOT cross-module inlining, JVM bytecode).
 
 <a id="Z6.1"></a>
 
 ## Z6.1 — `record` Projection Beta-Reduction
 
-Exhibit [Z6.1](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.1) of BIP045.
+Exhibit [Z6.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.1) of BIP045.
 
 ```babble
 def Pair = record (a: int, b: int) ()
@@ -29,7 +29,7 @@ def firstSum = fn (x: int, y: int): int -> (
 
 ## Z6.2 — `match` Record Destructuring SROA
 
-Exhibit [Z6.2](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.2) of BIP045.
+Exhibit [Z6.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.2) of BIP045.
 
 ```babble
 def Point = record (x: int, y: int) ()
@@ -60,7 +60,7 @@ fn manhattan (a:int, b:int) -> int {nothrow unique}
 
 ## Z6.2 — After
 
-The After program of exhibit [Z6.2](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.2), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def manhattan = fn (a: int, b: int): int -> (
@@ -74,7 +74,7 @@ def manhattan = fn (a: int, b: int): int -> (
 
 ## Z6.3 — Non-Escaping Local `record` Scalarization (SROA)
 
-Exhibit [Z6.3](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.3) of BIP045.
+Exhibit [Z6.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.3) of BIP045.
 
 ```babble
 def Vec2 = record (x: double, y: double) (
@@ -120,7 +120,7 @@ fn walk (n:int) -> double {nothrow unique}
 
 ## Z6.3 — After
 
-The After program of exhibit [Z6.3](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.3), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.3), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def walk = fn (n: int): double -> (
@@ -138,7 +138,7 @@ def walk = fn (n: int): double -> (
 
 ## Z6.4 — Flattened `$unboxed` Entry Points for `borrow` `record` Parameters
 
-Exhibit [Z6.4](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.4) of BIP045.
+Exhibit [Z6.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.4) of BIP045.
 
 ```babble
 def Vec3 = record (x: double, y: double, z: double) ()
@@ -173,7 +173,7 @@ fn caller (t:double) -> double {nothrow unique}
 
 ## Z6.4 — After
 
-The After program of exhibit [Z6.4](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.4), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.4), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def heavyScore_unboxed = fn (
@@ -193,7 +193,7 @@ def caller = fn (t: double): double -> (
 
 ## Z6.5 — FBIP Collection Reuse (`unique` + `move`)
 
-Exhibit [Z6.5](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.5) of BIP045.
+Exhibit [Z6.5](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.5) of BIP045.
 
 ```babble
 def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -> (
@@ -223,7 +223,7 @@ fn pushItem (xs:obj, v:int) -> obj {unique}
 
 ## Z6.5 — After
 
-The After program of exhibit [Z6.5](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.5), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.5](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.5), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -> (
@@ -238,7 +238,7 @@ def pushItem = fn (xs: mut unique list of int, v: int): mut unique list of int -
 
 ## Z6.6 — FBIP In-Place Mutable `record` Reuse
 
-Exhibit [Z6.6](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.6) of BIP045.
+Exhibit [Z6.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.6) of BIP045.
 
 ```babble
 def Bucket = record (items: list of int, count: int) ()
@@ -264,7 +264,7 @@ fn bump (b:obj) -> obj {nothrow unique}
 
 ## Z6.6 — After
 
-The After program of exhibit [Z6.6](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
+The After program of exhibit [Z6.6](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z6.6), which shows the work left at run time rather than an equivalent program, runs in every mode.
 
 ```babble
 def Bucket = record (items: list of int, count: int) ()
@@ -278,4 +278,4 @@ def bump = fn (b: unique Bucket): Bucket -> (
 )
 ```
 
-[← Enclosure 5 — Function Inlining & Higher-Order Specialization](inlining.batest.md) · [BIP045](../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 7 — Loop Motion & Predicate Reordering →](loop_motion.batest.md)
+[← Enclosure 5 — Function Inlining & Higher-Order Specialization](inlining.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 7 — Loop Motion & Predicate Reordering →](loop_motion.batest.md)

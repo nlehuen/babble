@@ -326,7 +326,7 @@ Babble's grammar invariants (`BIP012`) are non-negotiable: **zero `@parser::memb
 
 ### 5.1 Keyword budget and corpus compatibility
 
-Scanning the entire repository (`src/test/babble/`, `src/test/batest/`, `examples/`, `src/main/java/org/babblelang/axioms/`) confirms that `dyn` is heavily used as a test helper (`def dyn = fn (v: any): any -> (v)`) and `shape` is used as a local variable (`src/test/babble/AnyAndCasts.ba`), whereas `tensor`, `float16`, and `bfloat16` have **zero** collisions.
+Scanning the entire repository (`src/test/babble/`, `babble-tests/src/test/batest/`, `examples/`, `src/main/java/org/babblelang/axioms/`) confirms that `dyn` is heavily used as a test helper (`def dyn = fn (v: any): any -> (v)`) and `shape` is used as a local variable (`src/test/babble/AnyAndCasts.ba`), whereas `tensor`, `float16`, and `bfloat16` have **zero** collisions.
 
 Therefore:
 

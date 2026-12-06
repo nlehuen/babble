@@ -17,13 +17,13 @@ final class BabbleBabblePaths {
         String prop = System.getProperty("babble.repoRoot");
         if (prop != null && !prop.isBlank()) {
             Path p = Path.of(prop).toAbsolutePath().normalize();
-            if (Files.isDirectory(p.resolve("src/test/batest"))) {
+            if (Files.isDirectory(p.resolve("babble-tests/src/test/batest"))) {
                 return p;
             }
         }
         Path cur = Path.of("").toAbsolutePath().normalize();
         while (cur != null) {
-            if (Files.isDirectory(cur.resolve("src/test/batest"))
+            if (Files.isDirectory(cur.resolve("babble-tests/src/test/batest"))
                     && Files.isRegularFile(cur.resolve("pom.xml"))) {
                 return cur;
             }

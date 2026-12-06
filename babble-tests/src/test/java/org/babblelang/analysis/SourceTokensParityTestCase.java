@@ -93,7 +93,7 @@ public class SourceTokensParityTestCase {
                 }
             }
         }
-        Path batestRoot = org.babblelang.tests.RepoPaths.resolve("src/test/batest");
+        Path batestRoot = org.babblelang.tests.RepoPaths.resolve("babble-tests/src/test/batest");
         try (Stream<Path> stream = Files.walk(batestRoot)) {
             for (Path file :
                     stream.filter(p -> p.toString().endsWith(".batest.md")).sorted().toList()) {

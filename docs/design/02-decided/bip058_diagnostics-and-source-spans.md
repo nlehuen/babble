@@ -490,7 +490,7 @@ To ensure `babblebabble` (`examples/babblebabble/`) delivers the exact same sour
 
 All 4,220+ existing `.batest.md` cases use ` ```error ` (and ` ```warnings `) blocks and remain **100% untouched**.
 
-To test rich diagnostics declaratively in Babble (per `src/test/AGENTS.md`) across every execution mode, `BIP058-D9` adds an optional ` ```diagnostic ` fenced golden block to `.batest.md`:
+To test rich diagnostics declaratively in Babble (per `babble-tests/src/test/AGENTS.md`) across every execution mode, `BIP058-D9` adds an optional ` ```diagnostic ` fenced golden block to `.batest.md`:
 
 ````markdown
 ## Reassignment type mismatch shows declaration provenance
@@ -567,7 +567,7 @@ Each phase keeps `mvn -B package -PO2`, `babble-maven-plugin` ITs, standalone `e
 ### `BIP058-P6` — `.batest.md` `diagnostic` Goldens & Differential Coverage Suite
 
 - Extend `BatestParser`, `BatestTestCase`, `WasmBatestTestCase`, `BatestIrUpdater` (`-Dbatest.updateDiagnostics=true`), `-crib`, and `examples/babblebabble`'s batest runner with optional ` ```diagnostic ` fenced golden blocks (`BIP058-D9`).
-- Author comprehensive `src/test/batest/diagnostics/*.batest.md` specs covering syntax/delimiter spans, multi-error semantic accumulation, cross-module provenance, effect/ownership secondary spans, `match`/`init` spans, typo hints, and cross-mode runtime span parity (`interpret`, `-O0`, `-O1`, `-O2`, `wasm`, `babblebabble`).
+- Author comprehensive `babble-tests/src/test/batest/diagnostics/*.batest.md` specs covering syntax/delimiter spans, multi-error semantic accumulation, cross-module provenance, effect/ownership secondary spans, `match`/`init` spans, typo hints, and cross-mode runtime span parity (`interpret`, `-O0`, `-O1`, `-O2`, `wasm`, `babblebabble`).
 - Update `README.md`, `docs/ARCHITECTURE.md`, and `AGENTS.md`.
 
 ---

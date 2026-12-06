@@ -105,8 +105,8 @@ final class CribProbeBaseline {
             throw new IllegalArgumentException("Cannot access --root directory: " + rootAbs, e);
         }
 
-        // Ergonomics: a plain directory path like "src/test/batest" expands to
-        // "src/test/batest/**".
+        // Ergonomics: a plain directory path like "babble-tests/src/test/batest" expands to
+        // "babble-tests/src/test/batest/**".
         String pattern = normalized;
         if (!hasGlobMeta(pattern)) {
             Path literal = rootAbs.resolve(pattern).normalize();

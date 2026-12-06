@@ -563,7 +563,7 @@ public final class CribServer implements Closeable {
                         if (baselineGlob != null) {
                             throw new IllegalArgumentException(
                                     "Duplicate probeBaseline parameter (use a single glob such as"
-                                            + " src/test/batest/{a,b}/**)");
+                                            + " babble-tests/src/test/batest/{a,b}/**)");
                         }
                         baselineGlob = val;
                     }
