@@ -53,13 +53,21 @@ public class Function implements BabbleFunction {
                         interpreter.scopes().declaredFinals(definition));
         String[] parameters = interpreter.scopes().calls().parameters(definition);
         int restIdx = interpreter.scopes().calls().restIndex(definition);
+        int packRestIdx = interpreter.scopes().calls().packRestIndex(definition);
         Arguments.Binder binder =
-                Arguments.binder(
-                        parameters,
-                        interpreter.scopes().calls().keywordOnlyStart(definition),
-                        restIdx,
-                        args,
-                        names);
+                packRestIdx >= 0
+                        ? Arguments.binderPackRest(
+                                parameters,
+                                interpreter.scopes().calls().keywordOnlyStart(definition),
+                                packRestIdx,
+                                args,
+                                names)
+                        : Arguments.binder(
+                                parameters,
+                                interpreter.scopes().calls().keywordOnlyStart(definition),
+                                restIdx,
+                                args,
+                                names);
         for (int i = 0; i < parameters.length; i++) {
             Object value = binder.take(i);
             if (value == Arguments.MISSING) {
@@ -116,14 +124,15 @@ public class Function implements BabbleFunction {
 
     @Override
     public int maxArity() {
-        return interpreter.scopes().calls().restIndex(definition) >= 0
+        return restIndex() >= 0
                 ? Integer.MAX_VALUE
                 : interpreter.scopes().calls().parameters(definition).length;
     }
 
     @Override
     public int restIndex() {
-        return interpreter.scopes().calls().restIndex(definition);
+        int rest = interpreter.scopes().calls().restIndex(definition);
+        return rest >= 0 ? rest : interpreter.scopes().calls().packRestIndex(definition);
     }
 
     @Override

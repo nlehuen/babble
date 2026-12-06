@@ -863,9 +863,29 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             if (!ArraySupport.isArray(value)) {
                 return false;
             }
+        } else if (sd.isTuple()) {
+            if (!(value instanceof org.babblelang.runtime.jvm.Tuple)) {
+                return false;
+            }
         }
         List<BabbleParser.PatternArgContext> argList = args.patternArg();
         int fixed = sd.fixedCount();
+        if (sd.isTuple()) {
+            org.babblelang.runtime.jvm.Tuple tup = (org.babblelang.runtime.jvm.Tuple) value;
+            int len = tup.size();
+            if (sd.hasRest() ? len < fixed : len != fixed) {
+                return false;
+            }
+            for (int i = 0; i < fixed; i++) {
+                if (!matchPattern(tup.get(i), argList.get(i).pattern(), bindings)) {
+                    return false;
+                }
+            }
+            if (args.restPattern() != null && args.restPattern().name != null) {
+                bindings.put(args.restPattern().name.getText(), tup.slice(fixed));
+            }
+            return true;
+        }
         if (!sd.isArray()) {
             List<?> list = (List<?>) Values.unwrap(value);
             int len = list.size();
@@ -1649,10 +1669,11 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             last = ctx;
             CallSite site = callSite(ctx);
             var callable = Calls.callable(callee, site);
-            Object[] args = bindStaticArguments(ctx, arguments(ctx));
+            Object[] raw = arguments(ctx);
+            Object[] args = bindStaticArguments(ctx, raw);
             last = ctx;
             return Types.check(
-                    callable.call(runtime, args, effectiveCallNames(ctx), site),
+                    callable.call(runtime, args, effectiveCallNames(ctx, raw), site),
                     scopes.lowering().checkedType(ctx));
         }
         LoweringTargets.JavaCallTarget javaCall = scopes.lowering().javaCallTarget(ctx);
@@ -1685,7 +1706,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         if (scopes.calls().isDelegatingThisCall(ctx)) {
             int targetIdx = scopes.calls().constructorIndex(ctx);
             CallSite site = callSite(ctx);
-            Object[] args = bindStaticArguments(ctx, arguments(ctx));
+            Object[] raw = arguments(ctx);
+            Object[] args = bindStaticArguments(ctx, raw);
             last = ctx;
             activeCtorBody.constructAt(
                     activeCtorClass,
@@ -1693,33 +1715,37 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     targetIdx,
                     runtime,
                     args,
-                    effectiveCallNames(ctx),
+                    effectiveCallNames(ctx, raw),
                     site,
                     false);
             return null;
         }
         if (scopes.calls().isSelfTailCall(ctx)) {
             // The callee is the running function itself (recurse, its own def, or this.m): BIP024.
-            Object[] args = bindStaticArguments(ctx, arguments(ctx));
+            Object[] raw = arguments(ctx);
+            Object[] args = bindStaticArguments(ctx, raw);
             last = ctx;
-            return new TailCall(args, effectiveCallNames(ctx));
+            return new TailCall(args, effectiveCallNames(ctx, raw));
         }
         Object callee = visit(ctx.nonOrExpr());
         last = ctx;
         CallSite site = callSite(ctx);
         if (callee instanceof BabbleClass bc && scopes.calls().constructorIndex(ctx) >= 0) {
             int ctorIdx = scopes.calls().constructorIndex(ctx);
-            Object[] args = bindStaticArguments(ctx, arguments(ctx));
+            Object[] raw = arguments(ctx);
+            Object[] args = bindStaticArguments(ctx, raw);
             last = ctx;
             return Types.check(
-                    bc.constructWithIndex(ctorIdx, runtime, args, effectiveCallNames(ctx), site),
+                    bc.constructWithIndex(
+                            ctorIdx, runtime, args, effectiveCallNames(ctx, raw), site),
                     scopes.lowering().checkedType(ctx));
         }
         var callable = Calls.callable(callee, site);
-        Object[] args = bindStaticArguments(ctx, arguments(ctx));
+        Object[] raw = arguments(ctx);
+        Object[] args = bindStaticArguments(ctx, raw);
         last = ctx;
         return Types.check(
-                callable.call(runtime, args, effectiveCallNames(ctx), site),
+                callable.call(runtime, args, effectiveCallNames(ctx, raw), site),
                 scopes.lowering().checkedType(ctx));
     }
 
@@ -1803,7 +1829,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                         type(scopes.hierarchy().superTarget(superExpression)),
                         superExpression.getText());
         CallSite site = callSite(ctx);
-        Object[] args = bindStaticArguments(ctx, arguments(ctx));
+        Object[] raw = arguments(ctx);
+        Object[] args = bindStaticArguments(ctx, raw);
         last = ctx;
         return Supers.call(
                 thiz,
@@ -1811,12 +1838,34 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 ScopeAnalysis.selectorName(selector),
                 runtime,
                 args,
-                effectiveCallNames(ctx),
+                effectiveCallNames(ctx, raw),
                 site);
     }
 
     private Object[] bindStaticArguments(BabbleParser.CallContext ctx, Object[] rawArgs) {
-        return bindArgumentsWith(scopes.calls().argumentBinding(ctx), rawArgs);
+        LoweringTargets.ArgumentBinding binding = scopes.calls().argumentBinding(ctx);
+        if (binding != null) {
+            return bindArgumentsWith(binding, rawArgs);
+        }
+        boolean[] spreads = tupleSpreadMask(ctx, rawArgs);
+        return spreads != null
+                ? org.babblelang.runtime.jvm.Spreads.expandArgs(rawArgs, spreads)
+                : rawArgs;
+    }
+
+    private boolean[] tupleSpreadMask(BabbleParser.CallContext ctx, Object[] rawArgs) {
+        List<BabbleParser.CallParameterContext> params = ctx.callParameters().callParameter();
+        boolean[] mask = null;
+        for (int i = 0; i < params.size() && i < rawArgs.length; i++) {
+            if (ScopeAnalysis.isSpread(params.get(i))
+                    && rawArgs[i] instanceof org.babblelang.runtime.jvm.Tuple) {
+                if (mask == null) {
+                    mask = new boolean[rawArgs.length];
+                }
+                mask[i] = true;
+            }
+        }
+        return mask;
     }
 
     private Object[] bindArgumentsWith(LoweringTargets.ArgumentBinding binding, Object[] rawArgs) {
@@ -1841,9 +1890,12 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     parts[k] = rawArgs[restArgs[k]];
                 }
                 pos[p] =
-                        org.babblelang.runtime.jvm.Spreads.packedRest(
-                                org.babblelang.runtime.jvm.Spreads.packRest(
-                                        parts, binding.restArgIsSpread()));
+                        binding.isPackRest()
+                                ? org.babblelang.runtime.jvm.Spreads.packTupleRest(
+                                        parts, binding.restArgIsSpread())
+                                : org.babblelang.runtime.jvm.Spreads.packedRest(
+                                        org.babblelang.runtime.jvm.Spreads.packRest(
+                                                parts, binding.restArgIsSpread()));
             } else {
                 int a = map[p];
                 pos[p] = a >= 0 ? rawArgs[a] : Arguments.MISSING;
@@ -1852,8 +1904,14 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         return pos;
     }
 
-    private String[] effectiveCallNames(BabbleParser.CallContext ctx) {
-        return scopes.calls().argumentBinding(ctx) != null ? null : callNames.get(ctx);
+    private String[] effectiveCallNames(BabbleParser.CallContext ctx, Object[] rawArgs) {
+        if (scopes.calls().argumentBinding(ctx) != null) return null;
+        String[] raw = callNames.get(ctx);
+        if (raw == null) return null;
+        boolean[] spreads = tupleSpreadMask(ctx, rawArgs);
+        return spreads != null
+                ? org.babblelang.runtime.jvm.Spreads.expandNames(raw, rawArgs, spreads)
+                : raw;
     }
 
     Object widen(ParserRuleContext ctx, Object value) {

@@ -121,7 +121,7 @@ public final class HirDcePass implements HirPass {
                             if (nv != a.value()) {
                                 argsChanged = true;
                             }
-                            rebuiltArgs.add(nv == a.value() ? a : new HirCallArg(a.name(), nv));
+                            rebuiltArgs.add(a.withValue(nv));
                         }
                         if (argsChanged) {
                             cnArgs = rebuiltArgs;

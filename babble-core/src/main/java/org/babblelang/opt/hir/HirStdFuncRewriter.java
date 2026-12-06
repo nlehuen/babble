@@ -354,7 +354,7 @@ final class HirStdFuncRewriter {
         HirFunction fn = module.function(fref.functionId());
         if (fn == null
                 || fn.isCompiledClassMethod()
-                || fn.restIndex() >= 0
+                || fn.effectiveRestIndex() >= 0
                 || fn.optionalParamBits() != 0
                 || !fn.capturedVars().isEmpty()
                 || fn.params().size() != expectedArity

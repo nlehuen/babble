@@ -162,7 +162,8 @@ final class MethodEntryEmitter {
                     paramNames,
                     count,
                     fn.keywordOnlyStart(),
-                    fn.restIndex(),
+                    fn.effectiveRestIndex(),
+                    fn.packRestIndex() >= 0,
                     m -> m.visitMethodInsn(INVOKESTATIC, emitter.className, method, direct, false));
             if (fn.hasSpec()) {
                 generateBoxedToSpecForwarder(
@@ -340,6 +341,7 @@ final class MethodEntryEmitter {
             int count,
             int kwStart,
             int restIndex,
+            boolean packRest,
             java.util.function.Consumer<MethodVisitor> callDirect) {
         MethodVisitor m = writer.visitMethod(access, name, descriptor, null, null);
         m.visitCode();
@@ -353,7 +355,7 @@ final class MethodEntryEmitter {
             m.visitMethodInsn(
                     INVOKESTATIC,
                     ARGUMENTS,
-                    "binder",
+                    packRest ? "binderPackRest" : "binder",
                     "([Ljava/lang/String;II[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
                     false);
         } else if (kwStart < count) {
@@ -425,7 +427,7 @@ final class MethodEntryEmitter {
         boolean spec = fn.hasSpec();
         boolean hasOptMask = spec && fn.hasOptionalMask();
         int optBits = hasOptMask ? fn.optionalParamBits() : 0;
-        int restIndex = fn.restIndex();
+        int restIndex = fn.effectiveRestIndex();
         String[] paramChecks = HirEmitter.paramChecks(fn);
         String method = fn.jvmMethodName();
         String field =
@@ -559,7 +561,8 @@ final class MethodEntryEmitter {
                     paramNames,
                     count,
                     fn.keywordOnlyStart(),
-                    fn.restIndex(),
+                    fn.effectiveRestIndex(),
+                    fn.packRestIndex() >= 0,
                     m -> m.visitMethodInsn(INVOKEVIRTUAL, gen.name, method, direct, false));
             if (fn.hasSpec()) {
                 generateBoxedToSpecForwarder(
@@ -714,7 +717,15 @@ final class MethodEntryEmitter {
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies && !fn.namespaceScope();
         ctx.beginTailLoop(null, -1);
         initFrameLocals(fn, selfType);
-        bindParameters(paramNames, fn.params(), fn.keywordOnlyStart(), fn.restIndex(), null);
+        bindParameters(
+                paramNames,
+                fn.params(),
+                fn.keywordOnlyStart(),
+                fn.effectiveRestIndex(),
+                fn.packRestIndex() >= 0,
+                null,
+                null,
+                null);
         if (fn.body().isEmpty()) {
             ctx.line(fn.line());
         }
@@ -1377,6 +1388,26 @@ final class MethodEntryEmitter {
             ClassShape shape,
             Map<Integer, Integer> deferredMembers,
             int[] outParamSlots) {
+        bindParameters(
+                paramNames,
+                params,
+                kwStart,
+                restIndex,
+                false,
+                shape,
+                deferredMembers,
+                outParamSlots);
+    }
+
+    private void bindParameters(
+            String[] paramNames,
+            List<HirParam> params,
+            int kwStart,
+            int restIndex,
+            boolean packRest,
+            ClassShape shape,
+            Map<Integer, Integer> deferredMembers,
+            int[] outParamSlots) {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
         boolean spread = ctx.parameterBase >= 0;
@@ -1392,7 +1423,7 @@ final class MethodEntryEmitter {
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         ARGUMENTS,
-                        "binder",
+                        packRest ? "binderPackRest" : "binder",
                         "([Ljava/lang/String;II[Ljava/lang/Object;[Ljava/lang/String;)L"
                                 + BINDER
                                 + ";",

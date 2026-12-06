@@ -9,6 +9,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
@@ -109,7 +110,7 @@ final class HirCallLowerer {
                     sel.checkedType(),
                     lowerCallArgs(args, spreadAdapts),
                     binding,
-                    (binding != null || !hasNamedArgs)
+                    (binding != null || (!hasNamedArgs && !hasTupleSpread(args)))
                             ? builder.lowering.babbleCallSignature(nodeId)
                             : null,
                     callSite(line, calleeText, args),
@@ -121,6 +122,12 @@ final class HirCallLowerer {
             HirExpr enumCall = tryLowerBuiltinEnumCall(sel, args, meta);
             if (enumCall != null) {
                 return enumCall;
+            }
+            if (!hasNamedArgs) {
+                HirExpr tupleCall = tryLowerTupleMethodCall(sel, args, meta);
+                if (tupleCall != null) {
+                    return tupleCall;
+                }
             }
         }
 
@@ -433,6 +440,16 @@ final class HirCallLowerer {
                         binding,
                         meta);
             }
+        } else if (targetCid > 0
+                && binding == null
+                && !hasNamedArgs
+                && hasTupleSpread(args)
+                && !builder.lowering.isStaticMethodDirectCall(nodeId)) {
+            TypedCallable targetFn = builder.tree.callable(targetCid);
+            HirExpr unpacked = tryLowerDirectTupleSpreadCall(call, targetCid, targetFn, args, meta);
+            if (unpacked != null) {
+                return unpacked;
+            }
         }
 
         // 5b. Direct cross-module exported Babble function or static method call
@@ -575,7 +592,7 @@ final class HirCallLowerer {
                         lowerCalleeExpr(call),
                         lowerCallArgs(args, spreadAdapts),
                         binding,
-                        (binding != null || !hasNamedArgs)
+                        (binding != null || (!hasNamedArgs && !hasTupleSpread(args)))
                                 ? builder.lowering.babbleCallSignature(nodeId)
                                 : null,
                         callSite(line, calleeText, args),
@@ -724,7 +741,8 @@ final class HirCallLowerer {
             HirExpr lowered =
                     wrapSpreadAdapt(
                             builder.lowerExpr(arg.expr()), adapts, i, arg.expr().span().line());
-            result.add(new HirCallArg(arg.namedParam(), lowered));
+            boolean isTupleSpread = arg.isSpread() && arg.expr().type() instanceof Type.Tuple;
+            result.add(new HirCallArg(arg.namedParam(), lowered, isTupleSpread));
         }
         return result;
     }
@@ -912,6 +930,177 @@ final class HirCallLowerer {
             }
         }
         return false;
+    }
+
+    private static boolean hasTupleSpread(List<TypedExpr.CallArg> args) {
+        for (TypedExpr.CallArg a : args) {
+            if (a.isSpread() && a.expr().type() instanceof Type.Tuple) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private HirExpr tryLowerTupleMethodCall(
+            SelectorView sel, List<TypedExpr.CallArg> args, ExprMeta meta) {
+        if (!(sel.receiver().type() instanceof Type.Tuple)) {
+            return null;
+        }
+        String m = sel.methodName();
+        int arity = args.size();
+        boolean supported =
+                switch (m) {
+                    case "size", "iterator", "hashCode", "toString" -> arity == 0;
+                    case "get", "equals", "compareTo" -> arity == 1;
+                    default -> false;
+                };
+        if (!supported) {
+            return null;
+        }
+        return new HirExpr.CoreMethodCall(
+                builder.lowerExpr(sel.receiver()),
+                sel.receiverText(),
+                sel.line(),
+                "tuple",
+                m,
+                lowerPositionalArgs(args, null),
+                meta);
+    }
+
+    /**
+     * Unpacks concrete {@code ...tuple} spreads on a direct fixed-arity Babble call directly into
+     * positional arguments ({@code BIP059-P3}), avoiding {@code Object[]} allocation and runtime
+     * spread expansion (and eliding literal {@code tuple(...)} allocation altogether).
+     */
+    private HirExpr tryLowerDirectTupleSpreadCall(
+            TypedExpr call,
+            int targetCid,
+            TypedCallable targetFn,
+            List<TypedExpr.CallArg> args,
+            ExprMeta meta) {
+        if (targetFn == null
+                || targetFn.restIndex() >= 0
+                || targetFn.packRestIndex() >= 0
+                || !(hasSpec(targetFn) || isSpread(targetFn))) {
+            return null;
+        }
+        int totalArgs = 0;
+        for (TypedExpr.CallArg a : args) {
+            if (a.isSpread()) {
+                if (!(a.expr().type() instanceof Type.Tuple tup) || !tup.isConcrete()) {
+                    return null;
+                }
+                totalArgs += tup.size();
+            } else {
+                totalArgs++;
+            }
+        }
+        if (totalArgs != targetFn.params().size()) {
+            return null;
+        }
+        int line = call.span().line();
+        int ownerId =
+                builder.currentCallableId > 0
+                        ? builder.functionIds.getOrDefault(builder.currentCallableId, 0)
+                        : 0;
+        List<HirVar> blockVars = new ArrayList<>();
+        List<HirExpr> stmts = new ArrayList<>();
+        List<HirExpr> unpacked = new ArrayList<>(totalArgs);
+        int tmpIdx = 0;
+        LoweringTargets.DefTarget lexicalTarget =
+                new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1);
+        for (TypedExpr.CallArg a : args) {
+            if (!a.isSpread()) {
+                HirExpr val = builder.lowerExpr(a.expr());
+                HirVar tmp = newTempVar("$arg" + tmpIdx++, ownerId, val.meta().kind());
+                blockVars.add(tmp);
+                stmts.add(
+                        new HirExpr.Def(
+                                tmp.name(),
+                                lexicalTarget,
+                                tmp,
+                                val,
+                                ExprMeta.of(line, val.meta().kind())));
+                unpacked.add(new HirExpr.VarRead(tmp, ExprMeta.of(line, val.meta().kind())));
+            } else {
+                Type.Tuple tup = (Type.Tuple) a.expr().type();
+                if (a.expr() instanceof TypedExpr.CollectionNew cn
+                        && "tuple".equals(cn.spec().kind())
+                        && !hasSpread(cn.args())
+                        && cn.args().size() == tup.size()) {
+                    for (TypedExpr.CallArg elemArg : cn.args()) {
+                        HirExpr val = builder.lowerExpr(elemArg.expr());
+                        HirVar tmp = newTempVar("$arg" + tmpIdx++, ownerId, val.meta().kind());
+                        blockVars.add(tmp);
+                        stmts.add(
+                                new HirExpr.Def(
+                                        tmp.name(),
+                                        lexicalTarget,
+                                        tmp,
+                                        val,
+                                        ExprMeta.of(line, val.meta().kind())));
+                        unpacked.add(
+                                new HirExpr.VarRead(tmp, ExprMeta.of(line, val.meta().kind())));
+                    }
+                } else {
+                    HirExpr tupExpr = builder.lowerExpr(a.expr());
+                    HirVar tmp = newTempVar("$tup" + tmpIdx++, ownerId, PrimitiveKind.NONE);
+                    blockVars.add(tmp);
+                    stmts.add(
+                            new HirExpr.Def(
+                                    tmp.name(),
+                                    lexicalTarget,
+                                    tmp,
+                                    tupExpr,
+                                    ExprMeta.of(line, PrimitiveKind.NONE)));
+                    for (int k = 0; k < tup.size(); k++) {
+                        PrimitiveKind ek = PrimitiveKind.of(tup.elements().get(k).type());
+                        unpacked.add(
+                                new HirExpr.CoreMethodCall(
+                                        new HirExpr.VarRead(
+                                                tmp, ExprMeta.of(line, PrimitiveKind.NONE)),
+                                        tmp.name(),
+                                        line,
+                                        "tuple",
+                                        "get",
+                                        List.of(
+                                                new HirExpr.Const(
+                                                        k, ExprMeta.of(line, PrimitiveKind.INT))),
+                                        ExprMeta.of(line, ek)));
+                    }
+                }
+            }
+        }
+        int[] map = new int[totalArgs];
+        for (int i = 0; i < totalArgs; i++) {
+            map[i] = i;
+        }
+        LoweringTargets.ArgumentBinding identity =
+                new LoweringTargets.ArgumentBinding(
+                        map, totalArgs, false, 0, -1, null, null, PrimitiveKind.NONE, null, false);
+        stmts.add(
+                new HirExpr.DirectBabbleCall(
+                        lowerCalleeExpr(call),
+                        builder.functionIds.get(targetCid),
+                        unpacked,
+                        identity,
+                        meta));
+        return new HirExpr.Block(stmts, false, new String[0], blockVars, -1, meta);
+    }
+
+    private HirVar newTempVar(String name, int ownerId, PrimitiveKind kind) {
+        return new HirVar(
+                builder.nextVarId++,
+                name,
+                VariableKind.DEFINITION,
+                ownerId,
+                kind,
+                false,
+                true,
+                false,
+                true,
+                false,
+                false);
     }
 
     private HirExpr tryLowerBuiltinEnumCall(

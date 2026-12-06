@@ -767,8 +767,10 @@ public final class HirRewriter {
                         : new HirPattern.SequenceDestructure(
                                 sd.typeTest(),
                                 sd.isArray(),
+                                sd.isTuple(),
                                 sd.arrayClass(),
                                 sd.elemKind(),
+                                sd.elemKinds(),
                                 neps,
                                 sd.hasRest(),
                                 sd.restVar(),
@@ -937,7 +939,7 @@ public final class HirRewriter {
                                 if (delCopy == null) {
                                     delCopy = new ArrayList<>(cDel);
                                 }
-                                delCopy.set(di, new HirCallArg(da.name(), nv));
+                                delCopy.set(di, da.withValue(nv));
                             }
                         }
                         if (delCopy != null) {

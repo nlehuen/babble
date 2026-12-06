@@ -104,7 +104,7 @@ final class HirConvertMaterializer {
                         if (delCopy == null) {
                             delCopy = new ArrayList<>(nDel);
                         }
-                        delCopy.set(di, new HirCallArg(da.name(), nv));
+                        delCopy.set(di, da.withValue(nv));
                     }
                 }
                 if (delCopy != null) {

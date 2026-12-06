@@ -29,12 +29,12 @@ public final class Arguments {
     private Arguments() {}
 
     public static Binder binder(String[] parameters, Object[] args, String[] names) {
-        return new Binder(parameters, parameters.length, -1, args, names);
+        return new Binder(parameters, parameters.length, -1, false, args, names);
     }
 
     public static Binder binder(
             String[] parameters, int keywordOnlyStart, Object[] args, String[] names) {
-        return new Binder(parameters, keywordOnlyStart, -1, args, names);
+        return new Binder(parameters, keywordOnlyStart, -1, false, args, names);
     }
 
     public static Binder binder(
@@ -43,7 +43,17 @@ public final class Arguments {
             int restIndex,
             Object[] args,
             String[] names) {
-        return new Binder(parameters, keywordOnlyStart, restIndex, args, names);
+        return new Binder(parameters, keywordOnlyStart, restIndex, false, args, names);
+    }
+
+    /** Argument binder packing trailing positional args into a {@link Tuple} ({@code BIP059}). */
+    public static Binder binderPackRest(
+            String[] parameters,
+            int keywordOnlyStart,
+            int packRestIndex,
+            Object[] args,
+            String[] names) {
+        return new Binder(parameters, keywordOnlyStart, packRestIndex, true, args, names);
     }
 
     /** The error of a parameter without a default that no argument matched. */
@@ -97,6 +107,7 @@ public final class Arguments {
                 String[] parameters,
                 int keywordOnlyStart,
                 int restIndex,
+                boolean packRest,
                 Object[] args,
                 String[] names) {
             this.parameters = parameters;
@@ -108,18 +119,30 @@ public final class Arguments {
                 this.matched = null;
                 this.tooManyError = null;
                 if (restIndex >= 0) {
-                    int packed = -1;
-                    for (int i = restIndex; i < args.length; i++) {
-                        if (args[i] instanceof ArgumentsView.PackedRest) {
-                            packed = i;
-                            break;
+                    if (packRest) {
+                        if (restIndex < args.length
+                                && args[restIndex] instanceof ArgumentsView.PackedRest pr
+                                && pr.iterable() instanceof Tuple t) {
+                            this.packedRestAt = restIndex;
+                            this.restValue = t;
+                        } else {
+                            this.packedRestAt = -1;
+                            this.restValue = Tuple.fromSlice(args, restIndex);
                         }
+                    } else {
+                        int packed = -1;
+                        for (int i = restIndex; i < args.length; i++) {
+                            if (args[i] instanceof ArgumentsView.PackedRest) {
+                                packed = i;
+                                break;
+                            }
+                        }
+                        this.packedRestAt = packed;
+                        this.restValue =
+                                packed >= 0
+                                        ? Spreads.collectRest(args, restIndex, packed + 1)
+                                        : Spreads.collectRest(args, restIndex);
                     }
-                    this.packedRestAt = packed;
-                    this.restValue =
-                            packed >= 0
-                                    ? Spreads.collectRest(args, restIndex, packed + 1)
-                                    : Spreads.collectRest(args, restIndex);
                 } else {
                     this.packedRestAt = -1;
                     this.restValue = null;
@@ -164,7 +187,12 @@ public final class Arguments {
                 }
             }
             this.matched = map;
-            this.restValue = restItems != null ? Spreads.collectRest(restItems.toArray(), 0) : null;
+            this.restValue =
+                    restItems != null
+                            ? (packRest
+                                    ? Tuple.ofTrusted(restItems.toArray())
+                                    : Spreads.collectRest(restItems.toArray(), 0))
+                            : null;
             this.tooManyError =
                     extra > 0 ? tooMany(Math.min(kwStart, parameters.length), posCount) : null;
         }

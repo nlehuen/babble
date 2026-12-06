@@ -50,7 +50,7 @@ final class UnboxedBorrowSpecializer {
             if (fn.isCompiledClassMethod()
                     || fn.namespaceScope()
                     || !fn.capturedVars().isEmpty()
-                    || fn.restIndex() >= 0
+                    || fn.effectiveRestIndex() >= 0
                     || fn.optionalCount() > 0
                     || fn.params().isEmpty()
                     || fn.jvmMethodName().endsWith("$unboxed")) {

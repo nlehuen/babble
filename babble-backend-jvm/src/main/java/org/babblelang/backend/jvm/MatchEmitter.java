@@ -433,6 +433,10 @@ final class MatchEmitter {
         int ln = sd.line();
         if (sd.typeTest() != null) {
             emitTypeTest(sd.typeTest(), valSlot, valKind, failLabel);
+        } else if (sd.isTuple()) {
+            loadBoxed(valSlot, valKind);
+            mv.visitTypeInsn(INSTANCEOF, RUNTIME + "Tuple");
+            mv.visitJumpInsn(IFEQ, failLabel);
         } else if (sd.isArray()) {
             loadBoxed(valSlot, valKind);
             c.line(ln);
@@ -445,6 +449,40 @@ final class MatchEmitter {
             mv.visitJumpInsn(IFEQ, failLabel);
         }
         int fixed = sd.elemPatterns().size();
+        if (sd.isTuple()) {
+            String tupleCls = RUNTIME + "Tuple";
+            int tupSlot = c.newLocal();
+            loadBoxed(valSlot, valKind);
+            mv.visitTypeInsn(CHECKCAST, tupleCls);
+            mv.visitVarInsn(ASTORE, tupSlot);
+
+            mv.visitVarInsn(ALOAD, tupSlot);
+            c.line(ln);
+            mv.visitMethodInsn(INVOKEVIRTUAL, tupleCls, "size", "()I", false);
+            ConstantPool.pushInt(mv, fixed);
+            mv.visitJumpInsn(sd.hasRest() ? IF_ICMPLT : IF_ICMPNE, failLabel);
+
+            for (int i = 0; i < fixed; i++) {
+                int eSlot = c.newLocal();
+                mv.visitVarInsn(ALOAD, tupSlot);
+                ConstantPool.pushInt(mv, i);
+                c.line(ln);
+                mv.visitMethodInsn(INVOKEVIRTUAL, tupleCls, "get", "(I)Ljava/lang/Object;", false);
+                mv.visitVarInsn(ASTORE, eSlot);
+                emitPatternTest(sd.elemPatterns().get(i), eSlot, PrimitiveKind.NONE, failLabel);
+            }
+            if (sd.restVar() != null) {
+                int tailSlot = c.newLocal();
+                mv.visitVarInsn(ALOAD, tupSlot);
+                ConstantPool.pushInt(mv, fixed);
+                c.line(ln);
+                mv.visitMethodInsn(
+                        INVOKEVIRTUAL, tupleCls, "slice", "(I)L" + tupleCls + ";", false);
+                mv.visitVarInsn(ASTORE, tailSlot);
+                bindVarFromSlot(sd.restVar(), tailSlot, PrimitiveKind.NONE);
+            }
+            return;
+        }
         if (!sd.isArray()) {
             int listSlot = c.newLocal();
             loadBoxed(valSlot, valKind);

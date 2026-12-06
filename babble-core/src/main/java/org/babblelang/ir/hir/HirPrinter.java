@@ -762,7 +762,7 @@ public final class HirPrinter {
                 sb.append(')');
             }
             case HirPattern.SequenceDestructure sd -> {
-                sb.append(sd.isArray() ? "(array-pat" : "(list-pat");
+                sb.append(sd.isTuple() ? "(tuple-pat" : sd.isArray() ? "(array-pat" : "(list-pat");
                 for (HirPattern ep : sd.elemPatterns()) {
                     sb.append(' ');
                     printPattern(sb, ep, depth + 1);
@@ -788,6 +788,9 @@ public final class HirPrinter {
     private static void printCallArgs(StringBuilder sb, List<HirCallArg> args, int depth) {
         for (HirCallArg arg : args) {
             sb.append(' ');
+            if (arg.spread()) {
+                sb.append("...");
+            }
             if (arg.name() != null) {
                 sb.append(arg.name()).append('=');
             }

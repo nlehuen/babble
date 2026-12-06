@@ -598,7 +598,19 @@ public final class HirEffectAnalysis {
             case HirExpr.SelfRecurseCall c ->
                     callWriteBarrier(callEffect(c.meta().effects(), hasCheck), null, c.args());
             case HirExpr.SelfTailCall ignored -> IrEffect.IMPURE_THROW;
-            case HirExpr.CoreCollectionCall ignored -> IrEffect.IMPURE_THROW;
+            case HirExpr.CoreCollectionCall c -> {
+                if (!"tuple".equals(c.collectionKind())) {
+                    yield IrEffect.IMPURE_THROW;
+                }
+                boolean anySpread = false;
+                for (org.babblelang.ir.hir.HirCallArg a : c.args()) {
+                    if (a.spread()) {
+                        anySpread = true;
+                        break;
+                    }
+                }
+                yield (hasCheck || anySpread) ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+            }
             case HirExpr.SuperCall ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.SafeCall ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.DynamicCall ignored -> IrEffect.IMPURE_THROW;

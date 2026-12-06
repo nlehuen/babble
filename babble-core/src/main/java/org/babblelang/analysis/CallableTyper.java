@@ -204,6 +204,7 @@ final class CallableTyper {
                                                         .SHARED);
             }
             if (packRest && parameter.type() != null) {
+                checker.pass.analysis.calls().markPackRest(literal, i);
                 org.babblelang.analysis.model.QualType qt =
                         checker.annotator.qualAnnotation(
                                 parameter.type(),

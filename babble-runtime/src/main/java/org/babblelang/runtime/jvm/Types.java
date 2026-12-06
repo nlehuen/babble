@@ -35,6 +35,8 @@ public final class Types {
                     BabbleArrayType,
                     NullType,
                     AnyType,
+                    NullableAnyType,
+                    TupleType,
                     UnionType,
                     IntersectionType {
         private final String display;
@@ -269,6 +271,47 @@ public final class Types {
         }
     }
 
+    static final class NullableAnyType extends Type {
+        static final NullableAnyType INSTANCE = new NullableAnyType();
+
+        NullableAnyType() {
+            super("any?");
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            return true;
+        }
+    }
+
+    static final class TupleType extends Type {
+        private final Type[] elemTypes;
+
+        TupleType(String display, Type[] elemTypes) {
+            super(display);
+            this.elemTypes = elemTypes;
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            return isInstance(value);
+        }
+
+        @Override
+        boolean isInstance(Object value) {
+            if (!(value instanceof Tuple t) || t.size() != elemTypes.length) {
+                return false;
+            }
+            Object[] raw = t.rawElements();
+            for (int i = 0; i < elemTypes.length; i++) {
+                if (!elemTypes[i].isInstance(raw[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     /** Encodes a sub-descriptor so it contains neither {@code ','} nor {@code '|'}. */
     public static String encodeComponent(String component) {
         return component.replace("%", "%25").replace(",", "%2C").replace("|", "%7C");
@@ -349,6 +392,18 @@ public final class Types {
             case "string" -> new Builtin(display, String.class);
             case "null" -> new NullType(display);
             case "any" -> new AnyType(display);
+            case "nullable_any" -> NullableAnyType.INSTANCE;
+            case "tuple" -> {
+                if (payload.isEmpty()) {
+                    yield new TupleType(display, new Type[0]);
+                }
+                String[] encoded = payload.split(",", -1);
+                Type[] elems = new Type[encoded.length];
+                for (int i = 0; i < encoded.length; i++) {
+                    elems[i] = parse(decodeComponent(encoded[i]));
+                }
+                yield new TupleType(display, elems);
+            }
             case "fn" -> new FunctionType(display);
             case "java" -> new JavaClassType(display, javaClass(payload));
             case "babble" -> new NominalType(display, payload);
@@ -464,6 +519,9 @@ public final class Types {
         if (value instanceof Callable) {
             return "function";
         }
+        if (value instanceof Tuple) {
+            return "tuple";
+        }
         if (value.getClass().isArray()) {
             return describeArray(value.getClass());
         }
@@ -537,6 +595,9 @@ public final class Types {
         Class<?> boxed = JavaTypes.box(javaParam);
         return switch (type) {
             case AnyType ignored -> true;
+            case NullableAnyType ignored -> true;
+            case TupleType ignored ->
+                    Tuple.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Tuple.class);
             case NullType ignored -> !javaParam.isPrimitive();
             case UnionType u ->
                     java.util.Arrays.stream(u.members)
