@@ -48,6 +48,12 @@ export def makeRange = fn io (lo: shared Val, hi: shared Val, inclusive: bool, h
         )
         return vals.RangeVal(vals.RK_DOUBLE, vals.DoubleVal(ops.asDouble(lo)), vals.DoubleVal(ops.asDouble(hi)), inclusive, vals.DoubleVal(1.0), false)
     )
+    if lo is vals.InstanceVal and lo.cls.isEnum then (
+        if hi is vals.InstanceVal and hi.cls.isEnum and lo.cls.id == hi.cls.id then (
+            return vals.RangeVal(vals.RK_ENUM, lo, hi, inclusive, vals.IntVal(1), false)
+        )
+        vals.runtimeError("Cannot create range between " + ops.describeVal(lo) + " and " + ops.describeVal(hi))
+    )
     ;; Comparable range (strings, user Comparable instances)
     if (lo is vals.StringVal and hi is vals.StringVal) or (lo is vals.InstanceVal) then (
         return vals.RangeVal(vals.RK_COMPARABLE, lo, hi, inclusive, vals.NULL_VAL, false)
@@ -70,6 +76,11 @@ export def rangeIsEmpty = fn io (r: shared vals.RangeVal, hook: shared CallHook?
         case vals.RK_CHAR then (
             def s = int((r.startVal as vals.CharVal).v)
             def e = int((r.endVal as vals.CharVal).v)
+            if r.inclusive then (s > e) else (s >= e)
+        )
+        case vals.RK_ENUM then (
+            def s = ops.asInt(vals.instGetField(r.startVal as vals.InstanceVal, 1))
+            def e = ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1))
             if r.inclusive then (s > e) else (s >= e)
         )
         case vals.RK_DOUBLE then (
@@ -137,6 +148,17 @@ export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: 
             def st = ops.asInt(r.stepVal)
             ((x - s) mod st) == 0
         )
+        case vals.RK_ENUM then (
+            def startInst = r.startVal as vals.InstanceVal
+            if not (v is vals.InstanceVal) or v.cls.id != startInst.cls.id then (return false)
+            def s = ops.asInt(vals.instGetField(startInst, 1))
+            def e = ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1))
+            def x = ops.asInt(vals.instGetField(v, 1))
+            if x < s then (return false)
+            if r.inclusive then (if x > e then (return false)) else (if x >= e then (return false))
+            def st = ops.asInt(r.stepVal)
+            ((x - s) mod st) == 0
+        )
         case vals.RK_DOUBLE then (
             if r.startVal is vals.FloatVal then (
                 if not (v is vals.FloatVal) then (return false)
@@ -180,6 +202,7 @@ def IK_CHAR = 2
 def IK_LIST = 3
 def IK_BYTE = 4
 def IK_SHORT = 5
+def IK_ENUM = 6
 
 def iterTable: mut map of (int, mut IterState) = map()
 var nextIterId: int = 1
@@ -196,7 +219,7 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
         if not iterTable.containsKey(this.id) then (return false)
         def st = iterTable.get(this.id)!
         def more = match st.kind
-            case IK_INT | IK_CHAR | IK_BYTE | IK_SHORT then (
+            case IK_INT | IK_CHAR | IK_BYTE | IK_SHORT | IK_ENUM then (
                 if st.descending then (st.curLong >= st.endLong) else (st.curLong <= st.endLong)
             )
             case IK_LONG then (not st.done)
@@ -232,6 +255,11 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
                 def v = char(int(st.curLong))
                 st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
                 vals.CharVal(v)
+            )
+            case IK_ENUM then (
+                def v = st.items.get(int(st.curLong))
+                st.curLong = if st.descending then (st.curLong - st.stepLong) else (st.curLong + st.stepLong)
+                v
             )
             case IK_LONG then (
                 def v = st.curLong
@@ -299,6 +327,23 @@ export def makeRangeIterator = fn io (r: shared vals.RangeVal, hook: shared Call
                 TableGuestIter(allocIter(IterState(IK_CHAR, s, alignedLast, st, false, false, list(), 0)))
             )
         )
+        case vals.RK_ENUM then (
+            def startInst = r.startVal as vals.InstanceVal
+            def consts = vals.getEnumConstants(startInst.cls.id)
+            if empty then (
+                return TableGuestIter(allocIter(IterState(IK_ENUM, 1L, 0L, 1L, false, true, consts, 0)))
+            )
+            def s = long(ops.asInt(vals.instGetField(startInst, 1)))
+            def rawEnd = long(ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1)))
+            def lastInc = if r.inclusive then (rawEnd) else (rawEnd - 1L)
+            def st = long(ops.asInt(r.stepVal))
+            def alignedLast = s + ((lastInc - s) // st) * st
+            if r.reversed then (
+                TableGuestIter(allocIter(IterState(IK_ENUM, alignedLast, s, st, true, false, consts, 0)))
+            ) else (
+                TableGuestIter(allocIter(IterState(IK_ENUM, s, alignedLast, st, false, false, consts, 0)))
+            )
+        )
         else (
             vals.runtimeError("Range is not iterable")
             TableGuestIter(allocIter(IterState(IK_INT, 1L, 0L, 1L, false, true, list(), 0)))
@@ -315,7 +360,7 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
         case "step" then (
             if args.size() != 1 then (vals.runtimeError("step() takes 1 argument"))
             def arg = args.get(0)
-            if r.rangeKind == vals.RK_INT or r.rangeKind == vals.RK_CHAR then (
+            if r.rangeKind == vals.RK_INT or r.rangeKind == vals.RK_CHAR or r.rangeKind == vals.RK_ENUM then (
                 def st = ops.asInt(arg)
                 if st <= 0 then (vals.runtimeError("Range step must be positive: " + string(st)))
                 return vals.RangeVal(r.rangeKind, r.startVal, r.endVal, r.inclusive, vals.IntVal(st), r.reversed)
@@ -346,6 +391,13 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
                 case vals.RK_CHAR then (
                     def s = int((r.startVal as vals.CharVal).v)
                     def e = int((r.endVal as vals.CharVal).v)
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.IntVal(((last - s) // st) + 1)
+                )
+                case vals.RK_ENUM then (
+                    def s = ops.asInt(vals.instGetField(r.startVal as vals.InstanceVal, 1))
+                    def e = ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1))
                     def last = if r.inclusive then (e) else (e - 1)
                     def st = ops.asInt(r.stepVal)
                     vals.IntVal(((last - s) // st) + 1)
@@ -384,6 +436,14 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
                     def st = ops.asInt(r.stepVal)
                     vals.CharVal(char(s + ((last - s) // st) * st))
                 )
+                case vals.RK_ENUM then (
+                    def startInst = r.startVal as vals.InstanceVal
+                    def s = ops.asInt(vals.instGetField(startInst, 1))
+                    def e = ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1))
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.getEnumConstants(startInst.cls.id).get(s + ((last - s) // st) * st)
+                )
                 else (r.endVal)
         )
         case "last" then (
@@ -410,6 +470,14 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
                     def last = if r.inclusive then (e) else (e - 1)
                     def st = ops.asInt(r.stepVal)
                     vals.CharVal(char(s + ((last - s) // st) * st))
+                )
+                case vals.RK_ENUM then (
+                    def startInst = r.startVal as vals.InstanceVal
+                    def s = ops.asInt(vals.instGetField(startInst, 1))
+                    def e = ops.asInt(vals.instGetField(r.endVal as vals.InstanceVal, 1))
+                    def last = if r.inclusive then (e) else (e - 1)
+                    def st = ops.asInt(r.stepVal)
+                    vals.getEnumConstants(startInst.cls.id).get(s + ((last - s) // st) * st)
                 )
                 else (r.endVal)
         )

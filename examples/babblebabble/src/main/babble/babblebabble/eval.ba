@@ -526,6 +526,9 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     if e is ast.ObjectExpr then (
         return classEval.evalObjectExpr(e, env, nameHint, hook, rt.currentPath)
     )
+    if e is ast.EnumExpr then (
+        return classEval.evalEnumExpr(rtId, e, env, nameHint, hook, rt.currentPath)
+    )
 
     if e is ast.NonNullExpr then (
         def v = evalExpr(rtId, e.target, env, null)
@@ -840,7 +843,7 @@ def selectMember = fn io (rtId: int, target: shared Val, name: string, callerCla
         if m != null then (
             return vals.BoundMethodVal(target, m, target.cls)
         )
-        if name == "equals" or name == "hashCode" or name == "toString" then (
+        if name == "equals" or name == "hashCode" or name == "toString" or (name == "compareTo" and target.cls.isEnum) then (
             return BuiltinMethodVal(target, name)
         )
         vals.runtimeError("No such member: " + name + " on " + target.cls.name)
@@ -1042,6 +1045,9 @@ def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, 
         if callee.isObject then (
             vals.runtimeError("Cannot instantiate singleton object: " + callee.name)
         )
+        if callee.isEnum then (
+            vals.runtimeError("Cannot instantiate enum: " + callee.name + ". Use enum constants or " + callee.name + ".fromValue(...)")
+        )
         return classEval.constructInstance(callee, args, names, hook)
     )
     vals.runtimeError("Value is not callable: " + ops.describeVal(callee))
@@ -1115,6 +1121,10 @@ def invokeBuiltinMethod = fn io (rtId: int, recv: shared Val, name: string, args
         if name == "equals" then (return vals.boolVal(ops.valEqual(recv, args.get(0), hook)))
         if name == "hashCode" then (return vals.IntVal(ops.valHash(recv, hook)))
         if name == "toString" then (return vals.StringVal(ops.formatVal(recv, hook)))
+        if name == "compareTo" and recv.cls.isEnum then (
+            if args.size() != 1 then (vals.runtimeError("compareTo() takes 1 argument"))
+            return vals.IntVal(ops.valCompare(recv, args.get(0), hook))
+        )
     )
     rs.evalScalarMethod(recv, name, args, hook)
 )

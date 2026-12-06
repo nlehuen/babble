@@ -85,7 +85,7 @@ def isKnownBuiltinTypeName = fn (name: string): bool -> (
 
 def isCallableVal = fn (v: Val): bool -> (
     v is vals.FnVal or v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.NativeVal or
-        v is vals.AdaptedFnVal or (v is vals.ClassVal and not v.isObject) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal
+        v is vals.AdaptedFnVal or (v is vals.ClassVal and not v.isObject and not v.isEnum) or v is vals.CoreCtorVal or v is vals.ArrayCtorVal
 )
 
 export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> (
