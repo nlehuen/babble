@@ -28,7 +28,7 @@ import org.babblelang.parser.BabbleParser;
 final class TypeAnnotations {
     private record QualKey(BabbleParser.TypeContext type, Capability.Position pos) {}
 
-    private final TypeChecker checker;
+    final TypeChecker checker;
     private final Map<BabbleParser.TypeContext, Type> annotations = new HashMap<>();
     private final Map<QualKey, QualType> qualAnnotations = new HashMap<>();
     private final Map<ParserRuleContext, List<Type.TypeVar>> ownerTypeVars =
@@ -137,7 +137,10 @@ final class TypeAnnotations {
                             List<TerminalNode> ids = ScopeAnalysis.typeParamIds(tpCtx);
                             List<Type.TypeVar> list = new ArrayList<>(ids.size());
                             for (int i = 0; i < ids.size(); i++) {
-                                list.add(new Type.TypeVar(id, ids.get(i).getText(), i));
+                                boolean variadic = ScopeAnalysis.isTypeParamVariadic(tpCtx, i);
+                                list.add(
+                                        new Type.TypeVar(
+                                                id, ids.get(i).getText(), i, null, variadic));
                             }
                             return List.copyOf(list);
                         });
@@ -146,13 +149,14 @@ final class TypeAnnotations {
                 BabbleParser.TypeContext boundCtx = ScopeAnalysis.typeParamBound(tpCtx, i);
                 if (boundCtx != null) {
                     Type bound = annotation(boundCtx, scope);
-                    if (bound.equals(vars.get(i))) {
+                    Type.TypeVar tv = vars.get(i);
+                    if (bound.equals(tv) || (tv.isVariadic() && bound.anyMatch(tv::equals))) {
                         checker.warn(
-                                "Type error: cyclic bound for type parameter " + vars.get(i).name(),
+                                "Type error: cyclic bound for type parameter " + tv.name(),
                                 boundCtx);
-                        vars.get(i).setBound(Type.ERROR);
+                        tv.setBound(Type.ERROR);
                     } else {
-                        vars.get(i).setBound(bound);
+                        tv.setBound(bound);
                     }
                 } else {
                     vars.get(i).setBound(null);
@@ -484,7 +488,7 @@ final class TypeAnnotations {
         return cap;
     }
 
-    private void rejectBorrowedStoredTypeArgs(ParserRuleContext atFallback, Type data) {
+    void rejectBorrowedStoredTypeArgs(ParserRuleContext atFallback, Type data) {
         if (data == null || data == Type.ERROR) {
             return;
         }
@@ -495,6 +499,8 @@ final class TypeAnnotations {
         switch (data) {
             case Type.Array a ->
                     checkStoredArg(simple, 0, atFallback, a.element(), a.elementCapability());
+            case Type.Tuple tup ->
+                    TupleTypeAnnotations.rejectBorrowedStoredTuple(this, simple, atFallback, tup);
             case Type.JavaInstance ji ->
                     checkStoredArgs(
                             simple, atFallback, ji.typeArguments(), ji.typeArgCapabilities());
@@ -597,6 +603,9 @@ final class TypeAnnotations {
             }
             return arr;
         }
+        if (data instanceof Type.Tuple tup) {
+            return TupleTypeAnnotations.applyBorrowedViewTuple(this, simple, tup, scope);
+        }
         if (data instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
             List<Capability> updated = new ArrayList<>(ji.typeArgCapabilities());
             boolean changed =
@@ -676,7 +685,7 @@ final class TypeAnnotations {
         return null;
     }
 
-    private static BabbleParser.SimpleTypeContext singleSimpleType(BabbleParser.TypeContext type) {
+    static BabbleParser.SimpleTypeContext singleSimpleType(BabbleParser.TypeContext type) {
         if (type == null || type.bareType() == null) {
             return null;
         }
@@ -709,37 +718,14 @@ final class TypeAnnotations {
         if (simple.nonParenNullableType() != null) {
             return index == 0 ? simple.capPrefix() : null;
         }
-        return index >= 0 && index < simple.type().size() ? simple.type(index).capPrefix() : null;
+        return index >= 0 && index < simple.typeArg().size()
+                ? simple.typeArg(index).type().capPrefix()
+                : null;
     }
 
     private List<Capability> resolveStoredTypeArgCaps(
             BabbleParser.SimpleTypeContext simple, List<Type> args, ScopeNode scope) {
-        List<Capability> caps = new ArrayList<>(args.size());
-        for (int i = 0; i < args.size(); i++) {
-            BabbleParser.CapPrefixContext cp = simpleTypeArgCapPrefix(simple, i);
-            ParserRuleContext at = simpleTypeArgNode(simple, i);
-            Capability cap;
-            if (cp != null && cp.BORROWED() != null && cp.MUT() == null) {
-                // Defer validation until qualAnnotation knows whether the outer type is a
-                // const borrowed view on a read-only-covariant type parameter.
-                cap = Capability.CONST_BORROWED;
-            } else if (cp == null) {
-                BabbleParser.SimpleTypeContext argSimple = simpleTypeArgSimple(simple, i);
-                Capability aliasCap = aliasCapability(argSimple, scope);
-                cap =
-                        aliasCap == Capability.CONST_BORROWED
-                                ? Capability.CONST_BORROWED
-                                : resolvePrefixOrAliasCap(
-                                        null, argSimple, scope, Capability.Position.STORED, at);
-            } else {
-                cap = resolveCapOrReport(cp, Capability.Position.STORED, at);
-            }
-            if (checker.isDeeplyImmutable(args.get(i))) {
-                cap = Capability.CONST_SHARED;
-            }
-            caps.add(cap);
-        }
-        return caps;
+        return TupleTypeAnnotations.resolveStoredTypeArgCaps(this, simple, args, scope);
     }
 
     /** Resolves the type of a Babble value axiom ({@code axiom name: T}). */
@@ -1110,59 +1096,34 @@ final class TypeAnnotations {
      * typeArguments}.
      */
     List<Type> resolveTypeArguments(BabbleParser.TypeArgumentsContext ta, ScopeNode scope) {
-        if (ta.nonParenNullableType() != null) {
-            return List.of(nonParenAnnotation(ta.nonParenNullableType(), scope, false));
-        }
-        List<Type> args = new ArrayList<>(ta.type().size());
-        for (BabbleParser.TypeContext arg : ta.type()) {
-            args.add(annotation(arg, scope, false));
-        }
-        return args;
+        return TupleTypeAnnotations.resolveTypeArguments(this, ta, scope);
     }
 
     List<Capability> resolveTypeArgumentCapabilities(
             BabbleParser.TypeArgumentsContext ta, ScopeNode scope) {
-        if (ta.nonParenNullableType() != null) {
-            return List.of(
-                    resolvePrefixOrAliasCap(
-                            ta.capPrefix(),
-                            extractSimpleType(ta.nonParenNullableType()),
-                            scope,
-                            Capability.Position.STORED,
-                            ta.nonParenNullableType()));
-        }
-        List<Capability> caps = new ArrayList<>(ta.type().size());
-        for (BabbleParser.TypeContext arg : ta.type()) {
-            caps.add(
-                    resolvePrefixOrAliasCap(
-                            arg.capPrefix(),
-                            singleSimpleType(arg),
-                            scope,
-                            Capability.Position.STORED,
-                            arg));
-        }
-        return List.copyOf(caps);
+        return TupleTypeAnnotations.resolveTypeArgumentCapabilities(this, ta, scope);
     }
 
     /**
      * Parser rule node for the i-th type argument in {@code typeArguments} (for error locations).
      */
     static ParserRuleContext typeArgumentNode(BabbleParser.TypeArgumentsContext ta, int index) {
-        return ta.nonParenNullableType() != null ? ta.nonParenNullableType() : ta.type(index);
+        return ta.nonParenNullableType() != null
+                ? ta.nonParenNullableType()
+                : ta.typeArg(index).type();
     }
 
     private static int simpleTypeArgCount(BabbleParser.SimpleTypeContext simple) {
         if (simple.OF() == null) {
             return 0;
         }
-        return simple.nonParenNullableType() != null ? 1 : simple.type().size();
+        return simple.nonParenNullableType() != null ? 1 : simple.typeArg().size();
     }
 
-    private static ParserRuleContext simpleTypeArgNode(
-            BabbleParser.SimpleTypeContext simple, int index) {
+    static ParserRuleContext simpleTypeArgNode(BabbleParser.SimpleTypeContext simple, int index) {
         return simple.nonParenNullableType() != null
                 ? simple.nonParenNullableType()
-                : simple.type(index);
+                : simple.typeArg(index).type();
     }
 
     private static boolean isDirectInterfaceMethodType(
@@ -1226,10 +1187,14 @@ final class TypeAnnotations {
         List<Type.Parameter> result = new ArrayList<>();
         int kwStart = ScopeAnalysis.keywordOnlyStart(declaration);
         int index = 0;
-        for (BabbleParser.FnTypeParamContext parameter : declaration.fnTypeParam()) {
+        List<BabbleParser.FnTypeParamContext> params = declaration.fnTypeParam();
+        for (BabbleParser.FnTypeParamContext parameter : params) {
             QualType qt = qualAnnotation(parameter.type(), scope, Capability.Position.PARAM);
             Type type = qt.type();
-            boolean rest = parameter.rest != null;
+            boolean packRest =
+                    TupleTypeAnnotations.isPackRestParam(
+                            this, type, parameter.rest, index == params.size() - 1, parameter);
+            boolean rest = parameter.rest != null && !packRest;
             if (rest && ScopeAnalysis.isParamRestNullable(parameter) && type != Type.ERROR) {
                 type = Type.nullable(type);
             }
@@ -1240,7 +1205,8 @@ final class TypeAnnotations {
             boolean optional = parameter.optional != null;
             boolean keywordOnly = index >= kwStart;
             result.add(
-                    new Type.Parameter(name, type, optional, keywordOnly, rest, qt.capability()));
+                    new Type.Parameter(
+                            name, type, optional, keywordOnly, rest, packRest, qt.capability()));
             index++;
         }
         return result;
@@ -1263,6 +1229,14 @@ final class TypeAnnotations {
                             type);
                     return Type.ERROR;
                 }
+                if (tv.isVariadic() && !TupleTypeAnnotations.isPackExpansionPosition(type)) {
+                    checker.warn(
+                            "Type error: variadic type parameter "
+                                    + tv.name()
+                                    + " must be expanded with ...",
+                            type);
+                    return Type.ERROR;
+                }
                 return tv;
             }
         }
@@ -1273,6 +1247,9 @@ final class TypeAnnotations {
         if (path.size() == 1 && resolved == null) {
             if ("array".equals(path.get(0))) {
                 return instantiateArrayType(type, scope);
+            }
+            if ("tuple".equals(path.get(0))) {
+                return TupleTypeAnnotations.instantiateTupleType(this, type, scope, allowRaw);
             }
             Class<?> coreCollection =
                     switch (path.get(0)) {
@@ -1392,9 +1369,9 @@ final class TypeAnnotations {
             Type resolved = nonParenAnnotation(type.nonParenNullableType(), scope, false);
             return resolved == Type.ERROR ? null : List.of(resolved);
         }
-        List<Type> args = new ArrayList<>(type.type().size());
-        for (BabbleParser.TypeContext arg : type.type()) {
-            Type resolved = annotation(arg, scope, false);
+        List<Type> args = new ArrayList<>(type.typeArg().size());
+        for (BabbleParser.TypeArgContext arg : type.typeArg()) {
+            Type resolved = TupleTypeAnnotations.resolveTypeArg(this, arg, scope);
             if (resolved == Type.ERROR) {
                 return null;
             }
@@ -1403,7 +1380,7 @@ final class TypeAnnotations {
         return args;
     }
 
-    private static String sourceText(ParserRuleContext ctx) {
+    static String sourceText(ParserRuleContext ctx) {
         return ctx.getStart()
                 .getInputStream()
                 .getText(
@@ -1470,7 +1447,7 @@ final class TypeAnnotations {
         return aliasCapability(simple, scope) != null;
     }
 
-    private Capability resolvePrefixOrAliasCap(
+    Capability resolvePrefixOrAliasCap(
             BabbleParser.CapPrefixContext prefix,
             BabbleParser.SimpleTypeContext simple,
             ScopeNode scope,
@@ -1498,12 +1475,12 @@ final class TypeAnnotations {
         };
     }
 
-    private static BabbleParser.SimpleTypeContext simpleTypeArgSimple(
+    static BabbleParser.SimpleTypeContext simpleTypeArgSimple(
             BabbleParser.SimpleTypeContext simple, int index) {
         return extractSimpleType(simpleTypeArgNode(simple, index));
     }
 
-    private static BabbleParser.SimpleTypeContext extractSimpleType(ParserRuleContext node) {
+    static BabbleParser.SimpleTypeContext extractSimpleType(ParserRuleContext node) {
         if (node instanceof BabbleParser.TypeContext tc) {
             return singleSimpleType(tc);
         }
@@ -1565,45 +1542,10 @@ final class TypeAnnotations {
         return new Type.Instance(node, args, caps);
     }
 
-    /** Verifies every upper bound on {@code vars} against {@code args} (BIP021-D19). */
+    /** Verifies every upper bound and pack constraint on {@code vars} against {@code args}. */
     private boolean checkTypeParamBounds(
             List<Type.TypeVar> vars, List<Type> args, BabbleParser.SimpleTypeContext simple) {
-        if (vars.size() != args.size()) {
-            return true;
-        }
-        boolean hasBounds = false;
-        for (Type.TypeVar tv : vars) {
-            if (tv.bound() != null && tv.bound() != Type.ERROR) {
-                hasBounds = true;
-                break;
-            }
-        }
-        if (!hasBounds) {
-            return true;
-        }
-        Map<Type.TypeVar, Type> env = new HashMap<>(vars.size());
-        for (int i = 0; i < vars.size(); i++) {
-            env.put(vars.get(i), args.get(i));
-        }
-        for (int i = 0; i < vars.size(); i++) {
-            Type.TypeVar tv = vars.get(i);
-            if (tv.bound() != null && tv.bound() != Type.ERROR) {
-                Type arg = args.get(i);
-                Type subBound = checker.algebra.substitute(tv.bound(), env);
-                if (!TypeChecker.isUnresolved(arg)
-                        && subBound != Type.ERROR
-                        && !checker.algebra.assignable(arg, subBound)) {
-                    checker.warn(
-                            "Type error: type argument "
-                                    + arg
-                                    + " does not satisfy bound "
-                                    + subBound,
-                            simpleTypeArgNode(simple, i));
-                    return false;
-                }
-            }
-        }
-        return true;
+        return TupleTypeAnnotations.checkTypeParamBounds(this, vars, args, simple);
     }
 
     /**

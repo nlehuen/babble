@@ -464,7 +464,8 @@ final class OverloadSolver {
         for (int i = 0; i < general.typeParameters().size(); i++) {
             Type.TypeVar orig = general.typeParameters().get(i);
             Type bound = orig.bound() != null ? algebra.substitute(orig.bound(), freshMap) : null;
-            Type.TypeVar fv = new Type.TypeVar(orig.owner(), orig.name(), i, bound);
+            Type.TypeVar fv =
+                    new Type.TypeVar(orig.owner(), orig.name(), i, bound, orig.isVariadic());
             boundedFresh.add(fv);
             finalMap.put(orig, fv);
         }
@@ -496,7 +497,11 @@ final class OverloadSolver {
             }
             if (tv.bound() != null) {
                 Type bound = algebra.substitute(tv.bound(), solved);
-                if (!algebra.assignable(inferred, bound)) {
+                boolean ok =
+                        tv.isVariadic()
+                                ? TuplePackAlgebra.satisfiesPackBound(algebra, tv, inferred, bound)
+                                : algebra.assignable(inferred, bound);
+                if (!ok) {
                     return false;
                 }
             }

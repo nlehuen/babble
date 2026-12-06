@@ -27,6 +27,7 @@ final class TypeDisplay {
                             .collect(Collectors.joining(" & "));
             case Type.Array array ->
                     "array" + of(List.of(array.element()), List.of(array.elementCapability()));
+            case Type.Tuple tuple -> tuple(tuple);
             case Type.ArrayOfFactory af ->
                     af.element() == null
                             ? "array.of"
@@ -80,7 +81,9 @@ final class TypeDisplay {
         List<Type.TypeVar> tparams = function.typeParameters();
         if (!tparams.isEmpty()) {
             text.append("of ");
-            if (tparams.size() == 1 && tparams.get(0).bound() == null) {
+            if (tparams.size() == 1
+                    && tparams.get(0).bound() == null
+                    && !tparams.get(0).isVariadic()) {
                 text.append(tparams.get(0).name());
             } else {
                 text.append('(');
@@ -90,6 +93,9 @@ final class TypeDisplay {
                     }
                     Type.TypeVar tv = tparams.get(i);
                     text.append(tv.name());
+                    if (tv.isVariadic()) {
+                        text.append("...");
+                    }
                     if (tv.bound() != null) {
                         text.append(": ").append(display(tv.bound()));
                     }
@@ -126,7 +132,7 @@ final class TypeDisplay {
                 text.append("..., ");
                 emittedKwSep = true;
             }
-            if (p.rest()) {
+            if (p.rest() || p.packRest()) {
                 sawRest = true;
             }
             text.append(parameter(p));
@@ -154,7 +160,7 @@ final class TypeDisplay {
         String typeStr = "";
         if (parameter.type() != Type.ERROR) {
             String capPrefix = parameter.capability().surfacePrefixNonStored();
-            if (parameter.rest()) {
+            if (parameter.rest() || parameter.packRest()) {
                 Type t = parameter.type();
                 String rendered = display(t);
                 boolean needsParens =
@@ -222,6 +228,36 @@ final class TypeDisplay {
                             && simple(u.members().get(0));
             default -> false;
         };
+    }
+
+    private static String tuple(Type.Tuple tuple) {
+        StringBuilder sb = new StringBuilder("tuple of (");
+        List<Type.TupleElem> elems = tuple.elements();
+        for (int i = 0; i < elems.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            Type.TupleElem e = elems.get(i);
+            org.babblelang.analysis.model.Capability cap = e.capability();
+            String prefix =
+                    cap == org.babblelang.analysis.model.Capability.CONST_SHARED
+                            ? ""
+                            : cap.surfacePrefixStored();
+            String rendered = display(e.type());
+            if (e.spread()) {
+                boolean needsParens =
+                        e.type() instanceof Type.Union
+                                || e.type() instanceof Type.Intersection
+                                || e.type() instanceof Type.Function;
+                sb.append(prefix)
+                        .append(needsParens ? "(" + rendered + ")" : rendered)
+                        .append("...");
+            } else {
+                sb.append(prefix).append(rendered);
+            }
+        }
+        sb.append(')');
+        return sb.toString();
     }
 
     private static String javaName(Type.JavaInstance instance) {

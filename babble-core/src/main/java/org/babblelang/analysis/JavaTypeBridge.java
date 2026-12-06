@@ -1540,7 +1540,52 @@ final class JavaTypeBridge {
         if (type instanceof Type.Array array) {
             return checkedArrayClass(array);
         }
+        if (type instanceof Type.Tuple) {
+            return org.babblelang.runtime.jvm.Tuple.class;
+        }
         return type instanceof Type.JavaInstance instance ? instance.type() : null;
+    }
+
+    static Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> javaCapEnv(
+            Class<?> cls, List<org.babblelang.analysis.model.Capability> argCaps) {
+        Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> env = new HashMap<>();
+        if (cls == null || argCaps.isEmpty()) {
+            return env;
+        }
+        TypeVariable<?>[] ownParams = cls.getTypeParameters();
+        for (int i = 0; i < Math.min(ownParams.length, argCaps.size()); i++) {
+            env.put(ownParams[i], argCaps.get(i));
+        }
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        Set<Class<?>> visited = new HashSet<>();
+        queue.add(cls);
+        visited.add(cls);
+        while (!queue.isEmpty()) {
+            Class<?> current = queue.poll();
+            List<java.lang.reflect.Type> supers = new ArrayList<>();
+            if (current.getGenericSuperclass() != null) {
+                supers.add(current.getGenericSuperclass());
+            }
+            java.util.Collections.addAll(supers, current.getGenericInterfaces());
+            for (java.lang.reflect.Type sup : supers) {
+                if (sup instanceof java.lang.reflect.ParameterizedType pt
+                        && pt.getRawType() instanceof Class<?> raw) {
+                    TypeVariable<?>[] rawParams = raw.getTypeParameters();
+                    java.lang.reflect.Type[] rawArgs = pt.getActualTypeArguments();
+                    for (int i = 0; i < Math.min(rawParams.length, rawArgs.length); i++) {
+                        if (rawArgs[i] instanceof TypeVariable<?> tv && env.containsKey(tv)) {
+                            env.putIfAbsent(rawParams[i], env.get(tv));
+                        }
+                    }
+                    if (visited.add(raw)) {
+                        queue.add(raw);
+                    }
+                } else if (sup instanceof Class<?> raw && visited.add(raw)) {
+                    queue.add(raw);
+                }
+            }
+        }
+        return env;
     }
 
     static Map<TypeVariable<?>, Type.TypeVar> candidateSolvingVars(Executable cand) {

@@ -1443,14 +1443,14 @@ final class AxiomData {
             return eraseNonParen(
                     simple.nonParenNullableType(), typeVars, classResolver, errors, false);
         }
-        if (simple.type().size() != 1) {
+        if (simple.typeArg().size() != 1) {
             errors.report(
-                    "Wrong number of type arguments: expected 1, got " + simple.type().size(),
+                    "Wrong number of type arguments: expected 1, got " + simple.typeArg().size(),
                     simple);
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
         }
-        return eraseType(simple.type(0), typeVars, classResolver, errors, false);
+        return eraseType(simple.typeArg(0).type(), typeVars, classResolver, errors, false);
     }
 
     private static TypeErasure eraseNonParen(
@@ -1596,8 +1596,8 @@ final class AxiomData {
         if (simple.nonParenNullableType() != null) {
             eraseNonParen(simple.nonParenNullableType(), typeVars, classResolver, errors, false);
         } else {
-            for (BabbleParser.TypeContext t : simple.type()) {
-                eraseType(t, typeVars, classResolver, errors, false);
+            for (BabbleParser.TypeArgContext ta : simple.typeArg()) {
+                eraseType(ta.type(), typeVars, classResolver, errors, false);
             }
         }
     }

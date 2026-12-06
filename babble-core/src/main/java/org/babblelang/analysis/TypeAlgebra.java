@@ -274,7 +274,7 @@ final class TypeAlgebra {
      * ({@code active}, assumed to hold when met again: the coinductive cycle guard). Every
      * speculative step goes through {@link #firstOf}, the only place a store is rolled back.
      */
-    private final class Derivation {
+    final class Derivation {
         private final ConstraintStore store;
         private final Set<RelationKey> active;
 
@@ -285,6 +285,10 @@ final class TypeAlgebra {
         private Derivation(ConstraintStore store, Set<RelationKey> active) {
             this.store = store;
             this.active = active;
+        }
+
+        ConstraintStore currentStore() {
+            return store;
         }
 
         /** The same query, solving {@code other} instead. */
@@ -466,6 +470,10 @@ final class TypeAlgebra {
             return switch (sup) {
                 case Type.JavaInstance java -> toJava(sub, java, mode, borrow);
                 case Type.Array target -> id(toArray(sub, target, mode, borrow, waive));
+                case Type.Tuple target ->
+                        id(
+                                TuplePackAlgebra.tupleRelates(
+                                        TypeAlgebra.this, this, sub, target, mode, borrow));
                 case Type.Instance target -> id(toInstance(sub, target, mode, borrow));
                 case Type.Function target -> id(toFunction(sub, target, mode));
                 case Type.Overloaded target -> id(toOverloaded(sub, target, mode));
@@ -747,7 +755,10 @@ final class TypeAlgebra {
         boolean functionRelates(Type.Function from, Type.Function to, boolean withEffects) {
             boolean fromPoly = !from.typeParameters().isEmpty();
             boolean toPoly = !to.typeParameters().isEmpty();
-            if (from.restIndex() < 0 && from.parameters().size() < to.parameters().size()) {
+            if (from.restIndex() < 0
+                    && from.packRestIndex() < 0
+                    && to.packRestIndex() < 0
+                    && from.parameters().size() < to.parameters().size()) {
                 return false;
             }
             if (fromPoly) {
@@ -767,6 +778,9 @@ final class TypeAlgebra {
             }
             Map<Type.TypeVar, Type> rename = new HashMap<>(fVars.size());
             for (int i = 0; i < fVars.size(); i++) {
+                if (fVars.get(i).isVariadic() != tVars.get(i).isVariadic()) {
+                    return false;
+                }
                 rename.put(fVars.get(i), tVars.get(i));
             }
             for (int i = 0; i < fVars.size(); i++) {
@@ -806,17 +820,23 @@ final class TypeAlgebra {
                 solved.put(tv, sol);
             }
             for (Type.TypeVar tv : fVars) {
-                if (tv.bound() != null
-                        && tv.bound() != Type.ERROR
-                        && with(null)
-                                        .rel(
-                                                solved.get(tv),
-                                                substitute(tv.bound(), solved),
-                                                RelateMode.ASSIGNABLE,
-                                                false,
-                                                false)
-                                == null) {
-                    return false;
+                if (tv.bound() != null && tv.bound() != Type.ERROR) {
+                    Type subBound = substitute(tv.bound(), solved);
+                    boolean ok =
+                            tv.isVariadic()
+                                    ? TuplePackAlgebra.satisfiesPackBound(
+                                            TypeAlgebra.this, tv, solved.get(tv), subBound)
+                                    : with(null)
+                                                    .rel(
+                                                            solved.get(tv),
+                                                            subBound,
+                                                            RelateMode.ASSIGNABLE,
+                                                            false,
+                                                            false)
+                                            != null;
+                    if (!ok) {
+                        return false;
+                    }
                 }
             }
             if (findPrimitiveArraySubstitution(monoFrom, solved) != null) {
@@ -827,6 +847,10 @@ final class TypeAlgebra {
 
         private boolean monomorphicRelates(
                 Type.Function from, Type.Function to, boolean withEffects) {
+            if (from.packRestIndex() >= 0 || to.packRestIndex() >= 0) {
+                return TuplePackAlgebra.functionPackRelates(
+                        TypeAlgebra.this, this, from, to, withEffects);
+            }
             int fromRest = from.restIndex();
             int toRest = to.restIndex();
             if (toRest >= 0) {
@@ -914,6 +938,10 @@ final class TypeAlgebra {
                     }
                 }
             }
+            return returnAndEffectsRelate(from, to, withEffects);
+        }
+
+        boolean returnAndEffectsRelate(Type.Function from, Type.Function to, boolean withEffects) {
             boolean retBorrow = to.returnCapability() == Capability.CONST_BORROWED;
             if (rel(from.result(), to.result(), RelateMode.SUBTYPE, retBorrow, false) == null) {
                 return false;
@@ -927,7 +955,7 @@ final class TypeAlgebra {
             return !withEffects || effectsRelate(from, to);
         }
 
-        private boolean defersCapabilityTransfer(Type a, Type b) {
+        boolean defersCapabilityTransfer(Type a, Type b) {
             return (env.isDeeplyImmutable(a) && env.isDeeplyImmutable(b))
                     || (store != null && (store.mentionsSolving(a) || store.mentionsSolving(b)));
         }
@@ -969,7 +997,7 @@ final class TypeAlgebra {
                     && to.capturedCallings().containsAll(from.capturedCallings());
         }
 
-        private boolean paramRelates(
+        boolean paramRelates(
                 Type.Function from,
                 int fi,
                 Type.Parameter fp,
@@ -1005,14 +1033,7 @@ final class TypeAlgebra {
     }
 
     private Type.Function stripTypeParams(Type.Function fn, Map<Type.TypeVar, Type> mapping) {
-        List<Type.Parameter> params = fn.parameters();
-        if (!mapping.isEmpty()) {
-            List<Type.Parameter> sub = new ArrayList<>(params.size());
-            for (Type.Parameter p : params) {
-                sub.add(p.withType(substitute(p.type(), mapping)));
-            }
-            params = sub;
-        }
+        List<Type.Parameter> params = TuplePackAlgebra.substituteFunctionParams(this, fn, mapping);
         Type res = mapping.isEmpty() ? fn.result() : substitute(fn.result(), mapping);
         return new Type.Function(
                 List.of(),
@@ -1210,6 +1231,9 @@ final class TypeAlgebra {
         }
         if (b instanceof Type.Intersection i) {
             return i.members().stream().allMatch(m -> overlapsErased(a, m));
+        }
+        if (a instanceof Type.Tuple ta && b instanceof Type.Tuple tb) {
+            return TuplePackAlgebra.overlapsErasedTuple(this, ta, tb);
         }
         if (a instanceof Type.Array aa && b instanceof Type.Array ba) {
             Type ae = aa.element();
@@ -1619,6 +1643,9 @@ final class TypeAlgebra {
             if (t instanceof Type.TypeVar tv) {
                 return bindings.getOrDefault(tv, tv);
             }
+            if (t instanceof Type.Tuple tup) {
+                return TuplePackAlgebra.substituteTuple(this, tup, bindings);
+            }
             if (t instanceof Type.Function fn) {
                 Map<Type.TypeVar, Type> active = bindings;
                 if (!fn.typeParameters().isEmpty()) {
@@ -1628,10 +1655,8 @@ final class TypeAlgebra {
                         return fn;
                     }
                 }
-                List<Type.Parameter> params = new ArrayList<>(fn.parameters().size());
-                for (Type.Parameter p : fn.parameters()) {
-                    params.add(p.withType(substitute(p.type(), active)));
-                }
+                List<Type.Parameter> params =
+                        TuplePackAlgebra.substituteFunctionParams(this, fn, active);
                 Type.Function substituted =
                         new Type.Function(
                                 fn.typeParameters(),
@@ -1739,7 +1764,7 @@ final class TypeAlgebra {
             Map<TypeVariable<?>, Type> javaEnv =
                     JavaTypeBridge.javaTypeEnv(ji.type(), ji.typeArguments());
             Map<TypeVariable<?>, Capability> capEnv =
-                    javaCapEnv(ji.type(), ji.typeArgCapabilities());
+                    JavaTypeBridge.javaCapEnv(ji.type(), ji.typeArgCapabilities());
             List<Type> args = new ArrayList<>(targetParams.length);
             List<Capability> caps = new ArrayList<>(targetParams.length);
             for (TypeVariable<?> tp : targetParams) {
@@ -1786,6 +1811,9 @@ final class TypeAlgebra {
         if (source instanceof Type.Simple simple && simple.javaClass() != null) {
             return projectToJava(new Type.JavaInstance(simple.javaClass()), targetClass);
         }
+        if (source instanceof Type.Tuple tup) {
+            return TuplePackAlgebra.projectToJava(this, tup, targetClass);
+        }
         if (source instanceof Type.Array) {
             return (targetClass == Object.class
                             || targetClass == Cloneable.class
@@ -1794,48 +1822,6 @@ final class TypeAlgebra {
                     : null;
         }
         return null;
-    }
-
-    private static Map<TypeVariable<?>, Capability> javaCapEnv(
-            Class<?> cls, List<Capability> argCaps) {
-        Map<TypeVariable<?>, Capability> env = new HashMap<>();
-        if (cls == null || argCaps.isEmpty()) {
-            return env;
-        }
-        TypeVariable<?>[] ownParams = cls.getTypeParameters();
-        for (int i = 0; i < Math.min(ownParams.length, argCaps.size()); i++) {
-            env.put(ownParams[i], argCaps.get(i));
-        }
-        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
-        Set<Class<?>> visited = new HashSet<>();
-        queue.add(cls);
-        visited.add(cls);
-        while (!queue.isEmpty()) {
-            Class<?> current = queue.poll();
-            List<java.lang.reflect.Type> supers = new ArrayList<>();
-            if (current.getGenericSuperclass() != null) {
-                supers.add(current.getGenericSuperclass());
-            }
-            java.util.Collections.addAll(supers, current.getGenericInterfaces());
-            for (java.lang.reflect.Type sup : supers) {
-                if (sup instanceof java.lang.reflect.ParameterizedType pt
-                        && pt.getRawType() instanceof Class<?> raw) {
-                    TypeVariable<?>[] rawParams = raw.getTypeParameters();
-                    java.lang.reflect.Type[] rawArgs = pt.getActualTypeArguments();
-                    for (int i = 0; i < Math.min(rawParams.length, rawArgs.length); i++) {
-                        if (rawArgs[i] instanceof TypeVariable<?> tv && env.containsKey(tv)) {
-                            env.putIfAbsent(rawParams[i], env.get(tv));
-                        }
-                    }
-                    if (visited.add(raw)) {
-                        queue.add(raw);
-                    }
-                } else if (sup instanceof Class<?> raw && visited.add(raw)) {
-                    queue.add(raw);
-                }
-            }
-        }
-        return env;
     }
 
     // ---------------------------------------------------------------- structural predicates

@@ -123,10 +123,12 @@ final class CallableTyper {
         List<Type.Parameter> result = new ArrayList<>(decls.size());
         for (int i = 0; i < decls.size(); i++) {
             BabbleParser.FnParamContext parameter = decls.get(i);
-            boolean rest = ScopeAnalysis.isParamRest(parameter);
+            boolean hasRest = ScopeAnalysis.isParamRest(parameter);
+            boolean packRest = false;
+            boolean rest = hasRest;
             Type type;
             org.babblelang.analysis.model.Capability cap;
-            if (!rest && parameter.type() != null) {
+            if (!hasRest && parameter.type() != null) {
                 org.babblelang.analysis.model.QualType qt =
                         checker.annotator.qualAnnotation(
                                 parameter.type(),
@@ -137,9 +139,19 @@ final class CallableTyper {
                 checker.walk.declaredCapabilities.put(parameter, cap);
             } else {
                 type =
-                        rest
+                        hasRest
                                 ? restElementType(parameter, scope)
                                 : checker.parameterType(parameter, scope);
+                if (hasRest && type instanceof Type.TypeVar tv && tv.isVariadic()) {
+                    packRest =
+                            TupleTypeAnnotations.isPackRestParam(
+                                    checker.annotator,
+                                    tv,
+                                    parameter.rest,
+                                    i == decls.size() - 1,
+                                    parameter);
+                    rest = false;
+                }
                 EffectChecker.ParamMods pm =
                         checker.effectModifiers != null
                                 ? checker.effectModifiers.parseParamMods(
@@ -191,6 +203,15 @@ final class CallableTyper {
                                                 : org.babblelang.analysis.model.Capability.Ownership
                                                         .SHARED);
             }
+            if (packRest && parameter.type() != null) {
+                org.babblelang.analysis.model.QualType qt =
+                        checker.annotator.qualAnnotation(
+                                parameter.type(),
+                                scope,
+                                org.babblelang.analysis.model.Capability.Position.PARAM);
+                cap = qt.capability();
+                checker.walk.declaredCapabilities.put(parameter, cap);
+            }
             result.add(
                     new Type.Parameter(
                             parameter.ident().getText(),
@@ -198,6 +219,7 @@ final class CallableTyper {
                             parameter.defaultValue != null,
                             i >= kwStart,
                             rest,
+                            packRest,
                             cap));
         }
         return result;

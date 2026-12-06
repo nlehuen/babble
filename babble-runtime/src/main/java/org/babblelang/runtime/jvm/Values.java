@@ -68,6 +68,9 @@ public final class Values {
         if (a instanceof Range<?> ra && b instanceof Range<?> rb) {
             return ra.sameRange(rb);
         }
+        if (a instanceof Tuple ta && b instanceof Tuple tb) {
+            return ta.sameTuple(tb);
+        }
         return BabbleObjects.sameRecord(a, b);
     }
 
@@ -100,6 +103,7 @@ public final class Values {
             case "map" -> value instanceof java.util.Map;
             case "sortedmap" -> value instanceof java.util.SortedMap;
             case "entry" -> value instanceof java.util.Map.Entry;
+            case "tuple" -> value instanceof Tuple;
             case "range" -> value instanceof Range;
             case "exception" -> value instanceof BabbleException;
             default -> throw new BabbleException("Not a type: " + type);

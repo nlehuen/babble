@@ -275,9 +275,9 @@ final class AxiomBuiltinParser {
                                         simple.nonParenNullableType() != null
                                                 ? resolveStandaloneNonParen(
                                                         simple.nonParenNullableType(), errors)
-                                                : !simple.type().isEmpty()
+                                                : !simple.typeArg().isEmpty()
                                                         ? resolveStandaloneType(
-                                                                simple.type(0), errors)
+                                                                simple.typeArg(0).type(), errors)
                                                         : Type.NULLABLE_ANY;
                                 yield new Type.Array(elem);
                             }
@@ -294,8 +294,8 @@ final class AxiomBuiltinParser {
                                     resolveStandaloneNonParen(
                                             simple.nonParenNullableType(), errors));
                         } else {
-                            for (BabbleParser.TypeContext ta : simple.type()) {
-                                args.add(resolveStandaloneType(ta, errors));
+                            for (BabbleParser.TypeArgContext ta : simple.typeArg()) {
+                                args.add(resolveStandaloneType(ta.type(), errors));
                             }
                         }
                     }

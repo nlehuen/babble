@@ -407,6 +407,15 @@ public final class ScopeAnalysis {
         return index >= 0 && index < params.size() ? params.get(index).type() : null;
     }
 
+    /** Whether the {@code index}-th type parameter in {@code typeParameters} is variadic. */
+    public static boolean isTypeParamVariadic(BabbleParser.TypeParametersContext ctx, int index) {
+        if (ctx == null || ctx.ID() != null || index < 0) {
+            return false;
+        }
+        List<BabbleParser.TypeParamContext> params = ctx.typeParam();
+        return index < params.size() && params.get(index).rest != null;
+    }
+
     /** Identifier terminal of a class, function, or function-type parameter. */
     public static TerminalNode paramId(ParserRuleContext param) {
         if (param instanceof BabbleParser.ClassParamContext cp) {

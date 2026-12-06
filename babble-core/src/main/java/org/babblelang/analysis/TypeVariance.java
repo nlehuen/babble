@@ -264,6 +264,22 @@ final class TypeVariance {
                     && polarity != 0
                     && isBabbleTypeCovariantIn(arr.element(), tv, polarity, true, active, hitCycle);
         }
+        if (t instanceof Type.Tuple tup) {
+            for (Type.TupleElem elem : tup.elements()) {
+                if (!mentionsTypeVar(elem.type(), tv)) {
+                    continue;
+                }
+                boolean elemReadOnly = readOnly || elem.capability().isConst();
+                if (!elemReadOnly) {
+                    return false;
+                }
+                if (!isBabbleTypeCovariantIn(
+                        elem.type(), tv, polarity, elemReadOnly, active, hitCycle)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         if (t instanceof Type.Instance inst) {
             List<Type> args = inst.typeArguments();
             for (int i = 0; i < args.size(); i++) {
