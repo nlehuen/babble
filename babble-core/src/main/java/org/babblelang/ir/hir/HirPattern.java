@@ -164,20 +164,52 @@ public sealed interface HirPattern
         }
     }
 
-    /** Sequence destructuring pattern for {@code list} and {@code array} ({@code BIP038-D7}). */
+    /**
+     * Sequence/tuple destructuring pattern for {@code list}, {@code array}, and {@code tuple}
+     * ({@code BIP038-D7}, {@code BIP059}).
+     */
     record SequenceDestructure(
             TypeTest typeTest,
             boolean isArray,
+            boolean isTuple,
             Class<?> arrayClass,
             PrimitiveKind elemKind,
+            List<PrimitiveKind> elemKinds,
             List<HirPattern> elemPatterns,
             boolean hasRest,
             HirVar restVar,
             int line)
             implements HirPattern {
+        public SequenceDestructure(
+                TypeTest typeTest,
+                boolean isArray,
+                Class<?> arrayClass,
+                PrimitiveKind elemKind,
+                List<HirPattern> elemPatterns,
+                boolean hasRest,
+                HirVar restVar,
+                int line) {
+            this(
+                    typeTest,
+                    isArray,
+                    false,
+                    arrayClass,
+                    elemKind,
+                    List.of(),
+                    elemPatterns,
+                    hasRest,
+                    restVar,
+                    line);
+        }
+
         public SequenceDestructure {
             elemKind = elemKind != null ? elemKind : PrimitiveKind.NONE;
+            elemKinds = elemKinds != null ? List.copyOf(elemKinds) : List.of();
             elemPatterns = List.copyOf(elemPatterns);
+        }
+
+        public PrimitiveKind elemKindAt(int index) {
+            return index >= 0 && index < elemKinds.size() ? elemKinds.get(index) : elemKind;
         }
     }
 }

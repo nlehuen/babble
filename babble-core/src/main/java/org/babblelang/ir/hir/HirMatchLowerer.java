@@ -269,11 +269,21 @@ final class HirMatchLowerer {
             HirVar restVar = pat.restBinding() != null ? builder.hirVar(pat.restBinding()) : null;
             HirPattern.TypeTest tt =
                     sd.typeTest() != null ? lowerTypeTest(sd.typeTest(), line) : null;
+            List<PrimitiveKind> elemKinds = List.of();
+            if (sd.isTuple() && !pat.elementTypes().isEmpty()) {
+                List<PrimitiveKind> kinds = new ArrayList<>(pat.elementTypes().size());
+                for (org.babblelang.analysis.model.Type et : pat.elementTypes()) {
+                    kinds.add(PrimitiveKind.of(et));
+                }
+                elemKinds = kinds;
+            }
             return new HirPattern.SequenceDestructure(
                     tt,
                     sd.isArray(),
+                    sd.isTuple(),
                     sd.arrayClass(),
                     sd.elemKind(),
+                    elemKinds,
                     elemPats,
                     sd.hasRest(),
                     restVar,

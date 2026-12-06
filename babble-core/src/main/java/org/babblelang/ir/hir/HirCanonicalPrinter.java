@@ -1166,7 +1166,7 @@ public final class HirCanonicalPrinter {
                 sb.append(')');
             }
             case HirPattern.SequenceDestructure sd -> {
-                sb.append(sd.isArray() ? "(array-pat" : "(list-pat");
+                sb.append(sd.isTuple() ? "(tuple-pat" : sd.isArray() ? "(array-pat" : "(list-pat");
                 for (HirPattern ep : sd.elemPatterns()) {
                     sb.append(' ');
                     printPattern(sb, ep, norm, indent);
@@ -1194,6 +1194,9 @@ public final class HirCanonicalPrinter {
             StringBuilder sb, List<HirCallArg> args, ScopeNormalizer norm, int indent) {
         for (HirCallArg arg : args) {
             sb.append(' ');
+            if (arg.spread()) {
+                sb.append("...");
+            }
             if (arg.name() != null) {
                 sb.append(arg.name()).append('=');
             }

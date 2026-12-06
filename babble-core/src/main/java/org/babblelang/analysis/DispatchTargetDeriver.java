@@ -547,6 +547,12 @@ final class DispatchTargetDeriver {
                         cb.ownerTypeDeclId(),
                         cb.delegatedCtorIndex(),
                         spreadAdapts);
+        if (binding != null
+                && binding.isPackRest()
+                && !(cb.targetCallableId() > 0
+                        && tree.callable(cb.targetCallableId()).packRestIndex() >= 0)) {
+            binding = null;
+        }
         if (binding != null) {
             lowering.setArgumentBinding(cb.nodeId(), binding);
             sink.onArgumentBinding(cb.astOrigin(), binding);
@@ -580,6 +586,9 @@ final class DispatchTargetDeriver {
         }
         LoweringTargets.ArgumentBinding binding =
                 deriveArgumentBinding(callee, cm.args(), cm.nodeId(), false, -1, -1, spreadAdapts);
+        if (binding != null && binding.isPackRest()) {
+            binding = null;
+        }
         if (binding != null) {
             lowering.setArgumentBinding(cm.nodeId(), binding);
             sink.onArgumentBinding(cm.astOrigin(), binding);
@@ -730,6 +739,9 @@ final class DispatchTargetDeriver {
         }
         LoweringTargets.ArgumentBinding binding =
                 deriveArgumentBinding(callee, cs.args(), cs.nodeId(), false, -1, -1, spreadAdapts);
+        if (binding != null && binding.isPackRest()) {
+            binding = null;
+        }
         if (binding != null) {
             lowering.setArgumentBinding(cs.nodeId(), binding);
             sink.onArgumentBinding(cs.astOrigin(), binding);
@@ -789,6 +801,9 @@ final class DispatchTargetDeriver {
         }
         LoweringTargets.ArgumentBinding binding =
                 deriveArgumentBinding(callee, iv.args(), iv.nodeId(), false, -1, -1, spreadAdapts);
+        if (binding != null && binding.isPackRest()) {
+            binding = null;
+        }
         if (binding != null) {
             lowering.setArgumentBinding(iv.nodeId(), binding);
             sink.onArgumentBinding(iv.astOrigin(), binding);

@@ -22,12 +22,54 @@ public record HirFunction(
         int requiredParams,
         int keywordOnlyStart,
         int restIndex,
+        int packRestIndex,
         PrimitiveKind returnKind,
         int bodyWideningRank,
         EffectSet effects,
         List<HirExpr> body,
         int line) {
     public static final int MAX_SPREAD = 8;
+
+    public HirFunction(
+            int id,
+            String name,
+            String jvmMethodName,
+            int ownerClassId,
+            String memberName,
+            boolean namespaceScope,
+            String[] declaredNames,
+            List<HirVar> declaredVars,
+            List<HirVar> capturedVars,
+            List<HirParam> params,
+            int requiredParams,
+            int keywordOnlyStart,
+            int restIndex,
+            PrimitiveKind returnKind,
+            int bodyWideningRank,
+            EffectSet effects,
+            List<HirExpr> body,
+            int line) {
+        this(
+                id,
+                name,
+                jvmMethodName,
+                ownerClassId,
+                memberName,
+                namespaceScope,
+                declaredNames,
+                declaredVars,
+                capturedVars,
+                params,
+                requiredParams,
+                keywordOnlyStart,
+                restIndex,
+                -1,
+                returnKind,
+                bodyWideningRank,
+                effects,
+                body,
+                line);
+    }
 
     public HirFunction {
         declaredNames = declaredNames != null ? declaredNames.clone() : new String[0];
@@ -41,6 +83,14 @@ public record HirFunction(
 
     public boolean isCompiledClassMethod() {
         return ownerClassId >= 0;
+    }
+
+    /**
+     * Rest parameter index for either a homogeneous {@code ...x} or a pack rest {@code ...x:
+     * Args...}.
+     */
+    public int effectiveRestIndex() {
+        return restIndex >= 0 ? restIndex : packRestIndex;
     }
 
     public String[] paramNames() {
@@ -115,6 +165,7 @@ public record HirFunction(
                 requiredParams,
                 keywordOnlyStart,
                 restIndex,
+                packRestIndex,
                 returnKind,
                 bodyWideningRank,
                 effects,
@@ -138,6 +189,7 @@ public record HirFunction(
                 requiredParams,
                 keywordOnlyStart,
                 restIndex,
+                packRestIndex,
                 returnKind,
                 bodyWideningRank,
                 effects,
@@ -165,6 +217,7 @@ public record HirFunction(
                 requiredParams,
                 keywordOnlyStart,
                 restIndex,
+                packRestIndex,
                 returnKind,
                 newBodyWideningRank,
                 effects,

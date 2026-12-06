@@ -1218,6 +1218,7 @@ public final class InlinePass implements HirPass {
                     HirFunction lambda = module.function(fref.functionId());
                     if (lambda != null
                             && !lambda.isCompiledClassMethod()
+                            && lambda.effectiveRestIndex() < 0
                             && lambda.params().size() == na.size()
                             && allPositionalArgs(na)
                             && (lambda.hasSpec() || lambda.isSpread())) {
@@ -1730,8 +1731,10 @@ public final class InlinePass implements HirPass {
                 yield new HirPattern.SequenceDestructure(
                         sd.typeTest(),
                         sd.isArray(),
+                        sd.isTuple(),
                         sd.arrayClass(),
                         sd.elemKind(),
+                        sd.elemKinds(),
                         neps,
                         sd.hasRest(),
                         mappedRest,
@@ -1860,7 +1863,7 @@ public final class InlinePass implements HirPass {
 
     private static boolean allPositionalArgs(List<HirCallArg> args) {
         for (HirCallArg a : args) {
-            if (a.name() != null) {
+            if (a.name() != null || a.spread()) {
                 return false;
             }
         }

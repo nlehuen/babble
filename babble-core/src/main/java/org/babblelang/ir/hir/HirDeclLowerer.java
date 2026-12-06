@@ -330,6 +330,7 @@ final class HirDeclLowerer {
                     fn.requiredParams(),
                     fn.keywordOnlyStart(),
                     fn.restIndex(),
+                    fn.packRestIndex(),
                     builder.lowering.callableReturnKind(cid),
                     builder.normalizeWidenRank(HirBuilder.outerWidenRank(fn.body())),
                     builder.lowering.callableEffects(cid),

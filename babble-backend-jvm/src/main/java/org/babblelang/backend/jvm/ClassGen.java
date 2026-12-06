@@ -787,7 +787,7 @@ final class ClassGen {
                     m.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
                     m.visitVarInsn(ALOAD, 1);
                     if (fn.hasSpec()
-                            && fn.restIndex() == sig.restIndex()
+                            && fn.effectiveRestIndex() == sig.restIndex()
                             && ifaceCount <= fnCount
                             && allOptionalFrom(fn, ifaceCount)) {
                         List<HirParam> params = fn.params();
@@ -809,7 +809,7 @@ final class ClassGen {
                         emitAdaptKind(m, fn.returnKind(), sig.returnKind());
                         m.visitInsn(returnInsn(sig.returnKind()));
                     } else if (fn.isSpread()
-                            && fn.restIndex() == sig.restIndex()
+                            && fn.effectiveRestIndex() == sig.restIndex()
                             && ifaceCount <= fnCount) {
                         m.visitInsn(ACONST_NULL);
                         for (int i = 0; i < ifaceCount; i++) {
@@ -1159,7 +1159,7 @@ final class ClassGen {
                 m.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
                 m.visitVarInsn(ALOAD, rtSlot);
                 if (fn.hasSpec()
-                        && fn.restIndex() < 0
+                        && fn.effectiveRestIndex() < 0
                         && paramTypes.length <= fnCount
                         && allOptionalFrom(fn, paramTypes.length)) {
                     List<HirParam> params = fn.params();
@@ -1189,7 +1189,9 @@ final class ClassGen {
                             methodSpecDescriptor(fn),
                             false);
                     emitReturnToJava(m, fn.returnKind(), retType, descText, rtSlot);
-                } else if (fn.isSpread() && fn.restIndex() < 0 && paramTypes.length <= fnCount) {
+                } else if (fn.isSpread()
+                        && fn.effectiveRestIndex() < 0
+                        && paramTypes.length <= fnCount) {
                     List<HirParam> params = fn.params();
                     m.visitInsn(ACONST_NULL);
                     for (int i = 0; i < paramTypes.length; i++) {

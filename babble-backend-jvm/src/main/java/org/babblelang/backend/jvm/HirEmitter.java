@@ -571,12 +571,7 @@ final class HirEmitter {
             case HirExpr.InterfaceCall c -> calls.emitInterfaceCall(c);
             case HirExpr.JavaConstructorCall c -> calls.emitJavaConstructorCall(c);
             case HirExpr.JavaMethodCall c -> calls.emitJavaMethodCall(c);
-            case HirExpr.CoreMethodCall c ->
-                    throw new IllegalStateException(
-                            "CoreMethodCall is only emitted for non-JVM targets: "
-                                    + c.coreKind()
-                                    + "."
-                                    + c.memberName());
+            case HirExpr.CoreMethodCall c -> calls.emitCoreMethodCall(c);
             case HirExpr.SafeCall c -> calls.emitSafeCall(c);
             case HirExpr.DynamicCall c -> calls.emitDynamicCall(c);
             case HirExpr.MakeOverloadSet m -> calls.emitMakeOverloadSet(m);
@@ -734,7 +729,7 @@ final class HirEmitter {
         boolean spread = fn.isSpread();
         boolean spec = fn.hasSpec();
         boolean hasOptMask = spec && fn.hasOptionalMask();
-        int restIndex = fn.restIndex();
+        int restIndex = fn.effectiveRestIndex();
         String[] paramChecks = paramChecks(fn);
         Type bodyType = Type.getMethodType(BODY_DESCRIPTOR);
         mv.visitInvokeDynamicInsn(
@@ -843,7 +838,7 @@ final class HirEmitter {
         String[] checks = new String[fn.params().size()];
         boolean any = false;
         for (int i = 0; i < checks.length; i++) {
-            String checked = i == fn.restIndex() ? null : fn.params().get(i).checkedType();
+            String checked = i == fn.effectiveRestIndex() ? null : fn.params().get(i).checkedType();
             checks[i] = checked != null ? checked : "";
             any |= checked != null;
         }

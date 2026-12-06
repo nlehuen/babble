@@ -55,7 +55,8 @@ public final class CoreCollections {
                     "sortedset", new CoreConstructor("sortedset", SortedSet.class),
                     "map", new CoreConstructor("map", Map.class),
                     "sortedmap", new CoreConstructor("sortedmap", SortedMap.class),
-                    "entry", new CoreConstructor("entry", Map.Entry.class));
+                    "entry", new CoreConstructor("entry", Map.Entry.class),
+                    "tuple", new CoreConstructor("tuple", Tuple.class));
 
     private CoreCollections() {}
 
@@ -315,6 +316,9 @@ public final class CoreCollections {
         int count = args.length;
         String n0 = names != null && count > 0 ? names[0] : null;
         String n1 = names != null && count > 1 ? names[1] : null;
+        if ("tuple".equals(kind)) {
+            return Tuple.of(args);
+        }
         if ("entry".equals(kind)) {
             if (count == 2) {
                 Object key = "value".equals(n0) && "key".equals(n1) ? args[1] : args[0];

@@ -71,6 +71,10 @@ final class CallEmitter {
         coreCollections.emitCoreCollectionCall(c);
     }
 
+    void emitCoreMethodCall(HirExpr.CoreMethodCall c) {
+        coreCollections.emitCoreMethodCall(c);
+    }
+
     void emitSpreadAdapt(HirExpr.SpreadAdapt expr) {
         overloads.emitSpreadAdapt(expr);
     }
@@ -899,7 +903,9 @@ final class CallEmitter {
                 false);
 
         mv.visitVarInsn(ALOAD, mc.rtLocal);
-        if (sig != null
+        boolean hasTupleSpread = binding == null && hasTupleSpread(parameters);
+        if (!hasTupleSpread
+                && sig != null
                 && names == null
                 && (binding != null
                         ? binding.paramCount() == sig.parameterKinds().length
@@ -938,7 +944,7 @@ final class CallEmitter {
                 emitInvokeDynamicCall(mv, mc, effective, lineNumber);
                 return;
             }
-        } else if (parameters.size() <= HirFunction.MAX_SPREAD) {
+        } else if (!hasTupleSpread && parameters.size() <= HirFunction.MAX_SPREAD) {
             if (names != null) {
                 emitter.getStringArray(names);
             } else {
@@ -982,6 +988,32 @@ final class CallEmitter {
         if (binding != null) {
             emitBoundArgumentsArray(callArgExprs(args), binding);
             mv.visitInsn(ACONST_NULL);
+        } else if (hasTupleSpread(args)) {
+            MethodEmitContext mc = ctx();
+            int rawSlot = mc.newLocal();
+            emitArgumentsArray(args);
+            mv.visitVarInsn(ASTORE, rawSlot);
+            mv.visitVarInsn(ALOAD, rawSlot);
+            emitSpreadMask(mv, args);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    SPREADS,
+                    "expandArgs",
+                    "([Ljava/lang/Object;[Z)[Ljava/lang/Object;",
+                    false);
+            if (names != null) {
+                emitter.getStringArray(names);
+                mv.visitVarInsn(ALOAD, rawSlot);
+                emitSpreadMask(mv, args);
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        SPREADS,
+                        "expandNames",
+                        "([Ljava/lang/String;[Ljava/lang/Object;[Z)[Ljava/lang/String;",
+                        false);
+            } else {
+                mv.visitInsn(ACONST_NULL);
+            }
         } else {
             emitArgumentsArray(args);
             if (names != null) {
@@ -989,6 +1021,26 @@ final class CallEmitter {
             } else {
                 mv.visitInsn(ACONST_NULL);
             }
+        }
+    }
+
+    private static boolean hasTupleSpread(List<HirCallArg> args) {
+        for (HirCallArg a : args) {
+            if (a.spread()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void emitSpreadMask(MethodVisitor mv, List<HirCallArg> args) {
+        ConstantPool.pushInt(mv, args.size());
+        mv.visitIntInsn(NEWARRAY, T_BOOLEAN);
+        for (int i = 0; i < args.size(); i++) {
+            mv.visitInsn(DUP);
+            ConstantPool.pushInt(mv, i);
+            mv.visitInsn(args.get(i).spread() ? ICONST_1 : ICONST_0);
+            mv.visitInsn(BASTORE);
         }
     }
 
@@ -1193,6 +1245,57 @@ final class CallEmitter {
         int[] restArgs = binding.restArgs();
         boolean[] isSpread = binding.restArgIsSpread();
         int n = restArgs.length;
+        if (binding.isPackRest()) {
+            String tupleCls = RUNTIME + "Tuple";
+            if (n == 0) {
+                mv.visitFieldInsn(GETSTATIC, tupleCls, "EMPTY", "L" + tupleCls + ";");
+            } else if (n == 1 && isSpread[0]) {
+                mv.visitVarInsn(ALOAD, tempLocals[restArgs[0]]);
+                mv.visitTypeInsn(CHECKCAST, tupleCls);
+            } else {
+                ConstantPool.pushInt(mv, n);
+                mv.visitTypeInsn(ANEWARRAY, OBJECT);
+                for (int k = 0; k < n; k++) {
+                    mv.visitInsn(DUP);
+                    ConstantPool.pushInt(mv, k);
+                    loadKindOn(mv, argKinds[restArgs[k]], tempLocals[restArgs[k]]);
+                    boxOn(mv, argKinds[restArgs[k]]);
+                    mv.visitInsn(AASTORE);
+                }
+                if (!anyTrue(isSpread)) {
+                    mv.visitMethodInsn(
+                            INVOKESTATIC,
+                            tupleCls,
+                            "ofTrusted",
+                            "([Ljava/lang/Object;)L" + tupleCls + ";",
+                            false);
+                } else {
+                    ConstantPool.pushInt(mv, n);
+                    mv.visitIntInsn(NEWARRAY, T_BOOLEAN);
+                    for (int k = 0; k < n; k++) {
+                        mv.visitInsn(DUP);
+                        ConstantPool.pushInt(mv, k);
+                        mv.visitInsn(isSpread[k] ? ICONST_1 : ICONST_0);
+                        mv.visitInsn(BASTORE);
+                    }
+                    mv.visitMethodInsn(
+                            INVOKESTATIC,
+                            tupleCls,
+                            "ofParts",
+                            "([Ljava/lang/Object;[Z)L" + tupleCls + ";",
+                            false);
+                }
+            }
+            if (wrapPackedRest) {
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        SPREADS,
+                        "packedRest",
+                        "(Ljava/lang/Iterable;)Ljava/lang/Object;",
+                        false);
+            }
+            return;
+        }
         if (n == 0) {
             mv.visitFieldInsn(GETSTATIC, ARGUMENTS_VIEW, "EMPTY", "L" + ARGUMENTS_VIEW + ";");
         } else if (n == 1 && isSpread[0]) {

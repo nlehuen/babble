@@ -8,6 +8,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirPattern;
@@ -1071,5 +1072,57 @@ final class HirConstFolder {
 
     private static boolean isFloatOrDouble(Object v) {
         return v instanceof Double || v instanceof Float;
+    }
+
+    /**
+     * Folds {@code tuple(...).size()} and {@code tuple(...).get(k)} on pure tuple literals ({@code
+     * BIP059}).
+     */
+    static HirExpr tryFoldCoreMethodCall(HirExpr.CoreMethodCall cm, HirModule module) {
+        if (!"tuple".equals(cm.coreKind())
+                || cm.meta().checkedType() != null
+                || cm.meta().wideningRank() >= 0) {
+            return null;
+        }
+        HirExpr recv = HirRewriter.unwrapTransparent(cm.receiver());
+        if (!(recv instanceof HirExpr.CoreCollectionCall cc)
+                || !"tuple".equals(cc.collectionKind())) {
+            return null;
+        }
+        List<HirCallArg> elems = cc.args();
+        for (HirCallArg a : elems) {
+            if (a.spread()) {
+                return null;
+            }
+        }
+        if ("size".equals(cm.memberName()) && cm.args().isEmpty()) {
+            for (HirCallArg a : elems) {
+                if (!HirPurity.isPureNothrowTerminating(a.value(), module)) {
+                    return null;
+                }
+            }
+            return new HirExpr.Const(elems.size(), cm.meta().withKind(PrimitiveKind.INT));
+        }
+        if ("get".equals(cm.memberName()) && cm.args().size() == 1) {
+            Long idx = asIntegral(HirRewriter.unwrapTransparent(cm.args().get(0)));
+            if (idx == null || idx < 0 || idx >= elems.size()) {
+                return null;
+            }
+            int k = idx.intValue();
+            for (int i = 0; i < elems.size(); i++) {
+                if (i != k && !HirPurity.isPureNothrowTerminating(elems.get(i).value(), module)) {
+                    return null;
+                }
+            }
+            HirExpr chosen = elems.get(k).value();
+            PrimitiveKind targetKind = cm.meta().kind();
+            if (chosen.meta().kind() == targetKind && chosen.meta().wideningRank() < 0) {
+                return chosen;
+            }
+            if (targetKind == PrimitiveKind.NONE || chosen.meta().kind() == PrimitiveKind.NONE) {
+                return new HirExpr.Convert(chosen, targetKind, cm.meta());
+            }
+        }
+        return null;
     }
 }

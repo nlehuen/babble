@@ -142,8 +142,10 @@ final class HirTreeRewrite {
                         : new HirPattern.SequenceDestructure(
                                 sd.typeTest(),
                                 sd.isArray(),
+                                sd.isTuple(),
                                 sd.arrayClass(),
                                 sd.elemKind(),
+                                sd.elemKinds(),
                                 eps,
                                 sd.hasRest(),
                                 sd.restVar(),

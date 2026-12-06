@@ -182,7 +182,7 @@ final class HirNameInitAnalysis {
                             HirExpr nv = rewriteExpr(a.value(), ctorDefs);
                             if (nv != a.value()) {
                                 if (delCopy == null) delCopy = new ArrayList<>(cDel);
-                                delCopy.set(di, new HirCallArg(a.name(), nv));
+                                delCopy.set(di, a.withValue(nv));
                             }
                         }
                         if (delCopy != null) cDel = delCopy;
@@ -517,8 +517,10 @@ final class HirNameInitAnalysis {
                             : new HirPattern.SequenceDestructure(
                                     sd.typeTest(),
                                     sd.isArray(),
+                                    sd.isTuple(),
                                     sd.arrayClass(),
                                     sd.elemKind(),
+                                    sd.elemKinds(),
                                     neps,
                                     sd.hasRest(),
                                     sd.restVar(),

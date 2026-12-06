@@ -16,6 +16,7 @@ import org.objectweb.asm.MethodVisitor;
  */
 final class CoreCollectionEmitter {
     private static final String CORE_COLLECTIONS = RUNTIME + "CoreCollections";
+    private static final String TUPLE = RUNTIME + "Tuple";
     private static final String SORTED_SET_FROM_DESC =
             "(Ljava/lang/Iterable;Ljava/lang/Object;L"
                     + RUNTIME
@@ -43,7 +44,9 @@ final class CoreCollectionEmitter {
         String n1 = count > 1 ? params.get(1).name() : null;
         mc.line(c.meta().line());
 
-        if ("entry".equals(kind) && count == 2) {
+        if ("tuple".equals(kind)) {
+            emitTupleCreate(mv, params);
+        } else if ("entry".equals(kind) && count == 2) {
             int keyIdx = "value".equals(n0) && "key".equals(n1) ? 1 : 0;
             emitter.emitBoxed(params.get(keyIdx).value());
             emitter.emitBoxed(params.get(1 - keyIdx).value());
@@ -115,6 +118,100 @@ final class CoreCollectionEmitter {
                             + "ScriptRuntime;)Ljava/lang/Object;");
         }
         mc.stackKind = PrimitiveKind.NONE;
+        calls.finishCallCheck(c.meta());
+    }
+
+    private void emitTupleCreate(MethodVisitor mv, List<HirCallArg> params) {
+        if (params.isEmpty()) {
+            mv.visitFieldInsn(GETSTATIC, TUPLE, "EMPTY", "L" + TUPLE + ";");
+            return;
+        }
+        boolean anySpread = false;
+        for (HirCallArg a : params) {
+            if (a.spread()) {
+                anySpread = true;
+                break;
+            }
+        }
+        calls.emitArgumentsArray(params);
+        if (!anySpread) {
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    TUPLE,
+                    "ofTrusted",
+                    "([Ljava/lang/Object;)L" + TUPLE + ";",
+                    false);
+        } else {
+            ConstantPool.pushInt(mv, params.size());
+            mv.visitIntInsn(NEWARRAY, T_BOOLEAN);
+            for (int i = 0; i < params.size(); i++) {
+                mv.visitInsn(DUP);
+                ConstantPool.pushInt(mv, i);
+                mv.visitInsn(params.get(i).spread() ? ICONST_1 : ICONST_0);
+                mv.visitInsn(BASTORE);
+            }
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    TUPLE,
+                    "ofParts",
+                    "([Ljava/lang/Object;[Z)L" + TUPLE + ";",
+                    false);
+        }
+    }
+
+    void emitCoreMethodCall(HirExpr.CoreMethodCall c) {
+        if (!"tuple".equals(c.coreKind())) {
+            throw new IllegalStateException(
+                    "CoreMethodCall is only emitted for tuple on JVM: "
+                            + c.coreKind()
+                            + "."
+                            + c.memberName());
+        }
+        MethodEmitContext mc = emitter.ctx;
+        MethodVisitor mv = mc.mv;
+        emitter.emitBoxed(c.receiver());
+        mv.visitTypeInsn(CHECKCAST, TUPLE);
+        mc.line(c.meta().line());
+        switch (c.memberName()) {
+            case "size" -> {
+                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "size", "()I", false);
+                mc.stackKind = PrimitiveKind.INT;
+            }
+            case "get" -> {
+                emitter.emitAs(c.args().get(0), PrimitiveKind.INT);
+                mc.line(c.meta().line());
+                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "get", "(I)Ljava/lang/Object;", false);
+                mc.stackKind = PrimitiveKind.NONE;
+            }
+            case "iterator" -> {
+                mv.visitMethodInsn(
+                        INVOKEVIRTUAL, TUPLE, "iterator", "()Ljava/util/Iterator;", false);
+                mc.stackKind = PrimitiveKind.NONE;
+            }
+            case "equals" -> {
+                emitter.emitBoxed(c.args().get(0));
+                mc.line(c.meta().line());
+                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "equals", "(Ljava/lang/Object;)Z", false);
+                mc.stackKind = PrimitiveKind.BOOL;
+            }
+            case "hashCode" -> {
+                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "hashCode", "()I", false);
+                mc.stackKind = PrimitiveKind.INT;
+            }
+            case "toString" -> {
+                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "toString", "()Ljava/lang/String;", false);
+                mc.stackKind = PrimitiveKind.NONE;
+            }
+            case "compareTo" -> {
+                emitter.emitBoxed(c.args().get(0));
+                mv.visitTypeInsn(CHECKCAST, TUPLE);
+                mc.line(c.meta().line());
+                mv.visitMethodInsn(INVOKEVIRTUAL, TUPLE, "compareTo", "(L" + TUPLE + ";)I", false);
+                mc.stackKind = PrimitiveKind.INT;
+            }
+            default ->
+                    throw new IllegalStateException("Unsupported tuple method: " + c.memberName());
+        }
         calls.finishCallCheck(c.meta());
     }
 

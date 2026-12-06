@@ -325,6 +325,17 @@ public final class HirPurity {
                 EffectSet fx = c.meta().effects();
                 yield fx.isPure() && !fx.mutThis() && fx.isNothrow() && fx.terminating();
             }
+            case HirExpr.CoreCollectionCall c -> {
+                if (!"tuple".equals(c.collectionKind()) || c.meta().checkedType() != null) {
+                    yield false;
+                }
+                for (HirCallArg a : c.args()) {
+                    if (a.spread() || !isPureNothrowTerminating(a.value(), module, visitingFns)) {
+                        yield false;
+                    }
+                }
+                yield true;
+            }
             case HirExpr.CoreMethodCall c -> {
                 if (!isPureNothrowTerminating(c.receiver(), module, visitingFns)
                         || !allPureNothrowTerminating(c.args(), module, visitingFns)) {

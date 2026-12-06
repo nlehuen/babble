@@ -16,6 +16,90 @@ import java.util.RandomAccess;
 public final class Spreads {
     private Spreads() {}
 
+    /**
+     * Flattens tuple spread arguments ({@code f(a, ...t, b)}) into a positional argument array
+     * ({@code BIP059-D10}). Zero-copy when a single spread tuple is the sole argument.
+     */
+    public static Object[] expandArgs(Object[] rawArgs, boolean[] isSpread) {
+        if (rawArgs == null || rawArgs.length == 0) {
+            return Arguments.NONE;
+        }
+        if (rawArgs.length == 1
+                && isSpread != null
+                && isSpread.length > 0
+                && isSpread[0]
+                && rawArgs[0] instanceof Tuple t) {
+            return t.rawElements();
+        }
+        int total = 0;
+        for (int i = 0; i < rawArgs.length; i++) {
+            if (isSpread != null
+                    && i < isSpread.length
+                    && isSpread[i]
+                    && rawArgs[i] instanceof Tuple t) {
+                total += t.size();
+            } else {
+                total++;
+            }
+        }
+        if (total == 0) {
+            return Arguments.NONE;
+        }
+        Object[] out = new Object[total];
+        int pos = 0;
+        for (int i = 0; i < rawArgs.length; i++) {
+            if (isSpread != null
+                    && i < isSpread.length
+                    && isSpread[i]
+                    && rawArgs[i] instanceof Tuple t) {
+                Object[] elems = t.rawElements();
+                System.arraycopy(elems, 0, out, pos, elems.length);
+                pos += elems.length;
+            } else {
+                out[pos++] = rawArgs[i];
+            }
+        }
+        return out;
+    }
+
+    /** Expands {@code rawNames} to align with {@link #expandArgs(Object[], boolean[])}. */
+    public static String[] expandNames(String[] rawNames, Object[] rawArgs, boolean[] isSpread) {
+        if (rawNames == null) {
+            return null;
+        }
+        int total = 0;
+        for (int i = 0; i < rawArgs.length; i++) {
+            if (isSpread != null
+                    && i < isSpread.length
+                    && isSpread[i]
+                    && rawArgs[i] instanceof Tuple t) {
+                total += t.size();
+            } else {
+                total++;
+            }
+        }
+        String[] out = new String[total];
+        int pos = 0;
+        for (int i = 0; i < rawArgs.length; i++) {
+            if (isSpread != null
+                    && i < isSpread.length
+                    && isSpread[i]
+                    && rawArgs[i] instanceof Tuple t) {
+                pos += t.size();
+            } else {
+                out[pos++] = rawNames[i];
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Wraps trailing pack arguments (with optional tuple spreads) for a {@code packRest} callee.
+     */
+    public static ArgumentsView.PackedRest packTupleRest(Object[] items, boolean[] spreads) {
+        return new ArgumentsView.PackedRest(Tuple.ofParts(items, spreads));
+    }
+
     /** Adapts an {@link Iterable} or JVM array to a read-only {@link Iterable} without copying. */
     public static Iterable<?> asIterable(Object source) {
         Object unwrapped = Values.unwrap(source);

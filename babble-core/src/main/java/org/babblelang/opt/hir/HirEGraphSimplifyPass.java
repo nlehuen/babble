@@ -324,6 +324,13 @@ public final class HirEGraphSimplifyPass implements HirPass {
                 return folded;
             }
         }
+        if (cur instanceof HirExpr.CoreMethodCall cm) {
+            HirExpr folded = HirConstFolder.tryFoldCoreMethodCall(cm, module);
+            if (folded != null) {
+                rewrites[0]++;
+                return folded;
+            }
+        }
 
         if (cur instanceof HirExpr.EnumOp eo) {
             HirExpr folded = HirEnumOpt.tryFoldEnumOp(eo, module);
