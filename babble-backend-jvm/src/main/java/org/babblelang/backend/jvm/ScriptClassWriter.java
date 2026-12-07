@@ -121,7 +121,7 @@ final class ScriptClassWriter extends ClassWriter {
             String supElem = arrayElemInternalName(superInternal.substring(1));
             String subElem = arrayElemInternalName(subInternal.substring(1));
             if (supElem == null || subElem == null) {
-                return superInternal.equals(subInternal);
+                return false;
             }
             return isJvmAssignable(supElem, subElem);
         }

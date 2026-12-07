@@ -1401,7 +1401,6 @@ public final class WasmObjectSystem {
         }
 
         // 2. Initialize $VTable & $ClassVal globals for all classes
-        int ifaceCount = allIfaces.size();
         for (ClassInfo ci : allClasses) {
             c.i32Const(ci.classId);
             rt.emitStringLit(c, ci.shape.name());
