@@ -194,12 +194,17 @@ final class ClassGen {
     private Map<Integer, org.babblelang.ir.hir.HirExpr.Def> staticMethodDefs() {
         if (staticMethodDefs == null) {
             staticMethodDefs = new HashMap<>();
-            if (cls.hasFastConstructors() || cls.isEnum()) {
+            if (cls.hasFastConstructors()
+                    || cls.isEnum()
+                    || (!cls.isObject()
+                            && cls.allDefFieldsFinalSafe()
+                            && canUseFinalHeaderInit(cls))) {
                 for (org.babblelang.ir.hir.HirExpr stmt : cls.body()) {
                     if (stmt instanceof org.babblelang.ir.hir.HirExpr.Def d
                             && d.target().kind() == LoweringTargets.DefKind.MEMBER
                             && shape.isMethod(d.target().index())
-                            && isPureStaticMethodDefValue(d.value())) {
+                            && !shape.isMutable(d.target().index())
+                            && isPureStaticMethodDefValue(d.value(), emitter.module)) {
                         staticMethodDefs.put(d.target().index(), d);
                     }
                 }
@@ -208,14 +213,20 @@ final class ClassGen {
         return staticMethodDefs;
     }
 
-    private static boolean isPureStaticMethodDefValue(org.babblelang.ir.hir.HirExpr value) {
-        if (value instanceof org.babblelang.ir.hir.HirExpr.FunctionRef) {
-            return true;
+    private static boolean isPureStaticMethodDefValue(
+            org.babblelang.ir.hir.HirExpr value, org.babblelang.ir.hir.HirModule module) {
+        if (value instanceof org.babblelang.ir.hir.HirExpr.FunctionRef ref) {
+            HirFunction fn = module.function(ref.functionId());
+            return fn != null && fn.isCompiledClassMethod() && fn.capturedVars().isEmpty();
         }
         if (value instanceof org.babblelang.ir.hir.HirExpr.MakeOverloadSet mos
                 && !mos.operands().isEmpty()) {
             for (org.babblelang.ir.hir.HirExpr op : mos.operands()) {
-                if (!(op instanceof org.babblelang.ir.hir.HirExpr.FunctionRef)) {
+                if (!(op instanceof org.babblelang.ir.hir.HirExpr.FunctionRef ref)) {
+                    return false;
+                }
+                HirFunction fn = module.function(ref.functionId());
+                if (fn == null || !fn.isCompiledClassMethod() || !fn.capturedVars().isEmpty()) {
                     return false;
                 }
             }

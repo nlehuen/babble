@@ -843,12 +843,13 @@ final class AeGraphBuilder {
 
     Res freshOpaqueRes(HirExpr expr, PrimitiveKind kind, boolean droppable, AeGraphState state) {
         boolean isStr = expr != null && expr.meta().stringType();
+        boolean nonNull = kind.isPrimitive() || (expr != null && expr.meta().nonNull());
         int id =
                 state.graph.addOpaque(
                         null,
                         kind,
                         droppable,
-                        false,
+                        nonNull,
                         kind.isPrimitive() || isStr,
                         expr != null ? expr.meta().bounds() : null);
         if (expr != null) {
@@ -863,7 +864,7 @@ final class AeGraphBuilder {
                         null,
                         expr.meta().kind(),
                         false,
-                        false,
+                        expr.meta().kind().isPrimitive() || expr.meta().nonNull(),
                         expr.meta().kind().isPrimitive() || expr.meta().stringType(),
                         expr.meta().bounds());
         putSubExpr(pinnedId, expr, 1, false);

@@ -9,7 +9,7 @@ import org.babblelang.effects.Effect;
 
 /**
  * Per-expression static metadata carried on every {@link HirExpr} node ({@code BIP014-I1}, {@code
- * BIP062-D7}).
+ * BIP061-I2}, {@code BIP062-D7}).
  *
  * <p>Carries a full file-aware {@link SourceSpan} and optional {@link InlineSite} provenance chain
  * alongside type, effect, capability, and value-range metadata while preserving {@link #line()} for
@@ -27,12 +27,41 @@ public record ExprMeta(
         boolean frozen,
         boolean unique,
         IntBounds bounds,
-        boolean valueIdentity) {
-
+        boolean valueIdentity,
+        boolean nonNull) {
     public ExprMeta {
         span = span != null ? span : SourceSpan.UNKNOWN;
         kind = kind != null ? kind : PrimitiveKind.NONE;
         effects = effects != null ? effects : EffectSet.EMPTY;
+    }
+
+    public ExprMeta(
+            int line,
+            PrimitiveKind kind,
+            int wideningRank,
+            String checkedType,
+            EffectSet effects,
+            boolean deeplyImmutable,
+            boolean stringType,
+            boolean frozen,
+            boolean unique,
+            IntBounds bounds,
+            boolean valueIdentity,
+            boolean nonNull) {
+        this(
+                SourceSpan.lineOnly(null, line),
+                null,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta(
@@ -59,7 +88,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                (kind != null && kind.isPrimitive()) || stringType);
     }
 
     public ExprMeta(
@@ -85,6 +115,7 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
+                (kind != null && kind.isPrimitive()) || stringType,
                 (kind != null && kind.isPrimitive()) || stringType);
     }
 
@@ -110,6 +141,7 @@ public record ExprMeta(
                 frozen,
                 unique,
                 null,
+                (kind != null && kind.isPrimitive()) || stringType,
                 (kind != null && kind.isPrimitive()) || stringType);
     }
 
@@ -133,6 +165,7 @@ public record ExprMeta(
                 false,
                 false,
                 null,
+                (kind != null && kind.isPrimitive()) || stringType,
                 (kind != null && kind.isPrimitive()) || stringType);
     }
 
@@ -143,11 +176,24 @@ public record ExprMeta(
     public static ExprMeta of(SourceSpan span, PrimitiveKind kind) {
         boolean imm = kind != null && kind.isPrimitive();
         return new ExprMeta(
-                span, null, kind, -1, null, EffectSet.EMPTY, imm, false, false, false, null, imm);
+                span,
+                null,
+                kind,
+                -1,
+                null,
+                EffectSet.EMPTY,
+                imm,
+                false,
+                false,
+                false,
+                null,
+                imm,
+                imm);
     }
 
     public static ExprMeta of(
             int line, PrimitiveKind kind, boolean deeplyImmutable, boolean stringType) {
+        boolean nn = (kind != null && kind.isPrimitive()) || stringType;
         return new ExprMeta(
                 SourceSpan.lineOnly(null, line),
                 null,
@@ -160,7 +206,8 @@ public record ExprMeta(
                 false,
                 false,
                 null,
-                (kind != null && kind.isPrimitive()) || stringType);
+                nn,
+                nn);
     }
 
     /** 1-based start line of {@link #span()} (0 if unknown). */
@@ -183,7 +230,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withSpan(SourceSpan newSpan) {
@@ -203,7 +251,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withInlineSite(InlineSite newInlineSite) {
@@ -222,7 +271,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withSpanAndInlineSite(SourceSpan newSpan, InlineSite newInlineSite) {
@@ -238,7 +288,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withKind(PrimitiveKind newKind) {
@@ -258,7 +309,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 kept,
-                valueIdentity || (newKind != null && newKind.isPrimitive()));
+                valueIdentity || (newKind != null && newKind.isPrimitive()),
+                nonNull || (newKind != null && newKind.isPrimitive()));
     }
 
     public ExprMeta withWideningRank(int newRank) {
@@ -274,7 +326,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withCheckedType(String newCheckedType) {
@@ -290,7 +343,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withFrozen(boolean newFrozen) {
@@ -306,7 +360,8 @@ public record ExprMeta(
                 newFrozen,
                 unique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withUnique(boolean newUnique) {
@@ -322,7 +377,8 @@ public record ExprMeta(
                 frozen,
                 newUnique,
                 bounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withBounds(IntBounds newBounds) {
@@ -341,7 +397,8 @@ public record ExprMeta(
                 frozen,
                 unique,
                 newBounds,
-                valueIdentity);
+                valueIdentity,
+                nonNull);
     }
 
     public ExprMeta withValueIdentity(boolean newValueIdentity) {
@@ -360,7 +417,28 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                newValueIdentity);
+                newValueIdentity,
+                nonNull);
+    }
+
+    public ExprMeta withNonNull(boolean newNonNull) {
+        if (nonNull == newNonNull) {
+            return this;
+        }
+        return new ExprMeta(
+                span,
+                inlineSite,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                valueIdentity,
+                newNonNull);
     }
 
     public ExprMeta withoutBounds() {

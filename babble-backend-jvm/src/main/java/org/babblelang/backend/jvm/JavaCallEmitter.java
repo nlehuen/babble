@@ -109,6 +109,45 @@ final class JavaCallEmitter {
         LoweringTargets.JavaCallTarget target = c.target();
         Method method = target.method();
         String owner = Type.getInternalName(method.getDeclaringClass());
+        Class<?>[] paramTypes = method.getParameterTypes();
+        boolean itf = method.getDeclaringClass().isInterface();
+        if (!target.varArgs()) {
+            if (target.isStatic()) {
+                if (!c.pureStaticReceiver()) {
+                    emitter.emitCheckedJavaReceiver(
+                            c.receiver(),
+                            c.receiverText(),
+                            c.selectorLine(),
+                            false,
+                            OBJECT,
+                            "notAScope",
+                            null);
+                    mv.visitInsn(POP);
+                }
+            } else {
+                emitter.emitCheckedJavaReceiver(
+                        c.receiver(),
+                        c.receiverText(),
+                        c.selectorLine(),
+                        target.unwrapReceiver(),
+                        owner,
+                        "notAScope",
+                        method.getDeclaringClass());
+            }
+            for (int i = 0; i < paramTypes.length; i++) {
+                emitter.emitJavaArgOnStack(c.args().get(i), paramTypes[i], ln);
+            }
+            mc.line(ln);
+            mv.visitMethodInsn(
+                    target.isStatic() ? INVOKESTATIC : (itf ? INVOKEINTERFACE : INVOKEVIRTUAL),
+                    owner,
+                    method.getName(),
+                    Type.getMethodDescriptor(method),
+                    itf);
+            emitter.emitJavaValueToBabbleStack(method.getReturnType());
+            calls.finishCallCheck(c.meta());
+            return;
+        }
         int recvLocal = -1;
         if (target.isStatic()) {
             if (!c.pureStaticReceiver()) {
@@ -134,9 +173,7 @@ final class JavaCallEmitter {
             recvLocal = mc.newLocal();
             mv.visitVarInsn(ASTORE, recvLocal);
         }
-        Class<?>[] paramTypes = method.getParameterTypes();
-        int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, target.varArgs(), ln);
-        boolean itf = method.getDeclaringClass().isInterface();
+        int[] argLocals = emitJavaArgsToLocals(c.args(), paramTypes, true, ln);
         mc.line(ln);
         if (!target.isStatic()) {
             mv.visitVarInsn(ALOAD, recvLocal);

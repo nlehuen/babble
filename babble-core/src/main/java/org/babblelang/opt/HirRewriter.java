@@ -34,6 +34,31 @@ public final class HirRewriter {
         if (expr == null) {
             return null;
         }
+        if (expr instanceof HirExpr.Binary b) {
+            HirExpr nl = transform.apply(b.left());
+            HirExpr nr = transform.apply(b.right());
+            return (nl == b.left() && nr == b.right())
+                    ? b
+                    : new HirExpr.Binary(b.op(), nl, nr, b.leftText(), b.rightText(), b.meta());
+        }
+        if (expr instanceof HirExpr.Unary u) {
+            HirExpr no = transform.apply(u.operand());
+            return no == u.operand() ? u : new HirExpr.Unary(u.op(), no, u.operandText(), u.meta());
+        }
+        if (expr instanceof HirExpr.Logic l) {
+            HirExpr nl = transform.apply(l.left());
+            HirExpr nr = transform.apply(l.right());
+            return (nl == l.left() && nr == l.right())
+                    ? l
+                    : new HirExpr.Logic(l.op(), nl, nr, l.meta());
+        }
+        if (expr instanceof HirExpr.VarRead || expr instanceof HirExpr.Const) {
+            return expr;
+        }
+        return rewriteChildrenSlow(expr, transform);
+    }
+
+    private static HirExpr rewriteChildrenSlow(HirExpr expr, UnaryOperator<HirExpr> transform) {
         return switch (expr) {
             case HirExpr.Const c -> c;
             case HirExpr.IntParseFallback f -> f;
@@ -193,19 +218,8 @@ public final class HirRewriter {
                         : new HirExpr.DynamicSelect(
                                 nr, s.receiverText(), s.memberName(), s.safe(), s.meta());
             }
-            case HirExpr.Unary u -> {
-                HirExpr no = transform.apply(u.operand());
-                yield no == u.operand()
-                        ? u
-                        : new HirExpr.Unary(u.op(), no, u.operandText(), u.meta());
-            }
-            case HirExpr.Binary b -> {
-                HirExpr nl = transform.apply(b.left());
-                HirExpr nr = transform.apply(b.right());
-                yield (nl == b.left() && nr == b.right())
-                        ? b
-                        : new HirExpr.Binary(b.op(), nl, nr, b.leftText(), b.rightText(), b.meta());
-            }
+            case HirExpr.Unary u -> u;
+            case HirExpr.Binary b -> b;
             case HirExpr.Range r -> {
                 HirExpr ns = transform.apply(r.start());
                 HirExpr ne = transform.apply(r.end());
@@ -220,13 +234,7 @@ public final class HirRewriter {
                                 r.enumTypeId(),
                                 r.meta());
             }
-            case HirExpr.Logic l -> {
-                HirExpr nl = transform.apply(l.left());
-                HirExpr nr = transform.apply(l.right());
-                yield (nl == l.left() && nr == l.right())
-                        ? l
-                        : new HirExpr.Logic(l.op(), nl, nr, l.meta());
-            }
+            case HirExpr.Logic l -> l;
             case HirExpr.Is i -> {
                 HirExpr nl = transform.apply(i.left());
                 yield nl == i.left()

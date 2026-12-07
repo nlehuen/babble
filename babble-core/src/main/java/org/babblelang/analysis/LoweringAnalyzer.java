@@ -241,6 +241,19 @@ final class LoweringAnalyzer {
             if (ctx.hasValueIdentity(type)) {
                 lowering.markExprValueIdentity(nid);
             }
+            boolean unverifiedJavaRef =
+                    !pk.isPrimitive()
+                            && ((expr instanceof TypedExpr.CallJava cj
+                                            && (cj.member() == null
+                                                    || cj.member().constructor() == null))
+                                    || expr instanceof TypedExpr.JavaFieldRead);
+            if (!unverifiedJavaRef
+                    && type != Type.ERROR
+                    && type != Type.NOTHING
+                    && type != Type.ANY
+                    && !TypeAlgebra.canBeNull(type)) {
+                lowering.markExprNonNull(nid);
+            }
             if (type == Type.STRING) {
                 lowering.markExprString(nid);
                 sink.onExpressionString(origin);

@@ -1010,11 +1010,12 @@ final class AssignAndMemberEmitter {
             PrimitiveKind mk = gen.memberKinds[idx];
             loadThisAs(g.receiver(), gen);
             if (mk.isPrimitive()) {
-                if (gen.primDefBits[idx] >= 0) {
-                    int recv = c.newLocal();
+                if (!g.definitelyDefined() && gen.primDefBits[idx] >= 0) {
+                    int recv = c.acquireTemp();
                     mv.visitVarInsn(ASTORE, recv);
                     gen.emitCheckDefined(mv, recv, idx, g.memberName(), ln);
                     mv.visitVarInsn(ALOAD, recv);
+                    c.releaseTemp(recv);
                 }
                 mv.visitFieldInsn(GETFIELD, gen.name, g.memberName(), jvmDescriptor(mk));
                 c.stackKind = mk;
@@ -1022,14 +1023,16 @@ final class AssignAndMemberEmitter {
                 return;
             }
             mv.visitFieldInsn(GETFIELD, gen.name, g.memberName(), "Ljava/lang/Object;");
-            mv.visitLdcInsn(g.memberName());
-            c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    CLASSES,
-                    "member",
-                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+            if (!g.definitelyDefined() && !gen.isFinalField(idx)) {
+                mv.visitLdcInsn(g.memberName());
+                c.line(ln);
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        CLASSES,
+                        "member",
+                        "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
+                        false);
+            }
         } else {
             emitter.emitBoxed(g.receiver());
             mv.visitLdcInsn(g.memberName());
@@ -1400,7 +1403,35 @@ final class AssignAndMemberEmitter {
     void loadThisAs(HirExpr thisExpr, ClassGen gen) {
         MethodEmitContext c = ctx();
         emitter.emitBoxed(thisExpr);
-        c.mv.visitTypeInsn(CHECKCAST, gen.name);
+        if (!isAlreadyKnownThisClass(thisExpr, gen, c)) {
+            c.mv.visitTypeInsn(CHECKCAST, gen.name);
+        }
         c.stackKind = PrimitiveKind.NONE;
+    }
+
+    private static boolean isAlreadyKnownThisClass(
+            HirExpr thisExpr, ClassGen gen, MethodEmitContext c) {
+        HirExpr u = thisExpr instanceof HirExpr.Narrow n ? n.operand() : thisExpr;
+        int expectedSlot = -1;
+        if (c.methodClass == gen && c.thizLocal == 0) {
+            expectedSlot = 0;
+        } else if (c.constructorClass == gen && c.typedThisLocal == 0) {
+            expectedSlot = 0;
+        }
+        if (expectedSlot < 0) {
+            return false;
+        }
+        if (u instanceof HirExpr.ThisRef tr) {
+            return tr.var() != null
+                    && !tr.var().cell()
+                    && Integer.valueOf(expectedSlot).equals(c.slots.get(tr.var().id()));
+        }
+        if (u instanceof HirExpr.VarRead vr) {
+            HirVar v = vr.var();
+            return v != null
+                    && !v.cell()
+                    && Integer.valueOf(expectedSlot).equals(c.slots.get(v.id()));
+        }
+        return false;
     }
 }
