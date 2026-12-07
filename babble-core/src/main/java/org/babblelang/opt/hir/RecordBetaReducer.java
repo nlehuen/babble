@@ -234,7 +234,8 @@ final class RecordBetaReducer {
                         g.meta().frozen(),
                         g.meta().unique(),
                         null,
-                        g.meta().valueIdentity());
+                        g.meta().valueIdentity(),
+                        g.meta().nonNull() && chosenArg.meta().nonNull());
         stmts.add(
                 new HirExpr.Def(
                         tmp.name(),
@@ -259,7 +260,8 @@ final class RecordBetaReducer {
                         g.meta().frozen(),
                         g.meta().unique(),
                         null,
-                        g.meta().valueIdentity());
+                        g.meta().valueIdentity(),
+                        g.meta().nonNull() && chosenArg.meta().nonNull());
         stmts.add(new HirExpr.VarRead(tmp, readMeta));
         return new HirExpr.Block(stmts, false, new String[0], temps, -1, g.meta());
     }

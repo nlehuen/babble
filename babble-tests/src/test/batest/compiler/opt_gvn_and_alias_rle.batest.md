@@ -146,7 +146,7 @@ assert(disjointUnique(Cell(4), Cell(1)) == 107)
 ;; hir -O0 fn=disjointUnique
 fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
   (def x (get-field var(a).v))
-  (set-field var(b).v 99:int)
+  (set-this-field var(b).v 99:int)
   (+:int (+:int var(x) (get-field var(a).v)) (get-field var(b).v))
 ```
 
@@ -154,7 +154,7 @@ fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
 ;; hir -O1 fn=disjointUnique
 fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
   (def x (get-field var(a).v))
-  (set-field var(b).v 99:int)
+  (set-this-field var(b).v 99:int)
   (+:int (+:int var(x) (get-field var(a).v)) (get-field var(b).v))
 ```
 
@@ -162,8 +162,8 @@ fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
 ;; hir -O2 fn=disjointUnique
 fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
   (def x (get-field var(a).v))
-  (set-field var(b).v 99:int)
-  (+:int (+:int var(x) var(x)) (get-field var(b).v))
+  (set-this-field var(b).v 99:int)
+  (+:int (+:int var(x) var(x)) 99:int)
 ```
 
 ## GVN collapses commutative Math.max and idempotent non-inlined Babble calls
@@ -253,7 +253,7 @@ assert(condWrite(true, Box(3)) == 13 and condWrite(false, Box(3)) == 6)
 ;; hir -O0 fn=condWrite
 fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
   (def before (get-field var(b).v))
-  (if var(flag) (box (block (set-field var(b).v 10:int))))
+  (if var(flag) (box (block (set-this-field var(b).v 10:int))))
   (+:int var(before) (get-field var(b).v))
 ```
 
@@ -261,7 +261,7 @@ fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
 ;; hir -O1 fn=condWrite
 fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
   (def before (get-field var(b).v))
-  (if var(flag) (box (set-field var(b).v 10:int)))
+  (if var(flag) (box (set-this-field var(b).v 10:int)))
   (+:int var(before) (get-field var(b).v))
 ```
 
@@ -269,7 +269,7 @@ fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
 ;; hir -O2 fn=condWrite
 fn condWrite (flag:bool, b:obj) -> int {nothrow unique}
   (def before (get-field var(b).v))
-  (if var(flag) (box (set-field var(b).v 10:int)))
+  (if var(flag) (box (set-this-field var(b).v 10:int)))
   (+:int var(before) (get-field var(b).v))
 ```
 
@@ -475,7 +475,7 @@ assert(run(freeze(L(3)), 4, B(0)) == 43)
 ;; hir -O0 fn=run
 fn run (m:obj, x:int, b:obj) -> int {unique}
   (def a (call-iface var(m).f (+:int var(x) 1:int)))
-  (set-field var(b).v 9:int)
+  (set-this-field var(b).v 9:int)
   (+:int (+:int (+:int var(a) (call-iface var(m).f (+:int var(x) 1:int))) (jcall String.length (+:obj (call-iface var(m).s) (call-iface var(m).s)))) (get-field var(b).v))
 ```
 
@@ -483,7 +483,7 @@ fn run (m:obj, x:int, b:obj) -> int {unique}
 ;; hir -O1 fn=run
 fn run (m:obj, x:int, b:obj) -> int {unique}
   (def a (call-iface var(m).f (+:int var(x) 1:int)))
-  (set-field var(b).v 9:int)
+  (set-this-field var(b).v 9:int)
   (+:int (+:int (+:int var(a) (call-iface var(m).f (+:int var(x) 1:int))) (jcall String.length (+:obj (call-iface var(m).s) (call-iface var(m).s)))) (get-field var(b).v))
 ```
 
@@ -491,10 +491,10 @@ fn run (m:obj, x:int, b:obj) -> int {unique}
 ;; hir -O2 fn=run
 fn run (m:obj, x:int, b:obj) -> int {unique}
   (def a (call-iface var(m).f (+:int var(x) 1:int)))
-  (set-field var(b).v 9:int)
+  (set-this-field var(b).v 9:int)
   (block
     (def $cse0 (call-iface var(m).s))
-    (+:int (+:int (+:int var(a) var(a)) (jcall String.length (+:obj var($cse0) var($cse0)))) (get-field var(b).v)))
+    (+:int (+:int (+:int var(a) var(a)) (jcall String.length (+:obj var($cse0) var($cse0)))) 9:int))
 ```
 
 ## InterfaceCall GVN: exception order preserved when two throwing calls share a statement
@@ -559,9 +559,9 @@ assert(run(B(1), C(2)) == 63)
 fn run (b:obj, c:obj) -> int {unique}
   (def g var(b))
   (def a (call-iface var(g).get))
-  (set-field var(b).x 20:int)
+  (set-this-field var(b).x 20:int)
   (def p (call-iface var(g).peek var(c)))
-  (set-field var(c).v 40:int)
+  (set-this-field var(c).v 40:int)
   (+:int (+:int (+:int var(a) (call-iface var(g).get)) var(p)) (call-iface var(g).peek var(c)))
 ```
 
@@ -570,9 +570,9 @@ fn run (b:obj, c:obj) -> int {unique}
 fn run (b:obj, c:obj) -> int {unique}
   (def g var(b))
   (def a (call-iface var(g).get))
-  (set-field var(b).x 20:int)
+  (set-this-field var(b).x 20:int)
   (def p (call-iface var(g).peek var(c)))
-  (set-field var(c).v 40:int)
+  (set-this-field var(c).v 40:int)
   (+:int (+:int (+:int var(a) (call-iface var(g).get)) var(p)) (call-iface var(g).peek var(c)))
 ```
 
@@ -580,9 +580,9 @@ fn run (b:obj, c:obj) -> int {unique}
 ;; hir -O2 fn=run
 fn run (b:obj, c:obj) -> int {unique}
   (def a (call-iface var(b).get))
-  (set-field var(b).x 20:int)
+  (set-this-field var(b).x 20:int)
   (def p (call-iface var(b).peek var(c)))
-  (set-field var(c).v 40:int)
+  (set-this-field var(c).v 40:int)
   (+:int (+:int (+:int var(a) (call-iface var(b).get)) var(p)) (call-iface var(b).peek var(c)))
 ```
 

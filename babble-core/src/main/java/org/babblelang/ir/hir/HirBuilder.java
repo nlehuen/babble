@@ -1207,8 +1207,7 @@ public final class HirBuilder {
                 immutableField = shape.isValue() || !shape.isMutable(fieldIdx);
                 defDefined =
                         shape.isHeaderParameterMember(fieldIdx)
-                                || (immutableField
-                                        && thisRef.insideMethod()
+                                || (thisRef.insideMethod()
                                         && lowering.isAllDefFieldsFinalSafe(clsDecl.id()));
             }
             if (clsDecl != null && clsDecl.typeDescriptor() != null) {
@@ -1264,23 +1263,86 @@ public final class HirBuilder {
                 return new HirExpr.ThisFieldInit(clsId, initMember, fw.fieldName(), value, meta);
             }
             int fieldIdx = compiledFieldIndex(thisRef, fw.fieldName());
+            boolean defDefined = false;
+            PrimitiveKind fk = PrimitiveKind.NONE;
+            String nominalDesc = null;
             if (clsId >= 0) {
                 TypedTypeDecl clsDecl = compiledClassDeclAt(thisRef);
                 ClassShape shape = clsDecl != null ? lowering.shape(clsDecl.id()) : null;
                 if (shape != null && shape.isValue()) {
                     fieldIdx = -1;
+                } else if (shape != null && fieldIdx >= 0) {
+                    defDefined =
+                            shape.isHeaderParameterMember(fieldIdx)
+                                    || (thisRef.insideMethod()
+                                            && lowering.isAllDefFieldsFinalSafe(clsDecl.id()));
+                    if (clsDecl.typeDescriptor() != null) {
+                        fk =
+                                clsDecl.typeDescriptor()
+                                        .memberKinds
+                                        .getOrDefault(fw.fieldName(), PrimitiveKind.NONE);
+                        nominalDesc =
+                                clsDecl.typeDescriptor()
+                                        .memberNominalDescriptors
+                                        .get(fw.fieldName());
+                    }
                 }
             }
             return new HirExpr.ThisFieldAssign(
                     lowerExpr(fw.receiver()),
+                    null,
                     clsId,
+                    null,
                     fieldIdx,
                     fw.fieldName(),
                     fw.compoundOp(),
                     value,
                     fieldTargetLabel(fw.receiverSpan(), fw.fieldName()),
                     tree.textOf(fw.valueSpan()),
+                    fk,
+                    nominalDesc,
+                    defDefined,
                     meta);
+        }
+        LoweringTargets.ClassFieldTarget classField = lowering.classFieldTarget(fw.nodeId());
+        if (classField != null) {
+            String recvText = receiverLabel(fw.receiverSpan());
+            Integer localClsId = localClassIdsByShapeId.get(classField.classTypeId());
+            if (localClsId != null) {
+                return new HirExpr.ThisFieldAssign(
+                        lowerExpr(fw.receiver()),
+                        recvText,
+                        localClsId,
+                        null,
+                        classField.memberIndex(),
+                        classField.memberName(),
+                        fw.compoundOp(),
+                        value,
+                        fieldTargetLabel(fw.receiverSpan(), fw.fieldName()),
+                        tree.textOf(fw.valueSpan()),
+                        classField.fieldKind(),
+                        classField.fieldJvmDescriptor(),
+                        classField.definitelyDefined(),
+                        meta);
+            }
+            String extJvm = allClassJvmNames.get(classField.classTypeId());
+            if (extJvm != null && classField.definitelyDefined()) {
+                return new HirExpr.ThisFieldAssign(
+                        lowerExpr(fw.receiver()),
+                        recvText,
+                        -1,
+                        extJvm,
+                        classField.memberIndex(),
+                        classField.memberName(),
+                        fw.compoundOp(),
+                        value,
+                        fieldTargetLabel(fw.receiverSpan(), fw.fieldName()),
+                        tree.textOf(fw.valueSpan()),
+                        classField.fieldKind(),
+                        classField.fieldJvmDescriptor(),
+                        true,
+                        meta);
+            }
         }
         LoweringTargets.JavaFieldTarget javaField = lowering.javaFieldTarget(fw.nodeId());
         if (javaField != null) {

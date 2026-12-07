@@ -246,12 +246,43 @@ final class DispatchTargetDeriver {
         if (receiver == null) {
             return;
         }
-        if (JavaTypeBridge.assignedField(rawType(receiver), fieldName)
+        Type recvType = rawType(receiver);
+        if (JavaTypeBridge.assignedField(recvType, fieldName)
                 instanceof JavaTypeBridge.AssignedField field) {
             LoweringTargets.JavaFieldTarget target = field.target(assignType);
             if (target != null) {
                 lowering.setJavaFieldTarget(nodeId, target);
                 sink.onJavaFieldTarget(astOrigin, target);
+                return;
+            }
+        }
+        if (!(unwrapWiden(receiver) instanceof TypedExpr.ThisRef)
+                && recvType instanceof Type.Instance inst
+                && !inst.descriptor().isInterface()
+                && inst.descriptor().kind == ClassShape.Kind.CLASS) {
+            TypeDescriptor.Member member = inst.descriptor().members.get(fieldName);
+            if (member != null && !member.isMethod() && member.isMutable()) {
+                PrimitiveKind fk =
+                        inst.descriptor().memberKinds.getOrDefault(fieldName, PrimitiveKind.NONE);
+                boolean defDefined = inst.descriptor().definiteFields.contains(fieldName);
+                String fieldDesc =
+                        inst.descriptor()
+                                .memberNominalDescriptors
+                                .getOrDefault(
+                                        fieldName,
+                                        org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(
+                                                fk));
+                LoweringTargets.ClassFieldTarget cft =
+                        new LoweringTargets.ClassFieldTarget(
+                                inst.descriptor().id,
+                                fieldName,
+                                member.index,
+                                fk,
+                                false,
+                                defDefined,
+                                fieldDesc);
+                lowering.setClassFieldTarget(nodeId, cft);
+                sink.onClassFieldTarget(astOrigin, cft);
             }
         }
     }

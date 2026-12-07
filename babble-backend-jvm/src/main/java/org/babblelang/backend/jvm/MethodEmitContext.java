@@ -89,6 +89,7 @@ final class MethodEmitContext {
     String stackRefInternalName;
     final Map<Integer, String> persistentSlotRefNames = new HashMap<>();
     final Map<Integer, String> blockSlotRefNames = new HashMap<>();
+    final Map<Integer, String> immutableVarRefNames = new HashMap<>();
     List<HirVar> capturedVariables = List.of();
     int capturedLocal = -1;
     int staticTarget = -1;
@@ -350,6 +351,7 @@ final class MethodEmitContext {
         this.stackRefInternalName = null;
         this.persistentSlotRefNames.clear();
         this.blockSlotRefNames.clear();
+        this.immutableVarRefNames.clear();
         this.capturedVariables = captured != null ? captured : List.of();
         this.capturedLocal = -1;
         this.staticTarget = -1;

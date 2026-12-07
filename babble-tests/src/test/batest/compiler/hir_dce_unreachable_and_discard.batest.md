@@ -232,7 +232,7 @@ fn run (b:obj, xs:obj) -> int {unique}
 ;; hir -O1 fn=run
 fn run (b:obj, xs:obj) -> int {unique}
   (block
-    (set-field var(b).v 1:int)
+    (set-this-field var(b).v += 1:int)
     (get-field var(b).v))
   (for x in var(xs)
     (block
@@ -245,7 +245,7 @@ fn run (b:obj, xs:obj) -> int {unique}
 ;; hir -O2 fn=run
 fn run (b:obj, xs:obj) -> int {unique}
   (block
-    (set-field var(b).v 1:int)
+    (set-this-field var(b).v += 1:int)
     (get-field var(b).v))
   (for x in var(xs)
     (block

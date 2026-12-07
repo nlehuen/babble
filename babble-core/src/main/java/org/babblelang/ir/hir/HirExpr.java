@@ -258,12 +258,44 @@ public sealed interface HirExpr
             String valueText,
             PrimitiveKind fieldKind,
             String fieldNominalDescriptor,
+            boolean definitelyDefined,
             ExprMeta meta)
             implements HirExpr {
         public ThisFieldAssign {
             if (fieldKind == null) {
                 fieldKind = PrimitiveKind.NONE;
             }
+        }
+
+        public ThisFieldAssign(
+                HirExpr receiver,
+                String receiverText,
+                int classId,
+                String externalClassJvmName,
+                int memberIndex,
+                String memberName,
+                String operator,
+                HirExpr value,
+                String targetText,
+                String valueText,
+                PrimitiveKind fieldKind,
+                String fieldNominalDescriptor,
+                ExprMeta meta) {
+            this(
+                    receiver,
+                    receiverText,
+                    classId,
+                    externalClassJvmName,
+                    memberIndex,
+                    memberName,
+                    operator,
+                    value,
+                    targetText,
+                    valueText,
+                    fieldKind,
+                    fieldNominalDescriptor,
+                    false,
+                    meta);
         }
 
         public ThisFieldAssign(
@@ -289,6 +321,7 @@ public sealed interface HirExpr
                     valueText,
                     PrimitiveKind.NONE,
                     null,
+                    false,
                     meta);
         }
 
@@ -306,6 +339,7 @@ public sealed interface HirExpr
                     valueText,
                     fieldKind,
                     fieldNominalDescriptor,
+                    definitelyDefined,
                     meta);
         }
 
@@ -323,6 +357,7 @@ public sealed interface HirExpr
                     valueText,
                     fieldKind,
                     fieldNominalDescriptor,
+                    definitelyDefined,
                     newMeta);
         }
     }

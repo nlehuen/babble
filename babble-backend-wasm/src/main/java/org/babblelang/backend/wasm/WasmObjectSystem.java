@@ -741,7 +741,7 @@ public final class WasmObjectSystem {
             if (memberToField[i] >= 0
                     && (!fieldMutable[i]
                             || shape.isHeaderParameterMember(i)
-                            || (hc.allDefFieldsFinalSafe() && !shape.isMutable(i)))) {
+                            || hc.allDefFieldsFinalSafe())) {
                 guaranteed[i] = true;
             }
         }

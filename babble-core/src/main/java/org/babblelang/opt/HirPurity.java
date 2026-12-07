@@ -688,8 +688,7 @@ public final class HirPurity {
                             && g.memberIndex() >= 0
                             && g.memberIndex() < cls.memberKinds().length
                             && (cls.shape().isHeaderParameterMember(g.memberIndex())
-                                    || (!cls.shape().isMutable(g.memberIndex())
-                                            && cls.allDefFieldsFinalSafe()));
+                                    || cls.allDefFieldsFinalSafe());
             case HirExpr.ThisFieldAssign a ->
                     a.operator() == null
                             && a.externalClassJvmName() == null
@@ -698,9 +697,11 @@ public final class HirPurity {
                             && tr.enclosingClassId() == cls.id()
                             && a.memberIndex() >= 0
                             && a.memberIndex() < cls.memberKinds().length
-                            && a.memberIndex() < cls.primDefBits().length
-                            && cls.primDefBits()[a.memberIndex()] < 0
-                            && cls.shape().isHeaderParameterMember(a.memberIndex())
+                            && (cls.allDefFieldsFinalSafe()
+                                    || (a.memberIndex() < cls.primDefBits().length
+                                            && cls.primDefBits()[a.memberIndex()] < 0
+                                            && cls.shape()
+                                                    .isHeaderParameterMember(a.memberIndex())))
                             && isReceiverLocalMutExpr(
                                     a.value(), cls, localIds, module, visitingFns);
             case HirExpr.Block b -> {

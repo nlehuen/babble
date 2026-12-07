@@ -325,7 +325,8 @@ public final class HirLicmPass implements HirPass {
                             expr.meta().frozen(),
                             expr.meta().unique(),
                             null,
-                            expr.meta().valueIdentity());
+                            expr.meta().valueIdentity(),
+                            expr.meta().nonNull());
             hoistedDefs.add(
                     new HirExpr.Def(
                             name,
@@ -345,7 +346,8 @@ public final class HirLicmPass implements HirPass {
                             expr.meta().frozen(),
                             expr.meta().unique(),
                             null,
-                            expr.meta().valueIdentity());
+                            expr.meta().valueIdentity(),
+                            expr.meta().nonNull());
             return new HirExpr.VarRead(var, readMeta);
         }
 

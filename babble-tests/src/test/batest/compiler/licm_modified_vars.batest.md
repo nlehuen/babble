@@ -35,7 +35,7 @@ fn run () -> int {io}
     (block
       (def a1 (array-new SIZE 2:int))
       (array-op SET var(a1) 0:int (+:int var(i) 1:int))
-      (set-field var(s).f 5:int)
+      (set-this-field var(s).f 5:int)
       (set-jfield x var(pt) 7:int)
       (for v in var(a1)
         (block
@@ -56,7 +56,7 @@ fn run () -> int {io}
     (block
       (def a1 (array-new SIZE 2:int))
       (array-op SET var(a1) 0:int (+:int var(i) 1:int))
-      (set-field var(s).f 5:int)
+      (set-this-field var(s).f 5:int)
       (set-jfield x var(pt) 7:int)
       (for v in var(a1)
         (block

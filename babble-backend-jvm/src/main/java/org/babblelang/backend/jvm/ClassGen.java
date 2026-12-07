@@ -42,6 +42,7 @@ final class ClassGen {
     final String[] fieldDescriptors;
     final int[] primDefBits;
     final int primDefCount;
+    final boolean allFieldsDefSafe;
     final int[] finalHeaderMemberIndices;
     final boolean[] finalMemberFlags;
     final boolean directCtorInit;
@@ -105,6 +106,7 @@ final class ClassGen {
         }
         boolean primVarDefSafe =
                 !cls.isObject() && cls.allDefFieldsFinalSafe() && canUseFinalHeaderInit(cls);
+        this.allFieldsDefSafe = primVarDefSafe;
         int[] rawPrimBits = cls.primDefBits();
         int[] adjPrimBits = new int[rawPrimBits.length];
         java.util.Arrays.fill(adjPrimBits, -1);
@@ -467,18 +469,20 @@ final class ClassGen {
                 init.visitFieldInsn(PUTFIELD, name, shape.member(idx), fieldDescriptors[idx]);
                 paramSlot += mk.slots();
             }
-            for (int i = 0; i < shape.memberCount(); i++) {
-                if (!isFinalField(i)
-                        && !memberKinds[i].isPrimitive()
-                        && !isStaticMethodMember(i)
-                        && !hasNominalFieldDescriptor(i)) {
-                    init.visitVarInsn(ALOAD, 0);
-                    init.visitFieldInsn(
-                            GETSTATIC,
-                            RUNTIME + "Undefined",
-                            "UNDEFINED",
-                            "L" + RUNTIME + "Undefined;");
-                    init.visitFieldInsn(PUTFIELD, name, shape.member(i), "Ljava/lang/Object;");
+            if (!allFieldsDefSafe) {
+                for (int i = 0; i < shape.memberCount(); i++) {
+                    if (!isFinalField(i)
+                            && !memberKinds[i].isPrimitive()
+                            && !isStaticMethodMember(i)
+                            && !hasNominalFieldDescriptor(i)) {
+                        init.visitVarInsn(ALOAD, 0);
+                        init.visitFieldInsn(
+                                GETSTATIC,
+                                RUNTIME + "Undefined",
+                                "UNDEFINED",
+                                "L" + RUNTIME + "Undefined;");
+                        init.visitFieldInsn(PUTFIELD, name, shape.member(i), "Ljava/lang/Object;");
+                    }
                 }
             }
             init.visitInsn(RETURN);

@@ -140,6 +140,7 @@ final class FrameVarEmitter {
             return;
         }
         int slot = ctx.slots.get(variable.id());
+        recordImmutableVarRefType(ctx, variable, vk);
         storeKindOn(mv, vk, slot);
         emitter.localVars.onVarDefined(variable, slot, ctx);
         Integer defSlot = ctx.definedSlots.get(variable.id());
@@ -238,6 +239,11 @@ final class FrameVarEmitter {
                     "defined",
                     "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
                     false);
+        } else if (ctx.stackRefInternalName == null) {
+            String known = ctx.immutableVarRefNames.get(variable.id());
+            if (known != null && !known.isEmpty()) {
+                ctx.stackRefInternalName = known;
+            }
         }
         ctx.stackKind = PrimitiveKind.NONE;
     }
@@ -321,7 +327,9 @@ final class FrameVarEmitter {
         }
         if (definition) {
             ctx.line(lineNumber);
+            recordImmutableVarRefType(ctx, variable, vk);
         }
+        String incomingRef = valueNeeded ? ctx.stackRefInternalName : null;
         if (valueNeeded) {
             mv.visitInsn(DUP);
         }
@@ -330,7 +338,34 @@ final class FrameVarEmitter {
         if (definition && variable.capturedByValue()) {
             publishHidden(variable);
         }
+        if (valueNeeded) {
+            ctx.stackRefInternalName = incomingRef;
+        }
         ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private static void recordImmutableVarRefType(
+            MethodEmitContext ctx, HirVar variable, PrimitiveKind vk) {
+        if (vk.isPrimitive()
+                || variable.mutable()
+                || variable.cell()
+                || variable.isCaptured()
+                || (variable.mayBeUndefined() && !variable.definitelyDefined())
+                || ctx.preallocatedSlots == null
+                || !ctx.preallocatedSlots.containsKey(variable.id())) {
+            return;
+        }
+        String ref = ctx.stackRefInternalName;
+        if (ref == null || MethodEmitContext.NULL_REF.equals(ref)) {
+            ctx.immutableVarRefNames.put(variable.id(), "");
+            return;
+        }
+        String prev = ctx.immutableVarRefNames.get(variable.id());
+        if (prev == null) {
+            ctx.immutableVarRefNames.put(variable.id(), ref);
+        } else if (!prev.equals(ref)) {
+            ctx.immutableVarRefNames.put(variable.id(), "");
+        }
     }
 
     Map<String, Integer> selfClassBindings() {

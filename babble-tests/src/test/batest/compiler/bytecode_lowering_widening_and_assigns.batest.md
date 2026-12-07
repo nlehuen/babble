@@ -96,10 +96,10 @@ top-level:
   (def b (call (class-ref class)))
   (def d1 (widen[double] (block (set-name x 5:int))))
   (def d2 (widen[double] (block (set-name x += 3:int))))
-  (def d3 (widen[double] (block (set-field name(b).v 7:int))))
-  (def d4 (widen[double] (block (set-field name(b).v 2:int))))
-  (def d5 (widen[double] (block (set-field name(b).v 1:int))))
-  (def d6 (widen[double] (block (set-field name(b).v 2:int))))
+  (def d3 (widen[double] (block (set-this-field name(b).v 7:int))))
+  (def d4 (widen[double] (block (set-this-field name(b).v += 2:int))))
+  (def d5 (widen[double] (block (set-this-field name(b).v -= 1:int))))
+  (def d6 (widen[double] (block (set-this-field name(b).v *= 2:int))))
   (call name(assert) (and (and (and (and (and (==:bool name(d1) 5.0:double) (==:bool name(d2) 8.0:double)) (==:bool name(d3) 7.0:double)) (==:bool name(d4) 9.0:double)) (==:bool name(d5) 8.0:double)) (==:bool name(d6) 16.0:double)))
 ```
 
@@ -111,10 +111,10 @@ top-level:
   (def b (call (class-ref class)))
   (def d1 (widen[double] (set-name x 5:int)))
   (def d2 (widen[double] (set-name x += 3:int)))
-  (def d3 (widen[double] (set-field name(b).v 7:int)))
-  (def d4 (widen[double] (set-field name(b).v 2:int)))
-  (def d5 (widen[double] (set-field name(b).v 1:int)))
-  (def d6 (widen[double] (set-field name(b).v 2:int)))
+  (def d3 (widen[double] (set-this-field name(b).v 7:int)))
+  (def d4 (widen[double] (set-this-field name(b).v += 2:int)))
+  (def d5 (widen[double] (set-this-field name(b).v -= 1:int)))
+  (def d6 (widen[double] (set-this-field name(b).v *= 2:int)))
   (call name(assert) (and (and (and (and (and (==:bool name(d1) 5.0:double) (==:bool name(d2) 8.0:double)) (==:bool name(d3) 7.0:double)) (==:bool name(d4) 9.0:double)) (==:bool name(d5) 8.0:double)) (==:bool name(d6) 16.0:double)))
 ```
 
@@ -126,10 +126,10 @@ top-level:
   (def b (call (class-ref class)))
   (def d1 (widen[double] (set-name x 5:int)))
   (def d2 (widen[double] (set-name x += 3:int)))
-  (def d3 (widen[double] (set-field name(b).v 7:int)))
-  (def d4 (widen[double] (set-field name(b).v 2:int)))
-  (def d5 (widen[double] (set-field name(b).v 1:int)))
-  (def d6 (widen[double] (set-field name(b).v 2:int)))
+  (def d3 (widen[double] (set-this-field name(b).v 7:int)))
+  (def d4 (widen[double] (set-this-field name(b).v += 2:int)))
+  (def d5 (widen[double] (set-this-field name(b).v -= 1:int)))
+  (def d6 (widen[double] (set-this-field name(b).v *= 2:int)))
   (call name(assert) (and (and (and (and (and (==:bool name(d1) 5.0:double) (==:bool name(d2) 8.0:double)) (==:bool name(d3) 7.0:double)) (==:bool name(d4) 9.0:double)) (==:bool name(d5) 8.0:double)) (==:bool name(d6) 16.0:double)))
 ```
 
