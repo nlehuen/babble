@@ -748,46 +748,51 @@ final class CrossModuleInlineExporter {
                 HirRewriter.rewriteChildren(
                         expr,
                         child -> detachMethodExprForCrossModule(child, cls, module, topTypes));
-        if (cur instanceof HirExpr.ThisFieldGet g
-                && g.externalClassJvmName() == null
-                && g.classId() == cls.id()
-                && g.memberIndex() >= 0
-                && g.memberIndex() < cls.memberKinds().length) {
-            PrimitiveKind fk = cls.memberKinds()[g.memberIndex()];
-            return new HirExpr.ThisFieldGet(
-                    g.receiver(),
-                    g.receiverText() != null ? g.receiverText() : "this",
-                    -1,
-                    cls.jvmName(),
-                    g.memberIndex(),
-                    g.memberName(),
-                    fk,
-                    !cls.shape().isMutable(g.memberIndex()),
-                    true,
-                    g.meta(),
-                    cls.memberNominalDescriptor(g.memberIndex()));
+        if (cur instanceof HirExpr.ThisFieldGet g && g.externalClassJvmName() == null) {
+            HirClass targetCls = g.classId() == cls.id() ? cls : module.clazz(g.classId());
+            if (targetCls != null
+                    && targetCls.jvmName() != null
+                    && g.memberIndex() >= 0
+                    && g.memberIndex() < targetCls.memberKinds().length) {
+                PrimitiveKind fk = targetCls.memberKinds()[g.memberIndex()];
+                return new HirExpr.ThisFieldGet(
+                        g.receiver(),
+                        g.receiverText() != null ? g.receiverText() : "this",
+                        -1,
+                        targetCls.jvmName(),
+                        g.memberIndex(),
+                        g.memberName(),
+                        fk,
+                        targetCls.shape().isValue()
+                                || !targetCls.shape().isMutable(g.memberIndex()),
+                        true,
+                        g.meta(),
+                        targetCls.memberNominalDescriptor(g.memberIndex()));
+            }
         }
-        if (cur instanceof HirExpr.ThisFieldAssign a
-                && a.externalClassJvmName() == null
-                && a.operator() == null
-                && a.classId() == cls.id()
-                && a.memberIndex() >= 0
-                && a.memberIndex() < cls.memberKinds().length) {
-            PrimitiveKind fk = cls.memberKinds()[a.memberIndex()];
-            return new HirExpr.ThisFieldAssign(
-                    a.receiver(),
-                    a.receiverText() != null ? a.receiverText() : "this",
-                    -1,
-                    cls.jvmName(),
-                    a.memberIndex(),
-                    a.memberName(),
-                    null,
-                    a.value(),
-                    a.targetText(),
-                    a.valueText(),
-                    fk,
-                    cls.memberNominalDescriptor(a.memberIndex()),
-                    a.meta());
+        if (cur instanceof HirExpr.ThisFieldAssign a && a.externalClassJvmName() == null) {
+            HirClass targetCls = a.classId() == cls.id() ? cls : module.clazz(a.classId());
+            if (targetCls != null
+                    && targetCls.jvmName() != null
+                    && a.memberIndex() >= 0
+                    && a.memberIndex() < targetCls.memberKinds().length) {
+                PrimitiveKind fk = targetCls.memberKinds()[a.memberIndex()];
+                return new HirExpr.ThisFieldAssign(
+                        a.receiver(),
+                        a.receiverText() != null ? a.receiverText() : "this",
+                        -1,
+                        targetCls.jvmName(),
+                        a.memberIndex(),
+                        a.memberName(),
+                        a.operator(),
+                        a.value(),
+                        a.targetText(),
+                        a.valueText(),
+                        fk,
+                        targetCls.memberNominalDescriptor(a.memberIndex()),
+                        true,
+                        a.meta());
+            }
         }
         if (cur instanceof HirExpr.RecordNew r && r.classId() == cls.id()) {
             HirExpr thisRef =
@@ -863,42 +868,70 @@ final class CrossModuleInlineExporter {
         if (cur instanceof HirExpr.ThisRef t) {
             return new HirExpr.ThisRef(t.var(), -1, t.meta());
         }
-        if (fastCls != null) {
-            if (cur instanceof HirExpr.ThisFieldGet g
-                    && g.externalClassJvmName() == null
-                    && g.classId() == fastCls.id()
+        if (cur instanceof HirExpr.ThisFieldGet g && g.externalClassJvmName() == null) {
+            HirClass targetCls =
+                    (fastCls != null && g.classId() == fastCls.id())
+                            ? fastCls
+                            : module.clazz(g.classId());
+            if (targetCls != null
+                    && targetCls.jvmName() != null
                     && g.memberIndex() >= 0
-                    && g.memberIndex() < fastCls.memberKinds().length) {
-                PrimitiveKind fk = fastCls.memberKinds()[g.memberIndex()];
+                    && g.memberIndex() < targetCls.memberKinds().length) {
+                PrimitiveKind fk = targetCls.memberKinds()[g.memberIndex()];
                 return new HirExpr.ThisFieldGet(
                         g.receiver(),
                         g.receiverText() != null ? g.receiverText() : "this",
                         -1,
-                        fastCls.jvmName(),
+                        targetCls.jvmName(),
                         g.memberIndex(),
                         g.memberName(),
                         fk,
-                        true,
+                        targetCls.shape().isValue()
+                                || !targetCls.shape().isMutable(g.memberIndex()),
                         true,
                         g.meta(),
-                        fastCls.memberNominalDescriptor(g.memberIndex()));
+                        targetCls.memberNominalDescriptor(g.memberIndex()));
             }
-            if (cur instanceof HirExpr.RecordNew r && r.classId() == fastCls.id()) {
-                return new HirExpr.RecordNew(
+        }
+        if (cur instanceof HirExpr.ThisFieldAssign a && a.externalClassJvmName() == null) {
+            HirClass targetCls = module.clazz(a.classId());
+            if (targetCls != null
+                    && targetCls.jvmName() != null
+                    && a.memberIndex() >= 0
+                    && a.memberIndex() < targetCls.memberKinds().length) {
+                PrimitiveKind fk = targetCls.memberKinds()[a.memberIndex()];
+                return new HirExpr.ThisFieldAssign(
+                        a.receiver(),
+                        a.receiverText() != null ? a.receiverText() : "this",
                         -1,
-                        r.classTypeId(),
-                        fastCls.jvmName(),
-                        r.ctorIndex(),
-                        r.plainRecord(),
-                        new HirExpr.Const(null, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE)),
-                        false,
-                        r.paramKinds(),
-                        r.optionalParamBits(),
-                        r.args(),
-                        r.binding(),
-                        r.meta(),
-                        r.paramNominalDescriptors());
+                        targetCls.jvmName(),
+                        a.memberIndex(),
+                        a.memberName(),
+                        a.operator(),
+                        a.value(),
+                        a.targetText(),
+                        a.valueText(),
+                        fk,
+                        targetCls.memberNominalDescriptor(a.memberIndex()),
+                        true,
+                        a.meta());
             }
+        }
+        if (fastCls != null && cur instanceof HirExpr.RecordNew r && r.classId() == fastCls.id()) {
+            return new HirExpr.RecordNew(
+                    -1,
+                    r.classTypeId(),
+                    fastCls.jvmName(),
+                    r.ctorIndex(),
+                    r.plainRecord(),
+                    new HirExpr.Const(null, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE)),
+                    false,
+                    r.paramKinds(),
+                    r.optionalParamBits(),
+                    r.args(),
+                    r.binding(),
+                    r.meta(),
+                    r.paramNominalDescriptors());
         }
         return cur;
     }
@@ -1013,14 +1046,25 @@ final class CrossModuleInlineExporter {
                 return;
             }
             case HirExpr.ThisFieldAssign a -> {
-                if (a.externalClassJvmName() == null
-                        && (a.operator() != null
-                                || allowedClassId < 0
-                                || a.classId() != allowedClassId
-                                || !(a.receiver() instanceof HirExpr.ThisRef t
-                                        && t.enclosingClassId() == allowedClassId))) {
-                    ok[0] = false;
-                    return;
+                if (a.externalClassJvmName() == null) {
+                    boolean ownThisField =
+                            allowedClassId >= 0
+                                    && a.classId() == allowedClassId
+                                    && a.receiver() instanceof HirExpr.ThisRef t
+                                    && t.enclosingClassId() == allowedClassId;
+                    if (!ownThisField) {
+                        HirClass targetCls = a.classId() >= 0 ? module.clazz(a.classId()) : null;
+                        if (a.receiverText() == null
+                                || !a.definitelyDefined()
+                                || targetCls == null
+                                || !targetCls.hasCompiledClass()
+                                || targetCls.jvmName() == null
+                                || a.memberIndex() < 0
+                                || a.memberIndex() >= targetCls.memberKinds().length) {
+                            ok[0] = false;
+                            return;
+                        }
+                    }
                 }
             }
             case HirExpr.SuperCall c -> {
@@ -1033,9 +1077,18 @@ final class CrossModuleInlineExporter {
             }
             case HirExpr.ThisFieldGet g -> {
                 if (g.externalClassJvmName() == null
-                        && (allowedClassId < 0 || g.classId() != allowedClassId)) {
-                    ok[0] = false;
-                    return;
+                        && !(allowedClassId >= 0 && g.classId() == allowedClassId)) {
+                    HirClass targetCls = g.classId() >= 0 ? module.clazz(g.classId()) : null;
+                    if (g.receiverText() == null
+                            || !g.definitelyDefined()
+                            || targetCls == null
+                            || !targetCls.hasCompiledClass()
+                            || targetCls.jvmName() == null
+                            || g.memberIndex() < 0
+                            || g.memberIndex() >= targetCls.memberKinds().length) {
+                        ok[0] = false;
+                        return;
+                    }
                 }
             }
             case HirExpr.RecordNew r -> {

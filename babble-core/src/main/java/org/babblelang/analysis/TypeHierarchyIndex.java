@@ -190,9 +190,9 @@ final class TypeHierarchyIndex {
                         fk = PrimitiveKind.of(field.type());
                     }
                     node.memberKinds.put(field.name(), fk);
-                    if (field.isParamField() || (!field.isVar() && allDefFinalSafe)) {
+                    if (field.isParamField() || allDefFinalSafe) {
                         node.definiteFields.add(field.name());
-                        if (canFinalHeaderInit && !field.isVar()) {
+                        if (canFinalHeaderInit) {
                             node.memberNominalDescriptors.put(
                                     field.name(),
                                     org.babblelang.analysis.model.NominalRefTypes

@@ -1119,18 +1119,21 @@ final class MethodEntryEmitter {
         mv.visitVarInsn(ALOAD, 0);
         mv.visitVarInsn(ALOAD, 2);
         mv.visitFieldInsn(PUTFIELD, gen.name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-        for (int i = 0; i < gen.shape.memberCount(); i++) {
-            if (!gen.isFinalField(i)
-                    && !gen.memberKinds[i].isPrimitive()
-                    && !gen.isStaticMethodMember(i)
-                    && !gen.hasNominalFieldDescriptor(i)) {
-                mv.visitVarInsn(ALOAD, 0);
-                mv.visitFieldInsn(
-                        GETSTATIC,
-                        RUNTIME + "Undefined",
-                        "UNDEFINED",
-                        "L" + RUNTIME + "Undefined;");
-                mv.visitFieldInsn(PUTFIELD, gen.name, gen.shape.member(i), "Ljava/lang/Object;");
+        if (!gen.allFieldsDefSafe) {
+            for (int i = 0; i < gen.shape.memberCount(); i++) {
+                if (!gen.isFinalField(i)
+                        && !gen.memberKinds[i].isPrimitive()
+                        && !gen.isStaticMethodMember(i)
+                        && !gen.hasNominalFieldDescriptor(i)) {
+                    mv.visitVarInsn(ALOAD, 0);
+                    mv.visitFieldInsn(
+                            GETSTATIC,
+                            RUNTIME + "Undefined",
+                            "UNDEFINED",
+                            "L" + RUNTIME + "Undefined;");
+                    mv.visitFieldInsn(
+                            PUTFIELD, gen.name, gen.shape.member(i), "Ljava/lang/Object;");
+                }
             }
         }
 

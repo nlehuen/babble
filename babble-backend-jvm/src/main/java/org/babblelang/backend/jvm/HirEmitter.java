@@ -440,6 +440,11 @@ final class HirEmitter {
                 debugEmitter.emitExprLocation(a, ctx);
                 assigns.emitJavaFieldAssignExpr(a, false);
             }
+            case HirExpr.ArrayOp op
+                    when op.meta().checkedType() == null && op.meta().wideningRank() < 0 -> {
+                debugEmitter.emitExprLocation(op, ctx);
+                assigns.emitArrayOp(op, false);
+            }
             case HirExpr.While w -> controlOps.loops.emitWhile(w, false);
             case HirExpr.For f -> controlOps.loops.emitFor(f, false);
             case HirExpr.Block b -> controlOps.emitBlock(b, false);
@@ -1597,9 +1602,13 @@ final class HirEmitter {
                         false);
             }
         }
-        emitRequireNonNullOnStack(unwrap ? null : recvExpr, recvText, lineAt, nullErrorFactory);
+        HirExpr nullCheckExpr =
+                (unwrap && unwrapTargetClass != null && unwrapTargetClass.isInterface())
+                        ? null
+                        : recvExpr;
+        emitRequireNonNullOnStack(nullCheckExpr, recvText, lineAt, nullErrorFactory);
         if (!OBJECT.equals(internalTargetClass)) {
-            mv.visitTypeInsn(CHECKCAST, internalTargetClass);
+            ensureRefInternalName(internalTargetClass);
         }
         ctx.stackKind = PrimitiveKind.NONE;
     }

@@ -493,12 +493,8 @@ final class InlineSubstHelper {
                                 receiverCls.shape().isValue()
                                         || !receiverCls.shape().isMutable(g.memberIndex());
                         boolean isDef =
-                                (receiverCls.shape().isHeaderParameterMember(g.memberIndex())
-                                                || (isImm && receiverCls.allDefFieldsFinalSafe()))
-                                        && (receiverCls.allDefFieldsFinalSafe()
-                                                || g.memberIndex()
-                                                        >= receiverCls.primDefBits().length
-                                                || receiverCls.primDefBits()[g.memberIndex()] < 0);
+                                receiverCls.shape().isHeaderParameterMember(g.memberIndex())
+                                        || receiverCls.allDefFieldsFinalSafe();
                         String rt = receiverText != null ? receiverText : g.receiverText();
                         yield new HirExpr.ThisFieldGet(
                                 nr,
@@ -572,6 +568,7 @@ final class InlineSubstHelper {
                                 a.valueText(),
                                 a.fieldKind(),
                                 a.fieldNominalDescriptor(),
+                                a.definitelyDefined(),
                                 a.meta());
                     }
                     if (receiverCls != null
@@ -579,6 +576,12 @@ final class InlineSubstHelper {
                             && a.memberIndex() >= 0
                             && a.memberIndex() < receiverCls.memberKinds().length) {
                         PrimitiveKind fk = receiverCls.memberKinds()[a.memberIndex()];
+                        boolean isDef =
+                                a.definitelyDefined()
+                                        || receiverCls
+                                                .shape()
+                                                .isHeaderParameterMember(a.memberIndex())
+                                        || receiverCls.allDefFieldsFinalSafe();
                         String rt = receiverText != null ? receiverText : a.receiverText();
                         yield new HirExpr.ThisFieldAssign(
                                 nr,
@@ -593,6 +596,7 @@ final class InlineSubstHelper {
                                 a.valueText(),
                                 fk,
                                 receiverCls.memberNominalDescriptor(a.memberIndex()),
+                                isDef,
                                 a.meta());
                     }
                 }

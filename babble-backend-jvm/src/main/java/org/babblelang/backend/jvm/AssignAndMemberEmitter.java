@@ -407,6 +407,25 @@ final class AssignAndMemberEmitter {
         c.stackKind = PrimitiveKind.NONE;
     }
 
+    private void emitFieldAssignReceiver(
+            HirExpr.ThisFieldAssign a, ClassGen gen, String targetJvm, String name, int ln) {
+        if (gen != null && a.receiverText() == null) {
+            loadThisAs(a.receiver(), gen);
+            return;
+        }
+        String nullFactory =
+                (a.receiverText() != null && (a.receiverText() + "." + name).equals(a.targetText()))
+                        ? "notAssignable"
+                        : "notAScope";
+        emitter.emitBoxed(a.receiver());
+        emitter.emitRequireNonNullOnStack(
+                a.receiver(),
+                a.receiverText() != null ? a.receiverText() : "this",
+                ln,
+                nullFactory);
+        emitter.ensureRefInternalName(targetJvm);
+    }
+
     void emitThisFieldAssign(HirExpr.ThisFieldAssign a) {
         emitThisFieldAssign(a, true);
     }
@@ -422,24 +441,17 @@ final class AssignAndMemberEmitter {
                         : (gen != null ? gen.name : null);
         int idx = a.memberIndex();
         String name = a.memberName();
+        boolean knownTarget =
+                targetJvm != null
+                        && (a.externalClassJvmName() != null || (gen != null && idx >= 0));
         if (a.operator() == null) {
-            if (targetJvm != null
-                    && (a.externalClassJvmName() != null || (gen != null && idx >= 0))) {
+            if (knownTarget) {
                 PrimitiveKind mk = gen != null ? gen.memberKinds[idx] : a.fieldKind();
                 if (mk.isPrimitive()) {
-                    boolean needsTdzCheck = gen != null && gen.primDefBits[idx] >= 0;
+                    boolean needsTdzCheck =
+                            !a.definitelyDefined() && gen != null && gen.primDefBits[idx] >= 0;
                     if (!valueNeeded && !needsTdzCheck) {
-                        if (gen != null && a.receiverText() == null) {
-                            loadThisAs(a.receiver(), gen);
-                        } else {
-                            emitter.emitBoxed(a.receiver());
-                            emitter.emitRequireNonNullOnStack(
-                                    a.receiver(),
-                                    a.receiverText() != null ? a.receiverText() : "this",
-                                    ln,
-                                    "notAScope");
-                            emitter.ensureRefInternalName(targetJvm);
-                        }
+                        emitFieldAssignReceiver(a, gen, targetJvm, name, ln);
                         emitter.emitAndWiden(a.value());
                         emitter.widenStackRank(a.meta().wideningRank());
                         if (c.stackKind == PrimitiveKind.NONE
@@ -458,17 +470,7 @@ final class AssignAndMemberEmitter {
                         return;
                     }
                     int recv = c.newLocal();
-                    if (gen != null && a.receiverText() == null) {
-                        loadThisAs(a.receiver(), gen);
-                    } else {
-                        emitter.emitBoxed(a.receiver());
-                        emitter.emitRequireNonNullOnStack(
-                                a.receiver(),
-                                a.receiverText() != null ? a.receiverText() : "this",
-                                ln,
-                                "notAScope");
-                        emitter.ensureRefInternalName(targetJvm);
-                    }
+                    emitFieldAssignReceiver(a, gen, targetJvm, name, ln);
                     mv.visitVarInsn(ASTORE, recv);
                     emitter.emitAndWiden(a.value());
                     emitter.widenStackRank(a.meta().wideningRank());
@@ -485,7 +487,7 @@ final class AssignAndMemberEmitter {
                     }
                     int val = c.newLocal(mk);
                     storeKindOn(mv, mk, val);
-                    if (gen != null) {
+                    if (needsTdzCheck) {
                         gen.emitCheckDefined(mv, recv, idx, name, ln);
                     }
                     mv.visitVarInsn(ALOAD, recv);
@@ -504,24 +506,19 @@ final class AssignAndMemberEmitter {
                                 ? gen.fieldDescriptor(idx)
                                 : emitter.nominalTypes.resolveDescriptor(
                                         a.fieldNominalDescriptor());
-                if (gen != null && a.receiverText() == null) {
-                    loadThisAs(a.receiver(), gen);
-                } else {
-                    emitter.emitBoxed(a.receiver());
-                    emitter.emitRequireNonNullOnStack(
-                            a.receiver(),
-                            a.receiverText() != null ? a.receiverText() : "this",
-                            ln,
-                            "notAScope");
-                    emitter.ensureRefInternalName(targetJvm);
-                }
+                boolean needsRefTdzCheck =
+                        !a.definitelyDefined()
+                                && gen != null
+                                && !gen.allFieldsDefSafe
+                                && !gen.hasNominalFieldDescriptor(idx);
+                emitFieldAssignReceiver(a, gen, targetJvm, name, ln);
                 emitter.emitBoxed(a.value());
                 emitter.widenStackRank(a.meta().wideningRank());
                 emitter.ensureRefDescriptor(fieldDesc);
-                if (gen != null) {
+                if (needsRefTdzCheck) {
                     mv.visitInsn(SWAP);
                     mv.visitInsn(DUP);
-                    mv.visitFieldInsn(GETFIELD, gen.name, name, fieldDesc);
+                    mv.visitFieldInsn(GETFIELD, targetJvm, name, fieldDesc);
                     mv.visitLdcInsn(name);
                     c.line(ln);
                     mv.visitMethodInsn(
@@ -559,44 +556,45 @@ final class AssignAndMemberEmitter {
             return;
         }
 
-        // Compound assignment on this.field
+        // Compound assignment on compiled Babble class field (this or external receiver)
         String op = a.operator();
         int current = c.newLocal();
-        if (gen != null && idx >= 0) {
-            PrimitiveKind mk = gen.memberKinds[idx];
+        if (knownTarget) {
+            PrimitiveKind mk = gen != null ? gen.memberKinds[idx] : a.fieldKind();
+            boolean needsPrimTdzCheck =
+                    !a.definitelyDefined() && gen != null && gen.primDefBits[idx] >= 0;
             if (canLowerPrimitiveCompound(mk, a.value().meta().kind(), op)) {
                 int recv = c.newLocal();
-                loadThisAs(a.receiver(), gen);
+                emitFieldAssignReceiver(a, gen, targetJvm, name, ln);
                 mv.visitVarInsn(ASTORE, recv);
-                gen.emitCheckDefined(mv, recv, idx, name, ln);
-                mv.visitVarInsn(ALOAD, recv);
-                mv.visitFieldInsn(GETFIELD, gen.name, name, jvmDescriptor(mk));
-                emitPrimitiveCompoundArith(mk, op, a.value());
-                if (!valueNeeded) {
-                    int res = c.newLocal(mk);
-                    storeKindOn(mv, mk, res);
-                    mv.visitVarInsn(ALOAD, recv);
-                    loadKindOn(mv, mk, res);
-                    mv.visitFieldInsn(PUTFIELD, gen.name, name, jvmDescriptor(mk));
-                    c.stackKind = PrimitiveKind.NONE;
-                    return;
+                if (needsPrimTdzCheck) {
+                    gen.emitCheckDefined(mv, recv, idx, name, ln);
                 }
+                mv.visitVarInsn(ALOAD, recv);
+                mv.visitFieldInsn(GETFIELD, targetJvm, name, jvmDescriptor(mk));
+                emitPrimitiveCompoundArith(mk, op, a.value());
                 int res = c.newLocal(mk);
                 storeKindOn(mv, mk, res);
                 mv.visitVarInsn(ALOAD, recv);
                 loadKindOn(mv, mk, res);
-                mv.visitFieldInsn(PUTFIELD, gen.name, name, jvmDescriptor(mk));
-                loadKindOn(mv, mk, res);
-                c.stackKind = mk;
+                mv.visitFieldInsn(PUTFIELD, targetJvm, name, jvmDescriptor(mk));
+                if (valueNeeded) {
+                    loadKindOn(mv, mk, res);
+                    c.stackKind = mk;
+                } else {
+                    c.stackKind = PrimitiveKind.NONE;
+                }
                 return;
             }
             if (mk.isPrimitive()) {
                 int recv = c.newLocal();
-                loadThisAs(a.receiver(), gen);
+                emitFieldAssignReceiver(a, gen, targetJvm, name, ln);
                 mv.visitVarInsn(ASTORE, recv);
-                gen.emitCheckDefined(mv, recv, idx, name, ln);
+                if (needsPrimTdzCheck) {
+                    gen.emitCheckDefined(mv, recv, idx, name, ln);
+                }
                 mv.visitVarInsn(ALOAD, recv);
-                mv.visitFieldInsn(GETFIELD, gen.name, name, jvmDescriptor(mk));
+                mv.visitFieldInsn(GETFIELD, targetJvm, name, jvmDescriptor(mk));
                 boxOn(mv, mk);
                 mv.visitVarInsn(ASTORE, current);
                 emitCompound(ln, op, a.targetText(), a.value(), a.valueText(), current);
@@ -606,7 +604,7 @@ final class AssignAndMemberEmitter {
                 storeKindOn(mv, mk, res);
                 mv.visitVarInsn(ALOAD, recv);
                 loadKindOn(mv, mk, res);
-                mv.visitFieldInsn(PUTFIELD, gen.name, name, jvmDescriptor(mk));
+                mv.visitFieldInsn(PUTFIELD, targetJvm, name, jvmDescriptor(mk));
                 if (valueNeeded) {
                     loadKindOn(mv, mk, res);
                     c.stackKind = mk;
@@ -615,27 +613,40 @@ final class AssignAndMemberEmitter {
                 }
                 return;
             }
-            String fieldDesc = gen.fieldDescriptor(idx);
-            loadThisAs(a.receiver(), gen);
-            mv.visitFieldInsn(GETFIELD, gen.name, name, fieldDesc);
-            mv.visitLdcInsn(name);
-            c.line(ln);
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    CLASSES,
-                    "member",
-                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                    false);
+            String fieldDesc =
+                    gen != null
+                            ? gen.fieldDescriptor(idx)
+                            : emitter.nominalTypes.resolveDescriptor(a.fieldNominalDescriptor());
+            boolean needsRefTdzCheck =
+                    !a.definitelyDefined()
+                            && gen != null
+                            && !gen.allFieldsDefSafe
+                            && !gen.hasNominalFieldDescriptor(idx);
+            int recv = c.newLocal();
+            emitFieldAssignReceiver(a, gen, targetJvm, name, ln);
+            mv.visitVarInsn(ASTORE, recv);
+            mv.visitVarInsn(ALOAD, recv);
+            mv.visitFieldInsn(GETFIELD, targetJvm, name, fieldDesc);
+            if (needsRefTdzCheck) {
+                mv.visitLdcInsn(name);
+                c.line(ln);
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        CLASSES,
+                        "member",
+                        "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
+                        false);
+            }
             mv.visitVarInsn(ASTORE, current);
             emitCompound(ln, op, a.targetText(), a.value(), a.valueText(), current);
             emitter.widenStackRank(a.meta().wideningRank());
             emitter.ensureRefDescriptor(fieldDesc);
-            loadThisAs(a.receiver(), gen);
+            mv.visitVarInsn(ALOAD, recv);
             mv.visitInsn(SWAP);
             if (valueNeeded) {
                 mv.visitInsn(DUP_X1);
             }
-            mv.visitFieldInsn(PUTFIELD, gen.name, name, fieldDesc);
+            mv.visitFieldInsn(PUTFIELD, targetJvm, name, fieldDesc);
             c.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -1047,7 +1058,11 @@ final class AssignAndMemberEmitter {
                                 : emitter.nominalTypes.resolveDescriptor(
                                         g.fieldNominalDescriptor());
                 mv.visitFieldInsn(GETFIELD, targetJvm, g.memberName(), fieldDesc);
-                if (!g.definitelyDefined()) {
+                if (!g.definitelyDefined()
+                        && !(gen != null
+                                && (gen.isFinalField(idx)
+                                        || gen.allFieldsDefSafe
+                                        || gen.hasNominalFieldDescriptor(idx)))) {
                     mv.visitLdcInsn(g.memberName());
                     c.line(ln);
                     mv.visitMethodInsn(
@@ -1081,7 +1096,10 @@ final class AssignAndMemberEmitter {
                 return;
             }
             mv.visitFieldInsn(GETFIELD, gen.name, g.memberName(), gen.fieldDescriptor(idx));
-            if (!g.definitelyDefined() && !gen.isFinalField(idx)) {
+            if (!g.definitelyDefined()
+                    && !gen.isFinalField(idx)
+                    && !gen.allFieldsDefSafe
+                    && !gen.hasNominalFieldDescriptor(idx)) {
                 mv.visitLdcInsn(g.memberName());
                 c.line(ln);
                 mv.visitMethodInsn(
@@ -1212,6 +1230,10 @@ final class AssignAndMemberEmitter {
     }
 
     void emitArrayOp(HirExpr.ArrayOp op) {
+        emitArrayOp(op, true);
+    }
+
+    void emitArrayOp(HirExpr.ArrayOp op, boolean valueNeeded) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
         int ln = op.meta().line();
@@ -1223,33 +1245,48 @@ final class AssignAndMemberEmitter {
         switch (op.kind()) {
             case SIZE -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, true, castName, "notAScope", null);
+                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 c.line(ln);
                 mv.visitInsn(ARRAYLENGTH);
-                c.stackKind = PrimitiveKind.INT;
+                if (!valueNeeded) {
+                    mv.visitInsn(POP);
+                    c.stackKind = PrimitiveKind.NONE;
+                } else {
+                    c.stackKind = PrimitiveKind.INT;
+                }
             }
             case GET -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, true, castName, "notAScope", null);
+                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
                 c.line(ln);
                 if (elemKind.isPrimitive()) {
                     mv.visitInsn(aloadInsn(elemKind));
-                    c.stackKind = elemKind;
+                    if (!valueNeeded) {
+                        popOn(mv, elemKind);
+                        c.stackKind = PrimitiveKind.NONE;
+                    } else {
+                        c.stackKind = elemKind;
+                    }
                 } else {
                     mv.visitInsn(AALOAD);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            VALUES,
-                            "fromJava",
-                            "(Ljava/lang/Object;)Ljava/lang/Object;",
-                            false);
-                    c.stackKind = PrimitiveKind.NONE;
+                    if (!valueNeeded) {
+                        mv.visitInsn(POP);
+                        c.stackKind = PrimitiveKind.NONE;
+                    } else {
+                        mv.visitMethodInsn(
+                                INVOKESTATIC,
+                                VALUES,
+                                "fromJava",
+                                "(Ljava/lang/Object;)Ljava/lang/Object;",
+                                false);
+                        c.stackKind = PrimitiveKind.NONE;
+                    }
                 }
             }
             case SET -> {
                 emitter.emitCheckedJavaReceiver(
-                        op.receiver(), op.receiverText(), ln, true, castName, "notAScope", null);
+                        op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 emitter.emitAs(op.args().get(0), PrimitiveKind.INT);
                 if (elemKind.isPrimitive()) {
                     emitter.emitAs(op.args().get(1), elemKind);
@@ -1277,7 +1314,9 @@ final class AssignAndMemberEmitter {
                 }
                 c.line(ln);
                 mv.visitInsn(astoreInsn(elemKind));
-                mv.visitInsn(ACONST_NULL);
+                if (valueNeeded) {
+                    mv.visitInsn(ACONST_NULL);
+                }
                 c.stackKind = PrimitiveKind.NONE;
             }
             case EQUALS -> {
@@ -1290,7 +1329,12 @@ final class AssignAndMemberEmitter {
                         "deepEquals",
                         "(Ljava/lang/Object;Ljava/lang/Object;)Z",
                         false);
-                c.stackKind = PrimitiveKind.BOOL;
+                if (!valueNeeded) {
+                    mv.visitInsn(POP);
+                    c.stackKind = PrimitiveKind.NONE;
+                } else {
+                    c.stackKind = PrimitiveKind.BOOL;
+                }
             }
             case HASH_CODE -> {
                 emitter.emitBoxed(op.receiver());
@@ -1301,7 +1345,12 @@ final class AssignAndMemberEmitter {
                         "deepHashCode",
                         "(Ljava/lang/Object;)I",
                         false);
-                c.stackKind = PrimitiveKind.INT;
+                if (!valueNeeded) {
+                    mv.visitInsn(POP);
+                    c.stackKind = PrimitiveKind.NONE;
+                } else {
+                    c.stackKind = PrimitiveKind.INT;
+                }
             }
             case TO_STRING -> {
                 emitter.emitBoxed(op.receiver());
@@ -1312,10 +1361,15 @@ final class AssignAndMemberEmitter {
                         "deepToString",
                         "(Ljava/lang/Object;)Ljava/lang/String;",
                         false);
+                if (!valueNeeded) {
+                    mv.visitInsn(POP);
+                }
                 c.stackKind = PrimitiveKind.NONE;
             }
         }
-        emitter.calls.finishCallCheck(op.meta());
+        if (valueNeeded) {
+            emitter.calls.finishCallCheck(op.meta());
+        }
     }
 
     private static void emitNewArray(

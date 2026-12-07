@@ -335,12 +335,12 @@ assert(run("5", false) == 16 and run("x", true) == 13)
 ;; hir -O0 fn=run
 fn run (s:obj, f:bool) -> int {io}
   (def b (call name(Box) 10:int))
-  (set-field var(b).v (try
+  (set-this-field var(b).v += (try
       (block
         (call-fn parse var(s)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         2:int)))
-  (set-field (try
+  (set-this-field (try
       (block
         (call name(fail) var(f) var(b)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
@@ -352,12 +352,12 @@ fn run (s:obj, f:bool) -> int {io}
 ;; hir -O1 fn=run
 fn run (s:obj, f:bool) -> int {io}
   (def b (call name(Box) 10:int))
-  (set-field var(b).v (try
+  (set-this-field var(b).v += (try
       (block
         (call-fn parse var(s)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         2:int)))
-  (set-field (try
+  (set-this-field (try
       (block
         (call name(fail) var(f) var(b)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
@@ -369,12 +369,12 @@ fn run (s:obj, f:bool) -> int {io}
 ;; hir -O2 fn=run
 fn run (s:obj, f:bool) -> int {io}
   (def b (call name(Box) 10:int))
-  (set-field var(b).v (try
+  (set-this-field var(b).v += (try
       (block
         (call-fn parse var(s)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
         2:int)))
-  (set-field (try
+  (set-this-field (try
       (block
         (call name(fail) var(f) var(b)))
       (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException

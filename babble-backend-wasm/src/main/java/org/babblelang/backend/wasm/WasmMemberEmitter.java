@@ -574,7 +574,12 @@ public final class WasmMemberEmitter {
         }
 
         // Reject assignment to a field before its `def` has run during construction
-        if (ci.defMaskFieldIdx >= 0
+        boolean inOwnCtor = ctx.funcInfo == null && ctx.ownerClass == ci;
+        boolean needsCheck =
+                !a.definitelyDefined()
+                        && (inOwnCtor || !ci.guaranteedDefinedAfterCtor[a.memberIndex()]);
+        if (needsCheck
+                && ci.defMaskFieldIdx >= 0
                 && a.memberIndex() < ci.hir.primDefBits().length
                 && ci.hir.primDefBits()[a.memberIndex()] >= 0) {
             int bit = 1 << ci.hir.primDefBits()[a.memberIndex()];
@@ -587,7 +592,7 @@ public final class WasmMemberEmitter {
                     .if_();
             rt.emitStringLit(c, "Member used before definition: " + a.memberName());
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
-        } else if (fk == PrimitiveKind.NONE) {
+        } else if (needsCheck && fk == PrimitiveKind.NONE) {
             c.localGet(recv)
                     .refAsNonNull()
                     .structGet(ci.structTypeIdx, fi)
