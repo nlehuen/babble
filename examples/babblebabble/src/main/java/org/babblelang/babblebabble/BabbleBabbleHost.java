@@ -13,10 +13,18 @@ import javax.script.CompiledScript;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.common.BabbleFrame;
+import org.babblelang.common.SourceSpan;
+import org.babblelang.diagnostics.Diagnostic;
+import org.babblelang.diagnostics.DiagnosticCode;
+import org.babblelang.diagnostics.LabelStyle;
+import org.babblelang.diagnostics.LabeledSpan;
+import org.babblelang.diagnostics.Severity;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.ClassPathModuleSource;
+import org.babblelang.engine.DiagnosticScriptException;
 import org.babblelang.engine.ModuleId;
 import org.babblelang.engine.ModuleSource;
 import org.babblelang.engine.StdModuleSource;
@@ -158,17 +166,132 @@ public final class BabbleBabbleHost {
             Object colObj = Members.select(evalResult, "errorCol", "EvalResult");
             int line = lineObj instanceof Number n ? n.intValue() : -1;
             int col = colObj instanceof Number n ? n.intValue() : -1;
+            Diagnostic diag = extractDiagnostic(evalResult, msg, sourceName, line, col);
+            List<BabbleFrame> frames = extractFrames(evalResult);
+            List<Diagnostic> diags = diag != null ? List.of(diag) : List.of();
             if (line > 0) {
-                ScriptException se =
-                        new ScriptException(
-                                msg, sourceName != null ? sourceName : "<input>", line, col);
+                DiagnosticScriptException se =
+                        new DiagnosticScriptException(
+                                msg,
+                                sourceName != null ? sourceName : "<input>",
+                                line,
+                                col,
+                                diags,
+                                frames);
                 se.initCause(new BabbleException(msg));
                 throw se;
             }
-            throw new ScriptException(new BabbleException(msg));
+            DiagnosticScriptException se =
+                    new DiagnosticScriptException(msg, null, -1, -1, diags, frames);
+            se.initCause(new BabbleException(msg));
+            throw se;
         }
         Object val = Members.select(evalResult, "value", "EvalResult");
         return host.toJavaValue.call(host.runtime, new Object[] {val}, NO_NAMES, null);
+    }
+
+    private static Diagnostic extractDiagnostic(
+            Object evalResult, String fallbackMsg, String fallbackFile, int line, int col) {
+        try {
+            Object rawDiag = Members.select(evalResult, "diagnostic", "EvalResult");
+            if (rawDiag == null) {
+                return null;
+            }
+            String codeStr = String.valueOf(Members.select(rawDiag, "code", "Diagnostic"));
+            DiagnosticCode code = DiagnosticCode.parse(codeStr).orElse(DiagnosticCode.E0606);
+            Object sevObj = Members.select(rawDiag, "severity", "Diagnostic");
+            Severity sev =
+                    sevObj != null && "WARNING".equals(String.valueOf(sevObj))
+                            ? Severity.WARNING
+                            : Severity.ERROR;
+            String message = String.valueOf(Members.select(rawDiag, "message", "Diagnostic"));
+            LabeledSpan primary =
+                    extractLabeledSpan(
+                            Members.select(rawDiag, "primary", "Diagnostic"),
+                            LabelStyle.PRIMARY,
+                            fallbackFile);
+            if (primary == null) {
+                SourceSpan fallback =
+                        line > 0
+                                ? (col > 0
+                                        ? SourceSpan.point(fallbackFile, line, col)
+                                        : SourceSpan.lineOnly(fallbackFile, line))
+                                : SourceSpan.UNKNOWN;
+                primary = LabeledSpan.primary(fallback);
+            }
+            List<LabeledSpan> secondary = new ArrayList<>();
+            Object rawSecs = Members.select(rawDiag, "secondary", "Diagnostic");
+            if (rawSecs instanceof Iterable<?> it) {
+                for (Object item : it) {
+                    LabeledSpan ls = extractLabeledSpan(item, LabelStyle.SECONDARY, fallbackFile);
+                    if (ls != null) {
+                        secondary.add(ls);
+                    }
+                }
+            }
+            List<String> notes = extractStringList(Members.select(rawDiag, "notes", "Diagnostic"));
+            List<String> helps = extractStringList(Members.select(rawDiag, "helps", "Diagnostic"));
+            return new Diagnostic(code, sev, message, primary, secondary, notes, helps);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static LabeledSpan extractLabeledSpan(
+            Object rawLs, LabelStyle defaultStyle, String fallbackFile) {
+        if (rawLs == null) {
+            return null;
+        }
+        Object rawSp = Members.select(rawLs, "span", "LabeledSpan");
+        if (rawSp == null) {
+            return null;
+        }
+        Object fileObj = Members.select(rawSp, "file", "SourceSpan");
+        String file = fileObj != null ? String.valueOf(fileObj) : fallbackFile;
+        int line = ((Number) Members.select(rawSp, "line", "SourceSpan")).intValue();
+        int col = ((Number) Members.select(rawSp, "column", "SourceSpan")).intValue();
+        int endLine = ((Number) Members.select(rawSp, "endLine", "SourceSpan")).intValue();
+        int endCol = ((Number) Members.select(rawSp, "endColumn", "SourceSpan")).intValue();
+        SourceSpan sp =
+                line > 0
+                        ? new SourceSpan(
+                                file, line, col, endLine > 0 ? endLine : line, endCol)
+                        : SourceSpan.UNKNOWN;
+        Object lblObj = Members.select(rawLs, "label", "LabeledSpan");
+        String label = lblObj != null ? String.valueOf(lblObj) : "";
+        return new LabeledSpan(sp, label, defaultStyle);
+    }
+
+    private static List<String> extractStringList(Object raw) {
+        List<String> out = new ArrayList<>();
+        if (raw instanceof Iterable<?> it) {
+            for (Object item : it) {
+                if (item != null) {
+                    out.add(String.valueOf(item));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<BabbleFrame> extractFrames(Object evalResult) {
+        List<BabbleFrame> out = new ArrayList<>();
+        try {
+            Object rawFrames = Members.select(evalResult, "frames", "EvalResult");
+            if (rawFrames instanceof Iterable<?> it) {
+                for (Object f : it) {
+                    String mod = String.valueOf(Members.select(f, "moduleName", "BabbleFrame"));
+                    String sym = String.valueOf(Members.select(f, "symbolName", "BabbleFrame"));
+                    int ln = ((Number) Members.select(f, "line", "BabbleFrame")).intValue();
+                    boolean inl =
+                            Boolean.TRUE.equals(Members.select(f, "inlined", "BabbleFrame"));
+                    out.add(new BabbleFrame(mod, sym, ln, inl));
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Leave empty if frames unavailable.
+        }
+        return out;
     }
 
     private static CompiledHost compiledHost(int optLevel) {

@@ -3,10 +3,12 @@
 
 def lexMod = import("lexer.ba")
 def parser = import("parser.ba")
+def pt = import("parser_types.ba")
 def vals = import("values.ba")
 def envMod = import("env.ba")
 def ops = import("operators.ba")
 def evalMod = import("eval.ba")
+def diag = import("diagnostic.ba")
 
 export def InputStatus = enum of int (
     def EMPTY = 0
@@ -33,8 +35,49 @@ export def EvalResult = record (
     error: string?,
     errorLine: int,
     errorCol: int,
-    isParseError: bool
+    isParseError: bool,
+    diagnostic: diag.Diagnostic? = null,
+    frames: list of diag.BabbleFrame = list(),
+    renderedError: string = ""
 ) ()
+
+def buildParseDiagnostic = fn (err: pt.ParseError, sourcePath: string?): diag.Diagnostic -> (
+    def file = if sourcePath != null then (sourcePath) else ("<input>")
+    def el = if err.endLine > 0 then (err.endLine) else (err.line)
+    def ec = if err.endCol > 0 then (err.endCol) else (err.col)
+    def primarySpan = diag.SourceSpan(file, err.line, err.col, el, ec)
+    def primary = diag.LabeledSpan(primarySpan, err.primaryLabel, diag.LabelStyle.PRIMARY)
+    def secs = list of diag.LabeledSpan ()
+    if err.secondarySpan != null then (
+        def sp = err.secondarySpan!
+        def sel = if sp.endLine > 0 then (sp.endLine) else (sp.line)
+        def sec = if sp.endCol > 0 then (sp.endCol) else (sp.col + 1)
+        secs.add(diag.LabeledSpan(diag.SourceSpan(file, sp.line, sp.col + 1, sel, sec), err.secondaryLabel, diag.LabelStyle.SECONDARY))
+    )
+    diag.Diagnostic(err.code, diag.Severity.ERROR, err.message, primary, freeze(move(secs)), list(), err.helps)
+)
+
+def buildGuestDiagnostic = fn io (
+    gt: shared vals.GuestThrow,
+    hook: shared vals.CallHook,
+    fallbackPath: string?
+): diag.Diagnostic -> (
+    def th = gt.thrown
+    def isException = th is vals.ExceptionVal
+    def msg = if th is vals.ExceptionVal then (th.message) else (ops.formatVal(th, hook))
+    def code = if gt.code.length() > 0 then (gt.code) else (diag.classifyRuntimeCode(msg, not isException))
+    def file = if gt.sourcePath != null then (gt.sourcePath!) else if fallbackPath != null then (fallbackPath) else ("<input>")
+    def sp = if gt.span != null and gt.span!.line > 0 then (
+        def raw = gt.span!
+        def el = if raw.endLine > 0 then (raw.endLine) else (raw.line)
+        def ec = if raw.endCol > 0 then (raw.endCol) else (raw.col + 1)
+        diag.SourceSpan(file, raw.line, raw.col + 1, el, ec)
+    ) else (
+        diag.SourceSpan(file, 0, 0, 0, 0)
+    )
+    def primary = diag.LabeledSpan(sp, diag.classifyRuntimeLabel(code), diag.LabelStyle.PRIMARY)
+    diag.Diagnostic(code, diag.Severity.ERROR, msg, primary)
+)
 
 def formatGuestError = fn io (gt: shared vals.GuestThrow, hook: shared vals.CallHook): string -> (
     def th = gt.thrown
@@ -71,11 +114,16 @@ var nextSessionId: int = 1
 export def Session = record (id: int) (
     def eval = fn io (source: string, sourcePath: string? = null): EvalResult -> (
         def st = sessionTable.get(this.id)!
+        def modName = if sourcePath != null then (sourcePath) else ("<input>")
+        evalMod.registerSourceText(st.ev, modName, source)
         def pr = parser.parseFile(source)
         if pr.error != null then (
             def err = pr.error!
+            def d = buildParseDiagnostic(err, sourcePath)
+            def srcs = evalMod.getSourceTexts(st.ev)
+            def rendered = diag.renderRich(d, srcs, list(), diag.RenderOptions(false, false, true))
             def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
-            return EvalResult(false, vals.NULL_VAL, "null", out, err.message, err.line, err.col, true)
+            return EvalResult(false, vals.NULL_VAL, "null", out, err.message, err.line, err.col, true, d, list(), rendered)
         )
         try (
             def v = evalMod.evalFileAst(st.ev, pr.file!, st.env, true, sourcePath)
@@ -84,10 +132,13 @@ export def Session = record (id: int) (
             EvalResult(true, v, formatted, out, null, 0, 0, false)
         ) catch gt: vals.GuestThrow then (
             def msg = formatGuestError(gt, st.ev)
+            def d = buildGuestDiagnostic(gt, st.ev, sourcePath)
+            def srcs = evalMod.getSourceTexts(st.ev)
+            def rendered = diag.renderRich(d, srcs, gt.frames, diag.RenderOptions(false, false, true))
             def line = if gt.span != null then (gt.span!.line) else (0)
-            def col = if gt.span != null then (gt.span!.col) else (0)
+            def col = if gt.span != null then (gt.span!.col + 1) else (0)
             def out = if st.bufSink != null then (st.bufSink!.contents()) else ("")
-            EvalResult(false, gt.thrown, "null", out, msg, line, col, false)
+            EvalResult(false, gt.thrown, "null", out, msg, line, col, false, d, gt.frames, rendered)
         )
     )
 

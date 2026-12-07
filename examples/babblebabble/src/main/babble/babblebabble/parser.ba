@@ -997,11 +997,56 @@ def parseNonOrExpr = fn volatile (c: mut Cursor): shared ast.Expr -> (
     parsePratt(c, 6, false)
 )
 
+def classifyLexCode = fn (lexErr: strs.LexError): string -> (
+    if lexErr.code.length() > 0 then (return lexErr.code)
+    def m = lexErr.message
+    if lexErr.atEnd or m.indexOf("unterminated") >= 0 or m.indexOf("Unterminated") >= 0 or m.indexOf("token recognition error at: '\"'") >= 0 or m.indexOf("token recognition error at: '\"\"") >= 0 or m.indexOf("token recognition error at: '\"") >= 0 then (
+        return "E0002"
+    )
+    if m.indexOf("escape") >= 0 or m.indexOf("Escape") >= 0 or m.indexOf("\\u") >= 0 then (
+        return "E0003"
+    )
+    "E0001"
+)
+
+def buildLexParseError = fn (lexErr: strs.LexError): ParseError -> (
+    def code = classifyLexCode(lexErr)
+    def label = match code
+        case "E0002" then ("unterminated string or character literal")
+        case "E0003" then ("invalid escape sequence")
+        case "E0004" then ("malformed numeric literal")
+        else ("unexpected character")
+    def helps = list of string ()
+    if lexErr.help != null then (
+        helps.add(lexErr.help!)
+    ) else if code == "E0002" then (
+        helps.add("close the literal with a matching delimiter")
+    ) else if code == "E0003" then (
+        helps.add("use a valid escape (\\n, \\t, \\r, \\\\, \\\", \\', \\uXXXX) or a raw string r\"...\"")
+    ) else if lexErr.message.indexOf("'{'") >= 0 or lexErr.message.indexOf("'}'") >= 0 then (
+        helps.add("Babble uses '( ... )' instead of '{ ... }' for blocks")
+    )
+    ParseError(
+        lexErr.formattedMessage(),
+        lexErr.line,
+        lexErr.col + 1,
+        true,
+        lexErr.atEnd,
+        code,
+        lexErr.line,
+        lexErr.col + 1,
+        label,
+        null,
+        "",
+        freeze(move(helps))
+    )
+)
+
 export def parseFile = fn volatile (source: string): ParseResult -> (
     def lexRes = lexMod.lex(source)
     def lexErr = lexRes.error
     if lexErr != null then (
-        return ParseResult(null, ParseError(lexErr.formattedMessage(), lexErr.line, lexErr.col + 1, true, lexErr.atEnd))
+        return ParseResult(null, buildLexParseError(lexErr))
     )
     def toks = list of tok.Token ()
     for t in lexRes.tokens then (

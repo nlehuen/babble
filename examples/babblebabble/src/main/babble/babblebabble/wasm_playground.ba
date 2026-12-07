@@ -22,7 +22,7 @@ export def runPlayground = fn io (): null -> (
     if res.ok then (
         wasm.playground.writeResult(res.formatted)
     ) else (
-        def err = if res.error != null then (res.error!) else ("Runtime error")
+        def err = if res.renderedError.length() > 0 then (res.renderedError) else if res.error != null then (res.error!) else ("Runtime error")
         wasm.playground.writeError(err)
     )
     null

@@ -12,13 +12,25 @@ export def ParseError = record (
     line: int,
     col: int,
     isLexical: bool,
-    atEnd: bool
+    atEnd: bool,
+    code: string = "E0010",
+    endLine: int = 0,
+    endCol: int = 0,
+    primaryLabel: string = "",
+    secondarySpan: Span? = null,
+    secondaryLabel: string = "",
+    helps: list of string = list()
 ) ()
 
 export def ParseBail = record (error: ParseError) ()
 
 export def spanFrom = fn (start: Span, end: Span): Span -> (
-    Span(start.line, start.col, start.start, end.end)
+    def el = if end.endLine > 0 then (end.endLine) else (end.line)
+    def ec = if end.endCol > 0 then (end.endCol) else (
+        def w = end.end - end.start
+        if w > 0 then (end.col + w) else (end.col + 1)
+    )
+    Span(start.line, start.col, start.start, end.end, el, ec)
 )
 
 def tokenDisplay = fn (t: Token): string -> (
@@ -29,6 +41,30 @@ def tokenDisplay = fn (t: Token): string -> (
     ) else (
         "'" + t.text + "'"
     )
+)
+
+def friendlyKind = fn (k: tok.TokenKind): string -> (
+    match k
+        case tok.TokenKind.TK_EOF then ("end of input")
+        case tok.TokenKind.TK_NL then ("newline")
+        case tok.TokenKind.TK_ID then ("identifier")
+        case tok.TokenKind.TK_LPAREN then ("'('")
+        case tok.TokenKind.TK_RPAREN then ("')'")
+        case tok.TokenKind.TK_COLON then ("':'")
+        case tok.TokenKind.TK_COMMA then ("','")
+        case tok.TokenKind.TK_ASSIGN then ("'='")
+        case tok.TokenKind.TK_ARROW then ("'->'")
+        case tok.TokenKind.TK_THEN then ("'then'")
+        case tok.TokenKind.TK_ELSE then ("'else'")
+        case tok.TokenKind.TK_IN then ("'in'")
+        case tok.TokenKind.TK_DEF then ("'def'")
+        case tok.TokenKind.TK_FN then ("'fn'")
+        case tok.TokenKind.TK_ELLIPSIS then ("'...'")
+        else ("token")
+)
+
+def isTopLevelStarter = fn (k: tok.TokenKind): bool -> (
+    k == tok.TokenKind.TK_EXPORT or k == tok.TokenKind.TK_AXIOM
 )
 
 export def NameSpan = record (name: string, endSpan: Span) ()
@@ -88,20 +124,94 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
         t
     )
 
-    def failAt = fn (t: Token): null -> (
+    def prevNonTrivial = fn (beforeIdx: int): Token? -> (
+        var i = beforeIdx - 1
+        while i >= 0 then (
+            def tk = this.tokens.get(i)
+            if tk.kind != tok.TokenKind.TK_NL then (
+                return tk
+            )
+            i -= 1
+        )
+        null
+    )
+
+    def findUnclosedParen = fn (beforeIdx: int): Token? -> (
+        def stack = list of Token ()
+        var i = 0
+        while i < beforeIdx and i < this.count then (
+            def tk = this.tokens.get(i)
+            if tk.kind == tok.TokenKind.TK_LPAREN then (
+                stack.add(tk)
+            ) else if tk.kind == tok.TokenKind.TK_RPAREN and not stack.isEmpty() then (
+                stack.remove(stack.size() - 1)
+            )
+            i += 1
+        )
+        if stack.isEmpty() then (null) else (stack.get(stack.size() - 1))
+    )
+
+    def failWithExpected = fn (t: Token, expectedHint: string?): null -> (
+        def sp = t.span()
+        def unclosed = this.findUnclosedParen(this.pos)
+        def isUnclosed = unclosed != null and (t.kind == tok.TokenKind.TK_EOF or isTopLevelStarter(t.kind))
+        def prev = this.prevNonTrivial(this.pos)
+        var code = "E0010"
+        var label = if expectedHint != null then ("expected " + expectedHint) else ("unexpected " + tokenDisplay(t))
+        var secSpan: Span? = null
+        var secLabel = ""
+        if isUnclosed then (
+            code = "E0011"
+            label = if t.kind == tok.TokenKind.TK_EOF then (
+                "expected ')' before end of input"
+            ) else (
+                "expected ')' before " + tokenDisplay(t)
+            )
+            secSpan = unclosed!.span()
+            secLabel = "'(' opened here"
+        ) else if prev != null then (
+            if (prev.kind == tok.TokenKind.TK_INT or prev.kind == tok.TokenKind.TK_DOUBLE) and t.kind == tok.TokenKind.TK_ID and prev.end == t.start then (
+                code = "E0004"
+            ) else if prev.kind == tok.TokenKind.TK_COLON then (
+                code = "E0013"
+            ) else if prev.kind == tok.TokenKind.TK_ASSIGN or prev.kind == tok.TokenKind.TK_PLUS or prev.kind == tok.TokenKind.TK_MINUS or prev.kind == tok.TokenKind.TK_MUL or prev.kind == tok.TokenKind.TK_DIV then (
+                code = "E0012"
+            )
+        )
+        def helps = list of string ()
+        if t.kind == tok.TokenKind.TK_EQ and prev != null and tok.isDefName(prev.kind) then (
+            def prev2 = this.prevNonTrivial(this.pos - 1)
+            if prev2 != null and (prev2.kind == tok.TokenKind.TK_DEF or prev2.kind == tok.TokenKind.TK_VAR) then (
+                helps.add("use '=' for definitions and assignments ('==' is equality comparison)")
+            )
+        )
+        if t.kind == tok.TokenKind.TK_LPAREN and expectedHint != null and expectedHint == "'then'" then (
+            helps.add("Babble requires 'then' before the body: 'if <cond> then ( ... )'")
+        )
         throw ParseBail(ParseError(
             "Syntax error: unexpected " + tokenDisplay(t),
             t.line,
             t.col + 1,
             false,
-            t.kind == tok.TokenKind.TK_EOF
+            t.kind == tok.TokenKind.TK_EOF,
+            code,
+            sp.endLine,
+            sp.endCol,
+            label,
+            secSpan,
+            secLabel,
+            freeze(move(helps))
         ))
+    )
+
+    def failAt = fn (t: Token): null -> (
+        this.failWithExpected(t, null)
     )
 
     def expect = fn mut (kind: tok.TokenKind): Token -> (
         def t = this.cur()
         if t.kind != kind then (
-            this.failAt(t)
+            this.failWithExpected(t, friendlyKind(kind))
         )
         this.advance()
     )
@@ -109,7 +219,7 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
     def expectIdent = fn mut (): Token -> (
         def t = this.cur()
         if not tok.isIdent(t.kind) then (
-            this.failAt(t)
+            this.failWithExpected(t, "identifier")
         )
         this.advance()
     )
@@ -117,7 +227,7 @@ export def Cursor = class (def tokens: list of Token, def source: string) (
     def expectMemberName = fn mut (): Token -> (
         def t = this.cur()
         if not tok.isMemberName(t.kind) then (
-            this.failAt(t)
+            this.failWithExpected(t, "member name")
         )
         this.advance()
     )
