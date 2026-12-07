@@ -248,7 +248,6 @@ final class LoweringAnalyzer {
                                                     || cj.member().constructor() == null))
                                     || expr instanceof TypedExpr.JavaFieldRead);
             if (!unverifiedJavaRef
-                    && type != Type.ERROR
                     && type != Type.NOTHING
                     && type != Type.ANY
                     && !TypeAlgebra.canBeNull(type)) {

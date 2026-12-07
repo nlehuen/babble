@@ -218,7 +218,7 @@ public final class BabbleObjects {
         if (args.length != 1) {
             throw new BabbleException("compareTo expects 1 argument");
         }
-        if (args[0] == null || args[0].getClass() != en.getClass()) {
+        if (args[0] == null || args[0].getClass() != en.getDeclaringClass()) {
             throw new BabbleException(
                     "Cannot compare " + babbleClass.name() + " and " + Types.describe(args[0]));
         }
