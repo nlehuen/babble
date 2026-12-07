@@ -23,24 +23,48 @@ def FileSystemLoader = class (private def rootDir: string) implements api.Module
 )
 
 if args.size() >= 1 then (
-    def scriptPath = java.nio.file.Path.of(args.get(0)).toAbsolutePath().normalize()
-    def root = scriptPath.getParent()
-    def source = java.nio.file.Files.readString(scriptPath, java.nio.charset.StandardCharsets.UTF_8)!
-    def guestArgs = list of string ()
-    var i = 1
-    while i < args.size() then (
-        guestArgs.add(args.get(i))
-        i += 1
+    var errFmt = "rich"
+    var idx = 0
+    while idx < args.size() then (
+        def a = args.get(idx)
+        if a.startsWith("--error-format=") then (
+            errFmt = a.substring("--error-format=".length(), a.length())
+            idx += 1
+        ) else if a == "--error-format" and idx + 1 < args.size() then (
+            errFmt = args.get(idx + 1)
+            idx += 2
+        ) else (
+            break
+        )
     )
-    def res = api.runWith(
-        source,
-        if root != null then (FileSystemLoader(root.toString())) else (null),
-        StdoutSink(),
-        guestArgs,
-        scriptPath.getFileName().toString()
-    )
-    if not res.ok then (
-        def err = if res.error != null then (res.error!) else ("unknown error")
-        println("Error: ", err)
+    if idx < args.size() then (
+        def scriptPath = java.nio.file.Path.of(args.get(idx)).toAbsolutePath().normalize()
+        def root = scriptPath.getParent()
+        def source = java.nio.file.Files.readString(scriptPath, java.nio.charset.StandardCharsets.UTF_8)!
+        def guestArgs = list of string ()
+        var i = idx + 1
+        while i < args.size() then (
+            guestArgs.add(args.get(i))
+            i += 1
+        )
+        def res = api.runWith(
+            source,
+            if root != null then (FileSystemLoader(root.toString())) else (null),
+            StdoutSink(),
+            guestArgs,
+            scriptPath.getFileName().toString()
+        )
+        if not res.ok then (
+            if errFmt == "json" and res.diagnostic != null then (
+                println(api.renderJson(res.diagnostic!, res.frames))
+            ) else if errFmt == "plain" and res.diagnostic != null then (
+                println(api.renderPlain(res.diagnostic!, res.frames))
+            ) else if res.renderedError.length() > 0 then (
+                println(res.renderedError)
+            ) else (
+                def err = if res.error != null then (res.error!) else ("unknown error")
+                println("Error: ", err)
+            )
+        )
     )
 )

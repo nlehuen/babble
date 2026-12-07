@@ -8,6 +8,7 @@ def tok = import("token.ba")
 def ast = import("ast.ba")
 def parser = import("parser.ba")
 def vals = import("values.ba")
+def diag = import("diagnostic.ba")
 def envMod = import("env.ba")
 def scopes = import("scopes.ba")
 def ops = import("operators.ba")
@@ -47,6 +48,9 @@ def EvalRuntime = class (
     def moduleCache: mut map of (string, vals.ModuleVal),
     def loadingStack: mut list of string,
     def tailCallCache: mut map of (string, set of int),
+    def sourceTexts: mut map of (string, string),
+    def callStack: mut list of diag.BabbleFrame,
+    var lastSpan: tok.Span?,
     var currentPath: string?,
     var currentTailSpans: (set of int)?,
     var currentTailFn: vals.FnVal?,
@@ -106,6 +110,9 @@ export def createEvaluator = fn io (
         map(),
         list(),
         map(),
+        map(),
+        list(),
+        null,
         null,
         null,
         null,
@@ -140,6 +147,56 @@ export def getRootEnv = fn io (ev: Evaluator): Env -> (
     getRt(ev.id).rootEnv
 )
 
+export def registerSourceText = fn io (ev: Evaluator, path: string, source: string): null -> (
+    getRt(ev.id).sourceTexts.put(path, source)
+    null
+)
+
+export def getSourceTexts = fn io (ev: Evaluator): map of (string, string) -> (
+    def copy = map of (string, string) ()
+    for e in getRt(ev.id).sourceTexts.entrySet() then (
+        copy.put(e.getKey(), e.getValue())
+    )
+    freeze(move(copy))
+)
+
+def pushCallFrame = fn io (rt: mut EvalRuntime, moduleName: string, symbolName: string, line: int): null -> (
+    if not rt.callStack.isEmpty() and rt.lastSpan != null and rt.lastSpan!.line > 0 then (
+        def topIdx = rt.callStack.size() - 1
+        def top = rt.callStack.get(topIdx)
+        rt.callStack.set(topIdx, diag.BabbleFrame(top.moduleName, top.symbolName, rt.lastSpan!.line, top.inlined))
+    )
+    rt.callStack.add(diag.BabbleFrame(moduleName, symbolName, line, false))
+    null
+)
+
+def popCallFrame = fn io (rt: mut EvalRuntime): null -> (
+    if not rt.callStack.isEmpty() then (
+        rt.callStack.remove(rt.callStack.size() - 1)
+    )
+    null
+)
+
+def stampThrow = fn io (rt: mut EvalRuntime, gt: shared vals.GuestThrow): vals.GuestThrow -> (
+    def sp = if gt.span != null then (gt.span) else (rt.lastSpan)
+    def path = if gt.sourcePath != null then (gt.sourcePath) else (rt.currentPath)
+    if not gt.frames.isEmpty() then (
+        return vals.GuestThrow(gt.thrown, sp, path, gt.code, gt.frames)
+    )
+    def snapped = list of diag.BabbleFrame ()
+    var i = rt.callStack.size() - 1
+    while i >= 0 then (
+        def f = rt.callStack.get(i)
+        if i == rt.callStack.size() - 1 and sp != null and sp.line > 0 then (
+            snapped.add(diag.BabbleFrame(f.moduleName, f.symbolName, sp.line, f.inlined))
+        ) else (
+            snapped.add(f)
+        )
+        i -= 1
+    )
+    vals.GuestThrow(gt.thrown, sp, path, gt.code, freeze(move(snapped)))
+)
+
 export def evalFileAst = fn io (
     ev: Evaluator,
     fileAst: shared ast.FileAst,
@@ -149,7 +206,11 @@ export def evalFileAst = fn io (
 ): shared Val -> (
     def rt = getRt(ev.id)
     def prevPath = rt.currentPath
+    def prevSpan = rt.lastSpan
+    def modName = if sourcePath != null then (sourcePath) else ("<input>")
+    rt.sourceTexts.put(modName, fileAst.source)
     rt.currentPath = sourcePath
+    pushCallFrame(rt, modName, "<module>", 1)
     try (
         scopes.hoistExprs(fileAst.exprs, env, allowExport, sourcePath)
         var last: shared Val = vals.NULL_VAL
@@ -172,8 +233,12 @@ export def evalFileAst = fn io (
             )
         )
         last
+    ) catch gt: vals.GuestThrow then (
+        throw stampThrow(rt, gt)
     ) finally (
+        popCallFrame(rt)
         rt.currentPath = prevPath
+        rt.lastSpan = prevSpan
     )
 )
 
@@ -219,8 +284,11 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     rt.loadingStack.add(resolved)
     def modEnv = rt.rootEnv.childWithSource(resolved)
     envMod.markCaptured(modEnv)
+    rt.sourceTexts.put(resolved, loaded.source)
     def prevPath = rt.currentPath
+    def prevSpan = rt.lastSpan
     rt.currentPath = resolved
+    pushCallFrame(rt, resolved, "<module>", 1)
     try (
         def fileAst = pr.file!
         scopes.hoistExprs(fileAst.exprs, modEnv, true, resolved)
@@ -252,8 +320,12 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
                 modExports.put("stderr", vals.SinkVal("stderr", rt.stderrSink))
             )
         )
+    ) catch gt: vals.GuestThrow then (
+        throw stampThrow(rt, gt)
     ) finally (
+        popCallFrame(rt)
         rt.currentPath = prevPath
+        rt.lastSpan = prevSpan
         if not rt.loadingStack.isEmpty() then (
             rt.loadingStack.remove(rt.loadingStack.size() - 1)
         )
@@ -333,6 +405,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     def rt = getRt(rtId)
     def hook = Evaluator(rtId)
     rt.state.steps += 1L
+    rt.lastSpan = e.span
 
     if e is ast.NullLit then (return vals.NULL_VAL)
     if e is ast.BoolLit then (return vals.boolVal(e.value))
@@ -505,7 +578,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     if e is ast.ThrowExpr then (
         def thrown = evalExpr(rtId, e.value, env, null)
         if rt.state.sig != vals.FlowSignal.NONE then (return thrown)
-        throw vals.GuestThrow(thrown, e.span, rt.currentPath)
+        throw vals.GuestThrow(thrown, e.span, rt.currentPath, "E0606")
     )
 
     if e is ast.TryExpr then (
@@ -742,7 +815,9 @@ def evalTryExpr = fn io (rtId: int, t: shared ast.TryExpr, env: Env): shared Val
                     pendingThrow = vals.GuestThrow(
                         vals.ExceptionVal(th.message, th.cause, freeze(move(newSup))),
                         pendingThrow.span,
-                        pendingThrow.sourcePath
+                        pendingThrow.sourcePath,
+                        pendingThrow.code,
+                        pendingThrow.frames
                     )
                 )
             ) else (
@@ -1062,7 +1137,17 @@ def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, 
         if callee.isEnum then (
             vals.runtimeError("Cannot instantiate enum: " + callee.name + ". Use enum constants or " + callee.name + ".fromValue(...)")
         )
-        return classEval.constructInstance(callee, args, names, hook)
+        def rt = getRt(rtId)
+        def ctorMod = if callee.sourcePath != null then (callee.sourcePath!) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
+        def ctorLine = if callee.expr != null then (callee.expr!.span.line) else (0)
+        pushCallFrame(rt, ctorMod, callee.name + ".init", ctorLine)
+        try (
+            return classEval.constructInstance(callee, args, names, hook)
+        ) catch gt: vals.GuestThrow then (
+            throw stampThrow(rt, gt)
+        ) finally (
+            popCallFrame(rt)
+        )
     )
     vals.runtimeError("Value is not callable: " + ops.describeVal(callee))
 )
@@ -1195,6 +1280,16 @@ def invokeFn = fn io (
         fnVal
     )
 
+    def frameMod = if fnVal.sourcePath != null then (fnVal.sourcePath!) else if rt.currentPath != null then (rt.currentPath!) else ("<input>")
+    def frameSym = if thisClass != null and fnVal.name != null then (
+        thisClass.name + "." + fnVal.name!
+    ) else if fnVal.name != null then (
+        fnVal.name!
+    ) else (
+        "<fn>"
+    )
+    pushCallFrame(rt, frameMod, frameSym, fnVal.expr.span.line)
+
     try (
         while true then (
             def callEnv = objs.createCallEnv(
@@ -1241,7 +1336,10 @@ def invokeFn = fn io (
                     vals.runtimeError("continue outside loop")
                 )
         )
+    ) catch gt: vals.GuestThrow then (
+        throw stampThrow(rt, gt)
     ) finally (
+        popCallFrame(rt)
         rt.currentTailSpans = prevTailSpans
         rt.currentTailFn = prevTailFn
         rt.currentTailThis = prevTailThis

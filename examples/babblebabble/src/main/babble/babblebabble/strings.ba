@@ -3,7 +3,14 @@
 
 def text = import("std/text")
 
-export def LexError = record (message: string, line: int, col: int, atEnd: bool) (
+export def LexError = record (
+    message: string,
+    line: int,
+    col: int,
+    atEnd: bool,
+    code: string = "",
+    help: string? = null
+) (
     def formattedMessage = fn (): string -> (
         "Lexical error at line " + this.line + ":" + this.col + ": " + this.message
     )

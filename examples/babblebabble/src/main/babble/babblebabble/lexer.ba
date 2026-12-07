@@ -104,7 +104,7 @@ def Lexer = class (private def source: string) (
             return err
         )
         def kind = if raw then (tok.TokenKind.TK_RAW_MULTILINE_STRING) else (tok.TokenKind.TK_MULTILINE_STRING)
-        Token(kind, lit, startLine, startCol, startPos, this.pos)
+        Token(kind, lit, startLine, startCol, startPos, this.pos, this.line, this.col)
     )
 
     private def scanRawString = fn mut (startPos: int, startLine: int, startCol: int): Token | LexError -> (
@@ -115,7 +115,7 @@ def Lexer = class (private def source: string) (
             if c == '"' then (
                 this.advance()
                 def lit = this.source.substring(startPos, this.pos)
-                return Token(tok.TokenKind.TK_RAW_STRING, lit, startLine, startCol, startPos, this.pos)
+                return Token(tok.TokenKind.TK_RAW_STRING, lit, startLine, startCol, startPos, this.pos, this.line, this.col)
             )
             if c == '\r' or c == '\n' then (
                 return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
@@ -132,7 +132,7 @@ def Lexer = class (private def source: string) (
             if c == '"' then (
                 this.advance()
                 def lit = this.source.substring(startPos, this.pos)
-                return Token(tok.TokenKind.TK_STRING, lit, startLine, startCol, startPos, this.pos)
+                return Token(tok.TokenKind.TK_STRING, lit, startLine, startCol, startPos, this.pos, this.line, this.col)
             )
             if c == '\r' or c == '\n' then (
                 return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
@@ -173,7 +173,7 @@ def Lexer = class (private def source: string) (
             return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
         )
         this.advance()
-        Token(tok.TokenKind.TK_CHAR, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos)
+        Token(tok.TokenKind.TK_CHAR, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos, this.line, this.col)
     )
 
     private def scanNumber = fn mut (startPos: int, startLine: int, startCol: int): Token -> (
@@ -224,7 +224,7 @@ def Lexer = class (private def source: string) (
                 kind = tok.TokenKind.TK_LONG
             )
         )
-        Token(kind, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos)
+        Token(kind, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos, this.line, this.col)
     )
 
     def scanAll = fn mut (): LexResult -> (
@@ -243,14 +243,14 @@ def Lexer = class (private def source: string) (
                     this.pos += 2
                     this.line += 1
                     this.col = 0
-                    tokens.add(Token(tok.TokenKind.TK_NL, "\r\n", startLine, startCol, startPos, this.pos))
+                    tokens.add(Token(tok.TokenKind.TK_NL, "\r\n", startLine, startCol, startPos, this.pos, startLine, startCol + 1))
                     continue
                 )
                 return LexResult(list(), LexError("token recognition error at: '\r'", startLine, startCol, false))
             )
             if c == '\n' then (
                 this.advance()
-                tokens.add(Token(tok.TokenKind.TK_NL, "\n", startLine, startCol, startPos, this.pos))
+                tokens.add(Token(tok.TokenKind.TK_NL, "\n", startLine, startCol, startPos, this.pos, startLine, startCol + 1))
                 continue
             )
             ;; Comments: ;;( ... ;;) or ;; ...
@@ -342,7 +342,7 @@ def Lexer = class (private def source: string) (
                 )
                 def word = this.source.substring(startPos, this.pos)
                 def kind = tok.lookupKeyword(word)
-                tokens.add(Token(kind, word, startLine, startCol, startPos, this.pos))
+                tokens.add(Token(kind, word, startLine, startCol, startPos, this.pos, this.line, this.col))
                 continue
             )
             ;; Multi-character and single-character operators & punctuation
@@ -421,12 +421,12 @@ def Lexer = class (private def source: string) (
             if matchedKind != null then (
                 this.pos += matchedLen
                 this.col += matchedLen
-                tokens.add(Token(matchedKind, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos))
+                tokens.add(Token(matchedKind, this.source.substring(startPos, this.pos), startLine, startCol, startPos, this.pos, this.line, this.col))
                 continue
             )
             return LexResult(list(), LexError("token recognition error at: '" + string(c) + "'", startLine, startCol, false))
         )
-        tokens.add(Token(tok.TokenKind.TK_EOF, "", this.line, this.col, this.pos, this.pos))
+        tokens.add(Token(tok.TokenKind.TK_EOF, "", this.line, this.col, this.pos, this.pos, this.line, this.col + 1))
         LexResult(freeze(move(tokens)), null)
     )
 )

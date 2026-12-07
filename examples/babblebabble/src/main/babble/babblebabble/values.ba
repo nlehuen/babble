@@ -3,6 +3,7 @@
 
 def tok = import("token.ba")
 def ast = import("ast.ba")
+def diag = import("diagnostic.ba")
 
 ;; --- Value kind tags ---
 export def ValKind = enum (
@@ -291,7 +292,9 @@ export def newExceptionVal = fn (message: string, cause: shared Val?): shared Ex
 export def GuestThrow = record (
     thrown: Val,
     span: tok.Span?,
-    sourcePath: string?
+    sourcePath: string?,
+    code: string = "",
+    frames: list of diag.BabbleFrame = list()
 ) ()
 
 export def runtimeError = fn (msg: string): shared Val -> (

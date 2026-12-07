@@ -1,0 +1,745 @@
+;; Pure-Babble structured diagnostics, rich/plain/JSON renderer, and stack frames (BIP062-D14).
+;; Byte-for-byte parity with org.babblelang.diagnostics.DiagnosticRenderer and
+;; org.babblelang.runtime.jvm.BabbleStackTrace. 100% WASM_BARE-clean (zero java.* references).
+
+def text = import("std/text")
+
+def ANSI_RESET = "\u001b[0m"
+def ANSI_BOLD_RED = "\u001b[1;31m"
+def ANSI_BOLD_YELLOW = "\u001b[1;33m"
+def ANSI_BOLD_BLUE = "\u001b[1;34m"
+def ANSI_BOLD_CYAN = "\u001b[1;36m"
+def ANSI_BOLD = "\u001b[1m"
+
+def MAX_BRIDGE_GAP = 3
+def MAX_MULTILINE_UNELIDED = 6
+
+export def Severity = enum (
+    def ERROR
+    def WARNING
+)
+
+export def LabelStyle = enum (
+    def PRIMARY
+    def SECONDARY
+)
+
+export def SourceSpan = record (
+    file: string?,
+    line: int,
+    column: int,
+    endLine: int = 0,
+    endColumn: int = 0
+) (
+    def hasLocation = fn (): bool -> (this.line > 0)
+    def hasColumn = fn (): bool -> (this.column > 0)
+)
+
+export def UNKNOWN_SPAN = SourceSpan(null, 0, 0, 0, 0)
+
+export def LabeledSpan = record (
+    span: SourceSpan,
+    label: string = "",
+    style: LabelStyle = LabelStyle.PRIMARY
+) ()
+
+export def BabbleFrame = record (
+    moduleName: string,
+    symbolName: string,
+    line: int,
+    inlined: bool = false
+) (
+    def format = fn (showInlinedTag: bool = true): string -> (
+        def modName = if this.moduleName.length() > 0 then (this.moduleName) else ("<input>")
+        def sym = if this.symbolName.length() > 0 then (this.symbolName) else ("<module>")
+        def loc = if this.line > 0 then (modName + ":" + string(this.line)) else (modName)
+        def base = "at " + sym + " (" + loc + ")"
+        if showInlinedTag and this.inlined then (base + " [inlined]") else (base)
+    )
+)
+
+export def Diagnostic = record (
+    code: string,
+    severity: Severity,
+    message: string,
+    primary: LabeledSpan,
+    secondary: list of LabeledSpan = list(),
+    notes: list of string = list(),
+    helps: list of string = list()
+) ()
+
+export def RenderOptions = record (
+    ansiColor: bool = false,
+    showExplainHint: bool = false,
+    showInlinedTag: bool = true
+) ()
+
+export def categoryForCode = fn (code: string): string -> (
+    if code.startsWith("W") then (return "warning")
+    if code.startsWith("E00") then (return "syntax")
+    if code.startsWith("E01") then (return "scope")
+    if code.startsWith("E02") then (return "type")
+    if code.startsWith("E03") then (return "effect")
+    if code.startsWith("E040") then (return "init")
+    if code.startsWith("E041") then (return "match")
+    if code.startsWith("E05") then (return "portability")
+    if code.startsWith("E06") then (return "runtime")
+    "type"
+)
+
+export def classifyRuntimeCode = fn (msg: string, isUncaughtThrow: bool): string -> (
+    if isUncaughtThrow then (return "E0606")
+    if msg.indexOf("Division by zero") >= 0 or msg.indexOf("/ by zero") >= 0 then (return "E0601")
+    if msg.startsWith("Assertion failed") then (return "E0605")
+    if msg.indexOf("Cannot import ") >= 0 or msg.startsWith("Use import(") or msg.startsWith("Module not found:") then (return "E0609")
+    if msg.startsWith("Name used before definition:") then (return "E0105")
+    if msg.startsWith("Null ") or msg.startsWith("Not a scope:") or msg.indexOf("null value") >= 0 or
+        msg.indexOf("Unexpected null") >= 0 or msg.indexOf("Cannot unwrap null") >= 0 or
+        msg.indexOf("on null") >= 0 or msg.endsWith(", got null") then (return "E0602")
+    if msg.startsWith("Type error:") or msg.indexOf("Cannot cast") >= 0 then (return "E0604")
+    if msg.indexOf("Index out of bounds") >= 0 or msg.indexOf("out of bounds") >= 0 or
+        msg.indexOf("Negative array size") >= 0 then (return "E0603")
+    if msg.indexOf("step cannot be 0") >= 0 or msg.indexOf("Range step") >= 0 or
+        msg.indexOf("Not a number") >= 0 then (return "E0607")
+    if msg.indexOf("Stack overflow") >= 0 then (return "E0610")
+    "E0606"
+)
+
+export def classifyRuntimeLabel = fn (code: string): string -> (
+    match code
+        case "E0601" then ("runtime arithmetic error")
+        case "E0602" then ("null dereference")
+        case "E0603" then ("index out of bounds")
+        case "E0604" then ("runtime cast failed")
+        case "E0605" then ("assertion failed here")
+        case "E0606" then ("thrown here")
+        case "E0607" then ("runtime arithmetic error")
+        case "E0608" then ("Java exception raised here")
+        case "E0609" then ("module import failed here")
+        case "E0610" then ("stack overflow")
+        else ("runtime error")
+)
+
+export def formatFrames = fn (frames: list of BabbleFrame, showInlinedTag: bool = true): string -> (
+    if frames.isEmpty() then (return "")
+    def sb = text.StringBuilder(64)
+    var i = 0
+    while i < frames.size() then (
+        if i > 0 then (sb.appendChar('\n'))
+        sb.append("    ")
+        sb.append(frames.get(i).format(showInlinedTag))
+        i += 1
+    )
+    sb.toString()
+)
+
+export def expandTabs = fn (rawLine: string): string -> (
+    if rawLine.indexOf("\t") < 0 then (return rawLine)
+    def sb = text.StringBuilder(rawLine.length() + 16)
+    var i = 0
+    while i < rawLine.length() then (
+        def c = rawLine.charAt(i)
+        if c == '\t' then (
+            sb.append("    ")
+        ) else (
+            sb.appendChar(c)
+        )
+        i += 1
+    )
+    sb.toString()
+)
+
+export def displayCol = fn (rawLine: string, oneBasedCol: int): int -> (
+    var col = 0
+    def rawLen = rawLine.length()
+    def zeroCol = if oneBasedCol > 1 then (oneBasedCol - 1) else (0)
+    def limit = if zeroCol < rawLen then (zeroCol) else (rawLen)
+    var i = 0
+    while i < limit then (
+        col += if rawLine.charAt(i) == '\t' then (4) else (1)
+        i += 1
+    )
+    if zeroCol > rawLen then (
+        col += zeroCol - rawLen
+    )
+    col
+)
+
+def repeatChar = fn (ch: char, count: int): string -> (
+    if count <= 0 then (return "")
+    def sb = text.StringBuilder(count)
+    var i = 0
+    while i < count then (
+        sb.appendChar(ch)
+        i += 1
+    )
+    sb.toString()
+)
+
+def padIntLeft = fn (n: int, width: int): string -> (
+    def s = string(n)
+    if s.length() >= width then (s) else (repeatChar(' ', width - s.length()) + s)
+)
+
+def hexDigit = fn (n: int): char -> (
+    def d = n & 15
+    if d < 10 then (char(int('0') + d)) else (char(int('a') + d - 10))
+)
+
+export def jsonStr = fn (s: string?): string -> (
+    if s == null then (return "null")
+    def sb = text.StringBuilder(s.length() + 2)
+    sb.appendChar('"')
+    var i = 0
+    while i < s.length() then (
+        def c = s.charAt(i)
+        match c
+            case '"' then (sb.append("\\\""))
+            case '\\' then (sb.append("\\\\"))
+            case '\b' then (sb.append("\\b"))
+            case '\f' then (sb.append("\\f"))
+            case '\n' then (sb.append("\\n"))
+            case '\r' then (sb.append("\\r"))
+            case '\t' then (sb.append("\\t"))
+            else (
+                def code = int(c)
+                if code < 32 then (
+                    sb.append("\\u00")
+                    sb.appendChar(hexDigit((code >> 4) & 15))
+                    sb.appendChar(hexDigit(code & 15))
+                ) else (
+                    sb.appendChar(c)
+                )
+            )
+        i += 1
+    )
+    sb.appendChar('"')
+    sb.toString()
+)
+
+def appendJsonSpan = fn (sb: mut text.StringBuilder, ls: LabeledSpan?): null -> (
+    if ls == null or not ls.span.hasLocation() then (
+        sb.append("null")
+        return null
+    )
+    def sp = ls.span
+    def el = if sp.endLine > 0 then (sp.endLine) else (sp.line)
+    sb.append("{\"file\":")
+    sb.append(jsonStr(sp.file))
+    sb.append(",\"line\":")
+    sb.append(string(sp.line))
+    sb.append(",\"column\":")
+    sb.append(string(sp.column))
+    sb.append(",\"endLine\":")
+    sb.append(string(el))
+    sb.append(",\"endColumn\":")
+    sb.append(string(sp.endColumn))
+    sb.append(",\"label\":")
+    sb.append(jsonStr(ls.label))
+    sb.appendChar('}')
+    null
+)
+
+def plainLabel = fn (sev: Severity): string -> (
+    match sev
+        case Severity.WARNING then ("Warning")
+        case Severity.ERROR then ("Error")
+)
+
+def richLabel = fn (sev: Severity): string -> (
+    match sev
+        case Severity.WARNING then ("warning")
+        case Severity.ERROR then ("error")
+)
+
+export def plainLine = fn (diag: Diagnostic): string -> (
+    def sp = diag.primary.span
+    def sb = text.StringBuilder(64)
+    sb.append(plainLabel(diag.severity))
+    sb.append(": ")
+    sb.append(diag.message)
+    if sp.file != null and sp.hasLocation() then (
+        sb.append(" in ")
+        sb.append(sp.file!)
+        sb.append(" at line number ")
+        sb.append(string(sp.line))
+        if sp.hasColumn() then (
+            sb.append(", column ")
+            sb.append(string(sp.column))
+        )
+    ) else if sp.file != null then (
+        sb.append(" in ")
+        sb.append(sp.file!)
+    )
+    sb.toString()
+)
+
+export def renderPlain = fn (
+    diag: Diagnostic,
+    frames: list of BabbleFrame = list(),
+    showInlinedTag: bool = true
+): string -> (
+    def sb = text.StringBuilder(64)
+    sb.append(plainLine(diag))
+    if not frames.isEmpty() then (
+        sb.appendChar('\n')
+        sb.append(formatFrames(frames, showInlinedTag))
+    )
+    sb.toString()
+)
+
+export def renderJson = fn (
+    diag: Diagnostic,
+    frames: list of BabbleFrame = list()
+): string -> (
+    def sb = text.StringBuilder(128)
+    def codeVal: string? = if diag.code.length() > 0 then (diag.code) else (null)
+    def cat = if diag.code.length() > 0 then (categoryForCode(diag.code)) else ("type")
+    sb.append("{\"code\":")
+    sb.append(jsonStr(codeVal))
+    sb.append(",\"severity\":")
+    sb.append(jsonStr(richLabel(diag.severity)))
+    sb.append(",\"category\":")
+    sb.append(jsonStr(cat))
+    sb.append(",\"message\":")
+    sb.append(jsonStr(diag.message))
+    sb.append(",\"primary\":")
+    appendJsonSpan(sb, diag.primary)
+    sb.append(",\"secondary\":[")
+    var i = 0
+    while i < diag.secondary.size() then (
+        if i > 0 then (sb.appendChar(','))
+        appendJsonSpan(sb, diag.secondary.get(i))
+        i += 1
+    )
+    sb.append("],\"notes\":[")
+    i = 0
+    while i < diag.notes.size() then (
+        if i > 0 then (sb.appendChar(','))
+        sb.append(jsonStr(diag.notes.get(i)))
+        i += 1
+    )
+    sb.append("],\"helps\":[")
+    i = 0
+    while i < diag.helps.size() then (
+        if i > 0 then (sb.appendChar(','))
+        sb.append(jsonStr(diag.helps.get(i)))
+        i += 1
+    )
+    sb.append("],\"frames\":[")
+    i = 0
+    while i < frames.size() then (
+        if i > 0 then (sb.appendChar(','))
+        def f = frames.get(i)
+        sb.append("{\"module\":")
+        sb.append(jsonStr(f.moduleName))
+        sb.append(",\"symbol\":")
+        sb.append(jsonStr(f.symbolName))
+        sb.append(",\"line\":")
+        sb.append(string(f.line))
+        sb.append(",\"inlined\":")
+        sb.append(if f.inlined then ("true") else ("false"))
+        sb.appendChar('}')
+        i += 1
+    )
+    sb.append("]}")
+    sb.toString()
+)
+
+def splitLines = fn (src: string): list of string -> (
+    def lines = list of string ()
+    var start = 0
+    def len = src.length()
+    var i = 0
+    while i < len then (
+        if src.charAt(i) == '\n' then (
+            def end = if i > start and src.charAt(i - 1) == '\r' then (i - 1) else (i)
+            lines.add(src.substring(start, end))
+            start = i + 1
+        )
+        i += 1
+    )
+    if start <= len then (
+        def end = if len > start and src.charAt(len - 1) == '\r' then (len - 1) else (len)
+        lines.add(src.substring(start, end))
+    )
+    lines
+)
+
+def isWs = fn (c: char): bool -> (
+    c == ' ' or c == '\t' or c == '\r' or c == '\n'
+)
+
+def stripTrailingWs = fn (s: string): string -> (
+    var end = s.length()
+    while end > 0 and isWs(s.charAt(end - 1)) then (
+        end -= 1
+    )
+    if end == s.length() then (s) else (s.substring(0, end))
+)
+
+def appendGutterBar = fn (sb: mut text.StringBuilder, ansi: bool): null -> (
+    if ansi then (sb.append(ANSI_BOLD_BLUE))
+    sb.append(" |")
+    if ansi then (sb.append(ANSI_RESET))
+    null
+)
+
+def appendSourceLine = fn (
+    sb: mut text.StringBuilder,
+    lineNum: int,
+    rawLine: string,
+    gutter: int,
+    ansi: bool
+): null -> (
+    sb.appendChar('\n')
+    if ansi then (sb.append(ANSI_BOLD_BLUE))
+    sb.append(padIntLeft(lineNum, gutter))
+    sb.append(" | ")
+    if ansi then (sb.append(ANSI_RESET))
+    sb.append(expandTabs(rawLine))
+    null
+)
+
+def appendMultiLineSourceRow = fn (
+    sb: mut text.StringBuilder,
+    lineNum: int,
+    rawLine: string,
+    gutter: int,
+    accent: string,
+    ansi: bool
+): null -> (
+    sb.appendChar('\n')
+    if ansi then (sb.append(ANSI_BOLD_BLUE))
+    sb.append(padIntLeft(lineNum, gutter))
+    sb.append(" | ")
+    if ansi then (sb.append(accent))
+    sb.append("| ")
+    if ansi then (sb.append(ANSI_RESET))
+    sb.append(expandTabs(rawLine))
+    null
+)
+
+def appendSingleLineUnderline = fn (
+    sb: mut text.StringBuilder,
+    rawLine: string,
+    ls: LabeledSpan,
+    pad: string,
+    sevColor: string,
+    ansi: bool
+): null -> (
+    def sp = ls.span
+    def expanded = expandTabs(rawLine)
+    var startDisp = 0
+    var len = 1
+    if sp.hasColumn() then (
+        startDisp = displayCol(rawLine, sp.column)
+        def endCol = if sp.endLine == sp.line and sp.endColumn >= sp.column then (
+            sp.endColumn
+        ) else (
+            sp.column
+        )
+        def endDisp = displayCol(rawLine, endCol)
+        def diff = endDisp - startDisp + 1
+        len = if diff > 1 then (diff) else (1)
+    ) else (
+        var firstNonWs = 0
+        while firstNonWs < expanded.length() and isWs(expanded.charAt(firstNonWs)) then (
+            firstNonWs += 1
+        )
+        def trimmedLen = stripTrailingWs(expanded).length()
+        startDisp = firstNonWs
+        def diff = trimmedLen - firstNonWs
+        len = if diff > 1 then (diff) else (1)
+    )
+    sb.appendChar('\n')
+    sb.append(pad)
+    appendGutterBar(sb, ansi)
+    sb.appendChar(' ')
+    sb.append(repeatChar(' ', startDisp))
+    def accent = if ls.style == LabelStyle.PRIMARY then (sevColor) else (ANSI_BOLD_BLUE)
+    def ch = if ls.style == LabelStyle.PRIMARY then ('^') else ('-')
+    if ansi then (sb.append(accent))
+    sb.append(repeatChar(ch, len))
+    if ls.label.length() > 0 then (
+        sb.appendChar(' ')
+        sb.append(ls.label)
+    )
+    if ansi then (sb.append(ANSI_RESET))
+    null
+)
+
+def renderMultiLineSpan = fn (
+    sb: mut text.StringBuilder,
+    lines: list of string,
+    ls: LabeledSpan,
+    startLine: int,
+    endLine: int,
+    gutter: int,
+    pad: string,
+    sevColor: string,
+    ansi: bool
+): null -> (
+    def accent = if ls.style == LabelStyle.PRIMARY then (sevColor) else (ANSI_BOLD_BLUE)
+    def marker = if ls.style == LabelStyle.PRIMARY then ('^') else ('-')
+    def spanLines = endLine - startLine + 1
+    def elide = spanLines > MAX_MULTILINE_UNELIDED
+    def headEnd = if elide then (startLine + 1) else (endLine)
+    def tailStart = if elide then (endLine - 1) else (endLine + 1)
+    var l = startLine
+    while l <= headEnd then (
+        appendMultiLineSourceRow(sb, l, lines.get(l - 1), gutter, accent, ansi)
+        l += 1
+    )
+    if elide then (
+        sb.appendChar('\n')
+        sb.append(pad)
+        appendGutterBar(sb, ansi)
+        sb.appendChar(' ')
+        if ansi then (sb.append(accent))
+        sb.append("...")
+        if ansi then (sb.append(ANSI_RESET))
+        l = tailStart
+        while l <= endLine then (
+            appendMultiLineSourceRow(sb, l, lines.get(l - 1), gutter, accent, ansi)
+            l += 1
+        )
+    )
+    sb.appendChar('\n')
+    sb.append(pad)
+    appendGutterBar(sb, ansi)
+    sb.appendChar(' ')
+    if ansi then (sb.append(accent))
+    sb.appendChar('|')
+    sb.appendChar(marker)
+    if ls.label.length() > 0 then (
+        sb.appendChar(' ')
+        sb.append(ls.label)
+    )
+    if ansi then (sb.append(ANSI_RESET))
+    null
+)
+
+def compareLabeledSpans = fn (a: LabeledSpan, b: LabeledSpan): int -> (
+    if a.span.line != b.span.line then (return a.span.line - b.span.line)
+    if a.span.column != b.span.column then (return a.span.column - b.span.column)
+    def sa = if a.style == LabelStyle.PRIMARY then (0) else (1)
+    def sb = if b.style == LabelStyle.PRIMARY then (0) else (1)
+    sa - sb
+)
+
+def sortLabeledSpans = fn (items: mut list of LabeledSpan): null -> (
+    ;; Insertion sort (stable, minimal allocations for small span lists).
+    var i = 1
+    while i < items.size() then (
+        def cur = items.get(i)
+        var j = i - 1
+        while j >= 0 and compareLabeledSpans(items.get(j), cur) > 0 then (
+            items.set(j + 1, items.get(j))
+            j -= 1
+        )
+        items.set(j + 1, cur)
+        i += 1
+    )
+    null
+)
+
+def renderFileSpans = fn (
+    sb: mut text.StringBuilder,
+    lines: list of string,
+    spans: list of LabeledSpan,
+    gutter: int,
+    pad: string,
+    sevColor: string,
+    ansi: bool
+): bool -> (
+    def valid = list of LabeledSpan ()
+    for ls in spans then (
+        def ln = ls.span.line
+        if ln >= 1 and ln <= lines.size() then (
+            valid.add(ls)
+        )
+    )
+    if valid.isEmpty() then (return false)
+    sortLabeledSpans(valid)
+    sb.appendChar('\n')
+    sb.append(pad)
+    appendGutterBar(sb, ansi)
+
+    var prevRenderedLine = -1
+    var i = 0
+    while i < valid.size() then (
+        def ls = valid.get(i)
+        def sp = ls.span
+        def startLine = sp.line
+        def endLine = if sp.endLine >= startLine and sp.endLine <= lines.size() then (
+            sp.endLine
+        ) else (
+            startLine
+        )
+        if prevRenderedLine > 0 and startLine > prevRenderedLine then (
+            def gap = startLine - prevRenderedLine - 1
+            if gap > 0 and gap <= MAX_BRIDGE_GAP then (
+                var l = prevRenderedLine + 1
+                while l < startLine then (
+                    appendSourceLine(sb, l, lines.get(l - 1), gutter, ansi)
+                    l += 1
+                )
+            ) else if gap > MAX_BRIDGE_GAP then (
+                sb.append("\n...")
+            )
+        )
+        if endLine == startLine then (
+            if startLine != prevRenderedLine then (
+                appendSourceLine(sb, startLine, lines.get(startLine - 1), gutter, ansi)
+            )
+            appendSingleLineUnderline(sb, lines.get(startLine - 1), ls, pad, sevColor, ansi)
+            prevRenderedLine = startLine
+        ) else (
+            renderMultiLineSpan(sb, lines, ls, startLine, endLine, gutter, pad, sevColor, ansi)
+            prevRenderedLine = endLine
+        )
+        i += 1
+    )
+    true
+)
+
+def addSpanToFileGroup = fn (
+    fileOrder: mut list of string,
+    fileSpans: mut map of (string, mut list of LabeledSpan),
+    ls: LabeledSpan
+): null -> (
+    def sp = ls.span
+    if not sp.hasLocation() or sp.file == null then (return null)
+    def f = sp.file!
+    if not fileSpans.containsKey(f) then (
+        fileOrder.add(f)
+        fileSpans.put(f, list of LabeledSpan ())
+    )
+    fileSpans.get(f)!.add(ls)
+    null
+)
+
+export def renderRich = fn (
+    diag: Diagnostic,
+    sources: map of (string, string),
+    frames: list of BabbleFrame = list(),
+    opts: RenderOptions = RenderOptions()
+): string -> (
+    def ansi = opts.ansiColor
+    def sevColor = if diag.severity == Severity.WARNING then (ANSI_BOLD_YELLOW) else (ANSI_BOLD_RED)
+    def sb = text.StringBuilder(160)
+
+    if ansi then (sb.append(sevColor))
+    sb.append(richLabel(diag.severity))
+    if diag.code.length() > 0 then (
+        sb.appendChar('[')
+        sb.append(diag.code)
+        sb.appendChar(']')
+    )
+    if ansi then (
+        sb.append(ANSI_RESET)
+        sb.append(ANSI_BOLD)
+    )
+    sb.append(": ")
+    sb.append(diag.message)
+    if ansi then (sb.append(ANSI_RESET))
+
+    def fileOrder = list of string ()
+    def fileSpans = map of (string, mut list of LabeledSpan) ()
+    var maxLine = 1
+    def psp = diag.primary.span
+    if psp.hasLocation() and psp.file != null then (
+        addSpanToFileGroup(fileOrder, fileSpans, diag.primary)
+        if psp.line > maxLine then (maxLine = psp.line)
+        if psp.endLine > maxLine then (maxLine = psp.endLine)
+    )
+    for sec in diag.secondary then (
+        def sp = sec.span
+        if sp.hasLocation() and sp.file != null then (
+            addSpanToFileGroup(fileOrder, fileSpans, sec)
+            if sp.line > maxLine then (maxLine = sp.line)
+            if sp.endLine > maxLine then (maxLine = sp.endLine)
+        )
+    )
+
+    def digits = string(maxLine).length()
+    def gutter = if digits > 2 then (digits) else (2)
+    def pad = repeatChar(' ', gutter)
+    var renderedSourceBlock = false
+    def hasFooter = not diag.helps.isEmpty() or not diag.notes.isEmpty() or opts.showExplainHint
+
+    var fileIdx = 0
+    while fileIdx < fileOrder.size() then (
+        def fileName = fileOrder.get(fileIdx)
+        def spans = fileSpans.get(fileName)!
+        def hsp = spans.get(0).span
+        if fileIdx > 0 and renderedSourceBlock then (
+            sb.appendChar('\n')
+            sb.append(pad)
+            appendGutterBar(sb, ansi)
+        )
+        sb.appendChar('\n')
+        sb.append(pad)
+        if ansi then (sb.append(ANSI_BOLD_BLUE))
+        sb.append(if fileIdx == 0 then ("--> ") else ("::: "))
+        if ansi then (sb.append(ANSI_RESET))
+        sb.append(fileName)
+        sb.appendChar(':')
+        sb.append(string(hsp.line))
+        if hsp.hasColumn() then (
+            sb.appendChar(':')
+            sb.append(string(hsp.column))
+        )
+        if sources.containsKey(fileName) then (
+            def lines = splitLines(sources.get(fileName)!)
+            if renderFileSpans(sb, lines, spans, gutter, pad, sevColor, ansi) then (
+                renderedSourceBlock = true
+            )
+        )
+        fileIdx += 1
+    )
+
+    if hasFooter and renderedSourceBlock then (
+        sb.appendChar('\n')
+        sb.append(pad)
+        appendGutterBar(sb, ansi)
+    )
+
+    for help in diag.helps then (
+        sb.appendChar('\n')
+        sb.append(pad)
+        sb.appendChar(' ')
+        if ansi then (sb.append(ANSI_BOLD_CYAN))
+        sb.append("= help:")
+        if ansi then (sb.append(ANSI_RESET))
+        sb.appendChar(' ')
+        sb.append(help)
+    )
+    for note in diag.notes then (
+        sb.appendChar('\n')
+        sb.append(pad)
+        sb.appendChar(' ')
+        if ansi then (sb.append(ANSI_BOLD_BLUE))
+        sb.append("= note:")
+        if ansi then (sb.append(ANSI_RESET))
+        sb.appendChar(' ')
+        sb.append(note)
+    )
+    if opts.showExplainHint and diag.code.length() > 0 then (
+        sb.appendChar('\n')
+        sb.append(pad)
+        sb.appendChar(' ')
+        if ansi then (sb.append(ANSI_BOLD_BLUE))
+        sb.append("= note:")
+        if ansi then (sb.append(ANSI_RESET))
+        sb.append(" run 'babble --explain ")
+        sb.append(diag.code)
+        sb.append("' for more details")
+    )
+    if not frames.isEmpty() then (
+        sb.appendChar('\n')
+        sb.append(formatFrames(frames, opts.showInlinedTag))
+    )
+    sb.toString()
+)

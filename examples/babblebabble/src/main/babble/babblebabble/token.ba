@@ -2,7 +2,14 @@
 ;; Covers the full 414-line Babble.g4 including BIP048 (literally/forever) and BIP051
 ;; (bitwise operators, contextual io). Pure portable Babble (WASM_BARE-clean).
 
-export def Span = record (line: int, col: int, start: int, end: int) ()
+export def Span = record (
+    line: int,
+    col: int,
+    start: int,
+    end: int,
+    endLine: int = 0,
+    endCol: int = 0
+) ()
 
 export def TokenKind = enum (
     ;; Special tokens
@@ -158,8 +165,24 @@ export def TokenKind = enum (
     def TK_VOID
 )
 
-export def Token = record (kind: TokenKind, text: string, line: int, col: int, start: int, end: int) (
-    def span = fn (): Span -> (Span(this.line, this.col, this.start, this.end))
+export def Token = record (
+    kind: TokenKind,
+    text: string,
+    line: int,
+    col: int,
+    start: int,
+    end: int,
+    endLine: int = 0,
+    endCol: int = 0
+) (
+    def span = fn (): Span -> (
+        def el = if this.endLine > 0 then (this.endLine) else (this.line)
+        def ec = if this.endCol > 0 then (this.endCol) else (
+            def width = this.end - this.start
+            if width > 0 then (this.col + width) else (this.col + 1)
+        )
+        Span(this.line, this.col, this.start, this.end, el, ec)
+    )
 )
 
 export def lookupKeyword = fn (word: string): TokenKind -> (

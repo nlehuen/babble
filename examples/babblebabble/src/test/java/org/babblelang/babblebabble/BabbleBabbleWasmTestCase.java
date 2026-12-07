@@ -84,8 +84,9 @@ public class BabbleBabbleWasmTestCase {
                             "throw exception(\"wasm-boom\")",
                             "Wasm -O" + opt + " error case");
             Assertions.assertTrue(
-                    errOut.contains("ERR:wasm-boom"),
-                    "Expected caught guest error, got: " + errOut);
+                    errOut.contains("error[E0606]: wasm-boom")
+                            && errOut.contains("--> <playground>:1:1"),
+                    "Expected rich caught guest error, got: " + errOut);
         }
     }
 
