@@ -322,3 +322,89 @@ def bs = (array of mut Box).of()
 assert(par.forEachMut(move(ls), fn threadsafe (b: mut Box): null -> (null)).isEmpty())
 assert(par.forEachMut(move(bs), fn threadsafe (b: mut Box): null -> (null)).size() == 0)
 ```
+
+## Explicit threads and chunkSize across map and mapLong
+
+```babble
+assert(par.mapLong(0L..<4L, fn (x: long): long -> (x + 1L), threads: 2, chunkSize: 2) == list(1L, 2L, 3L, 4L))
+assert(par.map((array of string).of("a", "bb"), fn (s: string): int -> (s.length()), threads: 2, chunkSize: 1) == list(1, 2))
+assert(par.map((array of int).of(1, 2, 3), fn (x: int): int -> (x * 2), threads: 2, chunkSize: 2) == list(2, 4, 6))
+```
+
+## Explicit threads and chunkSize across map on long and double arrays
+
+```babble
+assert(par.map((array of long).of(1L, 2L), fn (x: long): long -> (x + 1L), threads: 2, chunkSize: 1) == list(2L, 3L))
+assert(par.map((array of double).of(1.0, 2.0), fn (x: double): double -> (x * 2.0), threads: 2, chunkSize: 1) == list(2.0, 4.0))
+```
+
+## Explicit threads and chunkSize across filter on range, list, and string array
+
+```babble
+assert(par.filter(0..<5, fn (i: int): bool -> (i > 2), threads: 2, chunkSize: 2) == list(3, 4))
+assert(par.filter(list(1, 2, 3, 4), fn (x: int): bool -> (x mod 2 == 0), threads: 2, chunkSize: 2) == list(2, 4))
+assert(par.filter((array of string).of("a", "bb"), fn (s: string): bool -> (s.length() > 1), threads: 2, chunkSize: 1) == list("bb"))
+```
+
+## Explicit threads and chunkSize across filter on primitive arrays
+
+```babble
+assert(par.filter((array of int).of(1, 2, 3), fn (x: int): bool -> (x > 1), threads: 2, chunkSize: 2) == list(2, 3))
+assert(par.filter((array of long).of(1L, 2L), fn (x: long): bool -> (x > 1L), threads: 2, chunkSize: 1) == list(2L))
+assert(par.filter((array of double).of(1.0, 3.0), fn (x: double): bool -> (x > 2.0), threads: 2, chunkSize: 1) == list(3.0))
+```
+
+## Explicit threads and chunkSize across direct reduce on range, list, and int array
+
+```babble
+assert(par.reduce(1..4, 0, addInt, threads: 2, chunkSize: 2) == 10)
+assert(par.reduce(list(1, 2, 3), 0, addInt, threads: 2, chunkSize: 2) == 6)
+assert(par.reduce((array of int).of(1, 2, 3), 0, addInt, threads: 2, chunkSize: 2) == 6)
+```
+
+## Explicit threads and chunkSize across direct reduce on long and double arrays
+
+```babble
+assert(par.reduce((array of long).of(1L, 2L), 0L, addL, threads: 2, chunkSize: 1) == 3L)
+assert(par.reduce((array of double).of(1.0, 2.0), 0.0, addD, threads: 2, chunkSize: 1) == 3.0)
+```
+
+## Explicit threads and chunkSize across forEach on range, list, and ref array
+
+```babble
+par.forEach(0..<3, fn (i: int): int -> (i), threads: 2, chunkSize: 2)
+par.forEach(list(1, 2), fn (x: int): int -> (x), threads: 2, chunkSize: 1)
+par.forEach((array of string).of("a", "b"), fn (s: string): int -> (s.length()), threads: 2, chunkSize: 1)
+```
+
+## Explicit threads and chunkSize across forEach on primitive arrays
+
+```babble
+par.forEach((array of int).of(1, 2), fn (x: int): int -> (x), threads: 2, chunkSize: 1)
+par.forEach((array of long).of(1L, 2L), fn (x: long): long -> (x), threads: 2, chunkSize: 1)
+par.forEach((array of double).of(1.0, 2.0), fn (x: double): double -> (x), threads: 2, chunkSize: 1)
+```
+
+## Explicit threads and chunkSize across fill on list and string/int arrays
+
+```babble
+def xs = list(0, 0, 0)
+par.fill(xs, fn (i: int): int -> (i + 1), threads: 2, chunkSize: 2)
+def sa = (array of string).of("", "")
+par.fill(sa, fn (i: int): string -> ("" + i), threads: 2, chunkSize: 1)
+def ia = (array of int).of(0, 0, 0)
+par.fill(ia, fn (i: int): int -> (i + 1), threads: 2, chunkSize: 2)
+assert(xs == list(1, 2, 3) and sa.get(1) == "1" and ia.get(2) == 3)
+```
+
+## Explicit threads and chunkSize across fill and mapInPlace on primitive arrays
+
+```babble
+def la = (array of long).of(0L, 0L)
+par.fill(la, fn (i: int): long -> (long(i)), threads: 2, chunkSize: 1)
+def da = (array of double).of(0.0, 0.0)
+par.fill(da, fn (i: int): double -> (double(i)), threads: 2, chunkSize: 1)
+def mi = (array of int).of(1, 2, 3)
+par.mapInPlace(mi, fn (x: int): int -> (x * 10), threads: 2, chunkSize: 2)
+assert(la.get(1) == 1L and da.get(1) == 1.0 and mi.get(2) == 30)
+```

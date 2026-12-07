@@ -182,18 +182,7 @@ public record HirFunction(
     }
 
     public boolean hasSpec() {
-        if (!isSpread()) {
-            return false;
-        }
-        int opt = optionalCount();
-        if (opt > 32 || (opt > 0 && params.size() > 32)) {
-            return false;
-        }
-        int slots = 3 + (opt > 0 ? 1 : 0);
-        for (HirParam param : params) {
-            slots += param.kind().slots();
-        }
-        return slots <= 250;
+        return isSpread();
     }
 
     public HirFunction withBody(List<HirExpr> newBody) {
