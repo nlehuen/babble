@@ -434,7 +434,7 @@ fn boxRound (b:byte, s:short, l:long, f:float, c:char) -> int {pure unique}
 ```hir
 ;; hir -O2 fn=boxRound
 fn boxRound (b:byte, s:short, l:long, f:float, c:char) -> int {pure unique}
-  (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) 3:int)
+  (+:int (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) (if (==:bool var(f) var(f)) 1:int 0:int)) 2:int)
 ```
 
 ## ConversionRules: scoped NonNull elimination after prior check or narrow

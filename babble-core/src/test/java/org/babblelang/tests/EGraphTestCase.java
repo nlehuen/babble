@@ -375,10 +375,14 @@ public class EGraphTestCase {
         Assertions.assertTrue(g.areEquivalent(sEq, t));
         Assertions.assertTrue(g.areEquivalent(sNeq, f));
         Assertions.assertTrue(g.areEquivalent(strAssocEq, t));
-        Assertions.assertTrue(g.areEquivalent(flEq, t));
-        Assertions.assertTrue(g.areEquivalent(flNeq, f));
-        Assertions.assertTrue(g.areEquivalent(dbEq, t));
-        Assertions.assertTrue(g.areEquivalent(dbNeq, f));
+        Assertions.assertFalse(
+                g.areEquivalent(flEq, t), "IEEE-754 float NaN == NaN is false (BIP061-I5)");
+        Assertions.assertFalse(
+                g.areEquivalent(flNeq, f), "IEEE-754 float NaN != NaN is true (BIP061-I5)");
+        Assertions.assertFalse(
+                g.areEquivalent(dbEq, t), "IEEE-754 double NaN == NaN is false (BIP061-I5)");
+        Assertions.assertFalse(
+                g.areEquivalent(dbNeq, f), "IEEE-754 double NaN != NaN is true (BIP061-I5)");
 
         Assertions.assertFalse(
                 g.areEquivalent(anyEq, t),
@@ -423,7 +427,9 @@ public class EGraphTestCase {
         Assertions.assertTrue(g.areEquivalent(notLte, gt));
         Assertions.assertTrue(g.areEquivalent(notGt, lte));
         Assertions.assertTrue(g.areEquivalent(notGte, lt));
-        Assertions.assertTrue(g.areEquivalent(notDLt, dGte));
+        Assertions.assertFalse(
+                g.areEquivalent(notDLt, dGte),
+                "IEEE-754 double NaN breaks !(a < b) == (a >= b) (BIP061-I5)");
         Assertions.assertEquals(ENode.Op.NEQ, extractDefault(g, notEq).node().op());
         Assertions.assertEquals(ENode.Op.GTE, extractDefault(g, notLt).node().op());
     }

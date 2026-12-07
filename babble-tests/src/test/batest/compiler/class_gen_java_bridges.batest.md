@@ -59,7 +59,7 @@ assert(c.add(3) == 18 and c.add(3, 2) == 10)
 ```
 
 ```hir
-;; hir -O0,-O1 top-level
+;; hir -O0 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
   (def f (call name(import) "java.util.function"))
@@ -77,7 +77,7 @@ top-level:
 ```
 
 ```hir
-;; hir -O2 top-level
+;; hir -O1,-O2 top-level
 top-level:
   (def t (call name(import) "org.babblelang.tests"))
   (def f (call name(import) "java.util.function"))
@@ -91,7 +91,7 @@ top-level:
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
   (def c (call (export name(extCalc).ExtCalc) 5:int))
-  (call name(assert) (and (==:bool (call-method name(c).add 3:int) 18:int) (==:bool (call-method name(c).add 3:int 2:int) 10:int)))
+  (call name(assert) (and (==:bool (call-method name(c).add 3:int) 18:int) (==:bool (+:int (get-field name(c).base) 5:int) 10:int)))
 ```
 
 ## Record with all 8 primitives plus reference and body-declared derived primitive field
