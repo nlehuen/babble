@@ -360,9 +360,11 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     )
     if isNumber(v) then (
         def dv = asDouble(v)
-        def lv = long(dv)
-        if double(lv) == dv and dv >= -9223372036854775808.0 and dv <= 9223372036854775807.0 then (
-            return truncInt(lv ^ (lv >>> 32))
+        if math.isFinite(dv) and dv >= -9223372036854775808.0 and dv < 9223372036854775808.0 then (
+            def lv = long(dv)
+            if double(lv) == dv then (
+                return truncInt(lv ^ (lv >>> 32))
+            )
         )
         def bits = math.doubleToBits(dv)
         return truncInt(bits ^ (bits >>> 32))

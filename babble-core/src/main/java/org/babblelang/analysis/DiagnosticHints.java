@@ -295,6 +295,8 @@ public final class DiagnosticHints {
                     "Redundant non-null assertion",
                     "Redundant type test",
                     "Impossible type test",
+                    "Redundant size comparison:",
+                    "Impossible size comparison:",
                     "always",
                     "never null")) {
                 return DiagnosticCode.W0004;
@@ -308,10 +310,39 @@ public final class DiagnosticHints {
             if (startsWithAny(message, "Duplicate map key", "Duplicate set element")) {
                 return DiagnosticCode.W0007;
             }
+            if (startsWithAny(
+                    message, "Long literal uses lowercase 'l'", "Negative integer zero")) {
+                return DiagnosticCode.W0008;
+            }
+            if (message.startsWith("Floating-point literal ")) {
+                return DiagnosticCode.W0009;
+            }
+            if (message.startsWith("Expression of type int ")) {
+                return DiagnosticCode.W0010;
+            }
+            if (startsWithAny(
+                    message,
+                    "Bitwise AND with 0",
+                    "Impossible bitmask comparison:",
+                    "Operator '^' is bitwise XOR")) {
+                return DiagnosticCode.W0011;
+            }
+            if (message.startsWith("Add explicit parentheses")) {
+                return DiagnosticCode.W0012;
+            }
             return DiagnosticCode.W0001;
+        }
+        if (message.contains("bidirectional Unicode control character")) {
+            return DiagnosticCode.E0005;
         }
         if (message.startsWith("Comparison with NaN")) {
             return DiagnosticCode.E0236;
+        }
+        if (message.startsWith("Shift distance ")) {
+            return DiagnosticCode.E0237;
+        }
+        if (startsWithAny(message, "Out-of-range comparison:", "Constant integer overflow")) {
+            return DiagnosticCode.E0238;
         }
         if (startsWithAny(
                 message, "Incompatible equality comparison:", "Impossible null comparison:")) {

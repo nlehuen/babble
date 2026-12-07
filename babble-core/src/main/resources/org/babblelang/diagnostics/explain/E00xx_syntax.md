@@ -72,6 +72,24 @@ def n = 0x
 def n = 16
 ```
 
+## E0005: Bidirectional Unicode control character
+
+Raw bidirectional Unicode override or isolate control characters (`U+202A`–`U+202E`, `U+2066`–`U+2069`) are disallowed anywhere in Babble source files (including comments and string literals) because they can visually reorder source code relative to how the compiler parses it (Trojan Source, CVE-2021-42574). When a directional character is genuinely needed inside a string or character literal, write an explicit `\uXXXX` escape.
+
+### Failing example
+
+```babble
+;; Contains raw U+202E (RIGHT-TO-LEFT OVERRIDE): rejected with E0005
+def s = "rtl: <U+202E>abc"
+```
+
+### Fixed example
+
+```babble ok
+def s = "rtl: \u202eabc"
+s.length()
+```
+
 ## E0010: Unexpected token
 
 The parser encountered a token that is not valid in the current grammatical position. Common mistakes include using `==` instead of `=` in definitions, or omitting `then` in `if` / `while`.

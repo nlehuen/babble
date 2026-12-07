@@ -16,6 +16,7 @@ public enum DiagnosticCode {
     E0002(Severity.ERROR, DiagnosticCategory.LEX, "Unterminated string or character literal"),
     E0003(Severity.ERROR, DiagnosticCategory.LEX, "Invalid escape sequence"),
     E0004(Severity.ERROR, DiagnosticCategory.LEX, "Malformed numeric literal"),
+    E0005(Severity.ERROR, DiagnosticCategory.LEX, "Bidirectional Unicode control character"),
     E0010(Severity.ERROR, DiagnosticCategory.PARSE, "Unexpected token"),
     E0011(Severity.ERROR, DiagnosticCategory.PARSE, "Unclosed delimiter"),
     E0012(Severity.ERROR, DiagnosticCategory.PARSE, "Expected expression"),
@@ -85,6 +86,11 @@ public enum DiagnosticCode {
             DiagnosticCategory.TYPE,
             "Incompatible collection lookup or self-modification"),
     E0236(Severity.ERROR, DiagnosticCategory.TYPE, "Comparison with NaN"),
+    E0237(Severity.ERROR, DiagnosticCategory.TYPE, "Shift distance out of range"),
+    E0238(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Out-of-range comparison or constant integer overflow"),
 
     // ---------------------------------------------------------------- E0300–E0399: Effects,
     // Capabilities, Ownership, Termination
@@ -169,7 +175,21 @@ public enum DiagnosticCode {
     W0007(
             Severity.WARNING,
             DiagnosticCategory.TYPE,
-            "Duplicate constant key or element in collection");
+            "Duplicate constant key or element in collection"),
+    W0008(
+            Severity.WARNING,
+            DiagnosticCategory.LEX,
+            "Suspicious integer literal suffix or negative zero"),
+    W0009(Severity.WARNING, DiagnosticCategory.LEX, "Floating-point literal loses precision"),
+    W0010(Severity.WARNING, DiagnosticCategory.TYPE, "int expression widened to long may overflow"),
+    W0011(
+            Severity.WARNING,
+            DiagnosticCategory.TYPE,
+            "Suspicious bitwise mask or XOR power expression"),
+    W0012(
+            Severity.WARNING,
+            DiagnosticCategory.PARSE,
+            "Ambiguous unparenthesized operator precedence");
 
     private static final Map<String, DiagnosticCode> BY_CODE = new HashMap<>();
 

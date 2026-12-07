@@ -38,7 +38,7 @@ export def log2 = fn axiom pure nothrow threadsafe (x: double): double -> (
         )
         k += int((bits >>> 52) - 1023L)
         def red = java.lang.Double.longBitsToDouble((bits & 4503599627370495L) | 4607182418800017408L)
-        if red == 1.0 then (double(k)) else (double(k) + java.lang.StrictMath.log(red) * 1.44269504088896340736)
+        if red == 1.0 then (double(k)) else (double(k) + java.lang.StrictMath.log(red) * 1.4426950408889634)
     )
 )
 export def log10 = fn nothrow (x: double): double -> (java.lang.StrictMath.log10(x))

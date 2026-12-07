@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Locale;
+import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Token;
@@ -25,6 +27,47 @@ final class SyntaxDiagnostics {
     private static final int MAX_EXPECTED_HINTS = 4;
 
     private SyntaxDiagnostics() {}
+
+    /**
+     * Rejects Trojan Source bidirectional Unicode override and isolate control characters ({@code
+     * U+202A}–{@code U+202E}, {@code U+2066}–{@code U+2069}) anywhere in raw source text ({@code
+     * BIP066-P2}, {@code E0005}).
+     */
+    static void checkUnicodeDirectionality(CharStream input) {
+        int n = input.size();
+        int line = 1;
+        int charPosInLine = 0;
+        for (int i = 1; i <= n; i++) {
+            int cp = input.LA(i);
+            if (cp >= 0x202A && cp <= 0x2069 && (cp <= 0x202E || cp >= 0x2066)) {
+                String hex = String.format(Locale.ROOT, "U+%04X", cp);
+                String esc = String.format(Locale.ROOT, "\\u%04x", cp);
+                String msg =
+                        "Lexical error at line "
+                                + line
+                                + ":"
+                                + charPosInLine
+                                + ": bidirectional Unicode control character "
+                                + hex
+                                + " is disallowed (use '"
+                                + esc
+                                + "' inside string or char literals)";
+                SourceSpan span = SourceSpan.point(null, line, charPosInLine + 1);
+                Diagnostic diag =
+                        Diagnostic.error(DiagnosticCode.E0005, msg, span)
+                                .primaryLabel("bidirectional Unicode control character " + hex)
+                                .help("escape as '" + esc + "' if intended inside a literal")
+                                .build();
+                throw new ParseFailure(msg, line, charPosInLine + 1, true, false, diag);
+            }
+            if (cp == '\n') {
+                line++;
+                charPosInLine = 0;
+            } else {
+                charPosInLine++;
+            }
+        }
+    }
 
     /** Builds a structured lexical {@link Diagnostic} for an ANTLR lexer error. */
     static Diagnostic lexicalDiagnostic(
