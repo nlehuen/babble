@@ -1449,6 +1449,15 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     col,
                     errorDiagnostics);
         }
+        if (!errorDiagnostics.isEmpty()) {
+            org.babblelang.diagnostics.Diagnostic first = errorDiagnostics.get(0);
+            throw new TypeCheckException(
+                    new BabbleException(first.message()).toString(),
+                    sourceName,
+                    first.primarySpan().line(),
+                    first.primarySpan().column(),
+                    errorDiagnostics);
+        }
         return scopes;
     }
 

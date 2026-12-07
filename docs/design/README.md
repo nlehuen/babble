@@ -96,6 +96,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 |------------|-------------------------------------------------------------------------------|------------|----------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP018** | [Tracking Java improvements](02-decided/bip018_tracking-java-improvements.md) | 2026-11-20 | Decided (`BIP018-P0`–`P4` planned; `BIP018-D8` superseded by `BIP020-D18`; `BIP018-P1` split superseded by `BIP055`) | Multi-JDK CI (`BIP018-P0`, `RM034`), Babble editions (`Babble 21`/`25` with zero-ASM Class-File API, `ScopedValue`, `lazy def`/`scoped def`, `std/ffi/c` FFM in `RM040`), and `Babble 28` (`StructuredTaskScope`) + Valhalla (`JEP 401`/`539`) (`RM042`).                                                                                                 |
 | **BIP033** | [Tensors as core types with dimensional safety](02-decided/bip033_tensors.md) | 2026-11-25 | Decided (`BIP033-P1`–`P6` planned)                                                                                   | Core `float16`/`bfloat16` scalars and immutable `tensor of (DType, ...)` types with static/symbolic/dynamic/labeled shapes, E-graph algebraic dim solving, scalar + labeled-subset broadcasting, `matmul`/`einsum`, `const unique` FBIP reuse (via `BIP053`), and a `java.base` strided runtime behind `TensorBackend` SPI in `babble-runtime` (`RM045`). |
+| **BIP066** | [ErrorProne-inspired static bug & hygiene checks](02-decided/bip066_static-bug-and-hygiene-checks.md) | 2026-12-07 | Decided (`BIP066-D1`–`BIP066-D6` settled; `BIP066-P1`–`BIP066-P5` planned) | Ports 25 high-signal ErrorProne static checks natively into Babble's compiler frontend with two-tier `E0xxx`/`W00xx` severity (`--deny-warnings` / `-Werror`), pure semantic opt-outs (`_` unnamed discard bindings across `def`/`for`/`fn`/`init`/`catch`, `discard(...)`, explicit parens/conversions, and `literally (...)` tautology exemptions—zero `@SuppressWarnings`), and IEEE-754 float exemptions across 5 phases (`BIP066-P1`–`BIP066-P5`): disjoint `==`/`!=`/null/`NaN` & `CollectionIncompatibleType`/`ListRemoveAmbiguous`/`DuplicateMapKeys`, shift/range/overflow/literal/precedence & bidi checks, AST-free `TypedBugPatternAnalyzer` self-ops/duplicate-branches/control-flow/`DeadException`, unused/write-only/`var`-can-be-`def` declarations, and argument-permutation/`ExposedPrivateType`/shadowing checks. |
 
 ### In progress (`03-in-progress/`)
 
@@ -253,6 +254,7 @@ flowchart BT
     BIP063["BIP063\nJVM C2-aware HIR inlining"]
     BIP064["BIP064\nZstd HIR & JVM optimizations"]
     BIP065["BIP065\nIdiomatic JVM bytecode"]
+    BIP066["BIP066\nStatic bug & hygiene checks"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -344,6 +346,10 @@ flowchart BT
     BIP065 -.->|amends| BIP061
     BIP065 -.->|amends| BIP062
     BIP065 -.->|amends| BIP063
+    BIP066 -.->|amends| BIP008
+    BIP066 -.->|amends| BIP011
+    BIP066 -.->|amends| BIP038
+    BIP066 -.->|amends| BIP062
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -447,6 +453,9 @@ flowchart BT
     BIP064 --> BIP062
     BIP064 --> BIP063
     BIP065 --> BIP064
+    BIP066 --> BIP048
+    BIP066 --> BIP053
+    BIP066 --> BIP062
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -457,7 +466,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065 implemented
     class BIP026,BIP032,BIP035,BIP036,BIP046,BIP047 partial
-    class BIP018,BIP033 decided
+    class BIP018,BIP033,BIP066 decided
     class BIP015,BIP050,BIP054 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058 archived
     class BIP044,BIP045 reference
@@ -528,6 +537,7 @@ flowchart BT
     click BIP063 "04-implemented/bip063_jvm-c2-aware-hir-inlining.md"
     click BIP064 "04-implemented/bip064_zstd-profile-guided-hir-and-jvm-optimizations.md"
     click BIP065 "04-implemented/bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md"
+    click BIP066 "02-decided/bip066_static-bug-and-hygiene-checks.md"
 ```
 
 ## Milestones done

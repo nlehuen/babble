@@ -259,3 +259,26 @@ def b = Box(1)
 b.n = 2
 b.n
 ```
+
+## E0314: Unused pure expression or unthrown exception
+
+A side-effect-free expression or constructed exception/object appears in a discarded statement position without its value being used or thrown. Either consume the value, prefix an exception with `throw`, or opt out explicitly with `discard(...)`.
+
+### Failing example
+
+```babble fail=E0314
+def f = fn (s: string): string -> (
+    s.trim()
+    s
+)
+f(" hi ")
+```
+
+### Fixed example
+
+```babble ok
+def f = fn (s: string): string -> (
+    s.trim()
+)
+f(" hi ")
+```

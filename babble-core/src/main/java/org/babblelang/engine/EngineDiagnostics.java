@@ -30,6 +30,7 @@ public final class EngineDiagnostics {
     public static final String DIAGNOSTICS_FORMAT = "babble.diagnostics";
     public static final String COLOR_MODE = "babble.color";
     public static final String MAX_ERRORS = "babble.maxErrors";
+    public static final String DENY_WARNINGS = "babble.denyWarnings";
     public static final String SHOW_EXPLAIN_HINT = "babble.showExplainHint";
     public static final String SOURCE_LOOKUP = "babble.sourceLookup";
     public static final String DIAGNOSTIC_CAPTURE = "babble.diagnosticCapture";
@@ -141,6 +142,11 @@ public final class EngineDiagnostics {
                 }
             }
         }
+        if (collectedErrors.isEmpty()
+                && !collectedWarnings.isEmpty()
+                && resolveDenyWarnings(context)) {
+            return collectedWarnings;
+        }
         return collectedErrors;
     }
 
@@ -211,6 +217,17 @@ public final class EngineDiagnostics {
             }
         }
         return DiagnosticCollector.DEFAULT_MAX_ERRORS;
+    }
+
+    public static boolean resolveDenyWarnings(ScriptContext context) {
+        Object attr = context != null ? context.getAttribute(DENY_WARNINGS) : null;
+        if (attr instanceof Boolean b) {
+            return b;
+        }
+        if (attr != null) {
+            return Boolean.parseBoolean(attr.toString().trim());
+        }
+        return Boolean.parseBoolean(System.getProperty(DENY_WARNINGS, "false"));
     }
 
     public static SourceLookup resolveSourceLookup(ScriptContext context) {

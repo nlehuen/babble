@@ -1,8 +1,8 @@
 # Compiler Warnings (`W00xx`)
 
-## W0001: Unused pure expression
+## W0001: Redundant or ineffective declaration modifier
 
-A pure expression's value is discarded, or a declaration modifier has no effect (for example, `equals` on a class or redundant `def` on a record parameter).
+A declaration modifier or special member name has no effect in its context (for example, `def` on a `record` parameter, which is already an immutable field, or `equals` on a non-`record` `class`).
 
 ### Warning example
 
