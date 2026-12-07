@@ -23,7 +23,7 @@ In reality, the shipped implementation is **not an e-graph at all**:
 1. **`AeGraphState` does not import or instantiate `EGraph` or `ENode`.** Its core is a single-representative hash-consing table (`Map<ValueKey, Integer> valueTable` over 15 ad-hoc `ValueKey` records) surrounded by five manual side maps (`boxedOrigins`, `unboxedOrigins`, `unaryCallOrigins`, `knownFields`, `knownJavaFields`). There are no multi-enode e-classes, no equivalence unions, no algebraic rules over value IDs, and no cost-based extraction across alternative representations.
 2. **Every cross-statement rewrite is hand-written imperative pattern matching:**
    - `unbox(box(x)) -> x` and `box(unbox(x)) -> x` in `AeGraphExtractor.trySimplifyConvert`;
-   - `as[prim](box(x)) -> x` and `narrow[prim](box(x)) -> x` in `trySimplifyAs` and `handleNarrow`;
+   - `as`prim`) -> x` and `narrow`prim`) -> x` in `trySimplifyAs` and `handleNarrow`;
    - `f(f(x)) -> f(x)` duplicated inline in both `AeGraphBuilder.visitJavaMethodCall` and `visitDirectBabbleCall`;
    - `f(a) <op> f(b) -> a <op> b` hand-coded in `AeGraphExtractor.tryCancelUnaryComparison`;
    - `ThisFieldAssign`/`JavaFieldAssign` forwarding hand-coded in `tryForwardThisField` and `tryForwardJavaField`.
@@ -283,13 +283,13 @@ All simplification rules live in `org.babblelang.ir.egraph` and target `EGraphVi
    - Constant-mask/constant-xor folding across statements: `(x & c1) & c2 -> x & (c1 & c2)`, `(x | c1) | c2 -> x | (c1 | c2)`, `(x ^ c1) ^ c2 -> x ^ (c1 ^ c2)`
    - Constant shift folding with exact JVM/Babble shift-mask semantics (`& 31` for `int`, `& 63` for `long`) in `ENodeConstFolder`!
 3. **`ConversionRules` (`[NEW]`, `~220` LOC, shared across `EGraph` & `AeGraph`):**
-   - `CONVERT[T](CONVERT[NONE](x:T)) -> x` (`unbox(box(x)) -> x`, matching primitive kind `T`)
-   - `CONVERT[T](x:T) -> x` (identity conversion)
-   - `AS[exactPrimDesc(T)](CONVERT[NONE](x:T)) -> x` (`box(x) as T -> x`)
-   - `NARROW[NON_NULL | exactPrimDesc(T)](CONVERT[NONE](x:T)) -> x` (`narrow(box(x)) -> x`)
+   - `CONVERT`T`) -> x` (`unbox(box(x)) -> x`, matching primitive kind `T`)
+   - `CONVERT`T` -> x` (identity conversion)
+   - `AS`exactPrimDesc(T)`) -> x` (`box(x) as T -> x`)
+   - `NARROW`NON_NULL | exactPrimDesc(T)`) -> x` (`narrow(box(x)) -> x`)
    - `NON_NULL(x) -> x` when `g.isNonNull(x)` (e.g., `nonnull(box(x))`, `nonnull(nonnull(x))`, `nonnull(this)`, `nonnull(const)`)
-   - `CONVERT[NONE](NARROW[T](x:NONE)) -> NARROW[NONE](x)` and `CONVERT[NONE](NON_NULL[T](x:NONE)) -> x` (sound `box(unbox(x)) -> x`, with liveness/purity verified during extraction just as `isSafeBoxedOriginLive` does today!)
-   - Lossless widening composition: `WIDEN[r2](WIDEN[r1](x)) -> WIDEN[r2](x)` when `r1 <= r2` and widening `srcKind -> r1 -> r2` is lossless (e.g. `byte -> int -> long`, `int -> double` — never `long -> double -> ...` or lossy narrowing!).
+   - `CONVERT`NONE`) -> NARROW`NONE`` and `CONVERT`NONE`) -> x` (sound `box(unbox(x)) -> x`, with liveness/purity verified during extraction just as `isSafeBoxedOriginLive` does today!)
+   - Lossless widening composition: `WIDEN`r2`) -> WIDEN`r2`` when `r1 <= r2` and widening `srcKind -> r1 -> r2` is lossless (e.g. `byte -> int -> long`, `int -> double` — never `long -> double -> ...` or lossy narrowing!).
 
 ### 5.3 `BIP057-Q3`: Rule authoring style — typed Java methods vs. lightweight pattern DSL?
 

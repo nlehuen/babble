@@ -29,7 +29,7 @@ then start the interactive mode to try things out:
 
 ```
 $ mvn package -DskipTests
-$ java -jar target/babble-1.0-SNAPSHOT.jar
+$ java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar
 Babble. :help for help, :quit to leave.
 >> "Hello, " + "world"
 "Hello, world"
@@ -39,10 +39,10 @@ Babble. :help for help, :quit to leave.
 file as if it was typed, `:quit` (or Ctrl-D) leaves. The same jar runs scripts too:
 
 ```
-java -jar target/babble-1.0-SNAPSHOT.jar -O2                          # the interactive mode at -O0, -O1 (the default) or -O2
-java -Dbabble.mode=interpret -jar target/babble-1.0-SNAPSHOT.jar      # in the interpreter instead of the compiler
-java -jar target/babble-1.0-SNAPSHOT.jar script.ba [arguments...]     # runs a script
-java -jar target/babble-1.0-SNAPSHOT.jar -keep-alive script.ba        # runs it, then the interactive mode
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -O2                          # the interactive mode at -O0, -O1 (the default) or -O2
+java -Dbabble.mode=interpret -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar      # in the interpreter instead of the compiler
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar script.ba [arguments...]     # runs a script
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -keep-alive script.ba        # runs it, then the interactive mode
 ```
 
 *Interactive mode* and *Building and running* below have the details.
@@ -693,8 +693,8 @@ a.addFrom(b)
 classes, methods, constructors, or Babble host bindings (`fn ...: T!` and `fn ... (…): T!` keep
 bytecode-inferred effects while stating explicit return/parameter nullability with `!` or `?`);
 built-in assumptions about JDK classes, third-party nullability annotations, optimizer folding, and
-ordinary built-ins live in `src/main/java/org/babblelang/axioms/` while everything else is inferred
-from JVM bytecode on the fly (`java -jar target/babble-1.0-SNAPSHOT.jar -axioms java.util.ArrayList`
+ordinary built-ins live in `babble-core/src/main/java/org/babblelang/axioms/` while everything else is inferred
+from JVM bytecode on the fly (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -axioms java.util.ArrayList`
 dumps what the compiler assumes or infers). Java hosts can also annotate APIs with `@Pure`, `@Mut`,
 `@Shared`, `@Volatile`, `@Nothrow`, and `@IO` from `org.babblelang.effects` (or configure an engine
 with `assumeEffects` / `allowAxioms(false)`, which become axioms of the engine). BIP007's former
@@ -704,7 +704,7 @@ with `assumeEffects` / `allowAxioms(false)`, which become axioms of the engine).
 
 ### Interactive mode
 
-`java -jar target/babble-1.0-SNAPSHOT.jar` reads an input, evaluates it, prints its value, and
+`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar` reads an input, evaluates it, prints its value, and
 starts again. An input continues on the next line while it is incomplete: inside
 parentheses, inside an unfinished `"""..."""` or `r"""..."""` multiline string, or after an
 operator, a comma, `=`, `->`, `then` or `else` (while unclosed single-line `"..."` and `r"..."`
@@ -772,10 +772,10 @@ To render a multi-threaded PNG on the JVM, build the jar and run `raytracer_jvm.
 
 ```
 mvn package
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cover scene.png 800 20 16
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube sdf_cube.png 800 96 16
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba triceratops triceratops.png
-java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 256 16
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cover scene.png 800 20 16
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba sdf-cube sdf_cube.png 800 96 16
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba triceratops triceratops.png
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba cornell-box cornell_box.png 400 256 16
 ```
 
 For portable PPM output (`raytracer_ppm.ba`), the exact same script runs on the JVM, compiles
@@ -785,10 +785,10 @@ byte (and [examples/raytracer/wasm_canvas.html](examples/raytracer/wasm_canvas.h
 the five scenes live to an HTML `<canvas>`):
 
 ```
-java -jar target/babble-1.0-SNAPSHOT.jar -compile examples/raytracer/raytracer_ppm.ba -o raytracer.jar
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile examples/raytracer/raytracer_ppm.ba -o raytracer.jar
 java -jar raytracer.jar > scene.ppm
 
-java -jar target/babble-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytracer/raytracer_ppm.ba -o raytracer.wasm
+java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -compile -target wasm-js examples/raytracer/raytracer_ppm.ba -o raytracer.wasm
 node raytracer.mjs > scene.ppm
 ```
 
@@ -880,8 +880,8 @@ For Maven projects mixing Java and Babble sources (or producing standalone JARs 
 bundles), add `org.babblelang:babble-maven-plugin` (`compile`, `test-compile`, `package-jar`,
 `compile-wasm`, `format`, `format-check`, with incremental per-module recompilation) alongside a
 regular `org.babblelang:babble-runtime` dependency; see [BIP055](docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md)
-and the standalone dogfood builds in [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml) and
-[`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml).
+and the standalone dogfood builds in [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml),
+[`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml), and [`babble-zstd/pom.xml`](babble-zstd/pom.xml).
 
 ### Formatting code
 
@@ -1048,7 +1048,7 @@ Implementation features:
 - [x] interactive mode: a read-eval-print loop over sessions, in both modes and with the type checker, with line editing, history and completion on a terminal, `:type` and `:load` (see [BIP004](docs/design/04-implemented/bip004_repl.md)).
 - [x] command line: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar [-O0|-O1|-O2] script.ba arguments...` runs a script, and `-keep-alive` continues in the interactive mode.
 - [x] ahead-of-time compilation: `-compile [-O0|-O1|-O2] script.ba` writes a jar of the program and the modules it imports, which runs on a plain JRE (see [BIP006](docs/design/04-implemented/bip006_module-sources-and-aot.md)), or with `-target wasm-js` / `-target wasm-bare` (plus optional `-wasm-opt`) compiles directly from target-neutral `HIR` to WebAssembly 3.0 (`WasmGC`, typed function references, `try_table`/`exnref` exceptions, `return_call` tail calls, closed-world interface bitsets & itables, strictly immutable `record` structs and `BIP034` header `def` fields, `Cell`-free value captures, portable strings/arrays/collections, and `axiom wasm.<mod>.<name>` host imports) with zero new Maven dependencies, `-O1`/`-O2` `.batest.md` parity + `wat` goldens, and byte-identical `examples/raytracer/assets/scene.ppm` rendering on Node.js V8 and browser `<canvas>` (see [BIP025](docs/design/04-implemented/bip025_compile-to-wasm.md) and [BIP039](docs/design/06-archived/bip039_mir-deorbitation.md)).
-- [x] multi-module Maven architecture & `babble-maven-plugin` ([BIP055](docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md), `RM033`): 8-module reactor (`babble-runtime` with `java.base`-only JPMS `module-info.java`, `babble-core`, `babble-backend-jvm`, `babble-backend-wasm`, `babble-cli`, standalone `babble-crib`, `babble-maven-plugin`, `babble-tests`) connected through `ServiceLoader` backend SPIs; `babble-maven-plugin` provides `compile`, `test-compile`, `package-jar`, `compile-wasm`, `format`, and `format-check` goals with Phase A + Phase B reverse-dependency incremental per-module recompilation, filtered project classloading, and `Launcher.open(...)` / `Launcher.loadModule(...)` runtime entry points — dogfooded by standalone Maven projects [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml) and [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml).
+- [x] multi-module Maven architecture & `babble-maven-plugin` ([BIP055](docs/design/04-implemented/bip055_multi-module-maven-and-babble-plugin.md), `RM033`): 8-module reactor (`babble-runtime` with `java.base`-only JPMS `module-info.java`, `babble-core`, `babble-backend-jvm`, `babble-backend-wasm`, `babble-cli`, standalone `babble-crib`, `babble-maven-plugin`, `babble-tests`) connected through `ServiceLoader` backend SPIs; `babble-maven-plugin` provides `compile`, `test-compile`, `package-jar`, `compile-wasm`, `format`, and `format-check` goals with Phase A + Phase B reverse-dependency incremental per-module recompilation, filtered project classloading, and `Launcher.open(...)` / `Launcher.loadModule(...)` runtime entry points — dogfooded by standalone Maven projects [`examples/raytracer/pom.xml`](examples/raytracer/pom.xml), [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml), and [`babble-zstd/pom.xml`](babble-zstd/pom.xml).
 - [x] syntax errors that say what was unexpected, and where.
 - [x] unified diagnostics, source spans, demangled stack traces & JVM/Wasm debug info ([BIP062](docs/design/04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md), `RM039`): Rust-style multi-span `DiagnosticRenderer` (`--error-format=rich|plain|json`, `--color=auto|always|never` with `NO_COLOR`, `--max-errors=N`, per-pass multi-error accumulation, Levenshtein typo suggestions, cross-module declaration provenance, unclosed-delimiter spans, semantic `E0001`–`E0610` / `W0001`–`W0005` error codes with CI-doctested `--explain <CODE>`); unified demangled multi-frame `BabbleStackTrace` (`-Dbabble.stackTrace=babble|none|full`) with O(1) self tail-call parity across `Interpreter`, JVM (`-O0`/`-O1`/`-O2` with `InlineSite` + JSR-45 SMAP + per-module `<scriptClass>.debug` `[inlined]` reconstruction + `LocalVariableTable` synced with `HirSlotAllocator` verified by live JDWP/JDI), WebAssembly 3.0 (Release `name` subsection `1`, `-dbg` full `name` + zero-dependency Base64-VLQ `.wasm.map` Source Map v3 + `sourceMappingURL` + dense `siteId` spans + cold `babble:env.captureStack` on `wasm-js`), standalone AOT `Launcher` (`RuntimeDiagnosticFormat`), and `WASM_BARE`-clean `babblebabble/diagnostic.ba`; plus `.batest.md` & `-crib` `diagnostic` and `stacktrace` goldens.
 - [x] a code formatter: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format`.
@@ -1057,14 +1057,14 @@ Implementation features:
 - [x] fast coverage probes & suite baselines in `-crib`: `POST /crib?probe=Class:line` (also `File.java:line`, `Class::method`, `Class:line:br`, and `babble.std.<mod>.ba:line[:br]`) reports in milliseconds whether each case reached given Java or stdlib source lines, methods, or branch arms, in each mode, and whether the `-Pbatest` coverage gate would credit them, through non-suspending one-shot JDWP breakpoints; optional `probeBaseline=<glob>` (relative to `--root`, backed by a file-fingerprinted cache cleared on `POST /recycle`) credits `:br` probes strictly over suite-missed arms and flags already-covered targets (see [BIP041](docs/design/04-implemented/bip041_crib-server.md) §9, `BIP041-I5`–`I6`).
 - [x] a static HTTP dev server: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -dev-server [-b addr] [-p port] [-d dir] [-o none|info|verbose] [dir]` wraps JDK 21's `SimpleFileServer` (`jdk.httpserver`), accepting relative directories and serving `.html`, `.js`, `.mjs`, `.wasm`, and other web assets with proper MIME types for browser WebAssembly demos.
 - [x] sound Babble core: canonical AST-free `TypedTree`, finite-height `AliasHeap`, and 2×3 reference capabilities ([BIP053](docs/design/04-implemented/bip053_unified-capabilities-alias-heap-and-typed-tree.md), `RM036`, `BIP053-I1`–`I3`): transitively AST-free `org.babblelang.analysis.typed` and `org.babblelang.analysis.model` powering all front-end analyzers and `HirBuilder`, shared `StructuredFlow` fixpoint helper, backward `Liveness`, points-to/region `AliasHeap` with recency abstraction, `Liveness`-driven closure pinning, sound strong field and constant-index updates, `mut` havoc, and sound `mayAlias` `for`-loop certification, plus the unified 2×3 `{const, mut} × {unique, borrowed, shared}` capability grid (`Capability`, `QualType`, `BorrowLiveness`, `JavaCapabilityEnv`, optional `borrowed`/`const` keywords, type-side capability words, viewpoint adaptation, and `AliasHeap`-gated `freeze`, retiring `frozen`, `Type.Frozen`, `Bridge 3`, `readOnlyNarrowedNodes`, and pre-name `paramModifier`).
-- [x] `babblebabble`, a 100% portable pure-Babble interpreter ([BIP035](docs/design/03-in-progress/bip035_babblebabble.md), `BIP035-I1`–`I5`; standalone dogfood Maven project in [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml) via `BIP055-I4`): 19 `WASM_BARE`-clean core modules (`examples/babblebabble/src/main/babble/babblebabble/`, zero `java.*` imports, dogfooding `std/text`) with a hand-written lexer, JEP 378 string decoder, LL(1)/LL(2) Pratt parser, scope/declarative-body pass, and tree-walking evaluator pre-compiled at `-O2` by `babble-maven-plugin` and wired into `babble.mode=babblebabble` via `SelfHostedEngineBackend`; achieves 100% parse parity vs ANTLR4, 0 divergences across portable `.batest.md` specs, byte-identical `examples/raytracer/raytracer_ppm.ba` PPM rendering, Level-2 meta-circular "`babblebabblebabble`" self-hosting, and zero-modification `babble:compile-wasm` compilation (`examples/babblebabble/playground.html` served via `-dev-server`).
+- [x] `babblebabble`, a 100% portable pure-Babble interpreter ([BIP035](docs/design/03-in-progress/bip035_babblebabble.md), `BIP035-I1`–`I5`; standalone dogfood Maven project in [`examples/babblebabble/pom.xml`](examples/babblebabble/pom.xml) via `BIP055-I4`): 20 `WASM_BARE`-clean core modules (`examples/babblebabble/src/main/babble/babblebabble/`, zero `java.*` imports, dogfooding `std/text`, `BIP056` `enum`s, and `BIP059` `tuple`s) with a hand-written lexer, JEP 378 string decoder, LL(1)/LL(2) Pratt parser, `diagnostic.ba` multi-span renderer, scope/declarative-body pass, and tree-walking evaluator pre-compiled at `-O2` by `babble-maven-plugin` and wired into `babble.mode=babblebabble` via `SelfHostedEngineBackend`; achieves 100% parse parity vs ANTLR4, 0 divergences across portable `.batest.md` specs, byte-identical `examples/raytracer/raytracer_ppm.ba` PPM rendering, Level-2 meta-circular "`babblebabblebabble`" self-hosting, and zero-modification `babble:compile-wasm` compilation (`examples/babblebabble/playground.html` served via `-dev-server`).
 
 Planned features
 ----------------
 
 Language features:
 
-- [ ] better, more user-friendly error reports.
+- [x] better, more user-friendly error reports (`RM039`, [BIP062](docs/design/04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md)).
 - [ ] structural object types.
 - [ ] destructuring definitions: `def (Circle, unit) = import("shapes.ba")` binds the named members of
   a module or an object, instead of one `def` per name.
@@ -1104,10 +1104,7 @@ order of how much each would improve that code:
 - [x] command-line launcher: a `main` class in the jar to run a `.ba` file, with script arguments,
   instead of a launcher per project: `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar script.ba arguments...`,
   see *Building and running*. The ray tracer runs that way, and its launchers are gone.
-- [ ] thread safety: the ray tracer found a race in the Java member caches, now fixed, but nothing
-  tests scripts running on several threads. And the interpreter cannot run a script's functions
-  on several threads at all, since it keeps the current scope in a field: multi-threaded
-  `raytracer_jvm.ba` renders (`threads > 1`) only run in compiled mode.
+- [x] thread safety ([BIP043](docs/design/04-implemented/bip043_parallelism.md)): `Interpreter` keeps evaluation state per-thread (`BIP043-I1`), runtime caches are audited, `Send`/`Sync` and `@THREADSAFE` enforce Data-Race Freedom statically across `parallel (...)` and `std/parallel` (verified in Lean 4, `BIP046-I4`), and multi-threaded `raytracer_jvm.ba` renders run identically in both interpreted and compiled modes.
 - [x] unboxed arithmetic for typed code: `RM001` lowers non-nullable `int`, `double`, and `bool` locals,
   closure cells, class fields, arithmetic, comparisons, `$spec` calls, and statically resolved Java calls
   directly to primitive/direct bytecode (`argon` drops from 59.3 s to 46.1 s; cross-object `obj.x` unboxing

@@ -272,7 +272,7 @@ The survey follows the four questions this BIP has to answer: *when* is a defaul
 | Java                  | `<T> T f(T t)`              | `T extends A & B`       | no                                      | erased                               |
 | C++                   | templates                   | concepts, `requires`    | generic lambdas, not as values          | one instantiation each               |
 | Julia                 | parametric methods          | `where T<:B`            | every function                          | specialized by the JIT               |
-| Python                | `def f[T](…)`               | `T: B`                  | — (dynamic)                             | —                                    |
+| Python                | `def f`T``                  | `T: B`                  | — (dynamic)                             | —                                    |
 | Kotlin, Swift, Rust   | `<T>`                       | `T: B`, `where`         | no                                      | erased / specialized / monomorphized |
 | C#                    | `T F<T>(…)`                 | `where T: B`            | no                                      | reified                              |
 | TypeScript, Scala 3   | `<T>`, `[T]`                | `T extends B`, `T <: B` | yes: `<T>(x: T) => T`, `[T] => T => T`  | erased                               |
