@@ -200,7 +200,7 @@ public final class Arguments {
                     }
                     continue;
                 }
-                int pIdx = paramList.indexOf(name);
+                int pIdx = "_".equals(name) ? -1 : paramList.indexOf(name);
                 if (pIdx < 0 || pIdx == restIndex) {
                     throw new BabbleException("No such parameter: " + name);
                 }

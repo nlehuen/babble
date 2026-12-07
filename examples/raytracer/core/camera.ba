@@ -161,7 +161,7 @@ export def Camera = class (
 
     def renderPixel = fn (i: int, j: int, world: Hittable, rng: mut Rng): Vec3 -> (
         var pixelColor: Vec3 = Vec3.zero
-        for sample in 0..<this.samplesPerPixel then (
+        for _ in 0..<this.samplesPerPixel then (
             def r: Ray = this.getRay(i, j, rng)
             pixelColor += this.rayColor(r, this.maxDepth, world, rng)
         )

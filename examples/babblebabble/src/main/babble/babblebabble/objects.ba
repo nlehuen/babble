@@ -120,8 +120,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
         )
         match t.name
             case "any" then (return true)
-            case "null" then (return false)
-            case "nothing" then (return false)
+            case "null" | "nothing" then (return false)
             case "byte" then (return v is vals.ByteVal)
             case "short" then (return v is vals.ShortVal)
             case "int" then (return v is vals.IntVal)
@@ -246,6 +245,7 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
 ;; --- BIP021 Argument Binding & Dynamic Overload Scoring ---
 
 def findParamIndex = fn (params: list of ast.ParamAst, name: string): int -> (
+    if name == "_" then (return -1)
     var i = 0
     while i < params.size() then (
         if params.get(i).name == name then (return i)

@@ -45,43 +45,52 @@ final class Resolver {
         for (BlockScopes.Occurrence occurrence : pass.occurrences) {
             bind(occurrence.ctx(), occurrence.name(), occurrence.scope());
         }
-        // Declarations bind to their own variable.
+        // Declarations bind to their own variable (each unnamed '_' gets a distinct frame slot).
         for (Map.Entry<ParserRuleContext, ScopeNode> definition :
                 pass.definitionScopes.entrySet()) {
-            Map<String, Resolution.Variable> declaredHere = variables.get(definition.getValue());
+            ScopeNode defScope = definition.getValue();
+            Map<String, Resolution.Variable> declaredHere = variables.get(defScope);
             if (declaredHere != null) {
+                ParserRuleContext decl = definition.getKey();
                 String name =
-                        definition.getKey() instanceof BabbleParser.DefExpressionContext def
+                        decl instanceof BabbleParser.DefExpressionContext def
                                 ? def.name.getText()
-                                : definition.getKey()
-                                                instanceof BabbleParser.ForExpressionContext forExpr
+                                : decl instanceof BabbleParser.ForExpressionContext forExpr
                                         ? forExpr.name.getText()
-                                        : definition.getKey()
-                                                        instanceof
-                                                        BabbleParser.CatchClauseContext cc
+                                        : decl instanceof BabbleParser.CatchClauseContext cc
                                                 ? cc.name.getText()
-                                                : definition.getKey()
+                                                : decl
                                                                 instanceof
                                                                 BabbleParser.BindingPatternContext
                                                                         bp
                                                         ? bp.name.getText()
-                                                        : definition.getKey()
+                                                        : decl
                                                                         instanceof
                                                                         BabbleParser
                                                                                         .RestPatternContext
                                                                                 rp
                                                                 ? rp.name.getText()
-                                                                : definition.getKey()
+                                                                : decl
                                                                                 instanceof
                                                                                 BabbleParser
                                                                                                 .ElseClauseContext
                                                                                         ec
                                                                         ? ec.name.getText()
                                                                         : ScopeAnalysis.paramId(
-                                                                                        definition
-                                                                                                .getKey())
+                                                                                        decl)
                                                                                 .getText();
-                resolution.bindings.put(definition.getKey(), declaredHere.get(name));
+                if ("_".equals(name)) {
+                    VariableKind kind =
+                            decl instanceof BabbleParser.DefExpressionContext
+                                    ? VariableKind.DEFINITION
+                                    : VariableKind.PARAMETER;
+                    Resolution.Variable unnamed =
+                            new Resolution.Variable("_", kind, method(defScope).owner, decl);
+                    resolution.bindings.put(decl, unnamed);
+                    resolution.declared.get(defScope.owner).add(unnamed);
+                } else {
+                    resolution.bindings.put(decl, declaredHere.get(name));
+                }
             }
         }
         // Types in implements lists, and super calls' interfaces: their first name.

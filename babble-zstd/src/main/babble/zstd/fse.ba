@@ -439,7 +439,7 @@ export def normalizeCounts = fn (
         s += 1
     )
 
-    var diff = tableSize - assigned
+    def diff = tableSize - assigned
     if diff > 0 then (
         def cur = probs.get(maxIdx)
         if cur == -1 then (

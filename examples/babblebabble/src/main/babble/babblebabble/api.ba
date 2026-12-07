@@ -5,7 +5,6 @@
 def parser = import("parser.ba")
 def vals = import("values.ba")
 def ops = import("operators.ba")
-def evalMod = import("eval.ba")
 def sessMod = import("session.ba")
 def diag = import("diagnostic.ba")
 

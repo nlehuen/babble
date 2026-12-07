@@ -345,6 +345,35 @@ public final class DiagnosticHints {
                     "Empty 'catch' block")) {
                 return DiagnosticCode.W0015;
             }
+            if (startsWithAny(
+                    message,
+                    "Unused local variable ",
+                    "Unused loop variable ",
+                    "Unused catch variable ",
+                    "Unused pattern variable ",
+                    "Unused parameter ",
+                    "Unused private field ")) {
+                return DiagnosticCode.W0016;
+            }
+            if (startsWithAny(message, "Variable '", "Collection or builder '", "Private field '")
+                    && containsAny(message, "never read", "never read or returned")) {
+                return DiagnosticCode.W0017;
+            }
+            if (containsAny(message, "is never reassigned:")) {
+                return DiagnosticCode.W0018;
+            }
+            if (startsWithAny(
+                    message,
+                    "Unused import ",
+                    "Unused function ",
+                    "Unused private method ",
+                    "Unused type declaration ",
+                    "Unused type alias ")) {
+                return DiagnosticCode.W0019;
+            }
+            if (startsWithAny(message, "Unused type parameter ", "Type parameter '")) {
+                return DiagnosticCode.W0020;
+            }
             return DiagnosticCode.W0001;
         }
         if (message.contains("bidirectional Unicode control character")) {
@@ -411,10 +440,22 @@ public final class DiagnosticHints {
         if (startsWithAny(message, "this ", "super ")) {
             return DiagnosticCode.E0106;
         }
-        if (message.startsWith("Definition in a while test:")) {
+        if (startsWithAny(
+                message,
+                "Definition in a while test:",
+                "Unnamed discard ",
+                "Member cannot be named '_'",
+                "Type parameter cannot be named '_'",
+                "Type alias cannot be named '_'",
+                "Keyword-only parameter cannot be unnamed '_'",
+                "Unnamed parallel branch ")) {
             return DiagnosticCode.E0107;
         }
-        if (containsAny(message, "Cannot export a var", "export is only allowed")) {
+        if (containsAny(
+                message,
+                "Cannot export a var",
+                "Cannot export unnamed discard",
+                "export is only allowed")) {
             return DiagnosticCode.E0109;
         }
         if (startsWithAny(message, "Cannot import ", "Dynamic import")) {

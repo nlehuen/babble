@@ -92,7 +92,7 @@ export def RaymarchedSdf = record (
         def startTol: double = math.max(this.hitEps, this.hitEps * s * 0.25)
         if mediumSign * d0 <= startTol then (
             var curD: double = mediumSign * d0
-            for nudge in 0..<4 then (
+            for _ in 0..<4 then (
                 def nextS: double = s + startTol * 2.0
                 if nextS >= sEnd then (return null)
                 def probeD: double = mediumSign * this.sdf.distance(ro + rd * nextS)
@@ -118,7 +118,7 @@ export def RaymarchedSdf = record (
         var enteredOutline: bool = false
 
         ;; Main sphere-tracing loop
-        for step in 0..<this.maxSteps then (
+        for _ in 0..<this.maxSteps then (
             def signedD: double = mediumSign * this.sdf.distance(ro + rd * s)
             def tol: double = math.max(this.hitEps, this.hitEps * s * 0.25)
             if signedD <= tol then (
@@ -127,7 +127,7 @@ export def RaymarchedSdf = record (
                     ;; Genuine overshoot across the zero isosurface: bisect until within tolerance
                     var lo: double = prevS
                     var hi: double = s
-                    for b in 0..<12 then (
+                    for _ in 0..<12 then (
                         if hi - lo <= tol * 0.25 then (break)
                         def mid: double = 0.5 * (lo + hi)
                         if mediumSign * this.sdf.distance(ro + rd * mid) <= 0.0 then (

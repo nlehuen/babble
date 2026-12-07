@@ -83,7 +83,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     final List<PendingSuper> supers = new ArrayList<>();
     final List<PendingAccess> accesses = new ArrayList<>();
     final List<PendingAssignment> assignments = new ArrayList<>();
-    final Map<ParserRuleContext, ScopeNode> definitionScopes = new HashMap<>();
+    final Map<ParserRuleContext, ScopeNode> definitionScopes = new LinkedHashMap<>();
     final Map<ParserRuleContext, TypeNode> typeNodes = new HashMap<>();
     final Map<TypeDescriptor, TypeNode> nodesByDescriptor = new java.util.IdentityHashMap<>();
     final Map<TypeDescriptor.Member, TypeNode.Member> membersByDescriptor =
@@ -428,10 +428,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                         src));
     }
 
-    /** Declares a lexical name in the current scope. */
-    private void declare(Token name, ParserRuleContext declaration, boolean hoisted) {
+    /** Declares a lexical name in the current scope (or records an unnamed {@code _} discard). */
+    void declare(Token name, ParserRuleContext declaration, boolean hoisted) {
         ScopeNode scope = current();
         String text = name.getText();
+        if ("_".equals(text)) {
+            definitionScopes.put(declaration, scope);
+            return;
+        }
         if (scope.names.containsKey(text)) {
             ParserRuleContext prev = scope.names.get(text);
             String src = analysis.sourceName();
@@ -475,6 +479,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             List<BabbleParser.FunctionLiteralContext> overloadFunctions) {
         Map<String, TypeNode.Member> members = isStatic ? owner.statics : owner.members;
         String text = name.getText();
+        if ("_".equals(text)) {
+            throw error("Member cannot be named '_'", name);
+        }
         if (members.containsKey(text)) {
             TypeNode.Member prev = members.get(text);
             String src = analysis.sourceName();
@@ -622,8 +629,21 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                         ctx.fnParameters().fnParam();
                                 for (int i = 0; i < fnParams.size(); i++) {
                                     BabbleParser.FnParamContext parameter = fnParams.get(i);
+                                    String pName = parameter.ident().getText();
+                                    if ("_".equals(pName)) {
+                                        if (parameter.VAR() != null) {
+                                            recordError(
+                                                    "Unnamed discard parameter '_' cannot be declared as var",
+                                                    parameter.VAR().getSymbol());
+                                        }
+                                        if (i >= kwStart) {
+                                            throw error(
+                                                    "Keyword-only parameter cannot be unnamed '_'",
+                                                    parameter.ident().getStart());
+                                        }
+                                    }
                                     declare(parameter.ident().getStart(), parameter, false);
-                                    parameters.add(parameter.ident().getText());
+                                    parameters.add(pName);
                                     if (parameter.type() != null) {
                                         visit(parameter.type());
                                     }
@@ -678,7 +698,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     public Void visitTypeParameters(BabbleParser.TypeParametersContext ctx) {
         Set<String> typeParameterNames = new HashSet<>();
         for (org.antlr.v4.runtime.tree.TerminalNode id : ScopeAnalysis.typeParamIds(ctx)) {
-            if (!typeParameterNames.add(id.getText())) {
+            if ("_".equals(id.getText())) {
+                recordError("Type parameter cannot be named '_'", id.getSymbol());
+            } else if (!typeParameterNames.add(id.getText())) {
                 recordError("Name already defined: " + id.getText(), id.getSymbol());
             }
         }
@@ -701,6 +723,9 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             String name = parameter.ident() != null ? parameter.ident().getText() : "p" + i;
             Token tok =
                     parameter.ident() != null ? parameter.ident().getStart() : parameter.getStart();
+            if (parameter.ident() != null && "_".equals(name) && i >= kwStart) {
+                throw error("Keyword-only parameter cannot be unnamed '_'", tok);
+            }
             if (parameter.rest != null) {
                 if (restIndex >= 0 || ctx.kwSep != null) {
                     throw error("More than one variadic parameter: " + name, tok);
@@ -785,7 +810,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                         BabbleParser.ClassParamContext parameter =
                                                 classParams.get(i);
                                         Token name = parameter.ident().getStart();
-                                        if (!parameterNames.add(name.getText())) {
+                                        boolean isUnnamed = "_".equals(name.getText());
+                                        if (!isUnnamed && !parameterNames.add(name.getText())) {
                                             throw error(
                                                     "Name already defined: " + name.getText(),
                                                     name);
@@ -799,6 +825,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                         }
                                         boolean member =
                                                 parameter.DEF() != null || isVar || isValue;
+                                        if (isUnnamed && member) {
+                                            throw error("Member cannot be named '_'", name);
+                                        }
+                                        if (isUnnamed && i >= kwStart) {
+                                            throw error(
+                                                    "Keyword-only parameter cannot be unnamed '_'",
+                                                    name);
+                                        }
                                         if (parameter.PRIVATE() != null && !member) {
                                             throw error(
                                                     "private only applies to members",
@@ -949,11 +983,24 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                                             initCtx.fnParameters().fnParam();
                                     for (int i = 0; i < fnParams.size(); i++) {
                                         BabbleParser.FnParamContext parameter = fnParams.get(i);
+                                        String pName = parameter.ident().getText();
+                                        if ("_".equals(pName)) {
+                                            if (parameter.VAR() != null) {
+                                                recordError(
+                                                        "Unnamed discard parameter '_' cannot be declared as var",
+                                                        parameter.VAR().getSymbol());
+                                            }
+                                            if (i >= kwStart) {
+                                                throw error(
+                                                        "Keyword-only parameter cannot be unnamed '_'",
+                                                        parameter.ident().getStart());
+                                            }
+                                        }
                                         if (parameter.type() != null) {
                                             visit(parameter.type());
                                         }
                                         declare(parameter.ident().getStart(), parameter, false);
-                                        parameters.add(parameter.ident().getText());
+                                        parameters.add(pName);
                                         paramMembers.add(-1);
                                         if (parameter.rest != null) {
                                             if (restIndex >= 0
@@ -1171,6 +1218,10 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             recordError("Cannot export a var: " + name.getText(), ctx.VAR().getSymbol());
             return;
         }
+        if ("_".equals(name.getText())) {
+            recordError("Cannot export unnamed discard binding '_'", export.getSymbol());
+            return;
+        }
         analysis.addExport(name.getText());
     }
 
@@ -1347,6 +1398,21 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     throw error(
                             "Declaration requires an initializer: " + ctx.name.getText(), ctx.name);
                 }
+                if ("_".equals(ctx.name.getText())) {
+                    if (isVar) {
+                        recordError(
+                                "Unnamed discard binding '_' cannot be declared as var: use 'def _ = ...'",
+                                ctx.VAR().getSymbol());
+                    }
+                    if (ctx.typeParameters() != null) {
+                        recordError(
+                                "Unnamed discard binding '_' cannot declare type parameters",
+                                ctx.typeParameters());
+                    }
+                    if (unwrappedValue instanceof BabbleParser.TypeAliasExpressionContext) {
+                        recordError("Type alias cannot be named '_'", ctx.name);
+                    }
+                }
                 declare(ctx.name, ctx, true);
             }
         }
@@ -1427,6 +1493,11 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
                     if (def.value == null) {
                         throw error(
                                 "Declaration requires an initializer: " + def.name.getText(),
+                                def.name);
+                    }
+                    if ("_".equals(def.name.getText())) {
+                        throw error(
+                                "Unnamed parallel branch should omit 'def _ =': write the branch expression directly",
                                 def.name);
                     }
                     if (!seenNames.add(def.name.getText())) {
@@ -1512,167 +1583,14 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         return null;
     }
 
-    private record PatternBinding(Token name, ParserRuleContext decl) {}
-
     @Override
     public Void visitMatchExpression(BabbleParser.MatchExpressionContext ctx) {
-        visit(ctx.scrutinee);
-        for (BabbleParser.CaseClauseContext clause : ctx.caseClause()) {
-            List<PatternBinding> bindings = new ArrayList<>();
-            collectPattern(clause.pattern(), true, clause.guard != null, false, bindings);
-            inScope(
-                    ScopeNode.Kind.BLOCK,
-                    clause,
-                    null,
-                    () -> {
-                        for (PatternBinding b : bindings) {
-                            if (current().names.containsKey(b.name().getText())) {
-                                throw error(
-                                        "Duplicate pattern variable: " + b.name().getText(),
-                                        b.name());
-                            }
-                            declare(b.name(), b.decl(), false);
-                        }
-                        if (clause.guard != null) {
-                            visit(clause.guard);
-                        }
-                        visit(clause.armBlock);
-                    });
-        }
-        if (ctx.elseClause() != null) {
-            BabbleParser.ElseClauseContext ec = ctx.elseClause();
-            if (ec.name != null) {
-                inScope(
-                        ScopeNode.Kind.BLOCK,
-                        ec,
-                        null,
-                        () -> {
-                            declare(ec.name, ec, false);
-                            visit(ec.elseBlock);
-                        });
-            } else {
-                visit(ec.elseBlock);
-            }
-        }
+        PatternScopes.visitMatchExpression(this, ctx);
         return null;
     }
 
-    private void collectPattern(
-            BabbleParser.PatternContext pat,
-            boolean topLevel,
-            boolean hasGuard,
-            boolean inOr,
-            List<PatternBinding> bindings) {
-        List<BabbleParser.AtomicPatternContext> atoms = pat.atomicPattern();
-        boolean isOr = inOr || atoms.size() > 1;
-        for (BabbleParser.AtomicPatternContext atom : atoms) {
-            collectAtomicPattern(atom, topLevel, hasGuard, isOr, bindings);
-        }
-    }
-
-    private void collectAtomicPattern(
-            BabbleParser.AtomicPatternContext atom,
-            boolean topLevel,
-            boolean hasGuard,
-            boolean inOr,
-            List<PatternBinding> bindings) {
-        switch (atom) {
-            case BabbleParser.BindingPatternContext bp -> {
-                if (inOr) {
-                    throw error(
-                            "Pattern binding not allowed in OR-pattern: " + bp.name.getText(),
-                            bp.name);
-                }
-                if (topLevel && bp.patternBindingType() == null && !hasGuard) {
-                    throw error(
-                            "Unconditional binding in case: use else def "
-                                    + bp.name.getText()
-                                    + " then (...) or add a type or guard",
-                            bp);
-                }
-                if (bp.patternBindingType() != null) {
-                    visit(bp.patternBindingType());
-                }
-                bindings.add(new PatternBinding(bp.name, bp));
-                if (bp.patternArgs() != null) {
-                    collectPatternArgs(bp.patternArgs(), inOr, bindings);
-                }
-            }
-            case BabbleParser.TypeOrDestructurePatternContext tp -> {
-                visit(tp.patternType());
-                if (tp.patternArgs() != null) {
-                    collectPatternArgs(tp.patternArgs(), inOr, bindings);
-                }
-            }
-            case BabbleParser.RelationalPatternContext rp -> {
-                checkValuePatternExpression(rp.rhs);
-                visit(rp.rhs);
-            }
-            case BabbleParser.MembershipPatternContext mp -> {
-                checkValuePatternExpression(mp.container);
-                visit(mp.container);
-            }
-            case BabbleParser.ValuePatternContext vp -> {
-                if (isWildcardExpr(vp.expr)) {
-                    if (topLevel) {
-                        throw error(
-                                "Wildcard _ is not allowed as a top-level case: use else (...)",
-                                vp);
-                    }
-                    return;
-                }
-                checkValuePatternExpression(vp.expr);
-                visit(vp.expr);
-            }
-            default -> {}
-        }
-    }
-
-    private void collectPatternArgs(
-            BabbleParser.PatternArgsContext args, boolean inOr, List<PatternBinding> bindings) {
-        for (BabbleParser.PatternArgContext arg : args.patternArg()) {
-            collectPattern(arg.pattern(), false, false, inOr, bindings);
-        }
-        if (args.restPattern() != null && args.restPattern().name != null) {
-            Token name = args.restPattern().name;
-            if (inOr) {
-                throw error("Pattern binding not allowed in OR-pattern: " + name.getText(), name);
-            }
-            bindings.add(new PatternBinding(name, args.restPattern()));
-        }
-    }
-
     static boolean isWildcardExpr(ParserRuleContext expr) {
-        return ScopeAnalysis.unwrap(expr) instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() == null
-                && "_".equals(sel.ident().getText());
-    }
-
-    private static void checkValuePatternExpression(ParserRuleContext expr) {
-        String form = disallowedValuePatternForm(expr);
-        if (form != null) {
-            throw error(
-                    "Not a value pattern: " + form + ". Parenthesize it or bind it with def first",
-                    expr);
-        }
-    }
-
-    private static String disallowedValuePatternForm(ParserRuleContext expr) {
-        return switch (ScopeAnalysis.unwrap(expr)) {
-            case BabbleParser.IfExpressionContext ignored -> "if";
-            case BabbleParser.MatchExpressionContext ignored -> "match";
-            case BabbleParser.WhileExpressionContext ignored -> "while";
-            case BabbleParser.ForExpressionContext ignored -> "for";
-            case BabbleParser.TryExpressionContext ignored -> "try";
-            case BabbleParser.ParallelExpressionContext ignored -> "parallel";
-            case BabbleParser.FunctionLiteralContext ignored -> "fn";
-            case BabbleParser.ClassExpressionContext cls ->
-                    cls.RECORD() != null ? "record" : "class";
-            case BabbleParser.InterfaceExpressionContext ignored -> "interface";
-            case BabbleParser.ObjectExpressionContext ignored -> "object";
-            case BabbleParser.EnumExpressionContext ignored -> "enum";
-            default -> null;
-        };
+        return PatternScopes.isWildcardExpr(expr);
     }
 
     @Override

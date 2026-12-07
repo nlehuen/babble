@@ -571,7 +571,7 @@ def toSetOf = fn of T (xs: Iterable of shared T): mut unique set of T -> (
 
 def countOf = fn of T (xs: Iterable of T): int -> (
     var n = 0
-    for x in xs then (n += 1)
+    for _ in xs then (n += 1)
     n
 )
 

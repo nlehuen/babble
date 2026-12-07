@@ -142,7 +142,7 @@ final class InterpretedClassBody implements ClassBody {
                                 : -1;
                 if (member >= 0) {
                     inst.initMember(member, value);
-                } else {
+                } else if (!"_".equals(parameters[i])) {
                     scope.defineParameter(parameters[i], value, !ScopeAnalysis.isVar(paramDecl));
                 }
             }

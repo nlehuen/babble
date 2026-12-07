@@ -179,7 +179,7 @@ export def matchPattern = fn io (
         try (
             def res = ops.evalBinary(pat.op, scrutinee, rhs, hook)
             return if ops.isTruthy(res) then (map()) else (null)
-        ) catch gt: vals.GuestThrow then (
+        ) catch _: vals.GuestThrow then (
             return null
         )
     )

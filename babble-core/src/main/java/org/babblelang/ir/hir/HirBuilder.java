@@ -451,15 +451,26 @@ public final class HirBuilder {
             case TypedExpr.Forever f -> lowerExpr(f.body());
             case TypedExpr.Literally lit ->
                     new HirExpr.Literally(lowerExpr(lit.body()), metaOf(lit).withoutBounds());
-            case TypedExpr.LocalDecl def ->
-                    new HirExpr.Def(
-                            def.name(),
-                            new LoweringTargets.DefTarget(def.defKind(), def.memberIndex()),
-                            hirVar(def.binding()),
-                            def.init() != null
-                                    ? wrapJavaSam(lowerExpr(def.init()), def.nodeId())
-                                    : null,
-                            metaOf(def));
+            case TypedExpr.LocalDecl def -> {
+                HirVar hv = hirVar(def.binding());
+                HirExpr initExpr =
+                        def.init() != null
+                                ? wrapJavaSam(lowerExpr(def.init()), def.nodeId())
+                                : null;
+                if ("_".equals(def.name())
+                        && def.defKind() == LoweringTargets.DefKind.LEXICAL
+                        && hv == null) {
+                    yield initExpr != null
+                            ? initExpr
+                            : new HirExpr.Const(null, metaOf(def).withKind(PrimitiveKind.NONE));
+                }
+                yield new HirExpr.Def(
+                        def.name(),
+                        new LoweringTargets.DefTarget(def.defKind(), def.memberIndex()),
+                        hv,
+                        initExpr,
+                        metaOf(def));
+            }
             case TypedExpr.FieldRead fr -> lowerFieldRead(fr);
             case TypedExpr.JavaFieldRead jfr -> lowerJavaFieldRead(jfr);
             case TypedExpr.BoundMethod bm -> lowerBoundMethod(bm);

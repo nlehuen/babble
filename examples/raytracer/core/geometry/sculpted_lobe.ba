@@ -135,7 +135,7 @@ export def SculptedLobe = class (
         if not found then (return null)
 
         ;; Refine intersection by 7 bisection steps
-        for b in 0..<7 then (
+        for _ in 0..<7 then (
             def mid: double = 0.5 * (lo + hi)
             if this.evalF(r.at(mid)) <= 0.0 then (
                 hi = mid

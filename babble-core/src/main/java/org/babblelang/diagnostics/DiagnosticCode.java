@@ -201,7 +201,27 @@ public enum DiagnosticCode {
     W0015(
             Severity.WARNING,
             DiagnosticCategory.EFFECT,
-            "Unreachable statement, abrupt throw in finally, or empty catch");
+            "Unreachable statement, abrupt throw in finally, or empty catch"),
+    W0016(
+            Severity.WARNING,
+            DiagnosticCategory.SCOPE,
+            "Unused variable, parameter, or private field"),
+    W0017(
+            Severity.WARNING,
+            DiagnosticCategory.SCOPE,
+            "Variable or collection modified but never read"),
+    W0018(
+            Severity.WARNING,
+            DiagnosticCategory.SCOPE,
+            "Mutable var binding or private field never reassigned"),
+    W0019(
+            Severity.WARNING,
+            DiagnosticCategory.SCOPE,
+            "Unused private callable, local type, or import"),
+    W0020(
+            Severity.WARNING,
+            DiagnosticCategory.TYPE,
+            "Unused or return-only generic type parameter");
 
     private static final Map<String, DiagnosticCode> BY_CODE = new HashMap<>();
 
