@@ -31,12 +31,8 @@ final class EnumInterpreter {
             BabbleParser.EnumExpressionContext ctx,
             Map<String, BabbleClass> enumCache) {
         ClassShape shape = interp.scopes.hierarchy().shape(ctx);
-        BabbleClass cached = enumCache.get(shape.id());
-        if (cached != null) {
-            return cached;
-        }
         synchronized (shape) {
-            cached = enumCache.get(shape.id());
+            BabbleClass cached = enumCache.get(shape.id());
             if (cached != null) {
                 return cached;
             }
