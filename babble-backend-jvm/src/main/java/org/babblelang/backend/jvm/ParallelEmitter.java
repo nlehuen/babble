@@ -61,21 +61,6 @@ final class ParallelEmitter {
                         && !isInstanceHelper;
         boolean passTypedThis = outer.typedThisLocal >= 0 && !isInstanceHelper;
         ClassGen ctorClassGen = outer.constructorClass;
-        String selfType =
-                isInstanceHelper
-                        ? COMPILED_METHOD
-                        : (ctorClassGen != null
-                                        || (outer.methodOwnerId > 0
-                                                && emitter.module.function(outer.methodOwnerId)
-                                                        == null))
-                                ? BABBLE_CLASS
-                                : COMPILED_FUNCTION;
-        String typedThisDesc =
-                passTypedThis
-                        ? (ctorClassGen != null
-                                ? "L" + ctorClassGen.name + ";"
-                                : "Ljava/lang/Object;")
-                        : null;
 
         int outerOwnerId = outer.methodOwnerId;
         List<HirVar> outerCapturedVars = outer.capturedVariables;
@@ -108,6 +93,14 @@ final class ParallelEmitter {
                 indyParams.append("[Ljava/lang/Object;");
             }
             if (passSelf) {
+                String selfType =
+                        isInstanceHelper
+                                ? COMPILED_METHOD
+                                : (ctorClassGen != null
+                                                || emitter.module.function(outer.methodOwnerId)
+                                                        == null)
+                                        ? BABBLE_CLASS
+                                        : COMPILED_FUNCTION;
                 methodParams.append("L").append(selfType).append(";");
                 indyParams.append("L").append(selfType).append(";");
             }
@@ -116,6 +109,8 @@ final class ParallelEmitter {
                 indyParams.append("Ljava/lang/Object;");
             }
             if (passTypedThis) {
+                String typedThisDesc =
+                        ctorClassGen != null ? "L" + ctorClassGen.name + ";" : "Ljava/lang/Object;";
                 methodParams.append(typedThisDesc);
                 indyParams.append(typedThisDesc);
             }
@@ -226,12 +221,8 @@ final class ParallelEmitter {
         }
         if (!branchTargetVars.isEmpty() || !p.joinDeclaredVars().isEmpty()) {
             emitter.inFrameScope(() -> {
-                if (!branchTargetVars.isEmpty()) {
-                    emitter.declareVariables(branchTargetVars);
-                }
-                if (!p.joinDeclaredVars().isEmpty()) {
-                    emitter.declareVariables(p.joinDeclaredVars());
-                }
+                emitter.declareVariables(branchTargetVars);
+                emitter.declareVariables(p.joinDeclaredVars());
                 for (int i = 0; i < n; i++) {
                     HirExpr.ParallelBranch br = p.branches().get(i);
                     if (br.target() == null) {
@@ -361,9 +352,6 @@ final class ParallelEmitter {
     }
 
     private static void collectDeclaredVars(HirExpr expr, Set<Integer> declared) {
-        if (expr == null) {
-            return;
-        }
         switch (expr) {
             case HirExpr.Block b -> addVars(b.declaredVars(), declared);
             case HirExpr.For f -> {
@@ -404,10 +392,8 @@ final class ParallelEmitter {
     }
 
     private static void addVars(List<HirVar> vars, Set<Integer> out) {
-        if (vars != null) {
-            for (HirVar v : vars) {
-                out.add(v.id());
-            }
+        for (HirVar v : vars) {
+            out.add(v.id());
         }
     }
 
@@ -416,9 +402,6 @@ final class ParallelEmitter {
             MethodEmitContext outer,
             Set<Integer> declaredInside,
             Map<Integer, HirVar> found) {
-        if (expr == null) {
-            return;
-        }
         switch (expr) {
             case HirExpr.VarRead vr -> recordIfOuter(vr.var(), outer, declaredInside, found);
             case HirExpr.VarAssign va -> recordIfOuter(va.var(), outer, declaredInside, found);

@@ -348,3 +348,14 @@ def res = parallel (
 ) then (a + b)
 assert(res == 15)
 ```
+
+## Mixed bare statement and def branch captured by join closure
+
+```babble
+def noop = fn io threadsafe (): null -> (null)
+def mk = parallel (
+    noop()
+    def a = 12
+) then (fn (): int -> (a * 3))
+assert(mk() == 36)
+```

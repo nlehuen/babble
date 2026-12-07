@@ -72,9 +72,6 @@ final class ParallelEffectAnalyzer {
             return fn.effects().isThreadsafe();
         }
         if (type instanceof Type.Overloaded ov) {
-            if (ov.alternatives().isEmpty()) {
-                return false;
-            }
             for (Type.Function alt : ov.alternatives()) {
                 if (!isCallableTypeThreadsafe(w, alt)) {
                     return false;
