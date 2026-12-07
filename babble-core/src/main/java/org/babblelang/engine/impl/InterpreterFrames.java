@@ -98,9 +98,6 @@ final class InterpreterFrames {
      */
     static void recordWorkerFailure(Throwable t, FailureSnapshot workerSnap) {
         InterpreterFrames frames = CURRENT.get();
-        if (frames == null || frames.capturedThrowable == t) {
-            return;
-        }
         FailureSnapshot outer = frames.snapshot();
         List<BabbleFrame> merged =
                 new ArrayList<>(workerSnap.frames().size() + outer.frames().size());

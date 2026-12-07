@@ -566,9 +566,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 if (bf.workerSnap() != null) {
                     InterpreterFrames.recordWorkerFailure(t, bf.workerSnap());
                 }
-                if (bf.lastNode() != null) {
-                    setLast(bf.lastNode());
-                }
+                setLast(bf.lastNode());
             }
             throw t;
         }

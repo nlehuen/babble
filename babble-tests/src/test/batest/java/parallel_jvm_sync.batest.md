@@ -119,3 +119,17 @@ def par = import("std/parallel")
 def r = par.map(0..<32, pick)
 assert(r.get(0) == 10 and r.get(1) == 20 and r.get(2) == 30)
 ```
+
+## Worker branch division by zero propagates cleanly
+
+```babble
+def zero = 0
+parallel (
+    def a = 1
+    def b = 1 // zero
+)
+```
+
+```error
+java.lang.ArithmeticException: / by zero
+```
