@@ -54,3 +54,14 @@ parallel (
     assert(a + b == 3 and buf.length() == 2)
 )
 ```
+
+## Returning outer Sync AtomicInteger from parallel branch is allowed
+
+```babble
+def ai = java.util.concurrent.atomic.AtomicInteger(10)
+def out = parallel (
+    def a = (ai.addAndGet(5); ai)
+    def b = ai.addAndGet(3)
+) then (a.get() + (b - b))
+assert(out == 18)
+```
