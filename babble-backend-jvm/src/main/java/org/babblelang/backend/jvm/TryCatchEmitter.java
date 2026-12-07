@@ -164,7 +164,7 @@ final class TryCatchEmitter {
                 emit.run();
             });
         } else if (opensNs) {
-            mv.visitVarInsn(ALOAD, c.nsLocal);
+            emitter.loadCurrentNamespace();
             emitter.getStringArray(declNames);
             mv.visitMethodInsn(
                     INVOKEVIRTUAL,
@@ -409,7 +409,7 @@ final class TryCatchEmitter {
                         emitCatchBody.run();
                     });
                 } else if (cc.opensNamespaceScope()) {
-                    mv.visitVarInsn(ALOAD, c.nsLocal);
+                    emitter.loadCurrentNamespace();
                     emitter.getStringArray(cc.declaredNames());
                     mv.visitMethodInsn(
                             INVOKEVIRTUAL,

@@ -332,31 +332,57 @@ fn run (p:int, fl:bool) -> double {pure unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (p:int, fl:bool) -> double {pure unique}
-  (+:double (+:double (convert[double] var(p)) 0.5:double) (call name(double) (+:int (block
-          (if var(fl) (set y (box var(p))) (set y (box 9:int)))
-          (nonnull var(y))) (block
-          (def xs (core-new list 1:int 2:int))
-          (def s 0:int)
-          (for e in var(xs)
-            (block
-              (def d (*:int var(e) 2:int))
-              (set s += var(d))))
-          var(s)))))
+  (block
+    (def $try0 (+:double (convert[double] var(p)) 0.5:double))
+    (def $try1
+      (block
+        (def $try2 name(double))
+        (def $try3
+          (block
+            (def $try4
+              (block
+                (if var(fl) (set y (box var(p))) (set y (box 9:int)))
+                (nonnull var(y))))
+            (def $try5
+              (block
+                (def xs (core-new list 1:int 2:int))
+                (def s 0:int)
+                (for e in var(xs)
+                  (block
+                    (def d (*:int var(e) 2:int))
+                    (set s += var(d))))
+                var(s)))
+            (+:int var($try4) var($try5))))
+        (call var($try2) var($try3))))
+    (+:double var($try0) var($try1)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (p:int, fl:bool) -> double {pure unique}
-  (+:double (+:double (convert[double] var(p)) 0.5:double) (call name(double) (+:int (block
-          (if var(fl) (set y (box var(p))) (set y (box 9:int)))
-          (nonnull var(y))) (block
-          (def xs (core-new list 1:int 2:int))
-          (def s 0:int)
-          (for e in var(xs)
-            (block
-              (def d (*:int var(e) 2:int))
-              (set s += var(d))))
-          var(s)))))
+  (block
+    (def $try0 (+:double (convert[double] var(p)) 0.5:double))
+    (def $try1
+      (block
+        (def $try2 name(double))
+        (def $try3
+          (block
+            (def $try4
+              (block
+                (if var(fl) (set y (box var(p))) (set y (box 9:int)))
+                (nonnull var(y))))
+            (def $try5
+              (block
+                (def xs (core-new list 1:int 2:int))
+                (def s 0:int)
+                (for e in var(xs)
+                  (block
+                    (def d (*:int var(e) 2:int))
+                    (set s += var(d))))
+                var(s)))
+            (+:int var($try4) var($try5))))
+        (call var($try2) var($try3))))
+    (+:double var($try0) var($try1)))
 ```
 
 ## InlinePass.alphaRename: Move with unique parameter substitution
@@ -634,7 +660,7 @@ top-level:
   (def idG (fn-ref idG))
   (def topX 4:int)
   (def topF (freeze (array-new OF 2:int 3:int)))
-  (def topN (if (<>:bool name(topX) null) (+:int name(topX) 1:int) 0:int))
+  (def topN (if (<>:bool name(topX) null) 5:int 0:int))
   (def topE (block))
   (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
 ```
@@ -648,7 +674,7 @@ top-level:
   (def idG (fn-ref idG))
   (def topX 4:int)
   (def topF (freeze (array-new OF 2:int 3:int)))
-  (def topN (if (<>:bool name(topX) null) (+:int name(topX) 1:int) 0:int))
+  (def topN (if (<>:bool name(topX) null) 5:int 0:int))
   (def topE (block))
   (call name(assert) (and (==:bool (call (type-apply name(idG)) (+:int name(topN) (array-op SIZE name(topF)))) 7:int) (==:bool name(topE) null)))
 ```

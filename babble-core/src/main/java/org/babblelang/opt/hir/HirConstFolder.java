@@ -106,6 +106,48 @@ final class HirConstFolder {
         return applyWidening(val, kind, g.meta());
     }
 
+    static HirExpr.Const tryFoldLocalNameRead(
+            HirExpr.NameRead nr, java.util.Map<String, Object> localConstDefs) {
+        if (localConstDefs.isEmpty()
+                || !nr.finalBinding()
+                || !nr.definitelyDefined()
+                || nr.meta().checkedType() != null) {
+            return null;
+        }
+        Object val = localConstDefs.get(nr.name());
+        if (val == null) {
+            return null;
+        }
+        if (val instanceof String) {
+            if (nr.meta().kind() != PrimitiveKind.NONE || nr.meta().wideningRank() >= 0) {
+                return null;
+            }
+            ExprMeta strMeta =
+                    new ExprMeta(
+                            nr.meta().span(),
+                            nr.meta().inlineSite(),
+                            PrimitiveKind.NONE,
+                            -1,
+                            null,
+                            org.babblelang.analysis.model.EffectSet.EMPTY,
+                            true,
+                            true,
+                            true,
+                            false,
+                            null,
+                            true,
+                            true,
+                            false);
+            return new HirExpr.Const(val, strMeta);
+        }
+        PrimitiveKind kind = primitiveKindOf(val);
+        if (!kind.isPrimitive() || nr.meta().kind() != kind) {
+            return null;
+        }
+        return applyWidening(
+                val, kind, nr.meta().withEffects(org.babblelang.analysis.model.EffectSet.EMPTY));
+    }
+
     static HirExpr tryFoldUnary(HirExpr.Unary u) {
         HirExpr op = HirRewriter.unwrapTransparent(u.operand());
         if (!(op instanceof HirExpr.Const c)) {

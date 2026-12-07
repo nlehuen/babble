@@ -122,25 +122,28 @@ top-level:
   (def pick (fn-ref pick))
   (def inlBlocks (fn-ref inlBlocks))
   (def smallWhile (fn-ref smallWhile))
-  (call name(assert) (and (and (==:bool (block
-            (def xs#1 (core-new list 1:int 2:int))
-            (def res#1 0:int)
-            (set res#1 += 6:int)
-            (for e#1 in var(xs#1)
-              (block
-                (set res#1 += var(e#1))))
-            var(res#1)) 9:int) (==:bool (block
-            (def xs#2 (core-new list 4:int))
-            (def res#2 0:int)
-            (set res#2 1:int)
-            (for e#2 in var(xs#2)
-              (block
-                (set res#2 += var(e#2))))
-            var(res#2)) 5:int)) (==:bool (block
-          (def i 2:int)
-          (while (<:bool var(i) 3:int)
-            (set i += 1:int))
-          var(i)) 3:int)))
+  (block
+    (def $try0 name(assert))
+    (def $try1 (and (and (==:bool (block
+              (def xs#1 (core-new list 1:int 2:int))
+              (def res#1 0:int)
+              (set res#1 += 6:int)
+              (for e#1 in var(xs#1)
+                (block
+                  (set res#1 += var(e#1))))
+              var(res#1)) 9:int) (==:bool (block
+              (def xs#2 (core-new list 4:int))
+              (def res#2 0:int)
+              (set res#2 1:int)
+              (for e#2 in var(xs#2)
+                (block
+                  (set res#2 += var(e#2))))
+              var(res#2)) 5:int)) (==:bool (block
+            (def i 2:int)
+            (while (<:bool var(i) 3:int)
+              (set i += 1:int))
+            var(i)) 3:int)))
+    (call var($try0) var($try1)))
 ```
 
 ```hir
@@ -151,25 +154,28 @@ top-level:
   (def pick (fn-ref pick))
   (def inlBlocks (fn-ref inlBlocks))
   (def smallWhile (fn-ref smallWhile))
-  (call name(assert) (and (and (==:bool (block
-            (def xs#1 (core-new list 1:int 2:int))
-            (def res#1 0:int)
-            (set res#1 6:int)
-            (for e#1 in var(xs#1)
-              (block
-                (set res#1 += var(e#1))))
-            var(res#1)) 9:int) (==:bool (block
-            (def xs#2 (core-new list 4:int))
-            (def res#2 0:int)
-            (set res#2 1:int)
-            (for e#2 in var(xs#2)
-              (block
-                (set res#2 += var(e#2))))
-            var(res#2)) 5:int)) (==:bool (block
-          (def i 2:int)
-          (while (<:bool var(i) 3:int)
-            (set i 3:int))
-          var(i)) 3:int)))
+  (block
+    (def $try0 name(assert))
+    (def $try1 (and (and (==:bool (block
+              (def xs#1 (core-new list 1:int 2:int))
+              (def res#1 0:int)
+              (set res#1 6:int)
+              (for e#1 in var(xs#1)
+                (block
+                  (set res#1 += var(e#1))))
+              var(res#1)) 9:int) (==:bool (block
+              (def xs#2 (core-new list 4:int))
+              (def res#2 0:int)
+              (set res#2 1:int)
+              (for e#2 in var(xs#2)
+                (block
+                  (set res#2 += var(e#2))))
+              var(res#2)) 5:int)) (==:bool (block
+            (def i 2:int)
+            (while (<:bool var(i) 3:int)
+              (set i 3:int))
+            var(i)) 3:int)))
+    (call var($try0) var($try1)))
 ```
 
 ## HirDcePass top-level user discard shadowing + InlinePass parameter widening and RecurseRef scan

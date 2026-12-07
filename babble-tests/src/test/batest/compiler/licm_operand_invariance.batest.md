@@ -176,24 +176,19 @@ fn run (b:byte, raw:obj) -> double {pure unique}
 fn run (b:byte, raw:obj) -> double {pure unique}
   (def a 0.0:double)
   (def k 0:int)
-  (block
-    (def $licm0
-      (block
-        (def x#1 name(topRO))
-        var(x#1)))
-    (while (<:bool var(k) 2:int)
-      (block
-        (set a += (+:double (block
-              (def x#2 (as var(b) double|double|))
-              var(x#2)) (call name(double) (+:int (+:int (+:int var($licm0) (block
-                      (def x#3
-                        (block
-                          (def t (call name(int) var(b)))
-                          var(t)))
-                      var(x#3))) (block
-                    (def x#4 (as var(raw) int|int|))
-                    var(x#4))) 2:int))))
-        (set k += 1:int))))
+  (while (<:bool var(k) 2:int)
+    (block
+      (set a += (+:double (block
+            (def x#1 (as var(b) double|double|))
+            var(x#1)) (call name(double) (+:int (+:int (+:int 4:int (block
+                    (def x#2
+                      (block
+                        (def t (call name(int) var(b)))
+                        var(t)))
+                    var(x#2))) (block
+                  (def x#3 (as var(raw) int|int|))
+                  var(x#3))) 2:int))))
+      (set k += 1:int)))
   var(a)
 ```
 
@@ -206,16 +201,14 @@ fn run (b:byte, raw:obj) -> double {pure unique}
     (block
       (set a += (+:double (block
             (def x#1 (as var(b) double|double|))
-            var(x#1)) (call name(double) (+:int (+:int (+:int (block
-                    (def x#2 name(topRO))
-                    var(x#2)) (block
-                    (def x#3
+            var(x#1)) (call name(double) (+:int (+:int (+:int 4:int (block
+                    (def x#2
                       (block
                         (def t (call name(int) var(b)))
                         var(t)))
-                    var(x#3))) (block
-                  (def x#4 (as var(raw) int|int|))
-                  var(x#4))) 2:int))))
+                    var(x#2))) (block
+                  (def x#3 (as var(raw) int|int|))
+                  var(x#3))) 2:int))))
       (set k += 1:int)))
   var(a)
 ```

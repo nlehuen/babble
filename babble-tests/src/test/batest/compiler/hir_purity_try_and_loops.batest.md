@@ -151,7 +151,7 @@ top-level:
           null)))
     (def r2 var($try1)))
   (def r3 1:int)
-  (call name(assert) (and (and (==:bool name(r1) 1:int) (==:bool name(r2) 1:int)) (==:bool name(r3) 1:int)))
+  (call name(assert) (and (==:bool name(r1) 1:int) (==:bool name(r2) 1:int)))
 ```
 
 ```hir
@@ -178,7 +178,7 @@ top-level:
           null)))
     (def r2 var($try1)))
   (def r3 1:int)
-  (call name(assert) (and (and (==:bool name(r1) 1:int) (==:bool name(r2) 1:int)) (==:bool name(r3) 1:int)))
+  (call name(assert) (and (==:bool name(r1) 1:int) (==:bool name(r2) 1:int)))
 ```
 
 ## HirPurity.isDeterministic: volatile nothrow record and interface methods in while
@@ -331,11 +331,16 @@ fn run (n:int, xs:obj) -> int {io}
   (def i 0:int)
   (while (<:bool var(i) var(n))
     (block
-      (set a += (call-fn bigInt (block
-            (for e#1 in var(xs)
-              (block
-                (call name(discard) (call-fn volLen))))
-            1:int)))
+      (set a +=
+        (block
+          (def $try0 name(bigInt))
+          (def $try1
+            (block
+              (for e#1 in var(xs)
+                (block
+                  (call name(discard) (call-fn volLen))))
+              1:int))
+          (call-fn bigInt var($try1))))
       (def u
         (block
           (for e#2 in var(xs)

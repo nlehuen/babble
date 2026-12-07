@@ -284,7 +284,7 @@ top-level:
   (set-jfield arg name(ev) "ok")
   (def s "ok")
   (set-jfield arg name(ev) 42:int)
-  (call name(assert) (and (==:bool name(s) "ok") (==:bool (get-jfield Event.arg name(ev)) 42:int)))
+  (call name(assert) (==:bool (get-jfield Event.arg name(ev)) 42:int))
 ```
 
 ## Static Java field assign and compound assign

@@ -330,8 +330,8 @@ top-level:
   (def Sink (class-ref Sink))
   (def sink (call name(Sink)))
   (def cond true:bool)
-  (def boxedIntExpr (if name(cond) 3:int 4:int))
-  (call name(assert) (==:bool (call-iface name(sink).accept (widen[double] name(boxedIntExpr))) 6.0:double))
+  (def boxedIntExpr 3:int)
+  (call name(assert) (==:bool (call-iface name(sink).accept 3.0:double) 6.0:double))
 ```
 
 ```hir
@@ -348,8 +348,8 @@ top-level:
   (def Sink (class-ref Sink))
   (def sink (call name(Sink)))
   (def cond true:bool)
-  (def boxedIntExpr (if name(cond) 3:int 4:int))
-  (call name(assert) (==:bool (call-iface name(sink).accept (widen[double] name(boxedIntExpr))) 6.0:double))
+  (def boxedIntExpr 3:int)
+  (call name(assert) (==:bool (call-iface name(sink).accept 3.0:double) 6.0:double))
 ```
 
 ## Interface override adding optional defaulted parameters and dispatch through base signature

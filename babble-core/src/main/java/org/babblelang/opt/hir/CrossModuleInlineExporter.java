@@ -12,10 +12,12 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirClass;
+import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.opt.HirPurity;
@@ -38,45 +40,7 @@ final class CrossModuleInlineExporter {
         if (exports.isEmpty()) {
             return Map.of();
         }
-        Set<String> immutableTopDefs = new HashSet<>();
-        String[] topNames = module.topLevelDeclaredNames();
-        boolean[] topFinals = module.topLevelDeclaredFinals();
-        for (int i = 0; i < topNames.length && i < topFinals.length; i++) {
-            if (topFinals[i]) {
-                immutableTopDefs.add(topNames[i]);
-            }
-        }
-        Map<String, Object> localConstDefs = new LinkedHashMap<>();
-        for (HirExpr stmt : module.topLevelStatements()) {
-            HirExpr unwrapped = HirRewriter.unwrapTransparent(stmt);
-            if (!(unwrapped instanceof HirExpr.Def d)
-                    || d.var() != null
-                    || d.value() == null
-                    || d.meta().wideningRank() >= 0
-                    || !immutableTopDefs.contains(d.name())) {
-                continue;
-            }
-            HirExpr val = HirRewriter.unwrapTransparent(d.value());
-            if (val instanceof HirExpr.Const c
-                    && c.value() != null
-                    && c.meta().kind().isPrimitive()
-                    && c.meta().checkedType() == null
-                    && c.meta().wideningRank() < 0
-                    && d.value().meta().wideningRank() < 0
-                    && HirConstFolder.primitiveKindOf(c.value()) == c.meta().kind()) {
-                localConstDefs.put(d.name(), c.value());
-            } else if (val instanceof HirExpr.NameRead nr
-                    && nr.finalBinding()
-                    && nr.meta().kind().isPrimitive()
-                    && nr.meta().wideningRank() < 0
-                    && d.value().meta().wideningRank() < 0) {
-                Object aliased = localConstDefs.get(nr.name());
-                if (aliased != null
-                        && HirConstFolder.primitiveKindOf(aliased) == nr.meta().kind()) {
-                    localConstDefs.put(d.name(), aliased);
-                }
-            }
-        }
+        Map<String, Object> localConstDefs = collectTopLevelConstDefs(module, false);
         if (localConstDefs.isEmpty()) {
             return Map.of();
         }
@@ -88,6 +52,242 @@ final class CrossModuleInlineExporter {
             }
         }
         return result.isEmpty() ? Map.of() : result;
+    }
+
+    /**
+     * Collects top-level immutable primitive and {@link String} {@code def} constants that are
+     * uniquely defined, never targeted by {@link HirExpr.NameAssign}, and never shadowed by any
+     * child lexical {@code Namespace} declaration anywhere in {@code module} ({@code BIP064-D5}).
+     */
+    static Map<String, Object> collectUnshadowedLocalConstDefs(HirModule module) {
+        return collectTopLevelConstDefs(module, true);
+    }
+
+    private static Map<String, Object> collectTopLevelConstDefs(
+            HirModule module, boolean excludeChildNamespaceNames) {
+        Set<String> immutableTopDefs = new HashSet<>();
+        String[] topNames = module.topLevelDeclaredNames();
+        boolean[] topFinals = module.topLevelDeclaredFinals();
+        for (int i = 0; i < topNames.length && i < topFinals.length; i++) {
+            if (topFinals[i]) {
+                immutableTopDefs.add(topNames[i]);
+            }
+        }
+        if (immutableTopDefs.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> blocked = collectBlockedConstNames(module, excludeChildNamespaceNames);
+        Set<String> seenTopDefs = new HashSet<>();
+        Map<String, Object> localConstDefs = new LinkedHashMap<>();
+        scanTopLevelConstStatements(
+                module.topLevelStatements(),
+                immutableTopDefs,
+                blocked,
+                seenTopDefs,
+                excludeChildNamespaceNames,
+                localConstDefs);
+        return localConstDefs.isEmpty() ? Map.of() : localConstDefs;
+    }
+
+    private static void scanTopLevelConstStatements(
+            List<HirExpr> stmts,
+            Set<String> immutableTopDefs,
+            Set<String> blocked,
+            Set<String> seenTopDefs,
+            boolean allowStrings,
+            Map<String, Object> localConstDefs) {
+        for (HirExpr stmt : stmts) {
+            if (stmt instanceof HirExpr.Block b
+                    && !b.opensNamespaceScope()
+                    && b.innerWideningRank() < 0
+                    && b.meta().wideningRank() < 0
+                    && b.meta().checkedType() == null) {
+                scanTopLevelConstStatements(
+                        b.statements(),
+                        immutableTopDefs,
+                        blocked,
+                        seenTopDefs,
+                        allowStrings,
+                        localConstDefs);
+                continue;
+            }
+            HirExpr unwrapped = HirRewriter.unwrapTransparent(stmt);
+            if (!(unwrapped instanceof HirExpr.Def d)
+                    || d.var() != null
+                    || d.target().kind() != LoweringTargets.DefKind.LEXICAL) {
+                continue;
+            }
+            if (!seenTopDefs.add(d.name())) {
+                localConstDefs.remove(d.name());
+                continue;
+            }
+            if (d.value() == null
+                    || d.meta().wideningRank() >= 0
+                    || !immutableTopDefs.contains(d.name())
+                    || blocked.contains(d.name())) {
+                continue;
+            }
+            HirExpr val = HirRewriter.unwrapTransparent(d.value());
+            if (val instanceof HirExpr.Const c
+                    && c.value() != null
+                    && c.meta().checkedType() == null
+                    && c.meta().wideningRank() < 0
+                    && d.value().meta().wideningRank() < 0) {
+                if (c.meta().kind().isPrimitive()
+                        && HirConstFolder.primitiveKindOf(c.value()) == c.meta().kind()) {
+                    localConstDefs.put(d.name(), c.value());
+                } else if (allowStrings
+                        && c.value() instanceof String
+                        && c.meta().kind() == PrimitiveKind.NONE) {
+                    localConstDefs.put(d.name(), c.value());
+                }
+            } else if (val instanceof HirExpr.NameRead nr
+                    && nr.finalBinding()
+                    && nr.meta().checkedType() == null
+                    && nr.meta().wideningRank() < 0
+                    && d.value().meta().wideningRank() < 0) {
+                Object aliased = localConstDefs.get(nr.name());
+                if (aliased != null) {
+                    if (nr.meta().kind().isPrimitive()
+                            && HirConstFolder.primitiveKindOf(aliased) == nr.meta().kind()) {
+                        localConstDefs.put(d.name(), aliased);
+                    } else if (allowStrings
+                            && aliased instanceof String
+                            && nr.meta().kind() == PrimitiveKind.NONE) {
+                        localConstDefs.put(d.name(), aliased);
+                    }
+                }
+            }
+        }
+    }
+
+    private static Set<String> collectBlockedConstNames(
+            HirModule module, boolean excludeChildNamespaceNames) {
+        Set<String> blocked = new HashSet<>();
+        for (HirExpr s : module.topLevelStatements()) {
+            scanBlockedConstExpr(s, true, excludeChildNamespaceNames, blocked);
+        }
+        for (HirFunction fn : module.functions().values()) {
+            if (excludeChildNamespaceNames && fn.namespaceScope()) {
+                for (String n : fn.declaredNames()) {
+                    blocked.add(n);
+                }
+            }
+            for (HirParam p : fn.params()) {
+                if (excludeChildNamespaceNames && p.var() == null && p.name() != null) {
+                    blocked.add(p.name());
+                }
+                scanBlockedConstExpr(p.defaultValue(), false, excludeChildNamespaceNames, blocked);
+            }
+            for (HirExpr s : fn.body()) {
+                scanBlockedConstExpr(s, false, excludeChildNamespaceNames, blocked);
+            }
+        }
+        for (HirClass cls : module.classes().values()) {
+            for (HirParam p : cls.params()) {
+                if (excludeChildNamespaceNames && p.var() == null && p.name() != null) {
+                    blocked.add(p.name());
+                }
+                scanBlockedConstExpr(p.defaultValue(), false, excludeChildNamespaceNames, blocked);
+            }
+            for (HirExpr s : cls.body()) {
+                scanBlockedConstExpr(s, false, excludeChildNamespaceNames, blocked);
+            }
+            for (HirConstructor ctor : cls.constructors()) {
+                for (HirParam p : ctor.params()) {
+                    if (excludeChildNamespaceNames && p.var() == null && p.name() != null) {
+                        blocked.add(p.name());
+                    }
+                    scanBlockedConstExpr(
+                            p.defaultValue(), false, excludeChildNamespaceNames, blocked);
+                }
+                for (HirExpr s : ctor.preDelegateBody()) {
+                    scanBlockedConstExpr(s, false, excludeChildNamespaceNames, blocked);
+                }
+                for (org.babblelang.ir.hir.HirCallArg a : ctor.delegateArgs()) {
+                    scanBlockedConstExpr(a.value(), false, excludeChildNamespaceNames, blocked);
+                }
+                for (HirExpr s : ctor.body()) {
+                    scanBlockedConstExpr(s, false, excludeChildNamespaceNames, blocked);
+                }
+            }
+            if (cls.staticBlock() != null) {
+                for (HirExpr s : cls.staticBlock().body()) {
+                    scanBlockedConstExpr(s, false, excludeChildNamespaceNames, blocked);
+                }
+            }
+        }
+        for (HirInterface iface : module.interfaces().values()) {
+            for (HirExpr s : iface.body()) {
+                scanBlockedConstExpr(s, false, excludeChildNamespaceNames, blocked);
+            }
+            if (iface.staticBlock() != null) {
+                for (HirExpr s : iface.staticBlock().body()) {
+                    scanBlockedConstExpr(s, false, excludeChildNamespaceNames, blocked);
+                }
+            }
+        }
+        return blocked;
+    }
+
+    private static void scanBlockedConstExpr(
+            HirExpr expr, boolean topLevel, boolean excludeChildNamespaceNames, Set<String> out) {
+        if (expr == null) {
+            return;
+        }
+        switch (expr) {
+            case HirExpr.NameAssign a -> out.add(a.name());
+            case HirExpr.Def d -> {
+                if (excludeChildNamespaceNames
+                        && !topLevel
+                        && d.var() == null
+                        && d.target().kind() == LoweringTargets.DefKind.LEXICAL) {
+                    out.add(d.name());
+                }
+                scanBlockedConstExpr(d.value(), false, excludeChildNamespaceNames, out);
+                return;
+            }
+            case HirExpr.Block b -> {
+                if (excludeChildNamespaceNames && b.opensNamespaceScope()) {
+                    for (String n : b.declaredNames()) {
+                        out.add(n);
+                    }
+                }
+                boolean childTop = topLevel && !b.opensNamespaceScope();
+                for (HirExpr s : b.statements()) {
+                    scanBlockedConstExpr(s, childTop, excludeChildNamespaceNames, out);
+                }
+                return;
+            }
+            case HirExpr.Try t -> {
+                if (excludeChildNamespaceNames) {
+                    if (t.tryOpensNamespaceScope()) {
+                        for (String n : t.tryDeclaredNames()) {
+                            out.add(n);
+                        }
+                    }
+                    for (HirExpr.HirCatch cc : t.catches()) {
+                        if (cc.opensNamespaceScope()) {
+                            for (String n : cc.declaredNames()) {
+                                out.add(n);
+                            }
+                        }
+                    }
+                    if (t.finallyOpensNamespaceScope()) {
+                        for (String n : t.finallyDeclaredNames()) {
+                            out.add(n);
+                        }
+                    }
+                }
+            }
+            default -> {}
+        }
+        HirRewriter.rewriteChildren(
+                expr,
+                child -> {
+                    scanBlockedConstExpr(child, false, excludeChildNamespaceNames, out);
+                    return child;
+                });
     }
 
     static Map<String, HirFunction> collectCrossModuleExports(HirModule module, String moduleKey) {

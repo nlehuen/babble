@@ -219,7 +219,7 @@ top-level:
   (def TopErrA (class-ref TopErrA))
   (def TopErrB (class-ref TopErrB))
   (def x 7:int)
-  (call name(assert) (==:bool (as name(x) any) 7:int))
+  (call name(assert) (==:bool (as 7:int any) 7:int))
 ```
 
 ```hir
@@ -228,7 +228,7 @@ top-level:
   (def TopErrA (class-ref TopErrA))
   (def TopErrB (class-ref TopErrB))
   (def x 7:int)
-  (call name(assert) (==:bool (as name(x) any) 7:int))
+  (call name(assert) (==:bool (as 7:int any) 7:int))
 ```
 
 ## Empty finally block and early return inside try-catch without finally
@@ -409,7 +409,7 @@ assert(dpi.required and ev.when == 42L and pf.x == 42.0f)
 ```
 
 ```hir
-;; hir -O0,-O1 top-level
+;; hir -O0 top-level
 top-level:
   (def TopErrA (class-ref TopErrA))
   (def TopErrB (class-ref TopErrB))
@@ -424,6 +424,21 @@ top-level:
 ```
 
 ```hir
+;; hir -O1 top-level
+top-level:
+  (def TopErrA (class-ref TopErrA))
+  (def TopErrB (class-ref TopErrB))
+  (def dpi (jnew DriverPropertyInfo "k" "v"))
+  (set-jfield required name(dpi) true:bool)
+  (def n 42:int)
+  (def ev (jnew Event null 0:int null))
+  (set-jfield when name(ev) 42:long)
+  (def pf (jnew Float))
+  (set-jfield x name(pf) 42.0:float)
+  (call name(assert) (and (and (get-jfield DriverPropertyInfo.required name(dpi)) (==:bool (get-jfield Event.when name(ev)) 42:long)) (==:bool (get-jfield Float.x name(pf)) 42.0:float)))
+```
+
+```hir
 ;; hir -O2 top-level
 top-level:
   (def TopErrA (class-ref TopErrA))
@@ -432,12 +447,10 @@ top-level:
   (set-jfield required name(dpi) true:bool)
   (def n 42:int)
   (def ev (jnew Event null 0:int null))
-  (set-jfield when name(ev) (widen[long] name(n)))
+  (set-jfield when name(ev) 42:long)
   (def pf (jnew Float))
-  (block
-    (def $cse0 (widen[float] name(n)))
-    (set-jfield x name(pf) var($cse0))
-    (call name(assert) (and (and (get-jfield DriverPropertyInfo.required name(dpi)) (==:bool (get-jfield Event.when name(ev)) 42:long)) (==:bool var($cse0) 42.0:float))))
+  (set-jfield x name(pf) 42.0:float)
+  (call name(assert) (and (get-jfield DriverPropertyInfo.required name(dpi)) (==:bool (get-jfield Event.when name(ev)) 42:long)))
 ```
 
 ## Static Java field non-pure receiver and fallback compound assign with byte RHS

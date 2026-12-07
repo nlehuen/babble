@@ -402,39 +402,49 @@ fn r () -> double {pure unique}
 ```hir
 ;; hir -O1 fn=r
 fn r () -> double {pure unique}
-  (+:double (block
-      (def x#1 3:int)
-      (def s#1 0:int)
-      (for k#1 in (core-new list 1:int 2:int)
-        (block
-          (set s#1 (+:int var(s#1) var(k#1)))))
-      (set x#1 (+:int var(x#1) var(s#1)))
-      (+:double (convert[double] var(x#1)) 0.5:double)) (block
-      (def x#2 1:int)
-      (def s#2 0:int)
-      (for k#2 in (core-new list 1:int 2:int)
-        (block
-          (set s#2 (+:int var(s#2) var(k#2)))))
-      (set x#2 (+:int var(x#2) var(s#2)))
-      (+:double (convert[double] var(x#2)) 0.5:double)))
+  (block
+    (def $try0
+      (block
+        (def x#1 3:int)
+        (def s#1 0:int)
+        (for k#1 in (core-new list 1:int 2:int)
+          (block
+            (set s#1 (+:int var(s#1) var(k#1)))))
+        (set x#1 (+:int var(x#1) var(s#1)))
+        (+:double (convert[double] var(x#1)) 0.5:double)))
+    (def $try1
+      (block
+        (def x#2 1:int)
+        (def s#2 0:int)
+        (for k#2 in (core-new list 1:int 2:int)
+          (block
+            (set s#2 (+:int var(s#2) var(k#2)))))
+        (set x#2 (+:int var(x#2) var(s#2)))
+        (+:double (convert[double] var(x#2)) 0.5:double)))
+    (+:double var($try0) var($try1)))
 ```
 
 ```hir
 ;; hir -O2 fn=r
 fn r () -> double {pure unique}
-  (+:double (block
-      (def s#1 0:int)
-      (for k#1 in (core-new list 1:int 2:int)
-        (block
-          (set s#1 (+:int var(s#1) var(k#1)))))
-      (set x#1 (+:int var(s#1) 3:int))
-      (+:double (convert[double] var(x#1)) 0.5:double)) (block
-      (def s#2 0:int)
-      (for k#2 in (core-new list 1:int 2:int)
-        (block
-          (set s#2 (+:int var(s#2) var(k#2)))))
-      (set x#2 (+:int var(s#2) 1:int))
-      (+:double (convert[double] var(x#2)) 0.5:double)))
+  (block
+    (def $try0
+      (block
+        (def s#1 0:int)
+        (for k#1 in (core-new list 1:int 2:int)
+          (block
+            (set s#1 (+:int var(s#1) var(k#1)))))
+        (set x#1 (+:int var(s#1) 3:int))
+        (+:double (convert[double] var(x#1)) 0.5:double)))
+    (def $try1
+      (block
+        (def s#2 0:int)
+        (for k#2 in (core-new list 1:int 2:int)
+          (block
+            (set s#2 (+:int var(s#2) var(k#2)))))
+        (set x#2 (+:int var(s#2) 1:int))
+        (+:double (convert[double] var(x#2)) 0.5:double)))
+    (+:double var($try0) var($try1)))
 ```
 
 ## Inlining with capturing borrow lambda and receiver var reassigned in call arg

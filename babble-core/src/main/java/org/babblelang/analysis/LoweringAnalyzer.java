@@ -257,6 +257,9 @@ final class LoweringAnalyzer {
                 lowering.markExprString(nid);
                 sink.onExpressionString(origin);
             }
+            if (isBabbleEnumOrNullableEnum(type)) {
+                lowering.markExprEnum(nid);
+            }
             org.babblelang.analysis.model.Capability cap = ctx.exprCapability(nid);
             if (cap != null && cap.guaranteesDeepImmutability()) {
                 lowering.markExprFrozen(nid);
@@ -390,6 +393,29 @@ final class LoweringAnalyzer {
         }
 
         TypedTreeWalk.forEachChild(expr, child -> visitExpr(child, visited));
+    }
+
+    private static boolean isBabbleEnumOrNullableEnum(Type type) {
+        if (type == null || type == Type.NOTHING || type == Type.NULL) {
+            return false;
+        }
+        if (type instanceof Type.Instance ei) {
+            return ei.descriptor().isEnum();
+        }
+        if (type instanceof Type.Union u) {
+            boolean sawEnum = false;
+            for (Type member : u.members()) {
+                if (member == Type.NULL) {
+                    continue;
+                }
+                if (!(member instanceof Type.Instance ei && ei.descriptor().isEnum())) {
+                    return false;
+                }
+                sawEnum = true;
+            }
+            return sawEnum;
+        }
+        return false;
     }
 
     private void recordDefCheck(TypedExpr.LocalDecl def) {

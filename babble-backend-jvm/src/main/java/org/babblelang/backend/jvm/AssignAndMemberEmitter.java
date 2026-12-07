@@ -118,7 +118,7 @@ final class AssignAndMemberEmitter {
         if (target.kind() == LoweringTargets.DefKind.STATIC) {
             mv.visitVarInsn(ALOAD, c.staticTarget);
         } else {
-            mv.visitVarInsn(ALOAD, c.nsLocal);
+            emitter.loadCurrentNamespace();
         }
         if (target.kind() == LoweringTargets.DefKind.LEXICAL) {
             mv.visitLdcInsn(d.name());
@@ -161,30 +161,12 @@ final class AssignAndMemberEmitter {
                 targetKind, rhsKind, op);
     }
 
-    private static boolean containsTry(HirExpr expr) {
-        if (expr == null) {
-            return false;
-        }
-        if (expr instanceof HirExpr.Try) {
-            return true;
-        }
-        boolean[] found = {false};
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    if (!found[0] && containsTry(child)) {
-                        found[0] = true;
-                    }
-                    return child;
-                });
-        return found[0];
-    }
-
     /**
      * Given the current primitive value of {@code kind} already on top of the JVM stack, evaluates
      * {@code rhs} as {@code kind}, applies {@code op}, and leaves the resulting {@code kind} on the
-     * stack. Spills {@code cur} to a local only when {@code rhsExpr} contains a {@code try} (whose
-     * exception handler clears the JVM operand stack).
+     * stack. Spills {@code cur} to a local only when {@code rhsExpr} contains a {@code try} or loop
+     * (keeping the JVM operand stack empty across exception handlers and OSR loop headers; {@code
+     * BIP064-D5}).
      */
     private void emitPrimitiveCompoundArith(PrimitiveKind kind, String op, HirExpr rhsExpr) {
         MethodEmitContext c = ctx();
@@ -193,7 +175,7 @@ final class AssignAndMemberEmitter {
         boolean narrowShiftLong = isShift && rhsExpr.meta().kind() == PrimitiveKind.LONG;
         PrimitiveKind rhsTarget =
                 isShift ? (narrowShiftLong ? PrimitiveKind.LONG : PrimitiveKind.INT) : kind;
-        if (containsTry(rhsExpr)) {
+        if (org.babblelang.opt.hir.HirTryNormalize.containsTryOrLoop(rhsExpr)) {
             int cur = c.newLocal(kind);
             storeKindOn(mv, kind, cur);
             emitter.emitAs(rhsExpr, rhsTarget);
@@ -390,7 +372,7 @@ final class AssignAndMemberEmitter {
         MethodVisitor mv = c.mv;
         int ln = a.meta().line();
         if (a.operator() == null) {
-            mv.visitVarInsn(ALOAD, c.nsLocal);
+            emitter.loadCurrentNamespace();
             mv.visitLdcInsn(a.name());
             emitter.emitAndWiden(a.value());
             emitter.widenStackRank(a.meta().wideningRank());
@@ -411,7 +393,7 @@ final class AssignAndMemberEmitter {
         mv.visitVarInsn(ASTORE, current);
         emitCompound(ln, a.operator(), a.targetText(), a.value(), a.valueText(), current);
         emitter.widenStackRank(a.meta().wideningRank());
-        mv.visitVarInsn(ALOAD, c.nsLocal);
+        emitter.loadCurrentNamespace();
         mv.visitInsn(SWAP);
         mv.visitLdcInsn(a.name());
         mv.visitInsn(SWAP);
@@ -445,6 +427,36 @@ final class AssignAndMemberEmitter {
                     && (a.externalClassJvmName() != null || (gen != null && idx >= 0))) {
                 PrimitiveKind mk = gen != null ? gen.memberKinds[idx] : a.fieldKind();
                 if (mk.isPrimitive()) {
+                    boolean needsTdzCheck = gen != null && gen.primDefBits[idx] >= 0;
+                    if (!valueNeeded && !needsTdzCheck) {
+                        if (gen != null && a.receiverText() == null) {
+                            loadThisAs(a.receiver(), gen);
+                        } else {
+                            emitter.emitBoxed(a.receiver());
+                            emitter.emitRequireNonNullOnStack(
+                                    a.receiver(),
+                                    a.receiverText() != null ? a.receiverText() : "this",
+                                    ln,
+                                    "notAScope");
+                            emitter.ensureRefInternalName(targetJvm);
+                        }
+                        emitter.emitAndWiden(a.value());
+                        emitter.widenStackRank(a.meta().wideningRank());
+                        if (c.stackKind == PrimitiveKind.NONE
+                                && mk == PrimitiveKind.DOUBLE
+                                && a.value().meta().kind() == PrimitiveKind.INT
+                                && a.value().meta().wideningRank() < 0
+                                && a.meta().wideningRank() < 0) {
+                            unboxOn(mv, PrimitiveKind.INT);
+                            mv.visitInsn(I2D);
+                            c.stackKind = PrimitiveKind.DOUBLE;
+                        } else {
+                            emitter.convertStack(c.stackKind, mk);
+                        }
+                        mv.visitFieldInsn(PUTFIELD, targetJvm, name, jvmDescriptor(mk));
+                        c.stackKind = PrimitiveKind.NONE;
+                        return;
+                    }
                     int recv = c.newLocal();
                     if (gen != null && a.receiverText() == null) {
                         loadThisAs(a.receiver(), gen);

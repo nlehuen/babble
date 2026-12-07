@@ -104,6 +104,10 @@ final class ControlAndOpEmitter {
             JvmOpEmitter.emitBoolFromJump(mv, c, isTrue -> emitNullComparison(b, true, isTrue));
             return;
         }
+        if (isRefEnumComparison(b)) {
+            JvmOpEmitter.emitBoolFromJump(mv, c, isTrue -> emitEnumComparison(b, true, isTrue));
+            return;
+        }
 
         PrimitiveKind resultKind = b.meta().kind();
         PrimitiveKind lk = b.left().meta().kind();
@@ -475,6 +479,10 @@ final class ControlAndOpEmitter {
             emitNullComparison(b, branchIfTrue, target);
             return;
         }
+        if (expr instanceof HirExpr.Binary b && isRefEnumComparison(b)) {
+            emitEnumComparison(b, branchIfTrue, target);
+            return;
+        }
         emitter.emitExpr(expr);
         switch (c.stackKind) {
             case BOOL, BYTE, SHORT, INT -> mv.visitJumpInsn(branchIfTrue ? IFNE : IFEQ, target);
@@ -541,6 +549,28 @@ final class ControlAndOpEmitter {
         emitter.emitBoxed(ref);
         boolean jumpOnNull = (b.op() == HirExpr.BinaryOp.EQ) == branchIfTrue;
         ctx().mv.visitJumpInsn(jumpOnNull ? IFNULL : IFNONNULL, target);
+    }
+
+    /**
+     * Direct {@code IF_ACMPEQ}/{@code IF_ACMPNE} for Babble {@code enum} / {@code enum?} equality
+     * ({@code BIP064-D5}): {@link Enum#equals(Object)} is {@code final} ({@code this == other}), so
+     * reference equality matches {@link Operators#equal(Object, Object)} whenever {@code left} is
+     * {@code enum}/{@code enum?}, or {@code right} is {@code enum}/{@code enum?} and {@code left}
+     * has Babble value identity (cannot override {@code equals}).
+     */
+    private static boolean isRefEnumComparison(HirExpr.Binary b) {
+        if (b.op() != HirExpr.BinaryOp.EQ && b.op() != HirExpr.BinaryOp.NEQ) {
+            return false;
+        }
+        return b.left().meta().enumType()
+                || (b.right().meta().enumType() && b.left().meta().valueIdentity());
+    }
+
+    private void emitEnumComparison(HirExpr.Binary b, boolean branchIfTrue, Label target) {
+        emitter.emitBoxed(b.left());
+        emitter.emitBoxed(b.right());
+        boolean jumpOnEq = (b.op() == HirExpr.BinaryOp.EQ) == branchIfTrue;
+        ctx().mv.visitJumpInsn(jumpOnEq ? IF_ACMPEQ : IF_ACMPNE, target);
     }
 
     // ---------------------------------------------------------------- type operations
@@ -948,7 +978,7 @@ final class ControlAndOpEmitter {
                 body.run();
             });
         } else if (b.opensNamespaceScope()) {
-            mv.visitVarInsn(ALOAD, c.nsLocal);
+            emitter.loadCurrentNamespace();
             emitter.getStringArray(b.declaredNames());
             mv.visitMethodInsn(
                     INVOKEVIRTUAL,
