@@ -230,6 +230,7 @@ export def findSelfTailCalls = fn volatile (fnExpr: ast.FnExpr, selfName: string
         for p in fnExpr.params then (
             if p.name == effName! then (
                 effName = null
+                break
             )
         )
     )

@@ -114,7 +114,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
                 <configuration>
-                    <argLine>-Xmx768m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</argLine>
+                    <argLine>-Xmx1280m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</argLine>
                     <systemPropertyVariables>
                         <babble.mode>compile</babble.mode>
                         <babble.opt>2</babble.opt>

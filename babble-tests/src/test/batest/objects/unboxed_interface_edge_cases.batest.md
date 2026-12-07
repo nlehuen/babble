@@ -124,3 +124,28 @@ def mx: Mixed = Shifter()
 def res = mx.shift(1.5, V2(2.0, 3.0), 2.5)
 assert(res.x == 3.5 and res.y == 5.5)
 ```
+
+## `$u0` inherited default implementation on interface
+
+```babble
+def EvalDef = interface (
+    def eval = fn (p: V2, s: double): double -> (p.x * s + p.y)
+)
+def UseDef = class () implements EvalDef ()
+def e: EvalDef = UseDef()
+assert(e.eval(V2(3.0, 1.0), 2.0) == 7.0)
+```
+
+## `$u0` call-site guards: captured record var, widening record arg, and nullable receiver
+
+```babble
+def Fast = class () implements Eval (
+    def eval = fn (p: V2, scale: double): double -> (p.x * scale + p.y)
+)
+def run = fn (ev: Eval?, k: int): double -> (
+    def v = V2(double(k), 1.0)
+    def keep = fn (): double -> (v.x)
+    ev!.eval(v, 2.0) + keep() + ev!.eval(V2(k, 1.0), k)
+)
+assert(run(Fast(), 3) == 20.0)
+```

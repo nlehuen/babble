@@ -442,24 +442,16 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
 
 export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): bool -> (
     if same(a, b) then (
-        if a is vals.DoubleVal then (return a.v == a.v)
-        if a is vals.FloatVal then (return a.v == a.v)
         return true
     )
     if a is vals.NullVal or b is vals.NullVal then (
         return a is vals.NullVal and b is vals.NullVal
     )
     if isNumber(a) and isNumber(b) then (
-        def ra = numericRank(a)!
-        def rb = numericRank(b)!
-        def mr = if ra > rb then (ra) else (rb)
-        if mr <= NumericRank.LONG then (
+        if isIntegral(a) and isIntegral(b) then (
             return asLong(a) == asLong(b)
         )
-        if mr == NumericRank.FLOAT then (
-            return asFloat(a) == asFloat(b)
-        )
-        return asDouble(a) == asDouble(b)
+        return math.doubleToBits(asDouble(a)) == math.doubleToBits(asDouble(b))
     )
     if a is vals.BoolVal and b is vals.BoolVal then (return a.v == b.v)
     if a is vals.CharVal and b is vals.CharVal then (return a.v == b.v)
@@ -783,10 +775,20 @@ export def evalBitNot = fn io (v: shared Val, hook: shared CallHook?): shared Va
     vals.runtimeError("Bitwise operator ~ requires integral operand, got " + describeVal(v))
 )
 
+def valScalarEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): bool -> (
+    if isNumber(a) and isNumber(b) then (
+        if isIntegral(a) and isIntegral(b) then (
+            return asLong(a) == asLong(b)
+        )
+        return asDouble(a) == asDouble(b)
+    )
+    valEqual(a, b, hook)
+)
+
 export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: shared CallHook?): shared Val -> (
     ;; 1. Equality and ordering
-    if op == "==" then (return vals.boolVal(valEqual(a, b, hook)))
-    if op == "!=" or op == "<>" then (return vals.boolVal(not valEqual(a, b, hook)))
+    if op == "==" then (return vals.boolVal(valScalarEqual(a, b, hook)))
+    if op == "!=" or op == "<>" then (return vals.boolVal(not valScalarEqual(a, b, hook)))
     if op == "<" or op == "<=" or op == ">" or op == ">=" then (
         if isNumber(a) and isNumber(b) then (
             def da = asDouble(a)
