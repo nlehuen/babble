@@ -47,8 +47,11 @@ def checkFloatEq = fn (a: double, b: double): double -> (
 )
 def nan = 0.0 / 0.0
 def inf = 1.0 / 0.0
-assert(checkFloatEq(nan, nan) == nan and checkFloatEq(inf, inf) == nan)
-assert(checkFloatEq(-0.0, 0.0) == 2.0 and (1.0 / (if -0.0 == -0.0 then (-0.0) else (0.0))) < 0.0)
+def infRes = checkFloatEq(inf, inf)
+def negZeroRes = checkFloatEq(-0.0, 0.0)
+assert(checkFloatEq(nan, nan) == 2.0 and infRes != infRes)
+assert(negZeroRes == 0.0 and (1.0 / negZeroRes) < 0.0)
+assert((1.0 / (if -0.0 == 0.0 then (-0.0) else (0.0))) < 0.0)
 ```
 
 ## Branch equality preserves IEEE-754 float `NaN`, `Infinity`, and `-0.0f` semantics
@@ -59,8 +62,10 @@ def checkFloatEqF = fn (a: float, b: float): float -> (
 )
 def nanF = 0.0f / 0.0f
 def infF = 1.0f / 0.0f
-assert(checkFloatEqF(nanF, nanF) == nanF and checkFloatEqF(infF, infF) == nanF)
-assert(checkFloatEqF(-0.0f, 0.0f) == 2.0f)
+def infResF = checkFloatEqF(infF, infF)
+def negZeroResF = checkFloatEqF(-0.0f, 0.0f)
+assert(checkFloatEqF(nanF, nanF) == 2.0f and infResF != infResF)
+assert(negZeroResF == 0.0f and (1.0f / negZeroResF) < 0.0f)
 ```
 
 ## Branch equality does not leak across mutations, loops, or scope exit

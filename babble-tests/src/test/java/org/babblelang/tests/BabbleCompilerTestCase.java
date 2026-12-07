@@ -199,7 +199,9 @@ public class BabbleCompilerTestCase {
                         .findFirst()
                         .orElseThrow()
                         .getValue();
-        Assertions.assertEquals(List.of("$babble$class", "$babble$rt", "w", "h"), fieldNames(r));
+        Assertions.assertEquals(
+                List.of("$babble$class", "$babble$rt", "$babble$class$static", "w", "h"),
+                fieldNames(r));
         Assertions.assertTrue(
                 methodNames(r).containsAll(List.of("$m$area", "$m$plus", "$m$scale")),
                 methodNames(r).toString());
@@ -231,7 +233,8 @@ public class BabbleCompilerTestCase {
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(
-                List.of("$babble$class", "$babble$rt", "x", "y"), fieldNames(point.getValue()));
+                List.of("$babble$class", "$babble$rt", "$babble$class$static", "x", "y"),
+                fieldNames(point.getValue()));
         Assertions.assertTrue(
                 methodNames(point.getValue())
                         .containsAll(
@@ -259,7 +262,9 @@ public class BabbleCompilerTestCase {
                         .getValue();
         // BIP061-I2: non-captured immutable def method `next` is hoisted to static final, leaving
         // `$v$start` as the hidden instance field.
-        Assertions.assertEquals(List.of("$babble$class", "$babble$rt", "$v$start"), fieldNames(c));
+        Assertions.assertEquals(
+                List.of("$babble$class", "$babble$rt", "$babble$class$static", "$v$start"),
+                fieldNames(c));
         assertVerifies(script);
     }
 
@@ -950,6 +955,7 @@ public class BabbleCompilerTestCase {
                 List.of(
                         "$babble$class:Lorg/babblelang/runtime/jvm/BabbleClass;",
                         "$babble$rt:Lorg/babblelang/runtime/jvm/ScriptRuntime;",
+                        "$babble$class$static:Lorg/babblelang/runtime/jvm/BabbleClass;",
                         "x:I",
                         "y:I"),
                 fieldEntries(pointBytes));

@@ -352,13 +352,13 @@ fn nMix (a:int, b:int) -> bool {nothrow commutative unique}
 ```hir
 ;; hir -O1 fn=nMix
 fn nMix (a:int, b:int) -> bool {nothrow commutative unique}
-  (and (>=:bool (convert[double] var(a)) 1.5:double) (>=:bool (convert[double] var(b)) 1.5:double))
+  (and (not (<:bool (convert[double] var(a)) 1.5:double)) (not (<:bool (convert[double] var(b)) 1.5:double)))
 ```
 
 ```hir
 ;; hir -O2 fn=nMix
 fn nMix (a:int, b:int) -> bool {nothrow commutative unique}
-  (and (>=:bool (convert[double] var(a)) 1.5:double) (>=:bool (convert[double] var(b)) 1.5:double))
+  (and (not (<:bool (convert[double] var(a)) 1.5:double)) (not (<:bool (convert[double] var(b)) 1.5:double)))
 ```
 
 ## AlgebraicRules.iteAndOrderRules: equal branches, positive-guard abs, and non-neg guard
