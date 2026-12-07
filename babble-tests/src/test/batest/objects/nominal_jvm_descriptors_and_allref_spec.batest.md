@@ -1,6 +1,6 @@
 # Nominal JVM descriptors and binder-free all-reference `$spec` entry points
 
-References: `BIP061-P3`, `BIP061-D7`, `NominalRefTypes`, `JvmNominalTypes`, `ScriptClassWriter`.
+References: `BIP061-I3`, `BIP061-D7`, `NominalRefTypes`, `JvmNominalTypes`, `ScriptClassWriter`.
 
 ```babble
 ;; babble preamble

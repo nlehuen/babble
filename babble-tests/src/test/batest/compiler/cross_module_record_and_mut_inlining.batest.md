@@ -1,6 +1,6 @@
 # Cross-module external RecordNew & mut method inlining, NameCache, and staticFieldRaw
 
-References: `BIP061-P4`, `BIP061-D3`, `CrossModuleInlineExporter`, `HirPurity`, `InlineSubstHelper`, `AssignAndMemberEmitter`, `Bootstrap`, `Namespace`, `BabbleType`.
+References: `BIP061-I4`, `BIP061-D3`, `CrossModuleInlineExporter`, `HirPurity`, `InlineSubstHelper`, `AssignAndMemberEmitter`, `Bootstrap`, `Namespace`, `BabbleType`.
 
 ```babble
 ;; babble module=p4_vec.ba

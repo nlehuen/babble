@@ -1,4 +1,4 @@
-# IEEE-754 scalar floating-point comparisons vs structural total order (`BIP061-P5`, `BIP061-D4`)
+# IEEE-754 scalar floating-point comparisons vs structural total order (`BIP061-I5`, `BIP061-D4`)
 
 All six scalar comparison operators (`<`, `<=`, `>`, `>=`, `==`, `!=`) on `float` and `double` follow IEEE-754 (`NaN` compares `false` except `!=`, `-0.0 == +0.0`), whereas structural equality (`same()`, records, tuples, `match`, array `in`, hash collections) keeps `Double.compare` total order.
 

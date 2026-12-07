@@ -1,4 +1,4 @@
-# Indexed list loops, BabbleCompiledObject, and direct instanceof checks (`BIP061-P6`)
+# Indexed list loops, BabbleCompiledObject, and direct instanceof checks (`BIP061-I6`)
 
 Covers zero-allocation indexed `for x in xs` lowering over non-mutated `ArrayList`s,
 fallback to `Iterable.iterator()` on non-`ArrayList` implementations (`SubList`, `LinkedList`,
