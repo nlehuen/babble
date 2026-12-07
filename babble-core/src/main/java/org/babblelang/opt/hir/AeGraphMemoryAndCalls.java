@@ -33,30 +33,23 @@ final class AeGraphMemoryAndCalls {
         AeGraphBuilder.Res val = b.visit(a.value(), state);
         HirExpr.ThisFieldAssign cur =
                 (recv.expr() != a.receiver() || val.expr() != a.value())
-                        ? new HirExpr.ThisFieldAssign(
-                                recv.expr(),
-                                a.classId(),
-                                a.memberIndex(),
-                                a.memberName(),
-                                a.operator(),
-                                val.expr(),
-                                a.targetText(),
-                                a.valueText(),
-                                a.meta())
+                        ? a.withReceiverAndValue(recv.expr(), val.expr())
                         : a;
         IrEffect eff = b.fx.shallowEffectOf(cur);
         state.applyMemoryBarrier(eff);
         b.currentStmtHasPriorEffect = true;
+        boolean hasKnownField =
+                (a.classId() >= 0 && a.memberIndex() >= 0)
+                        || (a.externalClassJvmName() != null && a.memberName() != null);
         if (a.operator() == null
-                && a.classId() >= 0
-                && a.memberIndex() >= 0
+                && hasKnownField
                 && AeGraphBuilder.isNoOpWidening(
                         val.expr().meta().kind(), a.meta().wideningRank())) {
             IrEffect.AliasClass alias = b.fx.aliasOf(cur.receiver());
             int ep = state.effectiveMemEpochFor(alias);
             String sym =
                     AeGraphState.babbleFieldSymbol(
-                            a.classId(), null, a.memberIndex(), a.memberName());
+                            a.classId(), a.externalClassJvmName(), a.memberIndex(), a.memberName());
             PrimitiveKind storedKind = val.expr().meta().kind();
             state.graph.bindGvn(
                     ENode.read(ENode.Op.FIELD_GET, sym, ep, storedKind, recv.valId()), val.valId());

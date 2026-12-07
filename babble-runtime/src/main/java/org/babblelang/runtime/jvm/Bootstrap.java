@@ -54,6 +54,7 @@ public final class Bootstrap {
     private static final MethodHandle EXPORT_AT;
     private static final MethodHandle NAME_LOOKUP;
     private static final MethodHandle NAME_FALLBACK;
+    private static final MethodHandle IS_SAME_NS;
     private static final MethodHandle IS_SAME_NS_AND_EPOCH;
     private static final MethodHandle SLOT_GET;
 
@@ -77,6 +78,11 @@ public final class Bootstrap {
                             Bootstrap.class,
                             "nameFallback",
                             MethodType.methodType(Object.class, NameCache.class, Namespace.class));
+            IS_SAME_NS =
+                    LOOKUP.findStatic(
+                            Bootstrap.class,
+                            "isSameNs",
+                            MethodType.methodType(boolean.class, Namespace.class, Namespace.class));
             IS_SAME_NS_AND_EPOCH =
                     LOOKUP.findStatic(
                             Bootstrap.class,
@@ -238,33 +244,41 @@ public final class Bootstrap {
                 Namespace namespace,
                 Slot<Object> slot,
                 int epoch,
+                boolean ownSlot,
                 boolean constant,
                 Object value) {}
 
         Object lookup(Namespace namespace) {
             Resolution r = last;
-            if (r != null && r.namespace == namespace && r.epoch == Namespace.epoch()) {
+            if (r != null
+                    && r.namespace == namespace
+                    && (r.ownSlot || r.epoch == Namespace.epoch())) {
                 return r.constant ? r.value : r.slot.get();
             }
             // A miss costs the walk the uncached lookup does, and the resolution it keeps.
             int epoch = Namespace.epoch();
             Slot<Object> slot = namespace.resolve(name);
+            boolean ownSlot = namespace.isOwnSlot(name, slot);
             Object value = slot.get();
-            last = new Resolution(namespace, slot, epoch, slot.isFinal(), value);
+            last = new Resolution(namespace, slot, epoch, ownSlot, slot.isFinal(), value);
             return value;
         }
 
         synchronized void relink(Namespace namespace, Slot<Object> slot, int epoch, Object value) {
-            if (depth > MAX_DEPTH || Namespace.epoch() != epoch) {
+            boolean ownSlot = namespace.isOwnSlot(name, slot);
+            if (depth > MAX_DEPTH || (!ownSlot && Namespace.epoch() != epoch)) {
                 return;
             }
             if (++depth > MAX_DEPTH) {
-                last = new Resolution(namespace, slot, epoch, slot.isFinal(), value);
+                last = new Resolution(namespace, slot, epoch, ownSlot, slot.isFinal(), value);
                 setTarget(polymorphic);
                 return;
             }
             MethodHandle test =
-                    MethodHandles.insertArguments(IS_SAME_NS_AND_EPOCH, 0, namespace, epoch);
+                    ownSlot
+                            ? MethodHandles.insertArguments(IS_SAME_NS, 0, namespace)
+                            : MethodHandles.insertArguments(
+                                    IS_SAME_NS_AND_EPOCH, 0, namespace, epoch);
             MethodHandle fast =
                     slot.isFinal()
                             ? MethodHandles.dropArguments(
@@ -282,6 +296,11 @@ public final class Bootstrap {
         Object value = slot.get();
         cache.relink(namespace, slot, epoch, value);
         return value;
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
+    private static boolean isSameNs(Namespace expected, Namespace actual) {
+        return actual == expected;
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup

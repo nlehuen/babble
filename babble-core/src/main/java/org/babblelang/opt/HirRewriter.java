@@ -107,18 +107,7 @@ public final class HirRewriter {
             case HirExpr.ThisFieldAssign a -> {
                 HirExpr nr = transform.apply(a.receiver());
                 HirExpr nv = transform.apply(a.value());
-                yield (nr == a.receiver() && nv == a.value())
-                        ? a
-                        : new HirExpr.ThisFieldAssign(
-                                nr,
-                                a.classId(),
-                                a.memberIndex(),
-                                a.memberName(),
-                                a.operator(),
-                                nv,
-                                a.targetText(),
-                                a.valueText(),
-                                a.meta());
+                yield (nr == a.receiver() && nv == a.value()) ? a : a.withReceiverAndValue(nr, nv);
             }
             case HirExpr.JavaFieldAssign a -> {
                 HirExpr nr = transform.apply(a.receiver());
@@ -214,10 +203,7 @@ public final class HirRewriter {
             }
             case HirExpr.DynamicSelect s -> {
                 HirExpr nr = transform.apply(s.receiver());
-                yield nr == s.receiver()
-                        ? s
-                        : new HirExpr.DynamicSelect(
-                                nr, s.receiverText(), s.memberName(), s.safe(), s.meta());
+                yield nr == s.receiver() ? s : s.withReceiver(nr);
             }
             case HirExpr.Unary u -> u;
             case HirExpr.Binary b -> b;

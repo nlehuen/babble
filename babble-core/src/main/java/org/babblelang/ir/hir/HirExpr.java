@@ -246,15 +246,85 @@ public sealed interface HirExpr
 
     record ThisFieldAssign(
             HirExpr receiver,
+            String receiverText,
             int classId,
+            String externalClassJvmName,
             int memberIndex,
             String memberName,
             String operator,
             HirExpr value,
             String targetText,
             String valueText,
+            PrimitiveKind fieldKind,
+            String fieldNominalDescriptor,
             ExprMeta meta)
-            implements HirExpr {}
+            implements HirExpr {
+        public ThisFieldAssign {
+            if (fieldKind == null) {
+                fieldKind = PrimitiveKind.NONE;
+            }
+        }
+
+        public ThisFieldAssign(
+                HirExpr receiver,
+                int classId,
+                int memberIndex,
+                String memberName,
+                String operator,
+                HirExpr value,
+                String targetText,
+                String valueText,
+                ExprMeta meta) {
+            this(
+                    receiver,
+                    null,
+                    classId,
+                    null,
+                    memberIndex,
+                    memberName,
+                    operator,
+                    value,
+                    targetText,
+                    valueText,
+                    PrimitiveKind.NONE,
+                    null,
+                    meta);
+        }
+
+        public ThisFieldAssign withReceiverAndValue(HirExpr newReceiver, HirExpr newValue) {
+            return new ThisFieldAssign(
+                    newReceiver,
+                    receiverText,
+                    classId,
+                    externalClassJvmName,
+                    memberIndex,
+                    memberName,
+                    operator,
+                    newValue,
+                    targetText,
+                    valueText,
+                    fieldKind,
+                    fieldNominalDescriptor,
+                    meta);
+        }
+
+        public ThisFieldAssign withMeta(ExprMeta newMeta) {
+            return new ThisFieldAssign(
+                    receiver,
+                    receiverText,
+                    classId,
+                    externalClassJvmName,
+                    memberIndex,
+                    memberName,
+                    operator,
+                    value,
+                    targetText,
+                    valueText,
+                    fieldKind,
+                    fieldNominalDescriptor,
+                    newMeta);
+        }
+    }
 
     record JavaFieldAssign(
             HirExpr receiver,
@@ -463,8 +533,32 @@ public sealed interface HirExpr
             implements HirExpr {}
 
     record DynamicSelect(
-            HirExpr receiver, String receiverText, String memberName, boolean safe, ExprMeta meta)
-            implements HirExpr {}
+            HirExpr receiver,
+            String receiverText,
+            String memberName,
+            boolean safe,
+            int staticFieldSlotIndex,
+            ExprMeta meta)
+            implements HirExpr {
+        public DynamicSelect(
+                HirExpr receiver,
+                String receiverText,
+                String memberName,
+                boolean safe,
+                ExprMeta meta) {
+            this(receiver, receiverText, memberName, safe, -1, meta);
+        }
+
+        public DynamicSelect withReceiver(HirExpr newReceiver) {
+            return new DynamicSelect(
+                    newReceiver, receiverText, memberName, safe, staticFieldSlotIndex, meta);
+        }
+
+        public DynamicSelect withMeta(ExprMeta newMeta) {
+            return new DynamicSelect(
+                    receiver, receiverText, memberName, safe, staticFieldSlotIndex, newMeta);
+        }
+    }
 
     // ---------------------------------------------------------------- operators
 

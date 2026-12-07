@@ -139,7 +139,10 @@ final class CrossModuleInlineExporter {
                 HirClass cls = module.clazz(ce.classId());
                 if (cls != null) {
                     if (exports.contains(d.name())
-                            && cls.hasFastConstructors()
+                            && (cls.hasFastConstructors()
+                                    || (!cls.isObject()
+                                            && cls.hasCompiledClass()
+                                            && cls.capturedVars().isEmpty()))
                             && cls.allDefFieldsFinalSafe()
                             && cls.jvmName() != null) {
                         collectCrossModuleRecordMethods(cls, module, result);
@@ -278,8 +281,19 @@ final class CrossModuleInlineExporter {
         if (!InlinePass.isMethodInlineCandidate(fn, module, InlinePass.MAX_CROSS_MODULE_NODES)) {
             return null;
         }
-        if (!HirPurity.isFunctionPureNothrowTerminating(
-                fn, EffectSet.EMPTY, module, new HashSet<>())) {
+        boolean pureOk =
+                HirPurity.isFunctionPureNothrowTerminating(
+                        fn, EffectSet.EMPTY, module, new HashSet<>());
+        boolean mutOk =
+                !pureOk
+                        && cls != null
+                        && !cls.isObject()
+                        && (cls.hasFastConstructors()
+                                || (cls.hasCompiledClass() && cls.capturedVars().isEmpty()))
+                        && cls.allDefFieldsFinalSafe()
+                        && cls.jvmName() != null
+                        && HirPurity.isFunctionReceiverLocalMutNothrowTerminating(fn, cls, module);
+        if (!pureOk && !mutOk) {
             return null;
         }
         boolean[] ok = {true};
@@ -353,6 +367,28 @@ final class CrossModuleInlineExporter {
                     true,
                     g.meta(),
                     cls.memberNominalDescriptor(g.memberIndex()));
+        }
+        if (cur instanceof HirExpr.ThisFieldAssign a
+                && a.externalClassJvmName() == null
+                && a.operator() == null
+                && a.classId() == cls.id()
+                && a.memberIndex() >= 0
+                && a.memberIndex() < cls.memberKinds().length) {
+            PrimitiveKind fk = cls.memberKinds()[a.memberIndex()];
+            return new HirExpr.ThisFieldAssign(
+                    a.receiver(),
+                    a.receiverText() != null ? a.receiverText() : "this",
+                    -1,
+                    cls.jvmName(),
+                    a.memberIndex(),
+                    a.memberName(),
+                    null,
+                    a.value(),
+                    a.targetText(),
+                    a.valueText(),
+                    fk,
+                    cls.memberNominalDescriptor(a.memberIndex()),
+                    a.meta());
         }
         if (cur instanceof HirExpr.RecordNew r && r.classId() == cls.id()) {
             HirExpr thisRef =
@@ -478,8 +514,15 @@ final class CrossModuleInlineExporter {
                 return;
             }
             case HirExpr.ThisFieldAssign a -> {
-                ok[0] = false;
-                return;
+                if (a.externalClassJvmName() == null
+                        && (a.operator() != null
+                                || allowedClassId < 0
+                                || a.classId() != allowedClassId
+                                || !(a.receiver() instanceof HirExpr.ThisRef t
+                                        && t.enclosingClassId() == allowedClassId))) {
+                    ok[0] = false;
+                    return;
+                }
             }
             case HirExpr.SuperCall c -> {
                 ok[0] = false;
@@ -497,13 +540,8 @@ final class CrossModuleInlineExporter {
                 }
             }
             case HirExpr.RecordNew r -> {
-                if (allowedClassId < 0) {
-                    if (r.classId() >= 0) {
-                        ok[0] = false;
-                        return;
-                    }
-                } else {
-                    if (r.classId() != allowedClassId) {
+                if (r.classId() >= 0) {
+                    if (allowedClassId < 0 || r.classId() != allowedClassId) {
                         ok[0] = false;
                         return;
                     }

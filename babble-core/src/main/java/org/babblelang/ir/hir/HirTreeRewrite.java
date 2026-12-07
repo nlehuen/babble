@@ -207,18 +207,7 @@ public final class HirTreeRewrite {
             case HirExpr.ThisFieldAssign a -> {
                 HirExpr nr = fn.apply(a.receiver());
                 HirExpr nv = fn.apply(a.value());
-                yield (nr == a.receiver() && nv == a.value())
-                        ? a
-                        : new HirExpr.ThisFieldAssign(
-                                nr,
-                                a.classId(),
-                                a.memberIndex(),
-                                a.memberName(),
-                                a.operator(),
-                                nv,
-                                a.targetText(),
-                                a.valueText(),
-                                a.meta());
+                yield (nr == a.receiver() && nv == a.value()) ? a : a.withReceiverAndValue(nr, nv);
             }
             case HirExpr.JavaFieldAssign a -> {
                 HirExpr nr = fn.apply(a.receiver());
@@ -313,10 +302,7 @@ public final class HirTreeRewrite {
             }
             case HirExpr.DynamicSelect s -> {
                 HirExpr nr = fn.apply(s.receiver());
-                yield nr == s.receiver()
-                        ? s
-                        : new HirExpr.DynamicSelect(
-                                nr, s.receiverText(), s.memberName(), s.safe(), s.meta());
+                yield nr == s.receiver() ? s : s.withReceiver(nr);
             }
             case HirExpr.Unary u -> {
                 HirExpr no = fn.apply(u.operand());
@@ -858,17 +844,7 @@ public final class HirTreeRewrite {
             case HirExpr.ThisFieldInit a ->
                     new HirExpr.ThisFieldInit(
                             a.classId(), a.memberIndex(), a.memberName(), a.value(), meta);
-            case HirExpr.ThisFieldAssign a ->
-                    new HirExpr.ThisFieldAssign(
-                            a.receiver(),
-                            a.classId(),
-                            a.memberIndex(),
-                            a.memberName(),
-                            a.operator(),
-                            a.value(),
-                            a.targetText(),
-                            a.valueText(),
-                            meta);
+            case HirExpr.ThisFieldAssign a -> a.withMeta(meta);
             case HirExpr.JavaFieldAssign a ->
                     new HirExpr.JavaFieldAssign(
                             a.receiver(),
@@ -933,9 +909,7 @@ public final class HirTreeRewrite {
                             meta);
             case HirExpr.ModuleExportGet g ->
                     new HirExpr.ModuleExportGet(g.receiver(), g.target(), meta);
-            case HirExpr.DynamicSelect s ->
-                    new HirExpr.DynamicSelect(
-                            s.receiver(), s.receiverText(), s.memberName(), s.safe(), meta);
+            case HirExpr.DynamicSelect s -> s.withMeta(meta);
             case HirExpr.Unary u -> new HirExpr.Unary(u.op(), u.operand(), u.operandText(), meta);
             case HirExpr.Binary b ->
                     new HirExpr.Binary(

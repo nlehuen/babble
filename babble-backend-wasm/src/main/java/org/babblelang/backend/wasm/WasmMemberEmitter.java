@@ -502,7 +502,8 @@ public final class WasmMemberEmitter {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =
-                objects.resolveClass(ctx.modInfo.index, a.classId(), null, null);
+                objects.resolveClass(
+                        ctx.modInfo.index, a.classId(), null, a.externalClassJvmName());
         if (ci == null) {
             emitDynamicFieldAssign(
                     new HirExpr.DynamicFieldAssign(

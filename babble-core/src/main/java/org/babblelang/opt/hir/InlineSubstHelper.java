@@ -529,6 +529,75 @@ final class InlineSubstHelper {
                                 g.meta(),
                                 g.fieldNominalDescriptor());
             }
+            case HirExpr.ThisFieldAssign a -> {
+                HirExpr nr =
+                        alphaRename(
+                                a.receiver(),
+                                varMap,
+                                substExprs,
+                                thisSubst,
+                                receiverText,
+                                receiverCls,
+                                calleeOwnerClsId,
+                                module,
+                                ownerMethodId,
+                                nextVarId);
+                HirExpr nv =
+                        alphaRename(
+                                a.value(),
+                                varMap,
+                                substExprs,
+                                thisSubst,
+                                receiverText,
+                                receiverCls,
+                                calleeOwnerClsId,
+                                module,
+                                ownerMethodId,
+                                nextVarId);
+                if (thisSubst != null
+                        && a.receiver() instanceof HirExpr.ThisRef tr
+                        && tr.enclosingClassId() == calleeOwnerClsId) {
+                    if (a.externalClassJvmName() != null) {
+                        String rt = receiverText != null ? receiverText : a.receiverText();
+                        yield new HirExpr.ThisFieldAssign(
+                                nr,
+                                rt,
+                                -1,
+                                a.externalClassJvmName(),
+                                a.memberIndex(),
+                                a.memberName(),
+                                a.operator(),
+                                nv,
+                                a.targetText(),
+                                a.valueText(),
+                                a.fieldKind(),
+                                a.fieldNominalDescriptor(),
+                                a.meta());
+                    }
+                    if (receiverCls != null
+                            && a.classId() == receiverCls.id()
+                            && a.memberIndex() >= 0
+                            && a.memberIndex() < receiverCls.memberKinds().length) {
+                        PrimitiveKind fk = receiverCls.memberKinds()[a.memberIndex()];
+                        String rt = receiverText != null ? receiverText : a.receiverText();
+                        yield new HirExpr.ThisFieldAssign(
+                                nr,
+                                rt,
+                                a.classId(),
+                                null,
+                                a.memberIndex(),
+                                a.memberName(),
+                                a.operator(),
+                                nv,
+                                a.targetText(),
+                                a.valueText(),
+                                fk,
+                                receiverCls.memberNominalDescriptor(a.memberIndex()),
+                                a.meta());
+                    }
+                }
+                yield (nr == a.receiver() && nv == a.value()) ? a : a.withReceiverAndValue(nr, nv);
+            }
             case HirExpr.VarRead v -> {
                 HirExpr subst = substExprs.get(v.var().id());
                 if (subst != null) {

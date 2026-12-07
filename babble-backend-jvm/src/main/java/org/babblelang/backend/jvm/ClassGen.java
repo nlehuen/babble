@@ -580,6 +580,7 @@ final class ClassGen {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
         ctx.selfLocal = 0;
+        ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
         String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
         for (int i = 0; i < params.size(); i++) {
             HirParam p = params.get(i);
@@ -638,6 +639,7 @@ final class ClassGen {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
         ctx.selfLocal = 0;
+        ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
         String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
         for (int i = 0; i < params.size(); i++) {
             HirParam p = params.get(i);

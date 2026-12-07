@@ -434,14 +434,29 @@ final class AssignAndMemberEmitter {
         MethodVisitor mv = c.mv;
         int ln = a.meta().line();
         ClassGen gen = a.classId() >= 0 ? emitter.classGen(a.classId()) : null;
+        String targetJvm =
+                a.externalClassJvmName() != null
+                        ? a.externalClassJvmName()
+                        : (gen != null ? gen.name : null);
         int idx = a.memberIndex();
         String name = a.memberName();
         if (a.operator() == null) {
-            if (gen != null && idx >= 0) {
-                PrimitiveKind mk = gen.memberKinds[idx];
+            if (targetJvm != null
+                    && (a.externalClassJvmName() != null || (gen != null && idx >= 0))) {
+                PrimitiveKind mk = gen != null ? gen.memberKinds[idx] : a.fieldKind();
                 if (mk.isPrimitive()) {
                     int recv = c.newLocal();
-                    loadThisAs(a.receiver(), gen);
+                    if (gen != null && a.receiverText() == null) {
+                        loadThisAs(a.receiver(), gen);
+                    } else {
+                        emitter.emitBoxed(a.receiver());
+                        emitter.emitRequireNonNullOnStack(
+                                a.receiver(),
+                                a.receiverText() != null ? a.receiverText() : "this",
+                                ln,
+                                "notAScope");
+                        emitter.ensureRefInternalName(targetJvm);
+                    }
                     mv.visitVarInsn(ASTORE, recv);
                     emitter.emitAndWiden(a.value());
                     emitter.widenStackRank(a.meta().wideningRank());
@@ -458,10 +473,12 @@ final class AssignAndMemberEmitter {
                     }
                     int val = c.newLocal(mk);
                     storeKindOn(mv, mk, val);
-                    gen.emitCheckDefined(mv, recv, idx, name, ln);
+                    if (gen != null) {
+                        gen.emitCheckDefined(mv, recv, idx, name, ln);
+                    }
                     mv.visitVarInsn(ALOAD, recv);
                     loadKindOn(mv, mk, val);
-                    mv.visitFieldInsn(PUTFIELD, gen.name, name, jvmDescriptor(mk));
+                    mv.visitFieldInsn(PUTFIELD, targetJvm, name, jvmDescriptor(mk));
                     if (valueNeeded) {
                         loadKindOn(mv, mk, val);
                         c.stackKind = mk;
@@ -470,28 +487,44 @@ final class AssignAndMemberEmitter {
                     }
                     return;
                 }
-                String fieldDesc = gen.fieldDescriptor(idx);
-                loadThisAs(a.receiver(), gen);
+                String fieldDesc =
+                        gen != null
+                                ? gen.fieldDescriptor(idx)
+                                : emitter.nominalTypes.resolveDescriptor(
+                                        a.fieldNominalDescriptor());
+                if (gen != null && a.receiverText() == null) {
+                    loadThisAs(a.receiver(), gen);
+                } else {
+                    emitter.emitBoxed(a.receiver());
+                    emitter.emitRequireNonNullOnStack(
+                            a.receiver(),
+                            a.receiverText() != null ? a.receiverText() : "this",
+                            ln,
+                            "notAScope");
+                    emitter.ensureRefInternalName(targetJvm);
+                }
                 emitter.emitBoxed(a.value());
                 emitter.widenStackRank(a.meta().wideningRank());
                 emitter.ensureRefDescriptor(fieldDesc);
-                mv.visitInsn(SWAP);
-                mv.visitInsn(DUP);
-                mv.visitFieldInsn(GETFIELD, gen.name, name, fieldDesc);
-                mv.visitLdcInsn(name);
-                c.line(ln);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        CLASSES,
-                        "member",
-                        "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                        false);
-                mv.visitInsn(POP);
-                mv.visitInsn(SWAP);
+                if (gen != null) {
+                    mv.visitInsn(SWAP);
+                    mv.visitInsn(DUP);
+                    mv.visitFieldInsn(GETFIELD, gen.name, name, fieldDesc);
+                    mv.visitLdcInsn(name);
+                    c.line(ln);
+                    mv.visitMethodInsn(
+                            INVOKESTATIC,
+                            CLASSES,
+                            "member",
+                            "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
+                            false);
+                    mv.visitInsn(POP);
+                    mv.visitInsn(SWAP);
+                }
                 if (valueNeeded) {
                     mv.visitInsn(DUP_X1);
                 }
-                mv.visitFieldInsn(PUTFIELD, gen.name, name, fieldDesc);
+                mv.visitFieldInsn(PUTFIELD, targetJvm, name, fieldDesc);
                 c.stackKind = PrimitiveKind.NONE;
                 return;
             }
@@ -1374,7 +1407,19 @@ final class AssignAndMemberEmitter {
             return;
         }
         emitter.emitBoxed(s.receiver());
-        selectReceiverMember(ln, s.receiverText(), s.memberName());
+        if (!s.safe() && s.staticFieldSlotIndex() >= 0) {
+            emitter.emitRequireNonNullOnStack(s.receiver(), s.receiverText(), ln, "notAScope");
+            mv.visitTypeInsn(CHECKCAST, "org/babblelang/runtime/jvm/BabbleType");
+            mv.visitLdcInsn(s.staticFieldSlotIndex());
+            mv.visitMethodInsn(
+                    INVOKEVIRTUAL,
+                    "org/babblelang/runtime/jvm/BabbleType",
+                    "staticFieldRaw",
+                    "(I)Ljava/lang/Object;",
+                    false);
+        } else {
+            selectReceiverMember(ln, s.receiverText(), s.memberName());
+        }
         c.stackKind = PrimitiveKind.NONE;
         checkSelectorType(s.meta());
     }

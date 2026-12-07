@@ -350,9 +350,10 @@ public final class InlinePass implements HirPass {
                 return;
             }
             case HirExpr.ThisFieldAssign a -> {
-                if (allowedThisClassId == NO_THIS_CLASS_ID
-                        || allowedThisClassId < 0
-                        || a.classId() != allowedThisClassId) {
+                if (a.externalClassJvmName() == null
+                        && (allowedThisClassId == NO_THIS_CLASS_ID
+                                || allowedThisClassId < 0
+                                || a.classId() != allowedThisClassId)) {
                     ok[0] = false;
                     return;
                 }

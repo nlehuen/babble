@@ -291,16 +291,7 @@ final class HirConvertMaterializer {
                 }
                 yield (nr == a.receiver() && nv == a.value() && meta == a.meta())
                         ? a
-                        : new HirExpr.ThisFieldAssign(
-                                nr,
-                                a.classId(),
-                                a.memberIndex(),
-                                a.memberName(),
-                                a.operator(),
-                                nv,
-                                a.targetText(),
-                                a.valueText(),
-                                meta);
+                        : a.withReceiverAndValue(nr, nv).withMeta(meta);
             }
             case HirExpr.JavaFieldAssign a -> {
                 HirExpr nr = materializeExpr(a.receiver());

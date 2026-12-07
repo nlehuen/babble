@@ -383,7 +383,10 @@ public final class HirEffectAnalysis {
                     };
             case HirExpr.ThisFieldInit a -> IrEffect.write(IrEffect.AliasClass.SHARED, true);
             case HirExpr.ThisFieldAssign a ->
-                    (a.operator() == null && a.classId() >= 0 && a.memberIndex() >= 0)
+                    (a.operator() == null
+                                    && ((a.classId() >= 0 && a.memberIndex() >= 0)
+                                            || (a.externalClassJvmName() != null
+                                                    && a.memberName() != null)))
                             ? IrEffect.write(aliasOf(a.receiver()), false)
                             : IrEffect.IMPURE_THROW;
             case HirExpr.JavaFieldAssign a ->
