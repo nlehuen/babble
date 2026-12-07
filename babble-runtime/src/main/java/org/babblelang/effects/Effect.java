@@ -45,5 +45,9 @@ public enum Effect {
     /** Distinct inputs map to distinct outputs: {@code f(a) == f(b)} implies {@code a == b}. */
     INJECTIVE,
     /** Explicit opt-out clearing {@code @HERMETIC} and {@code @DETERMINISTIC} (BIP016-D3, D8). */
-    IO
+    IO,
+    /**
+     * Safe to invoke concurrently across threads (auto-inferred on pure fns, opt-in else; BIP043).
+     */
+    THREADSAFE
 }

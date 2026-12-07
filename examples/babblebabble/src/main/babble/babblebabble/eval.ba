@@ -585,6 +585,10 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         return evalTryExpr(rtId, e, env)
     )
 
+    if e is ast.ParallelExpr then (
+        return evalParallelExpr(rtId, e, env)
+    )
+
     if e is ast.FnExpr then (
         envMod.markCaptured(env)
         return vals.FnVal(nameHint, e, env, false, -1, -1, rt.currentPath)
@@ -761,6 +765,51 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
     )
 
     vals.runtimeErrorAt("Unsupported expression node", e.span, rt.currentPath)
+)
+
+;; --- Parallel fork-join (deterministic sequential lowering in babblebabble) ---
+
+def evalParallelExpr = fn io (rtId: int, p: shared ast.ParallelExpr, env: Env): shared Val -> (
+    def rt = getRt(rtId)
+    def names: mut list of string? = list()
+    def values: mut list of Val = list()
+    for stmt in p.parallelBlock.exprs then (
+        def brEnv = env.child()
+        try (
+            if stmt is ast.DefExpr then (
+                def v: shared Val = if stmt.value != null then (
+                    evalExpr(rtId, stmt.value!, brEnv, stmt.name)
+                ) else (
+                    vals.NULL_VAL
+                )
+                if rt.state.sig != vals.FlowSignal.NONE then (return v)
+                names.add(stmt.name)
+                values.add(v)
+            ) else (
+                def v = evalExpr(rtId, stmt, brEnv, null)
+                if rt.state.sig != vals.FlowSignal.NONE then (return v)
+            )
+        ) finally (
+            envMod.releaseIfUncaptured(brEnv)
+        )
+    )
+    if p.joinBlock == null then (
+        return vals.NULL_VAL
+    )
+    def joinEnv = env.child()
+    var i = 0
+    while i < names.size() then (
+        def nm = names.get(i)
+        if nm != null then (
+            joinEnv.defineLocal(nm, values.get(i), true, false)
+        )
+        i += 1
+    )
+    try (
+        evalBlock(rtId, p.joinBlock!, joinEnv)
+    ) finally (
+        envMod.releaseIfUncaptured(joinEnv)
+    )
 )
 
 ;; --- Try / Catch / Finally with BIP028 suppressed exceptions ---

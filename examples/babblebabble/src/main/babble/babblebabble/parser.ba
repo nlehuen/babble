@@ -27,7 +27,7 @@ def canStartExpression = fn (k: tok.TokenKind): bool -> (
         case tok.TokenKind.TK_IF | tok.TokenKind.TK_MATCH | tok.TokenKind.TK_EXPORT | tok.TokenKind.TK_PRIVATE |
         tok.TokenKind.TK_DEF | tok.TokenKind.TK_VAR | tok.TokenKind.TK_INIT | tok.TokenKind.TK_AXIOM |
         tok.TokenKind.TK_TYPE | tok.TokenKind.TK_WHILE | tok.TokenKind.TK_FOR | tok.TokenKind.TK_FOREVER |
-        tok.TokenKind.TK_LITERALLY | tok.TokenKind.TK_TRY | tok.TokenKind.TK_CLASS | tok.TokenKind.TK_RECORD | tok.TokenKind.TK_ENUM |
+        tok.TokenKind.TK_LITERALLY | tok.TokenKind.TK_PARALLEL | tok.TokenKind.TK_TRY | tok.TokenKind.TK_CLASS | tok.TokenKind.TK_RECORD | tok.TokenKind.TK_ENUM |
         tok.TokenKind.TK_INTERFACE | tok.TokenKind.TK_OBJECT | tok.TokenKind.TK_FN | tok.TokenKind.TK_OVERLOAD |
         tok.TokenKind.TK_THIS | tok.TokenKind.TK_SUPER | tok.TokenKind.TK_ID | tok.TokenKind.TK_IO |
         tok.TokenKind.TK_EXCEPTION | tok.TokenKind.TK_LPAREN | tok.TokenKind.TK_MINUS | tok.TokenKind.TK_TILDE |
@@ -744,6 +744,22 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
             c.skipNls()
             def body = parseBlock(c)
             ast.LiterallyExpr(body, pt.spanFrom(t.span(), body.span))
+        )
+        case tok.TokenKind.TK_PARALLEL then (
+            def startSpan = c.advance().span()
+            c.skipNls()
+            def parBlock = parseBlock(c)
+            var joinBlock: ast.BlockExpr? = null
+            var endSpan = parBlock.span
+            if c.peekAfterNls().kind == tok.TokenKind.TK_THEN then (
+                c.skipNls()
+                c.advance()
+                c.skipNls()
+                def jb = parseBlock(c)
+                joinBlock = jb
+                endSpan = jb.span
+            )
+            ast.ParallelExpr(parBlock, joinBlock, pt.spanFrom(startSpan, endSpan))
         )
         case tok.TokenKind.TK_TRY then (parseTryExpr(c))
         case tok.TokenKind.TK_CLASS | tok.TokenKind.TK_RECORD then (parseClassExpr(c))

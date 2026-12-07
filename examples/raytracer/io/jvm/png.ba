@@ -1,15 +1,16 @@
-;; Thin JVM-only IO & multi-threaded execution adapter (BufferedImage, ImageIO, Thread).
-;; This is the only module in the raytracer that calls java.* / javax.* APIs.
+;; Thin JVM-only IO & multi-threaded execution adapter (BufferedImage, ImageIO, std/parallel).
+;; Uses verified DRF structured parallelism (BIP043) so multi-threaded rendering runs identically
+;; in both compiled and interpreted modes without manual java.lang.Thread or AtomicInteger code.
 
+def par = import("std/parallel")
 def sys = import("std/sys")
 def time = import("std/time")
-def color = import("../../core/color.ba")
 def Scene = import("../../core/scene.ba").Scene
 
 ;; Renders a Scene into a java.awt.image.BufferedImage.
-;; When threads <= 1, renders inline on the calling thread (compatible with interpret mode).
-;; When threads > 1, worker threads claim scanlines atomically; per-row deterministic RNG
-;; guarantees bit-for-bit identical output regardless of thread count.
+;; Scanlines are rendered in parallel via std/parallel.map into fresh per-row RGB arrays;
+;; per-row deterministic RNG guarantees bit-for-bit identical output regardless of thread count
+;; across both compiled and interpreted execution modes.
 export def renderBufferedImage = fn io (
     scene: Scene,
     threads: int = 1,
@@ -21,34 +22,19 @@ export def renderBufferedImage = fn io (
         cam.imageHeight,
         java.awt.image.BufferedImage.TYPE_INT_RGB
     )
-    def nextLine = java.util.concurrent.atomic.AtomicInteger()
-    def onPixel = fn io (x: int, y: int, r: int, g: int, b: int): null -> (
-        image.setRGB(x, y, color.packRgb(r, g, b))
-        null
+    def rows = par.map(
+        0..<cam.imageHeight,
+        fn (j: int): shared array of int -> (
+            freeze(cam.renderRowRgb(j, scene.world, seed))
+        ),
+        threads: threads
     )
-
-    def renderLines = fn io (): null -> (
-        var j: int = nextLine.getAndIncrement()
-        while j < cam.imageHeight then (
-            cam.renderRow(j, scene.world, seed, onPixel)
-            j = nextLine.getAndIncrement()
+    for j in 0..<cam.imageHeight then (
+        def row = rows.get(j)
+        for x in 0..<cam.imageWidth then (
+            image.setRGB(x, j, row.get(x))
         )
-        null
     )
-
-    def start = fn io (n: int): null -> (
-        if n > 1 then (
-            def thread = java.lang.Thread(renderLines)
-            thread.start()
-            recurse(n - 1)
-            thread.join()
-        ) else (
-            renderLines()
-        )
-        null
-    )
-
-    start(threads)
     image
 )
 

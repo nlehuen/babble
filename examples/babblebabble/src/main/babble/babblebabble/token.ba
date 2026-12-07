@@ -86,6 +86,7 @@ export def TokenKind = enum (
     def TK_RETURN
     def TK_FOREVER
     def TK_LITERALLY
+    def TK_PARALLEL
     def TK_BREAK
     def TK_CONTINUE
     def TK_TRY
@@ -133,6 +134,7 @@ export def TokenKind = enum (
     def TK_CONST
     def TK_BORROWED
     def TK_NOTHROW
+    def TK_THREADSAFE
     def TK_IDEMPOTENT
     def TK_COMMUTATIVE
     def TK_ASSOCIATIVE
@@ -197,6 +199,7 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "return" then (TokenKind.TK_RETURN)
         case "forever" then (TokenKind.TK_FOREVER)
         case "literally" then (TokenKind.TK_LITERALLY)
+        case "parallel" then (TokenKind.TK_PARALLEL)
         case "break" then (TokenKind.TK_BREAK)
         case "continue" then (TokenKind.TK_CONTINUE)
         case "try" then (TokenKind.TK_TRY)
@@ -243,6 +246,7 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "const" then (TokenKind.TK_CONST)
         case "borrowed" then (TokenKind.TK_BORROWED)
         case "nothrow" then (TokenKind.TK_NOTHROW)
+        case "threadsafe" then (TokenKind.TK_THREADSAFE)
         case "idempotent" then (TokenKind.TK_IDEMPOTENT)
         case "commutative" then (TokenKind.TK_COMMUTATIVE)
         case "associative" then (TokenKind.TK_ASSOCIATIVE)
@@ -301,6 +305,7 @@ export def isCoreTypeKeyword = fn (k: TokenKind): bool -> (
 export def isEffectModifier = fn (k: TokenKind): bool -> (
     k == TokenKind.TK_PURE or k == TokenKind.TK_VOLATILE or k == TokenKind.TK_IO or
         k == TokenKind.TK_MUT or k == TokenKind.TK_SHARED or k == TokenKind.TK_NOTHROW or
+        k == TokenKind.TK_THREADSAFE or
         k == TokenKind.TK_IDEMPOTENT or k == TokenKind.TK_COMMUTATIVE or
         k == TokenKind.TK_ASSOCIATIVE or k == TokenKind.TK_MONOTONE or
         k == TokenKind.TK_INJECTIVE
@@ -329,6 +334,7 @@ export def isMemberName = fn (k: TokenKind): bool -> (
         k == TokenKind.TK_CONTINUE or k == TokenKind.TK_CALLING or k == TokenKind.TK_TYPE or
         k == TokenKind.TK_OVERLOAD or k == TokenKind.TK_AND or k == TokenKind.TK_OR or
         k == TokenKind.TK_NOT or k == TokenKind.TK_FOREVER or k == TokenKind.TK_LITERALLY or
+        k == TokenKind.TK_PARALLEL or
         k == TokenKind.TK_TRY or k == TokenKind.TK_CATCH or k == TokenKind.TK_FINALLY or
         k == TokenKind.TK_THROW or k == TokenKind.TK_VAR or k == TokenKind.TK_MOD or
         k == TokenKind.TK_MATCH or k == TokenKind.TK_CASE or k == TokenKind.TK_INIT

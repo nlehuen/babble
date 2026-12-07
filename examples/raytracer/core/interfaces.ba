@@ -48,7 +48,7 @@ export def AreaLight = record (
     )
 )
 
-export def Material = interface extends Describable (
+export def Material = interface extends Describable, Send, Sync (
     def scatter: fn (rIn: Ray, rec: HitRecord, rng: mut Rng): Scatter?
     def kind = fn (): string -> ("material")
 )
@@ -67,7 +67,7 @@ export def HitRecord = record (
     )
 )
 
-export def Hittable = interface extends Describable (
+export def Hittable = interface extends Describable, Send (
     ;; Closest hit of the ray with tmin < t < tmax, or null.
     def hit: fn (r: Ray, tmin: double, tmax: double): HitRecord?
     def boundingBox = fn (): AABB -> (AABB.empty)

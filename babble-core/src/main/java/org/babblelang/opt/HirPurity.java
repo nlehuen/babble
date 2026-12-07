@@ -148,6 +148,18 @@ public final class HirPurity {
                                             i.elseBranch(), module, visitingFns));
             case HirExpr.Match m -> isMatchPureNothrowTerminating(m, module, visitingFns);
             case HirExpr.Try t -> isTryPureNothrowTerminating(t, Set.of(), module, visitingFns);
+            case HirExpr.Parallel p -> {
+                boolean ok = true;
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    if (!isPureNothrowTerminating(br.value(), module, visitingFns)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                yield ok
+                        && (!p.hasJoin()
+                                || allPureNothrowTerminating(p.joinBody(), module, visitingFns));
+            }
             case HirExpr.Throw th -> false;
             case HirExpr.As a ->
                     a.targetDescriptor() == null
@@ -857,6 +869,15 @@ public final class HirPurity {
                 }
             }
             for (HirVar v : t.finallyDeclaredVars()) {
+                out.add(v.id());
+            }
+        } else if (expr instanceof HirExpr.Parallel p) {
+            for (HirExpr.ParallelBranch br : p.branches()) {
+                if (br.target() != null) {
+                    out.add(br.target().id());
+                }
+            }
+            for (HirVar v : p.joinDeclaredVars()) {
                 out.add(v.id());
             }
         }

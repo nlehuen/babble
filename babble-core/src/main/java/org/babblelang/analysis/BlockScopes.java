@@ -42,7 +42,8 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
         FUNCTION,
         DEFAULT,
         CLASS_BODY,
-        INIT_BODY
+        INIT_BODY,
+        PARALLEL
     }
 
     record PendingSuper(
@@ -1390,6 +1391,95 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     }
 
     @Override
+    public Void visitParallelExpression(BabbleParser.ParallelExpressionContext ctx) {
+        List<BabbleParser.DefExpressionContext> branchDefs = new ArrayList<>();
+        Set<String> seenNames = new HashSet<>();
+        int savedLoopDepth = loopDepth;
+        boolean savedInFinally = inFinally;
+        int savedFinallyLoopFloor = finallyLoopFloor;
+        ReturnTarget savedReturnTarget = returnTarget;
+        try {
+            for (BabbleParser.ExpressionContext stmt : ctx.parallelBlock.expression()) {
+                loopDepth = 0;
+                inFinally = false;
+                finallyLoopFloor = 0;
+                returnTarget = ReturnTarget.PARALLEL;
+                if (stmt instanceof BabbleParser.DefExpressionContext def) {
+                    if (def.VAR() != null) {
+                        throw error(
+                                "var is not allowed as a parallel branch binding: use def",
+                                def.VAR().getSymbol());
+                    }
+                    if (def.EXPORT() != null) {
+                        throw error(
+                                "export is not allowed inside parallel", def.EXPORT().getSymbol());
+                    }
+                    if (def.PRIVATE() != null) {
+                        throw error(
+                                "private is not allowed inside parallel",
+                                def.PRIVATE().getSymbol());
+                    }
+                    if (def.typeParameters() != null) {
+                        throw error(
+                                "Type parameters are not allowed on a parallel branch binding",
+                                def.typeParameters());
+                    }
+                    if (def.value == null) {
+                        throw error(
+                                "Declaration requires an initializer: " + def.name.getText(),
+                                def.name);
+                    }
+                    if (!seenNames.add(def.name.getText())) {
+                        throw error(
+                                "Duplicate parallel branch name: " + def.name.getText(), def.name);
+                    }
+                    branchDefs.add(def);
+                    inScope(
+                            ScopeNode.Kind.BLOCK,
+                            def.value,
+                            null,
+                            () -> {
+                                if (def.type() != null) {
+                                    visit(def.type());
+                                }
+                                visit(def.value);
+                            });
+                } else {
+                    inScope(ScopeNode.Kind.BLOCK, stmt, null, () -> visit(stmt));
+                }
+            }
+        } finally {
+            loopDepth = savedLoopDepth;
+            inFinally = savedInFinally;
+            finallyLoopFloor = savedFinallyLoopFloor;
+            returnTarget = savedReturnTarget;
+        }
+        if (ctx.joinBlock != null) {
+            inScope(
+                    ScopeNode.Kind.BLOCK,
+                    ctx.joinBlock,
+                    null,
+                    () -> {
+                        for (BabbleParser.DefExpressionContext def : branchDefs) {
+                            declare(def.name, def, true);
+                        }
+                        visitChildren(ctx.joinBlock);
+                    });
+        } else if (!branchDefs.isEmpty()) {
+            inScope(
+                    ScopeNode.Kind.BLOCK,
+                    ctx.parallelBlock,
+                    null,
+                    () -> {
+                        for (BabbleParser.DefExpressionContext def : branchDefs) {
+                            declare(def.name, def, true);
+                        }
+                    });
+        }
+        return null;
+    }
+
+    @Override
     public Void visitTryExpression(BabbleParser.TryExpressionContext ctx) {
         visit(ctx.tryBlock);
         for (BabbleParser.CatchClauseContext clause : ctx.catchClause()) {
@@ -1574,6 +1664,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             case BabbleParser.WhileExpressionContext ignored -> "while";
             case BabbleParser.ForExpressionContext ignored -> "for";
             case BabbleParser.TryExpressionContext ignored -> "try";
+            case BabbleParser.ParallelExpressionContext ignored -> "parallel";
             case BabbleParser.FunctionLiteralContext ignored -> "fn";
             case BabbleParser.ClassExpressionContext cls ->
                     cls.RECORD() != null ? "record" : "class";
@@ -1591,6 +1682,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
             case DEFAULT -> recordError("return in a parameter default", ctx);
             case CLASS_BODY -> recordError("return in a class body", ctx);
             case INIT_BODY -> recordError("return in an init constructor", ctx);
+            case PARALLEL -> recordError("Cannot return out of a parallel branch", ctx);
             case FUNCTION -> {
                 if (inFinally) {
                     recordError("Cannot return from a finally block", ctx);
@@ -1671,6 +1763,24 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
     public Void visitRecurse(BabbleParser.RecurseContext ctx) {
         if (returnTarget == ReturnTarget.INIT_BODY) {
             recordError("recurse cannot be used in an init constructor", ctx);
+            return null;
+        }
+        if (returnTarget == ReturnTarget.PARALLEL) {
+            ScopeNode s = current();
+            while (s != null && s.kind != ScopeNode.Kind.FUNCTION) {
+                if (s.kind == ScopeNode.Kind.INIT_BODY || s.kind == ScopeNode.Kind.INIT_BLOCK) {
+                    throw error("recurse cannot be used in an init constructor", ctx);
+                }
+                if (s.kind == ScopeNode.Kind.CLASS_BODY
+                        || s.kind == ScopeNode.Kind.INTERFACE_BODY) {
+                    throw error("recurse outside of a function", ctx);
+                }
+                s = s.parent;
+            }
+            if (s == null) {
+                throw error("recurse outside of a function", ctx);
+            }
+            occurrences.add(new Occurrence(ctx, "$recurse", current()));
             return null;
         }
         if (returnTarget != ReturnTarget.FUNCTION) {

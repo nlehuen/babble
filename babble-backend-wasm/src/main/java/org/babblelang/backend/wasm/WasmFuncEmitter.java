@@ -622,6 +622,7 @@ public final class WasmFuncEmitter {
             case HirExpr.While w -> controlTypes.emitWhile(w);
             case HirExpr.For f -> core.emitFor(f);
             case HirExpr.Try t -> controlTypes.emitTry(t);
+            case HirExpr.Parallel p -> controlTypes.emitParallel(p);
             case HirExpr.Break b -> controlTypes.emitBreak(b);
             case HirExpr.Continue c -> controlTypes.emitContinue();
             case HirExpr.Return r -> controlTypes.emitReturn(r);

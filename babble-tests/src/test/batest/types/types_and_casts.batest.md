@@ -225,7 +225,7 @@ def bad: fn (x: int) = print
 ```
 
 ```error
-Type error: expected (x: int): any?, got io (values: any?..., to: java.lang.Appendable = ...): null
+Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Case 19

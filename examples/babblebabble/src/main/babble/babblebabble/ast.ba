@@ -297,6 +297,12 @@ export def TryExpr = record (
     span: Span
 ) implements Expr ()
 
+export def ParallelExpr = record (
+    parallelBlock: BlockExpr,
+    joinBlock: BlockExpr?,
+    span: Span
+) implements Expr ()
+
 export def ClassExpr = record (
     isRecord: bool,
     params: list of ClassParamAst,

@@ -84,6 +84,7 @@ final class AxiomBuiltinParser {
                         }
                     }
                     case "nothrow" -> explicit.add(Effect.NOTHROW);
+                    case "threadsafe" -> explicit.add(Effect.THREADSAFE);
                     case "idempotent" -> explicit.add(Effect.IDEMPOTENT);
                     case "commutative" -> explicit.add(Effect.COMMUTATIVE);
                     case "associative" -> explicit.add(Effect.ASSOCIATIVE);
@@ -134,10 +135,14 @@ final class AxiomBuiltinParser {
 
         EffectSet effectSet;
         if (io) {
+            EnumSet<Effect> ioEffs =
+                    explicit.contains(Effect.THREADSAFE)
+                            ? EnumSet.of(Effect.THREADSAFE)
+                            : EnumSet.noneOf(Effect.class);
             effectSet =
                     new EffectSet(
-                            EnumSet.noneOf(Effect.class),
-                            EnumSet.noneOf(Effect.class),
+                            ioEffs,
+                            ioEffs,
                             mutThis,
                             !sharedThis,
                             sharedThis,
@@ -155,6 +160,9 @@ final class AxiomBuiltinParser {
             }
             if (!mutThis && !anyMutParam) {
                 effs.add(Effect.PURE);
+                if (!explicitVolatile) {
+                    effs.add(Effect.THREADSAFE);
+                }
             }
             effectSet = EffectSet.ofInferred(effs, mutThis, !sharedThis, uniqueRet, true);
             if (sharedThis) {

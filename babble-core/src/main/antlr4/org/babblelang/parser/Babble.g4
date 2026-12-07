@@ -20,10 +20,10 @@ coreTypeKeyword: coreScalarKeyword | coreCollectionKeyword | RANGE_KW | EXCEPTIO
 // while remaining an effect keyword after 'fn', 'init', and 'axiom ...: fn'.
 ident: ID | IO;
 
-effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW
+effectModifier: PURE | VOLATILE | IO | CONST | MUT | BORROWED | SHARED | NOTHROW | THREADSAFE
               | IDEMPOTENT | COMMUTATIVE | ASSOCIATIVE | MONOTONE | INJECTIVE;
 
-memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
+memberName: ID | coreTypeKeyword | effectModifier | AXIOM | RECORD | ENUM | OF | UNIQUE | IN | BREAK | CONTINUE | CALLING | TYPE | OVERLOAD | AND | OR | NOT | FOREVER | LITERALLY | PARALLEL | TRY | CATCH | FINALLY | THROW | VAR | MOD | MATCH | CASE | INIT;
 
 effectPrefix: effectWord+ callingClause?
             | callingClause;
@@ -94,6 +94,8 @@ nonOrExpr:
           // "literally (...)" keeps its block at its -O0 HIR under -O1/-O2 and makes its value
           // opaque to the optimizer (BIP048).
           | LITERALLY NL* block                               # literallyExpression
+          // Structured K-way fork-join parallelism (BIP043-D4).
+          | PARALLEL NL* parallelBlock=block (NL* THEN NL* joinBlock=block)? # parallelExpression
           | TRY NL* tryBlock=block
             ( (NL* catchClause)+ (NL* FINALLY NL* finallyBlock=block)?
             | NL* FINALLY NL* finallyBlock=block
@@ -347,6 +349,7 @@ VAR: 'var';
 RETURN: 'return';
 FOREVER: 'forever';
 LITERALLY: 'literally';
+PARALLEL: 'parallel';
 BREAK: 'break';
 CONTINUE: 'continue';
 TRY: 'try';
@@ -393,6 +396,7 @@ BORROWED: 'borrowed';
 SHARED: 'shared';
 UNIQUE: 'unique';
 NOTHROW: 'nothrow';
+THREADSAFE: 'threadsafe';
 IDEMPOTENT: 'idempotent';
 COMMUTATIVE: 'commutative';
 ASSOCIATIVE: 'associative';

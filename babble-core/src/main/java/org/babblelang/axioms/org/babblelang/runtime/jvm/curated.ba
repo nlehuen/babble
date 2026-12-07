@@ -125,6 +125,37 @@ axiom org.babblelang.runtime.jvm.LongRange: class notnull immutable (
     def of: fn fresh (start: long, end: long, inclusive: bool, step: long): org.babblelang.runtime.jvm.LongRange!
 )
 
+axiom org.babblelang.runtime.jvm.ParallelSupport: class notnull immutable () static (
+    def fillArray: fn of T threadsafe calling f (dst: mut any!, f: (java.util.function.IntFunction of T)!, threads: int, chunkSize: int): null
+    def fillList: fn of T threadsafe calling f (dst: mut (list of T)!, f: (java.util.function.IntFunction of T)!, threads: int, chunkSize: int): null
+    def filterArray: fn of T threadsafe fresh calling pred (arr: any!, pred: (java.util.function.Predicate of T)!, threads: int, chunkSize: int): (list of T)!
+    def filterIntRange: fn threadsafe fresh calling pred (r: (org.babblelang.runtime.jvm.Range of java.lang.Integer!)!, pred: java.util.function.IntPredicate!, threads: int, chunkSize: int): (list of java.lang.Integer!)!
+    def filterList: fn of T threadsafe fresh calling pred (xs: (list of T)!, pred: (java.util.function.Predicate of T)!, threads: int, chunkSize: int): (list of T)!
+    def filterRange: fn threadsafe fresh calling pred (start: int, end: int, pred: java.util.function.IntPredicate!, threads: int, chunkSize: int): (list of java.lang.Integer!)!
+    def forEachArray: fn of T threadsafe calling f (arr: any!, f: (java.util.function.Consumer of T)!, threads: int, chunkSize: int): null
+    def forEachIntRange: fn threadsafe calling f (r: (org.babblelang.runtime.jvm.Range of java.lang.Integer!)!, f: java.util.function.IntConsumer!, threads: int, chunkSize: int): null
+    def forEachList: fn of T threadsafe calling f (xs: (list of T)!, f: (java.util.function.Consumer of T)!, threads: int, chunkSize: int): null
+    def forEachMutArray: fn of T threadsafe shallow calling f (xs: mut any!, f: (java.util.function.Consumer of T)!, threads: int, chunkSize: int): null
+    def forEachMutList: fn of T threadsafe shallow calling f (xs: mut (list of T)!, f: (java.util.function.Consumer of T)!, threads: int, chunkSize: int): null
+    def forEachRange: fn threadsafe calling f (start: int, end: int, f: java.util.function.IntConsumer!, threads: int, chunkSize: int): null
+    def mapArray: fn of (T, U) threadsafe fresh calling f (arr: any!, f: (java.util.function.Function of (T, U))!, threads: int, chunkSize: int): (list of U)!
+    def mapInPlaceArray: fn of T threadsafe calling f (xs: mut any!, f: (java.util.function.Function of (T, T))!, threads: int, chunkSize: int): null
+    def mapInPlaceList: fn of T threadsafe calling f (xs: mut (list of T)!, f: (java.util.function.Function of (T, T))!, threads: int, chunkSize: int): null
+    def mapIntRange: fn of U threadsafe fresh calling f (r: (org.babblelang.runtime.jvm.Range of java.lang.Integer!)!, f: (java.util.function.IntFunction of U)!, threads: int, chunkSize: int): (list of U)!
+    def mapList: fn of (T, U) threadsafe fresh calling f (xs: (list of T)!, f: (java.util.function.Function of (T, U))!, threads: int, chunkSize: int): (list of U)!
+    def mapLongRange: fn of U threadsafe fresh calling f (start: long, end: long, f: (java.util.function.LongFunction of U)!, threads: int, chunkSize: int): (list of U)!
+    def mapLongRangeObj: fn of U threadsafe fresh calling f (r: (org.babblelang.runtime.jvm.Range of java.lang.Long!)!, f: (java.util.function.LongFunction of U)!, threads: int, chunkSize: int): (list of U)!
+    def mapRange: fn of U threadsafe fresh calling f (start: int, end: int, f: (java.util.function.IntFunction of U)!, threads: int, chunkSize: int): (list of U)!
+    def reduceArray: fn of (T, R) threadsafe calling (mapper, combine) (arr: any!, seed: R, mapper: (java.util.function.Function of (T, R))!, combine: (java.util.function.BiFunction of (R, R, R))!, threads: int, chunkSize: int): R
+    def reduceArrayDirect: fn of T threadsafe calling combine (arr: any!, seed: T, combine: (java.util.function.BiFunction of (T, T, T))!, threads: int, chunkSize: int): T
+    def reduceIntRange: fn of R threadsafe calling (mapper, combine) (r: (org.babblelang.runtime.jvm.Range of java.lang.Integer!)!, seed: R, mapper: (java.util.function.IntFunction of R)!, combine: (java.util.function.BiFunction of (R, R, R))!, threads: int, chunkSize: int): R
+    def reduceIntRangeDirect: fn threadsafe calling combine (r: (org.babblelang.runtime.jvm.Range of java.lang.Integer!)!, seed: int, combine: (java.util.function.BiFunction of (java.lang.Integer!, java.lang.Integer!, java.lang.Integer!))!, threads: int, chunkSize: int): java.lang.Integer!
+    def reduceList: fn of (T, R) threadsafe calling (mapper, combine) (xs: (list of T)!, seed: R, mapper: (java.util.function.Function of (T, R))!, combine: (java.util.function.BiFunction of (R, R, R))!, threads: int, chunkSize: int): R
+    def reduceListDirect: fn of T threadsafe calling combine (xs: (list of T)!, seed: T, combine: (java.util.function.BiFunction of (T, T, T))!, threads: int, chunkSize: int): T
+    def reduceRange: fn of R threadsafe calling (mapper, combine) (start: int, end: int, seed: R, mapper: (java.util.function.IntFunction of R)!, combine: (java.util.function.BiFunction of (R, R, R))!, threads: int, chunkSize: int): R
+    def reduceRangeDirect: fn threadsafe calling combine (start: int, end: int, seed: int, combine: (java.util.function.BiFunction of (java.lang.Integer!, java.lang.Integer!, java.lang.Integer!))!, threads: int, chunkSize: int): java.lang.Integer!
+)
+
 axiom org.babblelang.runtime.jvm.Range of T: class notnull immutable (
     def contains: fn (value: any?): bool
     def end: fn nothrow (): T

@@ -27,21 +27,32 @@ import org.babblelang.parser.BabbleParser;
 final class MemberTypes {
     private static final EffectSet ARRAY_SIZE_EFFECTS =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     false,
                     true,
                     false,
                     true);
     private static final EffectSet ARRAY_READ_EFFECTS =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                    EnumSet.of(
+                            Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
                     false,
                     true,
                     false,
                     true);
     private static final EffectSet ARRAY_PROTOCOL_EFFECTS =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     false,
                     true,
                     false,
@@ -299,7 +310,11 @@ final class MemberTypes {
         EffectSet pureNothrow = OperatorTypes.PURE_DET_NOTHROW;
         EffectSet pureMayThrow =
                 EffectSet.ofInferred(
-                        EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                        EnumSet.of(
+                                Effect.PURE,
+                                Effect.HERMETIC,
+                                Effect.DETERMINISTIC,
+                                Effect.THREADSAFE),
                         false,
                         false,
                         false,
@@ -743,14 +758,17 @@ final class MemberTypes {
      */
     void checkInterfaces() {
         for (TypeNode type : checker.pass.types) {
-            if (type.parents.isEmpty()) {
-                continue;
-            }
             List<Type.TypeVar> vars = checker.annotator.typeVarsOf(type);
             Type.Instance selfInst =
                     vars.isEmpty()
                             ? new Type.Instance(type.descriptor)
                             : new Type.Instance(type.descriptor, List.copyOf(vars));
+            if (!type.isInterface()) {
+                checkParallelMarkerConformance(type, selfInst);
+            }
+            if (type.parents.isEmpty()) {
+                continue;
+            }
             Map<String, TypeChecks.Provider> defaults = inheritedDefaults(type);
             Set<TypeNode> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             for (Object parent : type.parents) {
@@ -761,6 +779,30 @@ final class MemberTypes {
             if (!type.isInterface()) {
                 checkJavaInterfaceOverloads(type, selfInst, defaults);
             }
+        }
+    }
+
+    private void checkParallelMarkerConformance(TypeNode type, Type.Instance selfInst) {
+        if (type.descriptor.requiresSyncTransitive() && !checker.modalKinds.isSync(selfInst)) {
+            String bad = checker.modalKinds.firstNonSyncMember(type.descriptor);
+            String detail =
+                    bad != null
+                            ? "member '" + bad + "' is not Sync"
+                            : checker.capturesEnclosing(type.descriptor)
+                                    ? "captures enclosing state"
+                                    : "type parameters must be bounded by Sync";
+            checker.warn(type.name + " does not satisfy Sync: " + detail, type.ctx);
+            return;
+        }
+        if (type.descriptor.requiresSendTransitive() && !checker.modalKinds.isSend(selfInst)) {
+            String bad = checker.modalKinds.firstNonSendField(type.descriptor);
+            String detail =
+                    bad != null
+                            ? "field '" + bad + "' is not Send"
+                            : checker.capturesEnclosing(type.descriptor)
+                                    ? "captures enclosing state"
+                                    : "type parameters must be bounded by Send";
+            checker.warn(type.name + " does not satisfy Send: " + detail, type.ctx);
         }
     }
 

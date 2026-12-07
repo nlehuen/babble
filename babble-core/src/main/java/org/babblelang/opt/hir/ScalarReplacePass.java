@@ -520,6 +520,21 @@ public final class ScalarReplacePass implements HirPass {
                 }
                 verifyBodyStatements(t.finallyBody(), false, candidates, localLayouts, module, bad);
             }
+            case HirExpr.Parallel p -> {
+                Set<Integer> touched = new HashSet<>();
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    HirLiterally.collectVarIds(br.value(), touched);
+                }
+                for (Integer vid : touched) {
+                    if (candidates.containsKey(vid)) {
+                        bad.add(vid);
+                    }
+                }
+                if (p.hasJoin()) {
+                    verifyBodyStatements(
+                            p.joinBody(), valueUsed, candidates, localLayouts, module, bad);
+                }
+            }
             case HirExpr.Literally l -> {
                 // BIP048-D6: a record a literally (...) body touches escapes.
                 Set<Integer> touched = new HashSet<>();

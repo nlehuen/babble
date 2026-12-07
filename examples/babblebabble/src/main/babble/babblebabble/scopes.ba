@@ -191,6 +191,18 @@ def markTailExpr = fn volatile (e: ast.Expr, selfName: string?, inTail: bool, ta
         )
         return null
     )
+    if e is ast.ParallelExpr then (
+        markTailExpr(e.parallelBlock, selfName, false, tailSpans)
+        if e.joinBlock != null then (
+            def eff: string? = if selfName != null and exprShadowsName(e.parallelBlock.exprs, selfName) then (
+                null
+            ) else (
+                selfName
+            )
+            markTailExpr(e.joinBlock!, eff, inTail, tailSpans)
+        )
+        return null
+    )
     if e is ast.CallExpr then (
         if inTail then (
             def callee = e.callee

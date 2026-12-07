@@ -707,6 +707,7 @@ public final class HirTryNormalize {
         }
         return switch (expr) {
             case HirExpr.Try t -> true;
+            case HirExpr.Parallel p -> p.hasJoin() && anyContainsTry(p.joinBody());
             case HirExpr.Const c -> false;
             case HirExpr.IntParseFallback f -> false;
             case HirExpr.CoreCollectionRef cr -> false;

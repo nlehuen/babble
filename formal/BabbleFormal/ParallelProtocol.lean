@@ -1,6 +1,6 @@
 /-
   BabbleFormal.ParallelProtocol
-  Formal state-machine verification of BIP043's runtime execution protocol (BIP046-P4):
+  Formal state-machine verification of BIP043's runtime execution protocol (BIP046-I4):
     - Adaptive dynamic chunk claiming (`nextIdx` cursor advancing by `chunkSize > 0`)
     - Fail-fast sibling cancellation (`cancelled` flag + `firstError`)
     - Structured lifetime (parent waits until all `w` workers reach terminal state)

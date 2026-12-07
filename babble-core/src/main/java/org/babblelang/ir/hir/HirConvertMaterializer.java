@@ -445,6 +445,34 @@ final class HirConvertMaterializer {
                                 f.meta());
             }
             case HirExpr.Try t -> materializeTry(t);
+            case HirExpr.Parallel p -> {
+                List<HirExpr.ParallelBranch> nbrs = null;
+                for (int idx = 0; idx < p.branches().size(); idx++) {
+                    HirExpr.ParallelBranch br = p.branches().get(idx);
+                    HirExpr nv = materializeExpr(br.value());
+                    if (br.target() != null && !alwaysExits(nv)) {
+                        nv = wrapConvert(nv, br.target().primitiveKind());
+                    }
+                    if (nv != br.value()) {
+                        if (nbrs == null) {
+                            nbrs = new ArrayList<>(p.branches());
+                        }
+                        nbrs.set(idx, new HirExpr.ParallelBranch(br.name(), br.target(), nv));
+                    }
+                }
+                List<HirExpr> njb =
+                        p.hasJoin() ? materializeList(p.joinBody(), true) : p.joinBody();
+                yield (nbrs == null && njb == p.joinBody())
+                        ? p
+                        : new HirExpr.Parallel(
+                                nbrs != null ? nbrs : p.branches(),
+                                njb,
+                                p.joinDeclaredVars(),
+                                p.joinOpensNamespaceScope(),
+                                p.joinDeclaredNames(),
+                                p.hasJoin(),
+                                p.meta());
+            }
             case HirExpr.Return r -> {
                 HirExpr nv = materializeExpr(r.value());
                 ExprMeta meta = r.meta();

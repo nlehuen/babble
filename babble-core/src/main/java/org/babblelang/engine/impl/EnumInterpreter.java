@@ -43,7 +43,7 @@ final class EnumInterpreter {
         BabbleClass enumClass =
                 Classes.newClass(
                         shape,
-                        interp.namespace,
+                        interp.namespace(),
                         Arguments.NONE,
                         org.babblelang.runtime.jvm.EnumRuntime.CANNOT_INSTANTIATE,
                         interfaces,
@@ -67,7 +67,7 @@ final class EnumInterpreter {
         // Next evaluate canonical constants and aliases in declaration order.
         List<InterpretedEnumConstant> canonical = new ArrayList<>();
         Map<String, InterpretedEnumConstant> byName = new LinkedHashMap<>();
-        Namespace initScope = Classes.staticScope(interp.namespace, enumClass);
+        Namespace initScope = Classes.staticScope(interp.namespace(), enumClass);
 
         int ordinal = 0;
         for (BabbleParser.DefExpressionContext def : constantDefs) {
@@ -82,12 +82,12 @@ final class EnumInterpreter {
             }
             Object val = null;
             if (hasValue) {
-                Namespace saved = interp.namespace;
-                interp.namespace = initScope;
+                Namespace saved = interp.namespace();
+                interp.setNamespace(initScope);
                 try {
                     val = interp.widen(def.value, interp.visit(def.value));
                 } finally {
-                    interp.namespace = saved;
+                    interp.setNamespace(saved);
                 }
                 for (InterpretedEnumConstant prev : canonical) {
                     if (Operators.equal(prev.value(), val)) {

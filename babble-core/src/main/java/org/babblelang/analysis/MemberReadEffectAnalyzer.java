@@ -76,16 +76,19 @@ final class MemberReadEffectAnalyzer {
         }
         if (recvType instanceof Type.ClassValue cv) {
             TypeDescriptor.Member sm = cv.descriptor().statics.get(fieldName);
-            if (sm != null
-                    && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
-                w.accum.deterministic = false;
-            }
             Capability staticCap = ec.staticFieldCap(cv.descriptor().id, fieldName);
             if (staticCap == null) {
                 staticCap =
                         sm != null && sm.capability != null
                                 ? sm.capability
                                 : Capability.CONST_SHARED;
+            }
+            if (sm != null
+                    && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
+                w.accum.deterministic = false;
+            }
+            if (sm != null && (sm.isMutable() || !ec.host.isQualSync(resType, staticCap))) {
+                w.accum.markNonThreadsafe("reads non-Sync static member '" + fieldName + "'");
             }
             return EvalResult.of(
                     immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,
@@ -95,6 +98,9 @@ final class MemberReadEffectAnalyzer {
             boolean immExport = ec.host.isModuleExportImmutable(mod.module(), fieldName, resType);
             if (!immExport) {
                 w.accum.deterministic = false;
+                if (!ec.host.isSync(resType)) {
+                    w.accum.markNonThreadsafe("reads mutable module export '" + fieldName + "'");
+                }
             }
             return EvalResult.of(
                     immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,

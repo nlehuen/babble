@@ -251,6 +251,33 @@ final class HirNarrowAnnotator {
             }
             case HirExpr.Match m -> annotateMatch(m, env);
             case HirExpr.Try t -> annotateTry(t, env);
+            case HirExpr.Parallel p -> {
+                List<HirExpr.ParallelBranch> nbrs = null;
+                for (int idx = 0; idx < p.branches().size(); idx++) {
+                    HirExpr.ParallelBranch br = p.branches().get(idx);
+                    Map<Integer, NarrowBinding> brEnv = new HashMap<>(env);
+                    HirExpr nv = annotateExpr(br.value(), brEnv);
+                    if (nv != br.value()) {
+                        if (nbrs == null) {
+                            nbrs = new ArrayList<>(p.branches());
+                        }
+                        nbrs.set(idx, new HirExpr.ParallelBranch(br.name(), br.target(), nv));
+                    }
+                }
+                Map<Integer, NarrowBinding> joinEnv = new HashMap<>(env);
+                List<HirExpr> njb = annotateList(p.joinBody(), joinEnv);
+                invalidateMutated(p, env);
+                yield (nbrs == null && njb == p.joinBody())
+                        ? p
+                        : new HirExpr.Parallel(
+                                nbrs != null ? nbrs : p.branches(),
+                                njb,
+                                p.joinDeclaredVars(),
+                                p.joinOpensNamespaceScope(),
+                                p.joinDeclaredNames(),
+                                p.hasJoin(),
+                                p.meta());
+            }
             case HirExpr.Block b -> {
                 Map<Integer, NarrowBinding> inner = new HashMap<>(env);
                 List<HirExpr> ns = annotateList(b.statements(), inner);

@@ -712,7 +712,8 @@ public final class BytecodeEffectAnalyzer {
                                         Effect.PURE,
                                         Effect.HERMETIC,
                                         Effect.DETERMINISTIC,
-                                        Effect.NOTHROW),
+                                        Effect.NOTHROW,
+                                        Effect.THREADSAFE),
                                 false,
                                 !isStatic,
                                 false,
@@ -1156,6 +1157,9 @@ public final class BytecodeEffectAnalyzer {
             if (nothrow) {
                 effs.add(Effect.NOTHROW);
             }
+            if (!mutReceiver && !anyMutParam && deterministic) {
+                effs.add(Effect.THREADSAFE);
+            }
             boolean isFresh = hasObjectReturn && allReturnsFresh;
             boolean isView = hasObjectReturn && allReturnsAliasThis && !mutReceiver;
             boolean isShallow = mutReceiver && !anyMutParam && !touchedStoredElemCall;
@@ -1215,7 +1219,8 @@ public final class BytecodeEffectAnalyzer {
                                         Effect.PURE,
                                         Effect.HERMETIC,
                                         Effect.DETERMINISTIC,
-                                        Effect.NOTHROW),
+                                        Effect.NOTHROW,
+                                        Effect.THREADSAFE),
                                 false,
                                 true,
                                 true,

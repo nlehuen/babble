@@ -85,6 +85,12 @@ public final class TypedTreeWalk {
                 }
                 acceptIfNonNull(t.finallyBody(), visitor);
             }
+            case TypedExpr.Parallel p -> {
+                for (TypedExpr.ParallelBranch b : p.branches()) {
+                    acceptIfNonNull(b.value(), visitor);
+                }
+                acceptIfNonNull(p.joinBlock(), visitor);
+            }
             case TypedExpr.Throw th -> acceptIfNonNull(th.value(), visitor);
             case TypedExpr.Match m -> {
                 acceptIfNonNull(m.scrutinee(), visitor);

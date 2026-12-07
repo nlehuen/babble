@@ -183,4 +183,16 @@ export def Camera = class (
         )
         null
     )
+
+    ;; Renders one scanline deterministically into a fresh packed-RGB int array.
+    ;; Pure and automatically threadsafe for zero-overhead std/parallel.map rendering (BIP043).
+    def renderRowRgb = fn (j: int, world: Hittable, seed: int): mut unique array of int -> (
+        def row = array of int (this.imageWidth)
+        def rng = Rng.forRow(seed, j)
+        for i in 0..<this.imageWidth then (
+            def c: Vec3 = this.renderPixel(i, j, world, rng)
+            row.set(i, color.packRgb(color.toByte(c.x), color.toByte(c.y), color.toByte(c.z)))
+        )
+        row
+    )
 )

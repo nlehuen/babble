@@ -188,6 +188,54 @@ public final class TypeDescriptor {
     /** Resolved parents: {@link TypeDescriptor} interfaces or Java interface {@link Class}es. */
     public final List<Object> parents = new ArrayList<>();
 
+    /**
+     * Erased {@code Send}/{@code Sync} marker obligations declared via {@code extends}/{@code
+     * implements} ({@code BIP043-D2}).
+     */
+    public boolean requiresSend;
+
+    public boolean requiresSync;
+
+    public boolean requiresSendTransitive() {
+        return requiresSendTransitive(
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+    }
+
+    private boolean requiresSendTransitive(Set<TypeDescriptor> seen) {
+        if (!seen.add(this)) {
+            return false;
+        }
+        if (requiresSend || requiresSync) {
+            return true;
+        }
+        for (Object p : parents) {
+            if (p instanceof TypeDescriptor pd && pd.requiresSendTransitive(seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean requiresSyncTransitive() {
+        return requiresSyncTransitive(
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+    }
+
+    private boolean requiresSyncTransitive(Set<TypeDescriptor> seen) {
+        if (!seen.add(this)) {
+            return false;
+        }
+        if (requiresSync) {
+            return true;
+        }
+        for (Object p : parents) {
+            if (p instanceof TypeDescriptor pd && pd.requiresSyncTransitive(seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** For interfaces: the defaults it provides, its own and inherited ones. */
     public Map<String, DefaultProvider> defaults;
 

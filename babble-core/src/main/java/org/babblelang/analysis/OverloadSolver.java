@@ -724,6 +724,12 @@ final class OverloadSolver {
         if (ca == null || cb == null) {
             return false;
         }
+        if ((org.babblelang.runtime.jvm.Range.class.isAssignableFrom(ca)
+                        && java.util.Collection.class.isAssignableFrom(cb))
+                || (org.babblelang.runtime.jvm.Range.class.isAssignableFrom(cb)
+                        && java.util.Collection.class.isAssignableFrom(ca))) {
+            return false;
+        }
         return (ca.isInterface() && cb.isInterface())
                 || (ca.isInterface() && !Modifier.isFinal(cb.getModifiers()))
                 || (cb.isInterface() && !Modifier.isFinal(ca.getModifiers()));

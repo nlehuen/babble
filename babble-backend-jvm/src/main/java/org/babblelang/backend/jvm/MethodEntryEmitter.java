@@ -50,6 +50,10 @@ final class MethodEntryEmitter {
         this.emitter = emitter;
     }
 
+    void schedulePending(Runnable task) {
+        pendingMethods.add(task);
+    }
+
     void drainPendingMethods() {
         while (!pendingMethods.isEmpty()) {
             pendingMethods.poll().run();

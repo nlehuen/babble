@@ -381,6 +381,20 @@ public final class Liveness {
                 yield transfer(th.value(), target);
             }
             case TypedExpr.Try t -> transferTry(t, out);
+            case TypedExpr.Parallel p -> {
+                BitSet liveAfterBranches =
+                        p.joinBlock() != null ? transfer(p.joinBlock(), out) : copy(out);
+                for (TypedExpr.ParallelBranch b : p.branches()) {
+                    if (b.target() != null) {
+                        kill(liveAfterBranches, b.target());
+                    }
+                }
+                BitSet union = copy(liveAfterBranches);
+                for (TypedExpr.ParallelBranch b : p.branches()) {
+                    union.or(transfer(b.value(), liveAfterBranches));
+                }
+                yield union;
+            }
             case TypedExpr.Match m -> transferMatch(m, out);
             case TypedExpr.In inExpr -> {
                 BitSet beforeRight = transfer(inExpr.right(), out);

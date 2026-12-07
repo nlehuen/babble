@@ -374,13 +374,54 @@ final class TypeChecks {
     }
 
     private void resolveParents(TypeNode type) {
+        List<BabbleParser.TypeContext> runtimeParents = new ArrayList<>(type.parentTypes.size());
         for (BabbleParser.TypeContext parentType : type.parentTypes) {
+            String marker = parallelMarkerName(parentType, type.scope);
+            if (marker != null) {
+                BabbleParser.SimpleTypeContext simple = ScopeAnalysis.simpleType(parentType);
+                if (simple != null && simple.OF() != null) {
+                    throw new AnalysisException(
+                            "Wrong number of type arguments: " + marker + " takes 0",
+                            parentType.getStart().getLine());
+                }
+                if ("Send".equals(marker)) {
+                    type.descriptor.requiresSend = true;
+                } else {
+                    type.descriptor.requiresSend = true;
+                    type.descriptor.requiresSync = true;
+                }
+                continue;
+            }
             Object parent = resolveType(parentType, type.scope, type.isInterface());
             if (parent instanceof TypeNode node && !node.isInterface()) {
                 throw notStatic(parentType);
             }
             type.addParent(parent);
+            runtimeParents.add(parentType);
         }
+        if (runtimeParents.size() != type.parentTypes.size()) {
+            type.parentTypes = List.copyOf(runtimeParents);
+        }
+    }
+
+    /**
+     * Returns {@code "Send"} or {@code "Sync"} when {@code type} names an unshadowed erased
+     * parallelism marker ({@code BIP043}), otherwise {@code null}.
+     */
+    String parallelMarkerName(BabbleParser.TypeContext type, ScopeNode scope) {
+        BabbleParser.SimpleTypeContext simple = ScopeAnalysis.simpleType(type);
+        if (simple == null) {
+            return null;
+        }
+        List<String> path = ScopeAnalysis.simpleTypePath(simple);
+        if (path.size() != 1) {
+            return null;
+        }
+        String name = path.get(0);
+        if (!"Send".equals(name) && !"Sync".equals(name)) {
+            return null;
+        }
+        return resolveName(name, scope) == null ? name : null;
     }
 
     // ---------------------------------------------------------------- defaults and requirements

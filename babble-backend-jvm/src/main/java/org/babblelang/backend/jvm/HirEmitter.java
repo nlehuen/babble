@@ -70,6 +70,7 @@ final class HirEmitter {
     final ControlAndOpEmitter controlOps;
     final MatchEmitter matchEmitter;
     final CallEmitter calls;
+    final ParallelEmitter parallelEmitter;
 
     private final Map<Integer, InterfaceGen> interfaceGens = new LinkedHashMap<>();
     private final Map<String, InterfaceGen> interfaceGensByTypeId = new LinkedHashMap<>();
@@ -116,6 +117,7 @@ final class HirEmitter {
         this.controlOps = new ControlAndOpEmitter(this);
         this.matchEmitter = new MatchEmitter(this);
         this.calls = new CallEmitter(this);
+        this.parallelEmitter = new ParallelEmitter(this);
     }
 
     org.babblelang.common.DebugIndex debugIndex() {
@@ -594,6 +596,7 @@ final class HirEmitter {
             case HirExpr.While w -> controlOps.loops.emitWhile(w);
             case HirExpr.For f -> controlOps.loops.emitFor(f);
             case HirExpr.Try t -> controlOps.tryCatch.emitTry(t);
+            case HirExpr.Parallel p -> parallelEmitter.emitParallel(p);
             case HirExpr.Break b -> controlOps.loops.emitBreak(b, true);
             case HirExpr.Continue c -> controlOps.loops.emitContinue(c, true);
             case HirExpr.Return r -> controlOps.tryCatch.emitReturn(r, true);

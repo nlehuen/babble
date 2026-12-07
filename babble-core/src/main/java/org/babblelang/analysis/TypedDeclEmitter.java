@@ -196,7 +196,14 @@ final class TypedDeclEmitter {
         }
         List<TypedTypeRef> out = new ArrayList<>(typeList.type().size());
         for (BabbleParser.TypeContext t : typeList.type()) {
-            out.add(buildTypeRef(t, t));
+            TypedTypeRef ref = buildTypeRef(t, t);
+            if (ref != null
+                    && ref.rootBinding() == null
+                    && ref.path().size() == 1
+                    && ("Send".equals(ref.path().get(0)) || "Sync".equals(ref.path().get(0)))) {
+                continue;
+            }
+            out.add(ref);
         }
         return out;
     }

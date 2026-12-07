@@ -25,7 +25,12 @@ final class EnumChecker {
 
     static final EffectSet PURE_NOTHROW_TERMINATING =
             new EffectSet(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
                     false,
                     false,
@@ -39,7 +44,8 @@ final class EnumChecker {
 
     static final EffectSet PURE_TERMINATING =
             new EffectSet(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                    EnumSet.of(
+                            Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
                     EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
                     false,
                     false,

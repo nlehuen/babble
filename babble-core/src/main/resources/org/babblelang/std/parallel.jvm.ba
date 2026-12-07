@@ -1,0 +1,491 @@
+;; Layer 3: JVM Overlay for std/parallel (BIP043-I5).
+;; Backed by org.babblelang.runtime.jvm.ParallelSupport + PlatformRuntime adaptive chunking.
+;; Exports the exact same signatures as portable std/parallel.ba.
+
+def ParallelSupport = import("org.babblelang.runtime.jvm").ParallelSupport
+
+;; --- map ---
+
+def mapRange = fn of (U: Send) threadsafe calling f (
+    r: range of int,
+    f: fn threadsafe (int): shared U,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of U -> (
+    ParallelSupport.mapIntRange(r, f, threads, chunkSize)
+)
+
+def mapLongRange = fn of (U: Send) threadsafe calling f (
+    r: range of long,
+    f: fn threadsafe (long): shared U,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of U -> (
+    ParallelSupport.mapLongRangeObj(r, f, threads, chunkSize)
+)
+
+def mapList = fn of (T: Sync, U: Send) threadsafe calling f (
+    xs: list of T,
+    f: fn threadsafe (T): shared U,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of U -> (
+    ParallelSupport.mapList(xs, f, threads, chunkSize)
+)
+
+def mapArray = fn of (T: Sync, U: Send) threadsafe calling f (
+    arr: array of T,
+    f: fn threadsafe (T): shared U,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+def mapIntArray = fn of (U: Send) threadsafe calling f (
+    arr: array of int,
+    f: fn threadsafe (int): shared U,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+def mapLongArray = fn of (U: Send) threadsafe calling f (
+    arr: array of long,
+    f: fn threadsafe (long): shared U,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+def mapDoubleArray = fn of (U: Send) threadsafe calling f (
+    arr: array of double,
+    f: fn threadsafe (double): shared U,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of U -> (
+    ParallelSupport.mapArray(arr, f, threads, chunkSize)
+)
+
+export def mapLong = mapLongRange
+
+export def map = overload (mapRange, mapList, mapArray, mapIntArray, mapLongArray, mapDoubleArray)
+
+;; --- filter ---
+
+def filterRange = fn threadsafe calling pred (
+    r: range of int,
+    pred: fn threadsafe (int): bool,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of int -> (
+    ParallelSupport.filterIntRange(r, pred, threads, chunkSize)
+)
+
+def filterList = fn of (T: Send & Sync) threadsafe calling pred (
+    xs: list of shared T,
+    pred: fn threadsafe (T): bool,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of T -> (
+    ParallelSupport.filterList(xs, pred, threads, chunkSize)
+)
+
+def filterArray = fn of (T: Send & Sync) threadsafe calling pred (
+    arr: array of shared T,
+    pred: fn threadsafe (T): bool,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of T -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+def filterIntArray = fn threadsafe calling pred (
+    arr: array of int,
+    pred: fn threadsafe (int): bool,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of int -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+def filterLongArray = fn threadsafe calling pred (
+    arr: array of long,
+    pred: fn threadsafe (long): bool,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of long -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+def filterDoubleArray = fn threadsafe calling pred (
+    arr: array of double,
+    pred: fn threadsafe (double): bool,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut unique list of double -> (
+    ParallelSupport.filterArray(arr, pred, threads, chunkSize)
+)
+
+export def filter = overload (
+    filterRange,
+    filterList,
+    filterArray,
+    filterIntArray,
+    filterLongArray,
+    filterDoubleArray
+)
+
+;; --- reduce ---
+
+def reduceRangeDirect = fn threadsafe calling combine (
+    r: range of int,
+    seed: int,
+    combine: fn threadsafe associative (int, int): int,
+    threads: int = 0,
+    chunkSize: int = 0
+): int -> (
+    ParallelSupport.reduceIntRangeDirect(r, seed, combine, threads, chunkSize)
+)
+
+def reduceListDirect = fn of (T: Send & Sync) threadsafe calling combine (
+    xs: list of T,
+    seed: T,
+    combine: fn threadsafe associative (T, T): T,
+    threads: int = 0,
+    chunkSize: int = 0
+): T -> (
+    ParallelSupport.reduceListDirect(xs, seed, combine, threads, chunkSize)
+)
+
+def reduceArrayDirect = fn of (T: Send & Sync) threadsafe calling combine (
+    arr: array of T,
+    seed: T,
+    combine: fn threadsafe associative (T, T): T,
+    threads: int = 0,
+    chunkSize: int = 0
+): T -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+def reduceIntArrayDirect = fn threadsafe calling combine (
+    arr: array of int,
+    seed: int,
+    combine: fn threadsafe associative (int, int): int,
+    threads: int = 0,
+    chunkSize: int = 0
+): int -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+def reduceLongArrayDirect = fn threadsafe calling combine (
+    arr: array of long,
+    seed: long,
+    combine: fn threadsafe associative (long, long): long,
+    threads: int = 0,
+    chunkSize: int = 0
+): long -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+def reduceDoubleArrayDirect = fn threadsafe calling combine (
+    arr: array of double,
+    seed: double,
+    combine: fn threadsafe associative (double, double): double,
+    threads: int = 0,
+    chunkSize: int = 0
+): double -> (
+    ParallelSupport.reduceArrayDirect(arr, seed, combine, threads, chunkSize)
+)
+
+def reduceRange = fn of (R: Send) threadsafe calling (mapper, combine) (
+    r: range of int,
+    seed: R,
+    mapper: fn threadsafe (int): R,
+    combine: fn threadsafe associative (R, R): R,
+    threads: int = 0,
+    chunkSize: int = 0
+): R -> (
+    ParallelSupport.reduceIntRange(r, seed, mapper, combine, threads, chunkSize)
+)
+
+def reduceList = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
+    xs: list of T,
+    seed: R,
+    mapper: fn threadsafe (T): R,
+    combine: fn threadsafe associative (R, R): R,
+    threads: int = 0,
+    chunkSize: int = 0
+): R -> (
+    ParallelSupport.reduceList(xs, seed, mapper, combine, threads, chunkSize)
+)
+
+def reduceArray = fn of (T: Sync, R: Send) threadsafe calling (mapper, combine) (
+    arr: array of T,
+    seed: R,
+    mapper: fn threadsafe (T): R,
+    combine: fn threadsafe associative (R, R): R,
+    threads: int = 0,
+    chunkSize: int = 0
+): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+def reduceIntArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+    arr: array of int,
+    seed: R,
+    mapper: fn threadsafe (int): R,
+    combine: fn threadsafe associative (R, R): R,
+    threads: int = 0,
+    chunkSize: int = 0
+): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+def reduceLongArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+    arr: array of long,
+    seed: R,
+    mapper: fn threadsafe (long): R,
+    combine: fn threadsafe associative (R, R): R,
+    threads: int = 0,
+    chunkSize: int = 0
+): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+def reduceDoubleArray = fn of (R: Send) threadsafe calling (mapper, combine) (
+    arr: array of double,
+    seed: R,
+    mapper: fn threadsafe (double): R,
+    combine: fn threadsafe associative (R, R): R,
+    threads: int = 0,
+    chunkSize: int = 0
+): R -> (
+    ParallelSupport.reduceArray(arr, seed, mapper, combine, threads, chunkSize)
+)
+
+export def reduce = overload (
+    reduceRangeDirect,
+    reduceListDirect,
+    reduceArrayDirect,
+    reduceIntArrayDirect,
+    reduceLongArrayDirect,
+    reduceDoubleArrayDirect,
+    reduceRange,
+    reduceList,
+    reduceArray,
+    reduceIntArray,
+    reduceLongArray,
+    reduceDoubleArray
+)
+
+;; --- forEach ---
+
+def forEachRange = fn io threadsafe calling f (
+    r: range of int,
+    f: fn io threadsafe (int): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.forEachIntRange(r, f, threads, chunkSize)
+    null
+)
+
+def forEachList = fn of (T: Sync) io threadsafe calling f (
+    xs: list of T,
+    f: fn io threadsafe (T): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.forEachList(xs, f, threads, chunkSize)
+    null
+)
+
+def forEachArray = fn of (T: Sync) io threadsafe calling f (
+    arr: array of T,
+    f: fn io threadsafe (T): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+    null
+)
+
+def forEachIntArray = fn io threadsafe calling f (
+    arr: array of int,
+    f: fn io threadsafe (int): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+    null
+)
+
+def forEachLongArray = fn io threadsafe calling f (
+    arr: array of long,
+    f: fn io threadsafe (long): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+    null
+)
+
+def forEachDoubleArray = fn io threadsafe calling f (
+    arr: array of double,
+    f: fn io threadsafe (double): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.forEachArray(arr, f, threads, chunkSize)
+    null
+)
+
+export def forEach = overload (
+    forEachRange,
+    forEachList,
+    forEachArray,
+    forEachIntArray,
+    forEachLongArray,
+    forEachDoubleArray
+)
+
+;; --- fill ---
+
+def fillList = fn of (T: Send) threadsafe calling f (
+    dst: mut list of T,
+    f: fn threadsafe (int): shared T,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.fillList(dst, f, threads, chunkSize)
+    null
+)
+
+def fillArray = fn of (T: Send) threadsafe calling f (
+    dst: mut array of T,
+    f: fn threadsafe (int): shared T,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+    null
+)
+
+def fillIntArray = fn threadsafe calling f (
+    dst: mut array of int,
+    f: fn threadsafe (int): int,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+    null
+)
+
+def fillLongArray = fn threadsafe calling f (
+    dst: mut array of long,
+    f: fn threadsafe (int): long,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+    null
+)
+
+def fillDoubleArray = fn threadsafe calling f (
+    dst: mut array of double,
+    f: fn threadsafe (int): double,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.fillArray(dst, f, threads, chunkSize)
+    null
+)
+
+export def fill = overload (fillList, fillArray, fillIntArray, fillLongArray, fillDoubleArray)
+
+;; --- mapInPlace ---
+
+def mapInPlaceList = fn of (T: Send & Sync) threadsafe calling f (
+    xs: mut list of T,
+    f: fn threadsafe (T): shared T,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.mapInPlaceList(xs, f, threads, chunkSize)
+    null
+)
+
+def mapInPlaceArray = fn of (T: Send & Sync) threadsafe calling f (
+    xs: mut array of T,
+    f: fn threadsafe (T): shared T,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+    null
+)
+
+def mapInPlaceIntArray = fn threadsafe calling f (
+    xs: mut array of int,
+    f: fn threadsafe (int): int,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+    null
+)
+
+def mapInPlaceLongArray = fn threadsafe calling f (
+    xs: mut array of long,
+    f: fn threadsafe (long): long,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+    null
+)
+
+def mapInPlaceDoubleArray = fn threadsafe calling f (
+    xs: mut array of double,
+    f: fn threadsafe (double): double,
+    threads: int = 0,
+    chunkSize: int = 0
+): null -> (
+    ParallelSupport.mapInPlaceArray(xs, f, threads, chunkSize)
+    null
+)
+
+export def mapInPlace = overload (
+    mapInPlaceList,
+    mapInPlaceArray,
+    mapInPlaceIntArray,
+    mapInPlaceLongArray,
+    mapInPlaceDoubleArray
+)
+
+;; --- forEachMut ---
+
+def forEachMutList = fn of (T: Send) threadsafe calling f (
+    xs: mut unique list of mut T,
+    f: fn threadsafe (mut T): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut shared list of mut T -> (
+    ParallelSupport.forEachMutList(xs, f, threads, chunkSize)
+    xs
+)
+
+def forEachMutArray = fn of (T: Send) threadsafe calling f (
+    xs: mut unique array of mut T,
+    f: fn threadsafe (mut T): any?,
+    threads: int = 0,
+    chunkSize: int = 0
+): mut shared array of mut T -> (
+    ParallelSupport.forEachMutArray(xs, f, threads, chunkSize)
+    xs
+)
+
+export def forEachMut = overload (forEachMutList, forEachMutArray)

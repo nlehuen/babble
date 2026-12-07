@@ -180,7 +180,8 @@ final class TypeChecker {
                         @Override
                         public boolean isJavaMethodMut(
                                 Class<?> owner, java.lang.reflect.Method method) {
-                            return isJavaMethodMutForVariance(owner, method);
+                            return JavaEffectResolver.isJavaMethodMutForVariance(
+                                    pass.hostEffects, owner, method);
                         }
                     });
     final TypeAlgebra algebra =
@@ -220,6 +221,16 @@ final class TypeChecker {
                         @Override
                         public boolean isDeeplyImmutable(Type type) {
                             return TypeChecker.this.isDeeplyImmutable(type);
+                        }
+
+                        @Override
+                        public boolean isSend(Type type) {
+                            return modalKinds.isSend(type);
+                        }
+
+                        @Override
+                        public boolean isSync(Type type) {
+                            return modalKinds.isSync(type);
                         }
 
                         @Override
@@ -364,28 +375,8 @@ final class TypeChecker {
         return memberType(owner, member, true);
     }
 
-    private boolean isJavaMethodMutForVariance(Class<?> owner, java.lang.reflect.Method method) {
-        if (method.isAnnotationPresent(org.babblelang.effects.Mut.class)) {
-            return true;
-        }
-        AxiomData.MemberAxiom ax =
-                pass.hostEffects.builtinAxioms().methodAxiom(owner, method.getName(), method);
-        if (ax != null && !ax.inferredEffects()) {
-            return ax.effects().mutThis();
-        }
-        if (pass.hostEffects.bytecodeEffectAnalysis()) {
-            BytecodeEffectAnalyzer.Result r =
-                    BytecodeEffectAnalyzer.analyze(
-                            method,
-                            pass.hostEffects.builtinAxioms(),
-                            pass.hostEffects.classLoader());
-            return !r.effects().isUnconstrained() && r.effects().mutThis();
-        }
-        return false;
-    }
-
-    /** Deep immutability, by mode crossing (BIP027-I5): what the effect checker also asks. */
-    private final ModalKindTable modalKinds =
+    /** Deep immutability and Send/Sync mode crossing (BIP027-I5, BIP043). */
+    final ModalKindTable modalKinds =
             new ModalKindTable(
                     cls ->
                             effectChecker != null

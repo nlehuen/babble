@@ -363,6 +363,14 @@ final class TailCalls {
                     walkBlock(fn, t.finallyBody(), false, true);
                 }
             }
+            case TypedExpr.Parallel p -> {
+                for (TypedExpr.ParallelBranch b : p.branches()) {
+                    walkStatement(fn, b.value(), false, true);
+                }
+                if (p.joinBlock() != null) {
+                    walkBlock(fn, p.joinBlock(), clean, inHandler);
+                }
+            }
             case TypedExpr.Return r -> walkStatement(fn, r.value(), !inHandler, inHandler);
             case TypedExpr.Forever f -> walkStatement(fn, f.body(), clean, inHandler);
             case TypedExpr.Literally lit -> walkStatement(fn, lit.body(), clean, inHandler);

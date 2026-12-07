@@ -421,6 +421,11 @@ final class TypeCheckDiagnostics {
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
+        if (Type.containsParallelMarker(target)) {
+            warn("Cannot test erased parallelism marker with 'is': " + target, ctx.right);
+            checker.walk.isTargetTypes.put(ctx, Type.ERROR);
+            return Type.ERROR;
+        }
         if (TypeAlgebra.containsFunction(target)) {
             warn("Cannot test a function type with 'is'", ctx.right);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);

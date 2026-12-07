@@ -629,6 +629,12 @@ public final class WasmPortabilityChecker {
                 }
                 checkList(t.finallyBody(), target, topLevelDefined, out);
             }
+            case HirExpr.Parallel p -> {
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    checkExpr(br.value(), target, topLevelDefined, out);
+                }
+                checkList(p.joinBody(), target, topLevelDefined, out);
+            }
             case HirExpr.Const c -> {}
             case HirExpr.IntParseFallback f -> {}
             case HirExpr.CoreCollectionRef r -> {}

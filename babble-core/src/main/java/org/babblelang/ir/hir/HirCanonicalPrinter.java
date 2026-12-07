@@ -807,6 +807,33 @@ public final class HirCanonicalPrinter {
                 }
                 sb.append(')');
             }
+            case HirExpr.Parallel p -> {
+                sb.append("(parallel");
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    sb.append('\n');
+                    indent(sb, indent + 1);
+                    sb.append("(branch ");
+                    sb.append(
+                            br.target() != null
+                                    ? norm.varName(br.target())
+                                    : (br.name() != null ? br.name() : "_"));
+                    sb.append(' ');
+                    printExpr(sb, br.value(), norm, indent + 2);
+                    sb.append(')');
+                }
+                if (p.hasJoin()) {
+                    sb.append('\n');
+                    indent(sb, indent + 1);
+                    sb.append("(then");
+                    for (HirExpr s : norm.statements(p.joinBody(), true)) {
+                        sb.append('\n');
+                        indent(sb, indent + 2);
+                        printExpr(sb, s, norm, indent + 2);
+                    }
+                    sb.append(')');
+                }
+                sb.append(')');
+            }
             case HirExpr.Break b -> {
                 sb.append("(break");
                 if (b.value() != null) {
@@ -1068,6 +1095,7 @@ public final class HirCanonicalPrinter {
             case HirExpr.While ignored -> true;
             case HirExpr.For ignored -> true;
             case HirExpr.Try ignored -> true;
+            case HirExpr.Parallel ignored -> true;
             case HirExpr.Match ignored -> true;
             case HirExpr.If i -> isMultiline(i.thenBranch()) || isMultiline(i.elseBranch());
             default -> false;
@@ -1511,6 +1539,17 @@ public final class HirCanonicalPrinter {
                     }
                     if (t.hasFinally()) {
                         scanList(t.finallyBody());
+                    }
+                }
+                case HirExpr.Parallel p -> {
+                    for (HirExpr.ParallelBranch br : p.branches()) {
+                        scanExpr(br.value());
+                    }
+                    for (HirExpr.ParallelBranch br : p.branches()) {
+                        recordVar(br.target());
+                    }
+                    if (p.hasJoin()) {
+                        scanList(p.joinBody());
                     }
                 }
                 case HirExpr.Break b -> scanExpr(b.value());

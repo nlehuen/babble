@@ -169,6 +169,30 @@ public sealed interface TypedExpr {
         }
     }
 
+    /** One concurrent branch in a {@link Parallel} fork-join expression ({@code BIP043-I4}). */
+    record ParallelBranch(
+            BindingId target,
+            String name,
+            Type declaredType,
+            Capability declaredCap,
+            TypedExpr value,
+            SourceSpan span,
+            Object astOrigin) {}
+
+    /** Structured fork-join {@code parallel (...) [then (...)]} expression ({@code BIP043-I4}). */
+    record Parallel(
+            int nodeId,
+            List<ParallelBranch> branches,
+            TypedExpr joinBlock,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {
+        public Parallel {
+            branches = TypedTreeWalk.copyList(branches);
+        }
+    }
+
     /** Optional {@code else} arm in a {@link Match} expression. */
     record TypedMatchElse(BindingId binding, TypedExpr body, SourceSpan span, Object astOrigin) {}
 

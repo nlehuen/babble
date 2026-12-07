@@ -24,7 +24,12 @@ final class CollectionEffectAnalyzer {
 
     private static final EffectSet PURE_NOTHROW =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     false,
                     true,
                     false,
@@ -32,7 +37,11 @@ final class CollectionEffectAnalyzer {
 
     private static final EffectSet ALLOC_NOTHROW =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     false,
                     true,
                     false,
@@ -40,7 +49,11 @@ final class CollectionEffectAnalyzer {
 
     private static final EffectSet ALLOC_THROWING =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC), false, true, false, true);
+                    EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
+                    false,
+                    true,
+                    false,
+                    true);
 
     static EvalResult evalCoreCollectionCall(
             EffectChecker ec,

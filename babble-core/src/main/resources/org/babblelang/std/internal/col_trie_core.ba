@@ -7,7 +7,7 @@ export def TERM_CODE: int = 0
 export def MAX_CODE: int = 256
 export def MAX_FREE_PROBES: int = 512
 
-export def u8 = fn axiom pure nothrow (v: int): byte -> (byte((v << 24) >> 24))
+export def u8 = fn axiom pure nothrow threadsafe (v: int): byte -> (byte((v << 24) >> 24))
 
 export def encodeCesu8 = fn (s: string): mut unique array of byte -> (
     def n = s.length()

@@ -49,6 +49,7 @@ public sealed interface HirExpr
                 HirExpr.While,
                 HirExpr.For,
                 HirExpr.Try,
+                HirExpr.Parallel,
                 HirExpr.Break,
                 HirExpr.Continue,
                 HirExpr.Return,
@@ -663,6 +664,28 @@ public sealed interface HirExpr
             finallyDeclaredVars = List.copyOf(finallyDeclaredVars);
             finallyDeclaredNames =
                     finallyDeclaredNames != null ? finallyDeclaredNames.clone() : new String[0];
+        }
+    }
+
+    /** One concurrent branch of a {@link Parallel} fork-join expression ({@code BIP043-I4}). */
+    record ParallelBranch(String name, HirVar target, HirExpr value) {}
+
+    /** Structured fork-join {@code parallel (...) [then (...)]} expression ({@code BIP043-I4}). */
+    record Parallel(
+            List<ParallelBranch> branches,
+            List<HirExpr> joinBody,
+            List<HirVar> joinDeclaredVars,
+            boolean joinOpensNamespaceScope,
+            String[] joinDeclaredNames,
+            boolean hasJoin,
+            ExprMeta meta)
+            implements HirExpr {
+        public Parallel {
+            branches = List.copyOf(branches);
+            joinBody = List.copyOf(joinBody);
+            joinDeclaredVars = List.copyOf(joinDeclaredVars);
+            joinDeclaredNames =
+                    joinDeclaredNames != null ? joinDeclaredNames.clone() : new String[0];
         }
     }
 

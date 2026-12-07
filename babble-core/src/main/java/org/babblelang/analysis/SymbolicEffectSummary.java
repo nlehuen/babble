@@ -236,6 +236,7 @@ final class SymbolicEffectSummary {
                             effs.remove(Effect.PURE);
                             effs.remove(Effect.HERMETIC);
                             effs.remove(Effect.DETERMINISTIC);
+                            effs.remove(Effect.THREADSAFE);
                         }
                     }
                     if (!cbBorrow) {

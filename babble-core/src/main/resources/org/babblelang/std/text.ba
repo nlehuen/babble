@@ -5,7 +5,7 @@ def fromChars = fn (buf: array of char, offset: int, count: int): string -> (
     java.lang.String.copyValueOf(buf, offset, count)
 )
 
-def u8 = fn axiom pure nothrow (v: int): byte -> (byte((v << 24) >> 24))
+def u8 = fn axiom pure nothrow threadsafe (v: int): byte -> (byte((v << 24) >> 24))
 
 ;; Mutable O(n) char-buffer StringBuilder
 export def StringBuilder = class (initialCapacity: int = 16) (
@@ -86,7 +86,7 @@ def digitValue = fn nothrow (c: char): int -> (
 )
 
 ;; UTF-8 encoding and decoding
-export def utf8Length = fn axiom pure nothrow (s: string): int -> (
+export def utf8Length = fn axiom pure nothrow threadsafe (s: string): int -> (
     def n = s.length()
     var bytes: int = 0
     var i: int = 0
@@ -265,7 +265,7 @@ export def decodeUtf8Lossy = fn (bytes: array of byte, offset: int = 0, len: int
 )
 
 ;; Safe nothrow scalar parsers (T?)
-export def parseLong = fn axiom pure nothrow (s: string, radix: int = 10): long? -> (
+export def parseLong = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): long? -> (
     if radix < 2 or radix > 36 then (return null)
     def n = s.length()
     if n == 0 then (return null)
@@ -295,20 +295,20 @@ export def parseLong = fn axiom pure nothrow (s: string, radix: int = 10): long?
     if neg then (acc) else (-acc)
 )
 
-export def parseInt = fn axiom pure nothrow (s: string, radix: int = 10): int? -> (
+export def parseInt = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): int? -> (
     def v = parseLong(s, radix)
     if v == null then (return null)
     if v < -2147483648L or v > 2147483647L then (return null)
     int(v)
 )
 
-export def parseDouble = fn axiom pure nothrow (s: string): double? -> (
+export def parseDouble = fn axiom pure nothrow threadsafe (s: string): double? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
     try (double(trimmed)) catch e: exception then (null)
 )
 
-export def parseFloat = fn axiom pure nothrow (s: string): float? -> (
+export def parseFloat = fn axiom pure nothrow threadsafe (s: string): float? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
     try (float(trimmed)) catch e: exception then (null)

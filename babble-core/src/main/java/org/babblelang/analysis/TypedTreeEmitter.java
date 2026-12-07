@@ -405,6 +405,7 @@ final class TypedTreeEmitter {
             case BabbleParser.WhileExpressionContext c -> buildWhile(c);
             case BabbleParser.ForExpressionContext c -> buildFor(c);
             case BabbleParser.TryExpressionContext c -> buildTry(c);
+            case BabbleParser.ParallelExpressionContext c -> buildParallel(c);
             case BabbleParser.ClassExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.InterfaceExpressionContext c -> buildTypeDeclExpr(c);
             case BabbleParser.ObjectExpressionContext c -> buildTypeDeclExpr(c);
@@ -767,6 +768,39 @@ final class TypedTreeEmitter {
         TypedExpr fin = ctx.finallyBlock != null ? buildBlock(ctx.finallyBlock, null) : null;
         return new TypedExpr.Try(
                 nextNodeId++, tryBody, catches, fin, typeOf(ctx), span(ctx), origin(ctx));
+    }
+
+    private TypedExpr buildParallel(BabbleParser.ParallelExpressionContext ctx) {
+        List<BabbleParser.ExpressionContext> stmts = ctx.parallelBlock.expression();
+        List<TypedExpr.ParallelBranch> branches = new ArrayList<>(stmts.size());
+        for (BabbleParser.ExpressionContext stmt : stmts) {
+            if (stmt instanceof BabbleParser.DefExpressionContext def) {
+                BindingId target =
+                        bindings.registerBinding(
+                                def, def.name.getText(), BindingId.BindingKind.LOCAL_DEF);
+                Type declType = def.type() != null ? typeOf(def) : null;
+                org.babblelang.analysis.model.Capability declCap =
+                        results.declaredCapabilities.get(def);
+                TypedExpr val = buildExpr(def.value);
+                branches.add(
+                        new TypedExpr.ParallelBranch(
+                                target,
+                                def.name.getText(),
+                                declType,
+                                declCap,
+                                val,
+                                spanOf(def),
+                                origin(def)));
+            } else {
+                TypedExpr val = buildExpr(stmt);
+                branches.add(
+                        new TypedExpr.ParallelBranch(
+                                null, null, null, null, val, spanOf(stmt), origin(stmt)));
+            }
+        }
+        TypedExpr join = ctx.joinBlock != null ? buildBlock(ctx.joinBlock, null) : null;
+        return new TypedExpr.Parallel(
+                nextNodeId++, branches, join, typeOf(ctx), spanOf(ctx), origin(ctx));
     }
 
     private TypedExpr buildMatch(BabbleParser.MatchExpressionContext ctx) {

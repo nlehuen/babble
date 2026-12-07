@@ -965,6 +965,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.While whileExpr -> evalWhile(whileExpr);
             case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
             case TypedExpr.Try tryExpr -> TryEffectAnalyzer.evalTry(this, tryExpr);
+            case TypedExpr.Parallel par -> ParallelEffectAnalyzer.evalParallel(this, par);
             case TypedExpr.BooleanOp boolOp -> evalBooleanOp(boolOp);
             case TypedExpr.UnaryOp un -> evalUnaryOp(un);
             case TypedExpr.BinaryOp bin -> OperatorAndLoopEffectAnalyzer.evalBinaryOp(this, bin);
@@ -1368,6 +1369,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
             int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
             if (isOwnedScopeLocal(decl, info)) {
+                ParallelEffectAnalyzer.onLocalAssign(this, decl, assignedName);
                 Type dType = info != null ? info.type() : assign.type();
                 Capability curCap = flow.bindingCaps.get(decl);
                 if (info != null && info.declaredType() != null && curCap != null) {
@@ -1400,6 +1402,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && frameChain.contains(declFn)
                     && !ec.escapedCapturedLocals.contains(decl)) {
                 accum.frameWriteOwners.add(declFn);
+                accum.markNonThreadsafe("writes mutable variable '" + assignedName + "'");
                 Type dType = info != null ? info.type() : assign.type();
                 InitEffectAnalyzer.checkOuterVarAssign(
                         this,
@@ -1435,6 +1438,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 return EvalResult.of(assignedVal, rhsCap);
             }
             accum.hermetic = false;
+            accum.markNonThreadsafe("writes mutable variable '" + assignedName + "'");
             Type dType = info != null ? info.type() : assign.type();
             InitEffectAnalyzer.checkOuterVarAssign(
                     this, decl, info, assignedVal, rhsCap, rhsType, dType, assignedName, assign);
@@ -1447,6 +1451,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             return EvalResult.of(assignedVal, rhsCap);
         }
         accum.hermetic = false;
+        accum.markNonThreadsafe("writes mutable variable '" + assignedName + "'");
         return EvalResult.of(assignedVal, rhsCap);
     }
 
@@ -1669,6 +1674,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             BindingInfo info = tree.bindingInfo(decl);
             int declFn = info != null ? info.enclosingFunctionCallableId() : 0;
             if (isOwnedScopeLocal(decl, info)) {
+                ParallelEffectAnalyzer.onLocalRead(this, decl, info, declType, refCap, ref);
                 ValueRef val = flow.env.get(decl);
                 if (val == null) {
                     if (imm) {
@@ -1690,12 +1696,14 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && frameChain.contains(declFn)
                     && !ec.escapedCapturedLocals.contains(decl)) {
                 accum.frameReadOwners.add(declFn);
+                ParallelEffectAnalyzer.onOuterRead(this, decl, info, declType, refCap, ref);
                 if (imm) {
                     return EvalResult.of(ValueRef.EMPTY, refCap);
                 }
                 flow.heap = flow.heap.ensureOuterBinding(decl);
                 return EvalResult.of(ValueRef.of(new NodeId.OuterBinding(decl)), refCap);
             }
+            ParallelEffectAnalyzer.onOuterRead(this, decl, info, declType, refCap, ref);
             if (isCapturedClassDef(decl)) {
                 accum.readsThis = true;
             } else if ((info != null && info.isReassigned())

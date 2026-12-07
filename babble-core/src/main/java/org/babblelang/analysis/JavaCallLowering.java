@@ -1108,14 +1108,27 @@ final class JavaCallLowering {
             return CallContract.ReturnRecipe.IMMUTABLE;
         }
         BitSet allArgs = new BitSet(argExprs.length);
-        if (argExprs.length > 0) {
-            allArgs.set(0, argExprs.length);
+        for (int i = 0; i < argExprs.length; i++) {
+            if (profile.storesCallback() || !profile.callingParams().contains(i)) {
+                allArgs.set(i);
+            }
         }
         boolean aliasesElements =
                 owner == java.util.Collections.class && "nCopies".equals(methodName);
         if (profile.fresh() || profile.effects().uniqueResult()) {
+            BitSet storedArgs = new BitSet(argExprs.length);
+            for (int i = 0; i < argExprs.length; i++) {
+                boolean isCallingCb = profile.callingParams().contains(i);
+                boolean isBorrowed = i < profile.borrowParams().length && profile.borrowParams()[i];
+                if (!isCallingCb && !isBorrowed) {
+                    storedArgs.set(i);
+                }
+            }
             return new CallContract.ReturnRecipe.Fresh(
-                    allArgs, hasReceiver, !aliasesElements, aliasesElements);
+                    storedArgs,
+                    hasReceiver && !profile.borrowReceiver(),
+                    !aliasesElements,
+                    aliasesElements);
         }
         if (hasReceiver && profile.view()) {
             if ("iterator".equals(methodName) || "listIterator".equals(methodName)) {

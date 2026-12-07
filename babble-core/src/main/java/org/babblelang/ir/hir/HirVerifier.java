@@ -365,6 +365,19 @@ public final class HirVerifier {
                 }
                 verifyStatements(module, t.finallyBody(), enclosingFunctionId, loopDepth, vars);
             }
+            case HirExpr.Parallel p -> {
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    verifyExpr(module, br.value(), enclosingFunctionId, 0, vars);
+                }
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    if (vars != null && br.target() != null) {
+                        vars.recordDef(br.target());
+                    }
+                }
+                if (p.hasJoin()) {
+                    verifyStatements(module, p.joinBody(), enclosingFunctionId, loopDepth, vars);
+                }
+            }
             case HirExpr.Break b -> {
                 if (loopDepth <= 0) {
                     throw new IllegalStateException(

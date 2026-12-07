@@ -1,7 +1,7 @@
 /-
   BabbleFormal.ParallelDRF
   Pre-implementation Data-Race Freedom (DRF) proof for BIP043 structured parallelism
-  over BIP053's 2×3 capability grid + AliasHeap disjointness (BIP046-P4).
+  over BIP053's 2×3 capability grid + AliasHeap disjointness (BIP046-I4).
 
   Proves:
     1. `parallel_multi_drf`           — N-branch `parallel (def x_i = e_i) then ...` is race-free.
@@ -75,7 +75,7 @@ structure WellFramedBranch {n : Nat} {kind : Loc → LocKind}
   writes_framed : ∀ l, f.writes l →
       P.ownRegion i l ∨ kind l = .syncAtomic
 
-/-- Core Theorem 1 (BIP046-P4): Any two distinct well-framed branches of a structured
+/-- Core Theorem 1 (BIP046-I4): Any two distinct well-framed branches of a structured
     `parallel (...)` fork-join are Data-Race Free! -/
 theorem parallel_branch_drf {n : Nat} {kind : Loc → LocKind}
     (P : ParallelHeapPartition n kind)

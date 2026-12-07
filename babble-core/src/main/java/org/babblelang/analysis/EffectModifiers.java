@@ -340,6 +340,7 @@ final class EffectModifiers {
                 case "volatile" -> explicitVolatile = true;
                 case "io" -> io = true;
                 case "nothrow" -> explicitEffects.add(Effect.NOTHROW);
+                case "threadsafe" -> explicitEffects.add(Effect.THREADSAFE);
                 case "idempotent" -> explicitEffects.add(Effect.IDEMPOTENT);
                 case "commutative" -> explicitEffects.add(Effect.COMMUTATIVE);
                 case "associative" -> explicitEffects.add(Effect.ASSOCIATIVE);
@@ -469,6 +470,13 @@ final class EffectModifiers {
             effects.add(Effect.DETERMINISTIC);
             if (!anyMut) {
                 effects.add(Effect.PURE);
+                if ((kind == ParseContext.INTERFACE_METHOD
+                                || (kind == ParseContext.FUNCTION_LITERAL
+                                        && owner instanceof BabbleParser.FunctionLiteralContext fl
+                                        && isInterfaceDefault(fl)))
+                        && isParallelInterfaceMethod(owner)) {
+                    effects.add(Effect.THREADSAFE);
+                }
             }
         }
         boolean borrowThis = !explicitSharedThis;
@@ -482,6 +490,19 @@ final class EffectModifiers {
                 io,
                 !io && explicitVolatile,
                 hasExplicitWords);
+    }
+
+    private boolean isParallelInterfaceMethod(ParserRuleContext owner) {
+        for (ScopeNode s = checker.scopeOf(owner); s != null; s = s.parent) {
+            if (s.kind == ScopeNode.Kind.INTERFACE_BODY && s.type != null) {
+                return s.type.descriptor.requiresSendTransitive()
+                        || s.type.descriptor.requiresSyncTransitive();
+            }
+            if (s.kind == ScopeNode.Kind.CLASS_BODY) {
+                return false;
+            }
+        }
+        return false;
     }
 
     static boolean canReferenceThis(ScopeNode scope) {

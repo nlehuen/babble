@@ -468,6 +468,7 @@ public final class HirEffectAnalysis {
                     new IrEffect(IrEffect.Kind.PURE, IrEffect.AliasClass.NONE, true, false, true);
             case HirExpr.For ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Try ignored -> IrEffect.PURE_NOTHROW;
+            case HirExpr.Parallel ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Break ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Continue ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Return ignored -> IrEffect.IMPURE_THROW;

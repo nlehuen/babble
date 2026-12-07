@@ -61,6 +61,8 @@ public final class BuiltinAxioms {
     private final Map<String, AxiomData.AxiomTable> packageCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> nullMarkedCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> immutableCache = new ConcurrentHashMap<>();
+    private final Map<Class<?>, Boolean> sendCache = new ConcurrentHashMap<>();
+    private final Map<Class<?>, Boolean> syncCache = new ConcurrentHashMap<>();
     private final Map<ClassPair, Boolean> effectLiskovViolationCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> curatedSupertypeViolationCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Optional<AxiomData.MemberAxiom>> retainedCallbackContractCache =
@@ -286,6 +288,33 @@ public final class BuiltinAxioms {
                 c ->
                         AxiomData.lookupClassFlag(
                                 c, this::directClassAxiom, AxiomData.ClassAxiom::immutable));
+    }
+
+    /**
+     * Whether a Java class is declared {@code send} (or {@code sync}/{@code immutable}) by a
+     * curated axiom.
+     */
+    public boolean isSend(Class<?> cls) {
+        if (isEmpty() || cls == null) {
+            return false;
+        }
+        return sendCache.computeIfAbsent(
+                cls,
+                c ->
+                        AxiomData.lookupClassFlag(
+                                c, this::directClassAxiom, AxiomData.ClassAxiom::send));
+    }
+
+    /** Whether a Java class is declared {@code sync} (or {@code immutable}) by a curated axiom. */
+    public boolean isSync(Class<?> cls) {
+        if (isEmpty() || cls == null) {
+            return false;
+        }
+        return syncCache.computeIfAbsent(
+                cls,
+                c ->
+                        AxiomData.lookupClassFlag(
+                                c, this::directClassAxiom, AxiomData.ClassAxiom::sync));
     }
 
     /**

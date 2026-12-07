@@ -16,8 +16,8 @@ public final class InterpretedInstance implements DynamicInstance {
     private final BabbleClass babbleClass;
     private final Object[] values;
     private final ScriptRuntime runtime;
-    private Object face;
-    private boolean initializing = true;
+    private volatile Object face;
+    private volatile boolean initializing = true;
 
     public InterpretedInstance(BabbleClass babbleClass, ScriptRuntime runtime) {
         this.babbleClass = babbleClass;

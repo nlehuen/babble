@@ -4,18 +4,18 @@
 ;; Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
 ;; Zero host imports; safe on JVM, wasm-js, wasm-bare, and native.
 
-def hiWord = fn axiom pure nothrow (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
-def loWord = fn axiom pure nothrow (x: double): int -> (
+def hiWord = fn axiom pure nothrow threadsafe (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
+def loWord = fn axiom pure nothrow threadsafe (x: double): int -> (
     int((java.lang.Double.doubleToRawLongBits(x) << 32) >> 32)
 )
-def fromWords = fn axiom pure nothrow (hi: int, lo: int): double -> (
+def fromWords = fn axiom pure nothrow threadsafe (hi: int, lo: int): double -> (
     java.lang.Double.longBitsToDouble((long(hi) << 32) | (long(lo) & 4294967295L))
 )
-def setLo = fn axiom pure nothrow (x: double, lo: int): double -> (fromWords(hiWord(x), lo))
-def isNaN = fn axiom pure nothrow (x: double): bool -> (java.lang.Double.isNaN(x))
-def isZero = fn axiom pure nothrow (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
+def setLo = fn axiom pure nothrow threadsafe (x: double, lo: int): double -> (fromWords(hiWord(x), lo))
+def isNaN = fn axiom pure nothrow threadsafe (x: double): bool -> (java.lang.Double.isNaN(x))
+def isZero = fn axiom pure nothrow threadsafe (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
 ;; 2^n for -1022 <= n <= 1023 (Math.scalb(1.0, n)).
-def pow2 = fn axiom pure nothrow (n: int): double -> (fromWords((n + 1023) << 20, 0))
+def pow2 = fn axiom pure nothrow threadsafe (n: int): double -> (fromWords((n + 1023) << 20, 0))
 
 def TWO24 = 16777216.0
 def TWON24 = 5.960464477539063e-08
@@ -50,7 +50,7 @@ def PIO2_PIECES: array of double = array.of(
 )
 
 ;; fdlibm k_sin.c
-def kernelSin = fn axiom pure nothrow (x: double, y: double, iy: int): double -> (
+def kernelSin = fn axiom pure nothrow threadsafe (x: double, y: double, iy: int): double -> (
     if (hiWord(x) & 2147483647) < 1044381696 and int(x) == 0 then (return x)
     def z = x * x
     def v = z * x
@@ -62,7 +62,7 @@ def kernelSin = fn axiom pure nothrow (x: double, y: double, iy: int): double ->
 )
 
 ;; fdlibm k_cos.c
-def kernelCos = fn axiom pure nothrow (x: double, y: double): double -> (
+def kernelCos = fn axiom pure nothrow threadsafe (x: double, y: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix < 1044381696 and int(x) == 0 then (return 1.0)
     def z = x * x
@@ -77,7 +77,7 @@ def kernelCos = fn axiom pure nothrow (x: double, y: double): double -> (
 )
 
 ;; fdlibm k_tan.c
-def kernelTan = fn axiom pure nothrow (x0: double, y0: double, iy: int): double -> (
+def kernelTan = fn axiom pure nothrow threadsafe (x0: double, y0: double, iy: int): double -> (
     var x = x0
     var y = y0
     def hx = hiWord(x)
@@ -128,7 +128,7 @@ def kernelTan = fn axiom pure nothrow (x0: double, y0: double, iy: int): double 
 def Reduced = record (n: int, y0: double, y1: double) ()
 
 ;; fdlibm k_rem_pio2.c (Payne-Hanek) at prec = 2: x holds the nx 24-bit chunks of |x| / 2^e0.
-def kernelRemPio2 = fn axiom pure nothrow (x: array of double, e0: int, nx: int): Reduced -> (
+def kernelRemPio2 = fn axiom pure nothrow threadsafe (x: array of double, e0: int, nx: int): Reduced -> (
     def jk = 4
     def jp = jk
     def iq = array of int (20)
@@ -296,7 +296,7 @@ def kernelRemPio2 = fn axiom pure nothrow (x: array of double, e0: int, nx: int)
 )
 
 ;; fdlibm e_rem_pio2.c
-def remPio2 = fn axiom pure nothrow (x: double): Reduced -> (
+def remPio2 = fn axiom pure nothrow threadsafe (x: double): Reduced -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647
     if ix <= 1072243195 then (return Reduced(0, x, 0.0))
@@ -370,7 +370,7 @@ def remPio2 = fn axiom pure nothrow (x: double): Reduced -> (
 )
 
 ;; fdlibm s_sin.c
-export def sin = fn axiom pure nothrow (x: double): double -> (
+export def sin = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelSin(x, 0.0, 0))
     if ix >= 2146435072 then (return x - x)
@@ -383,7 +383,7 @@ export def sin = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm s_cos.c
-export def cos = fn axiom pure nothrow (x: double): double -> (
+export def cos = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelCos(x, 0.0))
     if ix >= 2146435072 then (return x - x)
@@ -396,7 +396,7 @@ export def cos = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm s_tan.c
-export def tan = fn axiom pure nothrow (x: double): double -> (
+export def tan = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelTan(x, 0.0, 1))
     if ix >= 2146435072 then (return x - x)
@@ -405,7 +405,7 @@ export def tan = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm s_atan.c
-export def atan = fn axiom pure nothrow (x: double): double -> (
+export def atan = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) or isZero(x) then (return x)
     def hx = hiWord(x)
     def ix = hx & 2147483647
@@ -457,7 +457,7 @@ export def atan = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm e_atan2.c
-export def atan2 = fn axiom pure nothrow (y: double, x: double): double -> (
+export def atan2 = fn axiom pure nothrow threadsafe (y: double, x: double): double -> (
     def pi = 3.141592653589793
     def tiny = 1.0e-300
     def piO4 = 0.7853981633974483
@@ -512,15 +512,15 @@ export def atan2 = fn axiom pure nothrow (y: double, x: double): double -> (
 
 def ASIN_PIO2_HI = 1.5707963267948966
 def ASIN_PIO2_LO = 6.123233995736766e-17
-def asinP = fn axiom pure nothrow (t: double): double -> (
+def asinP = fn axiom pure nothrow threadsafe (t: double): double -> (
     t * (0.16666666666666666 + t * (-0.3255658186224009 + t * (0.20121253213486293 + t * (-0.04005553450067941 + t * (0.0007915349942898145 + t * 3.479331075960212e-05)))))
 )
-def asinQ = fn axiom pure nothrow (t: double): double -> (
+def asinQ = fn axiom pure nothrow threadsafe (t: double): double -> (
     1.0 + t * (-2.403394911734414 + t * (2.0209457602335057 + t * (-0.6882839716054533 + t * 0.07703815055590194)))
 )
 
 ;; fdlibm e_asin.c
-export def asin = fn axiom pure nothrow (x: double): double -> (
+export def asin = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647
     if ix >= 1072693248 then (
@@ -549,7 +549,7 @@ export def asin = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm e_acos.c
-export def acos = fn axiom pure nothrow (x: double): double -> (
+export def acos = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647
     if ix >= 1072693248 then (

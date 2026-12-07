@@ -58,6 +58,21 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
+    public boolean isSend(Type type) {
+        return checker.modalKinds.isSend(type);
+    }
+
+    @Override
+    public boolean isSync(Type type) {
+        return checker.modalKinds.isSync(type);
+    }
+
+    @Override
+    public boolean isQualSync(Type type, org.babblelang.analysis.model.Capability cap) {
+        return checker.modalKinds.isQualSync(type, cap);
+    }
+
+    @Override
     public Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
         return checker.memberType(owner, member);
     }
