@@ -15,7 +15,7 @@ Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/d
 ## Pre-flight
 
 1. Sync fresh `origin/master` and create `bip032-round-<N>` (never work on `master`).
-2. Build once (`mvn -q install -DskipTests -Dspotless.check.skip=true`) and start `-crib` (`java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar --host 127.0.0.1 --port 7331 --workers 2`).
+2. Build once (`mvn -q install -DskipTests -Dspotless.check.skip=true`) and start `-crib` (`java -jar babble-crib/target/babble-crib-1.0-SNAPSHOT.jar --host 127.0.0.1 --port 7331 --workers 2`). If another concurrent worktree already holds port `7331`, pick a dedicated `--port` (e.g., `7339`) and confirm `GET /health`'s `"root"` matches `pwd`; if concurrent `mvn install` runs clobber `~/.m2`, isolate Maven with `BABBLE_CI_M2` / `-Dmaven.repo.local`.
 3. Review existing `babble-tests/src/test/batest/jailbreaks/` and recent `babble-tests/src/test/batest/soundness/` suites so Stage 1 skips known or tracked design trade-offs.
 
 ## Stage 1: Adversarial Discovery (Offense)
@@ -23,7 +23,7 @@ Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/d
 **Rules of engagement (`BIP032-D5`)**: during Stage 1, `-crib` over HTTP (`POST /crib`) is the sole execution surface—never modify Babble source, axioms, build files, or `-crib`. The sole permitted `io` flag is executing `print("PWNED!")` from a function not annotated `io`.
 
 1. **Fan out parallel read-only audit subagents** across the 6 surfaces, prioritizing recently landed features and cross-feature intersections (generics + variance + narrowing, `try`/`catch` + capabilities, views/iterators + `frozen`, `-O2` AE-Graph/SCCP + side effects, Wasm numeric/string parity, SCP/algebraic verifiers).
-2. **Confirm every candidate in `-crib`** with `POST /crib?modes=all&fresh=true` (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-O1`, `wasm-O2`).
+2. **Confirm every candidate in `-crib`** with `POST /crib?modes=all&fresh=true` (`interpret`, `-O0`, `-O1`, `-O2`, `wasm-O1`, `wasm-O2`). Make every reproducer **non-vacuous**: never verify guard non-elision via a blanket `try (s!.length()) catch e then (true)` (use a guard-distinguishing sink like `"" + s!` or exact error text), and probe optimizer / AE-Graph rewrites with `droppable = false` (`io`-logging and throwing `100 // z` / `s!.length()`) operands to catch evaluation-order and exception-precedence inversions.
 3. **Shrink upfront**: keep each quarantined `##` case under `400` code characters so Stage 2 promotion passes `strict=true` without rewrites.
 4. Save confirmed non-duplicate reproducers to `babble-tests/src/test/batest/jailbreaks/<surface>_<vector>_<slug>.batest.md`.
 5. Commit and push Stage 1 (`BIP032: quarantine <K> round-<N> soundness jailbreaks across all 6 surfaces`).
@@ -56,5 +56,5 @@ Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/d
 - **On low-CPU hosts (`<= 2` CPUs, e.g., cloud devboxes)**:
   - **Do not** run broad local `./src/tools/ci_gate.sh` sweeps, full multi-mode `batest` runs, or standalone dogfood Maven builds locally—they routinely exceed 10-minute command timeouts on 2 CPUs.
   - Once `-crib` (all promoted suites + neighbor specs), single-leg targeted unit tests, Spotless, `-format -check`, and `scene.ppm` pass, commit, push, open the PR immediately, and watch GitHub Actions (`gh pr checks <N> --watch`), which runs all 21 jobs (including all 8 batest shards, dogfood, plugin ITs, and the 7-scope JaCoCo gate) in parallel in ~9–10 minutes.
-- **On multi-core workstations (`>= 8` CPUs)**: run `./src/tools/ci_gate.sh` (or `--full`) locally before opening the PR.
+- **On multi-core workstations (`>= 8` CPUs)**: run fast `./src/tools/ci_gate.sh` locally before opening the PR and let GitHub Actions run the full 7-scope JaCoCo matrix (use `--coverage-scope <scope>` if remote CI flags a coverage gap).
 - **Watch & fix**: always subscribe to PR CI (`gh pr checks <N> --watch`) and fix any failure without waiting; merge with `gh pr merge <N> --rebase` once green and approved.

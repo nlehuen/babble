@@ -181,7 +181,7 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 - [ ] **Size budgets**: file <= 1,000 lines; preamble & virtual modules < 800 code chars; cases < 400 code chars; every `large="..."` override is justified.
 - [ ] **Silent `assert(...)`**: happy-path cases omit `stdout`/`stderr`/`error` unless directly testing output or warnings.
 - [ ] **Backend divergences**: every `backend:` block pair documents a real, explained JVM / WebAssembly difference (fixing the backend is preferred), and no case loosens an expectation with `regex` to paper over one.
-- [ ] **Negative-case precision**: every `error` case fails for the intended reason and cannot pass by printing text to `stdout`.
+- [ ] **Negative-case & soundness precision**: every `error` case fails for the intended reason and cannot pass by printing text to `stdout`. For guard-elision / soundness tests, never wrap an already-throwing dereference in a blanket `try (s!.length()) catch e then (true)` (it passes even if `!` is elided); use a guard-distinguishing sink (e.g., `"" + s!`) or assert the exact error type/message, and verify every tested branch is actually reached (note Babble total-order float `==`: `-0.0 == 0.0` is `false`, `NaN == NaN` is `true`).
 - [ ] **Determinism & SLL hygiene**: passes `ParserGrammarTestCase` pure SLL and has no unimplemented `RM###` references.
 
 ## Commands

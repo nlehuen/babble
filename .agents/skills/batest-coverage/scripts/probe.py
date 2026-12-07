@@ -113,13 +113,14 @@ def main():
         info = health(base)
     if args.probes and not info.get("probesAvailable", False):
         die("This crib can't probe (started with --no-probes, or no jdk.jdi / jdk.jdwp.agent)")
-    if args.baseline and info.get("root"):
+    if info.get("root"):
         crib_root = os.path.realpath(info["root"])
         cwd_real = os.path.realpath(os.getcwd())
         if crib_root != cwd_real:
-            print(
-                f"Warning: crib --root is {crib_root}, current directory is {cwd_real}",
-                file=sys.stderr,
+            die(
+                f"Refusing to use crib on {base}: its --root is {crib_root}, "
+                f"but current directory is {cwd_real}. Pass a dedicated port via "
+                f"--url http://127.0.0.1:<port> (or CRIB_URL) with --start."
             )
     if args.recycle:
         request(base + "/recycle", data=b"")
