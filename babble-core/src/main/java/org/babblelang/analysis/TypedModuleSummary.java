@@ -98,19 +98,18 @@ final class TypedModuleSummary {
             AxiomData.AxiomTable exportedAxioms,
             Session session) {
         this.session = session;
-        this.exports = exports != null ? Map.copyOf(exports) : Map.of();
-        this.exportSpans = exportSpans != null ? Map.copyOf(exportSpans) : Map.of();
-        this.staticSingletons = staticSingletons != null ? Map.copyOf(staticSingletons) : Map.of();
-        this.typeNodeVars = typeNodeVars != null ? typeNodeVars : Map.of();
-        this.parentTypes = parentTypes != null ? parentTypes : Map.of();
-        this.memberTypes = memberTypes != null ? memberTypes : Map.of();
-        this.memberSpans = memberSpans != null ? memberSpans : Map.of();
-        this.constructorParams = constructorParams != null ? constructorParams : Map.of();
-        this.constructorSummaries = constructorSummaries != null ? constructorSummaries : Map.of();
-        this.constructorSignatures =
-                constructorSignatures != null ? constructorSignatures : Map.of();
-        this.callableTemplates = callableTemplates != null ? callableTemplates : Map.of();
-        this.exportedAxioms = exportedAxioms != null ? exportedAxioms : AxiomData.AxiomTable.EMPTY;
+        this.exports = Map.copyOf(exports);
+        this.exportSpans = Map.copyOf(exportSpans);
+        this.staticSingletons = Map.copyOf(staticSingletons);
+        this.typeNodeVars = typeNodeVars;
+        this.parentTypes = parentTypes;
+        this.memberTypes = memberTypes;
+        this.memberSpans = memberSpans;
+        this.constructorParams = constructorParams;
+        this.constructorSummaries = constructorSummaries;
+        this.constructorSignatures = constructorSignatures;
+        this.callableTemplates = callableTemplates;
+        this.exportedAxioms = exportedAxioms;
     }
 
     /**

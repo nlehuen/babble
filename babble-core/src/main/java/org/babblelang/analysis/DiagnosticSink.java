@@ -38,9 +38,6 @@ final class DiagnosticSink {
     }
 
     void addDiagnostic(Diagnostic structured) {
-        if (structured == null) {
-            return;
-        }
         SourceSpan sp = structured.primarySpan();
         diagnostics.add(
                 new TypeChecker.Diagnostic(
@@ -52,9 +49,6 @@ final class DiagnosticSink {
     }
 
     void addEffectDiagnostic(Diagnostic structured) {
-        if (structured == null) {
-            return;
-        }
         SourceSpan sp = structured.primarySpan();
         effectDiagnostics.add(
                 new TypeChecker.Diagnostic(
@@ -66,9 +60,6 @@ final class DiagnosticSink {
     }
 
     void addWarning(Diagnostic structured) {
-        if (structured == null) {
-            return;
-        }
         SourceSpan sp = structured.primarySpan();
         warnings.add(
                 new TypeChecker.Diagnostic(

@@ -48,17 +48,11 @@ public class BabbleCompiledScript extends BabbleScript {
             InterpreterFrames.FailureSnapshot snap =
                     InterpreterFrames.consumeFailure(t, interpreter);
             SourceSpan span = snap.span();
-            String fileForError =
-                    span.sourceName() != null && !span.sourceName().isEmpty()
-                            ? span.sourceName()
-                            : sourceName;
-            int lineForError =
-                    span.hasLocation() ? span.line() : interpreter.getLast().getStart().getLine();
             Diagnostic diag = EngineDiagnostics.runtimeDiagnostic(t, span);
             throw new DiagnosticScriptException(
                     ArraySupport.formatThrowable(t),
-                    fileForError,
-                    lineForError,
+                    span.sourceName(),
+                    span.line(),
                     List.of(diag),
                     snap.frames());
         } finally {

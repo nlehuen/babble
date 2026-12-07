@@ -50,10 +50,6 @@ final class JvmLocalVarEmitter {
         this.debug = debug;
     }
 
-    boolean isDebug() {
-        return debug;
-    }
-
     /** Begins tracking locals for a newly started method right after {@code visitCode()}. */
     void beginMethod(MethodEmitContext ctx) {
         activeBySlot.clear();
@@ -71,7 +67,7 @@ final class JvmLocalVarEmitter {
      * method.
      */
     void recordParam(String name, String descriptor, int slot, MethodEmitContext ctx) {
-        if (!debug || !isUserName(name) || descriptor == null || slot < 0 || methodStart == null) {
+        if (!debug || !isUserName(name)) {
             return;
         }
         int width = ("J".equals(descriptor) || "D".equals(descriptor)) ? 2 : 1;
@@ -81,9 +77,6 @@ final class JvmLocalVarEmitter {
 
     /** Records a parameter backed by a {@link HirVar} (cell or direct slot). */
     void recordParamVar(HirVar var, int slot, MethodEmitContext ctx) {
-        if (!debug || var == null || !isUserName(var.name()) || slot < 0) {
-            return;
-        }
         recordParam(var.name(), descriptorOf(var), slot, ctx);
     }
 
@@ -92,16 +85,13 @@ final class JvmLocalVarEmitter {
      * previously active re-colored variable occupying {@code slot} first so ranges never overlap.
      */
     void onVarDefined(HirVar var, int slot, MethodEmitContext ctx) {
-        if (!debug || var == null || !isUserName(var.name()) || slot < 0) {
+        if (!debug || !isUserName(var.name())) {
             return;
         }
         String desc = descriptorOf(var);
         int width = ("J".equals(desc) || "D".equals(desc)) ? 2 : 1;
         ActiveSlot existing = activeBySlot.get(slot);
-        if (existing != null
-                && existing.varId == var.id()
-                && existing.name.equals(var.name())
-                && existing.descriptor.equals(desc)) {
+        if (existing != null && existing.varId == var.id()) {
             return;
         }
         closeOverlappingSlots(slot, width, ctx);
@@ -112,7 +102,7 @@ final class JvmLocalVarEmitter {
 
     /** Closes all open entries at method end and emits every {@code visitLocalVariable} entry. */
     void finishMethod(MethodEmitContext ctx) {
-        if (!debug || methodStart == null) {
+        if (!debug) {
             activeBySlot.clear();
             completed.clear();
             return;
@@ -157,16 +147,7 @@ final class JvmLocalVarEmitter {
     }
 
     private static boolean isUserName(String name) {
-        if (name == null || name.isEmpty() || name.startsWith("$")) {
-            return false;
-        }
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c == '.' || c == ';' || c == '[' || c == '/' || c == '<' || c == '>') {
-                return false;
-            }
-        }
-        return true;
+        return !name.isEmpty() && name.charAt(0) != '$';
     }
 
     private static String descriptorOf(HirVar var) {

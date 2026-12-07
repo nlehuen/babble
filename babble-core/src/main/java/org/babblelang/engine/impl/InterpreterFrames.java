@@ -10,7 +10,6 @@ import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.common.BabbleFrame;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.parser.BabbleParser;
-import org.babblelang.runtime.jvm.BabbleClass;
 import org.babblelang.runtime.jvm.InterpretedInstance;
 
 /**
@@ -75,12 +74,7 @@ final class InterpreterFrames {
 
     static void pop() {
         InterpreterFrames frames = CURRENT.get();
-        if (frames == null) {
-            return;
-        }
-        if (!frames.stack.isEmpty()) {
-            frames.stack.pop();
-        }
+        frames.stack.pop();
         if (frames.stack.isEmpty()) {
             frames.capturedThrowable = null;
             frames.capturedSnapshot = null;
@@ -91,7 +85,7 @@ final class InterpreterFrames {
     /** Records the innermost failure snapshot if {@code t} has not been captured yet. */
     static void recordFailure(Throwable t) {
         InterpreterFrames frames = CURRENT.get();
-        if (frames == null || frames.stack.isEmpty() || frames.capturedThrowable == t) {
+        if (frames.capturedThrowable == t) {
             return;
         }
         frames.capturedThrowable = t;
@@ -101,20 +95,13 @@ final class InterpreterFrames {
     /** Consumes any captured snapshot for {@code t}, or snapshots the current top-level frame. */
     static FailureSnapshot consumeFailure(Throwable t, Interpreter fallback) {
         InterpreterFrames frames = CURRENT.get();
-        if (frames != null) {
-            if (frames.capturedThrowable == t && frames.capturedSnapshot != null) {
-                FailureSnapshot snap = frames.capturedSnapshot;
-                frames.capturedThrowable = null;
-                frames.capturedSnapshot = null;
-                return snap;
-            }
-            if (!frames.stack.isEmpty()) {
-                return frames.snapshot();
-            }
+        if (frames.capturedThrowable == t) {
+            FailureSnapshot snap = frames.capturedSnapshot;
+            frames.capturedThrowable = null;
+            frames.capturedSnapshot = null;
+            return snap;
         }
-        SourceSpan sp = AstSpans.of(fallback.sourceName, fallback.getLast());
-        return new FailureSnapshot(
-                sp, List.of(new BabbleFrame(fallback.sourceName, "<module>", sp.line(), false)));
+        return frames.snapshot();
     }
 
     private FailureSnapshot snapshot() {
@@ -129,7 +116,7 @@ final class InterpreterFrames {
                 innermost = AstSpans.of(mod, e.interpreter.getLast());
                 line = innermost.line();
             } else {
-                line = e.callLine > 0 ? e.callLine : lineOf(e.interpreter.getLast());
+                line = e.callLine;
             }
             out.add(new BabbleFrame(mod, e.symbol, line, false));
         }
@@ -140,12 +127,7 @@ final class InterpreterFrames {
             BabbleParser.FunctionLiteralContext def, Object thiz, String moduleName) {
         String name = ScopeAnalysis.functionName(def);
         if (thiz instanceof InterpretedInstance inst) {
-            String owner = inst.babbleClass().shape().name();
-            return name != null ? owner + "." + name : owner + ".<fn>";
-        }
-        if (thiz instanceof BabbleClass cls) {
-            String owner = cls.shape().name();
-            return name != null ? owner + "." + name : owner + ".<fn>";
+            return inst.babbleClass().shape().name() + "." + name;
         }
         if (name != null) {
             return name;
@@ -154,8 +136,8 @@ final class InterpreterFrames {
         if (enclosing != null) {
             return enclosing + ".<fn>";
         }
-        int line = def.getStart() != null ? def.getStart().getLine() : 0;
-        return line > 0 ? "<fn at " + moduleName + ":" + line + ">" : "<fn>";
+        int line = def.getStart().getLine();
+        return "<fn at " + moduleName + ":" + line + ">";
     }
 
     private static String enclosingSymbolName(ParserRuleContext ctx) {
@@ -171,6 +153,6 @@ final class InterpreterFrames {
     }
 
     private static int lineOf(ParserRuleContext ctx) {
-        return ctx != null && ctx.getStart() != null ? ctx.getStart().getLine() : 0;
+        return ctx.getStart().getLine();
     }
 }

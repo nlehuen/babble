@@ -75,6 +75,8 @@ public final class CoverageScopes {
                     "org.babblelang.runtime.jvm.Launcher",
                     "org.babblelang.runtime.jvm.ModuleImportFunction",
                     "org.babblelang.runtime.jvm.ProgramIndex",
+                    "org.babblelang.common.DebugIndex",
+                    "org.babblelang.engine.EngineDiagnostics",
                     "org.babblelang.engine.FileModuleSource",
                     "org.babblelang.engine.ClassPathModuleSource");
 
@@ -133,6 +135,7 @@ public final class CoverageScopes {
         }
         if (qualifiedClass.startsWith("org.babblelang.parser.")
                 || qualifiedClass.startsWith("org.babblelang.format.")
+                || qualifiedClass.startsWith("org.babblelang.diagnostics.")
                 || qualifiedClass.startsWith("org.babblelang.batest.")
                 || qualifiedClass.startsWith("org.babblelang.crib.")
                 || qualifiedClass.startsWith("org.babblelang.devserver.")
@@ -164,7 +167,6 @@ public final class CoverageScopes {
             return Scope.COMPILER;
         }
         if (qualifiedClass.startsWith("org.babblelang.analysis.")
-                || qualifiedClass.startsWith("org.babblelang.diagnostics.")
                 || qualifiedClass.startsWith("org.babblelang.effects.")
                 || qualifiedClass.startsWith("org.babblelang.engine.")) {
             return Scope.FRONT_END;
