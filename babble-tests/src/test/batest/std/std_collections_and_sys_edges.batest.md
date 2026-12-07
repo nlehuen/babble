@@ -9,6 +9,7 @@ def sys = import("std/sys")
 def K = class (def v: int) implements Comparable of K (
     def compareTo = fn (other: K): int -> (this.v - other.v)
 )
+def bad = fn io (f: fn io (): null): bool -> (var ok = false; try (f()) catch e then (ok = true); ok)
 ```
 
 ## LinkedHashMap keySet, values, and TreeMap Comparable keys
@@ -46,12 +47,14 @@ lru.put(1, 10); lru.put(2, 20); lru.put(1, 11)
 assert(lru.capacity() == 2 and lru.size() == 2 and lru.get(1)! == 11)
 ```
 
-## BitSet mismatched widths
+## BitSet mismatched widths and empty operands
 
 ```babble
 def b1 = col.BitSet(16); b1.set(1); b1.set(10)
 def b2 = col.BitSet(140); b2.set(1); b2.set(130)
+def empty = col.BitSet(0)
 def ba = b2.bitAnd(b1)
+b1.or(empty); b1.xor(empty)
 b1.or(b2); assert(b1.get(130) and ba.get(1) and not ba.get(130))
 b1.xor(b2); assert(not b1.get(130) and b1.get(10))
 ```
@@ -73,34 +76,51 @@ while i < 20 then (if rng.nextBool() then (bt = true) else (bf = true); i += 1)
 assert(ok and bt and bf)
 ```
 
-## BumpArena used and SysErrorKind valueOf
+## BumpArena used and SysErrorKind valueOf across all variants
 
 ```babble
-def alloc = sys.SystemAllocator()
-def arena = sys.BumpArena(alloc.alloc(64))
-assert(arena.used() == 0)
-assert(sys.SysErrorKind.valueOf("NOT_FOUND") == sys.SysErrorKind.NOT_FOUND)
-assert(sys.SysErrorKind.valueOf("OTHER") == sys.SysErrorKind.OTHER)
+def a = sys.BumpArena(sys.SystemAllocator().alloc(64))
+def E = sys.SysErrorKind
+assert(a.used() == 0 and E.valueOf("X") == null and E.valueOf("OTHER") == E.OTHER)
+assert(E.valueOf("PERMISSION_DENIED") == E.PERMISSION_DENIED)
+assert(E.valueOf("NOT_FOUND") == E.NOT_FOUND and E.valueOf("EXEC_FAILED") == E.EXEC_FAILED)
 ```
 
-## HeapMemoryBuffer copyTo and copyFrom bounds
+## SysErrorKind remaining valueOf variants
 
 ```babble
-def b1 = sys.SystemAllocator().alloc(4)
+def E = sys.SysErrorKind
+assert(E.valueOf("INVALID_ARGUMENT") == E.INVALID_ARGUMENT)
+assert(E.valueOf("UNSUPPORTED") == E.UNSUPPORTED)
+```
+
+## HeapMemoryBuffer copyTo bounds
+
+```babble
+def b = sys.SystemAllocator().alloc(4)
 def buf = array of byte(4)
-var e1 = false; try (b1.copyTo(-1, buf, 0, 1)) catch e then (e1 = true)
-var e2 = false; try (b1.copyFrom(0, buf, -1, 1)) catch e then (e2 = true)
-var e3 = false; try (b1.copyTo(0, buf, 0, 5)) catch e then (e3 = true)
-var e4 = false; try (b1.copyFrom(0, buf, 0, 5)) catch e then (e4 = true)
-assert(e1 and e2 and e3 and e4)
+assert(bad(fn io () -> (b.copyTo(-1, buf, 0, 1))) and bad(fn io () -> (b.copyTo(0, buf, -1, 1))))
+assert(bad(fn io () -> (b.copyTo(0, buf, 0, -1))) and bad(fn io () -> (b.copyTo(0, buf, 0, 5))))
+assert(bad(fn io () -> (b.copyTo(0, buf, 3, 2))))
 ```
 
-## std/func distinct on float/null and exact-multiple chunked
+## HeapMemoryBuffer copyFrom bounds
+
+```babble
+def b = sys.SystemAllocator().alloc(4)
+def buf = array of byte(4)
+assert(bad(fn io () -> (b.copyFrom(-1, buf, 0, 1))) and bad(fn io () -> (b.copyFrom(0, buf, -1, 1))))
+assert(bad(fn io () -> (b.copyFrom(0, buf, 0, -1))) and bad(fn io () -> (b.copyFrom(0, buf, 0, 5))))
+assert(bad(fn io () -> (b.copyFrom(0, buf, 3, 2))))
+```
+
+## std/func distinct on float/double/null/object and iterator exhaustion
 
 ```babble
 def fnMod = import("std/func")
-def d = fnMod.distinct(list of any?(1.5f, 1.5f, null, null, 2.5f))
+def d = fnMod.distinct(list of any?(1.5f, 1.5f, 2.5, 2.5, null, null, K(1)))
 def s = fnMod.seq(list(1, 2, 3, 4)).chunked(2).toList()
-def noneOk = fnMod.seq(list(1, 2, 3)).none(fn (x: int): bool -> (x > 5))
-assert(d.size() == 3 and s.size() == 2 and noneOk)
+def it = fnMod.seqArray((array of int).of(9)).iterator()
+assert(it.next() == 9 and d.size() == 4 and s.size() == 2)
+var ex = false; try (it.next()) catch e then (ex = true); assert(ex)
 ```
