@@ -41,13 +41,11 @@ final class AeGraphMemoryAndCalls {
         boolean hasKnownField =
                 (a.classId() >= 0 && a.memberIndex() >= 0)
                         || (a.externalClassJvmName() != null && a.memberName() != null);
-        boolean sameValue =
+        boolean canForwardStore =
                 a.operator() == null
                         && AeGraphBuilder.isNoOpWidening(
-                                val.expr().meta().kind(), a.meta().wideningRank())
-                        && val.expr().meta().kind() == cur.meta().kind()
-                        && val.expr().meta().wideningRank() < 0;
-        if (sameValue && hasKnownField) {
+                                val.expr().meta().kind(), a.meta().wideningRank());
+        if (canForwardStore && hasKnownField) {
             IrEffect.AliasClass alias = b.fx.aliasOf(cur.receiver());
             int ep = state.effectiveMemEpochFor(alias);
             String sym =
@@ -65,7 +63,11 @@ final class AeGraphMemoryAndCalls {
                         boxedId);
             }
         }
-        return sameValue
+        boolean sameResultValue =
+                canForwardStore
+                        && val.expr().meta().kind() == cur.meta().kind()
+                        && val.expr().meta().wideningRank() < 0;
+        return sameResultValue
                 ? b.pinStatementResult(cur, val.valId(), state)
                 : b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
@@ -92,13 +94,11 @@ final class AeGraphMemoryAndCalls {
         IrEffect eff = b.fx.shallowEffectOf(cur);
         state.applyMemoryBarrier(eff);
         b.currentStmtHasPriorEffect = true;
-        boolean sameValue =
+        boolean canForwardStore =
                 a.operator() == null
                         && AeGraphBuilder.isNoOpWidening(
-                                val.expr().meta().kind(), a.meta().wideningRank())
-                        && val.expr().meta().kind() == cur.meta().kind()
-                        && val.expr().meta().wideningRank() < 0;
-        if (sameValue) {
+                                val.expr().meta().kind(), a.meta().wideningRank());
+        if (canForwardStore) {
             IrEffect.AliasClass alias =
                     a.target().isStatic()
                             ? IrEffect.AliasClass.SHARED
@@ -113,7 +113,11 @@ final class AeGraphMemoryAndCalls {
                                     ENode.Op.JAVA_FIELD_GET, sym, ep, storedKind, recv.valId());
             state.graph.bindGvn(key, val.valId());
         }
-        return sameValue
+        boolean sameResultValue =
+                canForwardStore
+                        && val.expr().meta().kind() == cur.meta().kind()
+                        && val.expr().meta().wideningRank() < 0;
+        return sameResultValue
                 ? b.pinStatementResult(cur, val.valId(), state)
                 : b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
