@@ -398,7 +398,7 @@ Packaged via `babble:package-jar` (`classifier = cli`, `<mainScript>zstd/cli.ba<
 
 ## 7. Verification & Exit Criteria
 
-- **Core build & plugin hygiene**: `mvn -B install -DskipTests` followed by `mvn -B -f babble-zstd/pom.xml verify` passes `babble:format-check`, `babble:compile` (`-O2`), `babble:package-jar` (`babble-zstd-cli.jar`), and `babble:compile-wasm` (`wasm-bare` + `wasm-js`).
+- **Core build, plugin hygiene & JaCoCo gate**: `mvn -B install -DskipTests` followed by `mvn -B -f babble-zstd/pom.xml verify` passes `babble:format-check`, `babble:compile` (`-O2`), `babble:package-jar` (`babble-zstd-cli.jar`), `babble:compile-wasm` (`wasm-bare` + `wasm-js`), and `jacoco:check` (`>= 80%` line and branch coverage across compiled Babble & Java classes).
 - **Zero host imports on `wasm-bare`**: compiled `zstd-core-bare.wasm` / WAT contains zero `(import ...)` declarations, and `node babble-zstd/target/zstd-selftest.mjs` passes all parity assertions.
 - **`babble-runtime`-only JAR**: `babble-zstd-1.0-SNAPSHOT.jar` has `org.babblelang:babble-runtime` as its sole runtime dependency, and `BabbleZstd` runs pre-compiled bytecode via `Launcher.open(...)` without `babble-core` on the runtime classpath.
 - **Reference C `libzstd` interoperability**: `ZstdDifferentialTestCase` passes 100% bidirectional verification against `com.github.luben:zstd-jni` across all levels (`1..22` decode, `1..19` encode), raw & `ZstdDictTrainer` formatted dictionaries, concatenated & skippable frames, checksums, tiny-buffer `step()` backpressure, and adversarial bit-flip/truncation fuzzing (always `ZstdError`, never unhandled exceptions or hangs).

@@ -1,7 +1,7 @@
 # BIP009: systematic interpreter and compiler test coverage
 
 > [!NOTE]
-> **Archived.** Historical v1 `.batest` specification. Superseded by [BIP029](../04-implemented/bip029_batest-v2-and-ir-goldens.md) (`.batest.md` v2 and IR goldens) and [`src/test/AGENTS.md`](../../../src/test/AGENTS.md) for current test-suite policy.
+> **Archived.** Historical v1 `.batest` specification. Superseded by [BIP029](../04-implemented/bip029_batest-v2-and-ir-goldens.md) (`.batest.md` v2 and IR goldens) and [`src/test/AGENTS.md`](../../../babble-tests/src/test/AGENTS.md) for current test-suite policy.
 
 |                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 |----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

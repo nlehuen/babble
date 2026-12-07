@@ -217,7 +217,7 @@ flowchart LR
 
 ### 3.3 Structural Auto-Derivation Rules
 
-A type `T` satisfies `Send` or `Sync` automatically according to its structure (with coinductive cycle handling for recursive classes/records), directly realized in Layer 1 by [`ModalKindTable.java`](../../../src/main/java/org/babblelang/analysis/ModalKindTable.java)'s existing `Axis.PORTABILITY` (`Send`) and `Axis.CONTENTION` (`Sync`) mode-crossing axes (see [bip044_babble-hierarchies.md §7.2](../05-reference/bip044_babble-hierarchies.md#72-unifying-modalkindtableaxis-bip027-with-bip043-send--sync)):
+A type `T` satisfies `Send` or `Sync` automatically according to its structure (with coinductive cycle handling for recursive classes/records), directly realized in Layer 1 by [`ModalKindTable.java`](../../../babble-core/src/main/java/org/babblelang/analysis/ModalKindTable.java)'s existing `Axis.PORTABILITY` (`Send`) and `Axis.CONTENTION` (`Sync`) mode-crossing axes (see [bip044_babble-hierarchies.md §7.2](../05-reference/bip044_babble-hierarchies.md#72-unifying-modalkindtableaxis-bip027-with-bip043-send--sync)):
 
 |                              Type `T`                              |                       `T <: Send` iff                        |                                                    `T <: Sync` iff                                                     |
 |--------------------------------------------------------------------|--------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
@@ -374,7 +374,7 @@ flowchart TB
 
 ### 8.1 Thread-Safe `Interpreter` (`BIP043-D8`)
 
-Today, [`Interpreter`](../../../src/main/java/org/babblelang/engine/impl/Interpreter.java) stores its current lexical scope in an instance field, preventing multi-threaded execution (`AGENTS.md` Known Issues). `BIP043-I1` refactors `Interpreter` to pass the current evaluation frame explicitly (or per-invocation immutable/stack-confined frame) and audits shared runtime caches (`Bootstrap`, `Overloads`, `ModuleInterface`) so multi-threaded `parallel (...)`, `std/parallel`, and `examples/raytracer/raytracer_jvm.ba` run cleanly in `-Dbabble.mode=interpret`.
+Today, [`Interpreter`](../../../babble-core/src/main/java/org/babblelang/engine/impl/Interpreter.java) stores its current lexical scope in an instance field, preventing multi-threaded execution (`AGENTS.md` Known Issues). `BIP043-I1` refactors `Interpreter` to pass the current evaluation frame explicitly (or per-invocation immutable/stack-confined frame) and audits shared runtime caches (`Bootstrap`, `Overloads`, `ModuleInterface`) so multi-threaded `parallel (...)`, `std/parallel`, and `examples/raytracer/raytracer_jvm.ba` run cleanly in `-Dbabble.mode=interpret`.
 
 ### 8.2 JVM `PlatformRuntime` Adaptive Chunking (`BIP043-D8`, `BIP043-D9`)
 

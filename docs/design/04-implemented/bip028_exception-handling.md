@@ -21,8 +21,8 @@ Today, Babble has **no structured way to catch exceptions, guarantee cleanup, or
 1. **No recovery.** Any exception aborts the entire script or REPL evaluation. Calling `java.lang.Integer.parseInt(s)` or `java.nio.file.Files.readString(path)` cannot recover from malformed input or missing files without writing a Java wrapper class.
 2. **No guaranteed cleanup.** Code that opens a `java.io.Writer`, `InputStream`, `Socket`, or `ReentrantLock` cannot guarantee `.close()` or `.unlock()` runs when an exception, `return`, `break`, or `continue` exits a block.
 3. **No structured throwing from Babble.** Code can only fail via `assert(false, "message")` (which always throws `BabbleException` with an unstructured string) or by delegating to a Java helper.
-4. **Inconsistent Java exception wrapping.** Today, [`JavaMethod.invoke`](../../../src/main/java/org/babblelang/engine/impl/natives/java/JavaMethod.java), [`JavaLinker`](../../../src/main/java/org/babblelang/engine/impl/natives/java/JavaLinker.java), [`JavaClass`](../../../src/main/java/org/babblelang/engine/impl/natives/java/JavaClass.java), and [`CallEmitter.emitWrappedJavaInvoke`](../../../src/main/java/org/babblelang/compiler/CallEmitter.java) wrap every Java call inside a `try/catch (Throwable)` that routes non-`BabbleException`, non-`Error` throwables into [`JavaTypes.wrapInvocationException`](../../../src/main/java/org/babblelang/runtime/JavaTypes.java), constructing `new BabbleException(name + ": " + msg, t)`. Meanwhile, direct JVM instructions emitted by compiled code (such as `ArrayOp` `<X>ALOAD` throwing `ArrayIndexOutOfBoundsException` or `ArrayStoreException`) throw the raw Java exception directly. Catching `java.io.IOException` or `java.lang.NumberFormatException` requires resolving this inconsistency cleanly so Java exceptions preserve their true runtime types across both modes.
-5. **Internal interpreter control-flow exceptions.** [`Interpreter`](../../../src/main/java/org/babblelang/engine/impl/Interpreter.java) implements `return`, `break`, and `continue` with zero-stacktrace `RuntimeException` subclasses ([`ReturnException`](../../../src/main/java/org/babblelang/engine/impl/ReturnException.java), `Interpreter.BreakException`, `Interpreter.ContinueException`). Exception handling must guarantee that user `catch` clauses never intercept these internal signals, while `finally` blocks still execute as they unwind.
+4. **Inconsistent Java exception wrapping.** Today, [`JavaMethod.invoke`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/natives/java/JavaMethod.java), [`JavaLinker`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/natives/java/JavaLinker.java), [`JavaClass`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/natives/java/JavaClass.java), and [`CallEmitter.emitWrappedJavaInvoke`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/CallEmitter.java) wrap every Java call inside a `try/catch (Throwable)` that routes non-`BabbleException`, non-`Error` throwables into [`JavaTypes.wrapInvocationException`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/JavaTypes.java), constructing `new BabbleException(name + ": " + msg, t)`. Meanwhile, direct JVM instructions emitted by compiled code (such as `ArrayOp` `<X>ALOAD` throwing `ArrayIndexOutOfBoundsException` or `ArrayStoreException`) throw the raw Java exception directly. Catching `java.io.IOException` or `java.lang.NumberFormatException` requires resolving this inconsistency cleanly so Java exceptions preserve their true runtime types across both modes.
+5. **Internal interpreter control-flow exceptions.** [`Interpreter`](../../../babble-core/src/main/java/org/babblelang/engine/impl/Interpreter.java) implements `return`, `break`, and `continue` with zero-stacktrace `RuntimeException` subclasses ([`ReturnException`](../../../babble-core/src/main/java/org/babblelang/engine/impl/ReturnException.java), `Interpreter.BreakException`, `Interpreter.ContinueException`). Exception handling must guarantee that user `catch` clauses never intercept these internal signals, while `finally` blocks still execute as they unwind.
 
 ### 1.2 What this proposal introduces
 
@@ -183,7 +183,7 @@ Because `CATCH` and `FINALLY` are reserved keywords that can never begin a stand
 
 ### 3.3 `Formatter` (`babblefmt`) rules
 
-Following [`Formatter.java`](../../../src/main/java/org/babblelang/format/Formatter.java)'s existing rules for `if`/`else`/`static` and `for`/`then`:
+Following [`Formatter.java`](../../../babble-core/src/main/java/org/babblelang/format/Formatter.java)'s existing rules for `if`/`else`/`static` and `for`/`then`:
 * `try (` keeps its opening `(` on the same line as `try` (dropped newline before block `(`, unless a comment intervenes).
 * `) catch ... then (` and `) finally (` are pulled back onto the line of the preceding block's closing `)`, exactly like `) else (` and `) else if ... then (` and `) static (`.
 * Single spaces around `catch`, `then`, `finally`, `throw`, and `|` in multi-catch types; no space before `:`, one space after `:` (`catch e: A | B then (`).
@@ -192,7 +192,7 @@ Following [`Formatter.java`](../../../src/main/java/org/babblelang/format/Format
 
 ### 3.4 REPL (`BabbleSession.classify`)
 
-[`BabbleSession.classify`](../../../src/main/java/org/babblelang/engine/BabbleSession.java) classifies inputs by checking `ParseFailure.atEnd()`:
+[`BabbleSession.classify`](../../../babble-core/src/main/java/org/babblelang/engine/BabbleSession.java) classifies inputs by checking `ParseFailure.atEnd()`:
 * Typing `try (\n    risky()\n)` and pressing Enter fails at `EOF` expecting `catch` or `finally` → `ParseFailure.atEnd() == true` → **`INCOMPLETE`** (REPL continues reading).
 * Typing `try (\n    risky()\n) catch e: java.lang.Exception then` and pressing Enter fails at `EOF` expecting `(` → **`INCOMPLETE`**.
 * Typing `try (\n    risky()\n) catch e: java.lang.Exception then (\n    0\n)` is a complete `tryExpression` → **`COMPLETE`** (same rule as `if c then (a)` without `else`: to chain another `catch` or `finally` interactively, place `) catch` or `) finally` on the closing `)` line, matching canonical `babblefmt` style).
@@ -274,7 +274,7 @@ Babble's own runtime errors — `assert(false, ...)`, `x as T`, `e!`, `Name used
   * In type positions: `catch e: exception then (...)`, `e is exception`, `fn (): exception` (and `org.babblelang.runtime.BabbleException` resolves to the exact same type, just as `string` == `java.lang.String`).
   * In expression positions: constructible via `exception("message")` and `exception("message", cause)` (matching `BabbleException`'s constructors).
   * Portable to `BIP025` WebAssembly without naming `org.babblelang.runtime.*`.
-* **Note on `int("bad")` / `double("bad")`:** [`ConvertFunction.java`](../../../src/main/java/org/babblelang/engine/impl/natives/ConvertFunction.java) calls `Integer.parseInt` / `Double.parseDouble` (throwing `NumberFormatException` directly under `BIP028-D3`) and throws `BabbleException` (`exception`) for range/type failures like `int(1e30)`. `BIP028-I1` audits `ConvertFunction` so every conversion failure's exception class is documented and verified identically in all 3 modes.
+* **Note on `int("bad")` / `double("bad")`:** [`ConvertFunction.java`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/natives/ConvertFunction.java) calls `Integer.parseInt` / `Double.parseDouble` (throwing `NumberFormatException` directly under `BIP028-D3`) and throws `BabbleException` (`exception`) for range/type failures like `int(1e30)`. `BIP028-I1` audits `ConvertFunction` so every conversion failure's exception class is documented and verified identically in all 3 modes.
 
 ### 4.4 Fatal JVM `Error`s, wildcard `catch`, and `ControlFlowSignal` (`BIP028-D4`)
 
@@ -299,7 +299,7 @@ Under **`BIP028-D4`**:
 
 * `throw expr`:
   * Checks `expr` against the throwable constraint (§4.2): non-nullable `java.lang.Throwable` (or Babble nominal instance under Option 2B). Rejects `null`, `T?`, primitives, `void`, functions, arrays, modules, packages, and class values with a clear diagnostic (`Type error: cannot throw <type>`).
-  * **Expression type is `Type.NOTHING`** (Babble's existing bottom type in [`Type.java`](../../../src/main/java/org/babblelang/analysis/Type.java), already used for `return`, `break`, and `continue`).
+  * **Expression type is `Type.NOTHING`** (Babble's existing bottom type in [`Type.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/Type.java), already used for `return`, `break`, and `continue`).
   * Because `Type.NOTHING` is a subtype of every type `T` (`TypeAlgebra.subsumes(T, NOTHING) == true`) and `join(T, NOTHING) == T`, idioms like the following type-check with zero casts:
 
     ```babble
@@ -333,7 +333,7 @@ Consistent with `if` / `else`, `while`, and `for`:
 For every `catchClause` with type annotation `C`:
 1. **Valid catch types:**
 * Each member of `C` (after flattening `Type.Union`) must be a reifiable catchable type (`BIP028-D2`): a `java.lang.Throwable` class (including `exception`), OR a Babble `class`, `record`, `object`, or `interface` (or `A & B` intersection of Babble/Java interfaces).
-* **Rejected statically** (mirroring `resolveIsTarget` in [`TypeChecker.java`](../../../src/main/java/org/babblelang/analysis/TypeChecker.java)):
+* **Rejected statically** (mirroring `resolveIsTarget` in [`TypeChecker.java`](../../../babble-core/src/main/java/org/babblelang/analysis/TypeChecker.java)):
 - `null` or nullable `T?` (`Cannot catch nullable type: ...`)
 - `void`, primitives (`int`, `double`, ...), `string`, `array of T`, function types, overload sets (`Cannot catch non-exception type: ...`)
 - Erased generic type arguments (`catch e: Box of int` → `Cannot catch erased type arguments: use Box`)
@@ -379,7 +379,7 @@ For every `catchClause` with type annotation `C`:
 
 ### 5.6 Interaction with self tail calls & `forever` (`BIP024`)
 
-[`TailCalls`](../../../src/main/java/org/babblelang/analysis/TailCalls.java) must respect exception handlers and cleanup:
+[`TailCalls`](../../../babble-core/src/main/java/org/babblelang/analysis/TailCalls.java) must respect exception handlers and cleanup:
 * **`tryBlock` is NEVER in tail position:** `try (recurse(n - 1)) catch ...` and `try (recurse(n - 1)) finally (...)` must keep the stack frame active so the `catch`/`finally` handler executes if `recurse` throws or returns.
 * **`catchBlock` without `finally` IS in tail position** (when the `try` expression itself is in tail position): once inside `catch`, the `try` handler is no longer active and there is no cleanup left to run, so `try (...) catch e: E then (recurse(n - 1))` can tail-call cleanly.
 * **`catchBlock` WITH `finally` is NEVER in tail position:** `finally` must run after `catch` finishes.
@@ -395,7 +395,7 @@ Babble's static effect & ownership system (`BIP007`, `BIP016`, `BIP017`, `BIP019
 
 ### 6.1 `nothrow` inference & dead-catch warnings (`BIP028-D7`)
 
-* **`throw expr`:** Immediately sets `walker.nothrow = false` (in [`EffectBodyWalker`](../../../src/main/java/org/babblelang/analysis/EffectBodyWalker.java)) and marks `stmtHasSideEffect = true` (so `throw` is never flagged as `Unused pure expression`).
+* **`throw expr`:** Immediately sets `walker.nothrow = false` (in `EffectBodyWalker`) and marks `stmtHasSideEffect = true` (so `throw` is never flagged as `Unused pure expression`).
 * **`try` / `catch` / `finally`:**
   Save and isolate the `nothrow` flag across `tryBlock` (`tryNothrow`), each `catchBlock` (`catchNothrow[i]`), and `finallyBlock` (`finallyNothrow`):
   * If `tryNothrow == true`: `tryBlock` cannot throw, so the `try` expression's `nothrow` equals `finallyNothrow`. When `catch` clauses are present and the enclosing function does **not** have a `calling` clause (`BIP017`, where a callback may throw at some call sites), `EffectChecker` emits a non-fatal warning: `Warning: try block cannot throw; catch clause is unreachable`. (A `try (nothrowExpr) finally (...)` *without* `catch` clauses is valid and emits no warning, since `finally` still runs on normal exit or `return`/`break`/`continue`.)
@@ -418,7 +418,7 @@ Babble's static effect & ownership system (`BIP007`, `BIP016`, `BIP017`, `BIP019
 
 ### 6.3 Ownership (`unique` / `@MOVED`) across `try` / `catch` / `finally`
 
-An exception can be thrown at **any potentially-throwing expression** inside `tryBlock`, transferring control immediately to `catchBlock` and `finallyBlock`. [`EffectBodyWalker`](../../../src/main/java/org/babblelang/analysis/EffectBodyWalker.java) preserves ownership soundness across all possible unwind points:
+An exception can be thrown at **any potentially-throwing expression** inside `tryBlock`, transferring control immediately to `catchBlock` and `finallyBlock`. `EffectBodyWalker` preserves ownership soundness across all possible unwind points:
 
 1. **Snapshot before `try`:** Save `preEnv = copy(env)` before walking `tryBlock`.
 2. **Track intermediate moves & demotions inside `tryBlock`:** Any variable moved (`move(x)` / `freeze(x)`) or demoted from `unique` to `@EXTERNAL`/`@PARAM` *anywhere* inside `tryBlock` may or may not have happened when an exception fires:
@@ -447,7 +447,7 @@ def localOk = fn (b: Box): int -> (
 ```
 
 **Intra-procedural local-catch escape analysis (`BIP028-D8`):**
-Mirroring [`EffectBodyWalker.loopBreakOrigins`](../../../src/main/java/org/babblelang/analysis/EffectBodyWalker.java#L79), `EffectBodyWalker` maintains an `activeTryStack` of enclosing `TryFrame`s inside the current function (cleared upon entering a nested `fn` literal):
+Mirroring `EffectBodyWalker.loopBreakOrigins`, `EffectBodyWalker` maintains an `activeTryStack` of enclosing `TryFrame`s inside the current function (cleared upon entering a nested `fn` literal):
 * Each `TryFrame` records the catch clauses of the active `try` and an accumulated `Reachability.Origin` per catch clause.
 * When walking `throw expr`:
 1. Walk `activeTryStack` from innermost to outermost.
@@ -570,11 +570,11 @@ Because JVM class files ≥ Java 6 prohibit `JSR`/`RET` (Babble targets Java 21 
 
 ### 7.3 Interpreter parity (`Interpreter.java`)
 
-[`ReturnException`](../../../src/main/java/org/babblelang/engine/impl/ReturnException.java), `Interpreter.BreakException`, and `Interpreter.ContinueException` are unified under a single package-private zero-stacktrace base class `abstract class ControlFlowSignal extends RuntimeException` (constructing via `super(null, null, false, false)`).
+[`ReturnException`](../../../babble-core/src/main/java/org/babblelang/engine/impl/ReturnException.java), `Interpreter.BreakException`, and `Interpreter.ContinueException` are unified under a single package-private zero-stacktrace base class `abstract class ControlFlowSignal extends RuntimeException` (constructing via `super(null, null, false, false)`).
 
 *Why `ControlFlowSignal` rather than a return-value sentinel:* Unlike `BIP024`'s `TailCall` (which is restricted to tail position), `return`, `break`, and `continue` are expressions that can appear in any subexpression position (`1 + return 42`, `f(a, if done then (break 99) else (b))`). Propagating a return-value sentinel through the tree-walking `BabbleBaseVisitor` would require `if (v instanceof Control) return v;` guards at all 39 `visit(...)` sites in `Interpreter.java` (making future expression additions fragile and adding ~80–100 rarely-taken branches to the `-Pbatest` `Interpreter` JaCoCo gate). A single `ControlFlowSignal` base class keeps `visitTryExpression` to one bypass clause, lets Java's own `finally` unwind automatically, and leaves an eventual shift away from control-flow exceptions to a future flat `HIR` interpreter (if `BIP015` / thread-safe `Interpreter` replaces the ANTLR tree-walker).
 
-[`Interpreter.visitThrowExpression`](../../../src/main/java/org/babblelang/engine/impl/Interpreter.java) and `visitTryExpression` mirror the compiled semantics directly (including `BIP028-D6` `addSuppressed`):
+[`Interpreter.visitThrowExpression`](../../../babble-core/src/main/java/org/babblelang/engine/impl/Interpreter.java) and `visitTryExpression` mirror the compiled semantics directly (including `BIP028-D6` `addSuppressed`):
 * `visitThrowExpression`: evaluates `ctx.expression()`, invokes `Throwables.toThrowable(val)`, and throws via `Throwables.sneakyThrow`.
 * `visitTryExpression`:
 
@@ -629,7 +629,7 @@ return result;
 ### 7.4 Nanopass optimizer (`BIP014` / `BIP027`) soundness
 
 Every pass in `org.babblelang.opt` updates cleanly via exhaustive sealed-switch matching on `HirExpr`:
-* **[`HirPurity`](../../../src/main/java/org/babblelang/opt/HirPurity.java):**
+* **[`HirPurity`](../../../babble-core/src/main/java/org/babblelang/opt/HirPurity.java):**
 * `HirExpr.Throw` → `isPureNothrowTerminating` returns `false`.
 * `HirExpr.Try` → `isPureNothrowTerminating` returns `true` iff `tryBody`, every `catch.body`, and `finallyBody` are all `isPureNothrowTerminating` (and none opens a namespace scope).
 * **`HirEGraphSimplifyPass` (`BIP027-I2`):** Rewrites inside `tryBody`, each `catch.body`, `finallyBody`, and `Throw.value` independently; never merges or moves expressions across a `Try` boundary.

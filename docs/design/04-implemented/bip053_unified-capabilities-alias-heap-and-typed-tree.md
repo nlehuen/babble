@@ -527,7 +527,7 @@ Borrow checking is therefore one client among eight, which is why the structure 
 
 ### 5.1 Why Replace `Reachability.Origin` + `PathKey`?
 
-Today [`Reachability.java`](../../../babble-core/src/main/java/org/babblelang/analysis/Reachability.java) (1,253 LOC) represents every expression's alias state as a flat 12-field `Origin` record (`Provenance self`, `Provenance elements`, `boolean shallow`, `boolean unique`, `boolean moved`, `Set<PathKey> directKeys`, `Set<PathKey> elementKeys`, `Map<String, Set<PathKey>> fieldPaths`, `CaptureInfo captures`, ...). PR #277 had to layer `Origin.withElementPaths`, `fieldPaths` `ANY_FIELD` propagation, and a stricter `deriveIndexed` guard onto this flat structure. That encoding breaks down in three recurring ways:
+Today `Reachability.java` (1,253 LOC) represents every expression's alias state as a flat 12-field `Origin` record (`Provenance self`, `Provenance elements`, `boolean shallow`, `boolean unique`, `boolean moved`, `Set<PathKey> directKeys`, `Set<PathKey> elementKeys`, `Map<String, Set<PathKey>> fieldPaths`, `CaptureInfo captures`, ...). PR #277 had to layer `Origin.withElementPaths`, `fieldPaths` `ANY_FIELD` propagation, and a stricter `deriveIndexed` guard onto this flat structure. That encoding breaks down in three recurring ways:
 
 1. **No multi-hop heap structure:** Storing `b` into `a.x` and reading `a.x.y` collapses `directKeys` and `fieldPaths` into bounded-depth strings (`k = 3`) or wildcard `ANY_FIELD` summaries, losing which object owns which field when aliases merge across branches.
 2. **No sound strong updates:** Writing `p.a = b; p.a = Box(4); swap(p.a, b)` cannot forget that `p.a` previously pointed to `b`, because flat provenance only unions (`|=`) into `p`'s field summary.

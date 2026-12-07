@@ -1,6 +1,6 @@
 # Soundness regressions for tuples and variadic type packs (`BIP059`, `BIP032`)
 
-References: `BIP059` §5 (`BIP059-P7`), `BIP032` (capability laundering, `io`/`volatile` smuggling through `std/func` & tuple protocols, `BorrowLiveness`, `null` memo caching, `Comparable`/`NaN`/`-0.0` parity, spread evaluation order, and optimizer soundness).
+References: `BIP059` §5 (`BIP059-I7`), `BIP032` (capability laundering, `io`/`volatile` smuggling through `std/func` & tuple protocols, `BorrowLiveness`, `null` memo caching, `Comparable`/`NaN`/`-0.0` parity, spread evaluation order, and optimizer soundness).
 
 ```babble
 ;; babble preamble

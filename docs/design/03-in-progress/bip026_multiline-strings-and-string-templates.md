@@ -10,19 +10,21 @@
 
 ---
 
+> **Alignment note (2026-12-06):** `BIP026-I1` (`"""..."""`, `r"..."`, `r"""..."""`, `StringLiterals`) is implemented. Before settling `BIP026-Q4`–`Q10` and executing `BIP026-P2`–`P5`, first settle [`BIP015`](../01-drafts/bip015_ast-in-the-front-end.md) (Option 1 split ANTLR4 `BabbleLexer.g4`/`BabbleParser.g4` vs. Option 6 port `babblebabble`'s hand-written lexer/Pratt parser to Java) so template lexing is written once, and apply five architectural updates landed since `BIP026` was drafted: (1) portable `template` and `placeholder` must lower across **WebAssembly 3.0** ([`BIP025`](../04-implemented/bip025_compile-to-wasm.md)) and **`examples/babblebabble/`** ([`BIP035`](bip035_babblebabble.md)), verified across all 6+ modes and the 7-scope `80%`/`90%` `-Pbatest` gate + `examples/raytracer/assets/scene.ppm` + `babble-zstd`; (2) mutable loop counters in examples use `var` ([`BIP034`](../04-implemented/bip034_immutable-def-and-mutable-var.md)) and portable `std/text.StringBuilder` ([`BIP051`](../04-implemented/bip051_standard-library.md)); (3) `org.babblelang.runtime.jvm.{Template, Placeholder}` live in `babble-runtime` ([`BIP055`](../04-implemented/bip055_multi-module-maven-and-babble-plugin.md)); (4) `TypedTree` (`org.babblelang.analysis.typed`) sits between `TypeChecker` and `CoreEffectAnalyzer`/`HirBuilder`, and `BIP053`'s 2×3 capability grid (`const list`, `CallContract`, `CaptureInfo`) plus [`BIP043`](../04-implemented/bip043_parallelism.md)'s `Send`/`Sync` replace `frozen list` and `BIP017-D6` in `BIP026-P3`–`P4` (compare [`BIP059-D11`](../04-implemented/bip059_tuples-and-variadic-type-packs.md)'s pure-only `memo` precedent for `Placeholder.value()`); and (5) template syntax/type errors register semantic `DiagnosticCode`s + `SyntaxDiagnostics` multi-span delimiter tracking under landed [`BIP062`](../04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md).
+
 ## 1. Summary & Motivation
 
 ### 1.1 What Babble has today
 
-Babble currently has a single string literal token in [`Babble.g4`](../../../src/main/antlr4/org/babblelang/parser/Babble.g4) (line 178):
+Babble currently has a single string literal token in [`Babble.g4`](../../../babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4) (line 178):
 
 ```antlr
 STRING: '"' ( ~[\\"] | '\\' ( [btnfr"'\\0] | 'u' [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] ) )* '"';
 ```
 
-And a single unescaper in [`Interpreter.java`](../../../src/main/java/org/babblelang/engine/impl/Interpreter.java) (`unescape`, lines 802–837). This creates four concrete pain points:
+And a single unescaper in [`Interpreter.java`](../../../babble-core/src/main/java/org/babblelang/engine/impl/Interpreter.java) (`unescape`, lines 802–837). This creates four concrete pain points:
 
-1. **No real multiline or raw strings.** Because `~[\\"]` does not forbid `\r` or `\n`, plain `"..."` literals technically span lines today — but with none of the properties multiline text needs: leading code indentation leaks into the runtime string, every `"` and `\` must be escaped (`\"`, `\\`), an unclosed `"` swallows the rest of the file until EOF, and `babblefmt` ([`Formatter.java`](../../../src/main/java/org/babblelang/format/Formatter.java)) cannot re-indent the literal safely without breaking its parse-tree equivalence check (`shape()`).
+1. **No real multiline or raw strings.** Because `~[\\"]` does not forbid `\r` or `\n`, plain `"..."` literals technically span lines today — but with none of the properties multiline text needs: leading code indentation leaks into the runtime string, every `"` and `\` must be escaped (`\"`, `\\`), an unclosed `"` swallows the rest of the file until EOF, and `babblefmt` ([`Formatter.java`](../../../babble-core/src/main/java/org/babblelang/format/Formatter.java)) cannot re-indent the literal safely without breaking its parse-tree equivalence check (`shape()`).
 2. **Verbose, error-prone string assembly.** Building formatted text relies on `"Hello, " + name + " (" + count + ")"` (`Operators.add` → `ArraySupport.format`), `java.lang.StringBuilder`, or `java.lang.String.format("%s (%d)", name, count)` (usable since `BIP021-I2` added Java varargs, but positional, detached from the embedded values, and runtime-checked).
 3. **No structured template boundary (injection hazard).** Plain concatenation and eager interpolation flatten static text and dynamic user input into an undifferentiated `string`. A SQL, HTML, XML, shell, or JSON consumer cannot tell which characters were written by the programmer and which came from untrusted variables.
 4. **No lazy evaluation of embedded expressions.** Eager interpolation (`"debug: " + expensiveStats()`) evaluates its arguments even when a logger is disabled or a policy rejects a malformed template before binding parameters.
@@ -703,7 +705,7 @@ Just as default parameter expressions (`BIP001-D3`) and closures forbid non-loca
 
 ### 5.1 Grammar & ANTLR4 Split-Grammar Requirement (`BIP012` / `BIP015`)
 
-[`ParserGrammarTestCase`](../../../src/test/java/org/babblelang/tests/ParserGrammarTestCase.java) enforces three strict parser invariants from `BIP012`:
+[`ParserGrammarTestCase`](../../../babble-tests/src/test/java/org/babblelang/tests/ParserGrammarTestCase.java) enforces three strict parser invariants from `BIP012`:
 1. **Zero `@parser::members`** in the parser grammar.
 2. **Zero semantic predicates (`}?`)** in the parser grammar.
 3. **100% pure `PredictionMode.SLL`** parsing across all `.ba` and `.batest` files.
@@ -767,7 +769,7 @@ Applied identically to `"""..."""`, `r"""..."""`, `t"""..."""`, and `rt"""..."""
 
 ### 5.3 Formatter (`babblefmt` / `Formatter.java`)
 
-[`Formatter.java`](../../../src/main/java/org/babblelang/format/Formatter.java) formats Babble code token-by-token, tracks indentation with a single parenthesis stack, shifts `MULTILINECOMMENT` tokens via `Formatter.moved()`, and verifies `shape(parse(formatted)).equals(shape(parse(source)))`.
+[`Formatter.java`](../../../babble-core/src/main/java/org/babblelang/format/Formatter.java) formats Babble code token-by-token, tracks indentation with a single parenthesis stack, shifts `MULTILINECOMMENT` tokens via `Formatter.moved()`, and verifies `shape(parse(formatted)).equals(shape(parse(source)))`.
 
 With compile-time closing-delimiter dedenting (`BIP026-D2`) and split lexer modes (§5.1):
 1. **Multiline string literals (`"""..."""`, `r"""..."""`):** `Formatter` canonicalizes the block's `minIndent` to one indent level deeper than the opening line (`(line.indent + 1) * 4` spaces), shifting every non-blank line (content and closing `"""`) uniformly by `targetIndent - oldMinIndent` (and trimming blank lines). This preserves intentional extra leading spaces when the closing `"""` sits to the left of content, avoids clamping bugs when un-indenting, and **preserves the runtime string value 100%!**
@@ -779,7 +781,7 @@ With compile-time closing-delimiter dedenting (`BIP026-D2`) and split lexer mode
 
 ### 5.4 Interactive Mode (`BabbleSession.classify`)
 
-[`BabbleSession.classify`](../../../src/main/java/org/babblelang/engine/BabbleSession.java) detects incomplete multiline REPL inputs via `ParseFailure.atEnd()` and `hasTokens()`.
+[`BabbleSession.classify`](../../../babble-core/src/main/java/org/babblelang/engine/BabbleSession.java) detects incomplete multiline REPL inputs via `ParseFailure.atEnd()` and `hasTokens()`.
 * An unfinished multiline string (`def s = """\n    hello`, `def s = r"""\n    hello`) or unfinished template (`def q = t"hello $(x +`) hits EOF in the lexer/parser (`atEnd() == true`, `hasTokens() == true`), returning `Input.INCOMPLETE` — so the JLine interactive prompt (`BIP004` §9) continues reading lines until the closing delimiter arrives.
 * Tightening plain `"..."` (and `r"..."`) to single-line (`BIP026-D1`, `BIP026-D3`) ensures an accidentally unclosed `"hello` or `r"hello` at the REPL classifies as `Input.COMPLETE` and reports a crisp lexical error on line 1 instead of hanging in `INCOMPLETE`!
 
@@ -807,7 +809,7 @@ Both execution modes produce identical `Template` / `Placeholder` runtime behavi
   * Static fragments `String[]` and source expression strings `String[]` are precomputed once per `TemplateLiteralContext` and cached in `ParseTreeProperty`.
   * Visiting a `TemplateLiteralContext` creates a `Placeholder` per slot wrapping a zero-arg closure over the current `Namespace` (same lexical capture semantics as `Function`), and constructs `new Template(fragments, placeholders)`.
 * **Compiler (`BIP014` typed `HIR`):**
-  * Add `HirExpr.TemplateLiteral(List<String> fragments, List<Slot> slots, ExprMeta meta)` to [`HirExpr.java`](../../../src/main/java/org/babblelang/ir/hir/HirExpr.java), where each `Slot(HirFunction thunk, String expressionText, String formatSpec)` reuses `HirFunction` for closure capture and bytecode emission!
+  * Add `HirExpr.TemplateLiteral(List<String> fragments, List<Slot> slots, ExprMeta meta)` to [`HirExpr.java`](../../../babble-core/src/main/java/org/babblelang/ir/hir/HirExpr.java), where each `Slot(HirFunction thunk, String expressionText, String formatSpec)` reuses `HirFunction` for closure capture and bytecode emission!
   * `HirEmitter` stores the literal's `String[]` fragments once in a `private static final String[]` field on the enclosing class (`<clinit>`), instantiates each slot's thunk (reusing Babble's existing `$spec` / primitive closure cells `IntCell`/`DoubleCell`/`BoolCell` from `RM001`/`RM005`), wraps them in `Placeholder`s, and invokes `new Template(STATIC_FRAGS, placeholders)`.
   * `HirVerifier` and `HirPrinter` handle `HirExpr.TemplateLiteral` exhaustively via Java 21 sealed-interface pattern matching.
 
