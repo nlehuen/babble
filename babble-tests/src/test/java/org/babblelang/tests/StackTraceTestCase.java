@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Focused stack-trace and {@link RuntimeDiagnosticFormat} vs. {@link DiagnosticRenderer} parity
- * tests ({@code BIP062-P8}).
+ * tests ({@code BIP062-I8}).
  */
 public class StackTraceTestCase {
 

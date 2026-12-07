@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Verifies {@code BIP062-P5} WebAssembly 3.0 debug-profile metadata: {@code name} section modes,
+ * Verifies {@code BIP062-I5} WebAssembly 3.0 debug-profile metadata: {@code name} section modes,
  * pure-Java Source Map v3 ({@code .wasm.map}) VLQ round-trip, {@code --no-embed-sources}, {@code
  * wasm-bare} zero-import invariant, {@code _babble_error_site}, and live Node.js cold stack capture
  * + demangling.

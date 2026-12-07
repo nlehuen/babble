@@ -10,7 +10,7 @@ import org.babblelang.common.BabbleFrame;
 
 /**
  * Parses and evaluates {@code diagnostic} and {@code stacktrace} fenced golden blocks in {@code
- * .batest.md} specifications ({@code BIP062-D15}, {@code BIP062-P8}).
+ * .batest.md} specifications ({@code BIP062-D15}, {@code BIP062-I8}).
  */
 public final class BatestBlockParsers {
     private static final Pattern OPT_LEVEL_TOKEN = Pattern.compile("^-O[012](?:,-O[012])*$");
