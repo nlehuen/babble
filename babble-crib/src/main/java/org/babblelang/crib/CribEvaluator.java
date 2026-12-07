@@ -14,6 +14,7 @@ import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.backend.wasm.WasmCompiler;
 import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.backend.wasm.WatPrinter;
+import org.babblelang.batest.BatestBlockParsers;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
@@ -771,6 +772,15 @@ public final class CribEvaluator {
         if (behavioralError == null && req.checkIr()) {
             irErrors.addAll(HirEquivalenceChecker.checkAll(run));
         }
+        if (behavioralError == null
+                && (testCase.expectedDiagnostic() != null
+                        || !testCase.stacktraceExpectations().isEmpty())) {
+            for (BatestBlockParsers.GoldenMismatch m :
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(
+                            testCase, outcome, run.activeOptLevel(), run.compiledMode())) {
+                irErrors.add(m.message());
+            }
+        }
 
         boolean passed = behavioralError == null && irErrors.isEmpty();
         return new CribProtocol.ModeVerdict(
@@ -1040,8 +1050,17 @@ public final class CribEvaluator {
             normalizedErr =
                     BatestRunner.normalizeMessage(rawErr.replaceAll("mem:case\\.ba#[^, )]+", "T#"));
         }
+        List<org.babblelang.common.BabbleFrame> frames =
+                run.frames() != null ? run.frames() : List.of();
         return new BatestRunner.CaseOutcome(
-                BatestRunner.Kind.USER_ERROR, normalizedErr, normOut, normErr, normalizedErr, null);
+                BatestRunner.Kind.USER_ERROR,
+                normalizedErr,
+                normOut,
+                normErr,
+                normalizedErr,
+                null,
+                "",
+                frames);
     }
 
     /**

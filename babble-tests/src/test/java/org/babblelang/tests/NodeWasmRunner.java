@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.babblelang.common.BabbleFrame;
 
 /**
  * Persistent Node.js (V8) worker for fast WebAssembly 3.0 test execution ({@code BIP025-D10}).
@@ -26,7 +27,21 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class NodeWasmRunner {
     public record RunOutcome(
-            boolean ok, String stdout, String stderr, String error, String resultJson) {}
+            boolean ok,
+            String stdout,
+            String stderr,
+            String error,
+            String resultJson,
+            List<BabbleFrame> frames) {
+        public RunOutcome {
+            frames = frames != null ? List.copyOf(frames) : List.of();
+        }
+
+        public RunOutcome(
+                boolean ok, String stdout, String stderr, String error, String resultJson) {
+            this(ok, stdout, stderr, error, resultJson, List.of());
+        }
+    }
 
     private static final String WORKER_JS =
             """
@@ -54,6 +69,7 @@ public final class NodeWasmRunner {
                     stdout: (s) => stdoutChunks.push(String(s)),
                     stderr: (s) => stderrChunks.push(String(s)),
                     host: req.hostEval ? eval('(' + req.hostEval + ')') : undefined,
+                    sourceMap: req.sourceMap || undefined,
                   });
                   return {
                     ok: true,
@@ -117,12 +133,14 @@ public final class NodeWasmRunner {
                 const msg = (err && err.babbleMessage) ? err.babbleMessage
                   : (err && err.stack) ? err.stack
                   : (err && err.message) ? err.message : String(err);
+                const frames = (err && Array.isArray(err.babbleFrames)) ? err.babbleFrames : [];
                 return {
                   ok: false,
                   stdout: stdoutChunks.join(''),
                   stderr: stderrChunks.join(''),
                   error: msg,
                   resultJson: 'null',
+                  frames,
                 };
               }
             }
@@ -320,11 +338,23 @@ public final class NodeWasmRunner {
 
     public static RunOutcome runJs(
             byte[] wasmBytes, String mjsSource, List<String> args, String hostEvalJs) {
+        return runJs(wasmBytes, mjsSource, args, hostEvalJs, null);
+    }
+
+    public static RunOutcome runJs(
+            byte[] wasmBytes,
+            String mjsSource,
+            List<String> args,
+            String hostEvalJs,
+            String sourceMapJson) {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("wasmBase64", Base64.getEncoder().encodeToString(wasmBytes));
         request.put("mjsSource", mjsSource);
         if (hostEvalJs != null) {
             request.put("hostEval", hostEvalJs);
+        }
+        if (sourceMapJson != null && !sourceMapJson.isEmpty()) {
+            request.put("sourceMap", sourceMapJson);
         }
         request.put("args", args != null ? args : List.of());
         return send(toJson(request));
@@ -409,7 +439,20 @@ public final class NodeWasmRunner {
         String stderr = map.get("stderr") instanceof String s ? s : "";
         String error = map.get("error") instanceof String s ? s : null;
         String resultJson = map.get("resultJson") instanceof String s ? s : "null";
-        return new RunOutcome(ok, stdout, stderr, error, resultJson);
+        List<BabbleFrame> frames = new ArrayList<>();
+        Object rawFrames = map.get("frames");
+        if (rawFrames instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> fm) {
+                    String mod = fm.get("module") instanceof String s ? s : "<input>";
+                    String sym = fm.get("symbol") instanceof String s ? s : "<module>";
+                    int line = fm.get("line") instanceof Number n ? n.intValue() : 0;
+                    boolean inlined = Boolean.TRUE.equals(fm.get("inlined"));
+                    frames.add(new BabbleFrame(mod, sym, line, inlined));
+                }
+            }
+        }
+        return new RunOutcome(ok, stdout, stderr, error, resultJson, frames);
     }
 
     private static String toJson(Map<String, Object> request) {

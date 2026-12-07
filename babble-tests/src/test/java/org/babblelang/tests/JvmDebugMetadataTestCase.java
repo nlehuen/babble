@@ -1,5 +1,22 @@
 package org.babblelang.tests;
 
+import com.sun.jdi.Bootstrap;
+import com.sun.jdi.LocalVariable;
+import com.sun.jdi.Location;
+import com.sun.jdi.Method;
+import com.sun.jdi.ReferenceType;
+import com.sun.jdi.StackFrame;
+import com.sun.jdi.VirtualMachine;
+import com.sun.jdi.connect.AttachingConnector;
+import com.sun.jdi.connect.Connector;
+import com.sun.jdi.event.BreakpointEvent;
+import com.sun.jdi.event.ClassPrepareEvent;
+import com.sun.jdi.event.Event;
+import com.sun.jdi.event.EventSet;
+import com.sun.jdi.event.VMDeathEvent;
+import com.sun.jdi.event.VMDisconnectEvent;
+import com.sun.jdi.request.BreakpointRequest;
+import com.sun.jdi.request.ClassPrepareRequest;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
@@ -270,6 +287,131 @@ public class JvmDebugMetadataTestCase {
         Assertions.assertEquals(
                 1, iCountdown, "Interpreter TCO must keep O(1) frame: " + iEx.frames());
         Assertions.assertEquals(1, jCountdown, "JVM TCO must keep O(1) frame: " + jEx.frames());
+    }
+
+    @Test
+    public void liveJdwpJdiSeesBabbleLocalsAndSmapStratum() throws Exception {
+        Path main = tempDir.resolve("jdi_probe.ba");
+        Files.writeString(
+                main,
+                """
+                def add = fn (x: int, y: int): int -> ( x + y )
+                export def compute = fn io (alpha: int, beta: int): int -> (
+                    var total = 0
+                    var i = 0
+                    while i < 2 then (
+                        total = add(total, alpha + beta)
+                        i = i + 1
+                    )
+                    println(total)
+                    total
+                )
+                compute(10 + args.size(), 11)
+                """);
+        Path dbgJar = tempDir.resolve("jdi_probe.jar");
+        compileJar(main, dbgJar, true);
+
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        Process proc =
+                new ProcessBuilder(
+                                javaBin,
+                                "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:0",
+                                "-jar",
+                                dbgJar.toString())
+                        .redirectErrorStream(true)
+                        .start();
+        VirtualMachine vm = null;
+        try {
+            BufferedReader br =
+                    new BufferedReader(
+                            new java.io.InputStreamReader(
+                                    proc.getInputStream(), StandardCharsets.UTF_8));
+            String listenLine = br.readLine();
+            Assertions.assertNotNull(listenLine, "JDWP failed to announce listening address");
+            int colon = listenLine.lastIndexOf(':');
+            Assertions.assertTrue(colon > 0, "Unexpected JDWP announcement: " + listenLine);
+            String port = listenLine.substring(colon + 1).trim();
+
+            AttachingConnector connector =
+                    Bootstrap.virtualMachineManager().attachingConnectors().stream()
+                            .filter(c -> c.name().contains("SocketAttach"))
+                            .findFirst()
+                            .orElseThrow();
+            Map<String, Connector.Argument> args = connector.defaultArguments();
+            args.get("hostname").setValue("127.0.0.1");
+            args.get("port").setValue(port);
+            vm = connector.attach(args);
+            vm.setDefaultStratum("Babble");
+
+            ClassPrepareRequest cpr = vm.eventRequestManager().createClassPrepareRequest();
+            cpr.addClassFilter("babble.*");
+            cpr.enable();
+            vm.resume();
+
+            boolean hitBreakpoint = false;
+            String observedSource = null;
+            Set<String> observedLocals = new java.util.HashSet<>();
+            long deadline = System.currentTimeMillis() + 15_000L;
+            while (!hitBreakpoint && System.currentTimeMillis() < deadline) {
+                EventSet set = vm.eventQueue().remove(5000);
+                if (set == null) {
+                    break;
+                }
+                for (Event ev : set) {
+                    if (ev instanceof ClassPrepareEvent cpe) {
+                        ReferenceType rt = cpe.referenceType();
+                        for (Method m : rt.methods()) {
+                            if (m.name().contains("compute") && !m.isNative() && !m.isAbstract()) {
+                                List<Location> locs;
+                                try {
+                                    locs = m.allLineLocations("Babble", null);
+                                } catch (com.sun.jdi.AbsentInformationException ignored) {
+                                    continue;
+                                }
+                                if (!locs.isEmpty()) {
+                                    Location target = locs.get(locs.size() - 1);
+                                    BreakpointRequest bp =
+                                            vm.eventRequestManager()
+                                                    .createBreakpointRequest(target);
+                                    bp.enable();
+                                }
+                            }
+                        }
+                    } else if (ev instanceof BreakpointEvent bpe) {
+                        StackFrame frame = bpe.thread().frame(0);
+                        observedSource = frame.location().sourceName("Babble");
+                        for (LocalVariable lv : frame.visibleVariables()) {
+                            observedLocals.add(lv.name());
+                        }
+                        hitBreakpoint = true;
+                        bpe.request().disable();
+                    } else if (ev instanceof VMDeathEvent || ev instanceof VMDisconnectEvent) {
+                        deadline = 0;
+                    }
+                }
+                set.resume();
+            }
+            Assertions.assertTrue(hitBreakpoint, "JDI never hit breakpoint inside compute()");
+            Assertions.assertEquals(
+                    "jdi_probe.ba", observedSource, "JDI Babble stratum source name mismatch");
+            Assertions.assertTrue(
+                    observedLocals.contains("alpha") && observedLocals.contains("beta"),
+                    "JDI must expose real Babble local variable names, got: " + observedLocals);
+            for (String local : observedLocals) {
+                Assertions.assertFalse(
+                        local.contains("$"),
+                        "JDI should not expose synthetic $ temp in LVT: " + observedLocals);
+            }
+        } finally {
+            if (vm != null) {
+                try {
+                    vm.dispose();
+                } catch (Exception ignored) {
+                }
+            }
+            proc.destroyForcibly();
+            proc.waitFor();
+        }
     }
 
     private BabbleScriptEngine compiledEngine(int optLevel, boolean debug) {
