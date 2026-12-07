@@ -92,10 +92,11 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 
 ### Decided (`02-decided/`)
 
-|    BIP     |                                     Title                                     |    Date    |                                                        Status                                                        |                                                                                                                                                                          Summary                                                                                                                                                                          |
-|------------|-------------------------------------------------------------------------------|------------|----------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **BIP018** | [Tracking Java improvements](02-decided/bip018_tracking-java-improvements.md) | 2026-11-20 | Decided (`BIP018-P0`–`P4` planned; `BIP018-D8` superseded by `BIP020-D18`; `BIP018-P1` split superseded by `BIP055`) | Multi-JDK CI (`BIP018-P0`, `RM034`), Babble editions (`Babble 21`/`25` with zero-ASM Class-File API, `ScopedValue`, `lazy def`/`scoped def`, `std/ffi/c` FFM in `RM040`), and `Babble 28` (`StructuredTaskScope`) + Valhalla (`JEP 401`/`539`) (`RM042`).                                                                                                 |
-| **BIP033** | [Tensors as core types with dimensional safety](02-decided/bip033_tensors.md) | 2026-11-25 | Decided (`BIP033-P1`–`P6` planned)                                                                                   | Core `float16`/`bfloat16` scalars and immutable `tensor of (DType, ...)` types with static/symbolic/dynamic/labeled shapes, E-graph algebraic dim solving, scalar + labeled-subset broadcasting, `matmul`/`einsum`, `const unique` FBIP reuse (via `BIP053`), and a `java.base` strided runtime behind `TensorBackend` SPI in `babble-runtime` (`RM045`). |
+|    BIP     |                                         Title                                          |    Date    |                                                        Status                                                        |                                                                                                                                                                                                                                                                          Summary                                                                                                                                                                                                                                                                           |
+|------------|----------------------------------------------------------------------------------------|------------|----------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP018** | [Tracking Java improvements](02-decided/bip018_tracking-java-improvements.md)          | 2026-11-20 | Decided (`BIP018-P0`–`P4` planned; `BIP018-D8` superseded by `BIP020-D18`; `BIP018-P1` split superseded by `BIP055`) | Multi-JDK CI (`BIP018-P0`, `RM034`), Babble editions (`Babble 21`/`25` with zero-ASM Class-File API, `ScopedValue`, `lazy def`/`scoped def`, `std/ffi/c` FFM in `RM040`), and `Babble 28` (`StructuredTaskScope`) + Valhalla (`JEP 401`/`539`) (`RM042`).                                                                                                                                                                                                                                                                                                  |
+| **BIP033** | [Tensors as core types with dimensional safety](02-decided/bip033_tensors.md)          | 2026-11-25 | Decided (`BIP033-P1`–`P6` planned)                                                                                   | Core `float16`/`bfloat16` scalars and immutable `tensor of (DType, ...)` types with static/symbolic/dynamic/labeled shapes, E-graph algebraic dim solving, scalar + labeled-subset broadcasting, `matmul`/`einsum`, `const unique` FBIP reuse (via `BIP053`), and a `java.base` strided runtime behind `TensorBackend` SPI in `babble-runtime` (`RM045`).                                                                                                                                                                                                  |
+| **BIP063** | [JVM C2-aware HIR inlining cost model](02-decided/bip063_jvm-c2-aware-hir-inlining.md) | 2026-12-07 | Decided (`BIP063-D1`–`D6` settled; `BIP063-P1`–`P2` planned)                                                         | Target-aware JVM bytecode cost model for `InlinePass` (`CompilationTarget.JVM` only; `WASM_JS`/`WASM_BARE` unchanged): calibrated `JvmBytecodeEstimator` in `babble-core`, post-simplification `effectiveDelta` with non-escaping SROA `RecordNew` / folding-`Const` / `borrow`-lambda credits, `300 B` (`-Dbabble.jvmInlineBytes=300`) `FreqInlineSize` cliff on callables & constructors vs. `4,000 B` OSR ceiling on one-shot initializers, and priority-ranked pre-scan + cold `Throw`-branch suppression delegating last-mile inlining to HotSpot C2. |
 
 ### In progress (`03-in-progress/`)
 
@@ -249,6 +250,7 @@ flowchart BT
     BIP060["BIP060\nbabble-zstd (RFC 8878)"]
     BIP061["BIP061\nProfile-guided SROA & codegen"]
     BIP062["BIP062\nDiagnostics, traces & debug"]
+    BIP063["BIP063\nJVM C2-aware HIR inlining"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -320,6 +322,8 @@ flowchart BT
     BIP062 -.->|amends| BIP025
     BIP062 -.->|amends| BIP029
     BIP062 -.->|amends| BIP035
+    BIP063 -.->|amends| BIP014
+    BIP063 -.->|amends| BIP039
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -417,6 +421,8 @@ flowchart BT
     BIP062 --> BIP041
     BIP062 --> BIP053
     BIP062 --> BIP055
+    BIP063 --> BIP060
+    BIP063 --> BIP061
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -427,7 +433,7 @@ flowchart BT
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062 implemented
     class BIP026,BIP032,BIP035,BIP036,BIP046,BIP047 partial
-    class BIP018,BIP033 decided
+    class BIP018,BIP033,BIP063 decided
     class BIP015,BIP050,BIP054 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058 archived
     class BIP044,BIP045 reference
@@ -495,6 +501,7 @@ flowchart BT
     click BIP060 "04-implemented/bip060_babble-zstd.md"
     click BIP061 "04-implemented/bip061_profile-guided-sroa-inlining-and-jvm-codegen.md"
     click BIP062 "04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md"
+    click BIP063 "02-decided/bip063_jvm-c2-aware-hir-inlining.md"
 ```
 
 ## Milestones done
