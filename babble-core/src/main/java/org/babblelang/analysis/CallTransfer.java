@@ -478,6 +478,7 @@ final class CallTransfer {
                             input.callKey(),
                             rm.shallow(),
                             rm.mayWriteRef(),
+                            input.receiverType(),
                             port);
                 } finally {
                     state.activeThreadsafeCall = prevTs;
@@ -684,6 +685,7 @@ final class CallTransfer {
                         arg.siteKey(),
                         argShallow,
                         pm.mayWriteRef(),
+                        arg.type(),
                         port);
             }
             if (!borrowP) {

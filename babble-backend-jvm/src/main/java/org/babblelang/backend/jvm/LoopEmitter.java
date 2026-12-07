@@ -431,6 +431,12 @@ final class LoopEmitter {
             Label head,
             Label end,
             int ln) {
+        if (kind == LoweringTargets.ForKind.JAVA_ITERABLE
+                && f.target() != null
+                && f.target().indexedList()) {
+            emitIndexedArrayListFor(f, result, head, end, ln);
+            return;
+        }
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
         int itLocal = c.newLocal();
@@ -478,6 +484,87 @@ final class LoopEmitter {
         c.line(ln);
         mv.visitMethodInsn(
                 INVOKEINTERFACE, "java/util/Iterator", "next", "()Ljava/lang/Object;", true);
+        mv.visitMethodInsn(
+                INVOKESTATIC, VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+        emitForIterationBody(f, result, end, head, PrimitiveKind.NONE);
+        mv.visitJumpInsn(GOTO, head);
+        mv.visitLabel(end);
+        c.line(ln);
+        if (result >= 0) {
+            mv.visitVarInsn(ALOAD, result);
+        }
+        c.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitIndexedArrayListFor(HirExpr.For f, int result, Label head, Label end, int ln) {
+        MethodEmitContext c = ctx();
+        MethodVisitor mv = c.mv;
+        int alLocal = c.newLocal();
+        int itLocal = c.newLocal();
+        int idxLocal = c.newLocal(PrimitiveKind.INT);
+        int lenLocal = c.newLocal(PrimitiveKind.INT);
+        Label iterInit = new Label();
+        Label iterNext = new Label();
+        Label haveElem = new Label();
+
+        mv.visitInsn(ACONST_NULL);
+        mv.visitVarInsn(ASTORE, alLocal);
+        mv.visitInsn(ACONST_NULL);
+        mv.visitVarInsn(ASTORE, itLocal);
+        mv.visitInsn(ICONST_0);
+        mv.visitVarInsn(ISTORE, idxLocal);
+        mv.visitInsn(ICONST_0);
+        mv.visitVarInsn(ISTORE, lenLocal);
+
+        emitter.emitBoxed(f.iterable());
+        mv.visitMethodInsn(
+                INVOKESTATIC, VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+        mv.visitInsn(DUP);
+        mv.visitJumpInsn(IFNULL, iterInit);
+        mv.visitInsn(DUP);
+        mv.visitMethodInsn(INVOKEVIRTUAL, OBJECT, "getClass", "()Ljava/lang/Class;", false);
+        mv.visitLdcInsn(org.objectweb.asm.Type.getType("Ljava/util/ArrayList;"));
+        mv.visitJumpInsn(IF_ACMPNE, iterInit);
+        mv.visitTypeInsn(CHECKCAST, "java/util/ArrayList");
+        mv.visitInsn(DUP);
+        mv.visitVarInsn(ASTORE, alLocal);
+        c.line(ln);
+        mv.visitMethodInsn(INVOKEVIRTUAL, "java/util/ArrayList", "size", "()I", false);
+        mv.visitVarInsn(ISTORE, lenLocal);
+        mv.visitJumpInsn(GOTO, head);
+
+        mv.visitLabel(iterInit);
+        mv.visitTypeInsn(CHECKCAST, "java/lang/Iterable");
+        c.line(ln);
+        mv.visitMethodInsn(
+                INVOKEINTERFACE, "java/lang/Iterable", "iterator", "()Ljava/util/Iterator;", true);
+        mv.visitVarInsn(ASTORE, itLocal);
+
+        mv.visitLabel(head);
+        mv.visitVarInsn(ALOAD, alLocal);
+        mv.visitJumpInsn(IFNULL, iterNext);
+        mv.visitVarInsn(ILOAD, idxLocal);
+        mv.visitVarInsn(ILOAD, lenLocal);
+        mv.visitJumpInsn(IF_ICMPGE, end);
+        mv.visitVarInsn(ALOAD, alLocal);
+        mv.visitVarInsn(ILOAD, idxLocal);
+        mv.visitIincInsn(idxLocal, 1);
+        c.line(ln);
+        mv.visitMethodInsn(
+                INVOKEVIRTUAL, "java/util/ArrayList", "get", "(I)Ljava/lang/Object;", false);
+        mv.visitJumpInsn(GOTO, haveElem);
+
+        mv.visitLabel(iterNext);
+        mv.visitVarInsn(ALOAD, itLocal);
+        c.line(ln);
+        mv.visitMethodInsn(INVOKEINTERFACE, "java/util/Iterator", "hasNext", "()Z", true);
+        mv.visitJumpInsn(IFEQ, end);
+        mv.visitVarInsn(ALOAD, itLocal);
+        c.line(ln);
+        mv.visitMethodInsn(
+                INVOKEINTERFACE, "java/util/Iterator", "next", "()Ljava/lang/Object;", true);
+
+        mv.visitLabel(haveElem);
         mv.visitMethodInsn(
                 INVOKESTATIC, VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
         emitForIterationBody(f, result, end, head, PrimitiveKind.NONE);

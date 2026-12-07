@@ -292,8 +292,29 @@ final class HirNarrowAnnotator {
                                 b.innerWideningRank(),
                                 b.meta());
             }
+            case HirExpr.Binary b -> annotateBinary(b, env);
             default -> HirTreeRewrite.rewriteChildren(expr, c -> annotateExpr(c, env));
         };
+    }
+
+    private HirExpr annotateBinary(HirExpr.Binary root, Map<Integer, NarrowBinding> env) {
+        List<HirExpr.Binary> chain = new ArrayList<>();
+        HirExpr cur = root;
+        while (cur instanceof HirExpr.Binary b) {
+            chain.add(b);
+            cur = b.left();
+        }
+        HirExpr nl = annotateExpr(cur, env);
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            HirExpr.Binary b = chain.get(i);
+            HirExpr nr = annotateExpr(b.right(), env);
+            nl =
+                    (nl == b.left() && nr == b.right())
+                            ? b
+                            : new HirExpr.Binary(
+                                    b.op(), nl, nr, b.leftText(), b.rightText(), b.meta());
+        }
+        return nl;
     }
 
     private HirExpr annotateMatch(HirExpr.Match m, Map<Integer, NarrowBinding> env) {

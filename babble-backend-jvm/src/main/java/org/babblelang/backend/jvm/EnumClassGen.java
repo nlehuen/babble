@@ -184,6 +184,7 @@ final class EnumClassGen {
         }
 
         emitBabbleFieldHooks(gen, writer, name, shape, hasValue, valKind, valDesc);
+        ClassGen.emitCompiledObjectFieldGetters(writer, name);
         gen.emitMethodAccessors();
         if (shape.memberIndex("toString") >= 0) {
             gen.emitToStringMethod();

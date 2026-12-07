@@ -1,201 +1,35 @@
 package org.babblelang.runtime.jvm;
 
-import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
 
 /**
  * Runtime view of Babble instances across both modes: {@link InterpretedInstance} for the
- * interpreter, and plain compiled classes whose {@code $babble$*} metadata hooks are cached once
- * per class via {@link ClassValue} (BIP020-D18).
+ * interpreter, and plain compiled classes implementing {@link BabbleCompiledObject} ({@code
+ * BIP020-D18}, {@code BIP061-I6}).
  */
 public final class BabbleObjects {
     private static final CallSite TO_STRING =
             new CallSite("<toString>", -1, "toString", new String[0]);
 
-    private record CompiledInfo(
-            MethodHandle babbleClass,
-            MethodHandle runtime,
-            MethodHandle field,
-            MethodHandle setField,
-            MethodHandle isDefined,
-            MethodHandle lookup) {}
-
-    private static final ClassValue<CompiledInfo> COMPILED =
-            new ClassValue<>() {
-                @Override
-                protected CompiledInfo computeValue(Class<?> type) {
-                    if (type.isPrimitive()
-                            || type.isArray()
-                            || type.isInterface()
-                            || !Modifier.isPublic(type.getModifiers())) {
-                        return null;
-                    }
-                    Field clsField;
-                    try {
-                        clsField = type.getDeclaredField("$babble$class");
-                    } catch (NoSuchFieldException e) {
-                        return null;
-                    }
-                    if (!Modifier.isPublic(clsField.getModifiers())
-                            || clsField.getType() != BabbleClass.class) {
-                        return null;
-                    }
-                    MethodHandles.Lookup publicLookup = MethodHandles.publicLookup();
-                    try {
-                        MethodHandle babbleClass =
-                                publicLookup
-                                        .findGetter(type, "$babble$class", BabbleClass.class)
-                                        .asType(
-                                                MethodType.methodType(
-                                                        BabbleClass.class, Object.class));
-                        MethodHandle runtime =
-                                publicLookup
-                                        .findGetter(type, "$babble$rt", ScriptRuntime.class)
-                                        .asType(
-                                                MethodType.methodType(
-                                                        ScriptRuntime.class, Object.class));
-                        MethodHandle field =
-                                publicLookup
-                                        .findVirtual(
-                                                type,
-                                                "$babble$field",
-                                                MethodType.methodType(Object.class, int.class))
-                                        .asType(
-                                                MethodType.methodType(
-                                                        Object.class, Object.class, int.class));
-                        MethodHandle setField =
-                                publicLookup
-                                        .findVirtual(
-                                                type,
-                                                "$babble$setField",
-                                                MethodType.methodType(
-                                                        void.class, int.class, Object.class))
-                                        .asType(
-                                                MethodType.methodType(
-                                                        void.class,
-                                                        Object.class,
-                                                        int.class,
-                                                        Object.class));
-                        MethodHandle isDefined =
-                                findOptionalVirtual(
-                                        publicLookup,
-                                        type,
-                                        "$babble$isDefined",
-                                        MethodType.methodType(boolean.class, int.class),
-                                        MethodType.methodType(
-                                                boolean.class, Object.class, int.class));
-                        MethodHandle lookup =
-                                findOptionalVirtual(
-                                        publicLookup,
-                                        type,
-                                        "$babble$lookup",
-                                        MethodType.methodType(MethodHandles.Lookup.class),
-                                        MethodType.methodType(
-                                                MethodHandles.Lookup.class, Object.class));
-                        return new CompiledInfo(
-                                babbleClass, runtime, field, setField, isDefined, lookup);
-                    } catch (ReflectiveOperationException e) {
-                        throw new IllegalStateException(
-                                "Malformed compiled Babble class: " + type.getName(), e);
-                    }
-                }
-            };
-
     private BabbleObjects() {}
-
-    private static MethodHandle findOptionalVirtual(
-            MethodHandles.Lookup publicLookup,
-            Class<?> type,
-            String name,
-            MethodType exactType,
-            MethodType adaptedType)
-            throws IllegalAccessException {
-        try {
-            return publicLookup.findVirtual(type, name, exactType).asType(adaptedType);
-        } catch (NoSuchMethodException e) {
-            return null;
-        }
-    }
-
-    private static CompiledInfo compiledInfo(Object value) {
-        return value != null && !(value instanceof DynamicInstance)
-                ? COMPILED.get(value.getClass())
-                : null;
-    }
-
-    private static BabbleClass babbleClass(Object instance, CompiledInfo info) {
-        try {
-            return (BabbleClass) info.babbleClass.invokeExact(instance);
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            throw new IllegalStateException(t);
-        }
-    }
-
-    private static ScriptRuntime runtime(Object instance, CompiledInfo info) {
-        try {
-            return (ScriptRuntime) info.runtime.invokeExact(instance);
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            throw new IllegalStateException(t);
-        }
-    }
-
-    private static Object field(CompiledInfo info, Object instance, int index) {
-        try {
-            return info.field.invokeExact(instance, index);
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            throw new IllegalStateException(t);
-        }
-    }
-
-    private static void setField(CompiledInfo info, Object instance, int index, Object value) {
-        try {
-            info.setField.invokeExact(instance, index, value);
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            throw new IllegalStateException(t);
-        }
-    }
-
-    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
-    private static BabbleFunction method(
-            Object instance, CompiledInfo info, BabbleClass babbleClass, String name) {
-        ClassShape shape = babbleClass.shape();
-        int index = shape.memberIndex(name);
-        if (index >= 0) {
-            return shape.isMethod(index)
-                            && field(info, instance, index) instanceof BabbleFunction function
-                    ? function
-                    : null;
-        }
-        Callable def = babbleClass.defaultMethod(name);
-        return def instanceof BabbleFunction bf ? bf : null;
-    }
 
     /** Whether {@code value} is an instance of a Babble class, record, or object (either mode). */
     public static boolean isInstance(Object value) {
-        return value instanceof DynamicInstance || isCompiledInstance(value);
+        return value instanceof DynamicInstance || value instanceof BabbleCompiledObject;
     }
 
     /** Whether {@code value} is a plain compiled Babble instance. */
     public static boolean isCompiledInstance(Object value) {
-        return compiledInfo(value) != null;
+        return value instanceof BabbleCompiledObject;
     }
 
     /** Whether {@code cls} is a plain compiled Babble class. */
     static boolean isCompiledClass(Class<?> cls) {
-        return cls != null && COMPILED.get(cls) != null;
+        return cls != null
+                && !cls.isInterface()
+                && BabbleCompiledObject.class.isAssignableFrom(cls);
     }
 
     /**
@@ -206,8 +40,10 @@ public final class BabbleObjects {
         if (value instanceof DynamicInstance interpreted) {
             return interpreted.babbleClass();
         }
-        CompiledInfo info = compiledInfo(value);
-        return info != null ? babbleClass(value, info) : null;
+        if (value instanceof BabbleCompiledObject compiled) {
+            return compiled.$babble$class();
+        }
+        return null;
     }
 
     /** The {@link ScriptRuntime} of the eval that created {@code value}, or null. */
@@ -215,19 +51,20 @@ public final class BabbleObjects {
         if (value instanceof DynamicInstance interpreted) {
             return interpreted.runtime();
         }
-        CompiledInfo info = compiledInfo(value);
-        return info != null ? runtime(value, info) : null;
+        if (value instanceof BabbleCompiledObject compiled) {
+            return compiled.$babble$rt();
+        }
+        return null;
     }
 
     public static Object getMember(Object instance, String name, boolean own) {
         if (instance instanceof DynamicInstance interpreted) {
             return interpreted.getMember(name, own);
         }
-        CompiledInfo info = compiledInfo(instance);
-        if (info == null) {
+        if (!(instance instanceof BabbleCompiledObject compiled)) {
             throw Members.noSuchMember(name);
         }
-        BabbleClass babbleClass = babbleClass(instance, info);
+        BabbleClass babbleClass = compiled.$babble$class();
         ClassShape shape = babbleClass.shape();
         int index = shape.memberIndex(name);
         if (index < 0) {
@@ -260,7 +97,7 @@ public final class BabbleObjects {
         if (shape.isPrivate(index) && !own) {
             throw Members.isPrivate(name);
         }
-        Object value = field(info, instance, index);
+        Object value = compiled.$babble$field(index);
         if (value == Undefined.UNDEFINED) {
             throw Members.usedBeforeDefinition(name);
         }
@@ -278,11 +115,10 @@ public final class BabbleObjects {
             interpreted.setMember(name, value, own);
             return;
         }
-        CompiledInfo info = compiledInfo(instance);
-        if (info == null) {
+        if (!(instance instanceof BabbleCompiledObject compiled)) {
             throw Members.noSuchMember(name);
         }
-        BabbleClass babbleClass = babbleClass(instance, info);
+        BabbleClass babbleClass = compiled.$babble$class();
         ClassShape shape = babbleClass.shape();
         int index = shape.memberIndex(name);
         if (index < 0) {
@@ -304,10 +140,10 @@ public final class BabbleObjects {
         if (!shape.isMutable(index)) {
             throw Members.cannotAssignDef(name);
         }
-        if (field(info, instance, index) == Undefined.UNDEFINED) {
+        if (compiled.$babble$field(index) == Undefined.UNDEFINED) {
             throw Members.usedBeforeDefinition(name);
         }
-        setField(info, instance, index, Types.check(value, shape.memberType(index)));
+        compiled.$babble$setField(index, Types.check(value, shape.memberType(index)));
     }
 
     static BabbleFunction method(Object instance, String name) {
@@ -319,45 +155,25 @@ public final class BabbleObjects {
         if (instance instanceof DynamicInstance interpreted) {
             return interpreted.methodOrOverload(name);
         }
-        CompiledInfo info = compiledInfo(instance);
-        if (info == null) {
+        if (!(instance instanceof BabbleCompiledObject compiled)) {
             return null;
         }
-        BabbleClass babbleClass = babbleClass(instance, info);
+        BabbleClass babbleClass = compiled.$babble$class();
         int index = babbleClass.shape().memberIndex(name);
         if (index >= 0) {
-            return babbleClass.shape().isMethod(index) ? field(info, instance, index) : null;
+            return babbleClass.shape().isMethod(index) ? compiled.$babble$field(index) : null;
         }
         return babbleClass.defaultMethod(name);
     }
 
     /** Whether a compiled primitive member has been defined. */
     public static boolean isMemberDefined(Object instance, int index) {
-        CompiledInfo info = compiledInfo(instance);
-        if (info != null && info.isDefined != null) {
-            try {
-                return (boolean) info.isDefined.invokeExact(instance, index);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable t) {
-                throw new IllegalStateException(t);
-            }
-        }
-        return true;
+        return !(instance instanceof BabbleCompiledObject compiled)
+                || compiled.$babble$isDefined(index);
     }
 
     static MethodHandles.Lookup javaDefaultLookup(Object instance) {
-        CompiledInfo info = compiledInfo(instance);
-        if (info != null && info.lookup != null) {
-            try {
-                return (MethodHandles.Lookup) info.lookup.invokeExact(instance);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable t) {
-                throw new IllegalStateException(t);
-            }
-        }
-        return null;
+        return instance instanceof BabbleCompiledObject compiled ? compiled.$babble$lookup() : null;
     }
 
     /**
@@ -380,20 +196,18 @@ public final class BabbleObjects {
             }
             return true;
         }
-        if (a.getClass() != b.getClass()) {
+        if (a.getClass() != b.getClass()
+                || !(a instanceof BabbleCompiledObject ca)
+                || !(b instanceof BabbleCompiledObject cb)) {
             return false;
         }
-        CompiledInfo info = compiledInfo(a);
-        if (info == null) {
-            return false;
-        }
-        BabbleClass cls = babbleClass(a, info);
-        if (cls != babbleClass(b, info) || !cls.shape().isValue()) {
+        BabbleClass cls = ca.$babble$class();
+        if (cls != cb.$babble$class() || !cls.shape().isValue()) {
             return false;
         }
         ClassShape shape = cls.shape();
         for (int i = 0; i < shape.memberCount(); i++) {
-            if (!shape.isMethod(i) && !Values.same(field(info, a, i), field(info, b, i))) {
+            if (!shape.isMethod(i) && !Values.same(ca.$babble$field(i), cb.$babble$field(i))) {
                 return false;
             }
         }
@@ -404,12 +218,11 @@ public final class BabbleObjects {
         if (args.length != 1) {
             throw new BabbleException("compareTo expects 1 argument");
         }
-        if (!(args[0] instanceof Enum<?> other)
-                || other.getDeclaringClass() != en.getDeclaringClass()) {
+        if (args[0] == null || args[0].getClass() != en.getClass()) {
             throw new BabbleException(
                     "Cannot compare " + babbleClass.name() + " and " + Types.describe(args[0]));
         }
-        return en.ordinal() - other.ordinal();
+        return en.ordinal() - ((Enum<?>) args[0]).ordinal();
     }
 
     /** Generated {@code toString()} target for plain compiled classes. */
@@ -417,21 +230,19 @@ public final class BabbleObjects {
         if (instance instanceof DynamicInstance interpreted) {
             return interpreted.toString();
         }
-        CompiledInfo info = compiledInfo(instance);
-        if (info == null) {
+        if (!(instance instanceof BabbleCompiledObject compiled)) {
             return String.valueOf(instance);
         }
-        BabbleClass babbleClass = babbleClass(instance, info);
+        BabbleClass babbleClass = compiled.$babble$class();
         Object ts = methodOrOverload(instance, "toString");
         if (ts instanceof BabbleFunction toString && toString.minArity() == 0) {
             return String.valueOf(
                     toString.invoke(
-                            instance, runtime(instance, info), Arguments.NONE, null, TO_STRING));
+                            instance, compiled.$babble$rt(), Arguments.NONE, null, TO_STRING));
         }
         if (ts instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
             return String.valueOf(
-                    ov.bind(instance)
-                            .call(runtime(instance, info), Arguments.NONE, null, TO_STRING));
+                    ov.bind(instance).call(compiled.$babble$rt(), Arguments.NONE, null, TO_STRING));
         }
         if (instance instanceof Enum<?> en) {
             return en.name();
@@ -451,7 +262,7 @@ public final class BabbleObjects {
                 }
                 result.append(shape.member(i))
                         .append(": ")
-                        .append(ErrorFormat.format(field(info, instance, i)));
+                        .append(ErrorFormat.format(compiled.$babble$field(i)));
                 first = false;
             }
         }

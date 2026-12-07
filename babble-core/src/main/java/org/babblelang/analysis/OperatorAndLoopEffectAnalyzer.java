@@ -127,6 +127,17 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
             if (w.config.emitDiagnostics()) {
+                boolean isJavaList =
+                        info != null
+                                && info.kind() == LoweringTargets.ForKind.JAVA_ITERABLE
+                                && Type.withoutNull(iterType) instanceof Type.JavaInstance ji
+                                && java.util.List.class.isAssignableFrom(ji.type());
+                boolean listNonMutating =
+                        iterEval.cap().guaranteesDeepImmutability()
+                                || (activeLoop != null && !activeLoop.listMutated && bodyHermetic);
+                if (isJavaList && listNonMutating) {
+                    w.tree.lowering().markIndexedListFor(ctx.nodeId());
+                }
                 boolean loopFinite = isArrayLoop || (curatedFinite && !loopMutated && bodyHermetic);
                 boolean loopNothrowOk = loopFinite && bodyNothrow && (isArrayLoop || outerNothrow);
                 EnumSet<Effect> fx = EnumSet.noneOf(Effect.class);

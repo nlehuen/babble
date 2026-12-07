@@ -277,7 +277,15 @@ public final class LoweringTargets {
 
     /** Per-argument spread adaptation metadata ({@code BIP021-D7}, {@code BIP022-D7}). */
     public record SpreadAdapt(
-            SpreadKind kind, Class<?> arrayComponentType, JavaSamTarget elementSamTarget) {
+            SpreadKind kind,
+            Class<?> arrayComponentType,
+            JavaSamTarget elementSamTarget,
+            String arrayComponentNominalDesc) {
+        public SpreadAdapt(
+                SpreadKind kind, Class<?> arrayComponentType, JavaSamTarget elementSamTarget) {
+            this(kind, arrayComponentType, elementSamTarget, null);
+        }
+
         public static final SpreadAdapt NONE = new SpreadAdapt(SpreadKind.NONE, null, null);
         public static final SpreadAdapt AS_IS = new SpreadAdapt(SpreadKind.AS_IS, null, null);
         public static final SpreadAdapt TO_ITERABLE =
@@ -288,7 +296,18 @@ public final class LoweringTargets {
                 new SpreadAdapt(SpreadKind.TO_LIST_COPY, null, null);
 
         public static SpreadAdapt toArray(Class<?> componentType, JavaSamTarget elementSamTarget) {
-            return new SpreadAdapt(SpreadKind.TO_ARRAY, componentType, elementSamTarget);
+            return new SpreadAdapt(SpreadKind.TO_ARRAY, componentType, elementSamTarget, null);
+        }
+
+        public static SpreadAdapt toArray(
+                Class<?> componentType,
+                JavaSamTarget elementSamTarget,
+                String arrayComponentNominalDesc) {
+            return new SpreadAdapt(
+                    SpreadKind.TO_ARRAY,
+                    componentType,
+                    elementSamTarget,
+                    arrayComponentNominalDesc);
         }
 
         public static SpreadAdapt toList(boolean borrowed, JavaSamTarget elementSamTarget) {
@@ -712,7 +731,33 @@ public final class LoweringTargets {
             FunctionSignature hasNextSig,
             InterfaceCallTarget hasNextInterfaceTarget,
             FunctionSignature nextSig,
-            InterfaceCallTarget nextInterfaceTarget) {}
+            InterfaceCallTarget nextInterfaceTarget,
+            boolean indexedList) {
+        public ForLoopTarget(
+                ForKind kind,
+                Class<?> arrayClass,
+                PrimitiveKind elemKind,
+                String elemCheck,
+                int elemWidenRank,
+                InterfaceCallTarget iteratorInterfaceTarget,
+                FunctionSignature hasNextSig,
+                InterfaceCallTarget hasNextInterfaceTarget,
+                FunctionSignature nextSig,
+                InterfaceCallTarget nextInterfaceTarget) {
+            this(
+                    kind,
+                    arrayClass,
+                    elemKind,
+                    elemCheck,
+                    elemWidenRank,
+                    iteratorInterfaceTarget,
+                    hasNextSig,
+                    hasNextInterfaceTarget,
+                    nextSig,
+                    nextInterfaceTarget,
+                    false);
+        }
+    }
 
     public enum ArrayCreationKind {
         SIZE,
