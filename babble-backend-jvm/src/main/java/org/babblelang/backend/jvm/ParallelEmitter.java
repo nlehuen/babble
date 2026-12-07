@@ -240,35 +240,6 @@ final class ParallelEmitter {
                 }
                 emitter.statements(p.joinBody());
             });
-        } else if (p.joinOpensNamespaceScope()) {
-            mv.visitVarInsn(ALOAD, outer.nsLocal);
-            emitter.getStringArray(p.joinDeclaredNames());
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL,
-                    NAMESPACE,
-                    "child",
-                    "([Ljava/lang/String;)L" + NAMESPACE + ";",
-                    false);
-            int joinNs = outer.newLocal();
-            mv.visitVarInsn(ASTORE, joinNs);
-            for (int i = 0; i < n; i++) {
-                HirExpr.ParallelBranch br = p.branches().get(i);
-                if (br.name() == null) {
-                    continue;
-                }
-                mv.visitVarInsn(ALOAD, joinNs);
-                mv.visitLdcInsn(br.name());
-                mv.visitVarInsn(ALOAD, resLocal);
-                ConstantPool.pushInt(mv, i);
-                mv.visitInsn(AALOAD);
-                mv.visitMethodInsn(
-                        INVOKEVIRTUAL,
-                        NAMESPACE,
-                        "defineParameter",
-                        "(Ljava/lang/String;Ljava/lang/Object;)V",
-                        false);
-            }
-            emitter.withNamespace(joinNs, () -> emitter.statements(p.joinBody()));
         } else {
             emitter.statements(p.joinBody());
         }
