@@ -911,26 +911,6 @@ final class ClassGen {
                                 emitter.nominalTypes.resolvedReturnDesc(sig),
                                 writer);
                         m.visitInsn(returnInsn(sig.returnKind()));
-                    } else if (fn.isSpread()
-                            && fn.effectiveRestIndex() == sig.restIndex()
-                            && ifaceCount <= fnCount) {
-                        m.visitInsn(ACONST_NULL);
-                        for (int i = 0; i < ifaceCount; i++) {
-                            emitLoadBridgeArgBoxed(m, sig, paramSlots, i);
-                        }
-                        for (int i = ifaceCount; i < fnCount; i++) {
-                            m.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                        }
-                        m.visitMethodInsn(
-                                INVOKEVIRTUAL, name, jvmMethod, methodDirectDescriptor(fn), false);
-                        JvmNominalTypes.emitAdaptKindAndRef(
-                                m,
-                                PrimitiveKind.NONE,
-                                "Ljava/lang/Object;",
-                                sig.returnKind(),
-                                emitter.nominalTypes.resolvedReturnDesc(sig),
-                                writer);
-                        m.visitInsn(returnInsn(sig.returnKind()));
                     } else {
                         packBridgeArgsArray(m, sig, paramSlots);
                         if (sig.restIndex() >= 0 && sig.restIndex() < ifaceCount) {
@@ -1407,26 +1387,6 @@ final class ClassGen {
                             emitter.nominalTypes.methodSpecDescriptor(fn),
                             false);
                     emitReturnToJava(m, fn.returnKind(), retType, descText, rtSlot);
-                } else if (fn.isSpread()
-                        && fn.effectiveRestIndex() < 0
-                        && paramTypes.length <= fnCount) {
-                    List<HirParam> params = fn.params();
-                    m.visitInsn(ACONST_NULL);
-                    for (int i = 0; i < paramTypes.length; i++) {
-                        emitLoadJavaBridgeArg(
-                                m,
-                                paramTypes[i],
-                                javaParamSlots[i],
-                                PrimitiveKind.NONE,
-                                -1,
-                                params.get(i).checkedType());
-                    }
-                    for (int i = paramTypes.length; i < fnCount; i++) {
-                        m.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                    }
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL, name, jvmMethod, methodDirectDescriptor(fn), false);
-                    emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, rtSlot);
                 } else {
                     emitPackJavaBridgeArgs(
                             m,

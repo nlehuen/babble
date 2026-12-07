@@ -416,33 +416,6 @@ final class InterfaceGen {
             m.visitInsn(returnInsn(sig.returnKind()));
             return;
         }
-        if (fn != null && !fn.isCompiledClassMethod() && fn.isSpread() && ifaceCount <= fnCount) {
-            m.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
-            m.visitVarInsn(ALOAD, 0);
-            m.visitVarInsn(ALOAD, 1);
-            m.visitInsn(ACONST_NULL);
-            for (int i = 0; i < ifaceCount; i++) {
-                emitLoadBridgeArgBoxed(m, sig, paramSlots, i);
-            }
-            for (int i = ifaceCount; i < fnCount; i++) {
-                m.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-            }
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    emitter.className,
-                    fn.jvmMethodName(),
-                    functionDirectDescriptor(fn),
-                    false);
-            JvmNominalTypes.emitAdaptKindAndRef(
-                    m,
-                    PrimitiveKind.NONE,
-                    "Ljava/lang/Object;",
-                    sig.returnKind(),
-                    emitter.nominalTypes.resolvedReturnDesc(sig),
-                    writer);
-            m.visitInsn(returnInsn(sig.returnKind()));
-            return;
-        }
         m.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
         m.visitVarInsn(ALOAD, 0);
         m.visitVarInsn(ALOAD, 1);

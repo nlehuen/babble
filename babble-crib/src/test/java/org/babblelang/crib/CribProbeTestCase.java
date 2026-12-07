@@ -486,14 +486,12 @@ public class CribProbeTestCase {
         String textBody =
                 batest(
                         "def text = import(\"std/text\")\n"
-                                + "def sb = text.StringBuilder()\n"
-                                + "assert(sb.isEmpty())\n"
-                                + "sb.append(\"hi\")\n"
-                                + "assert(not sb.isEmpty() and sb.length() == 2)");
+                                + "assert(text.padLeft(\"hi\", 2) == \"hi\")\n"
+                                + "assert(text.padLeft(\"hi\", 4) == \"  hi\")");
         Map<String, Object> parsed =
                 probed(
                         "modes=O0,O1&timeout=20000"
-                                + probes("babble.std.text.ba:30", "text.ba:31:br"),
+                                + probes("babble.std.text.ba:339", "text.ba:340:br"),
                         textBody);
         Assertions.assertEquals(Boolean.TRUE, probe(parsed, 0).get("credited"), parsed.toString());
         Assertions.assertEquals("all", probe(parsed, 1).get("credited"), parsed.toString());
@@ -555,11 +553,10 @@ public class CribProbeTestCase {
                 assert(not ('a' in ('c'..'f')))
                 ```
 
-                ## Empty StringBuilder
+                ## Short padLeft on std/text
                 ```babble
                 def text = import("std/text")
-                def sb = text.StringBuilder()
-                assert(sb.isEmpty())
+                assert(text.padLeft("hi", 2) == "hi")
                 ```
                 """);
 
@@ -587,7 +584,7 @@ public class CribProbeTestCase {
         String charRangeLine =
                 "org.babblelang.runtime.jvm.CharRange:"
                         + findCharRangeLine("if (value < startChar)");
-        String stdBranch = "babble.std.text.ba:31:br";
+        String stdBranch = "babble.std.text.ba:340:br";
 
         try (CribServer baseServer = new CribServer(cfg)) {
             baseServer.start();
@@ -601,8 +598,7 @@ public class CribProbeTestCase {
                     ```babble
                     assert(not ('b' in ('c'..'f')))
                     def text = import("std/text")
-                    def sb = text.StringBuilder()
-                    assert(sb.isEmpty())
+                    assert(text.padLeft("hi", 2) == "hi")
                     ```
                     """;
             HttpResponse<String> r1 =
@@ -645,9 +641,7 @@ public class CribProbeTestCase {
                     ```babble
                     assert('d' in ('c'..'f'))
                     def text = import("std/text")
-                    def sb = text.StringBuilder()
-                    sb.append("hi")
-                    assert(not sb.isEmpty())
+                    assert(text.padLeft("hi", 4) == "  hi")
                     ```
                     """;
             HttpResponse<String> r2 =

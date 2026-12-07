@@ -137,3 +137,29 @@ def Local = class (def k: string) ()
 def useLocal = fn (l: Local, var s: string): string -> (s = s + l.k; s)
 assert(tailWalk(4, Vec(0.0, 1.0)) == 4.0 and useLocal(Local("!"), "hi") == "hi!")
 ```
+
+## Spread into nominal class and interface array parameters
+
+```babble
+def sumV = fn (xs: array of Vec): double -> (xs.get(0).x + xs.get(1).x)
+def sumW = fn (xs: array of Wrap): string -> (xs.get(0).pair("1") + "," + xs.get(1).pair("2"))
+def vl = list.of(Vec(1.0, 0.0), Vec(2.0, 0.0))
+def wl: list of Wrap = list.of(Boxed("a"), Boxed("b"))
+assert(sumV(...vl) == 3.0 and sumW(...wl) == "a:1,b:2")
+```
+
+## Spread into string and primitive array parameters
+
+```babble
+def sumS = fn (xs: array of string): string -> (xs.get(0) + xs.get(1))
+def sumI = fn (xs: array of int): int -> (xs.get(0) + xs.get(1))
+assert(sumS(...list.of("x", "y")) == "xy" and sumI(...list.of(3, 4)) == 7)
+```
+
+## Spread list of arrays into nested nominal array parameter
+
+```babble
+def sumNested = fn (rows: array of (array of Vec)): double -> (rows.get(0).get(0).x + rows.get(1).get(0).x)
+def rows = list.of((array of Vec).of(Vec(7.0, 0.0)), (array of Vec).of(Vec(8.0, 0.0)))
+assert(sumNested(...rows) == 15.0)
+```

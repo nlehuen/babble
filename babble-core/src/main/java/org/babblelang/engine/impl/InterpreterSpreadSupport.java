@@ -42,29 +42,27 @@ final class InterpreterSpreadSupport {
                 String nomDesc = adapt.arrayComponentNominalDesc();
                 if (nomDesc != null) {
                     int dims = 0;
-                    while (dims < nomDesc.length() && nomDesc.charAt(dims) == '[') {
+                    while (nomDesc.charAt(dims) == '[') {
                         dims++;
                     }
                     String elemDesc = nomDesc.substring(dims);
-                    if ((elemDesc.startsWith(NominalRefTypes.CLASS_PREFIX)
-                                    || elemDesc.startsWith(NominalRefTypes.INTERFACE_PREFIX))
-                            && elemDesc.endsWith(";")) {
+                    if (elemDesc.startsWith(NominalRefTypes.CLASS_PREFIX)
+                            || elemDesc.startsWith(NominalRefTypes.INTERFACE_PREFIX)) {
                         String typeId =
                                 elemDesc.substring(
                                         NominalRefTypes.CLASS_PREFIX.length(),
                                         elemDesc.length() - 1);
                         LoweringTargets.TypeHierarchyInfo info =
                                 scopes.hierarchy().typeHierarchy(typeId);
-                        String displayName = info != null ? info.name() : typeId;
+                        String displayName = typeId;
                         Set<String> conformIds = new LinkedHashSet<>();
                         conformIds.add(typeId);
                         if (info != null) {
+                            displayName = info.name();
                             conformIds.addAll(info.allBabbleInterfaceIds());
                         }
                         Object iterOrArr =
-                                value != null && !value.getClass().isArray()
-                                        ? Spreads.asIterable(value)
-                                        : value;
+                                value.getClass().isArray() ? value : Spreads.asIterable(value);
                         yield ArraySupport.fromBabble(
                                 typeId, displayName, conformIds, dims, iterOrArr, runtime);
                     }

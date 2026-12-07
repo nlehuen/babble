@@ -246,18 +246,7 @@ public final class LoweringTargets {
         }
 
         public boolean hasSpec() {
-            if (!isSpread()) {
-                return false;
-            }
-            int opt = optionalCount();
-            if (opt > 32 || (opt > 0 && parameterKinds.length > 32)) {
-                return false;
-            }
-            int slots = 3 + (opt > 0 ? 1 : 0);
-            for (PrimitiveKind pk : parameterKinds) {
-                slots += pk.slots();
-            }
-            return slots <= 250;
+            return isSpread();
         }
     }
 

@@ -266,13 +266,6 @@ final class CallEmitter {
             for (int i = count - 1; i >= 0; i--) {
                 storeKindOn(mv, kinds[i], loop.paramSlots()[i]);
             }
-        } else if (fn.isSpread()) {
-            emitBoundBoxedArgs(args, binding, count);
-            for (int i = count - 1; i >= 0; i--) {
-                mv.visitVarInsn(ASTORE, HirEmitter.FIRST_PARAMETER + i);
-            }
-            mv.visitInsn(ACONST_NULL);
-            mv.visitVarInsn(ASTORE, HirEmitter.BINDER_LOCAL);
         } else {
             if (binding != null) {
                 emitBoundArgumentsArray(args, binding);
@@ -640,19 +633,6 @@ final class CallEmitter {
                     emitter.nominalTypes.methodSpecDescriptor(fn),
                     false);
             mc.stackKind = fn.returnKind();
-            finishCallCheck(c.meta());
-            return;
-        }
-        if (fn.isSpread()
-                && (binding != null
-                        ? binding.paramCount() == count
-                        : (names == null && args.size() <= count))) {
-            mv.visitInsn(ACONST_NULL);
-            emitBoundBoxedArgs(callArgExprs(args), binding, count);
-            mc.line(ln);
-            mv.visitMethodInsn(
-                    INVOKEVIRTUAL, gen.name, jvmMethod, methodDirectDescriptor(fn), false);
-            mc.stackKind = PrimitiveKind.NONE;
             finishCallCheck(c.meta());
             return;
         }

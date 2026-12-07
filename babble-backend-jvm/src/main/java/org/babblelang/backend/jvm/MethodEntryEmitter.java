@@ -170,42 +170,28 @@ final class MethodEntryEmitter {
                     fn.effectiveRestIndex(),
                     fn.packRestIndex() >= 0,
                     m -> m.visitMethodInsn(INVOKESTATIC, emitter.className, method, direct, false));
-            if (fn.hasSpec()) {
-                generateBoxedToSpecForwarder(
-                        emitter.classWriter,
-                        ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
-                        emitter.className,
-                        method,
-                        direct,
-                        emitter.nominalTypes.functionSpecDescriptor(fn),
-                        INVOKESTATIC,
-                        fn);
-                generateFunctionSpec(fn, method);
-                return;
-            }
-            emitter.beginMethod(
+            generateBoxedToSpecForwarder(
                     emitter.classWriter,
-                    fn.id(),
-                    ACC_PUBLIC | ACC_STATIC,
+                    ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
+                    emitter.className,
                     method,
                     direct,
-                    FIRST_PARAMETER + count + 1,
-                    FN_RT,
-                    FIRST_PARAMETER + count,
-                    fn.capturedVars());
-            emitter.ctx.parameterBase = FIRST_PARAMETER;
-        } else {
-            emitter.beginMethod(
-                    emitter.classWriter,
-                    fn.id(),
-                    ACC_PUBLIC | ACC_STATIC,
-                    method,
-                    BODY_DESCRIPTOR,
-                    FN_NS + 1,
-                    FN_RT,
-                    FN_NS,
-                    fn.capturedVars());
+                    emitter.nominalTypes.functionSpecDescriptor(fn),
+                    INVOKESTATIC,
+                    fn);
+            generateFunctionSpec(fn, method);
+            return;
         }
+        emitter.beginMethod(
+                emitter.classWriter,
+                fn.id(),
+                ACC_PUBLIC | ACC_STATIC,
+                method,
+                BODY_DESCRIPTOR,
+                FN_NS + 1,
+                FN_RT,
+                FN_NS,
+                fn.capturedVars());
         emitter.frameVars.loadCapturedCells(COMPILED_FUNCTION);
         functionBody(fn, paramNames, COMPILED_FUNCTION);
     }
@@ -575,42 +561,28 @@ final class MethodEntryEmitter {
                     fn.effectiveRestIndex(),
                     fn.packRestIndex() >= 0,
                     m -> m.visitMethodInsn(INVOKEVIRTUAL, gen.name, method, direct, false));
-            if (fn.hasSpec()) {
-                generateBoxedToSpecForwarder(
-                        gen.writer,
-                        ACC_PUBLIC | ACC_SYNTHETIC,
-                        gen.name,
-                        method,
-                        direct,
-                        emitter.nominalTypes.methodSpecDescriptor(fn),
-                        INVOKEVIRTUAL,
-                        fn);
-                generateMethodSpec(fn, gen, method);
-                return;
-            }
-            emitter.beginMethod(
+            generateBoxedToSpecForwarder(
                     gen.writer,
-                    fn.id(),
-                    ACC_PUBLIC,
+                    ACC_PUBLIC | ACC_SYNTHETIC,
+                    gen.name,
                     method,
                     direct,
-                    FIRST_PARAMETER + count + 1,
-                    FN_RT,
-                    FIRST_PARAMETER + count,
-                    fn.capturedVars());
-            emitter.ctx.parameterBase = FIRST_PARAMETER;
-        } else {
-            emitter.beginMethod(
-                    gen.writer,
-                    fn.id(),
-                    ACC_PUBLIC,
-                    method,
-                    METHOD_DESCRIPTOR,
-                    FN_NS + 1,
-                    FN_RT,
-                    FN_NS,
-                    fn.capturedVars());
+                    emitter.nominalTypes.methodSpecDescriptor(fn),
+                    INVOKEVIRTUAL,
+                    fn);
+            generateMethodSpec(fn, gen, method);
+            return;
         }
+        emitter.beginMethod(
+                gen.writer,
+                fn.id(),
+                ACC_PUBLIC,
+                method,
+                METHOD_DESCRIPTOR,
+                FN_NS + 1,
+                FN_RT,
+                FN_NS,
+                fn.capturedVars());
         emitter.ctx.selfLocal = 1;
         emitter.ctx.thizLocal = 0;
         emitter.ctx.methodClass = gen;
