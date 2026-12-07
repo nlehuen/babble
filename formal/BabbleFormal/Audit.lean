@@ -1,23 +1,86 @@
 /-
   BabbleFormal.Audit
-  Mechanical axiom audit (BIP046-Q6): prints the axiom footprint of every headline theorem
-  so `formal/verify.sh` can fail if `sorryAx` or any custom axiom ever appears.
+  Exhaustive Lean 4 kernel declaration & axiom audit (`BIP046`):
+    1. Prints `#print axioms` for every headline theorem across all five `BabbleFormal` modules.
+    2. Walks EVERY constant in the `BabbleFormal` namespace inside the compiled Lean kernel
+       `Environment` (`SMap.fold` over imported and local constants), rejecting any unsafe
+       declaration or any transitive dependency on an axiom outside
+       `{propext, Quot.sound, Classical.choice}` (catching `sorryAx`, `Lean.ofReduceBool`,
+       `Lean.trustCompiler`, or custom postulates on any helper or theorem).
 -/
+import Lean
 import BabbleFormal
 
+-- 1. Capability.lean
 #print axioms BabbleFormal.Capability.mut_shared_never_const_shared
 #print axioms BabbleFormal.Capability.const_never_transfers_to_mut
+#print axioms BabbleFormal.Capability.resolve_stored_only_shared
+#print axioms BabbleFormal.Capability.stored_always_adapts
+#print axioms BabbleFormal.Capability.view_implies_implicitTransfer
 #print axioms BabbleFormal.Capability.adapt_deep_immut_stored_is_deep_immut
+#print axioms BabbleFormal.Capability.adaptPath_const_never_mut
+#print axioms BabbleFormal.Capability.adaptPath_deep_immut_stored_preserves
+
+-- 2. Effect.lean
+#print axioms BabbleFormal.EffectSummary.normalize_idem
+#print axioms BabbleFormal.EffectSummary.receiverSatisfies_iff_contravariant_transfer
+#print axioms BabbleFormal.no_common_nonunique_receiver_for_constShared_and_mutBorrowed
 #print axioms BabbleFormal.EffectSummary.satisfies_trans
+#print axioms BabbleFormal.EffectSummary.intersect_sub_left
 #print axioms BabbleFormal.EffectSummary.callingCompose_monotone_cb
+
+-- 3. ModalKind.lean
 #print axioms BabbleFormal.gfpIter_above_postfixpoint
 #print axioms BabbleFormal.evalSync_implies_evalSend
 #print axioms BabbleFormal.const_shared_send_is_sync
+#print axioms BabbleFormal.javaAxiom_mut_send_nonsync_rejected
+#print axioms BabbleFormal.naive_unconditional_dfs_cache_corrupts
+#print axioms BabbleFormal.dfsNode_guarded_sound
+#print axioms BabbleFormal.dfsNode_guarded_top_sound
+
+-- 4. ParallelDRF.lean
+#print axioms BabbleFormal.evalPath_frame_sound
+#print axioms BabbleFormal.evalParExpr_frame_sound
+#print axioms BabbleFormal.evalParExpr_preserves_heapKind
+#print axioms BabbleFormal.branchMutPool_disjoint_sibling_readPool
+#print axioms BabbleFormal.checked_parallel_operational_drf
 #print axioms BabbleFormal.parallel_multi_drf
+#print axioms BabbleFormal.scoped_borrow_operational_unmodified
 #print axioms BabbleFormal.scoped_borrow_drf_and_unwritten
+#print axioms BabbleFormal.disjoint_inplace_operational_drf
 #print axioms BabbleFormal.disjoint_inplace_drf
+#print axioms BabbleFormal.shallow_unique_without_deep_unique_races
+#print axioms BabbleFormal.arbitrary_tree_reduce_eq_foldl
+#print axioms BabbleFormal.two_tree_topologies_agree
 #print axioms BabbleFormal.parallel_reduce_chunks_eq_foldl
+
+-- 5. ParallelProtocol.lean
 #print axioms BabbleFormal.protoInv_reachable
-#print axioms BabbleFormal.cancel_monotonic_and_no_new_claims
+#print axioms BabbleFormal.no_premature_termination
 #print axioms BabbleFormal.normal_completion_exact_coverage
 #print axioms BabbleFormal.failure_never_silently_succeeds
+#print axioms BabbleFormal.firstError_cas_immutable
+#print axioms BabbleFormal.cancel_monotonic_and_bounded_claims
+#print axioms BabbleFormal.nonatomic_post_cancel_claim_witness
+
+-- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
+open Lean Elab Command in
+#eval show CommandElabM Unit from do
+  let env ← getEnv
+  let allowed : List Name := [``propext, ``Quot.sound, ``Classical.choice]
+  let babbleDecls : Array (Name × ConstantInfo) :=
+    env.constants.fold (init := #[]) fun acc declName cinfo =>
+      if (`BabbleFormal).isPrefixOf declName && !declName.isInternalDetail then
+        acc.push (declName, cinfo)
+      else
+        acc
+  if babbleDecls.isEmpty then
+    throwError "kernel audit found zero BabbleFormal declarations"
+  for (declName, cinfo) in babbleDecls do
+    if cinfo.isUnsafe then
+      throwError m!"forbidden non-safe declaration in BabbleFormal: {declName}"
+    let axs ← liftTermElabM (Lean.collectAxioms declName)
+    for ax in axs do
+      if !allowed.contains ax then
+        throwError m!"non-standard kernel postulate {ax} used by {declName}"
+  IO.println s!"KERNEL_AXIOM_AUDIT_OK: {babbleDecls.size} BabbleFormal kernel declarations audited"

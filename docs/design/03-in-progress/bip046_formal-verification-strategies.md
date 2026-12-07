@@ -10,7 +10,7 @@
 
 ---
 
-> **Progress note (2026-12-06):** `BIP046-I4` has been completed in **Lean 4** (`v4.36.0`) under [`formal/`](../../../formal/README.md) (`./formal/verify.sh`, zero `sorry`, zero custom axioms), mechanizing `BIP053`'s 2×3 capability grid (`Capabilities.lean`), structural `Send`/`Sync` derivation (`SendSync.lean`), `@THREADSAFE` & `parallel` DRF + scoped-borrow + disjoint-move soundness (`ParallelDRF.lean`), adaptive chunking & fail-fast structured cancellation protocol safety (`RuntimeProtocol.lean`), and `std/parallel.reduce` partition-tree equivalence (`Reduce.lean`). `BIP046-P1`–`P3` remain planned.
+> **Progress note (2026-12-07):** `BIP046-I4` is implemented in **Lean 4** (`v4.36.0`) under [`formal/`](../../../formal/README.md) (`./formal/verify.sh`, gated in GitHub Actions with an exhaustive Lean kernel `Environment` audit enforcing zero `sorry`, zero `native_decide`, and zero custom axioms across all `BabbleFormal.*` declarations): `BIP053`'s 2×3 capability grid & unbounded multi-hop path adaptation (`Capability.lean`), Java-aligned `EffectSet` normalization & contravariant receiver bridge (`Effect.lean`), structural `Send`/`Sync` derivation & stateful `!assumed || inProgress.isEmpty` DFS cycle-memoization soundness + unguarded-cache counterexample (`ModalKind.lean`), end-to-end operational heap + typing + big-step semantics Data-Race Freedom, scoped-borrow memory preservation, deep-uniqueness necessity counterexample, and arbitrary binary `ReduceTree` associative reduction (`ParallelDRF.lean`), and `PlatformRuntime`'s two-step non-atomic chunk-claiming & CAS-once fail-fast cancellation protocol (`ParallelProtocol.lean`). `BIP046-P1`–`P3` remain planned.
 
 ## 1. Executive Summary & Motivation
 

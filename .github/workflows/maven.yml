@@ -93,6 +93,30 @@ jobs:
     - name: Check formatting (Spotless)
       run: mvn -B spotless:check --file pom.xml
 
+  formal:
+    name: Lean 4 Formal Proofs
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Cache elan and Lean 4 toolchain
+      uses: actions/cache@v6
+      with:
+        path: ~/.elan
+        key: elan-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain') }}
+    - name: Install elan toolchain if uncached
+      run: |
+        set -euo pipefail
+        TOOLCHAIN="$(tr -d '[:space:]' < formal/lean-toolchain)"
+        if [ ! -x "$HOME/.elan/bin/lake" ]; then
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain "$TOOLCHAIN"
+        else
+          "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
+        fi
+    - name: Verify Lean 4 proofs and kernel axiom audit
+      run: ./formal/verify.sh
+
   build:
     name: Build
     needs: changes
@@ -412,7 +436,7 @@ jobs:
 
   ci:
     name: CI Gate
-    needs: [changes, docs-only-check, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples]
+    needs: [changes, docs-only-check, formal, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -421,6 +445,7 @@ jobs:
         CHANGES_RESULT: ${{ needs.changes.result }}
         DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
         DOCS_ONLY_CHECK_RESULT: ${{ needs.docs-only-check.result }}
+        FORMAL_RESULT: ${{ needs.formal.result }}
         BUILD_RESULT: ${{ needs.build.result }}
         UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
         BATEST_RESULT: ${{ needs.batest.result }}
@@ -431,6 +456,7 @@ jobs:
       run: |
         echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
         echo "docs-only-check:  $DOCS_ONLY_CHECK_RESULT"
+        echo "formal:           $FORMAL_RESULT"
         echo "build:            $BUILD_RESULT"
         echo "unit-tests:       $UNIT_TESTS_RESULT"
         echo "batest:           $BATEST_RESULT"
@@ -450,7 +476,7 @@ jobs:
           echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
           exit 0
         fi
-        if [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ]; then
+        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ]; then
           echo "::error::One or more CI jobs failed."
           exit 1
         fi
