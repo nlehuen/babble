@@ -189,7 +189,7 @@ top-level:
   (def fib (fn-ref fib))
   (def pick (fn-ref pick))
   (def topTry 42:int)
-  (call name(assert) (==:bool name(topTry) 42:int))
+  (call name(assert) true:bool)
 ```
 
 ```hir
@@ -199,7 +199,7 @@ top-level:
   (def fib (fn-ref fib))
   (def pick (fn-ref pick))
   (def topTry 42:int)
-  (call name(assert) (==:bool name(topTry) 42:int))
+  (call name(assert) true:bool)
 ```
 
 ## HirDcePass: two catches with DCE and finally-only DCE

@@ -683,17 +683,53 @@ final class CallEmitter {
         finishCallCheck(c.meta());
     }
 
+    boolean canUseStaticRecordClass(
+            HirExpr.RecordNew r, java.util.Map<String, Integer> topLevelCaptureFreeClasses) {
+        if (r.classJvmName() == null || r.classRefIsInstance()) {
+            return false;
+        }
+        if (r.classRef() == null
+                || (r.classRef() instanceof HirExpr.Const c && c.value() == null)) {
+            return true;
+        }
+        return r.classId() >= 0
+                && r.classRef() instanceof HirExpr.NameRead nr
+                && nr.finalBinding()
+                && nr.definitelyDefined()
+                && nr.meta().checkedType() == null
+                && Integer.valueOf(r.classId()).equals(topLevelCaptureFreeClasses.get(nr.name()));
+    }
+
     void emitRecordNew(HirExpr.RecordNew r) {
         MethodEmitContext mc = ctx();
         MethodVisitor mv = mc.mv;
         int ln = r.meta().line();
-        emitter.emitBoxed(r.classRef());
-        if (r.classRefIsInstance()) {
-            emitter.ensureRefInternalName(r.classJvmName());
+        if (canUseStaticRecordClass(r, emitter.frameVars.topLevelCaptureFreeClasses())) {
+            mv.visitVarInsn(ALOAD, mc.rtLocal);
+            mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(r.classJvmName()));
             mv.visitFieldInsn(
-                    GETFIELD, r.classJvmName(), "$babble$class", "L" + BABBLE_CLASS + ";");
+                    GETSTATIC, r.classJvmName(), "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    SCRIPT_RUNTIME,
+                    "compiledClass",
+                    "(L"
+                            + SCRIPT_RUNTIME
+                            + ";Ljava/lang/Class;L"
+                            + BABBLE_CLASS
+                            + ";)L"
+                            + BABBLE_CLASS
+                            + ";",
+                    false);
         } else {
-            mv.visitTypeInsn(CHECKCAST, BABBLE_CLASS);
+            emitter.emitBoxed(r.classRef());
+            if (r.classRefIsInstance()) {
+                emitter.ensureRefInternalName(r.classJvmName());
+                mv.visitFieldInsn(
+                        GETFIELD, r.classJvmName(), "$babble$class", "L" + BABBLE_CLASS + ";");
+            } else {
+                mv.visitTypeInsn(CHECKCAST, BABBLE_CLASS);
+            }
         }
         mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitBoundTypedArgs(

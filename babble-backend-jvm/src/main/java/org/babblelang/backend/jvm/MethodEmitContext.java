@@ -122,6 +122,13 @@ final class MethodEmitContext {
     /** Whether name reads go through caching {@code Bootstrap.name} sites (from {@code -O1}). */
     boolean cacheNameReads;
 
+    /**
+     * When {@code true} (and {@code nsLocal < 0}), namespace accesses reside exclusively in cold
+     * {@code terminatesInThrow} branches and load {@code closure()} lazily onto the operand stack
+     * without allocating or initializing a prologue {@code frameNs} slot ({@code BIP064-D5}).
+     */
+    boolean lazyFrameNs;
+
     Runnable onFinishDebug;
     int activeLineOverride;
 
@@ -359,6 +366,7 @@ final class MethodEmitContext {
         this.emittingLineLabel = false;
         java.util.Arrays.fill(this.freeTempCounts, 0);
         this.cacheNameReads = false;
+        this.lazyFrameNs = false;
     }
 
     void finish() {

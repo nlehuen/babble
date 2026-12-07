@@ -50,12 +50,14 @@ public final class HirSccpPass implements HirPass {
     @Override
     public Result run(HirModule module, PassContext context) {
         int[] rewrites = {0};
+        Map<String, Object> localConstDefs =
+                CrossModuleInlineExporter.collectUnshadowedLocalConstDefs(module);
         Map<Integer, IntBounds> fnReturnBounds = new HashMap<>();
         // Pre-summarize return IntBounds for non-namespace discrete-integral functions
         // (BIP047-D17).
         for (HirFunction fn : module.functions().values()) {
             if (!fn.namespaceScope() && IntBounds.isDiscreteIntegral(fn.returnKind())) {
-                Runner r = new Runner(module, fnReturnBounds, rewrites);
+                Runner r = new Runner(module, localConstDefs, fnReturnBounds, rewrites);
                 IntBounds rb = r.summarizeFunctionReturnBounds(fn);
                 if (rb != null && !rb.isFull(fn.returnKind())) {
                     fnReturnBounds.put(fn.id(), rb);
@@ -66,7 +68,7 @@ public final class HirSccpPass implements HirPass {
                 HirRewriter.rewriteModule(
                         module,
                         (ownerId, fnId, stmts) -> {
-                            Runner r = new Runner(module, fnReturnBounds, rewrites);
+                            Runner r = new Runner(module, localConstDefs, fnReturnBounds, rewrites);
                             HirFunction fn = fnId >= 0 ? module.function(fnId) : null;
                             if (fn != null
                                     && !fn.namespaceScope()
@@ -83,7 +85,7 @@ public final class HirSccpPass implements HirPass {
                             return r.runBody(stmts);
                         },
                         expr ->
-                                new Runner(module, fnReturnBounds, rewrites)
+                                new Runner(module, localConstDefs, fnReturnBounds, rewrites)
                                         .eval(expr, new Flow(), true)
                                         .expr(),
                         module::nextVarId);
@@ -105,6 +107,7 @@ public final class HirSccpPass implements HirPass {
 
     private static final class Runner {
         private final HirModule module;
+        private final Map<String, Object> localConstDefs;
         private final Map<Integer, IntBounds> fnReturnBounds;
         private final int[] rewrites;
         private final Deque<LoopCtx> loops = new ArrayDeque<>();
@@ -114,8 +117,13 @@ public final class HirSccpPass implements HirPass {
         private boolean accReturnUnknown;
         private int literallyDepth;
 
-        Runner(HirModule module, Map<Integer, IntBounds> fnReturnBounds, int[] rewrites) {
+        Runner(
+                HirModule module,
+                Map<String, Object> localConstDefs,
+                Map<Integer, IntBounds> fnReturnBounds,
+                int[] rewrites) {
             this.module = module;
+            this.localConstDefs = localConstDefs;
             this.fnReturnBounds = fnReturnBounds;
             this.rewrites = rewrites;
         }
@@ -205,6 +213,7 @@ public final class HirSccpPass implements HirPass {
             }
             return switch (expr) {
                 case HirExpr.Const c -> evalConst(c, rewriting);
+                case HirExpr.NameRead nr -> evalNameRead(nr, rewriting);
                 case HirExpr.VarRead v -> evalVarRead(v, flow, rewriting);
                 case HirExpr.Def d -> evalDef(d, flow, rewriting);
                 case HirExpr.VarAssign a -> evalVarAssign(a, flow, rewriting);
@@ -290,6 +299,18 @@ public final class HirSccpPass implements HirPass {
                 }
             }
             return new Eval(c, Lat.ofConst(c.value(), c.meta().kind()));
+        }
+
+        private Eval evalNameRead(HirExpr.NameRead nr, boolean rewriting) {
+            HirExpr.Const folded = HirConstFolder.tryFoldLocalNameRead(nr, localConstDefs);
+            if (folded != null) {
+                return commitFold(nr, folded, rewriting);
+            }
+            PrimitiveKind k = nr.meta().kind();
+            if (IntBounds.isDiscreteIntegral(k)) {
+                return new Eval(nr, Lat.ofBounds(IntBounds.full(k), k));
+            }
+            return new Eval(nr, Lat.BOTTOM);
         }
 
         private Eval evalVarRead(HirExpr.VarRead v, Flow flow, boolean rewriting) {
@@ -1689,77 +1710,12 @@ public final class HirSccpPass implements HirPass {
 
         private Eval evalConvert(HirExpr.Convert cv, Flow flow, boolean rewriting) {
             Eval op = eval(cv.operand(), flow, rewriting);
-            HirExpr.Convert cur =
-                    (rewriting && op.expr() != cv.operand())
-                            ? new HirExpr.Convert(op.expr(), cv.targetKind(), cv.meta())
-                            : cv;
-            HirExpr folded = HirConstFolder.tryFoldConvert(cur);
-            if (folded != null) {
-                Lat lat = folded instanceof HirExpr.Const fc ? latOfConst(fc) : op.lat();
-                if (rewriting) {
-                    rewrites[0]++;
-                    return new Eval(folded, lat);
-                }
-                return new Eval(cur, lat);
-            }
-            if (op.lat().isConst() && cv.targetKind().isPrimitive()) {
-                HirExpr sFold =
-                        HirConstFolder.tryFoldConvert(
-                                new HirExpr.Convert(
-                                        synthConst(op.lat(), cv.meta().line()),
-                                        cv.targetKind(),
-                                        cv.meta()));
-                if (sFold instanceof HirExpr.Const fc) return commitPureFold(cur, fc, rewriting);
-            }
-            if (IntBounds.isDiscreteIntegral(cv.targetKind())
-                    && IntBounds.isDiscreteIntegral(cur.operand().meta().kind())) {
-                IntBounds ob = op.lat().boundsFor(cur.operand().meta().kind());
-                if (ob != null) {
-                    IntBounds cb =
-                            IntBounds.convert(ob, cur.operand().meta().kind(), cv.targetKind());
-                    HirExpr annotated =
-                            HirSccpBounds.attachBounds(cur, cb, cv.targetKind(), rewriting);
-                    return new Eval(annotated, Lat.ofBounds(cb, cv.targetKind()));
-                }
-            }
-            return new Eval(cur, Lat.BOTTOM);
+            return HirSccpBounds.evalConvertOp(cv, op, module, rewriting, rewrites);
         }
 
         private Eval evalWiden(HirExpr.Widen w, Flow flow, boolean rewriting) {
             Eval op = eval(w.operand(), flow, rewriting);
-            HirExpr.Widen cur =
-                    (rewriting && op.expr() != w.operand())
-                            ? new HirExpr.Widen(op.expr(), w.wideningRank(), w.meta())
-                            : w;
-            HirExpr folded = HirConstFolder.tryFoldWiden(cur);
-            if (folded != null) {
-                Lat lat = folded instanceof HirExpr.Const fc ? latOfConst(fc) : op.lat();
-                if (rewriting) {
-                    rewrites[0]++;
-                    return new Eval(folded, lat);
-                }
-                return new Eval(cur, lat);
-            }
-            if (op.lat().isConst()) {
-                HirExpr sFold =
-                        HirConstFolder.tryFoldWiden(
-                                new HirExpr.Widen(
-                                        synthConst(op.lat(), w.meta().line()),
-                                        w.wideningRank(),
-                                        w.meta()));
-                if (sFold instanceof HirExpr.Const fc) return commitPureFold(cur, fc, rewriting);
-            }
-            PrimitiveKind target = PrimitiveKind.ofNumericRank(w.wideningRank());
-            if (IntBounds.isDiscreteIntegral(target)
-                    && IntBounds.isDiscreteIntegral(cur.operand().meta().kind())) {
-                IntBounds ob = op.lat().boundsFor(cur.operand().meta().kind());
-                if (ob != null) {
-                    IntBounds wb = IntBounds.convert(ob, cur.operand().meta().kind(), target);
-                    HirExpr annotated = HirSccpBounds.attachBounds(cur, wb, target, rewriting);
-                    return new Eval(annotated, Lat.ofBounds(wb, target));
-                }
-            }
-            return new Eval(cur, Lat.BOTTOM);
+            return HirSccpBounds.evalWidenOp(w, op, module, rewriting, rewrites);
         }
 
         private Eval evalJavaMethodCall(HirExpr.JavaMethodCall jm, Flow flow, boolean rewriting) {

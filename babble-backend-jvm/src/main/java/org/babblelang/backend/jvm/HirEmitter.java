@@ -45,8 +45,6 @@ final class HirEmitter {
     static final int BINDER_LOCAL = 3;
     static final int FIRST_PARAMETER = 4;
 
-    private static final int MAX_NODES_PER_RUN_METHOD = 500;
-
     final HirModule module;
     final String className;
     final String sourceName;
@@ -72,6 +70,7 @@ final class HirEmitter {
     final MatchEmitter matchEmitter;
     final CallEmitter calls;
     final ParallelEmitter parallelEmitter;
+    final RunChunkEmitter runChunkEmitter;
 
     private final Map<Integer, InterfaceGen> interfaceGens = new LinkedHashMap<>();
     private final Map<String, InterfaceGen> interfaceGensByTypeId = new LinkedHashMap<>();
@@ -120,6 +119,7 @@ final class HirEmitter {
         this.matchEmitter = new MatchEmitter(this);
         this.calls = new CallEmitter(this);
         this.parallelEmitter = new ParallelEmitter(this);
+        this.runChunkEmitter = new RunChunkEmitter(this);
     }
 
     org.babblelang.common.DebugIndex debugIndex() {
@@ -287,109 +287,10 @@ final class HirEmitter {
     // ---------------------------------------------------------------- run / chunking
 
     private void generateRun() {
-        List<List<HirExpr>> chunks = splitStatements(module.topLevelStatements());
-
-        beginMethod(0, ACC_STATIC, "run", RUN_DESCRIPTOR, 2, 0, 1);
-        ctx.line(module.startLine());
-        ctx.mv.visitVarInsn(ALOAD, ctx.nsLocal);
-        getStringArray(module.topLevelDeclaredNames());
-        constantPool.emitBooleanArray(ctx.mv, module.topLevelDeclaredFinals());
-        ctx.mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "declare", "([Ljava/lang/String;[Z)V", false);
-
-        if (chunks.size() == 1) {
-            statements(chunks.get(0));
-            convertStack(ctx.stackKind, PrimitiveKind.NONE);
-            ctx.mv.visitInsn(ARETURN);
-            ctx.finish();
-            return;
-        }
-
-        for (int i = 0; i < chunks.size(); i++) {
-            ctx.mv.visitVarInsn(ALOAD, 0);
-            ctx.mv.visitVarInsn(ALOAD, 1);
-            ctx.mv.visitMethodInsn(INVOKESTATIC, className, "run$" + i, RUN_DESCRIPTOR, false);
-            ctx.mv.visitInsn(i == chunks.size() - 1 ? ARETURN : POP);
-        }
-        ctx.finish();
-
-        for (int i = 0; i < chunks.size(); i++) {
-            beginMethod(0, ACC_PRIVATE | ACC_STATIC, "run$" + i, RUN_DESCRIPTOR, 2, 0, 1);
-            statements(chunks.get(i));
-            convertStack(ctx.stackKind, PrimitiveKind.NONE);
-            ctx.mv.visitInsn(ARETURN);
-            ctx.finish();
-        }
-    }
-
-    private static List<List<HirExpr>> splitStatements(List<HirExpr> statements) {
-        List<List<HirExpr>> chunks = new ArrayList<>();
-        List<HirExpr> chunk = new ArrayList<>();
-        int size = 0;
-        for (HirExpr statement : statements) {
-            int statementSize = countNodes(statement);
-            if (!chunk.isEmpty() && size + statementSize > MAX_NODES_PER_RUN_METHOD) {
-                chunks.add(chunk);
-                chunk = new ArrayList<>();
-                size = 0;
-            }
-            chunk.add(statement);
-            size += statementSize;
-        }
-        chunks.add(chunk);
-        return chunks;
-    }
-
-    private static int countNodes(HirExpr expr) {
-        if (expr == null) {
-            return 0;
-        }
-        int[] total = {expr.isZeroCostWrapper() ? 0 : 1};
-        switch (expr) {
-            case HirExpr.ClassExpr ignored -> total[0] += 1;
-            case HirExpr.InterfaceExpr ignored -> total[0] += 1;
-            case HirExpr.For ignored -> total[0] += 1;
-            case HirExpr.Match m -> total[0] += m.arms().size();
-            case HirExpr.OverloadDispatch d -> total[0] += d.branches().size() * 2;
-            case HirExpr.Try t -> {
-                total[0] += 2 + t.catches().size() * 2;
-                if (t.hasFinally()) {
-                    int finallyCost = countList(t.finallyBody());
-                    total[0] += (2 + t.catches().size()) * Math.max(1, finallyCost) - finallyCost;
-                }
-            }
-            default -> {}
-        }
-        org.babblelang.opt.HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    total[0] += countNodes(child);
-                    return child;
-                });
-        return total[0];
-    }
-
-    private static int countList(List<HirExpr> list) {
-        int sum = 0;
-        for (HirExpr e : list) {
-            sum += countNodes(e);
-        }
-        return sum;
+        runChunkEmitter.generateRun();
     }
 
     // ---------------------------------------------------------------- method lifecycle
-
-    private void beginMethod(
-            int ownerId,
-            int access,
-            String name,
-            String descriptor,
-            int firstFreeLocal,
-            int rt,
-            int ns) {
-        beginMethod(
-                classWriter, ownerId, access, name, descriptor, firstFreeLocal, rt, ns, List.of());
-    }
 
     void beginMethod(
             ClassWriter writer,
@@ -419,6 +320,16 @@ final class HirEmitter {
 
     void getStringArray(String[] values) {
         constantPool.emitStringArray(ctx.mv, values);
+    }
+
+    void loadCurrentNamespace() {
+        if (ctx.nsLocal >= 0) {
+            ctx.mv.visitVarInsn(ALOAD, ctx.nsLocal);
+        } else if (ctx.lazyFrameNs) {
+            entries.loadClosure();
+        } else {
+            throw new IllegalStateException("No active namespace in current method context");
+        }
     }
 
     // ---------------------------------------------------------------- entry-point & frame
@@ -829,7 +740,7 @@ final class HirEmitter {
                 mv.visitInsn(ACONST_NULL);
             }
         }
-        mv.visitVarInsn(ALOAD, ctx.nsLocal);
+        loadCurrentNamespace();
         frameVars.capturedCells(fn.capturedVars());
         constantPool.emitStringArray(mv, fn.paramNames());
         if (paramChecks != null) {
@@ -1037,7 +948,7 @@ final class HirEmitter {
 
         // 1. Create BabbleClass for this enum (singleton per declaration site).
         constantPool.emitClassShape(mv, cls.shape());
-        mv.visitVarInsn(ALOAD, ctx.nsLocal);
+        loadCurrentNamespace();
         mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
         mv.visitFieldInsn(
                 GETSTATIC, RUNTIME + "EnumRuntime", "CANNOT_INSTANTIATE", "L" + CLASS_BODY + ";");
@@ -1232,7 +1143,7 @@ final class HirEmitter {
         String method = methods[0];
 
         constantPool.emitClassShape(mv, shape);
-        mv.visitVarInsn(ALOAD, ctx.nsLocal);
+        loadCurrentNamespace();
         frameVars.capturedCells(cls.capturedVars());
         Type bodyType = Type.getMethodType(CLASS_BODY_DESCRIPTOR);
         mv.visitInvokeDynamicInsn(
@@ -1250,7 +1161,7 @@ final class HirEmitter {
         String[] methods = entries.scheduleClassConstructors(cls);
 
         constantPool.emitClassShape(mv, shape);
-        mv.visitVarInsn(ALOAD, ctx.nsLocal);
+        loadCurrentNamespace();
         frameVars.capturedCells(cls.capturedVars());
         ConstantPool.pushInt(mv, methods.length);
         mv.visitTypeInsn(ANEWARRAY, CLASS_BODY);
@@ -1314,7 +1225,7 @@ final class HirEmitter {
         mv.visitInsn(DUP);
         int ifaceLocal = ctx.newLocal();
         mv.visitVarInsn(ASTORE, ifaceLocal);
-        mv.visitVarInsn(ALOAD, ctx.nsLocal);
+        loadCurrentNamespace();
         mv.visitVarInsn(ALOAD, ifaceLocal);
         mv.visitMethodInsn(
                 INVOKESTATIC,
@@ -1341,7 +1252,7 @@ final class HirEmitter {
         int outerTarget = ctx.staticTarget;
         ctx.staticTarget = type;
         if (block.namespaceScope()) {
-            mv.visitVarInsn(ALOAD, ctx.nsLocal);
+            loadCurrentNamespace();
             mv.visitVarInsn(ALOAD, type);
             mv.visitMethodInsn(
                     INVOKESTATIC,

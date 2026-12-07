@@ -28,11 +28,43 @@ public record ExprMeta(
         boolean unique,
         IntBounds bounds,
         boolean valueIdentity,
-        boolean nonNull) {
+        boolean nonNull,
+        boolean enumType) {
     public ExprMeta {
         span = span != null ? span : SourceSpan.UNKNOWN;
         kind = kind != null ? kind : PrimitiveKind.NONE;
         effects = effects != null ? effects : EffectSet.EMPTY;
+    }
+
+    public ExprMeta(
+            SourceSpan span,
+            InlineSite inlineSite,
+            PrimitiveKind kind,
+            int wideningRank,
+            String checkedType,
+            EffectSet effects,
+            boolean deeplyImmutable,
+            boolean stringType,
+            boolean frozen,
+            boolean unique,
+            IntBounds bounds,
+            boolean valueIdentity,
+            boolean nonNull) {
+        this(
+                span,
+                inlineSite,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                valueIdentity,
+                nonNull,
+                false);
     }
 
     public ExprMeta(
@@ -231,7 +263,8 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withSpan(SourceSpan newSpan) {
@@ -252,7 +285,8 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withInlineSite(InlineSite newInlineSite) {
@@ -272,7 +306,8 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withSpanAndInlineSite(SourceSpan newSpan, InlineSite newInlineSite) {
@@ -289,7 +324,8 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withKind(PrimitiveKind newKind) {
@@ -297,6 +333,7 @@ public record ExprMeta(
                 (bounds != null && IntBounds.isDiscreteIntegral(newKind) && newKind == kind)
                         ? bounds
                         : null;
+        boolean nextEnum = enumType && (newKind == null || !newKind.isPrimitive());
         return new ExprMeta(
                 span,
                 inlineSite,
@@ -310,7 +347,8 @@ public record ExprMeta(
                 unique,
                 kept,
                 valueIdentity || (newKind != null && newKind.isPrimitive()),
-                nonNull || (newKind != null && newKind.isPrimitive()));
+                nonNull || (newKind != null && newKind.isPrimitive()),
+                nextEnum);
     }
 
     public ExprMeta withWideningRank(int newRank) {
@@ -327,7 +365,8 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withCheckedType(String newCheckedType) {
@@ -344,7 +383,30 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
+    }
+
+    public ExprMeta withEffects(EffectSet newEffects) {
+        EffectSet resolved = newEffects != null ? newEffects : EffectSet.EMPTY;
+        if (Objects.equals(effects, resolved)) {
+            return this;
+        }
+        return new ExprMeta(
+                span,
+                inlineSite,
+                kind,
+                wideningRank,
+                checkedType,
+                resolved,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                valueIdentity,
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withFrozen(boolean newFrozen) {
@@ -361,7 +423,8 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withUnique(boolean newUnique) {
@@ -378,7 +441,8 @@ public record ExprMeta(
                 newUnique,
                 bounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withBounds(IntBounds newBounds) {
@@ -398,7 +462,8 @@ public record ExprMeta(
                 unique,
                 newBounds,
                 valueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withValueIdentity(boolean newValueIdentity) {
@@ -418,7 +483,8 @@ public record ExprMeta(
                 unique,
                 bounds,
                 newValueIdentity,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     public ExprMeta withNonNull(boolean newNonNull) {
@@ -438,7 +504,29 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                newNonNull);
+                newNonNull,
+                enumType);
+    }
+
+    public ExprMeta withEnumType(boolean newEnumType) {
+        if (enumType == newEnumType) {
+            return this;
+        }
+        return new ExprMeta(
+                span,
+                inlineSite,
+                kind,
+                wideningRank,
+                checkedType,
+                effects,
+                deeplyImmutable,
+                stringType,
+                frozen,
+                unique,
+                bounds,
+                valueIdentity,
+                nonNull,
+                newEnumType);
     }
 
     public ExprMeta withoutBounds() {

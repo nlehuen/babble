@@ -74,6 +74,7 @@ public final class TypedLoweringData {
     private final Set<Integer> exprValueIdentity = new HashSet<>();
     private final Set<Integer> exprNonNull = new HashSet<>();
     private final Set<Integer> exprStrings = new HashSet<>();
+    private final Set<Integer> exprEnums = new HashSet<>();
     private final Set<Integer> exprFrozen = new HashSet<>();
     private final Set<Integer> exprUnique = new HashSet<>();
     private final Set<Integer> logicRightNarrowed = new HashSet<>();
@@ -208,6 +209,14 @@ public final class TypedLoweringData {
 
     public boolean isExprString(int nodeId) {
         return exprStrings.contains(nodeId);
+    }
+
+    public void markExprEnum(int nodeId) {
+        exprEnums.add(nodeId);
+    }
+
+    public boolean isExprEnum(int nodeId) {
+        return exprEnums.contains(nodeId);
     }
 
     public void markExprFrozen(int nodeId) {

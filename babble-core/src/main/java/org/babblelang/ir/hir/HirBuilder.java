@@ -314,6 +314,7 @@ public final class HirBuilder {
             sp = sp.withSourceName(sourceName);
         }
         boolean nonNull = kind.isPrimitive() || str || lowering.isExprNonNull(nodeId);
+        boolean enumType = !kind.isPrimitive() && lowering.isExprEnum(nodeId);
         return new ExprMeta(
                 sp,
                 null,
@@ -327,7 +328,8 @@ public final class HirBuilder {
                 unique,
                 null,
                 valId,
-                nonNull);
+                nonNull,
+                enumType);
     }
 
     HirExpr lowerExpr(TypedExpr expr) {
@@ -1000,23 +1002,7 @@ public final class HirBuilder {
         HirExpr cond = lowerExpr(ifExpr.condition());
         HirExpr thenBr = lowerExpr(ifExpr.thenBranch());
         HirExpr elseBr = ifExpr.elseBranch() != null ? lowerExpr(ifExpr.elseBranch()) : null;
-        int nodeId = ifExpr.nodeId();
-        PrimitiveKind kind = lowering.exprKind(nodeId);
-        boolean str = lowering.isExprString(nodeId);
-        ExprMeta meta =
-                new ExprMeta(
-                        ifExpr.span().line(),
-                        kind,
-                        widenRank(nodeId),
-                        lowering.checkedType(nodeId),
-                        EffectSet.EMPTY,
-                        kind.isPrimitive() || lowering.isExprDeeplyImmutable(nodeId),
-                        str,
-                        lowering.isExprFrozen(nodeId),
-                        lowering.isExprUnique(nodeId),
-                        null,
-                        kind.isPrimitive() || str || lowering.isExprValueIdentity(nodeId));
-        return new HirExpr.If(cond, thenBr, elseBr, meta);
+        return new HirExpr.If(cond, thenBr, elseBr, metaOf(ifExpr));
     }
 
     private HirExpr.NameRead makeNameRead(

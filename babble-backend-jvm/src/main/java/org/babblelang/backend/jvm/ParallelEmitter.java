@@ -50,7 +50,7 @@ final class ParallelEmitter {
         ClassWriter targetWriter = isInstanceHelper ? ownerClassGen.writer : emitter.classWriter;
         String ownerInternalName = isInstanceHelper ? ownerClassGen.name : emitter.className;
 
-        boolean passNs = outer.nsLocal >= 0;
+        boolean passNs = outer.nsLocal >= 0 || outer.lazyFrameNs;
         boolean passCaptured = outer.capturedLocal >= 0;
         boolean passSelf =
                 outer.methodOwnerId > 0 && outer.selfLocal >= 0 && outer.selfLocal != outer.rtLocal;
@@ -137,7 +137,7 @@ final class ParallelEmitter {
             }
             mv.visitVarInsn(ALOAD, outer.rtLocal);
             if (passNs) {
-                mv.visitVarInsn(ALOAD, outer.nsLocal);
+                emitter.loadCurrentNamespace();
             }
             if (passCaptured) {
                 mv.visitVarInsn(ALOAD, outer.capturedLocal);

@@ -624,7 +624,7 @@ final class MethodEntryEmitter {
         functionBodySpec(fn, COMPILED_METHOD, paramSlots, maskSlot);
     }
 
-    private void loadClosure() {
+    void loadClosure() {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
         if (ctx.methodClass != null) {
@@ -675,9 +675,15 @@ final class MethodEntryEmitter {
                     false);
             mv.visitVarInsn(ASTORE, ctx.frameNs);
         } else {
-            if (needsFrameNamespace(fn)) {
-                loadClosure();
-                mv.visitVarInsn(ASTORE, ctx.frameNs);
+            if (emitter.frameVars.needsFrameNamespace(fn, false)) {
+                if (emitter.frameVars.needsFrameNamespace(fn, true)) {
+                    loadClosure();
+                    mv.visitVarInsn(ASTORE, ctx.frameNs);
+                } else {
+                    ctx.nsLocal = -1;
+                    ctx.frameNs = -1;
+                    ctx.lazyFrameNs = true;
+                }
             } else {
                 ctx.nsLocal = -1;
                 ctx.frameNs = -1;
@@ -709,160 +715,6 @@ final class MethodEntryEmitter {
                 }
             }
         }
-    }
-
-    private boolean needsFrameNamespace(HirFunction fn) {
-        MethodEmitContext ctx = emitter.ctx;
-        Integer selfClassId = ctx.methodClass != null ? ctx.methodClass.cls.id() : null;
-        Map<String, Integer> selfBindings =
-                selfClassId != null ? emitter.frameVars.selfClassBindings() : null;
-        boolean[] needed = {false};
-        for (HirParam p : fn.params()) {
-            if (p.var() == null) {
-                return true;
-            }
-            if (p.defaultValue() != null) {
-                scanNeedsNamespace(p.defaultValue(), selfClassId, selfBindings, needed);
-                if (needed[0]) {
-                    return true;
-                }
-            }
-        }
-        for (HirExpr stmt : fn.body()) {
-            scanNeedsNamespace(stmt, selfClassId, selfBindings, needed);
-            if (needed[0]) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void scanNeedsNamespace(
-            HirExpr expr,
-            Integer selfClassId,
-            Map<String, Integer> selfBindings,
-            boolean[] needed) {
-        if (expr == null || needed[0]) {
-            return;
-        }
-        switch (expr) {
-            case HirExpr.NameRead nr -> {
-                if (!(nr.finalBinding()
-                        && nr.definitelyDefined()
-                        && selfClassId != null
-                        && selfClassId.equals(selfBindings.get(nr.name())))) {
-                    needed[0] = true;
-                    return;
-                }
-            }
-            case HirExpr.NameAssign ignored -> {
-                needed[0] = true;
-                return;
-            }
-            case HirExpr.Def d -> {
-                if (d.var() == null
-                        && d.target().kind()
-                                != org.babblelang.analysis.model.LoweringTargets.DefKind.STATIC) {
-                    needed[0] = true;
-                    return;
-                }
-            }
-            case HirExpr.JavaMethodCall jm -> {
-                if (jm.receiver() != null
-                        && (!jm.target().isStatic() || !jm.pureStaticReceiver())) {
-                    scanNeedsNamespace(jm.receiver(), selfClassId, selfBindings, needed);
-                }
-                for (HirExpr arg : jm.args()) {
-                    scanNeedsNamespace(arg, selfClassId, selfBindings, needed);
-                }
-                return;
-            }
-            case HirExpr.JavaConstructorCall jc -> {
-                if (jc.callee() != null && !jc.pureStaticCallee()) {
-                    scanNeedsNamespace(jc.callee(), selfClassId, selfBindings, needed);
-                }
-                for (HirExpr arg : jc.args()) {
-                    scanNeedsNamespace(arg, selfClassId, selfBindings, needed);
-                }
-                return;
-            }
-            case HirExpr.JavaFieldGet jg -> {
-                if (jg.receiver() != null
-                        && (!jg.target().isStatic() || !jg.pureStaticReceiver())) {
-                    scanNeedsNamespace(jg.receiver(), selfClassId, selfBindings, needed);
-                }
-                return;
-            }
-            case HirExpr.JavaFieldAssign ja -> {
-                if (ja.receiver() != null
-                        && (!ja.target().isStatic() || !ja.pureStaticReceiver())) {
-                    scanNeedsNamespace(ja.receiver(), selfClassId, selfBindings, needed);
-                }
-                scanNeedsNamespace(ja.value(), selfClassId, selfBindings, needed);
-                return;
-            }
-            case HirExpr.ThisRef t -> {
-                if (t.var() == null) {
-                    needed[0] = true;
-                    return;
-                }
-            }
-            case HirExpr.RecurseRef r -> {
-                if (r.var() == null) {
-                    needed[0] = true;
-                    return;
-                }
-            }
-            case HirExpr.SuperCall c -> {
-                if (c.thisVar() == null
-                        || (c.superTypeRef() != null && c.superTypeRef().rootVar() == null)) {
-                    needed[0] = true;
-                    return;
-                }
-            }
-            case HirExpr.Block b -> {
-                if (b.declaredVars().isEmpty() && b.opensNamespaceScope()) {
-                    needed[0] = true;
-                    return;
-                }
-            }
-            case HirExpr.Try t -> {
-                if ((t.tryDeclaredVars().isEmpty() && t.tryOpensNamespaceScope())
-                        || (t.finallyDeclaredVars().isEmpty() && t.finallyOpensNamespaceScope())) {
-                    needed[0] = true;
-                    return;
-                }
-                for (HirExpr.HirCatch cc : t.catches()) {
-                    if (cc.declaredVars().isEmpty() && cc.opensNamespaceScope()) {
-                        needed[0] = true;
-                        return;
-                    }
-                }
-            }
-            case HirExpr.FunctionRef ignored -> {
-                needed[0] = true;
-                return;
-            }
-            case HirExpr.MakeOverloadSet ignored -> {
-                needed[0] = true;
-                return;
-            }
-            case HirExpr.ClassExpr ignored -> {
-                needed[0] = true;
-                return;
-            }
-            case HirExpr.InterfaceExpr ignored -> {
-                needed[0] = true;
-                return;
-            }
-            default -> {}
-        }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    scanNeedsNamespace(child, selfClassId, selfBindings, needed);
-                    return child;
-                });
     }
 
     private static boolean bodyReadsRecurse(HirFunction fn, int recurseVarId) {

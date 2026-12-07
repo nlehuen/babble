@@ -318,7 +318,7 @@ final class MatchEmitter {
             case HirPattern.Relational rel -> emitRelationalTest(rel, valSlot, valKind, failLabel);
             case HirPattern.RangeTest rt -> emitRangeTest(rt, valSlot, valKind, failLabel);
             case HirPattern.Membership mp -> {
-                if (HirTryNormalize.containsTry(mp.container())) {
+                if (HirTryNormalize.containsTryOrLoop(mp.container())) {
                     int contLocal = c.newLocal(PrimitiveKind.NONE);
                     emitter.emitBoxed(mp.container());
                     mv.visitVarInsn(ASTORE, contLocal);
@@ -689,7 +689,7 @@ final class MatchEmitter {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
         PrimitiveKind rk = rhs.meta().kind();
-        boolean rhsHasTry = HirTryNormalize.containsTry(rhs);
+        boolean rhsHasTry = HirTryNormalize.containsTryOrLoop(rhs);
         if (valKind == PrimitiveKind.BOOL && rk == PrimitiveKind.BOOL) {
             if (rhsHasTry) {
                 int tmp = c.newLocal(PrimitiveKind.BOOL);
@@ -767,7 +767,7 @@ final class MatchEmitter {
             return;
         }
         PrimitiveKind rk = rel.rhs().meta().kind();
-        boolean rhsHasTry = HirTryNormalize.containsTry(rel.rhs());
+        boolean rhsHasTry = HirTryNormalize.containsTryOrLoop(rel.rhs());
         if (valKind == PrimitiveKind.CHAR && rk == PrimitiveKind.CHAR) {
             if (rhsHasTry) {
                 int tmp = c.newLocal(PrimitiveKind.CHAR);
@@ -945,9 +945,9 @@ final class MatchEmitter {
             }
             return;
         }
-        if (HirTryNormalize.containsTry(rt.lo())
-                || HirTryNormalize.containsTry(rt.hi())
-                || (rt.step() != null && HirTryNormalize.containsTry(rt.step()))) {
+        if (HirTryNormalize.containsTryOrLoop(rt.lo())
+                || HirTryNormalize.containsTryOrLoop(rt.hi())
+                || (rt.step() != null && HirTryNormalize.containsTryOrLoop(rt.step()))) {
             int loLocal = c.newLocal(PrimitiveKind.NONE);
             int hiLocal = c.newLocal(PrimitiveKind.NONE);
             emitter.emitBoxed(rt.lo());

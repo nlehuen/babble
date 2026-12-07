@@ -14,15 +14,19 @@ import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
 
 /**
- * Mandatory pre-emission normalization pass enforcing the JVM empty-operand-stack invariant for
- * {@link HirExpr.Try} ({@code BIP028-D9}, §7.2.1).
+ * Mandatory pre-emission normalization pass enforcing the JVM empty-operand-stack invariant across
+ * {@link HirExpr.Try}, {@link HirExpr.While}, and {@link HirExpr.For} ({@code BIP028-D9}, {@code
+ * BIP064-D5}).
  *
- * <p>On the JVM, entering an exception handler clears the operand stack. Whenever a {@link
- * HirExpr.Try} appears inside a compound expression that would otherwise leave values on the
- * operand stack (binary RHS, call/array/overload arguments, member/namespace/field assignments),
- * this pass hoists preceding sibling expressions and the {@code Try}-bearing operand(s) into
- * sequential synthetic temp {@link HirVar}s in a wrapping {@link HirExpr.Block}, preserving strict
- * left-to-right evaluation order, unboxed primitive kinds, and source lines.
+ * <p>On the JVM, entering an exception handler clears the operand stack, and HotSpot C1/C2 abort
+ * OSR compilation ({@code COMPILE SKIPPED: OSR starts with non-empty stack}) whenever a loop header
+ * / back-edge target has a non-empty operand stack. Whenever a {@link HirExpr.Try}, {@link
+ * HirExpr.While}, or {@link HirExpr.For} appears inside a compound expression that would otherwise
+ * leave values on the operand stack (binary RHS, call/array/overload arguments,
+ * member/namespace/field assignments), this pass hoists preceding sibling expressions and the
+ * try/loop-bearing operand(s) into sequential synthetic temp {@link HirVar}s in a wrapping {@link
+ * HirExpr.Block}, preserving strict left-to-right evaluation order, unboxed primitive kinds, and
+ * source lines.
  */
 public final class HirTryNormalize {
     private HirTryNormalize() {}
@@ -39,7 +43,7 @@ public final class HirTryNormalize {
     }
 
     private static HirExpr normalizeExpr(HirExpr expr, int ownerId, int[] nextVarId) {
-        if (expr == null || !containsTry(expr)) {
+        if (expr == null || !containsTryOrLoop(expr)) {
             return expr;
         }
         // Bottom-up: normalize children first so inner compound expressions inside Try/If/etc. are
@@ -53,7 +57,7 @@ public final class HirTryNormalize {
     private static HirExpr spillIfNeeded(HirExpr expr, int ownerId, int[] nextVarId) {
         return switch (expr) {
             case HirExpr.Def d -> {
-                if (d.var() == null && d.value() != null && containsTry(d.value())) {
+                if (d.var() == null && d.value() != null && containsTryOrLoop(d.value())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr valRef = s.hoist(d.value());
                     yield s.wrap(
@@ -63,7 +67,7 @@ public final class HirTryNormalize {
                 yield d;
             }
             case HirExpr.NameAssign a -> {
-                if (a.operator() == null && containsTry(a.value())) {
+                if (a.operator() == null && containsTryOrLoop(a.value())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr valRef = s.hoist(a.value());
                     yield s.wrap(
@@ -79,7 +83,7 @@ public final class HirTryNormalize {
                 yield a;
             }
             case HirExpr.ThisFieldInit a -> {
-                if (containsTry(a.value())) {
+                if (containsTryOrLoop(a.value())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr valRef = s.hoist(a.value());
                     yield s.wrap(
@@ -90,7 +94,7 @@ public final class HirTryNormalize {
                 yield a;
             }
             case HirExpr.ThisFieldAssign a -> {
-                if (a.operator() == null && containsTry(a.value())) {
+                if (a.operator() == null && containsTryOrLoop(a.value())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr recvRef = s.hoist(a.receiver());
                     HirExpr valRef = s.hoist(a.value());
@@ -99,7 +103,7 @@ public final class HirTryNormalize {
                 yield a;
             }
             case HirExpr.JavaFieldAssign a -> {
-                if (a.operator() == null && containsTry(a.value())) {
+                if (a.operator() == null && containsTryOrLoop(a.value())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr recvRef = a.pureStaticReceiver() ? a.receiver() : s.hoist(a.receiver());
                     HirExpr valRef = s.hoist(a.value());
@@ -119,7 +123,7 @@ public final class HirTryNormalize {
                 yield a;
             }
             case HirExpr.DynamicFieldAssign a -> {
-                if (a.operator() == null && containsTry(a.value())) {
+                if (a.operator() == null && containsTryOrLoop(a.value())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr recvRef = s.hoist(a.receiver());
                     HirExpr valRef = s.hoist(a.value());
@@ -138,7 +142,7 @@ public final class HirTryNormalize {
                 yield a;
             }
             case HirExpr.Binary b -> {
-                if (containsTry(b.right())) {
+                if (containsTryOrLoop(b.right())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr lRef = s.hoist(b.left());
                     HirExpr rRef = s.hoist(b.right());
@@ -150,7 +154,7 @@ public final class HirTryNormalize {
                 yield b;
             }
             case HirExpr.Range r -> {
-                if (containsTry(r.end()) || (r.isEnum() && containsTry(r.start()))) {
+                if (containsTryOrLoop(r.end()) || (r.isEnum() && containsTryOrLoop(r.start()))) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr sRef = s.hoist(r.start());
                     HirExpr eRef = s.hoist(r.end());
@@ -500,9 +504,9 @@ public final class HirTryNormalize {
             }
             case HirExpr.RecordNew r -> {
                 int lastTry = lastTryIndex(r.args());
-                if (lastTry >= 0 || containsTry(r.classRef())) {
+                if (lastTry >= 0 || containsTryOrLoop(r.classRef())) {
                     Spill s = new Spill(ownerId, nextVarId);
-                    HirExpr ncr = s.hoist(r.classRef());
+                    HirExpr ncr = r.classRef() != null ? s.hoist(r.classRef()) : null;
                     List<HirExpr> na = lastTry >= 0 ? s.hoistPrefix(r.args(), lastTry) : r.args();
                     yield s.wrap(
                             new HirExpr.RecordNew(
@@ -525,7 +529,7 @@ public final class HirTryNormalize {
             }
             case HirExpr.RecordReuse r -> {
                 int lastTry = lastTryIndex(r.args());
-                if (lastTry >= 0 || containsTry(r.target())) {
+                if (lastTry >= 0 || containsTryOrLoop(r.target())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr nt = s.hoist(r.target());
                     List<HirExpr> na = lastTry >= 0 ? s.hoistPrefix(r.args(), lastTry) : r.args();
@@ -543,7 +547,7 @@ public final class HirTryNormalize {
                 yield r;
             }
             case HirExpr.EnumOp eo -> {
-                if (eo.arg() != null && containsTry(eo.arg())) {
+                if (eo.arg() != null && containsTryOrLoop(eo.arg())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr nr = eo.receiver() != null ? s.hoist(eo.receiver()) : null;
                     HirExpr na = s.hoist(eo.arg());
@@ -593,40 +597,21 @@ public final class HirTryNormalize {
                             false,
                             true);
             vars.add(var);
-            ExprMeta defMeta =
-                    new ExprMeta(
-                            expr.meta().line(),
-                            vk,
-                            -1,
-                            null,
-                            EffectSet.EMPTY,
-                            expr.meta().deeplyImmutable(),
-                            expr.meta().stringType(),
-                            expr.meta().frozen(),
-                            expr.meta().unique(),
-                            null,
-                            expr.meta().valueIdentity());
+            ExprMeta spillMeta =
+                    expr.meta()
+                            .withKind(vk)
+                            .withWideningRank(-1)
+                            .withCheckedType(null)
+                            .withEffects(EffectSet.EMPTY)
+                            .withoutBounds();
             defs.add(
                     new HirExpr.Def(
                             name,
                             new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
                             var,
                             expr,
-                            defMeta));
-            ExprMeta readMeta =
-                    new ExprMeta(
-                            expr.meta().line(),
-                            vk,
-                            -1,
-                            null,
-                            EffectSet.EMPTY,
-                            expr.meta().deeplyImmutable(),
-                            expr.meta().stringType(),
-                            expr.meta().frozen(),
-                            expr.meta().unique(),
-                            null,
-                            expr.meta().valueIdentity());
-            return new HirExpr.VarRead(var, readMeta);
+                            spillMeta));
+            return new HirExpr.VarRead(var, spillMeta);
         }
 
         List<HirExpr> hoistPrefix(List<HirExpr> exprs, int lastIdx) {
@@ -674,7 +659,7 @@ public final class HirTryNormalize {
 
     private static int lastTryIndex(List<HirExpr> list) {
         for (int i = list.size() - 1; i >= 0; i--) {
-            if (containsTry(list.get(i))) {
+            if (containsTryOrLoop(list.get(i))) {
                 return i;
             }
         }
@@ -683,124 +668,132 @@ public final class HirTryNormalize {
 
     private static int lastTryCallArgIndex(List<HirCallArg> list) {
         for (int i = list.size() - 1; i >= 0; i--) {
-            if (containsTry(list.get(i).value())) {
+            if (containsTryOrLoop(list.get(i).value())) {
                 return i;
             }
         }
         return -1;
     }
 
-    /** Whether {@code expr} contains a {@link HirExpr.Try} in the same method body. */
-    public static boolean containsTry(HirExpr expr) {
+    /**
+     * Whether {@code expr} contains a {@link HirExpr.Try}, {@link HirExpr.While}, or {@link
+     * HirExpr.For} in the same method/initializer frame ({@code BIP028-D9}, {@code BIP064-D5}).
+     */
+    public static boolean containsTryOrLoop(HirExpr expr) {
         if (expr == null) {
             return false;
         }
         return switch (expr) {
-            case HirExpr.Try t -> true;
-            case HirExpr.Parallel p -> p.hasJoin() && anyContainsTry(p.joinBody());
-            case HirExpr.Const c -> false;
-            case HirExpr.IntParseFallback f -> false;
-            case HirExpr.CoreCollectionRef cr -> false;
-            case HirExpr.CoreExceptionRef ce -> false;
-            case HirExpr.VarRead vr -> false;
-            case HirExpr.NameRead nr -> false;
-            case HirExpr.ThisRef tr -> false;
-            case HirExpr.RecurseRef rr -> false;
-            case HirExpr.Continue ct -> false;
-            case HirExpr.FunctionRef fr -> false;
-            case HirExpr.ClassExpr cls -> false;
-            case HirExpr.InterfaceExpr iface -> false;
-            case HirExpr.EnumConstRef e -> containsTry(e.receiver());
-            case HirExpr.EnumOp e -> containsTry(e.receiver()) || containsTry(e.arg());
-            case HirExpr.Def d -> containsTry(d.value());
-            case HirExpr.VarAssign a -> containsTry(a.value());
-            case HirExpr.NameAssign a -> containsTry(a.value());
-            case HirExpr.ThisFieldInit a -> containsTry(a.value());
-            case HirExpr.ThisFieldAssign a -> containsTry(a.receiver()) || containsTry(a.value());
-            case HirExpr.JavaFieldAssign a -> containsTry(a.receiver()) || containsTry(a.value());
+            case HirExpr.Try ignored -> true;
+            case HirExpr.While ignored -> true;
+            case HirExpr.For ignored -> true;
+            case HirExpr.Parallel p -> p.hasJoin() && anyContainsTryOrLoop(p.joinBody());
+            case HirExpr.Const ignored -> false;
+            case HirExpr.IntParseFallback ignored -> false;
+            case HirExpr.CoreCollectionRef ignored -> false;
+            case HirExpr.CoreExceptionRef ignored -> false;
+            case HirExpr.VarRead ignored -> false;
+            case HirExpr.NameRead ignored -> false;
+            case HirExpr.ThisRef ignored -> false;
+            case HirExpr.RecurseRef ignored -> false;
+            case HirExpr.Continue ignored -> false;
+            case HirExpr.FunctionRef ignored -> false;
+            case HirExpr.ClassExpr ignored -> false;
+            case HirExpr.InterfaceExpr ignored -> false;
+            case HirExpr.EnumConstRef e -> containsTryOrLoop(e.receiver());
+            case HirExpr.EnumOp e -> containsTryOrLoop(e.receiver()) || containsTryOrLoop(e.arg());
+            case HirExpr.Def d -> containsTryOrLoop(d.value());
+            case HirExpr.VarAssign a -> containsTryOrLoop(a.value());
+            case HirExpr.NameAssign a -> containsTryOrLoop(a.value());
+            case HirExpr.ThisFieldInit a -> containsTryOrLoop(a.value());
+            case HirExpr.ThisFieldAssign a ->
+                    containsTryOrLoop(a.receiver()) || containsTryOrLoop(a.value());
+            case HirExpr.JavaFieldAssign a ->
+                    containsTryOrLoop(a.receiver()) || containsTryOrLoop(a.value());
             case HirExpr.DynamicFieldAssign a ->
-                    containsTry(a.receiver()) || containsTry(a.value());
-            case HirExpr.ThisFieldGet g -> containsTry(g.receiver());
-            case HirExpr.JavaFieldGet g -> containsTry(g.receiver());
-            case HirExpr.ModuleExportGet g -> containsTry(g.receiver());
-            case HirExpr.DynamicSelect s -> containsTry(s.receiver());
-            case HirExpr.Unary u -> containsTry(u.operand());
-            case HirExpr.Binary b -> containsTry(b.left()) || containsTry(b.right());
-            case HirExpr.Range r -> containsTry(r.start()) || containsTry(r.end());
-            case HirExpr.Logic l -> containsTry(l.left()) || containsTry(l.right());
-            case HirExpr.Is i -> containsTry(i.left());
-            case HirExpr.As a -> containsTry(a.left());
-            case HirExpr.NonNull n -> containsTry(n.operand());
-            case HirExpr.SpreadAdapt s -> containsTry(s.value());
-            case HirExpr.JavaSamAdapt j -> containsTry(j.value());
-            case HirExpr.TypeApply t -> containsTry(t.inner());
-            case HirExpr.Block b -> anyContainsTry(b.statements());
+                    containsTryOrLoop(a.receiver()) || containsTryOrLoop(a.value());
+            case HirExpr.ThisFieldGet g -> containsTryOrLoop(g.receiver());
+            case HirExpr.JavaFieldGet g -> containsTryOrLoop(g.receiver());
+            case HirExpr.ModuleExportGet g -> containsTryOrLoop(g.receiver());
+            case HirExpr.DynamicSelect s -> containsTryOrLoop(s.receiver());
+            case HirExpr.Unary u -> containsTryOrLoop(u.operand());
+            case HirExpr.Binary b -> containsTryOrLoop(b.left()) || containsTryOrLoop(b.right());
+            case HirExpr.Range r -> containsTryOrLoop(r.start()) || containsTryOrLoop(r.end());
+            case HirExpr.Logic l -> containsTryOrLoop(l.left()) || containsTryOrLoop(l.right());
+            case HirExpr.Is i -> containsTryOrLoop(i.left());
+            case HirExpr.As a -> containsTryOrLoop(a.left());
+            case HirExpr.NonNull n -> containsTryOrLoop(n.operand());
+            case HirExpr.SpreadAdapt s -> containsTryOrLoop(s.value());
+            case HirExpr.JavaSamAdapt j -> containsTryOrLoop(j.value());
+            case HirExpr.TypeApply t -> containsTryOrLoop(t.inner());
+            case HirExpr.Block b -> anyContainsTryOrLoop(b.statements());
             case HirExpr.If i ->
-                    containsTry(i.cond())
-                            || containsTry(i.thenBranch())
-                            || containsTry(i.elseBranch());
-            case HirExpr.Match m -> matchContainsTry(m);
-            case HirExpr.While w -> containsTry(w.cond()) || containsTry(w.body());
-            case HirExpr.For f ->
-                    (f.countedRange() != null
-                                    ? (containsTry(f.countedRange().start())
-                                            || containsTry(f.countedRange().end())
-                                            || containsTry(f.countedRange().step()))
-                                    : containsTry(f.iterable()))
-                            || anyContainsTry(f.body());
-            case HirExpr.Break b -> containsTry(b.value());
-            case HirExpr.Return r -> containsTry(r.value());
-            case HirExpr.Throw th -> containsTry(th.value());
-            case HirExpr.ArrayCreate c -> anyContainsTry(c.args());
-            case HirExpr.ArrayOp op -> containsTry(op.receiver()) || anyContainsTry(op.args());
-            case HirExpr.CoreCollectionCall c -> anyCallArgContainsTry(c.args());
-            case HirExpr.SuperCall c -> anyCallArgContainsTry(c.args());
-            case HirExpr.SelfRecurseCall c -> anyContainsTry(c.args());
-            case HirExpr.SelfTailCall c -> anyCallArgContainsTry(c.args());
-            case HirExpr.DirectBabbleCall c -> containsTry(c.callee()) || anyContainsTry(c.args());
+                    containsTryOrLoop(i.cond())
+                            || containsTryOrLoop(i.thenBranch())
+                            || containsTryOrLoop(i.elseBranch());
+            case HirExpr.Match m -> matchContainsTryOrLoop(m);
+            case HirExpr.Break b -> containsTryOrLoop(b.value());
+            case HirExpr.Return r -> containsTryOrLoop(r.value());
+            case HirExpr.Throw th -> containsTryOrLoop(th.value());
+            case HirExpr.ArrayCreate c -> anyContainsTryOrLoop(c.args());
+            case HirExpr.ArrayOp op ->
+                    containsTryOrLoop(op.receiver()) || anyContainsTryOrLoop(op.args());
+            case HirExpr.CoreCollectionCall c -> anyCallArgContainsTryOrLoop(c.args());
+            case HirExpr.SuperCall c -> anyCallArgContainsTryOrLoop(c.args());
+            case HirExpr.SelfRecurseCall c -> anyContainsTryOrLoop(c.args());
+            case HirExpr.SelfTailCall c -> anyCallArgContainsTryOrLoop(c.args());
+            case HirExpr.DirectBabbleCall c ->
+                    containsTryOrLoop(c.callee()) || anyContainsTryOrLoop(c.args());
             case HirExpr.DirectStaticMethodCall c ->
-                    containsTry(c.receiver()) || anyContainsTry(c.args());
+                    containsTryOrLoop(c.receiver()) || anyContainsTryOrLoop(c.args());
             case HirExpr.DirectThisMethodCall c ->
-                    containsTry(c.receiver()) || anyCallArgContainsTry(c.args());
-            case HirExpr.InterfaceCall c -> containsTry(c.receiver()) || anyContainsTry(c.args());
+                    containsTryOrLoop(c.receiver()) || anyCallArgContainsTryOrLoop(c.args());
+            case HirExpr.InterfaceCall c ->
+                    containsTryOrLoop(c.receiver()) || anyContainsTryOrLoop(c.args());
             case HirExpr.JavaConstructorCall c ->
-                    (!c.pureStaticCallee() && containsTry(c.callee())) || anyContainsTry(c.args());
+                    (!c.pureStaticCallee() && containsTryOrLoop(c.callee()))
+                            || anyContainsTryOrLoop(c.args());
             case HirExpr.JavaMethodCall c ->
-                    (!c.pureStaticReceiver() && containsTry(c.receiver()))
-                            || anyContainsTry(c.args());
-            case HirExpr.CoreMethodCall c -> containsTry(c.receiver()) || anyContainsTry(c.args());
-            case HirExpr.SafeCall c -> containsTry(c.receiver()) || anyCallArgContainsTry(c.args());
+                    (!c.pureStaticReceiver() && containsTryOrLoop(c.receiver()))
+                            || anyContainsTryOrLoop(c.args());
+            case HirExpr.CoreMethodCall c ->
+                    containsTryOrLoop(c.receiver()) || anyContainsTryOrLoop(c.args());
+            case HirExpr.SafeCall c ->
+                    containsTryOrLoop(c.receiver()) || anyCallArgContainsTryOrLoop(c.args());
             case HirExpr.DynamicCall c ->
-                    containsTry(c.callee()) || anyCallArgContainsTry(c.args());
-            case HirExpr.MakeOverloadSet m -> anyContainsTry(m.operands());
-            case HirExpr.OverloadSelect s -> containsTry(s.set());
-            case HirExpr.OverloadDispatch d -> containsTry(d.callee()) || anyContainsTry(d.args());
-            case HirExpr.RecordNew r -> containsTry(r.classRef()) || anyContainsTry(r.args());
-            case HirExpr.RecordReuse r -> containsTry(r.target()) || anyContainsTry(r.args());
-            case HirExpr.Move m -> containsTry(m.operand());
-            case HirExpr.Freeze f -> containsTry(f.operand());
-            case HirExpr.Literally l -> containsTry(l.body());
-            case HirExpr.Narrow n -> containsTry(n.operand());
-            case HirExpr.Convert cv -> containsTry(cv.operand());
-            case HirExpr.Widen w -> containsTry(w.operand());
+                    containsTryOrLoop(c.callee()) || anyCallArgContainsTryOrLoop(c.args());
+            case HirExpr.MakeOverloadSet m -> anyContainsTryOrLoop(m.operands());
+            case HirExpr.OverloadSelect s -> containsTryOrLoop(s.set());
+            case HirExpr.OverloadDispatch d ->
+                    containsTryOrLoop(d.callee()) || anyContainsTryOrLoop(d.args());
+            case HirExpr.RecordNew r ->
+                    containsTryOrLoop(r.classRef()) || anyContainsTryOrLoop(r.args());
+            case HirExpr.RecordReuse r ->
+                    containsTryOrLoop(r.target()) || anyContainsTryOrLoop(r.args());
+            case HirExpr.Move m -> containsTryOrLoop(m.operand());
+            case HirExpr.Freeze f -> containsTryOrLoop(f.operand());
+            case HirExpr.Literally l -> containsTryOrLoop(l.body());
+            case HirExpr.Narrow n -> containsTryOrLoop(n.operand());
+            case HirExpr.Convert cv -> containsTryOrLoop(cv.operand());
+            case HirExpr.Widen w -> containsTryOrLoop(w.operand());
         };
     }
 
-    private static boolean matchContainsTry(HirExpr.Match m) {
-        if (containsTry(m.scrutinee())) {
+    private static boolean matchContainsTryOrLoop(HirExpr.Match m) {
+        if (containsTryOrLoop(m.scrutinee())) {
             return true;
         }
         for (HirExpr.MatchArm arm : m.arms()) {
-            if (patternContainsTry(arm.pattern())
-                    || containsTry(arm.guard())
-                    || containsTry(arm.body())) {
+            if (patternContainsTryOrLoop(arm.pattern())
+                    || containsTryOrLoop(arm.guard())
+                    || containsTryOrLoop(arm.body())) {
                 return true;
             }
         }
-        return m.elseArm() != null && containsTry(m.elseArm().body());
+        return m.elseArm() != null && containsTryOrLoop(m.elseArm().body());
     }
 
-    private static boolean patternContainsTry(org.babblelang.ir.hir.HirPattern p) {
+    private static boolean patternContainsTryOrLoop(org.babblelang.ir.hir.HirPattern p) {
         if (p == null) {
             return false;
         }
@@ -809,23 +802,25 @@ public final class HirTryNormalize {
             case org.babblelang.ir.hir.HirPattern.BabbleEnumConst ignored -> false;
             case org.babblelang.ir.hir.HirPattern.Wildcard ignored -> false;
             case org.babblelang.ir.hir.HirPattern.TypeTest ignored -> false;
-            case org.babblelang.ir.hir.HirPattern.ValueExpr v -> containsTry(v.expr());
-            case org.babblelang.ir.hir.HirPattern.Bind b -> patternContainsTry(b.inner());
+            case org.babblelang.ir.hir.HirPattern.ValueExpr v -> containsTryOrLoop(v.expr());
+            case org.babblelang.ir.hir.HirPattern.Bind b -> patternContainsTryOrLoop(b.inner());
             case org.babblelang.ir.hir.HirPattern.Or o -> {
                 for (org.babblelang.ir.hir.HirPattern alt : o.alternatives()) {
-                    if (patternContainsTry(alt)) {
+                    if (patternContainsTryOrLoop(alt)) {
                         yield true;
                     }
                 }
                 yield false;
             }
-            case org.babblelang.ir.hir.HirPattern.Relational r -> containsTry(r.rhs());
+            case org.babblelang.ir.hir.HirPattern.Relational r -> containsTryOrLoop(r.rhs());
             case org.babblelang.ir.hir.HirPattern.RangeTest r ->
-                    containsTry(r.lo()) || containsTry(r.hi()) || containsTry(r.step());
-            case org.babblelang.ir.hir.HirPattern.Membership m -> containsTry(m.container());
+                    containsTryOrLoop(r.lo())
+                            || containsTryOrLoop(r.hi())
+                            || containsTryOrLoop(r.step());
+            case org.babblelang.ir.hir.HirPattern.Membership m -> containsTryOrLoop(m.container());
             case org.babblelang.ir.hir.HirPattern.RecordDestructure rd -> {
                 for (org.babblelang.ir.hir.HirPattern fp : rd.fieldPatterns()) {
-                    if (patternContainsTry(fp)) {
+                    if (patternContainsTryOrLoop(fp)) {
                         yield true;
                     }
                 }
@@ -833,7 +828,7 @@ public final class HirTryNormalize {
             }
             case org.babblelang.ir.hir.HirPattern.SequenceDestructure sd -> {
                 for (org.babblelang.ir.hir.HirPattern ep : sd.elemPatterns()) {
-                    if (patternContainsTry(ep)) {
+                    if (patternContainsTryOrLoop(ep)) {
                         yield true;
                     }
                 }
@@ -842,18 +837,18 @@ public final class HirTryNormalize {
         };
     }
 
-    private static boolean anyContainsTry(List<HirExpr> list) {
+    private static boolean anyContainsTryOrLoop(List<HirExpr> list) {
         for (HirExpr e : list) {
-            if (containsTry(e)) {
+            if (containsTryOrLoop(e)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean anyCallArgContainsTry(List<HirCallArg> list) {
+    private static boolean anyCallArgContainsTryOrLoop(List<HirCallArg> list) {
         for (HirCallArg a : list) {
-            if (containsTry(a.value())) {
+            if (containsTryOrLoop(a.value())) {
                 return true;
             }
         }

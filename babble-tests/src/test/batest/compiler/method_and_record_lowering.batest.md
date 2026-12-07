@@ -416,7 +416,7 @@ record R9 (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, i:int)
 ```
 
 ```hir
-;; hir -O0,-O1 record=CellRec
+;; hir -O0 record=CellRec
 record CellRec (x:int)
   (def get (fn-ref CellRec.get))
   fn CellRec.get () -> int {nothrow unique}
@@ -424,11 +424,11 @@ record CellRec (x:int)
 ```
 
 ```hir
-;; hir -O2 record=CellRec
+;; hir -O1,-O2 record=CellRec
 record CellRec (x:int)
   (def get (fn-ref CellRec.get))
   fn CellRec.get () -> int {nothrow unique}
-    (+:int (get-this-field x) name(k))
+    (+:int (get-this-field x) 3:int)
 ```
 
 ## Record fast-class disqualifiers: body assert, body field, and nested overload

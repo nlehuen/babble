@@ -275,7 +275,7 @@ fn run (x:int) -> double {pure unique}
       (block
         (def $sr_v_0 (call name(double) var(x)))
         (def $sr_v_2 0.0:double))
-      (set s (+:double (+:double (+:double var(s) (call name(double) name(TOP_K))) (as var(x) double|double|)) var($sr_v_0)))
+      (set s (+:double (+:double (+:double var(s) (call name(double) 7:int)) (as var(x) double|double|)) var($sr_v_0)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```
@@ -290,7 +290,7 @@ fn run (x:int) -> double {pure unique}
       (block
         (def $sr_v_0 (call name(double) var(x)))
         (def $sr_v_2 0.0:double))
-      (set s (+:double (+:double (+:double var(s) (call name(double) name(TOP_K))) (as var(x) double|double|)) var($sr_v_0)))
+      (set s (+:double (+:double (+:double var(s) (call name(double) 7:int)) (as var(x) double|double|)) var($sr_v_0)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```

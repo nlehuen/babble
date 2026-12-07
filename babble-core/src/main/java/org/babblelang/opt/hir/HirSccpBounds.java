@@ -1687,4 +1687,109 @@ final class HirSccpBounds {
         }
         return null;
     }
+
+    static HirSccpPass.Eval evalConvertOp(
+            HirExpr.Convert cv,
+            HirSccpPass.Eval op,
+            HirModule module,
+            boolean rewriting,
+            int[] rewrites) {
+        HirExpr.Convert cur =
+                (rewriting && op.expr() != cv.operand())
+                        ? new HirExpr.Convert(op.expr(), cv.targetKind(), cv.meta())
+                        : cv;
+        HirExpr folded = HirConstFolder.tryFoldConvert(cur);
+        if (folded != null) {
+            Lat lat =
+                    folded instanceof HirExpr.Const fc
+                            ? Lat.ofConst(fc.value(), fc.meta().kind())
+                            : op.lat();
+            if (rewriting) {
+                rewrites[0]++;
+                return new HirSccpPass.Eval(folded, lat);
+            }
+            return new HirSccpPass.Eval(cur, lat);
+        }
+        if (op.lat().isConst() && cv.targetKind().isPrimitive()) {
+            HirExpr sFold =
+                    HirConstFolder.tryFoldConvert(
+                            new HirExpr.Convert(
+                                    new HirExpr.Const(
+                                            op.lat().value(),
+                                            ExprMeta.of(cv.meta().line(), op.lat().kind())),
+                                    cv.targetKind(),
+                                    cv.meta()));
+            if (sFold instanceof HirExpr.Const fc) {
+                Lat lat = Lat.ofConst(fc.value(), fc.meta().kind());
+                if (rewriting && HirPurity.isPureNothrowTerminating(cur, module)) {
+                    rewrites[0]++;
+                    return new HirSccpPass.Eval(fc, lat);
+                }
+                return new HirSccpPass.Eval(cur, lat);
+            }
+        }
+        if (IntBounds.isDiscreteIntegral(cv.targetKind())
+                && IntBounds.isDiscreteIntegral(cur.operand().meta().kind())) {
+            IntBounds ob = op.lat().boundsFor(cur.operand().meta().kind());
+            if (ob != null) {
+                IntBounds cb = IntBounds.convert(ob, cur.operand().meta().kind(), cv.targetKind());
+                HirExpr annotated = attachBounds(cur, cb, cv.targetKind(), rewriting);
+                return new HirSccpPass.Eval(annotated, Lat.ofBounds(cb, cv.targetKind()));
+            }
+        }
+        return new HirSccpPass.Eval(cur, Lat.BOTTOM);
+    }
+
+    static HirSccpPass.Eval evalWidenOp(
+            HirExpr.Widen w,
+            HirSccpPass.Eval op,
+            HirModule module,
+            boolean rewriting,
+            int[] rewrites) {
+        HirExpr.Widen cur =
+                (rewriting && op.expr() != w.operand())
+                        ? new HirExpr.Widen(op.expr(), w.wideningRank(), w.meta())
+                        : w;
+        HirExpr folded = HirConstFolder.tryFoldWiden(cur);
+        if (folded != null) {
+            Lat lat =
+                    folded instanceof HirExpr.Const fc
+                            ? Lat.ofConst(fc.value(), fc.meta().kind())
+                            : op.lat();
+            if (rewriting) {
+                rewrites[0]++;
+                return new HirSccpPass.Eval(folded, lat);
+            }
+            return new HirSccpPass.Eval(cur, lat);
+        }
+        if (op.lat().isConst()) {
+            HirExpr sFold =
+                    HirConstFolder.tryFoldWiden(
+                            new HirExpr.Widen(
+                                    new HirExpr.Const(
+                                            op.lat().value(),
+                                            ExprMeta.of(w.meta().line(), op.lat().kind())),
+                                    w.wideningRank(),
+                                    w.meta()));
+            if (sFold instanceof HirExpr.Const fc) {
+                Lat lat = Lat.ofConst(fc.value(), fc.meta().kind());
+                if (rewriting && HirPurity.isPureNothrowTerminating(cur, module)) {
+                    rewrites[0]++;
+                    return new HirSccpPass.Eval(fc, lat);
+                }
+                return new HirSccpPass.Eval(cur, lat);
+            }
+        }
+        PrimitiveKind target = PrimitiveKind.ofNumericRank(w.wideningRank());
+        if (IntBounds.isDiscreteIntegral(target)
+                && IntBounds.isDiscreteIntegral(cur.operand().meta().kind())) {
+            IntBounds ob = op.lat().boundsFor(cur.operand().meta().kind());
+            if (ob != null) {
+                IntBounds wb = IntBounds.convert(ob, cur.operand().meta().kind(), target);
+                HirExpr annotated = attachBounds(cur, wb, target, rewriting);
+                return new HirSccpPass.Eval(annotated, Lat.ofBounds(wb, target));
+            }
+        }
+        return new HirSccpPass.Eval(cur, Lat.BOTTOM);
+    }
 }
