@@ -285,6 +285,60 @@ final class InterfaceGen {
                 }
             }
         }
+
+        // Emit default $u0 companion bridges (boxing record fields back via $new) for own
+        // interface methods taking plain primitive-only records, plus disambiguation overrides for
+        // redeclarations and multiple-inheritance diamonds (BIP061-D6, BIP061-I7).
+        for (LoweringTargets.MemberSpec spec : hierarchy.interfaceMembers().values()) {
+            LoweringTargets.UnboxedCompanionSpec comp = spec.unboxedCompanion();
+            if (!spec.callable()
+                    || spec.declaredSignature() == null
+                    || !emitter.bridges.canResolveUnboxedRecords(comp)) {
+                continue;
+            }
+            String uName =
+                    bridgeMethodName(spec.name() + LoweringTargets.UnboxedCompanionSpec.SUFFIX);
+            String uDesc = emitter.nominalTypes.bridgeDescriptor(comp.unboxedSignature());
+            if (!emitted.add(uName + uDesc)) {
+                continue;
+            }
+            MethodVisitor m =
+                    writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, uName, uDesc, null, null);
+            m.visitCode();
+            emitter.bridges.emitUnboxedToBoxedForwarderBody(
+                    m, writer, name, true, spec.name(), spec.declaredSignature(), comp);
+            m.visitMaxs(0, 0);
+            m.visitEnd();
+        }
+        Map<String, BridgeHelpers.AncestorUnboxedMethod> unboxedAncestors =
+                emitter.bridges.collectAncestorUnboxedMethods(hierarchy);
+        for (BridgeHelpers.AncestorUnboxedMethod uAnc : unboxedAncestors.values()) {
+            String uName = bridgeMethodName(uAnc.bridgeKey());
+            if (emitted.contains(uName + uAnc.descriptor())) {
+                continue;
+            }
+            int parentsWithSig =
+                    emitter.bridges.countDirectParentsWithUnboxedMethod(
+                            hierarchy, uAnc.memberName(), uAnc.descriptor());
+            if (parentsWithSig >= 2
+                    || hierarchy.interfaceMembers().containsKey(uAnc.memberName())) {
+                emitted.add(uName + uAnc.descriptor());
+                MethodVisitor m =
+                        writer.visitMethod(
+                                ACC_PUBLIC | ACC_SYNTHETIC, uName, uAnc.descriptor(), null, null);
+                m.visitCode();
+                emitter.bridges.emitUnboxedToBoxedForwarderBody(
+                        m,
+                        writer,
+                        name,
+                        true,
+                        uAnc.memberName(),
+                        uAnc.boxedSignature(),
+                        uAnc.companion());
+                m.visitMaxs(0, 0);
+                m.visitEnd();
+            }
+        }
     }
 
     private void emitOwnDefaultInvoke(

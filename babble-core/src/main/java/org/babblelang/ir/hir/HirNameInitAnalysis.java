@@ -134,6 +134,9 @@ final class HirNameInitAnalysis {
                                         methodGuaranteedDefs.put(fnId, selfDefs);
                                     }
                                 }
+                                for (Integer fnId : cls.unboxedMethodFunctionIds().values()) {
+                                    methodGuaranteedDefs.put(fnId, selfDefs);
+                                }
                             }
                         }
                     } else if (val instanceof HirExpr.InterfaceExpr ie) {

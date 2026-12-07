@@ -383,6 +383,7 @@ public final class HirCanonicalPrinter {
         for (List<Integer> ovs : cls.overloadMethodFunctionIds().values()) {
             ids.addAll(ovs);
         }
+        ids.addAll(cls.unboxedMethodFunctionIds().values());
         for (HirFunction fn : module.functions().values()) {
             if (fn.ownerClassId() == cls.id()) {
                 ids.add(fn.id());

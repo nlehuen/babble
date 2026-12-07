@@ -37,7 +37,27 @@ public final class WasmObjectSystem {
             int overloadAltIndex,
             LoweringTargets.FunctionSignature sig,
             int wasmSigTypeIdx,
-            boolean hasOptMask) {}
+            boolean hasOptMask,
+            LoweringTargets.UnboxedCompanionSpec unboxedCompanion) {
+        public ITableSlot(
+                int slotIdx,
+                String slotKey,
+                String memberName,
+                int overloadAltIndex,
+                LoweringTargets.FunctionSignature sig,
+                int wasmSigTypeIdx,
+                boolean hasOptMask) {
+            this(
+                    slotIdx,
+                    slotKey,
+                    memberName,
+                    overloadAltIndex,
+                    sig,
+                    wasmSigTypeIdx,
+                    hasOptMask,
+                    null);
+        }
+    }
 
     public static final class IfaceInfo {
         public final int ifaceIdx;
@@ -182,6 +202,7 @@ public final class WasmObjectSystem {
     private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
+    private final WasmITableGen itableGen;
 
     private final List<IfaceInfo> allIfaces = new ArrayList<>();
     private final Map<String, IfaceInfo> ifacesByTypeId = new LinkedHashMap<>();
@@ -203,7 +224,7 @@ public final class WasmObjectSystem {
         this.mod = linker.module();
         this.ts = linker.types();
         this.rt = linker.runtime();
-
+        this.itableGen = new WasmITableGen(this, linker);
         this.gClassVals =
                 mod.addGlobal(
                         "G_CLASS_VALS",
@@ -291,56 +312,8 @@ public final class WasmObjectSystem {
             if (thi != null && thi.allBabbleInterfaceIds() != null) {
                 ii.allSuperIfaceIds.addAll(thi.allBabbleInterfaceIds());
             }
-            List<WasmTypeDef.Field> itableFields = new ArrayList<>();
-            if (thi != null && thi.interfaceMembers() != null) {
-                for (Map.Entry<String, LoweringTargets.MemberSpec> e :
-                        thi.interfaceMembers().entrySet()) {
-                    LoweringTargets.MemberSpec ms = e.getValue();
-                    if (ms.callable() && ms.declaredSignature() != null) {
-                        LoweringTargets.FunctionSignature sig = ms.declaredSignature();
-                        int slotIdx = ii.slots.size();
-                        int wasmSig = itableMethodSig(sig);
-                        ITableSlot slot =
-                                new ITableSlot(
-                                        slotIdx,
-                                        e.getKey(),
-                                        e.getKey(),
-                                        -1,
-                                        sig,
-                                        wasmSig,
-                                        sig.hasOptionalMask());
-                        ii.slots.add(slot);
-                        ii.slotByName.put(e.getKey(), slot);
-                        itableFields.add(
-                                WasmTypeSystem.field(
-                                        "m_" + e.getKey(), WasmValType.ref(wasmSig), false));
-                    } else if (ms.isOverloaded()) {
-                        List<LoweringTargets.FunctionSignature> sigs = ms.overloadSignatures();
-                        for (int k = 0; k < sigs.size(); k++) {
-                            String slotKey = e.getKey() + "$" + k;
-                            LoweringTargets.FunctionSignature sig = sigs.get(k);
-                            int slotIdx = ii.slots.size();
-                            int wasmSig = itableMethodSig(sig);
-                            ITableSlot slot =
-                                    new ITableSlot(
-                                            slotIdx,
-                                            slotKey,
-                                            e.getKey(),
-                                            k,
-                                            sig,
-                                            wasmSig,
-                                            sig.hasOptionalMask());
-                            ii.slots.add(slot);
-                            ii.slotByName.put(slotKey, slot);
-                            itableFields.add(
-                                    WasmTypeSystem.field(
-                                            "m_" + WasmProgramLinker.sanitizeName(slotKey),
-                                            WasmValType.ref(wasmSig),
-                                            false));
-                        }
-                    }
-                }
-            }
+            List<WasmTypeDef.Field> itableFields =
+                    itableGen.declareInterfaceITableSlots(modules, ii, thi);
             // Collect captured variables across all default methods of this interface
             Set<Integer> seenCapIds = new LinkedHashSet<>();
             for (int fnId : ii.hir.defaultFunctionIds().values()) {
@@ -595,19 +568,6 @@ public final class WasmObjectSystem {
             if (info != null) return info;
         }
         return null;
-    }
-
-    private int itableMethodSig(LoweringTargets.FunctionSignature sig) {
-        List<WasmValType> params = new ArrayList<>();
-        params.add(WasmValType.ref(ts.objectType));
-        for (PrimitiveKind pk : sig.parameterKinds()) {
-            params.add(ts.valTypeFor(pk));
-        }
-        if (sig.hasOptionalMask()) {
-            params.add(WasmValType.I32);
-        }
-        List<WasmValType> results = List.of(ts.valTypeFor(sig.returnKind()));
-        return ts.internFuncType(params, results);
     }
 
     private void finishDeclareClass(
@@ -1406,231 +1366,6 @@ public final class WasmObjectSystem {
                 .unreachable();
     }
 
-    /**
-     * Builds `$ITable_I` thunk function adapting `(ref $Object)` -> `(ref $Struct_C)` and invoking
-     * the implementation.
-     */
-    private int emitITableThunk(ClassInfo ci, IfaceInfo ii, ITableSlot slot) {
-        // Find implementing method: either C's own method/overload or most-specific default method
-        WasmProgramLinker.FuncInfo impl =
-                findClassOrDefaultImpl(
-                        ci, ii, slot.memberName(), slot.overloadAltIndex(), slot.sig());
-        WasmModule.FuncDef thunk =
-                mod.addFunction(
-                        "thunk_C"
-                                + ci.classId
-                                + "_I"
-                                + ii.ifaceIdx
-                                + "_"
-                                + WasmProgramLinker.sanitizeName(slot.slotKey()),
-                        slot.wasmSigTypeIdx());
-        mod.declareFuncRef(thunk.funcIndex());
-        WasmCodeBuilder c = thunk.code();
-        PrimitiveKind[] slotParams = slot.sig().parameterKinds();
-        if (impl == null) {
-            // Check field-holding-function implementation (e.g. `def run = func`)
-            int mIdx = shapeIndexOf(ci.shape, slot.memberName());
-            if (mIdx >= 0 && ci.memberToStructField[mIdx] >= 0) {
-                int fi = ci.memberToStructField[mIdx];
-                int paramCount = 1 + slotParams.length + (slot.hasOptMask() ? 1 : 0);
-                int rawLocal = thunk.addLocal("fldRaw", ts.anyRef(), paramCount);
-                int fnLocal =
-                        thunk.addLocal("fldFn", WasmValType.refNull(ts.fnBaseType), paramCount);
-                c.localGet(0)
-                        .refCast(ci.structTypeIdx)
-                        .structGet(ci.structTypeIdx, fi)
-                        .localTee(rawLocal)
-                        .globalGet(rt.gUndefined)
-                        .refEq()
-                        .if_();
-                rt.emitStringLit(c, "Member used before definition: " + slot.memberName());
-                c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
-                c.localGet(rawLocal).refCast(ts.fnBaseType).localTee(fnLocal).refAsNonNull();
-                int slotOptBit = 0;
-                for (int p = 0; p < slotParams.length; p++) {
-                    boolean slotOpt = slot.hasOptMask() && slot.sig().isOptional(p);
-                    if (slotOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_(ts.anyRef())
-                                .globalGet(rt.gMissing)
-                                .else_()
-                                .localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
-                        c.end();
-                        slotOptBit++;
-                    } else {
-                        c.localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
-                    }
-                }
-                c.arrayNewFixed(ts.anyArrType, slotParams.length)
-                        .refNull(ts.anyArrType)
-                        .localGet(fnLocal)
-                        .refAsNonNull()
-                        .structGet(ts.fnBaseType, 0)
-                        .callRef(ts.genericCallSigType);
-                emitConvertValue(c, PrimitiveKind.NONE, slot.sig().returnKind(), ci.hir.line());
-                return thunk.funcIndex();
-            }
-            rt.emitStringLit(
-                    c,
-                    "Unimplemented interface method: "
-                            + ii.hir.shape().name()
-                            + "."
-                            + slot.memberName());
-            c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable();
-            return thunk.funcIndex();
-        }
-
-        // Receiver: class method expects (ref $Struct_C); interface default expects (ref $Object)
-        if (impl.hir.ownerClassId() >= 0) {
-            c.localGet(0).refCast(ci.structTypeIdx);
-        } else {
-            c.localGet(0);
-        }
-        int implRest = impl.hir.effectiveRestIndex();
-        int slotRest = slot.sig().restIndex();
-        if (implRest >= 0 && slotRest < 0) {
-            int restLocal =
-                    thunk.addLocal(
-                            "restL",
-                            WasmValType.ref(ts.listType),
-                            1 + slotParams.length + (slot.hasOptMask() ? 1 : 0));
-            int slotOptBit = 0;
-            for (int p = 0; p < impl.hir.params().size(); p++) {
-                HirParam hp = impl.hir.params().get(p);
-                PrimitiveKind implPk = hp.kind();
-                boolean slotOpt =
-                        p < slotParams.length && slot.hasOptMask() && slot.sig().isOptional(p);
-                if (p == implRest) {
-                    c.i32Const(Math.max(4, slotParams.length - implRest))
-                            .call(linker.collections().fnListNew)
-                            .localTee(restLocal);
-                    for (int k = implRest; k < slotParams.length; k++) {
-                        c.localGet(restLocal).localGet(1 + k);
-                        emitConvertValue(c, slotParams[k], PrimitiveKind.NONE, ci.hir.line());
-                        c.call(linker.collections().fnListAdd).drop();
-                    }
-                } else if (p < slotParams.length) {
-                    boolean boxedOpt = impl.hasBoxedMissingOptParams && hp.defaultValue() != null;
-                    if (boxedOpt && slotOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_(ts.anyRef())
-                                .globalGet(rt.gMissing)
-                                .else_()
-                                .localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
-                        c.end();
-                    } else {
-                        c.localGet(1 + p);
-                        emitConvertValue(
-                                c,
-                                slotParams[p],
-                                boxedOpt ? PrimitiveKind.NONE : implPk,
-                                ci.hir.line());
-                    }
-                } else if (impl.hasBoxedMissingOptParams && hp.defaultValue() != null) {
-                    c.globalGet(rt.gMissing);
-                } else {
-                    ts.emitDefaultValue(c, ts.valTypeFor(implPk));
-                }
-                if (slotOpt) slotOptBit++;
-            }
-        } else {
-            int slotOptBit = 0;
-            for (int p = 0; p < impl.hir.params().size(); p++) {
-                HirParam hp = impl.hir.params().get(p);
-                PrimitiveKind implPk = hp.kind();
-                boolean slotOpt =
-                        p < slotParams.length && slot.hasOptMask() && slot.sig().isOptional(p);
-                if (p < slotParams.length) {
-                    boolean boxedOpt = impl.hasBoxedMissingOptParams && hp.defaultValue() != null;
-                    if (boxedOpt && slotOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_(ts.anyRef())
-                                .globalGet(rt.gMissing)
-                                .else_()
-                                .localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
-                        c.end();
-                    } else {
-                        c.localGet(1 + p);
-                        emitConvertValue(
-                                c,
-                                slotParams[p],
-                                boxedOpt ? PrimitiveKind.NONE : implPk,
-                                ci.hir.line());
-                    }
-                } else if (impl.hasBoxedMissingOptParams && hp.defaultValue() != null) {
-                    c.globalGet(rt.gMissing);
-                } else {
-                    ts.emitDefaultValue(c, ts.valTypeFor(implPk));
-                }
-                if (slotOpt) slotOptBit++;
-            }
-        }
-        if (impl.hasOptMaskParam) {
-            int implParamCount = impl.hir.params().size();
-            int extraMask = 0;
-            int optBit = 0;
-            for (int p = 0; p < implParamCount; p++) {
-                if (impl.hir.params().get(p).defaultValue() != null) {
-                    if (p >= slotParams.length) {
-                        extraMask |= (1 << optBit);
-                    }
-                    optBit++;
-                }
-            }
-            if (slot.hasOptMask()) {
-                int outMask = thunk.addLocal("outMask", WasmValType.I32, 1 + slotParams.length + 1);
-                c.i32Const(extraMask).localSet(outMask);
-                int slotOptBit = 0;
-                int implOptBit = 0;
-                for (int p = 0; p < slotParams.length && p < implParamCount; p++) {
-                    boolean slotOpt = slot.sig().isOptional(p);
-                    boolean implOpt = impl.hir.params().get(p).defaultValue() != null;
-                    if (slotOpt && implOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_()
-                                .localGet(outMask)
-                                .i32Const(1 << implOptBit)
-                                .op(WasmInstr.SimpleOp.I32_OR)
-                                .localSet(outMask)
-                                .end();
-                    }
-                    if (slotOpt) slotOptBit++;
-                    if (implOpt) implOptBit++;
-                }
-                c.localGet(outMask);
-            } else {
-                c.i32Const(extraMask);
-            }
-        }
-        c.call(impl.directFuncIdx);
-        emitConvertValue(c, impl.hir.returnKind(), slot.sig().returnKind(), ci.hir.line());
-        return thunk.funcIndex();
-    }
-
-    private void emitConvertValue(
-            WasmCodeBuilder c, PrimitiveKind from, PrimitiveKind to, int line) {
-        if (from == to) return;
-        if (to == PrimitiveKind.NONE) {
-            c.call(rt.boxFuncFor(from));
-        } else if (from == PrimitiveKind.NONE) {
-            c.i32Const(line).call(rt.unboxFuncFor(to));
-        } else if (!WasmFuncEmitter.emitPrimitiveWidening(c, from, to)) {
-            c.call(rt.boxFuncFor(from)).i32Const(line).call(rt.unboxFuncFor(to));
-        }
-    }
-
     public WasmProgramLinker.FuncInfo findClassOrDefaultImpl(
             ClassInfo ci, IfaceInfo ii, String memberName) {
         return findClassOrDefaultImpl(ci, ii, memberName, -1, null);
@@ -1642,136 +1377,7 @@ public final class WasmObjectSystem {
             String memberName,
             int overloadAltIndex,
             LoweringTargets.FunctionSignature targetSig) {
-        // 1. Class's own single method
-        if (overloadAltIndex < 0) {
-            Integer mId = ci.hir.methodFunctionIds().get(memberName);
-            if (mId != null) {
-                return ci.modInfo.functions.get(mId);
-            }
-        }
-        // 2. Class's own overloaded method (matching overloadAltIndex or targetSig)
-        List<Integer> clsOvIds = ci.hir.overloadMethodFunctionIds().get(memberName);
-        if (clsOvIds != null && !clsOvIds.isEmpty()) {
-            WasmProgramLinker.FuncInfo matched =
-                    matchOverloadCandidate(ci.modInfo, clsOvIds, overloadAltIndex, targetSig);
-            if (matched != null) return matched;
-        }
-        // 3. Most-specific inherited interface default method (sub-interface overrides
-        // super-interface!)
-        List<IfaceInfo> cands = new ArrayList<>();
-        for (IfaceInfo imp : ci.implementedIfaces) {
-            if (!ifaceProvidesDefault(imp, memberName, overloadAltIndex)) continue;
-            if (ii == null
-                    || imp == ii
-                    || (ii.hir.typeId() != null
-                            && imp.allSuperIfaceIds.contains(ii.hir.typeId()))) {
-                cands.add(imp);
-            }
-        }
-        if (cands.isEmpty()) {
-            for (IfaceInfo imp : ci.implementedIfaces) {
-                if (ifaceProvidesDefault(imp, memberName, overloadAltIndex)) {
-                    cands.add(imp);
-                }
-            }
-        }
-        IfaceInfo winner = pickMostSpecificIface(cands);
-        if (winner != null) {
-            if (overloadAltIndex < 0) {
-                Integer dId = winner.hir.defaultFunctionIds().get(memberName);
-                if (dId != null) {
-                    return winner.modInfo.functions.get(dId);
-                }
-            }
-            List<Integer> defOvIds = winner.hir.defaultOverloadFunctionIds().get(memberName);
-            if (defOvIds != null && !defOvIds.isEmpty()) {
-                WasmProgramLinker.FuncInfo matched =
-                        matchOverloadCandidate(
-                                winner.modInfo, defOvIds, overloadAltIndex, targetSig);
-                if (matched != null) return matched;
-            }
-        }
-        return null;
-    }
-
-    private static boolean ifaceProvidesDefault(
-            IfaceInfo imp, String memberName, int overloadAltIndex) {
-        if (overloadAltIndex < 0 && imp.hir.defaultFunctionIds().containsKey(memberName)) {
-            return true;
-        }
-        List<Integer> ovIds = imp.hir.defaultOverloadFunctionIds().get(memberName);
-        return ovIds != null && !ovIds.isEmpty();
-    }
-
-    private static IfaceInfo pickMostSpecificIface(List<IfaceInfo> cands) {
-        if (cands.isEmpty()) return null;
-        if (cands.size() == 1) return cands.get(0);
-        for (IfaceInfo cand : cands) {
-            String candId = cand.hir.typeId();
-            boolean overridden = false;
-            if (candId != null) {
-                for (IfaceInfo other : cands) {
-                    if (other != cand && other.allSuperIfaceIds.contains(candId)) {
-                        overridden = true;
-                        break;
-                    }
-                }
-            }
-            if (!overridden) return cand;
-        }
-        return cands.get(0);
-    }
-
-    private static WasmProgramLinker.FuncInfo matchOverloadCandidate(
-            WasmProgramLinker.ModuleLinkInfo modInfo,
-            List<Integer> fnIds,
-            int overloadAltIndex,
-            LoweringTargets.FunctionSignature targetSig) {
-        if (overloadAltIndex >= 0 && overloadAltIndex < fnIds.size()) {
-            int id = fnIds.get(overloadAltIndex);
-            if (id >= 0) {
-                WasmProgramLinker.FuncInfo fi = modInfo.functions.get(id);
-                if (fi != null) return fi;
-            }
-        }
-        if (targetSig != null) {
-            PrimitiveKind[] tParams = targetSig.parameterKinds();
-            // Exact param count & primitive kind match first
-            for (int id : fnIds) {
-                if (id < 0) continue;
-                WasmProgramLinker.FuncInfo fi = modInfo.functions.get(id);
-                if (fi == null || fi.hir.params().size() != tParams.length) continue;
-                boolean exact = true;
-                for (int i = 0; i < tParams.length; i++) {
-                    if (fi.hir.params().get(i).kind() != tParams[i]) {
-                        exact = false;
-                        break;
-                    }
-                }
-                if (exact) return fi;
-            }
-            // Compatible arity (with optional/rest params)
-            for (int id : fnIds) {
-                if (id < 0) continue;
-                WasmProgramLinker.FuncInfo fi = modInfo.functions.get(id);
-                if (fi == null) continue;
-                int req = fi.hir.requiredParams();
-                int max =
-                        fi.hir.effectiveRestIndex() >= 0
-                                ? Integer.MAX_VALUE
-                                : fi.hir.params().size();
-                if (tParams.length >= req && tParams.length <= max) {
-                    return fi;
-                }
-            }
-        }
-        for (int id : fnIds) {
-            if (id >= 0) {
-                WasmProgramLinker.FuncInfo fi = modInfo.functions.get(id);
-                if (fi != null) return fi;
-            }
-        }
-        return null;
+        return itableGen.findClassOrDefaultImpl(ci, ii, memberName, overloadAltIndex, targetSig);
     }
 
     private void emitInitObjects() {
@@ -1806,23 +1412,7 @@ public final class WasmObjectSystem {
             } else {
                 c.refNull(ts.i64ConstArrType);
             }
-            if (ifaceCount > 0 && !ci.implementedIfaces.isEmpty()) {
-                for (int idx = 0; idx < ifaceCount; idx++) {
-                    IfaceInfo ii = allIfaces.get(idx);
-                    if (ci.implementedIfaces.contains(ii)) {
-                        for (ITableSlot slot : ii.slots) {
-                            int thunkIdx = emitITableThunk(ci, ii, slot);
-                            c.refFunc(thunkIdx);
-                        }
-                        c.structNew(ii.itableStructType);
-                    } else {
-                        c.refNull(ts.itableBaseType);
-                    }
-                }
-                c.arrayNewFixed(ts.itableArrType, ifaceCount);
-            } else {
-                c.refNull(ts.itableArrType);
-            }
+            itableGen.emitITableArray(c, ci);
             c.i32Const(ci.shape.isValue() ? 1 : 0)
                     .refFunc(ci.equalsDef.funcIndex())
                     .refFunc(ci.hashDef.funcIndex())

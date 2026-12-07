@@ -67,6 +67,22 @@ public final class IrCanonicalSupport {
             if (ovs != null) {
                 ids.addAll(ovs);
             }
+            if (methodName.endsWith(
+                    org.babblelang.analysis.model.LoweringTargets.UnboxedCompanionSpec.SUFFIX)) {
+                Integer unb =
+                        cls.unboxedMethodFunctionIds()
+                                .get(
+                                        methodName.substring(
+                                                0,
+                                                methodName.length()
+                                                        - org.babblelang.analysis.model
+                                                                .LoweringTargets
+                                                                .UnboxedCompanionSpec.SUFFIX
+                                                                .length()));
+                if (unb != null) {
+                    ids.add(unb);
+                }
+            }
             for (HirFunction fn : module.functions().values()) {
                 if (fn.ownerClassId() == cls.id()
                         && (methodName.equals(fn.memberName()) || methodName.equals(fn.name()))) {

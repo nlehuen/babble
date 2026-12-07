@@ -43,6 +43,10 @@ final class UnboxedBorrowSpecializer {
             int[] nextVarId,
             int[] nextOwnerId,
             int[] rewrites) {
+        module =
+                InterfaceUnboxSpecializer.specializeInterfaceUnboxed(
+                        module, localLayouts, initBindings, nextVarId, nextOwnerId, rewrites);
+
         // 1. Identify candidate functions with borrow record parameters used solely via field
         // projection.
         Map<Integer, RecordLayout[]> candidates = new LinkedHashMap<>();
@@ -82,22 +86,34 @@ final class UnboxedBorrowSpecializer {
             HirFunction orig = module.function(fnId);
             RecordLayout[] layouts = candidates.get(fnId);
             int unboxedId = nextOwnerId[0]++;
-            HirFunction unboxedFn = synthesizeUnboxedFunction(orig, unboxedId, layouts, nextVarId);
+            HirFunction unboxedFn =
+                    synthesizeUnboxedFunction(
+                            orig,
+                            unboxedId,
+                            -1,
+                            orig.name() != null ? orig.name() + "$unboxed" : null,
+                            null,
+                            orig.jvmMethodName() + "$unboxed",
+                            layouts,
+                            nextVarId);
             newFns.put(unboxedId, unboxedFn);
             plans.put(fnId, new UnboxPlan(orig, unboxedId, layouts));
         }
 
         // 4. Rewrite qualifying DirectBabbleCall sites in top-level and all original functions.
+        final HirModule currentModule = module;
         List<HirExpr> newTop =
                 HirRewriter.rewriteList(
-                        module.topLevelStatements(),
-                        s -> rewriteUnboxCallExpr(s, plans, module, initBindings, rewrites));
+                        currentModule.topLevelStatements(),
+                        s -> rewriteUnboxCallExpr(s, plans, currentModule, initBindings, rewrites));
         for (Map.Entry<Integer, HirFunction> e : new LinkedHashMap<>(newFns).entrySet()) {
             HirFunction fn = e.getValue();
             List<HirExpr> nb =
                     HirRewriter.rewriteList(
                             fn.body(),
-                            s -> rewriteUnboxCallExpr(s, plans, module, initBindings, rewrites));
+                            s ->
+                                    rewriteUnboxCallExpr(
+                                            s, plans, currentModule, initBindings, rewrites));
             if (nb != fn.body()) {
                 newFns.put(e.getKey(), fn.withBody(nb));
             }
@@ -112,7 +128,7 @@ final class UnboxedBorrowSpecializer {
                 nextOwnerId[0]);
     }
 
-    private static boolean containsSelfRecursion(List<HirExpr> body) {
+    static boolean containsSelfRecursion(List<HirExpr> body) {
         boolean[] found = {false};
         for (HirExpr s : body) {
             scanSelfRecursion(s, found);
@@ -124,7 +140,7 @@ final class UnboxedBorrowSpecializer {
      * Cloning a function into a new owner with remapped variable IDs would break any nested closure
      * or class expression that still captures the original function's {@link HirVar} IDs.
      */
-    private static boolean hasCapturedLocals(HirFunction fn, HirModule module) {
+    static boolean hasCapturedLocals(HirFunction fn, HirModule module) {
         for (HirParam p : fn.params()) {
             if (p.var() != null && (p.var().isCaptured() || p.var().cell())) {
                 return true;
@@ -254,7 +270,7 @@ final class UnboxedBorrowSpecializer {
         return result;
     }
 
-    private static void checkBorrowParamUses(
+    static void checkBorrowParamUses(
             HirExpr expr, Map<Integer, RecordLayout> borrowVarLayouts, Set<Integer> disqualified) {
         if (expr == null) return;
         if (expr instanceof HirExpr.Literally l) {
@@ -370,8 +386,15 @@ final class UnboxedBorrowSpecializer {
         return true;
     }
 
-    private static HirFunction synthesizeUnboxedFunction(
-            HirFunction orig, int unboxedId, RecordLayout[] plan, int[] nextVarId) {
+    static HirFunction synthesizeUnboxedFunction(
+            HirFunction orig,
+            int unboxedId,
+            int ownerClassId,
+            String fnName,
+            String memberName,
+            String jvmMethodName,
+            RecordLayout[] plan,
+            int[] nextVarId) {
         Map<Integer, HirVar> varRemap = new HashMap<>();
         Map<Integer, HirVar[]> flattenedParamVars = new HashMap<>();
         Map<Integer, RecordLayout> flattenedLayouts = new HashMap<>();
@@ -383,9 +406,10 @@ final class UnboxedBorrowSpecializer {
             RecordLayout layout = plan[i];
             if (layout != null) {
                 HirVar[] fieldVars = new HirVar[layout.fieldCount()];
+                String baseName = p.name() != null && !p.name().isEmpty() ? p.name() : ("p" + i);
                 for (int f = 0; f < layout.fieldCount(); f++) {
                     int id = nextVarId[0]++;
-                    String fname = p.name() + "$" + layout.fieldNames()[f];
+                    String fname = baseName + "$" + layout.fieldNames()[f];
                     PrimitiveKind fk = layout.paramKinds()[f];
                     HirVar fv =
                             new HirVar(
@@ -459,10 +483,10 @@ final class UnboxedBorrowSpecializer {
 
         return new HirFunction(
                 unboxedId,
-                orig.name() != null ? orig.name() + "$unboxed" : null,
-                orig.jvmMethodName() + "$unboxed",
-                -1,
-                null,
+                fnName,
+                jvmMethodName,
+                ownerClassId,
+                memberName,
                 false,
                 new String[0],
                 newDeclaredVars,
@@ -541,6 +565,10 @@ final class UnboxedBorrowSpecializer {
         if (expr instanceof HirExpr.VarRead vr) {
             HirVar mapped = varRemap.get(vr.var().id());
             return mapped != null ? new HirExpr.VarRead(mapped, vr.meta()) : vr;
+        }
+        if (expr instanceof HirExpr.ThisRef t && t.var() != null) {
+            HirVar mapped = varRemap.get(t.var().id());
+            return mapped != null ? new HirExpr.ThisRef(mapped, t.enclosingClassId(), t.meta()) : t;
         }
         if (expr instanceof HirExpr.Def d) {
             HirVar mapped = d.var() != null ? varRemap.getOrDefault(d.var().id(), d.var()) : null;

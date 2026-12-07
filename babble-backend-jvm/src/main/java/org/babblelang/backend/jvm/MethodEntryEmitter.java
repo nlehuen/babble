@@ -619,6 +619,12 @@ final class MethodEntryEmitter {
         functionBody(fn, paramNames, COMPILED_METHOD);
     }
 
+    void scheduleUnboxedMethodSpec(HirFunction fn, ClassGen gen) {
+        if (scheduledFunctions.add(fn.id())) {
+            pendingMethods.add(() -> generateMethodSpec(fn, gen, fn.jvmMethodName()));
+        }
+    }
+
     private void generateMethodSpec(HirFunction fn, ClassGen gen, String method) {
         int[] paramSlots = new int[fn.params().size()];
         int nextParam = 3;

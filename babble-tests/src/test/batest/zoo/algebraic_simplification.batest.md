@@ -79,15 +79,15 @@ def combine = fn (x: int, name: string): string -> (
 Exhibit [Z2.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.4) of BIP045.
 
 ```babble
-def check = fn (a: int, b: int, x: double, flag: bool): bool -> (
-    (x == x) and (not (not flag) == true) and not (a < b)
+def check = fn (a: int, b: int, s: string, x: double, flag: bool): bool -> (
+    (s == s) and (x == x) and (not (not flag) == true) and not (a < b)
 )
 ```
 
 ```babble
 ;; babble equivalent fn=check
-def check = fn (a: int, b: int, x: double, flag: bool): bool -> (
-    flag and (a >= b)
+def check = fn (a: int, b: int, s: string, x: double, flag: bool): bool -> (
+    (x == x) and flag and (a >= b)
 )
 ```
 

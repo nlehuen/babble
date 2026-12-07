@@ -13,4 +13,12 @@ public interface Modules {
      * @param rt the runtime of the importing file
      */
     Module load(String name, String importer, ScriptRuntime rt);
+
+    /** Records a compiled Babble class's runtime descriptor for this evaluation (BIP061-I7). */
+    default void registerCompiledClass(Class<?> jvmClass, BabbleClass bc) {}
+
+    /** Resolves a compiled Babble class's runtime descriptor for this evaluation (BIP061-I7). */
+    default BabbleClass compiledClass(Class<?> jvmClass) {
+        return null;
+    }
 }

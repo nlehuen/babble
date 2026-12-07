@@ -909,6 +909,18 @@ public final class WasmProgramLinker {
                                     work.addAll(ctor.body());
                                 }
                                 if (hc.staticBlock() != null) work.addAll(hc.staticBlock().body());
+                                for (int unbId : hc.unboxedMethodFunctionIds().values()) {
+                                    if (seenFns.add(unbId)) {
+                                        info.funcOwnerTopLevelStmtIdx.putIfAbsent(unbId, stmtIdx);
+                                        HirFunction uhf = hm.functions().get(unbId);
+                                        if (uhf != null) {
+                                            for (HirParam p : uhf.params())
+                                                if (p.defaultValue() != null)
+                                                    work.add(p.defaultValue());
+                                            work.addAll(uhf.body());
+                                        }
+                                    }
+                                }
                             }
                         } else if (e instanceof HirExpr.InterfaceExpr ie
                                 && seenIfaces.add(ie.interfaceId())) {
