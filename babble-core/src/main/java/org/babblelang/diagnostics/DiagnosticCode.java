@@ -98,6 +98,10 @@ public enum DiagnosticCode {
             DiagnosticCategory.CAPABILITY,
             "Invalid capability annotation or conversion"),
     E0313(Severity.ERROR, DiagnosticCategory.CAPABILITY, "Frozen or immutable value mutation"),
+    E0314(
+            Severity.ERROR,
+            DiagnosticCategory.EFFECT,
+            "Unused pure expression or unthrown exception"),
 
     // ---------------------------------------------------------------- E0400–E0499: Constructors
     // (init) & Pattern Matching (match)
@@ -141,7 +145,10 @@ public enum DiagnosticCode {
     E0610(Severity.ERROR, DiagnosticCategory.RUNTIME, "Stack overflow"),
 
     // ---------------------------------------------------------------- W0001–W0099: Warnings
-    W0001(Severity.WARNING, DiagnosticCategory.EFFECT, "Unused pure expression"),
+    W0001(
+            Severity.WARNING,
+            DiagnosticCategory.SCOPE,
+            "Redundant or ineffective declaration modifier"),
     W0002(Severity.WARNING, DiagnosticCategory.MATCH, "Redundant else arm in exhaustive match"),
     W0003(Severity.WARNING, DiagnosticCategory.TYPE, "Unchecked erased array cast or test"),
     W0004(

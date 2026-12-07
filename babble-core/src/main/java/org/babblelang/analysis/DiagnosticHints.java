@@ -396,6 +396,10 @@ public final class DiagnosticHints {
             return DiagnosticCode.E0207;
         }
         // Effects & capabilities
+        if (startsWithAny(
+                message, "Unused pure expression", "Dead exception:", "Unused constructed ")) {
+            return DiagnosticCode.E0314;
+        }
         if (containsAny(message, "violates pure", "mark function as io")) {
             return DiagnosticCode.E0301;
         }

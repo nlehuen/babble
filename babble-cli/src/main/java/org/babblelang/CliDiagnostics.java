@@ -35,6 +35,7 @@ final class CliDiagnostics {
     private final int maxErrors;
     private final boolean isTty;
     private final BabbleStackTrace.Mode stackTraceMode;
+    private final boolean denyWarnings;
 
     CliDiagnostics(
             DiagnosticFormat format,
@@ -42,12 +43,29 @@ final class CliDiagnostics {
             int maxErrors,
             boolean isTty,
             BabbleStackTrace.Mode stackTraceMode) {
+        this(
+                format,
+                color,
+                maxErrors,
+                isTty,
+                stackTraceMode,
+                Boolean.parseBoolean(System.getProperty(EngineDiagnostics.DENY_WARNINGS, "false")));
+    }
+
+    CliDiagnostics(
+            DiagnosticFormat format,
+            ColorMode color,
+            int maxErrors,
+            boolean isTty,
+            BabbleStackTrace.Mode stackTraceMode,
+            boolean denyWarnings) {
         this.format = format != null ? format : DiagnosticFormat.RICH;
         this.color = color != null ? color : ColorMode.AUTO;
         this.maxErrors = Math.max(0, maxErrors);
         this.isTty = isTty;
         this.stackTraceMode =
                 stackTraceMode != null ? stackTraceMode : BabbleStackTrace.Mode.BABBLE;
+        this.denyWarnings = denyWarnings;
     }
 
     static CliDiagnostics fromDefaults(boolean isTty) {
@@ -60,7 +78,13 @@ final class CliDiagnostics {
                         System.getProperty(EngineDiagnostics.COLOR_MODE), ColorMode.AUTO);
         int maxErr = parseMaxErrors(System.getProperty(EngineDiagnostics.MAX_ERRORS));
         BabbleStackTrace.Mode traceMode = BabbleStackTrace.resolveMode();
-        return new CliDiagnostics(fmt, col, maxErr, isTty, traceMode);
+        boolean deny =
+                Boolean.parseBoolean(System.getProperty(EngineDiagnostics.DENY_WARNINGS, "false"));
+        return new CliDiagnostics(fmt, col, maxErr, isTty, traceMode, deny);
+    }
+
+    boolean denyWarnings() {
+        return denyWarnings;
     }
 
     static int parseMaxErrors(String raw) {
@@ -91,6 +115,8 @@ final class CliDiagnostics {
                 EngineDiagnostics.DIAGNOSTICS_FORMAT, format, ScriptContext.ENGINE_SCOPE);
         context.setAttribute(EngineDiagnostics.COLOR_MODE, color, ScriptContext.ENGINE_SCOPE);
         context.setAttribute(EngineDiagnostics.MAX_ERRORS, maxErrors, ScriptContext.ENGINE_SCOPE);
+        context.setAttribute(
+                EngineDiagnostics.DENY_WARNINGS, denyWarnings, ScriptContext.ENGINE_SCOPE);
         context.setAttribute(EngineDiagnostics.IS_TTY, isTty, ScriptContext.ENGINE_SCOPE);
         context.setAttribute(
                 EngineDiagnostics.SHOW_EXPLAIN_HINT,

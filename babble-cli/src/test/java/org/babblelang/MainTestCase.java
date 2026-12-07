@@ -365,4 +365,25 @@ public class MainTestCase {
             Assertions.assertTrue(Files.isRegularFile(outOpt));
         }
     }
+
+    @Test
+    public void testDenyWarningsFlag() throws Exception {
+        String warnScript = script("warn_demo.ba", "def x: int = 42\nprintln(x as int)");
+        Run allowed = run("", warnScript);
+        Assertions.assertEquals(0, allowed.status(), allowed.err().toString());
+        Assertions.assertEquals(List.of("42"), allowed.out());
+        Assertions.assertTrue(
+                String.join("\n", allowed.err()).contains("W0004"), allowed.err().toString());
+
+        Run denied = run("", "--deny-warnings", warnScript);
+        Assertions.assertEquals(Main.FAILED, denied.status());
+        Assertions.assertTrue(denied.out().isEmpty(), denied.out().toString());
+        Assertions.assertTrue(
+                String.join("\n", denied.err()).contains("W0004"), denied.err().toString());
+
+        Path outJar = directory.resolve("warn_demo.jar");
+        Run compileDenied = run("", "-compile", "--Werror", warnScript, "-o", outJar.toString());
+        Assertions.assertEquals(Main.FAILED, compileDenied.status());
+        Assertions.assertFalse(Files.exists(outJar));
+    }
 }

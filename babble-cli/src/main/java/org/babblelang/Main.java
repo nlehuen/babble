@@ -47,7 +47,7 @@ import org.babblelang.runtime.jvm.natives.java.JavaObject;
 public final class Main {
     static final String USAGE =
             """
-            Usage: java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [-I dir]... [-path dirs] [--no-std-override] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [script.ba [arguments...]]
+            Usage: java -jar babble.jar [-keep-alive] [-O0|-O1|-O2] [-I dir]... [-path dirs] [--no-std-override] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings] [script.ba [arguments...]]
               Without a script, starts the interactive mode.
               With one, runs it. Its arguments are in the list "args": args.size(), args.get(0).
               -keep-alive            after the script, continue in the interactive mode, with what it defined
@@ -58,9 +58,10 @@ public final class Main {
               --error-format=FMT     diagnostic format: rich (default), plain, or json
               --color=MODE           ANSI color: auto (default), always, or never
               --max-errors=N         cap reported errors per compile (default 20; 0 = unlimited)
+              --deny-warnings        treat compiler warnings (W00xx) as fatal errors (alias: -Werror)
               --explain CODE         show detailed documentation and examples for a diagnostic code
               -help                  this text
-            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N]
+            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings]
               Compiles a program, main.ba and the modules it imports, into a jar that runs on a plain JRE
               (java -jar app.jar [arguments...]), or a WebAssembly 3.0 module (-target wasm-js writes app.wasm
               and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone app.wasm).
@@ -144,6 +145,7 @@ public final class Main {
         int maxErrors =
                 CliDiagnostics.parseMaxErrors(
                         System.getProperty(org.babblelang.engine.EngineDiagnostics.MAX_ERRORS));
+        boolean denyWarnings = defaults.denyWarnings();
         int first = 0;
         // Options come before the script: what follows it is the script's.
         for (; first < args.length && args[first].startsWith("-"); first++) {
@@ -205,6 +207,8 @@ public final class Main {
                     addPathEntries(args[++first], searchPath);
                 }
                 case "--no-std-override", "-no-std-override" -> allowStdOverride = false;
+                case "--deny-warnings", "-deny-warnings", "-Werror", "--Werror" ->
+                        denyWarnings = true;
                 case "-help", "--help", "-h" -> {
                     out.println(USAGE);
                     out.flush();
@@ -225,7 +229,12 @@ public final class Main {
 
         CliDiagnostics diagnostics =
                 new CliDiagnostics(
-                        errorFormat, colorMode, maxErrors, console, BabbleStackTrace.resolveMode());
+                        errorFormat,
+                        colorMode,
+                        maxErrors,
+                        console,
+                        BabbleStackTrace.resolveMode(),
+                        denyWarnings);
         Map<String, String> sourceCache = new LinkedHashMap<>();
         Path scriptRoot =
                 script != null ? Path.of(script).toAbsolutePath().normalize().getParent() : null;
@@ -349,6 +358,7 @@ public final class Main {
         int maxErrors =
                 CliDiagnostics.parseMaxErrors(
                         System.getProperty(org.babblelang.engine.EngineDiagnostics.MAX_ERRORS));
+        boolean denyWarnings = defaults.denyWarnings();
         for (int i = 1; i < args.length; i++) {
             String option = args[i];
             if (option.startsWith("--error-format=") || option.startsWith("-error-format=")) {
@@ -391,6 +401,11 @@ public final class Main {
                 addPathEntries(args[++i], searchPath);
             } else if (option.equals("--no-std-override") || option.equals("-no-std-override")) {
                 allowStdOverride = false;
+            } else if (option.equals("--deny-warnings")
+                    || option.equals("-deny-warnings")
+                    || option.equals("-Werror")
+                    || option.equals("--Werror")) {
+                denyWarnings = true;
             } else if ((option.equals("-target") || option.equals("--target"))
                     && i + 1 < args.length) {
                 String tVal = args[++i];
@@ -444,7 +459,12 @@ public final class Main {
         }
         CliDiagnostics diagnostics =
                 new CliDiagnostics(
-                        errorFormat, colorMode, maxErrors, console, BabbleStackTrace.resolveMode());
+                        errorFormat,
+                        colorMode,
+                        maxErrors,
+                        console,
+                        BabbleStackTrace.resolveMode(),
+                        denyWarnings);
         SourceLookup lookup = CliDiagnostics.buildSourceLookup(Map.of(), root);
         ScriptContext context = new SimpleScriptContext();
         context.setWriter(out);
