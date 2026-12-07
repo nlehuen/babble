@@ -257,8 +257,9 @@ public class BabbleCompilerTestCase {
                         .findFirst()
                         .orElseThrow()
                         .getValue();
-        Assertions.assertEquals(
-                List.of("$babble$class", "$babble$rt", "next", "$v$start"), fieldNames(c));
+        // BIP061-I2: non-captured immutable def method `next` is hoisted to static final, leaving
+        // `$v$start` as the hidden instance field.
+        Assertions.assertEquals(List.of("$babble$class", "$babble$rt", "$v$start"), fieldNames(c));
         assertVerifies(script);
     }
 

@@ -149,11 +149,17 @@ final class AeGraphState {
 
     int lookupVarValId(HirVar var, ExprMeta meta, boolean trustMeta) {
         boolean sameKind = meta != null && meta.kind() == var.primitiveKind();
+        boolean isNonNull =
+                var.primitiveKind().isPrimitive()
+                        || (trustMeta && sameKind && (meta.stringType() || meta.nonNull()));
         Integer existing = varToValId.get(var.id());
         if (existing != null) {
             int root = graph.find(existing);
             if (trustMeta && sameKind && meta.bounds() != null) {
                 graph.recordBounds(root, meta.bounds());
+            }
+            if (isNonNull) {
+                graph.markNonNull(root);
             }
             if (trustMeta && sameKind && meta.stringType()) {
                 markStringClass(root);
@@ -167,7 +173,7 @@ final class AeGraphState {
                         "v#" + var.id() + "@" + ep,
                         var.primitiveKind(),
                         true,
-                        false,
+                        isNonNull,
                         var.primitiveKind().isPrimitive() || isString,
                         trustMeta && sameKind ? meta.bounds() : null);
         varToValId.put(var.id(), id);

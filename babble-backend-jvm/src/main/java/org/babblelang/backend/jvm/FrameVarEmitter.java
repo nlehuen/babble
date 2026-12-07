@@ -317,7 +317,7 @@ final class FrameVarEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private Map<String, Integer> selfClassBindings() {
+    Map<String, Integer> selfClassBindings() {
         if (selfClassBindings == null) {
             selfClassBindings = new HashMap<>();
             for (HirExpr stmt : emitter.module.topLevelStatements()) {

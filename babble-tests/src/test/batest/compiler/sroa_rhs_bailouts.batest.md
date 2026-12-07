@@ -66,8 +66,8 @@ fn run (fl:bool) -> int {pure unique}
 fn run (fl:bool) -> int {pure unique}
   (def p (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (if var(fl) (set p (record-new Pair 4:int 5:int)))
-  (set q (record-new Vec3 2.0:double 3.0:double 4.0:double))
-  (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) (get-field (nonnull var(q)).x))) 1:int) (if (==:bool null null) 0:int 1:int))
+  (block (set $sr_q_2 4.0:double))
+  (+:int (+:int (+:int (if (is var(p) Pair) (get-field (narrow.is[Pair] var(p)).a) 0:int) (call name(int) 2.0:double)) 1:int) (if (==:bool null null) 0:int 1:int))
 ```
 
 ## SROA verification: typed def/assign now scalarizes, value-used assign bails out, statement if/else scalarizes

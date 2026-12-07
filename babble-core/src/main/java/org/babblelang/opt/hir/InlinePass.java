@@ -18,7 +18,6 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
-import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirPass;
@@ -423,7 +422,7 @@ public final class InlinePass implements HirPass {
                             return;
                         }
                     }
-                    nodes[0] += patternNodeCost(arm.pattern());
+                    nodes[0] += InlineSubstHelper.patternNodeCost(arm.pattern());
                     if (nodes[0] > maxNodes) {
                         ok[0] = false;
                         return;
@@ -742,17 +741,17 @@ public final class InlinePass implements HirPass {
             int[] nextVarId) {
         Set<Integer> assignedInCallee = new HashSet<>();
         for (HirExpr s : calleeFn.body()) {
-            collectAssignedVars(s, assignedInCallee);
+            InlineSubstHelper.collectAssignedVars(s, assignedInCallee);
         }
         Set<Integer> assignedInCallArgs = new HashSet<>();
         for (HirExpr a : args) {
-            collectAssignedVars(a, assignedInCallArgs);
+            InlineSubstHelper.collectAssignedVars(a, assignedInCallArgs);
         }
         // BIP048-D7: a parameter read inside literally (...) is bound to a fresh local, never
         // replaced by its argument there.
         Set<Integer> readInLiterally = new HashSet<>();
         for (HirExpr s : calleeFn.body()) {
-            collectVarReadsInLiterally(s, false, readInLiterally);
+            InlineSubstHelper.collectVarReadsInLiterally(s, false, readInLiterally);
         }
 
         List<HirVar> blockDeclared = new ArrayList<>();
@@ -778,6 +777,17 @@ public final class InlinePass implements HirPass {
                     && !assignedInCallArgs.contains(vr.var().id())
                     && !assignedInCallee.contains(vr.var().id())) {
                 thisSubst = vr;
+            } else if (calleeFn.effects().isPure()
+                    && unwrappedRecv instanceof HirExpr.ThisFieldGet g
+                    && g.meta().checkedType() == null
+                    && g.immutableField()
+                    && g.definitelyDefined()
+                    && InlineSubstHelper.isSafeDirectFieldReceiver(
+                            g.receiver(), assignedInCallArgs, assignedInCallee)
+                    && InlineSubstHelper.countThisUsesOutsideLoops(
+                                    calleeFn.body(), targetThisClassId)
+                            <= 1) {
+                thisSubst = g;
             } else {
                 HirVar freshThis =
                         new HirVar(
@@ -803,7 +813,8 @@ public final class InlinePass implements HirPass {
                                 receiverExpr.meta().frozen(),
                                 receiverExpr.meta().unique(),
                                 null,
-                                receiverExpr.meta().valueIdentity());
+                                receiverExpr.meta().valueIdentity(),
+                                receiverExpr.meta().nonNull());
                 stmts.add(
                         new HirExpr.Def(
                                 "$this",
@@ -820,24 +831,30 @@ public final class InlinePass implements HirPass {
                                                 receiverExpr.meta().deeplyImmutable(),
                                                 false)
                                         .withFrozen(receiverExpr.meta().frozen())
-                                        .withValueIdentity(receiverExpr.meta().valueIdentity()));
+                                        .withValueIdentity(receiverExpr.meta().valueIdentity())
+                                        .withNonNull(receiverExpr.meta().nonNull()));
             }
         }
 
-        // Decide which parameters can be substituted directly (Const, read-only VarRead, or borrow
-        // FunctionRef).
+        // Decide which parameters can be substituted directly (Const, read-only VarRead, single-use
+        // immutable field, single-use unconditional pure primitive expr, or borrow FunctionRef).
         Map<Integer, HirExpr> substExprs = new HashMap<>();
         Set<Integer> substParamIds = new HashSet<>();
         for (int i = 0; i < calleeFn.params().size(); i++) {
             HirParam p = calleeFn.params().get(i);
             HirExpr arg = HirRewriter.unwrapTransparent(args.get(i));
             boolean noOpParamWiden =
-                    p.wideningRank() < 0 || isNoOpWidening(p.kind(), p.wideningRank());
+                    p.wideningRank() < 0
+                            || InlineSubstHelper.isNoOpWidening(p.kind(), p.wideningRank());
+            boolean noOpArgWiden =
+                    arg.meta().wideningRank() < 0
+                            || InlineSubstHelper.isNoOpWidening(
+                                    arg.meta().kind(), arg.meta().wideningRank());
             if (p.var() != null
                     && !assignedInCallee.contains(p.var().id())
                     && !readInLiterally.contains(p.var().id())
                     && noOpParamWiden
-                    && arg.meta().wideningRank() < 0
+                    && noOpArgWiden
                     && arg.meta().kind() == p.kind()) {
                 if (arg.meta().checkedType() == null && arg instanceof HirExpr.Const) {
                     substExprs.put(p.var().id(), arg);
@@ -853,9 +870,11 @@ public final class InlinePass implements HirPass {
                         && arg instanceof HirExpr.ThisFieldGet g
                         && g.immutableField()
                         && g.definitelyDefined()
-                        && isSafeDirectFieldReceiver(
+                        && InlineSubstHelper.isSafeDirectFieldReceiver(
                                 g.receiver(), assignedInCallArgs, assignedInCallee)
-                        && countParamUsesOutsideLoops(calleeFn.body(), p.var().id()) <= 1) {
+                        && InlineSubstHelper.countParamUsesOutsideLoops(
+                                        calleeFn.body(), p.var().id())
+                                <= 1) {
                     substExprs.put(p.var().id(), g);
                     substParamIds.add(p.var().id());
                 } else if (p.isBorrow() && arg instanceof HirExpr.FunctionRef fref) {
@@ -866,6 +885,10 @@ public final class InlinePass implements HirPass {
                         substExprs.put(p.var().id(), fref);
                         substParamIds.add(p.var().id());
                     }
+                } else if (InlineSubstHelper.isSafeSingleUsePureArg(
+                        calleeFn, p, arg, args, i, assignedInCallArgs, assignedInCallee, module)) {
+                    substExprs.put(p.var().id(), arg);
+                    substParamIds.add(p.var().id());
                 }
             }
         }
@@ -931,7 +954,8 @@ public final class InlinePass implements HirPass {
                             arg.meta().frozen(),
                             arg.meta().unique(),
                             null,
-                            arg.meta().valueIdentity());
+                            arg.meta().valueIdentity(),
+                            freshParam.primitiveKind().isPrimitive() || arg.meta().nonNull());
             stmts.add(
                     new HirExpr.Def(
                             p.name(),
@@ -951,7 +975,7 @@ public final class InlinePass implements HirPass {
                 s = r.value();
             }
             HirExpr cloned =
-                    alphaRename(
+                    InlineSubstHelper.alphaRename(
                             s,
                             varMap,
                             substExprs,
@@ -969,825 +993,18 @@ public final class InlinePass implements HirPass {
 
         if (blockDeclared.isEmpty()
                 && stmts.size() == 1
-                && calleeFn.bodyWideningRank() < 0
-                && callMeta.wideningRank() < 0
+                && (calleeFn.bodyWideningRank() < 0
+                        || InlineSubstHelper.isNoOpWidening(
+                                stmts.get(0).meta().kind(), calleeFn.bodyWideningRank()))
+                && (callMeta.wideningRank() < 0
+                        || InlineSubstHelper.isNoOpWidening(
+                                stmts.get(0).meta().kind(), callMeta.wideningRank()))
                 && callMeta.checkedType() == null
                 && stmts.get(0).meta().kind() == callMeta.kind()) {
             return stmts.get(0);
         }
         return new HirExpr.Block(
                 stmts, false, new String[0], blockDeclared, calleeFn.bodyWideningRank(), callMeta);
-    }
-
-    private static boolean isSafeDirectFieldReceiver(
-            HirExpr receiver, Set<Integer> assignedInCallArgs, Set<Integer> assignedInCallee) {
-        HirExpr u = HirRewriter.unwrapTransparent(receiver);
-        if (u instanceof HirExpr.ThisRef) {
-            return true;
-        }
-        return u instanceof HirExpr.VarRead vr
-                && !vr.var().cell()
-                && (!vr.var().mayBeUndefined() || vr.var().definitelyDefined())
-                && !assignedInCallArgs.contains(vr.var().id())
-                && !assignedInCallee.contains(vr.var().id());
-    }
-
-    /**
-     * Counts reads of {@code varId} in {@code stmts}, returning {@code 2} immediately if any read
-     * occurs inside a loop ({@code while}/{@code for}) or more than once.
-     */
-    private static int countParamUsesOutsideLoops(List<HirExpr> stmts, int varId) {
-        int[] count = {0};
-        for (HirExpr s : stmts) {
-            countParamUses(s, varId, false, count);
-            if (count[0] > 1) {
-                return 2;
-            }
-        }
-        return count[0];
-    }
-
-    private static void countParamUses(HirExpr expr, int varId, boolean inLoop, int[] count) {
-        if (expr == null || count[0] > 1) {
-            return;
-        }
-        if (expr instanceof HirExpr.VarRead vr && vr.var().id() == varId) {
-            count[0] = inLoop ? 2 : count[0] + 1;
-            return;
-        }
-        boolean childInLoop =
-                inLoop || expr instanceof HirExpr.While || expr instanceof HirExpr.For;
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    countParamUses(child, varId, childInLoop, count);
-                    return child;
-                });
-    }
-
-    private static boolean isNoOpWidening(PrimitiveKind kind, int rank) {
-        return rank >= 1 && kind.numericRank() == rank;
-    }
-
-    private static void collectVarReadsInLiterally(
-            HirExpr expr, boolean inLiterally, Set<Integer> out) {
-        if (expr == null) {
-            return;
-        }
-        if (inLiterally && expr instanceof HirExpr.VarRead vr) {
-            out.add(vr.var().id());
-        }
-        boolean childIn = inLiterally || expr instanceof HirExpr.Literally;
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectVarReadsInLiterally(child, childIn, out);
-                    return child;
-                });
-    }
-
-    private static void collectAssignedVars(HirExpr expr, Set<Integer> out) {
-        if (expr == null) return;
-        if (expr instanceof HirExpr.VarAssign a) {
-            out.add(a.var().id());
-        }
-        HirRewriter.rewriteChildren(
-                expr,
-                child -> {
-                    collectAssignedVars(child, out);
-                    return child;
-                });
-    }
-
-    private static HirExpr alphaRename(
-            HirExpr expr,
-            Map<Integer, HirVar> varMap,
-            Map<Integer, HirExpr> substExprs,
-            HirExpr thisSubst,
-            String receiverText,
-            HirClass receiverCls,
-            int calleeOwnerClsId,
-            HirModule module,
-            int ownerMethodId,
-            int[] nextVarId) {
-        if (expr == null) {
-            return null;
-        }
-        return switch (expr) {
-            case HirExpr.ThisRef t -> {
-                if (thisSubst != null && t.enclosingClassId() == calleeOwnerClsId) {
-                    yield thisSubst;
-                }
-                yield t;
-            }
-            case HirExpr.ThisFieldGet g -> {
-                HirExpr nr =
-                        alphaRename(
-                                g.receiver(),
-                                varMap,
-                                substExprs,
-                                thisSubst,
-                                receiverText,
-                                receiverCls,
-                                calleeOwnerClsId,
-                                module,
-                                ownerMethodId,
-                                nextVarId);
-                if (thisSubst != null
-                        && g.receiver() instanceof HirExpr.ThisRef tr
-                        && tr.enclosingClassId() == calleeOwnerClsId) {
-                    if (g.externalClassJvmName() != null) {
-                        String rt = receiverText != null ? receiverText : g.receiverText();
-                        yield new HirExpr.ThisFieldGet(
-                                nr,
-                                rt,
-                                -1,
-                                g.externalClassJvmName(),
-                                g.memberIndex(),
-                                g.memberName(),
-                                g.fieldKind(),
-                                g.immutableField(),
-                                g.definitelyDefined(),
-                                g.meta());
-                    }
-                    if (receiverCls != null
-                            && g.classId() == receiverCls.id()
-                            && g.memberIndex() >= 0) {
-                        PrimitiveKind fk = receiverCls.memberKinds()[g.memberIndex()];
-                        boolean isImm =
-                                receiverCls.shape().isValue()
-                                        || !receiverCls.shape().isMutable(g.memberIndex());
-                        boolean isDef =
-                                (receiverCls.shape().isHeaderParameterMember(g.memberIndex())
-                                                || (isImm && receiverCls.allDefFieldsFinalSafe()))
-                                        && (receiverCls.allDefFieldsFinalSafe()
-                                                || g.memberIndex()
-                                                        >= receiverCls.primDefBits().length
-                                                || receiverCls.primDefBits()[g.memberIndex()] < 0);
-                        String rt = receiverText != null ? receiverText : g.receiverText();
-                        yield new HirExpr.ThisFieldGet(
-                                nr,
-                                rt,
-                                g.classId(),
-                                null,
-                                g.memberIndex(),
-                                g.memberName(),
-                                fk,
-                                isImm,
-                                isDef,
-                                g.meta());
-                    }
-                }
-                yield nr == g.receiver()
-                        ? g
-                        : new HirExpr.ThisFieldGet(
-                                nr,
-                                g.receiverText(),
-                                g.classId(),
-                                g.externalClassJvmName(),
-                                g.memberIndex(),
-                                g.memberName(),
-                                g.fieldKind(),
-                                g.immutableField(),
-                                g.definitelyDefined(),
-                                g.meta());
-            }
-            case HirExpr.VarRead v -> {
-                HirExpr subst = substExprs.get(v.var().id());
-                if (subst != null) {
-                    if (v.meta().wideningRank() >= 0) {
-                        if (subst instanceof HirExpr.Const c) {
-                            yield new HirExpr.Const(
-                                    c.value(), c.meta().withWideningRank(v.meta().wideningRank()));
-                        }
-                        if (subst instanceof HirExpr.VarRead vr) {
-                            yield new HirExpr.VarRead(
-                                    vr.var(), vr.meta().withWideningRank(v.meta().wideningRank()));
-                        }
-                    }
-                    yield subst;
-                }
-                HirVar mapped = varMap.get(v.var().id());
-                yield mapped == null ? v : new HirExpr.VarRead(mapped, v.meta());
-            }
-            case HirExpr.Move m -> {
-                HirExpr no =
-                        alphaRename(
-                                m.operand(),
-                                varMap,
-                                substExprs,
-                                thisSubst,
-                                receiverText,
-                                receiverCls,
-                                calleeOwnerClsId,
-                                module,
-                                ownerMethodId,
-                                nextVarId);
-                HirVar mv =
-                        no instanceof HirExpr.VarRead vr
-                                ? vr.var()
-                                : (m.var() != null
-                                        ? varMap.getOrDefault(m.var().id(), m.var())
-                                        : null);
-                yield new HirExpr.Move(mv, no, m.meta());
-            }
-            case HirExpr.DynamicCall dc -> {
-                HirExpr nc =
-                        alphaRename(
-                                dc.callee(),
-                                varMap,
-                                substExprs,
-                                thisSubst,
-                                receiverText,
-                                receiverCls,
-                                calleeOwnerClsId,
-                                module,
-                                ownerMethodId,
-                                nextVarId);
-                List<HirCallArg> na =
-                        HirRewriter.rewriteCallArgs(
-                                dc.args(),
-                                c ->
-                                        alphaRename(
-                                                c,
-                                                varMap,
-                                                substExprs,
-                                                thisSubst,
-                                                receiverText,
-                                                receiverCls,
-                                                calleeOwnerClsId,
-                                                module,
-                                                ownerMethodId,
-                                                nextVarId));
-                // borrow-lambda devirtualization: DynamicCall(FunctionRef(lambda), args) ->
-                // DirectBabbleCall!
-                if (nc instanceof HirExpr.FunctionRef fref
-                        && dc.meta().checkedType() == null
-                        && (dc.binding() == null || dc.binding().isIdentityPositional())) {
-                    HirFunction lambda = module.function(fref.functionId());
-                    if (lambda != null
-                            && !lambda.isCompiledClassMethod()
-                            && lambda.effectiveRestIndex() < 0
-                            && lambda.params().size() == na.size()
-                            && allPositionalArgs(na)
-                            && (lambda.hasSpec() || lambda.isSpread())) {
-                        List<HirExpr> posArgs = new ArrayList<>(na.size());
-                        for (HirCallArg a : na) {
-                            posArgs.add(a.value());
-                        }
-                        yield new HirExpr.DirectBabbleCall(
-                                fref, fref.functionId(), posArgs, dc.binding(), dc.meta());
-                    }
-                }
-                yield (nc == dc.callee() && na == dc.args())
-                        ? dc
-                        : new HirExpr.DynamicCall(
-                                nc,
-                                na,
-                                dc.binding(),
-                                dc.babbleSig(),
-                                dc.callSite(),
-                                dc.constructorIndex(),
-                                dc.meta());
-            }
-            case HirExpr.Def d -> {
-                HirVar mapped = d.var() != null ? varMap.get(d.var().id()) : null;
-                HirExpr nv =
-                        alphaRename(
-                                d.value(),
-                                varMap,
-                                substExprs,
-                                thisSubst,
-                                receiverText,
-                                receiverCls,
-                                calleeOwnerClsId,
-                                module,
-                                ownerMethodId,
-                                nextVarId);
-                yield (mapped == null && nv == d.value())
-                        ? d
-                        : new HirExpr.Def(
-                                d.name(),
-                                d.target(),
-                                mapped != null ? mapped : d.var(),
-                                nv,
-                                d.meta());
-            }
-            case HirExpr.VarAssign a -> {
-                HirVar mapped = varMap.get(a.var().id());
-                HirExpr nv =
-                        alphaRename(
-                                a.value(),
-                                varMap,
-                                substExprs,
-                                thisSubst,
-                                receiverText,
-                                receiverCls,
-                                calleeOwnerClsId,
-                                module,
-                                ownerMethodId,
-                                nextVarId);
-                yield (mapped == null && nv == a.value())
-                        ? a
-                        : new HirExpr.VarAssign(
-                                mapped != null ? mapped : a.var(),
-                                a.operator(),
-                                nv,
-                                a.targetText(),
-                                a.valueText(),
-                                a.meta());
-            }
-            case HirExpr.Block b -> {
-                Map<Integer, HirVar> innerMap = new HashMap<>(varMap);
-                List<HirVar> freshDecls = new ArrayList<>(b.declaredVars().size());
-                for (HirVar dv : b.declaredVars()) {
-                    HirVar fresh = dv.withIdAndOwner(nextVarId[0]++, ownerMethodId);
-                    innerMap.put(dv.id(), fresh);
-                    freshDecls.add(fresh);
-                }
-                List<HirExpr> ns = new ArrayList<>(b.statements().size());
-                for (HirExpr s : b.statements()) {
-                    ns.add(
-                            alphaRename(
-                                    s,
-                                    innerMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId));
-                }
-                yield new HirExpr.Block(
-                        ns,
-                        b.opensNamespaceScope(),
-                        b.declaredNames(),
-                        freshDecls,
-                        b.innerWideningRank(),
-                        b.meta());
-            }
-            case HirExpr.For f -> {
-                HirExpr ni =
-                        f.iterable() != null
-                                ? alphaRename(
-                                        f.iterable(),
-                                        varMap,
-                                        substExprs,
-                                        thisSubst,
-                                        receiverText,
-                                        receiverCls,
-                                        calleeOwnerClsId,
-                                        module,
-                                        ownerMethodId,
-                                        nextVarId)
-                                : null;
-                HirExpr.CountedRangeLoop cr = f.countedRange();
-                if (cr != null) {
-                    cr =
-                            new HirExpr.CountedRangeLoop(
-                                    alphaRename(
-                                            cr.start(),
-                                            varMap,
-                                            substExprs,
-                                            thisSubst,
-                                            receiverText,
-                                            receiverCls,
-                                            calleeOwnerClsId,
-                                            module,
-                                            ownerMethodId,
-                                            nextVarId),
-                                    alphaRename(
-                                            cr.end(),
-                                            varMap,
-                                            substExprs,
-                                            thisSubst,
-                                            receiverText,
-                                            receiverCls,
-                                            calleeOwnerClsId,
-                                            module,
-                                            ownerMethodId,
-                                            nextVarId),
-                                    cr.step() != null
-                                            ? alphaRename(
-                                                    cr.step(),
-                                                    varMap,
-                                                    substExprs,
-                                                    thisSubst,
-                                                    receiverText,
-                                                    receiverCls,
-                                                    calleeOwnerClsId,
-                                                    module,
-                                                    ownerMethodId,
-                                                    nextVarId)
-                                            : null,
-                                    cr.inclusive(),
-                                    cr.descending(),
-                                    cr.elemKind());
-                }
-                Map<Integer, HirVar> innerMap = new HashMap<>(varMap);
-                HirVar freshLoop =
-                        f.loopVar() != null
-                                ? f.loopVar().withIdAndOwner(nextVarId[0]++, ownerMethodId)
-                                : null;
-                if (freshLoop != null) {
-                    innerMap.put(f.loopVar().id(), freshLoop);
-                }
-                List<HirVar> freshDecls = new ArrayList<>(f.bodyDeclaredVars().size());
-                for (HirVar dv : f.bodyDeclaredVars()) {
-                    HirVar fresh =
-                            innerMap.computeIfAbsent(
-                                    dv.id(), k -> dv.withIdAndOwner(nextVarId[0]++, ownerMethodId));
-                    freshDecls.add(fresh);
-                }
-                List<HirExpr> nb = new ArrayList<>(f.body().size());
-                for (HirExpr s : f.body()) {
-                    nb.add(
-                            alphaRename(
-                                    s,
-                                    innerMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId));
-                }
-                yield new HirExpr.For(
-                        ni,
-                        f.target(),
-                        freshLoop,
-                        freshDecls,
-                        nb,
-                        f.bodyWideningRank(),
-                        f.elemSamTarget(),
-                        cr,
-                        f.meta());
-            }
-            case HirExpr.Match m -> {
-                HirExpr ns =
-                        alphaRename(
-                                m.scrutinee(),
-                                varMap,
-                                substExprs,
-                                thisSubst,
-                                receiverText,
-                                receiverCls,
-                                calleeOwnerClsId,
-                                module,
-                                ownerMethodId,
-                                nextVarId);
-                HirVar freshScrut =
-                        m.scrutineeVar() != null
-                                ? m.scrutineeVar().withIdAndOwner(nextVarId[0]++, ownerMethodId)
-                                : null;
-                List<HirExpr.MatchArm> narms = new ArrayList<>(m.arms().size());
-                for (HirExpr.MatchArm arm : m.arms()) {
-                    Map<Integer, HirVar> armMap = new HashMap<>(varMap);
-                    List<HirVar> freshBound = new ArrayList<>(arm.boundVars().size());
-                    for (HirVar bv : arm.boundVars()) {
-                        HirVar fb = bv.withIdAndOwner(nextVarId[0]++, ownerMethodId);
-                        armMap.put(bv.id(), fb);
-                        freshBound.add(fb);
-                    }
-                    HirPattern np =
-                            alphaRenamePattern(
-                                    arm.pattern(),
-                                    armMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId);
-                    HirExpr ng =
-                            arm.guard() != null
-                                    ? alphaRename(
-                                            arm.guard(),
-                                            armMap,
-                                            substExprs,
-                                            thisSubst,
-                                            receiverText,
-                                            receiverCls,
-                                            calleeOwnerClsId,
-                                            module,
-                                            ownerMethodId,
-                                            nextVarId)
-                                    : null;
-                    HirExpr nb =
-                            alphaRename(
-                                    arm.body(),
-                                    armMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId);
-                    narms.add(
-                            new HirExpr.MatchArm(
-                                    np, freshBound, ng, nb, arm.bodyWideningRank(), arm.line()));
-                }
-                HirExpr.MatchElse ne = null;
-                if (m.elseArm() != null) {
-                    Map<Integer, HirVar> elseMap = new HashMap<>(varMap);
-                    HirVar freshElse =
-                            m.elseArm().var() != null
-                                    ? m.elseArm()
-                                            .var()
-                                            .withIdAndOwner(nextVarId[0]++, ownerMethodId)
-                                    : null;
-                    if (freshElse != null) {
-                        elseMap.put(m.elseArm().var().id(), freshElse);
-                    }
-                    HirExpr neb =
-                            alphaRename(
-                                    m.elseArm().body(),
-                                    elseMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId);
-                    ne =
-                            new HirExpr.MatchElse(
-                                    freshElse,
-                                    neb,
-                                    m.elseArm().bodyWideningRank(),
-                                    m.elseArm().line());
-                }
-                yield new HirExpr.Match(ns, freshScrut, narms, ne, m.exhaustive(), m.meta());
-            }
-            default ->
-                    HirRewriter.rewriteChildren(
-                            expr,
-                            child ->
-                                    alphaRename(
-                                            child,
-                                            varMap,
-                                            substExprs,
-                                            thisSubst,
-                                            receiverText,
-                                            receiverCls,
-                                            calleeOwnerClsId,
-                                            module,
-                                            ownerMethodId,
-                                            nextVarId));
-        };
-    }
-
-    private static HirPattern alphaRenamePattern(
-            HirPattern pat,
-            Map<Integer, HirVar> varMap,
-            Map<Integer, HirExpr> substExprs,
-            HirExpr thisSubst,
-            String receiverText,
-            HirClass receiverCls,
-            int calleeOwnerClsId,
-            HirModule module,
-            int ownerMethodId,
-            int[] nextVarId) {
-        if (pat == null) {
-            return null;
-        }
-        return switch (pat) {
-            case HirPattern.Const c -> c;
-            case HirPattern.BabbleEnumConst e -> e;
-            case HirPattern.Wildcard w -> w;
-            case HirPattern.TypeTest t -> t;
-            case HirPattern.ValueExpr v ->
-                    new HirPattern.ValueExpr(
-                            alphaRename(
-                                    v.expr(),
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId),
-                            v.line());
-            case HirPattern.Bind b -> {
-                HirVar mapped = varMap.getOrDefault(b.var().id(), b.var());
-                HirPattern ni =
-                        alphaRenamePattern(
-                                b.inner(),
-                                varMap,
-                                substExprs,
-                                thisSubst,
-                                receiverText,
-                                receiverCls,
-                                calleeOwnerClsId,
-                                module,
-                                ownerMethodId,
-                                nextVarId);
-                yield new HirPattern.Bind(mapped, ni, b.line());
-            }
-            case HirPattern.Or o -> {
-                List<HirPattern> nalts = new ArrayList<>(o.alternatives().size());
-                for (HirPattern a : o.alternatives()) {
-                    nalts.add(
-                            alphaRenamePattern(
-                                    a,
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId));
-                }
-                yield new HirPattern.Or(nalts, o.line());
-            }
-            case HirPattern.Relational r ->
-                    new HirPattern.Relational(
-                            r.op(),
-                            alphaRename(
-                                    r.rhs(),
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId),
-                            r.scrutineeKind(),
-                            r.line());
-            case HirPattern.RangeTest r ->
-                    new HirPattern.RangeTest(
-                            alphaRename(
-                                    r.lo(),
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId),
-                            alphaRename(
-                                    r.hi(),
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId),
-                            r.step() != null
-                                    ? alphaRename(
-                                            r.step(),
-                                            varMap,
-                                            substExprs,
-                                            thisSubst,
-                                            receiverText,
-                                            receiverCls,
-                                            calleeOwnerClsId,
-                                            module,
-                                            ownerMethodId,
-                                            nextVarId)
-                                    : null,
-                            r.inclusive(),
-                            r.elemKind(),
-                            r.stringElement(),
-                            r.enumTypeId(),
-                            r.line());
-            case HirPattern.Membership m ->
-                    new HirPattern.Membership(
-                            alphaRename(
-                                    m.container(),
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId),
-                            m.kind(),
-                            m.elemKind(),
-                            m.line());
-            case HirPattern.RecordDestructure rd -> {
-                List<HirPattern> nfps = new ArrayList<>(rd.fieldPatterns().size());
-                for (HirPattern fp : rd.fieldPatterns()) {
-                    nfps.add(
-                            alphaRenamePattern(
-                                    fp,
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId));
-                }
-                yield new HirPattern.RecordDestructure(
-                        rd.typeTest(),
-                        rd.isJavaRecord(),
-                        rd.babbleClassId(),
-                        rd.babbleTypeId(),
-                        rd.babbleJvmName(),
-                        rd.javaRecordClass(),
-                        rd.fieldNames(),
-                        rd.babbleMemberIndices(),
-                        rd.fieldKinds(),
-                        rd.javaAccessors(),
-                        nfps,
-                        rd.line());
-            }
-            case HirPattern.SequenceDestructure sd -> {
-                List<HirPattern> neps = new ArrayList<>(sd.elemPatterns().size());
-                for (HirPattern ep : sd.elemPatterns()) {
-                    neps.add(
-                            alphaRenamePattern(
-                                    ep,
-                                    varMap,
-                                    substExprs,
-                                    thisSubst,
-                                    receiverText,
-                                    receiverCls,
-                                    calleeOwnerClsId,
-                                    module,
-                                    ownerMethodId,
-                                    nextVarId));
-                }
-                HirVar mappedRest =
-                        sd.restVar() != null
-                                ? varMap.getOrDefault(sd.restVar().id(), sd.restVar())
-                                : null;
-                yield new HirPattern.SequenceDestructure(
-                        sd.typeTest(),
-                        sd.isArray(),
-                        sd.isTuple(),
-                        sd.arrayClass(),
-                        sd.elemKind(),
-                        sd.elemKinds(),
-                        neps,
-                        sd.hasRest(),
-                        mappedRest,
-                        sd.line());
-            }
-        };
-    }
-
-    private static int patternNodeCost(HirPattern pat) {
-        if (pat == null) {
-            return 0;
-        }
-        return switch (pat) {
-            case HirPattern.Const ignored -> 1;
-            case HirPattern.BabbleEnumConst ignored -> 1;
-            case HirPattern.Wildcard ignored -> 0;
-            case HirPattern.TypeTest ignored -> 1;
-            case HirPattern.ValueExpr ignored -> 1;
-            case HirPattern.Bind b -> 1 + patternNodeCost(b.inner());
-            case HirPattern.Or o -> {
-                int sum = 0;
-                for (HirPattern a : o.alternatives()) {
-                    sum += patternNodeCost(a);
-                }
-                yield sum;
-            }
-            case HirPattern.Relational ignored -> 1;
-            case HirPattern.RangeTest ignored -> 2;
-            case HirPattern.Membership ignored -> 2;
-            case HirPattern.RecordDestructure rd -> {
-                int sum = 1;
-                for (HirPattern fp : rd.fieldPatterns()) {
-                    sum += patternNodeCost(fp);
-                }
-                yield sum;
-            }
-            case HirPattern.SequenceDestructure sd -> {
-                int sum = 2;
-                for (HirPattern ep : sd.elemPatterns()) {
-                    sum += patternNodeCost(ep);
-                }
-                yield sum;
-            }
-        };
     }
 
     private static boolean isMethodDefinitelyDefinedForInline(
@@ -1868,15 +1085,6 @@ public final class InlinePass implements HirPass {
                     scanThisLeak(module, child, clsId, visitedFns, leaked);
                     return child;
                 });
-    }
-
-    private static boolean allPositionalArgs(List<HirCallArg> args) {
-        for (HirCallArg a : args) {
-            if (a.name() != null || a.spread()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static boolean isStaticMethodDefinitelyDefinedForInline(

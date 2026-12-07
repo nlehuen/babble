@@ -72,6 +72,7 @@ public final class TypedLoweringData {
     private final Map<Integer, PrimitiveKind> exprKinds = new HashMap<>();
     private final Set<Integer> exprDeeplyImmutable = new HashSet<>();
     private final Set<Integer> exprValueIdentity = new HashSet<>();
+    private final Set<Integer> exprNonNull = new HashSet<>();
     private final Set<Integer> exprStrings = new HashSet<>();
     private final Set<Integer> exprFrozen = new HashSet<>();
     private final Set<Integer> exprUnique = new HashSet<>();
@@ -190,6 +191,14 @@ public final class TypedLoweringData {
 
     public boolean isExprValueIdentity(int nodeId) {
         return exprValueIdentity.contains(nodeId);
+    }
+
+    public void markExprNonNull(int nodeId) {
+        exprNonNull.add(nodeId);
+    }
+
+    public boolean isExprNonNull(int nodeId) {
+        return exprNonNull.contains(nodeId);
     }
 
     public void markExprString(int nodeId) {

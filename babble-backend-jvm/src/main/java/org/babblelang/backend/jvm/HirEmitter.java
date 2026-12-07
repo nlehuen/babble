@@ -1418,6 +1418,9 @@ final class HirEmitter {
         if (expr == null) {
             return false;
         }
+        if (expr.meta().nonNull()) {
+            return true;
+        }
         if (expr instanceof HirExpr.Narrow n) {
             return isTriviallyNonNull(n.operand());
         }
@@ -1492,41 +1495,12 @@ final class HirEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    int emitJavaArgToLocal(HirExpr argExpr, Class<?> paramType, int lineAt) {
+    void emitJavaArgOnStack(HirExpr argExpr, Class<?> paramType, int lineAt) {
         MethodVisitor mv = ctx.mv;
-        if (paramType == int.class
-                || paramType == byte.class
-                || paramType == short.class
-                || paramType == char.class) {
-            PrimitiveKind pk = javaPrimitiveKind(paramType);
+        PrimitiveKind pk = javaPrimitiveKind(paramType);
+        if (pk != PrimitiveKind.NONE) {
             emitAs(argExpr, pk);
-            int slot = ctx.newLocal(pk);
-            mv.visitVarInsn(ISTORE, slot);
-            return slot;
-        }
-        if (paramType == boolean.class) {
-            emitAs(argExpr, PrimitiveKind.BOOL);
-            int slot = ctx.newLocal(PrimitiveKind.BOOL);
-            mv.visitVarInsn(ISTORE, slot);
-            return slot;
-        }
-        if (paramType == double.class) {
-            emitAs(argExpr, PrimitiveKind.DOUBLE);
-            int slot = ctx.newLocal(PrimitiveKind.DOUBLE);
-            mv.visitVarInsn(DSTORE, slot);
-            return slot;
-        }
-        if (paramType == long.class) {
-            emitAs(argExpr, PrimitiveKind.LONG);
-            int slot = ctx.newLocal(PrimitiveKind.LONG);
-            mv.visitVarInsn(LSTORE, slot);
-            return slot;
-        }
-        if (paramType == float.class) {
-            emitAs(argExpr, PrimitiveKind.FLOAT);
-            int slot = ctx.newLocal(PrimitiveKind.FLOAT);
-            mv.visitVarInsn(FSTORE, slot);
-            return slot;
+            return;
         }
         PrimitiveKind argKind = argExpr.meta().kind();
         emitBoxed(argExpr);
@@ -1545,6 +1519,37 @@ final class HirEmitter {
         }
         if (paramType != Object.class) {
             mv.visitTypeInsn(CHECKCAST, Type.getInternalName(paramType));
+        }
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    int emitJavaArgToLocal(HirExpr argExpr, Class<?> paramType, int lineAt) {
+        MethodVisitor mv = ctx.mv;
+        emitJavaArgOnStack(argExpr, paramType, lineAt);
+        PrimitiveKind pk = javaPrimitiveKind(paramType);
+        if (pk == PrimitiveKind.INT
+                || pk == PrimitiveKind.BOOL
+                || pk == PrimitiveKind.BYTE
+                || pk == PrimitiveKind.SHORT
+                || pk == PrimitiveKind.CHAR) {
+            int slot = ctx.newLocal(pk);
+            mv.visitVarInsn(ISTORE, slot);
+            return slot;
+        }
+        if (pk == PrimitiveKind.DOUBLE) {
+            int slot = ctx.newLocal(PrimitiveKind.DOUBLE);
+            mv.visitVarInsn(DSTORE, slot);
+            return slot;
+        }
+        if (pk == PrimitiveKind.LONG) {
+            int slot = ctx.newLocal(PrimitiveKind.LONG);
+            mv.visitVarInsn(LSTORE, slot);
+            return slot;
+        }
+        if (pk == PrimitiveKind.FLOAT) {
+            int slot = ctx.newLocal(PrimitiveKind.FLOAT);
+            mv.visitVarInsn(FSTORE, slot);
+            return slot;
         }
         int slot = ctx.newLocal();
         mv.visitVarInsn(ASTORE, slot);
