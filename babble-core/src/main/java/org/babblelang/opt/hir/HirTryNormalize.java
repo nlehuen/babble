@@ -94,18 +94,7 @@ public final class HirTryNormalize {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr recvRef = s.hoist(a.receiver());
                     HirExpr valRef = s.hoist(a.value());
-                    yield s.wrap(
-                            new HirExpr.ThisFieldAssign(
-                                    recvRef,
-                                    a.classId(),
-                                    a.memberIndex(),
-                                    a.memberName(),
-                                    null,
-                                    valRef,
-                                    a.targetText(),
-                                    a.valueText(),
-                                    a.meta()),
-                            a.meta());
+                    yield s.wrap(a.withReceiverAndValue(recvRef, valRef), a.meta());
                 }
                 yield a;
             }

@@ -670,16 +670,7 @@ final class HirNameInitAnalysis {
                     HirExpr nv = fn.apply(a.value());
                     yield (nr == a.receiver() && nv == a.value())
                             ? a
-                            : new HirExpr.ThisFieldAssign(
-                                    nr,
-                                    a.classId(),
-                                    a.memberIndex(),
-                                    a.memberName(),
-                                    a.operator(),
-                                    nv,
-                                    a.targetText(),
-                                    a.valueText(),
-                                    a.meta());
+                            : a.withReceiverAndValue(nr, nv);
                 }
                 case HirExpr.JavaFieldAssign a -> {
                     HirExpr nr = fn.apply(a.receiver());
@@ -778,10 +769,7 @@ final class HirNameInitAnalysis {
                 }
                 case HirExpr.DynamicSelect s -> {
                     HirExpr nr = fn.apply(s.receiver());
-                    yield nr == s.receiver()
-                            ? s
-                            : new HirExpr.DynamicSelect(
-                                    nr, s.receiverText(), s.memberName(), s.safe(), s.meta());
+                    yield nr == s.receiver() ? s : s.withReceiver(nr);
                 }
                 case HirExpr.Unary u -> {
                     HirExpr no = fn.apply(u.operand());

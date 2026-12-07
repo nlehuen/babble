@@ -45,6 +45,15 @@ public abstract class BabbleType implements HasMembers {
         return value;
     }
 
+    /** Reads public immutable static field {@code index} without dynamic member dispatch. */
+    public Object staticFieldRaw(int index) {
+        Object value = statics[index];
+        if (value == Undefined.UNDEFINED) {
+            throw Members.usedBeforeDefinition(shape.staticMember(index));
+        }
+        return value;
+    }
+
     @Override
     public Object getMember(String name, boolean own) {
         int index = shape.staticIndex(name);

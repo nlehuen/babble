@@ -1182,12 +1182,25 @@ public final class HirBuilder {
                         classField.fieldJvmDescriptor());
             }
         }
+        int staticFieldSlot =
+                (!fr.safeNull()
+                                && fr.isStatic()
+                                && fr.ownerType() != null
+                                && !fr.ownerType().isEnum()
+                                && fr.fieldIndex() >= 0
+                                && !fr.isPrivate()
+                                && !fr.isMutable()
+                                && fr.receiver().type()
+                                        instanceof org.babblelang.analysis.model.Type.ClassValue)
+                        ? fr.fieldIndex()
+                        : -1;
         HirExpr.DynamicSelect ds =
                 new HirExpr.DynamicSelect(
                         lowerExpr(fr.receiver()),
                         tree.textOf(fr.receiverSpan()),
                         fr.fieldName(),
                         false,
+                        staticFieldSlot,
                         metaOf(fr));
         if (fr.isPublicStaticDef()) {
             publicStaticDefSelects.add(ds);

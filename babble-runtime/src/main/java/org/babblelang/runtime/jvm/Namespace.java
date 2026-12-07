@@ -155,6 +155,15 @@ public class Namespace implements Scope<Object> {
     }
 
     /**
+     * Returns true when {@code slot} is directly owned by this namespace. Because slots in {@link
+     * #locals} are never removed or replaced, own-slot resolutions cannot be shadowed by epoch
+     * bumps in ancestor namespaces.
+     */
+    boolean isOwnSlot(String key, Slot<Object> slot) {
+        return locals.get(key) == slot;
+    }
+
+    /**
      * Every name visible here, this scope's and its parents', for completion in the interactive
      * mode.
      */
