@@ -371,10 +371,23 @@ public final class DiagnosticHints {
                     "Unused type alias ")) {
                 return DiagnosticCode.W0019;
             }
+            if (message.startsWith("Type parameter '") && message.contains(" shadows ")) {
+                return DiagnosticCode.W0021;
+            }
+            if (message.startsWith("Field '") && message.contains(" hides ")) {
+                return DiagnosticCode.W0022;
+            }
+            if (startsWithAny(message, "Arguments '", "Chaining constructor parameter '")) {
+                return DiagnosticCode.W0023;
+            }
             if (startsWithAny(message, "Unused type parameter ", "Type parameter '")) {
                 return DiagnosticCode.W0020;
             }
             return DiagnosticCode.W0001;
+        }
+        if (message.startsWith("Exported declaration '")
+                && message.contains("exposes non-exported")) {
+            return DiagnosticCode.E0125;
         }
         if (message.contains("bidirectional Unicode control character")) {
             return DiagnosticCode.E0005;

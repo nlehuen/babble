@@ -597,9 +597,13 @@ final class TypeCheckDiagnostics {
                 checker.diagSink::hasDiagnosticIn,
                 checker.diagSink::addDiagnostic,
                 checker.diagSink::addWarning);
+        DeclarationHygieneChecks.analyze(checker, finalTree);
         if (!checker.diagSink.diagnostics.isEmpty()) {
             return;
         }
+        Set<BindingId> ignoredChainingParams =
+                CallArgumentBugAnalyzer.analyze(
+                        finalTree, sourceName, checker.diagSink::addWarning);
         Set<BindingId> typeRefs = new HashSet<>();
         for (BabbleParser.DefExpressionContext def : checker.annotator.referencedTypeDefs()) {
             BindingId bid = checker.walk.declBindings.get(def);
@@ -610,6 +614,7 @@ final class TypeCheckDiagnostics {
         UnusedDeclarationAnalyzer.analyze(
                 finalTree,
                 typeRefs,
+                ignoredChainingParams,
                 checker.pass.session != null,
                 checker.annotator::parentAnnotation,
                 sourceName,

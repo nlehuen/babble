@@ -332,3 +332,21 @@ def Vec = record (x: int) (
 )
 (Vec(1) + Vec(2)).x
 ```
+
+## E0125: Exported signature exposes non-exported local type
+
+An `export def` function, value, type alias, or nominal type signature exposes a file-local `class`, `record`, `interface`, `enum`, or `object` that is not exported by the module. Export the referenced nominal type as well, or widen the exported signature to an exported interface or type.
+
+### Failing example
+
+```babble fail=E0125
+def SecretToken = record (raw: string) ()
+export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
+```
+
+### Fixed example
+
+```babble ok
+export def SecretToken = record (raw: string) ()
+export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
+```

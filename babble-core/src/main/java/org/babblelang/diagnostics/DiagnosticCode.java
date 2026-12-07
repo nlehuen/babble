@@ -47,6 +47,10 @@ public enum DiagnosticCode {
     E0122(Severity.ERROR, DiagnosticCategory.SCOPE, "Invalid super call or superclass hierarchy"),
     E0123(Severity.ERROR, DiagnosticCategory.SCOPE, "Invalid enum or record declaration"),
     E0124(Severity.ERROR, DiagnosticCategory.SCOPE, "Invalid operator method declaration"),
+    E0125(
+            Severity.ERROR,
+            DiagnosticCategory.SCOPE,
+            "Exported signature exposes non-exported local type"),
 
     // ---------------------------------------------------------------- E0200–E0299: Types,
     // Generics, Members, Overloads
@@ -221,7 +225,16 @@ public enum DiagnosticCode {
     W0020(
             Severity.WARNING,
             DiagnosticCategory.TYPE,
-            "Unused or return-only generic type parameter");
+            "Unused or return-only generic type parameter"),
+    W0021(
+            Severity.WARNING,
+            DiagnosticCategory.SCOPE,
+            "Type parameter shadows enclosing type parameter or nominal type"),
+    W0022(Severity.WARNING, DiagnosticCategory.SCOPE, "Field hides inherited or enclosing field"),
+    W0023(
+            Severity.WARNING,
+            DiagnosticCategory.OVERLOAD,
+            "Swapped positional arguments or ignored chaining constructor parameter");
 
     private static final Map<String, DiagnosticCode> BY_CODE = new HashMap<>();
 
