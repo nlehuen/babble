@@ -109,8 +109,7 @@ public record ExprMeta(
             IntBounds bounds,
             boolean valueIdentity) {
         this(
-                SourceSpan.lineOnly(null, line),
-                null,
+                line,
                 kind,
                 wideningRank,
                 checkedType,
@@ -121,7 +120,7 @@ public record ExprMeta(
                 unique,
                 bounds,
                 valueIdentity,
-                (kind != null && kind.isPrimitive()) || stringType);
+                defaultNonNull(kind, stringType));
     }
 
     public ExprMeta(
@@ -136,8 +135,7 @@ public record ExprMeta(
             boolean unique,
             IntBounds bounds) {
         this(
-                SourceSpan.lineOnly(null, line),
-                null,
+                line,
                 kind,
                 wideningRank,
                 checkedType,
@@ -147,8 +145,7 @@ public record ExprMeta(
                 frozen,
                 unique,
                 bounds,
-                (kind != null && kind.isPrimitive()) || stringType,
-                (kind != null && kind.isPrimitive()) || stringType);
+                defaultNonNull(kind, stringType));
     }
 
     public ExprMeta(
@@ -162,8 +159,7 @@ public record ExprMeta(
             boolean frozen,
             boolean unique) {
         this(
-                SourceSpan.lineOnly(null, line),
-                null,
+                line,
                 kind,
                 wideningRank,
                 checkedType,
@@ -172,9 +168,7 @@ public record ExprMeta(
                 stringType,
                 frozen,
                 unique,
-                null,
-                (kind != null && kind.isPrimitive()) || stringType,
-                (kind != null && kind.isPrimitive()) || stringType);
+                null);
     }
 
     public ExprMeta(
@@ -186,8 +180,7 @@ public record ExprMeta(
             boolean deeplyImmutable,
             boolean stringType) {
         this(
-                SourceSpan.lineOnly(null, line),
-                null,
+                line,
                 kind,
                 wideningRank,
                 checkedType,
@@ -195,10 +188,11 @@ public record ExprMeta(
                 deeplyImmutable,
                 stringType,
                 false,
-                false,
-                null,
-                (kind != null && kind.isPrimitive()) || stringType,
-                (kind != null && kind.isPrimitive()) || stringType);
+                false);
+    }
+
+    private static boolean defaultNonNull(PrimitiveKind kind, boolean stringType) {
+        return (kind != null && kind.isPrimitive()) || stringType;
     }
 
     public static ExprMeta of(int line, PrimitiveKind kind) {
@@ -206,7 +200,7 @@ public record ExprMeta(
     }
 
     public static ExprMeta of(SourceSpan span, PrimitiveKind kind) {
-        boolean imm = kind != null && kind.isPrimitive();
+        boolean imm = defaultNonNull(kind, false);
         return new ExprMeta(
                 span,
                 null,
@@ -225,7 +219,7 @@ public record ExprMeta(
 
     public static ExprMeta of(
             int line, PrimitiveKind kind, boolean deeplyImmutable, boolean stringType) {
-        boolean nn = (kind != null && kind.isPrimitive()) || stringType;
+        boolean nn = defaultNonNull(kind, stringType);
         return new ExprMeta(
                 SourceSpan.lineOnly(null, line),
                 null,
@@ -312,7 +306,7 @@ public record ExprMeta(
 
     public ExprMeta withSpanAndInlineSite(SourceSpan newSpan, InlineSite newInlineSite) {
         return new ExprMeta(
-                newSpan != null ? newSpan : SourceSpan.UNKNOWN,
+                newSpan,
                 newInlineSite,
                 kind,
                 wideningRank,

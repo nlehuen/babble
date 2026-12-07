@@ -11,13 +11,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
-import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
-import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
-import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 
 /**
@@ -77,7 +74,7 @@ final class RunChunkEmitter {
             Set<Integer> written = new HashSet<>();
             if (!topVarById.isEmpty()) {
                 for (HirExpr stmt : chunks.get(i)) {
-                    scanTopChunkVars(stmt, module, topVarById, used, written);
+                    scanTopChunkVars(stmt, topVarById, used, written);
                 }
             }
             usedInChunk.add(used);
@@ -112,19 +109,13 @@ final class RunChunkEmitter {
             ConstantPool.pushInt(ctx.mv, sharedVars.size());
             ctx.mv.visitTypeInsn(ANEWARRAY, OBJECT);
             for (int s = 0; s < sharedVars.size(); s++) {
-                HirVar sv = sharedVars.get(s);
                 ctx.mv.visitInsn(DUP);
                 ConstantPool.pushInt(ctx.mv, s);
-                if (sv.cell()) {
-                    String cc = cellClass(sv.primitiveKind());
-                    ctx.mv.visitMethodInsn(INVOKESTATIC, cc, "undefined", "()L" + cc + ";", false);
-                } else {
-                    ctx.mv.visitFieldInsn(
-                            GETSTATIC,
-                            RUNTIME + "Undefined",
-                            "UNDEFINED",
-                            "L" + RUNTIME + "Undefined;");
-                }
+                ctx.mv.visitFieldInsn(
+                        GETSTATIC,
+                        RUNTIME + "Undefined",
+                        "UNDEFINED",
+                        "L" + RUNTIME + "Undefined;");
                 ctx.mv.visitInsn(AASTORE);
             }
             ctx.mv.visitVarInsn(ASTORE, sharedLocal);
@@ -177,7 +168,8 @@ final class RunChunkEmitter {
                     && !b.statements().isEmpty()
                     && b.innerWideningRank() < 0
                     && b.meta().wideningRank() < 0
-                    && b.meta().checkedType() == null) {
+                    && b.meta().checkedType() == null
+                    && allVarsDefinitelyDefined(b.declaredVars())) {
                 outVars.addAll(b.declaredVars());
                 flattenTopLevelStatements(b.statements(), outStmts, outVars);
             } else {
@@ -186,9 +178,17 @@ final class RunChunkEmitter {
         }
     }
 
+    private static boolean allVarsDefinitelyDefined(List<HirVar> vars) {
+        for (HirVar v : vars) {
+            if (v.cell() || (v.mayBeUndefined() && !v.definitelyDefined())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static void scanTopChunkVars(
             HirExpr expr,
-            HirModule module,
             Map<Integer, HirVar> topVarById,
             Set<Integer> used,
             Set<Integer> written) {
@@ -213,48 +213,12 @@ final class RunChunkEmitter {
                     written.add(d.var().id());
                 }
             }
-            case HirExpr.For f -> {
-                if (f.loopVar() != null && topVarById.containsKey(f.loopVar().id())) {
-                    used.add(f.loopVar().id());
-                    written.add(f.loopVar().id());
-                }
-            }
-            case HirExpr.Try t -> {
-                for (HirExpr.HirCatch cc : t.catches()) {
-                    if (cc.var() != null && topVarById.containsKey(cc.var().id())) {
-                        used.add(cc.var().id());
-                        written.add(cc.var().id());
-                    }
-                }
-            }
-            case HirExpr.FunctionRef fr -> {
-                HirFunction fn = module.function(fr.functionId());
-                if (fn != null) {
-                    for (HirVar cv : fn.capturedVars()) {
-                        if (topVarById.containsKey(cv.id())) {
-                            used.add(cv.id());
-                        }
-                    }
-                }
-                return;
-            }
-            case HirExpr.ClassExpr ce -> {
-                HirClass cls = module.clazz(ce.classId());
-                if (cls != null) {
-                    for (HirVar cv : cls.capturedVars()) {
-                        if (topVarById.containsKey(cv.id())) {
-                            used.add(cv.id());
-                        }
-                    }
-                }
-                return;
-            }
             default -> {}
         }
         HirRewriter.rewriteChildren(
                 expr,
                 child -> {
-                    scanTopChunkVars(child, module, topVarById, used, written);
+                    scanTopChunkVars(child, topVarById, used, written);
                     return child;
                 });
     }
@@ -272,67 +236,28 @@ final class RunChunkEmitter {
                 continue;
             }
             PrimitiveKind vk = sv.primitiveKind();
-            int slot = ctx.newLocal(sv.cell() ? PrimitiveKind.NONE : vk);
+            int slot = ctx.newLocal(vk);
             ctx.slots.put(sv.id(), slot);
-            int defSlot = -1;
-            if (!sv.cell() && vk.isPrimitive() && sv.mayBeUndefined() && !sv.definitelyDefined()) {
-                defSlot = ctx.newLocal(PrimitiveKind.BOOL);
-                ctx.definedSlots.put(sv.id(), defSlot);
-            }
-            if (sv.cell()) {
-                mv.visitVarInsn(ALOAD, 2);
-                ConstantPool.pushInt(mv, s);
-                mv.visitInsn(AALOAD);
-                mv.visitTypeInsn(CHECKCAST, cellClass(vk));
-                mv.visitVarInsn(ASTORE, slot);
-            } else if (writtenSoFar.contains(sv.id())) {
+            if (writtenSoFar.contains(sv.id())) {
                 mv.visitVarInsn(ALOAD, 2);
                 ConstantPool.pushInt(mv, s);
                 mv.visitInsn(AALOAD);
                 if (!vk.isPrimitive()) {
                     mv.visitVarInsn(ASTORE, slot);
-                } else if (defSlot < 0) {
-                    unboxOn(mv, vk);
-                    storeKindOn(mv, vk, slot);
                 } else {
-                    Label isUndef = new Label();
-                    Label done = new Label();
-                    mv.visitInsn(DUP);
-                    mv.visitFieldInsn(
-                            GETSTATIC,
-                            RUNTIME + "Undefined",
-                            "UNDEFINED",
-                            "L" + RUNTIME + "Undefined;");
-                    mv.visitJumpInsn(IF_ACMPEQ, isUndef);
                     unboxOn(mv, vk);
                     storeKindOn(mv, vk, slot);
-                    mv.visitInsn(ICONST_1);
-                    mv.visitVarInsn(ISTORE, defSlot);
-                    mv.visitJumpInsn(GOTO, done);
-                    mv.visitLabel(isUndef);
-                    mv.visitInsn(POP);
-                    emitDefaultValueOn(mv, vk);
-                    storeKindOn(mv, vk, slot);
-                    mv.visitInsn(ICONST_0);
-                    mv.visitVarInsn(ISTORE, defSlot);
-                    mv.visitLabel(done);
                 }
+            } else if (vk.isPrimitive()) {
+                emitDefaultValueOn(mv, vk);
+                storeKindOn(mv, vk, slot);
             } else {
-                if (defSlot >= 0) {
-                    mv.visitInsn(ICONST_0);
-                    mv.visitVarInsn(ISTORE, defSlot);
-                }
-                if (vk.isPrimitive()) {
-                    emitDefaultValueOn(mv, vk);
-                    storeKindOn(mv, vk, slot);
-                } else {
-                    mv.visitFieldInsn(
-                            GETSTATIC,
-                            RUNTIME + "Undefined",
-                            "UNDEFINED",
-                            "L" + RUNTIME + "Undefined;");
-                    mv.visitVarInsn(ASTORE, slot);
-                }
+                mv.visitFieldInsn(
+                        GETSTATIC,
+                        RUNTIME + "Undefined",
+                        "UNDEFINED",
+                        "L" + RUNTIME + "Undefined;");
+                mv.visitVarInsn(ASTORE, slot);
             }
         }
     }
@@ -348,7 +273,7 @@ final class RunChunkEmitter {
         }
         List<HirVar> toPack = new ArrayList<>();
         for (HirVar sv : sharedVars) {
-            if (sv.cell() || !writtenInChunk.get(chunkIdx).contains(sv.id())) {
+            if (!writtenInChunk.get(chunkIdx).contains(sv.id())) {
                 continue;
             }
             boolean liveLater = false;
@@ -373,29 +298,13 @@ final class RunChunkEmitter {
             int s = sharedIndexById.get(sv.id());
             PrimitiveKind vk = sv.primitiveKind();
             int slot = ctx.slots.get(sv.id());
-            Integer defSlot = ctx.definedSlots.get(sv.id());
             mv.visitVarInsn(ALOAD, 2);
             ConstantPool.pushInt(mv, s);
             if (!vk.isPrimitive()) {
                 mv.visitVarInsn(ALOAD, slot);
-            } else if (defSlot == null) {
-                loadKindOn(mv, vk, slot);
-                boxOn(mv, vk);
             } else {
-                Label defined = new Label();
-                Label ready = new Label();
-                mv.visitVarInsn(ILOAD, defSlot);
-                mv.visitJumpInsn(IFNE, defined);
-                mv.visitFieldInsn(
-                        GETSTATIC,
-                        RUNTIME + "Undefined",
-                        "UNDEFINED",
-                        "L" + RUNTIME + "Undefined;");
-                mv.visitJumpInsn(GOTO, ready);
-                mv.visitLabel(defined);
                 loadKindOn(mv, vk, slot);
                 boxOn(mv, vk);
-                mv.visitLabel(ready);
             }
             mv.visitInsn(AASTORE);
         }

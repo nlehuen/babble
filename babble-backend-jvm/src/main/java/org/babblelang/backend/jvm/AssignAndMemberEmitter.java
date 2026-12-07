@@ -454,17 +454,7 @@ final class AssignAndMemberEmitter {
                         emitFieldAssignReceiver(a, gen, targetJvm, name, ln);
                         emitter.emitAndWiden(a.value());
                         emitter.widenStackRank(a.meta().wideningRank());
-                        if (c.stackKind == PrimitiveKind.NONE
-                                && mk == PrimitiveKind.DOUBLE
-                                && a.value().meta().kind() == PrimitiveKind.INT
-                                && a.value().meta().wideningRank() < 0
-                                && a.meta().wideningRank() < 0) {
-                            unboxOn(mv, PrimitiveKind.INT);
-                            mv.visitInsn(I2D);
-                            c.stackKind = PrimitiveKind.DOUBLE;
-                        } else {
-                            emitter.convertStack(c.stackKind, mk);
-                        }
+                        emitter.convertStack(c.stackKind, mk);
                         mv.visitFieldInsn(PUTFIELD, targetJvm, name, jvmDescriptor(mk));
                         c.stackKind = PrimitiveKind.NONE;
                         return;
@@ -474,17 +464,7 @@ final class AssignAndMemberEmitter {
                     mv.visitVarInsn(ASTORE, recv);
                     emitter.emitAndWiden(a.value());
                     emitter.widenStackRank(a.meta().wideningRank());
-                    if (c.stackKind == PrimitiveKind.NONE
-                            && mk == PrimitiveKind.DOUBLE
-                            && a.value().meta().kind() == PrimitiveKind.INT
-                            && a.value().meta().wideningRank() < 0
-                            && a.meta().wideningRank() < 0) {
-                        unboxOn(mv, PrimitiveKind.INT);
-                        mv.visitInsn(I2D);
-                        c.stackKind = PrimitiveKind.DOUBLE;
-                    } else {
-                        emitter.convertStack(c.stackKind, mk);
-                    }
+                    emitter.convertStack(c.stackKind, mk);
                     int val = c.newLocal(mk);
                     storeKindOn(mv, mk, val);
                     if (needsTdzCheck) {
@@ -1248,12 +1228,7 @@ final class AssignAndMemberEmitter {
                         op.receiver(), op.receiverText(), ln, false, castName, "notAScope", null);
                 c.line(ln);
                 mv.visitInsn(ARRAYLENGTH);
-                if (!valueNeeded) {
-                    mv.visitInsn(POP);
-                    c.stackKind = PrimitiveKind.NONE;
-                } else {
-                    c.stackKind = PrimitiveKind.INT;
-                }
+                c.stackKind = PrimitiveKind.INT;
             }
             case GET -> {
                 emitter.emitCheckedJavaReceiver(
@@ -1262,26 +1237,16 @@ final class AssignAndMemberEmitter {
                 c.line(ln);
                 if (elemKind.isPrimitive()) {
                     mv.visitInsn(aloadInsn(elemKind));
-                    if (!valueNeeded) {
-                        popOn(mv, elemKind);
-                        c.stackKind = PrimitiveKind.NONE;
-                    } else {
-                        c.stackKind = elemKind;
-                    }
+                    c.stackKind = elemKind;
                 } else {
                     mv.visitInsn(AALOAD);
-                    if (!valueNeeded) {
-                        mv.visitInsn(POP);
-                        c.stackKind = PrimitiveKind.NONE;
-                    } else {
-                        mv.visitMethodInsn(
-                                INVOKESTATIC,
-                                VALUES,
-                                "fromJava",
-                                "(Ljava/lang/Object;)Ljava/lang/Object;",
-                                false);
-                        c.stackKind = PrimitiveKind.NONE;
-                    }
+                    mv.visitMethodInsn(
+                            INVOKESTATIC,
+                            VALUES,
+                            "fromJava",
+                            "(Ljava/lang/Object;)Ljava/lang/Object;",
+                            false);
+                    c.stackKind = PrimitiveKind.NONE;
                 }
             }
             case SET -> {
@@ -1329,12 +1294,7 @@ final class AssignAndMemberEmitter {
                         "deepEquals",
                         "(Ljava/lang/Object;Ljava/lang/Object;)Z",
                         false);
-                if (!valueNeeded) {
-                    mv.visitInsn(POP);
-                    c.stackKind = PrimitiveKind.NONE;
-                } else {
-                    c.stackKind = PrimitiveKind.BOOL;
-                }
+                c.stackKind = PrimitiveKind.BOOL;
             }
             case HASH_CODE -> {
                 emitter.emitBoxed(op.receiver());
@@ -1345,12 +1305,7 @@ final class AssignAndMemberEmitter {
                         "deepHashCode",
                         "(Ljava/lang/Object;)I",
                         false);
-                if (!valueNeeded) {
-                    mv.visitInsn(POP);
-                    c.stackKind = PrimitiveKind.NONE;
-                } else {
-                    c.stackKind = PrimitiveKind.INT;
-                }
+                c.stackKind = PrimitiveKind.INT;
             }
             case TO_STRING -> {
                 emitter.emitBoxed(op.receiver());
@@ -1361,9 +1316,6 @@ final class AssignAndMemberEmitter {
                         "deepToString",
                         "(Ljava/lang/Object;)Ljava/lang/String;",
                         false);
-                if (!valueNeeded) {
-                    mv.visitInsn(POP);
-                }
                 c.stackKind = PrimitiveKind.NONE;
             }
         }

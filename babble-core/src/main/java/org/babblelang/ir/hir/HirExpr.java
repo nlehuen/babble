@@ -1391,7 +1391,7 @@ public sealed interface HirExpr
 
     /**
      * Explicit boxing, unboxing, primitive widening, or range-checked scalar conversion ({@code
-     * BIP039-D4}, {@code BIP064-P2}).
+     * BIP039-D4}, {@code BIP064-I2}).
      *
      * <p>When {@code checkedArgText != null}, represents an explicit narrowing conversion call
      * (e.g. {@code byte(v: int)}) that performs an unboxed range check at runtime and throws {@code
@@ -1418,7 +1418,7 @@ public sealed interface HirExpr
 
     /**
      * Statically proven infallible ({@code pure nothrow}) conversion between two concrete {@link
-     * PrimitiveKind}s ({@code BIP064-P2}).
+     * PrimitiveKind}s ({@code BIP064-I2}).
      */
     record ProvenConvert(HirExpr operand, PrimitiveKind targetKind, ExprMeta meta)
             implements HirExpr {}

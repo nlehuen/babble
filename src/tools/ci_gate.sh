@@ -89,6 +89,8 @@
 #   --jobs <N>           Max concurrent Maven test JVMs (default: auto from CPU count, up to queued jobs).
 #   --threads <T>        JUnit Jupiter threads per test JVM (default: auto = CPUS / jobs).
 #   --heap <MB>          Max heap (-Xmx) per test JVM in MiB (default: auto from RAM, 768..2048).
+#   --keep-going         Continue running remaining parallel jobs after a job fails (default:
+#                        fail-fast and terminate sibling jobs on first failure).
 #   --quiet-report       Do not print the full batest coverage report on success.
 #   -h, --help           Show this help message.
 
@@ -128,6 +130,7 @@ SKIP_WASM=0
 PROTECT_BATEST=0
 RUN_ARGON=0
 FORMAT_APPLY=0
+FAIL_FAST=1
 QUIET_REPORT=0
 USER_JOBS=""
 USER_THREADS=""
@@ -336,6 +339,16 @@ while [[ $# -gt 0 ]]; do
             USER_HEAP_MB="$2"
             FORWARD_ARGS+=("$1" "$2")
             shift 2
+            ;;
+        --fail-fast)
+            FAIL_FAST=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --keep-going|--no-fail-fast)
+            FAIL_FAST=0
+            FORWARD_ARGS+=("$1")
+            shift
             ;;
         --quiet-report)
             QUIET_REPORT=1
@@ -664,6 +677,7 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
 
     RUNTIME_FLAGS=(
         --rm
+        --init
         --entrypoint ""
         -w /work
         -e HOME=/tmp
@@ -674,10 +688,25 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
         RUNTIME_FLAGS+=(--userns=keep-id)
     fi
 
+    CONTAINER_NAME="babble-ci-$$"
+    cleanup_container() {
+        local sig="$1"
+        echo ""
+        echo "${C_YELLOW}Interrupted (${sig}): stopping container ${CONTAINER_NAME}...${C_RESET}" >&2
+        "${RUNTIME}" stop -t 2 "${CONTAINER_NAME}" >/dev/null 2>&1 \
+            || "${RUNTIME}" rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 \
+            || true
+        exit 130
+    }
+    trap 'cleanup_container INT' INT
+    trap 'cleanup_container TERM' TERM
+
     banner "Running CI gate inside ${IMAGE_NAME} (${RUNTIME})"
-    exec "${RUNTIME}" run "${RUNTIME_FLAGS[@]}" "${VOL_FLAGS[@]}" \
+    CONTAINER_RC=0
+    "${RUNTIME}" run --name "${CONTAINER_NAME}" "${RUNTIME_FLAGS[@]}" "${VOL_FLAGS[@]}" \
         "${IMAGE_NAME}" \
-        bash /work/src/tools/ci_gate.sh "${FORWARD_ARGS[@]}"
+        bash /work/src/tools/ci_gate.sh "${FORWARD_ARGS[@]}" || CONTAINER_RC=$?
+    exit "${CONTAINER_RC}"
 fi
 
 # Maven common args (support custom repo mount inside container).
@@ -933,14 +962,64 @@ if [[ "${SKIP_WASM}" -eq 0 && "${NODE_MAJOR}" -lt 22 ]]; then
     echo "${C_YELLOW}  Note:     Wasm 3.0 tests require Node 22+ (current: ${NODE_VERSION}). Pass --container for JDK 21 + Node 22 parity, or --skip-wasm.${C_RESET}"
 fi
 
-# ------------------------------------------------------------------ trap cleanup
+# ------------------------------------------------------------------ trap & process-tree cleanup
 ACTIVE_PIDS=()
+
+collect_descendants() {
+    local parent="$1"
+    local children=()
+    local c
+    if command -v pgrep >/dev/null 2>&1; then
+        while IFS= read -r c; do
+            [[ -n "${c}" ]] && children+=("${c}")
+        done < <(pgrep -P "${parent}" 2>/dev/null || true)
+    elif [[ -r "/proc/${parent}/task/${parent}/children" ]]; then
+        read -r -a children < "/proc/${parent}/task/${parent}/children" || true
+    fi
+    for c in "${children[@]}"; do
+        collect_descendants "${c}"
+        printf '%s\n' "${c}"
+    done
+}
+
+stop_pids_tree() {
+    local pids=("$@")
+    (( ${#pids[@]} == 0 )) && return 0
+    local all_targets=()
+    local p d
+    for p in "${pids[@]}"; do
+        while IFS= read -r d; do
+            [[ -n "${d}" ]] && all_targets+=("${d}")
+        done < <(collect_descendants "${p}")
+        all_targets+=("${p}")
+    done
+    if (( ${#all_targets[@]} > 0 )); then
+        kill -TERM "${all_targets[@]}" 2>/dev/null || true
+        local _i alive=0
+        for _i in 1 2 3 4 5; do
+            alive=0
+            for d in "${all_targets[@]}"; do
+                if kill -0 "${d}" 2>/dev/null; then
+                    alive=1
+                    break
+                fi
+            done
+            (( alive == 0 )) && break
+            sleep 0.2
+        done
+        if (( alive == 1 )); then
+            kill -KILL "${all_targets[@]}" 2>/dev/null || true
+        fi
+    fi
+}
+
 cleanup() {
     local sig="$1"
     if (( ${#ACTIVE_PIDS[@]} > 0 )); then
+        : > "${LOG_DIR}/.abort" 2>/dev/null || true
         echo ""
         echo "${C_YELLOW}Interrupted (${sig}): stopping ${#ACTIVE_PIDS[@]} running job(s)...${C_RESET}" >&2
-        kill "${ACTIVE_PIDS[@]}" 2>/dev/null || true
+        stop_pids_tree "${ACTIVE_PIDS[@]}"
         wait "${ACTIVE_PIDS[@]}" 2>/dev/null || true
     fi
     exit 130
@@ -1038,36 +1117,40 @@ MULTI_MODE_MODULES="babble-cli,babble-tests"
 UNIT_INTERP_PL=()
 [[ -n "${BUILD_MODULES}" ]] && UNIT_INTERP_PL=(-pl "${BUILD_MODULES}")
 
+ABORT_FILE="${LOG_DIR}/.abort"
+rm -f "${ABORT_FILE}"
+
 run_job_cmd() {
     local job="$1"
     local log="${LOG_DIR}/${job}.log"
+    local sf_tmp="-DtempDir=surefire-${job}"
     local t0 t1 rc
     t0="$(now_s)"
     rc=0
     case "${job}" in
         unit-modules)
             "${MVN_BASE[@]}" -pl "${FAST_SINGLE_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@default-test" \
-                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
+                "${sf_tmp}" -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-interpreter)
             "${MVN_BASE[@]}" "${UNIT_INTERP_PL[@]}" "${SUREFIRE_PLUGIN}:test@default-test" \
-                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
+                "${sf_tmp}" -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O1)
             "${MVN_BASE[@]}" -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests" \
-                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
+                "${sf_tmp}" -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O0)
             "${MVN_BASE[@]}" -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
-                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
+                "${sf_tmp}" -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-compiler-jvm-O2)
             "${MVN_BASE[@]}" -PO2 -pl "${MULTI_MODE_MODULES}" "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
-                -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
+                "${sf_tmp}" -Dtest="${UNIT_TEST_SPEC}" "${UNIT_FAIL_IF_NONE[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         unit-coverage)
@@ -1075,74 +1158,74 @@ run_job_cmd() {
                 "${MVN_BASE[@]}" -Pbatest -pl "${SINGLE_MODE_MODULES}" \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
                     "${SUREFIRE_PLUGIN}:test@default-test" \
-                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}"
+                    "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}"
                 "${MVN_BASE[@]}" -Pbatest -pl "${MULTI_MODE_MODULES}" \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-unit" \
                     "${SUREFIRE_PLUGIN}:test@unit-coverage" \
-                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}"
+                    "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}"
             ) >"${log}" 2>&1 || rc=$?
             ;;
         batest-interpreter)
             if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@default-test" \
-                    -Dtest=BatestTestCase \
+                    "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-interpret" \
                     "${SUREFIRE_PLUGIN}:test@default-test" \
-                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+                    "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
         batest-compiler-jvm-O1)
             if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
-                    -Dtest=BatestTestCase \
+                    "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compile" \
                     "${SUREFIRE_PLUGIN}:test@compiled-tests" \
-                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+                    "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
         batest-compiler-jvm-O0)
             if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
-                    -Dtest=BatestTestCase \
+                    "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compile-O0" \
                     "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
-                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+                    "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
         batest-compiler-jvm-O2)
             if [[ "${RUN_COVERAGE}" -eq 0 ]]; then
                 "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
-                    -Dtest=BatestTestCase \
+                    "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
                     "${JACOCO_PLUGIN}:prepare-agent@prepare-agent-compile-O2" \
                     "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
-                    -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
+                    "${sf_tmp}" -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             fi
             ;;
         batest-compiler-wasm-O1)
             "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
-                -Dtest=WasmBatestTestCase \
+                "${sf_tmp}" -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         batest-compiler-wasm-O2)
             "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
-                -Dtest=WasmBatestTestCase \
+                "${sf_tmp}" -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
@@ -1203,6 +1286,10 @@ run_job_cmd() {
             ;;
     esac
     t1="$(now_s)"
+    if [[ "${rc}" -ne 0 && -f "${ABORT_FILE}" ]]; then
+        echo "ABORTED $((t1 - t0))" > "${LOG_DIR}/${job}.status"
+        return 0
+    fi
     echo "${rc} $((t1 - t0))" > "${LOG_DIR}/${job}.status"
     if [[ "${rc}" -eq 0 ]]; then
         printf "  %s✓%s %-24s %s\n" "${C_GREEN}" "${C_RESET}" "${job}" "$(fmt_duration $((t1 - t0)))"
@@ -1213,50 +1300,90 @@ run_job_cmd() {
     return "${rc}"
 }
 
-# Launch jobs up to MAX_CONCURRENT at a time.
+# Launch jobs up to MAX_CONCURRENT at a time; bail early on first failure unless --keep-going.
 declare -A PID_TO_JOB=()
 RUNNING=0
+LAUNCHED_COUNT=0
+ABORTED_EARLY=0
+
+reap_one_wave() {
+    wait -n 2>/dev/null || true
+    local new_active=()
+    local p j rc dur
+    for p in "${ACTIVE_PIDS[@]}"; do
+        if kill -0 "${p}" 2>/dev/null; then
+            new_active+=("${p}")
+        else
+            wait "${p}" 2>/dev/null || true
+            j="${PID_TO_JOB[${p}]}"
+            rc=1
+            if [[ -f "${LOG_DIR}/${j}.status" ]]; then
+                read -r rc dur < "${LOG_DIR}/${j}.status" || rc=1
+            fi
+            if [[ "${rc}" != "0" && "${rc}" != "ABORTED" ]]; then
+                FAILED_JOBS+=("${j}")
+            fi
+        fi
+    done
+    ACTIVE_PIDS=("${new_active[@]}")
+    RUNNING="${#ACTIVE_PIDS[@]}"
+
+    if [[ "${FAIL_FAST}" -eq 1 && "${#FAILED_JOBS[@]}" -gt 0 && "${ABORTED_EARLY}" -eq 0 ]]; then
+        ABORTED_EARLY=1
+        : > "${ABORT_FILE}"
+        if (( ${#ACTIVE_PIDS[@]} > 0 )); then
+            local running_names=()
+            for p in "${ACTIVE_PIDS[@]}"; do
+                running_names+=("${PID_TO_JOB[${p}]}")
+            done
+            echo "  ${C_YELLOW}! Fail-fast: ${FAILED_JOBS[0]} failed; cancelling ${#ACTIVE_PIDS[@]} running job(s) (${running_names[*]})...${C_RESET}"
+            stop_pids_tree "${ACTIVE_PIDS[@]}"
+            for p in "${ACTIVE_PIDS[@]}"; do
+                wait "${p}" 2>/dev/null || true
+            done
+            ACTIVE_PIDS=()
+            RUNNING=0
+        fi
+    fi
+}
+
 for job in "${PLANNED_JOBS[@]}"; do
     while (( RUNNING >= MAX_CONCURRENT )); do
-        # Wait for any single background job to complete.
-        wait -n 2>/dev/null || true
-        NEW_ACTIVE=()
-        for p in "${ACTIVE_PIDS[@]}"; do
-            if kill -0 "${p}" 2>/dev/null; then
-                NEW_ACTIVE+=("${p}")
-            fi
-        done
-        ACTIVE_PIDS=("${NEW_ACTIVE[@]}")
-        RUNNING="${#ACTIVE_PIDS[@]}"
+        reap_one_wave
     done
+    if [[ "${ABORTED_EARLY}" -eq 1 ]]; then
+        break
+    fi
 
     run_job_cmd "${job}" &
     pid=$!
     ACTIVE_PIDS+=("${pid}")
     PID_TO_JOB["${pid}"]="${job}"
     RUNNING="${#ACTIVE_PIDS[@]}"
+    LAUNCHED_COUNT=$((LAUNCHED_COUNT + 1))
 done
 
-# Wait for all remaining background jobs.
-for p in "${ACTIVE_PIDS[@]}"; do
-    wait "${p}" || true
+if [[ "${ABORTED_EARLY}" -eq 1 && "${LAUNCHED_COUNT}" -lt "${TOTAL_JOBS}" ]]; then
+    echo "  ${C_YELLOW}! Skipped $((TOTAL_JOBS - LAUNCHED_COUNT)) queued job(s) due to earlier failure${C_RESET}"
+fi
+
+# Wait for remaining background jobs (or stop immediately on fail-fast).
+while (( RUNNING > 0 )); do
+    reap_one_wave
 done
 ACTIVE_PIDS=()
 
 P2_END="$(now_s)"
-
-for job in "${PLANNED_JOBS[@]}"; do
-    read -r rc dur < "${LOG_DIR}/${job}.status"
-    if [[ "${rc}" -ne 0 ]]; then
-        FAILED_JOBS+=("${job}")
-    fi
-done
 fi
 
 # ------------------------------------------------------------------ Phase 3: coverage & parity gate
 RUN_REPORT=0
 if [[ "${REPORT_ONLY}" -eq 1 || "${RUN_COVERAGE}" -eq 1 ]]; then
-    RUN_REPORT=1
+    if (( ${#FAILED_JOBS[@]} == 0 )); then
+        RUN_REPORT=1
+    else
+        echo "${C_YELLOW}Skipping Phase 3 batest-report due to Phase 2 failure(s)${C_RESET}"
+    fi
 fi
 
 REPORT_RC=0

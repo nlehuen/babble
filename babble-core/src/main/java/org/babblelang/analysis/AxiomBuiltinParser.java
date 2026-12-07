@@ -153,56 +153,70 @@ final class AxiomBuiltinParser {
             return null;
         }
 
+        return buildFunctionType(
+                typeCtx.axiomEffectPrefix() != null
+                        ? typeCtx.axiomEffectPrefix().axiomEffectWord()
+                        : List.of(),
+                name,
+                typeCtx.fnTypeParameters(),
+                typeCtx.type(),
+                typeResolver,
+                errors);
+    }
+
+    private static Type.Function buildFunctionType(
+            List<? extends ParserRuleContext> effectWords,
+            String babbleAxiomName,
+            BabbleParser.FnTypeParametersContext fnParams,
+            BabbleParser.TypeContext retTypeCtx,
+            java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
+            AxiomData.ErrorSink errors) {
         boolean io = false;
         boolean explicitVolatile = false;
         boolean mutThis = false;
         boolean sharedThis = false;
         BabbleParser.CapPrefixContext retCapCtx =
-                typeCtx.type() != null ? typeCtx.type().capPrefix() : null;
-        org.babblelang.analysis.model.Capability returnCap =
-                ScopeAnalysis.resolveCapPrefix(
-                        retCapCtx, org.babblelang.analysis.model.Capability.Position.RETURN);
+                retTypeCtx != null ? retTypeCtx.capPrefix() : null;
+        Capability returnCap =
+                ScopeAnalysis.resolveCapPrefix(retCapCtx, Capability.Position.RETURN);
         boolean uniqueRet = returnCap.isUnique();
         EnumSet<Effect> explicit = EnumSet.noneOf(Effect.class);
-        if (typeCtx.axiomEffectPrefix() != null) {
-            for (BabbleParser.AxiomEffectWordContext w :
-                    typeCtx.axiomEffectPrefix().axiomEffectWord()) {
-                switch (w.getText()) {
-                    case "io" -> io = true;
-                    case "volatile" -> explicitVolatile = true;
-                    case "pure" -> {}
-                    case "mut" -> mutThis = true;
-                    case "shared" -> sharedThis = true;
-                    case "unique" -> {
-                        uniqueRet = true;
-                        if (!returnCap.isUnique()) {
-                            returnCap = org.babblelang.analysis.model.Capability.CONST_UNIQUE;
-                        }
+        for (ParserRuleContext w : effectWords) {
+            switch (w.getText()) {
+                case "io" -> io = true;
+                case "volatile" -> explicitVolatile = true;
+                case "pure", "axiom", "const", "borrowed" -> {}
+                case "mut" -> mutThis = true;
+                case "shared" -> sharedThis = true;
+                case "unique" -> {
+                    uniqueRet = true;
+                    if (!returnCap.isUnique()) {
+                        returnCap = Capability.CONST_UNIQUE;
                     }
-                    case "nothrow" -> explicit.add(Effect.NOTHROW);
-                    case "threadsafe" -> explicit.add(Effect.THREADSAFE);
-                    case "idempotent" -> explicit.add(Effect.IDEMPOTENT);
-                    case "commutative" -> explicit.add(Effect.COMMUTATIVE);
-                    case "associative" -> explicit.add(Effect.ASSOCIATIVE);
-                    case "monotone" -> explicit.add(Effect.MONOTONE);
-                    case "injective" -> explicit.add(Effect.INJECTIVE);
-                    case "view", "shallow", "fresh", "foldable", "nonneg", "positive", "nonzero" ->
-                            errors.report(
-                                    "Java member word '"
-                                            + w.getText()
-                                            + "' is not valid on a Babble name axiom: "
-                                            + name,
-                                    w);
-                    default -> errors.report("Unknown effect word in axiom: " + w.getText(), w);
                 }
+                case "nothrow" -> explicit.add(Effect.NOTHROW);
+                case "threadsafe" -> explicit.add(Effect.THREADSAFE);
+                case "idempotent" -> explicit.add(Effect.IDEMPOTENT);
+                case "commutative" -> explicit.add(Effect.COMMUTATIVE);
+                case "associative" -> explicit.add(Effect.ASSOCIATIVE);
+                case "monotone" -> explicit.add(Effect.MONOTONE);
+                case "injective" -> explicit.add(Effect.INJECTIVE);
+                case "view", "shallow", "fresh", "foldable", "nonneg", "positive", "nonzero" ->
+                        errors.report(
+                                "Java member word '"
+                                        + w.getText()
+                                        + "' is not valid on a Babble name axiom: "
+                                        + babbleAxiomName,
+                                w);
+                default -> errors.report("Unknown effect word in axiom: " + w.getText(), w);
             }
         }
 
         List<Type.Parameter> params = new ArrayList<>();
         boolean anyMutParam = false;
-        int kwStart = ScopeAnalysis.keywordOnlyStart(typeCtx.fnTypeParameters());
+        int kwStart = ScopeAnalysis.keywordOnlyStart(fnParams);
         int index = 0;
-        for (BabbleParser.FnTypeParamContext p : typeCtx.fnTypeParameters().fnTypeParam()) {
+        for (BabbleParser.FnTypeParamContext p : fnParams.fnTypeParam()) {
             Type pt = typeResolver.apply(p.type());
             if (pt == null) {
                 pt = Type.ERROR;
@@ -211,10 +225,10 @@ final class AxiomBuiltinParser {
             if (rest && ScopeAnalysis.isParamRestNullable(p) && pt != Type.ERROR) {
                 pt = Type.nullable(pt);
             }
-            org.babblelang.analysis.model.Capability pCap =
+            Capability pCap =
                     ScopeAnalysis.resolveCapPrefix(
                             p.type() != null ? p.type().capPrefix() : null,
-                            org.babblelang.analysis.model.Capability.Position.PARAM);
+                            Capability.Position.PARAM);
             anyMutParam |= pCap.isMut();
             String pName = p.ident() != null ? p.ident().getText() : "p" + index;
             boolean optional = p.optional != null;
@@ -223,8 +237,7 @@ final class AxiomBuiltinParser {
             index++;
         }
 
-        Type retType =
-                typeCtx.type() != null ? typeResolver.apply(typeCtx.type()) : Type.NULLABLE_ANY;
+        Type retType = retTypeCtx != null ? typeResolver.apply(retTypeCtx) : Type.NULLABLE_ANY;
         if (retType == null) {
             retType = Type.ERROR;
         }
@@ -428,124 +441,12 @@ final class AxiomBuiltinParser {
 
     private static Type.Function parseStandaloneFunctionType(
             BabbleParser.FunctionTypeContext fnCtx, AxiomData.ErrorSink errors) {
-        boolean io = false;
-        boolean explicitVolatile = false;
-        boolean mutThis = false;
-        boolean sharedThis = false;
-        BabbleParser.CapPrefixContext retCapCtx =
-                fnCtx.type() != null ? fnCtx.type().capPrefix() : null;
-        Capability returnCap =
-                ScopeAnalysis.resolveCapPrefix(retCapCtx, Capability.Position.RETURN);
-        boolean uniqueRet = returnCap.isUnique();
-        EnumSet<Effect> explicit = EnumSet.noneOf(Effect.class);
-        if (fnCtx.effectPrefix() != null) {
-            for (BabbleParser.EffectWordContext w : fnCtx.effectPrefix().effectWord()) {
-                switch (w.getText()) {
-                    case "io" -> io = true;
-                    case "volatile" -> explicitVolatile = true;
-                    case "pure", "axiom", "const", "borrowed" -> {}
-                    case "mut" -> mutThis = true;
-                    case "shared" -> sharedThis = true;
-                    case "nothrow" -> explicit.add(Effect.NOTHROW);
-                    case "threadsafe" -> explicit.add(Effect.THREADSAFE);
-                    case "idempotent" -> explicit.add(Effect.IDEMPOTENT);
-                    case "commutative" -> explicit.add(Effect.COMMUTATIVE);
-                    case "associative" -> explicit.add(Effect.ASSOCIATIVE);
-                    case "monotone" -> explicit.add(Effect.MONOTONE);
-                    case "injective" -> explicit.add(Effect.INJECTIVE);
-                    default -> errors.report("Unknown effect word in axiom: " + w.getText(), w);
-                }
-            }
-        }
-
-        List<Type.Parameter> params = new ArrayList<>();
-        boolean anyMutParam = false;
-        int kwStart = ScopeAnalysis.keywordOnlyStart(fnCtx.fnTypeParameters());
-        int index = 0;
-        for (BabbleParser.FnTypeParamContext p : fnCtx.fnTypeParameters().fnTypeParam()) {
-            Type pt = resolveStandaloneType(p.type(), errors);
-            if (pt == null) {
-                pt = Type.ERROR;
-            }
-            boolean rest = p.rest != null;
-            if (rest && ScopeAnalysis.isParamRestNullable(p) && pt != Type.ERROR) {
-                pt = Type.nullable(pt);
-            }
-            Capability pCap =
-                    ScopeAnalysis.resolveCapPrefix(
-                            p.type() != null ? p.type().capPrefix() : null,
-                            Capability.Position.PARAM);
-            anyMutParam |= pCap.isMut();
-            String pName = p.ident() != null ? p.ident().getText() : "p" + index;
-            boolean optional = p.optional != null;
-            boolean keywordOnly = index >= kwStart;
-            params.add(new Type.Parameter(pName, pt, optional, keywordOnly, rest, pCap));
-            index++;
-        }
-
-        Type retType =
-                fnCtx.type() != null
-                        ? resolveStandaloneType(fnCtx.type(), errors)
-                        : Type.NULLABLE_ANY;
-        if (retType == null) {
-            retType = Type.ERROR;
-        }
-
-        EffectSet effectSet;
-        if (io) {
-            EnumSet<Effect> ioEffs =
-                    explicit.contains(Effect.THREADSAFE)
-                            ? EnumSet.of(Effect.THREADSAFE)
-                            : EnumSet.noneOf(Effect.class);
-            effectSet =
-                    new EffectSet(
-                            ioEffs,
-                            ioEffs,
-                            mutThis,
-                            !sharedThis,
-                            sharedThis,
-                            uniqueRet,
-                            uniqueRet,
-                            false,
-                            true,
-                            false,
-                            true);
-        } else {
-            EnumSet<Effect> effs = EnumSet.copyOf(explicit);
-            effs.add(Effect.HERMETIC);
-            if (!explicitVolatile) {
-                effs.add(Effect.DETERMINISTIC);
-            }
-            if (!mutThis && !anyMutParam) {
-                effs.add(Effect.PURE);
-                if (!explicitVolatile) {
-                    effs.add(Effect.THREADSAFE);
-                }
-            }
-            effectSet = EffectSet.ofInferred(effs, mutThis, !sharedThis, uniqueRet, true);
-            if (sharedThis) {
-                effectSet =
-                        new EffectSet(
-                                effectSet.effects(),
-                                effectSet.declared(),
-                                mutThis,
-                                false,
-                                true,
-                                uniqueRet,
-                                uniqueRet,
-                                true,
-                                false,
-                                explicitVolatile,
-                                false);
-            }
-        }
-        return new Type.Function(
-                List.of(),
-                params,
-                retType,
-                returnCap,
-                effectSet,
-                java.util.Set.of(),
-                java.util.Set.of());
+        return buildFunctionType(
+                fnCtx.effectPrefix() != null ? fnCtx.effectPrefix().effectWord() : List.of(),
+                "<builtin>",
+                fnCtx.fnTypeParameters(),
+                fnCtx.type(),
+                t -> resolveStandaloneType(t, errors),
+                errors);
     }
 }

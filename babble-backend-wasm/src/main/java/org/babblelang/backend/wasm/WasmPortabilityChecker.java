@@ -205,6 +205,35 @@ public final class WasmPortabilityChecker {
 
     private WasmPortabilityChecker() {}
 
+    /**
+     * Thread-confined static-import literal paths for the current {@link
+     * WasmProgramLinker.ModuleInput} during {@link #checkInputs}, or {@code null} when checking
+     * standalone {@link HirModule}s.
+     */
+    private static final ThreadLocal<Set<String>> ACTIVE_STATIC_IMPORTS = new ThreadLocal<>();
+
+    /**
+     * Returns every portability violation found across linked {@link
+     * WasmProgramLinker.ModuleInput}s for {@code target}, rejecting dynamic {@code import(expr)}
+     * calls even when {@code expr} constant-folded to a string literal after front-end
+     * static-import discovery.
+     */
+    public static List<Diagnostic> checkInputs(
+            List<WasmProgramLinker.ModuleInput> modules, CompilationTarget target) {
+        List<Diagnostic> diagnostics = new ArrayList<>();
+        java.util.Map<String, LoweringTargets.WasmImportSpec> seenWasmImports =
+                new java.util.LinkedHashMap<>();
+        try {
+            for (WasmProgramLinker.ModuleInput mi : modules) {
+                ACTIVE_STATIC_IMPORTS.set(mi.staticImports().keySet());
+                checkModule(mi.hir(), target, seenWasmImports, diagnostics);
+            }
+        } finally {
+            ACTIVE_STATIC_IMPORTS.remove();
+        }
+        return diagnostics;
+    }
+
     /** Returns every portability violation found across the given modules for {@code target}. */
     public static List<Diagnostic> check(List<HirModule> modules, CompilationTarget target) {
         List<Diagnostic> diagnostics = new ArrayList<>();
@@ -599,6 +628,11 @@ public final class WasmPortabilityChecker {
                         out.add(new Diagnostic(line, "dynamic import"));
                     } else if (!org.babblelang.common.LogicalPaths.isBabbleModulePath(path)) {
                         out.add(new Diagnostic(line, "Java package import: " + path));
+                    } else {
+                        Set<String> staticPaths = ACTIVE_STATIC_IMPORTS.get();
+                        if (staticPaths != null && !staticPaths.contains(path)) {
+                            out.add(new Diagnostic(line, "dynamic import"));
+                        }
                     }
                 } else {
                     checkExpr(c.callee(), target, topLevelDefined, out);

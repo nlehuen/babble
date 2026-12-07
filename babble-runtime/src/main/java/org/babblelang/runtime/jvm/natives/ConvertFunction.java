@@ -315,7 +315,7 @@ public final class ConvertFunction implements Callable {
     }
 
     // ---------------------------------------------------------------- unboxed checked primitive
-    // conversions (BIP064-P2)
+    // conversions (BIP064-I2)
 
     private static BabbleException outOfRange(String typeName, Object boxedValue, String text) {
         return new BabbleException(

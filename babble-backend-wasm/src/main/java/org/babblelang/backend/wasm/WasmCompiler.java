@@ -79,9 +79,8 @@ public final class WasmCompiler {
             throw new IllegalArgumentException(
                     "WasmCompiler requires a WebAssembly target, got: jvm");
         }
-        List<HirModule> hirs = modules.stream().map(WasmProgramLinker.ModuleInput::hir).toList();
         List<WasmPortabilityChecker.Diagnostic> diags =
-                WasmPortabilityChecker.check(hirs, options.target());
+                WasmPortabilityChecker.checkInputs(modules, options.target());
         if (!diags.isEmpty()) {
             return new CompileResult(null, null, null, null, null, List.of(), diags);
         }

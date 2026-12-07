@@ -599,7 +599,7 @@ final class CrossModuleInlineExporter {
             HirFunction fn, String exportName, HirModule module, DetachableTopTypes topTypes) {
         List<HirExpr> detachedBody =
                 HirRewriter.rewriteList(
-                        fn.body(), e -> detachTopRecordAndEnum(e, module, topTypes));
+                        fn.body(), e -> detachExprForCrossModule(e, null, false, module, topTypes));
         String sym = fn.name() != null && !fn.name().isEmpty() ? fn.name() : exportName;
         return fn.withBody(detachedBody).withSourceIdentity(sym, module.sourceName());
     }
@@ -626,7 +626,7 @@ final class CrossModuleInlineExporter {
         }
         List<HirExpr> detachedBody =
                 HirRewriter.rewriteList(
-                        fn.body(), e -> detachMethodExprForCrossModule(e, cls, module, topTypes));
+                        fn.body(), e -> detachExprForCrossModule(e, cls, true, module, topTypes));
         String sym = cls.shape().name() + "." + fn.memberName();
         return fn.withBody(detachedBody).withSourceIdentity(sym, module.sourceName());
     }
@@ -653,7 +653,7 @@ final class CrossModuleInlineExporter {
         List<HirExpr> detachedBody =
                 HirRewriter.rewriteList(
                         fn.body(),
-                        e -> detachStaticMethodExprForCrossModule(e, detachCls, module, topTypes));
+                        e -> detachExprForCrossModule(e, detachCls, false, module, topTypes));
         String sym =
                 ownerCls != null && fn.name() != null
                         ? ownerCls.shape().name() + "." + fn.name()
@@ -661,95 +661,12 @@ final class CrossModuleInlineExporter {
         return fn.withBody(detachedBody).withSourceIdentity(sym, module.sourceName());
     }
 
-    private static HirExpr detachTopRecordAndEnum(
-            HirExpr expr, HirModule module, DetachableTopTypes topTypes) {
-        if (expr == null) {
-            return null;
-        }
-        if (expr instanceof HirExpr.RecordNew r && isDetachableTopRecord(r, topTypes)) {
-            HirClass rec = module.clazz(r.classId());
-            List<HirExpr> detachedArgs =
-                    HirRewriter.rewriteList(
-                            r.args(), a -> detachTopRecordAndEnum(a, module, topTypes));
-            return new HirExpr.RecordNew(
-                    -1,
-                    r.classTypeId(),
-                    rec.jvmName(),
-                    r.ctorIndex(),
-                    r.plainRecord(),
-                    new HirExpr.Const(null, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE)),
-                    false,
-                    r.paramKinds(),
-                    r.optionalParamBits(),
-                    detachedArgs,
-                    r.binding(),
-                    r.meta(),
-                    r.paramNominalDescriptors());
-        }
-        if (expr instanceof HirExpr.EnumConstRef e
-                && isDetachableTopEnumConst(e, module, topTypes)) {
-            HirClass enumCls = module.clazz(e.classId());
-            return new HirExpr.EnumConstRef(
-                    null,
-                    -1,
-                    enumCls.jvmName(),
-                    e.typeId(),
-                    e.enumName(),
-                    e.constantName(),
-                    e.ordinal(),
-                    e.meta());
-        }
-        return HirRewriter.rewriteChildren(
-                expr, child -> detachTopRecordAndEnum(child, module, topTypes));
-    }
-
-    private static HirExpr detachMethodExprForCrossModule(
-            HirExpr expr, HirClass cls, HirModule module, DetachableTopTypes topTypes) {
-        if (expr == null) {
-            return null;
-        }
-        if (expr instanceof HirExpr.RecordNew r
-                && r.classId() != cls.id()
-                && isDetachableTopRecord(r, topTypes)) {
-            HirClass rec = module.clazz(r.classId());
-            List<HirExpr> detachedArgs =
-                    HirRewriter.rewriteList(
-                            r.args(),
-                            a -> detachMethodExprForCrossModule(a, cls, module, topTypes));
-            return new HirExpr.RecordNew(
-                    -1,
-                    r.classTypeId(),
-                    rec.jvmName(),
-                    r.ctorIndex(),
-                    r.plainRecord(),
-                    new HirExpr.Const(null, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE)),
-                    false,
-                    r.paramKinds(),
-                    r.optionalParamBits(),
-                    detachedArgs,
-                    r.binding(),
-                    r.meta(),
-                    r.paramNominalDescriptors());
-        }
-        if (expr instanceof HirExpr.EnumConstRef e
-                && isDetachableTopEnumConst(e, module, topTypes)) {
-            HirClass enumCls = module.clazz(e.classId());
-            return new HirExpr.EnumConstRef(
-                    null,
-                    -1,
-                    enumCls.jvmName(),
-                    e.typeId(),
-                    e.enumName(),
-                    e.constantName(),
-                    e.ordinal(),
-                    e.meta());
-        }
-        HirExpr cur =
-                HirRewriter.rewriteChildren(
-                        expr,
-                        child -> detachMethodExprForCrossModule(child, cls, module, topTypes));
+    private static HirExpr detachFieldExpr(HirExpr cur, HirClass ownCls, HirModule module) {
         if (cur instanceof HirExpr.ThisFieldGet g && g.externalClassJvmName() == null) {
-            HirClass targetCls = g.classId() == cls.id() ? cls : module.clazz(g.classId());
+            HirClass targetCls =
+                    (ownCls != null && g.classId() == ownCls.id())
+                            ? ownCls
+                            : module.clazz(g.classId());
             if (targetCls != null
                     && targetCls.jvmName() != null
                     && g.memberIndex() >= 0
@@ -771,7 +688,10 @@ final class CrossModuleInlineExporter {
             }
         }
         if (cur instanceof HirExpr.ThisFieldAssign a && a.externalClassJvmName() == null) {
-            HirClass targetCls = a.classId() == cls.id() ? cls : module.clazz(a.classId());
+            HirClass targetCls =
+                    (ownCls != null && a.classId() == ownCls.id())
+                            ? ownCls
+                            : module.clazz(a.classId());
             if (targetCls != null
                     && targetCls.jvmName() != null
                     && a.memberIndex() >= 0
@@ -794,43 +714,28 @@ final class CrossModuleInlineExporter {
                         a.meta());
             }
         }
-        if (cur instanceof HirExpr.RecordNew r && r.classId() == cls.id()) {
-            HirExpr thisRef =
-                    new HirExpr.ThisRef(
-                            null, cls.id(), ExprMeta.of(r.meta().line(), PrimitiveKind.NONE));
-            return new HirExpr.RecordNew(
-                    -1,
-                    r.classTypeId(),
-                    cls.jvmName(),
-                    r.ctorIndex(),
-                    r.plainRecord(),
-                    thisRef,
-                    true,
-                    r.paramKinds(),
-                    r.optionalParamBits(),
-                    r.args(),
-                    r.binding(),
-                    r.meta(),
-                    r.paramNominalDescriptors());
-        }
-        return cur;
+        return null;
     }
 
-    private static HirExpr detachStaticMethodExprForCrossModule(
-            HirExpr expr, HirClass fastCls, HirModule module, DetachableTopTypes topTypes) {
+    private static HirExpr detachExprForCrossModule(
+            HirExpr expr,
+            HirClass ownCls,
+            boolean instanceMethod,
+            HirModule module,
+            DetachableTopTypes topTypes) {
         if (expr == null) {
             return null;
         }
         if (expr instanceof HirExpr.RecordNew r
-                && (fastCls == null || r.classId() != fastCls.id())
+                && (ownCls == null || r.classId() != ownCls.id())
                 && isDetachableTopRecord(r, topTypes)) {
             HirClass rec = module.clazz(r.classId());
             List<HirExpr> detachedArgs =
                     HirRewriter.rewriteList(
                             r.args(),
                             a ->
-                                    detachStaticMethodExprForCrossModule(
-                                            a, fastCls, module, topTypes));
+                                    detachExprForCrossModule(
+                                            a, ownCls, instanceMethod, module, topTypes));
             return new HirExpr.RecordNew(
                     -1,
                     r.classTypeId(),
@@ -863,69 +768,32 @@ final class CrossModuleInlineExporter {
                 HirRewriter.rewriteChildren(
                         expr,
                         child ->
-                                detachStaticMethodExprForCrossModule(
-                                        child, fastCls, module, topTypes));
-        if (cur instanceof HirExpr.ThisRef t) {
+                                detachExprForCrossModule(
+                                        child, ownCls, instanceMethod, module, topTypes));
+        if (!instanceMethod && cur instanceof HirExpr.ThisRef t) {
             return new HirExpr.ThisRef(t.var(), -1, t.meta());
         }
-        if (cur instanceof HirExpr.ThisFieldGet g && g.externalClassJvmName() == null) {
-            HirClass targetCls =
-                    (fastCls != null && g.classId() == fastCls.id())
-                            ? fastCls
-                            : module.clazz(g.classId());
-            if (targetCls != null
-                    && targetCls.jvmName() != null
-                    && g.memberIndex() >= 0
-                    && g.memberIndex() < targetCls.memberKinds().length) {
-                PrimitiveKind fk = targetCls.memberKinds()[g.memberIndex()];
-                return new HirExpr.ThisFieldGet(
-                        g.receiver(),
-                        g.receiverText() != null ? g.receiverText() : "this",
-                        -1,
-                        targetCls.jvmName(),
-                        g.memberIndex(),
-                        g.memberName(),
-                        fk,
-                        targetCls.shape().isValue()
-                                || !targetCls.shape().isMutable(g.memberIndex()),
-                        true,
-                        g.meta(),
-                        targetCls.memberNominalDescriptor(g.memberIndex()));
-            }
+        HirExpr detachedField = detachFieldExpr(cur, ownCls, module);
+        if (detachedField != null) {
+            return detachedField;
         }
-        if (cur instanceof HirExpr.ThisFieldAssign a && a.externalClassJvmName() == null) {
-            HirClass targetCls = module.clazz(a.classId());
-            if (targetCls != null
-                    && targetCls.jvmName() != null
-                    && a.memberIndex() >= 0
-                    && a.memberIndex() < targetCls.memberKinds().length) {
-                PrimitiveKind fk = targetCls.memberKinds()[a.memberIndex()];
-                return new HirExpr.ThisFieldAssign(
-                        a.receiver(),
-                        a.receiverText() != null ? a.receiverText() : "this",
-                        -1,
-                        targetCls.jvmName(),
-                        a.memberIndex(),
-                        a.memberName(),
-                        a.operator(),
-                        a.value(),
-                        a.targetText(),
-                        a.valueText(),
-                        fk,
-                        targetCls.memberNominalDescriptor(a.memberIndex()),
-                        true,
-                        a.meta());
-            }
-        }
-        if (fastCls != null && cur instanceof HirExpr.RecordNew r && r.classId() == fastCls.id()) {
+        if (ownCls != null && cur instanceof HirExpr.RecordNew r && r.classId() == ownCls.id()) {
+            HirExpr classRef =
+                    instanceMethod
+                            ? new HirExpr.ThisRef(
+                                    null,
+                                    ownCls.id(),
+                                    ExprMeta.of(r.meta().line(), PrimitiveKind.NONE))
+                            : new HirExpr.Const(
+                                    null, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE));
             return new HirExpr.RecordNew(
                     -1,
                     r.classTypeId(),
-                    fastCls.jvmName(),
+                    ownCls.jvmName(),
                     r.ctorIndex(),
                     r.plainRecord(),
-                    new HirExpr.Const(null, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE)),
-                    false,
+                    classRef,
+                    instanceMethod,
                     r.paramKinds(),
                     r.optionalParamBits(),
                     r.args(),
@@ -934,19 +802,6 @@ final class CrossModuleInlineExporter {
                     r.paramNominalDescriptors());
         }
         return cur;
-    }
-
-    static boolean isCrossModuleInlineCandidate(HirFunction fn, HirModule module) {
-        Set<String> immutableTopDefs = new HashSet<>();
-        String[] topNames = module.topLevelDeclaredNames();
-        boolean[] topFinals = module.topLevelDeclaredFinals();
-        for (int i = 0; i < topNames.length && i < topFinals.length; i++) {
-            if (topFinals[i]) {
-                immutableTopDefs.add(topNames[i]);
-            }
-        }
-        return isCrossModuleInlineCandidate(
-                fn, module, collectDetachableTopTypes(module, immutableTopDefs));
     }
 
     private static boolean isCrossModuleInlineCandidate(
@@ -1052,18 +907,15 @@ final class CrossModuleInlineExporter {
                                     && a.classId() == allowedClassId
                                     && a.receiver() instanceof HirExpr.ThisRef t
                                     && t.enclosingClassId() == allowedClassId;
-                    if (!ownThisField) {
-                        HirClass targetCls = a.classId() >= 0 ? module.clazz(a.classId()) : null;
-                        if (a.receiverText() == null
-                                || !a.definitelyDefined()
-                                || targetCls == null
-                                || !targetCls.hasCompiledClass()
-                                || targetCls.jvmName() == null
-                                || a.memberIndex() < 0
-                                || a.memberIndex() >= targetCls.memberKinds().length) {
-                            ok[0] = false;
-                            return;
-                        }
+                    if (!ownThisField
+                            && !isDetachableExternalFieldAccess(
+                                    module,
+                                    a.classId(),
+                                    a.receiverText(),
+                                    a.definitelyDefined(),
+                                    a.memberIndex())) {
+                        ok[0] = false;
+                        return;
                     }
                 }
             }
@@ -1077,18 +929,15 @@ final class CrossModuleInlineExporter {
             }
             case HirExpr.ThisFieldGet g -> {
                 if (g.externalClassJvmName() == null
-                        && !(allowedClassId >= 0 && g.classId() == allowedClassId)) {
-                    HirClass targetCls = g.classId() >= 0 ? module.clazz(g.classId()) : null;
-                    if (g.receiverText() == null
-                            || !g.definitelyDefined()
-                            || targetCls == null
-                            || !targetCls.hasCompiledClass()
-                            || targetCls.jvmName() == null
-                            || g.memberIndex() < 0
-                            || g.memberIndex() >= targetCls.memberKinds().length) {
-                        ok[0] = false;
-                        return;
-                    }
+                        && !(allowedClassId >= 0 && g.classId() == allowedClassId)
+                        && !isDetachableExternalFieldAccess(
+                                module,
+                                g.classId(),
+                                g.receiverText(),
+                                g.definitelyDefined(),
+                                g.memberIndex())) {
+                    ok[0] = false;
+                    return;
                 }
             }
             case HirExpr.RecordNew r -> {
@@ -1166,6 +1015,22 @@ final class CrossModuleInlineExporter {
                     scanCrossModuleSelfContained(child, allowedClassId, module, topTypes, ok);
                     return child;
                 });
+    }
+
+    private static boolean isDetachableExternalFieldAccess(
+            HirModule module,
+            int classId,
+            String receiverText,
+            boolean definitelyDefined,
+            int memberIndex) {
+        HirClass targetCls = classId >= 0 ? module.clazz(classId) : null;
+        return receiverText != null
+                && definitelyDefined
+                && targetCls != null
+                && targetCls.hasCompiledClass()
+                && targetCls.jvmName() != null
+                && memberIndex >= 0
+                && memberIndex < targetCls.memberKinds().length;
     }
 
     private static boolean isSamTargetCrossModuleAccessible(LoweringTargets.JavaSamTarget target) {

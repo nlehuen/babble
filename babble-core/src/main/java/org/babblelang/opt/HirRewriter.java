@@ -110,7 +110,7 @@ public final class HirRewriter {
                 yield (nr == a.receiver() && nv == a.value()) ? a : a.withReceiverAndValue(nr, nv);
             }
             case HirExpr.JavaFieldAssign a -> {
-                HirExpr nr = transform.apply(a.receiver());
+                HirExpr nr = a.receiver() != null ? transform.apply(a.receiver()) : null;
                 HirExpr nv = transform.apply(a.value());
                 yield (nr == a.receiver() && nv == a.value())
                         ? a
@@ -158,7 +158,7 @@ public final class HirRewriter {
                                 g.fieldNominalDescriptor());
             }
             case HirExpr.JavaFieldGet g -> {
-                HirExpr nr = transform.apply(g.receiver());
+                HirExpr nr = g.receiver() != null ? transform.apply(g.receiver()) : null;
                 yield nr == g.receiver()
                         ? g
                         : new HirExpr.JavaFieldGet(
@@ -527,7 +527,7 @@ public final class HirRewriter {
                                 c.meta());
             }
             case HirExpr.JavaConstructorCall c -> {
-                HirExpr nc = transform.apply(c.callee());
+                HirExpr nc = c.callee() != null ? transform.apply(c.callee()) : null;
                 List<HirExpr> na = rewriteList(c.args(), transform);
                 yield (nc == c.callee() && na == c.args())
                         ? c
@@ -535,7 +535,7 @@ public final class HirRewriter {
                                 nc, c.calleeText(), c.pureStaticCallee(), c.target(), na, c.meta());
             }
             case HirExpr.JavaMethodCall c -> {
-                HirExpr nr = transform.apply(c.receiver());
+                HirExpr nr = c.receiver() != null ? transform.apply(c.receiver()) : null;
                 List<HirExpr> na = rewriteList(c.args(), transform);
                 yield (nr == c.receiver() && na == c.args())
                         ? c
@@ -613,7 +613,7 @@ public final class HirRewriter {
                                 nc, d.calleeText(), d.callSite(), na, d.branches(), d.meta());
             }
             case HirExpr.RecordNew r -> {
-                HirExpr ncr = transform.apply(r.classRef());
+                HirExpr ncr = r.classRef() != null ? transform.apply(r.classRef()) : null;
                 List<HirExpr> na = rewriteList(r.args(), transform);
                 yield (ncr == r.classRef() && na == r.args())
                         ? r

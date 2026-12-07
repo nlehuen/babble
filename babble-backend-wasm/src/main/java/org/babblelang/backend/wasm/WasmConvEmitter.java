@@ -7,7 +7,7 @@ import org.babblelang.runtime.wasm.WasmRuntimeOpsGen;
 
 /**
  * Emits zero-boxing {@link HirExpr.ProvenConvert} and inline range-checked {@link HirExpr.Convert}
- * instructions for the WebAssembly 3.0 backend ({@code BIP064-P2}).
+ * instructions for the WebAssembly 3.0 backend ({@code BIP064-I2}).
  */
 final class WasmConvEmitter {
     private WasmConvEmitter() {}

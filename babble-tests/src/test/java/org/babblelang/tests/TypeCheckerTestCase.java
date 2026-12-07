@@ -168,7 +168,7 @@ public class TypeCheckerTestCase {
                 "def a: int = int(2.5)\ndef b: double = double(\"1\")\ndef c: string = int(1.5)\ndef d: int = double(1)\nint(1, 2)",
                 "3:17 Type error: expected string, got int",
                 "4:14 Type error: expected int, got double",
-                "5:1 Too many parameters: 1 declared, 2 given");
+                "5:1 No applicable overload of int for (int, int): candidates are (value: byte | short | char | int), (value: any)");
     }
 
     @Test

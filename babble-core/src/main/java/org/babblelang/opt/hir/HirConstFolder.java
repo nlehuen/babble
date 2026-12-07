@@ -848,15 +848,9 @@ final class HirConstFolder {
             return op;
         }
         if (op instanceof HirExpr.Const c) {
-            if (to.isPrimitive() && c.value() instanceof Number n && HirPurity.isNumericKind(to)) {
-                return new HirExpr.Const(
-                        convertNumber(n, to), cv.meta().withKind(to).withWideningRank(-1));
-            }
-            if (to == PrimitiveKind.BOOL && c.value() instanceof Boolean b) {
-                return new HirExpr.Const(b, cv.meta().withKind(to).withWideningRank(-1));
-            }
-            if (to == PrimitiveKind.CHAR && c.value() instanceof Character ch) {
-                return new HirExpr.Const(ch, cv.meta().withKind(to).withWideningRank(-1));
+            Object folded = tryEvalProvenConstConvert(c.value(), to);
+            if (folded != null) {
+                return new HirExpr.Const(folded, cv.meta().withKind(to).withWideningRank(-1));
             }
         }
         // unbox[T](box(a)) -> a when a already has exact stack kind T
@@ -867,23 +861,6 @@ final class HirConstFolder {
                 && inner.operand().meta().kind() == to
                 && hasExactPrimitiveStack(inner.operand())) {
             return inner.operand();
-        }
-        // Lossless primitive widening chain: convert[T2](convert[T1](a)) -> convert[T2](a)
-        if (op instanceof HirExpr.Convert inner
-                && !inner.isChecked()
-                && inner.targetKind().isPrimitive()
-                && to.isPrimitive()
-                && inner.operand().meta().kind().isPrimitive()) {
-            int r0 = inner.operand().meta().kind().numericRank();
-            int r1 = inner.targetKind().numericRank();
-            int r2 = to.numericRank();
-            if (r0 >= 0 && r1 >= r0 && r2 >= r1 && ((r1 <= 3 && r2 <= 3) || (r1 <= 2 && r2 == 5))) {
-                if (inner.operand().meta().kind() == to
-                        && hasExactPrimitiveStack(inner.operand())) {
-                    return inner.operand();
-                }
-                return new HirExpr.Convert(inner.operand(), to, cv.meta().withWideningRank(-1));
-            }
         }
         return null;
     }
@@ -925,103 +902,68 @@ final class HirConstFolder {
     }
 
     private static Object tryEvalCheckedConstConvert(Object val, PrimitiveKind to) {
-        if (val == null) {
+        if (!IntBounds.isDiscreteIntegral(to)) {
             return null;
         }
+        if (val instanceof Float || val instanceof Double) {
+            if (to == PrimitiveKind.CHAR) {
+                return null;
+            }
+            double d = ((Number) val).doubleValue();
+            if (Double.isNaN(d)) {
+                return null;
+            }
+            if (to == PrimitiveKind.LONG) {
+                return (!Double.isInfinite(d) && d >= -0x1p63 && d < 0x1p63) ? (long) d : null;
+            }
+            double minExclusive = IntBounds.minValue(to) - 1.0;
+            double maxExclusive = IntBounds.maxValue(to) + 1.0;
+            return (d > minExclusive && d < maxExclusive) ? boxIntegral((long) d, to) : null;
+        }
+        if (val instanceof Number || val instanceof Character) {
+            long l = val instanceof Character c ? c.charValue() : ((Number) val).longValue();
+            return (l >= IntBounds.minValue(to) && l <= IntBounds.maxValue(to))
+                    ? boxIntegral(l, to)
+                    : null;
+        }
+        return null;
+    }
+
+    private static Object boxIntegral(long l, PrimitiveKind to) {
         return switch (to) {
-            case BYTE -> {
-                if (val instanceof Byte
-                        || val instanceof Short
-                        || val instanceof Integer
-                        || val instanceof Long) {
-                    long l = ((Number) val).longValue();
-                    yield (l >= Byte.MIN_VALUE && l <= Byte.MAX_VALUE) ? (byte) l : null;
-                }
-                if (val instanceof Character c) {
-                    yield c <= Byte.MAX_VALUE ? (byte) c.charValue() : null;
-                }
-                if (val instanceof Float || val instanceof Double) {
-                    double d = ((Number) val).doubleValue();
-                    yield (!Double.isNaN(d) && d > -129.0 && d < 128.0) ? (byte) (int) d : null;
-                }
-                yield null;
-            }
-            case SHORT -> {
-                if (val instanceof Byte
-                        || val instanceof Short
-                        || val instanceof Integer
-                        || val instanceof Long) {
-                    long l = ((Number) val).longValue();
-                    yield (l >= Short.MIN_VALUE && l <= Short.MAX_VALUE) ? (short) l : null;
-                }
-                if (val instanceof Character c) {
-                    yield c <= Short.MAX_VALUE ? (short) c.charValue() : null;
-                }
-                if (val instanceof Float || val instanceof Double) {
-                    double d = ((Number) val).doubleValue();
-                    yield (!Double.isNaN(d) && d > -32769.0 && d < 32768.0)
-                            ? (short) (int) d
-                            : null;
-                }
-                yield null;
-            }
-            case INT -> {
-                if (val instanceof Byte
-                        || val instanceof Short
-                        || val instanceof Integer
-                        || val instanceof Long) {
-                    long l = ((Number) val).longValue();
-                    yield (l >= Integer.MIN_VALUE && l <= Integer.MAX_VALUE) ? (int) l : null;
-                }
-                if (val instanceof Character c) {
-                    yield (int) c.charValue();
-                }
-                if (val instanceof Float || val instanceof Double) {
-                    double d = ((Number) val).doubleValue();
-                    yield (!Double.isNaN(d) && d > -2147483649.0 && d < 2147483648.0)
-                            ? (int) d
-                            : null;
-                }
-                yield null;
-            }
-            case LONG -> {
-                if (val instanceof Byte
-                        || val instanceof Short
-                        || val instanceof Integer
-                        || val instanceof Long) {
-                    yield ((Number) val).longValue();
-                }
-                if (val instanceof Character c) {
-                    yield (long) c.charValue();
-                }
-                if (val instanceof Float || val instanceof Double) {
-                    double d = ((Number) val).doubleValue();
-                    yield (!Double.isNaN(d) && !Double.isInfinite(d) && d >= -0x1p63 && d < 0x1p63)
-                            ? (long) d
-                            : null;
-                }
-                yield null;
-            }
-            case CHAR -> {
-                if (val instanceof Character c) {
-                    yield c;
-                }
-                if (val instanceof Byte
-                        || val instanceof Short
-                        || val instanceof Integer
-                        || val instanceof Long) {
-                    long l = ((Number) val).longValue();
-                    yield (l >= 0L && l <= Character.MAX_VALUE) ? (char) l : null;
-                }
-                yield null;
-            }
+            case BYTE -> (byte) l;
+            case SHORT -> (short) l;
+            case INT -> (int) l;
+            case LONG -> l;
+            case CHAR -> (char) l;
             default -> null;
         };
     }
 
+    private static Object tryEvalProvenConstConvert(Object val, PrimitiveKind to) {
+        if (val instanceof Number n) {
+            if (HirPurity.isNumericKind(to)) {
+                return convertNumber(n, to);
+            }
+            if (to == PrimitiveKind.CHAR) {
+                return (char) n.intValue();
+            }
+        } else if (val instanceof Character ch) {
+            if (HirPurity.isNumericKind(to)) {
+                return convertNumber((int) ch.charValue(), to);
+            }
+            if (to == PrimitiveKind.CHAR) {
+                return ch;
+            }
+        } else if (val instanceof Boolean b && to == PrimitiveKind.BOOL) {
+            return b;
+        }
+        return null;
+    }
+
     /**
      * Folds {@link HirExpr.ProvenConvert} on constants, identity, sign-extension shift pairs
-     * ({@code ((x << 24) >> 24) -> byte}), and lossless widening prefixes ({@code BIP064-P2}).
+     * ({@code ((x << 24) >> 24) -> byte}), and lossless widening prefixes ({@code BIP064-I2}).
      */
     static HirExpr tryFoldProvenConvert(HirExpr.ProvenConvert pv) {
         if (pv.meta().wideningRank() >= 0 || pv.meta().checkedType() != null) {
@@ -1037,25 +979,9 @@ final class HirConstFolder {
             return op;
         }
         if (op instanceof HirExpr.Const c) {
-            ExprMeta constMeta = pv.meta().withKind(to).withWideningRank(-1);
-            if (c.value() instanceof Number n) {
-                if (HirPurity.isNumericKind(to)) {
-                    return new HirExpr.Const(convertNumber(n, to), constMeta);
-                }
-                if (to == PrimitiveKind.CHAR) {
-                    return new HirExpr.Const((char) n.intValue(), constMeta);
-                }
-            }
-            if (c.value() instanceof Character ch) {
-                if (HirPurity.isNumericKind(to)) {
-                    return new HirExpr.Const(convertNumber((int) ch.charValue(), to), constMeta);
-                }
-                if (to == PrimitiveKind.CHAR) {
-                    return new HirExpr.Const(ch, constMeta);
-                }
-            }
-            if (c.value() instanceof Boolean b && to == PrimitiveKind.BOOL) {
-                return new HirExpr.Const(b, constMeta);
+            Object folded = tryEvalProvenConstConvert(c.value(), to);
+            if (folded != null) {
+                return new HirExpr.Const(folded, pv.meta().withKind(to).withWideningRank(-1));
             }
         }
         // Sign-extension shift-pair elision: ProvenConvert[byte]((x << 24) >> 24) ->
