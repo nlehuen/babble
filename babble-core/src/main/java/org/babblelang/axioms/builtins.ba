@@ -1,4 +1,4 @@
-;; Babble built-in prelude (BIP019-I7, BIP064-P2)
+;; Babble built-in prelude (BIP019-I7, BIP064-I2)
 
 axiom affiche: fn io (values: any?..., to: java.lang.Appendable = ...): null
 axiom afficherc: fn io (values: any?..., to: java.lang.Appendable = ...): null

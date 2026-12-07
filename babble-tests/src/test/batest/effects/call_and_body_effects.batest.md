@@ -605,14 +605,14 @@ assert(mutThrowUniq(b, "4").v == 4 and mutThrowInt(b, "5") == 5 and SharedCls(2)
 ```hir
 ;; hir -O1 fn=mutThrowUniq
 fn mutThrowUniq (b:obj, s:obj) -> obj {unique}
-  (set-field var(b).v (call name(int) var(s)))
+  (set-this-field var(b).v (call name(int) var(s)))
   (call name(Box) (get-field var(b).v))
 ```
 
 ```hir
 ;; hir -O1 fn=mutThrowInt
 fn mutThrowInt (b:obj, s:obj) -> int {unique}
-  (set-field var(b).v (call name(int) var(s)))
+  (set-this-field var(b).v (call name(int) var(s)))
   (get-field var(b).v)
 ```
 

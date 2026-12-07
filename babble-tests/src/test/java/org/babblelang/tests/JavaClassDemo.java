@@ -119,6 +119,9 @@ public class JavaClassDemo {
     /** A static field that isn't final: read each time it is selected. */
     public static int counter;
 
+    /** Dedicated static counter for {@code BabbleJavaInteropTestCase#testStaticFields}. */
+    public static int staticLoopCounter;
+
     public static final String GREETING = "hello";
 
     public static void bump() {
@@ -127,6 +130,14 @@ public class JavaClassDemo {
 
     public static void reset() {
         counter = 0;
+    }
+
+    public static void bumpStaticLoopCounter() {
+        staticLoopCounter++;
+    }
+
+    public static void resetStaticLoopCounter() {
+        staticLoopCounter = 0;
     }
 
     public static String add(int a, int b) {

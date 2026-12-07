@@ -80,7 +80,9 @@ public class BabbleNativesTestCase extends BabbleTestBase {
         assertError("Not an int: \"2.5\"", " int(\"2.5\") ");
         assertError("Not a double: \"x\"", " double(\"x\") ");
         assertError("Not a number: true", " int(true) ");
-        assertError("Missing parameter: value", " var f = int; f = f; f() ");
+        assertError(
+                "No applicable overload of f for (): candidates are (value: byte | short | char | int), (value: any)",
+                " var f = int; f = f; f() ");
     }
 
     private void assertError(String message, String source) {

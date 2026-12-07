@@ -441,7 +441,9 @@ final class HirEmitter {
                 assigns.emitJavaFieldAssignExpr(a, false);
             }
             case HirExpr.ArrayOp op
-                    when op.meta().checkedType() == null && op.meta().wideningRank() < 0 -> {
+                    when op.kind() == org.babblelang.analysis.model.LoweringTargets.ArrayOpKind.SET
+                            && op.meta().checkedType() == null
+                            && op.meta().wideningRank() < 0 -> {
                 debugEmitter.emitExprLocation(op, ctx);
                 assigns.emitArrayOp(op, false);
             }
@@ -651,8 +653,7 @@ final class HirEmitter {
             case FLOAT -> "Float";
             case DOUBLE -> "Double";
             case CHAR -> "Char";
-            case BOOL -> "Bool";
-            case NONE -> throw new IllegalArgumentException("Expected primitive kind");
+            default -> throw new IllegalArgumentException("Expected convertible kind: " + kind);
         };
     }
 
@@ -661,94 +662,33 @@ final class HirEmitter {
         if (from == to) {
             return;
         }
-        switch (from) {
-            case BYTE, SHORT, INT, CHAR -> {
-                switch (to) {
-                    case BYTE -> mv.visitInsn(I2B);
-                    case SHORT -> {
-                        if (from != PrimitiveKind.BYTE) {
-                            mv.visitInsn(I2S);
-                        }
-                    }
-                    case CHAR -> mv.visitInsn(I2C);
-                    case INT -> {}
-                    case LONG -> mv.visitInsn(I2L);
-                    case FLOAT -> mv.visitInsn(I2F);
-                    case DOUBLE -> mv.visitInsn(I2D);
-                    default ->
-                            throw new IllegalStateException(
-                                    "Unsupported ProvenConvert " + from + " -> " + to);
+        if (from == PrimitiveKind.FLOAT) {
+            mv.visitInsn(F2D);
+            return;
+        }
+        if (from == PrimitiveKind.LONG) {
+            if (to == PrimitiveKind.FLOAT) {
+                mv.visitInsn(L2F);
+                return;
+            }
+            if (to == PrimitiveKind.DOUBLE) {
+                mv.visitInsn(L2D);
+                return;
+            }
+            mv.visitInsn(L2I);
+        }
+        switch (to) {
+            case BYTE -> mv.visitInsn(I2B);
+            case SHORT -> {
+                if (from != PrimitiveKind.BYTE) {
+                    mv.visitInsn(I2S);
                 }
             }
-            case LONG -> {
-                switch (to) {
-                    case BYTE -> {
-                        mv.visitInsn(L2I);
-                        mv.visitInsn(I2B);
-                    }
-                    case SHORT -> {
-                        mv.visitInsn(L2I);
-                        mv.visitInsn(I2S);
-                    }
-                    case CHAR -> {
-                        mv.visitInsn(L2I);
-                        mv.visitInsn(I2C);
-                    }
-                    case INT -> mv.visitInsn(L2I);
-                    case FLOAT -> mv.visitInsn(L2F);
-                    case DOUBLE -> mv.visitInsn(L2D);
-                    default ->
-                            throw new IllegalStateException(
-                                    "Unsupported ProvenConvert " + from + " -> " + to);
-                }
-            }
-            case FLOAT -> {
-                switch (to) {
-                    case BYTE -> {
-                        mv.visitInsn(F2I);
-                        mv.visitInsn(I2B);
-                    }
-                    case SHORT -> {
-                        mv.visitInsn(F2I);
-                        mv.visitInsn(I2S);
-                    }
-                    case CHAR -> {
-                        mv.visitInsn(F2I);
-                        mv.visitInsn(I2C);
-                    }
-                    case INT -> mv.visitInsn(F2I);
-                    case LONG -> mv.visitInsn(F2L);
-                    case DOUBLE -> mv.visitInsn(F2D);
-                    default ->
-                            throw new IllegalStateException(
-                                    "Unsupported ProvenConvert " + from + " -> " + to);
-                }
-            }
-            case DOUBLE -> {
-                switch (to) {
-                    case BYTE -> {
-                        mv.visitInsn(D2I);
-                        mv.visitInsn(I2B);
-                    }
-                    case SHORT -> {
-                        mv.visitInsn(D2I);
-                        mv.visitInsn(I2S);
-                    }
-                    case CHAR -> {
-                        mv.visitInsn(D2I);
-                        mv.visitInsn(I2C);
-                    }
-                    case INT -> mv.visitInsn(D2I);
-                    case LONG -> mv.visitInsn(D2L);
-                    case FLOAT -> mv.visitInsn(D2F);
-                    default ->
-                            throw new IllegalStateException(
-                                    "Unsupported ProvenConvert " + from + " -> " + to);
-                }
-            }
-            default ->
-                    throw new IllegalStateException(
-                            "Unsupported ProvenConvert " + from + " -> " + to);
+            case CHAR -> mv.visitInsn(I2C);
+            case LONG -> mv.visitInsn(I2L);
+            case FLOAT -> mv.visitInsn(I2F);
+            case DOUBLE -> mv.visitInsn(I2D);
+            default -> {}
         }
     }
 

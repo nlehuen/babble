@@ -158,7 +158,9 @@ public class BabblecTestCase {
     public void aProgramThatFailsSaysWhereAndExitsWithOne() throws Exception {
         file(
                 "lib/broken.ba",
-                "def id = fn (v: any?): any? -> ( v )\nexport def y = fn (): int -> ( 1 + (id(null) as int) )");
+                "def id = fn (v: any?): any? -> ( v )\n"
+                        + "export def y = fn io (): int -> ( 1 + (id(null) as int) )\n"
+                        + "export def inlinedY = fn (): int -> ( 1 + (id(null) as int) )");
         file("main.ba", "println(\"started\")\nimport(\"lib/broken.ba\").y()");
         compile("main.ba", "app.jar");
         Run run = run("app.jar");
@@ -170,6 +172,27 @@ public class BabblecTestCase {
                         && run.err().contains("at y (lib/broken.ba:2)")
                         && run.err().contains("at <module> (main.ba:2)"),
                 run.err());
+
+        file("main_dbg.ba", "println(\"started\")\nimport(\"lib/broken.ba\").inlinedY()");
+        ScriptContext dbgCtx = new SimpleScriptContext();
+        dbgCtx.setErrorWriter(errors);
+        Babblec.compile(
+                directory.resolve("main_dbg.ba"),
+                directory,
+                directory.resolve("app_dbg.jar"),
+                dbgCtx,
+                null,
+                true);
+        Run dbgRun = run("app_dbg.jar");
+        Assertions.assertEquals(1, dbgRun.status());
+        Assertions.assertEquals("started" + System.lineSeparator(), dbgRun.out());
+        Assertions.assertTrue(
+                dbgRun.err().contains("error[E0602]: Type error: expected int, got null")
+                        && dbgRun.err().contains("--> lib/broken.ba:3")
+                        && dbgRun.err().contains("at inlinedY")
+                        && dbgRun.err().contains("(lib/broken.ba:3)")
+                        && dbgRun.err().contains("at <module> (main_dbg.ba:2)"),
+                dbgRun.err());
     }
 
     @Test

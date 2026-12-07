@@ -323,6 +323,9 @@ final class ParallelEmitter {
     }
 
     private static void collectDeclaredVars(HirExpr expr, Set<Integer> declared) {
+        if (expr == null) {
+            return;
+        }
         switch (expr) {
             case HirExpr.Block b -> addVars(b.declaredVars(), declared);
             case HirExpr.For f -> {
@@ -373,6 +376,9 @@ final class ParallelEmitter {
             MethodEmitContext outer,
             Set<Integer> declaredInside,
             Map<Integer, HirVar> found) {
+        if (expr == null) {
+            return;
+        }
         switch (expr) {
             case HirExpr.VarRead vr -> recordIfOuter(vr.var(), outer, declaredInside, found);
             case HirExpr.VarAssign va -> recordIfOuter(va.var(), outer, declaredInside, found);

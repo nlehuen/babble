@@ -7,6 +7,7 @@ import org.babblelang.runtime.jvm.natives.java.JavaObject;
 import org.babblelang.runtime.jvm.natives.java.JavaPackage;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
 public class BabbleJavaInteropTestCase extends BabbleTestBase {
     private static final String DEMO =
@@ -153,6 +154,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
     }
 
     @Test
+    @ResourceLock("JavaClassDemo")
     public void testStaticFields() throws Exception {
         Assertions.assertEquals(Math.PI, interpret("java.lang.Math.PI"));
         Assertions.assertEquals(
@@ -167,10 +169,10 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
                 "[0, 1, 2]",
                 interpret(
                         DEMO
-                                + "Demo.reset()\n"
+                                + "Demo.resetStaticLoopCounter()\n"
                                 + "def seen: mut java.util.List of int = java.util.ArrayList()\n"
                                 + "var i = 0\n"
-                                + "while i < 3 then ( seen.add(Demo.counter); Demo.bump(); i = i + 1 )\n"
+                                + "while i < 3 then ( seen.add(Demo.staticLoopCounter); Demo.bumpStaticLoopCounter(); i = i + 1 )\n"
                                 + "seen.toString()"));
     }
 
@@ -180,6 +182,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
     }
 
     @Test
+    @ResourceLock("JavaClassDemo")
     public void testInstanceFields() throws Exception {
         Assertions.assertEquals(
                 "java.awt.Point[x=11,y=2]",
@@ -265,6 +268,7 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
     }
 
     @Test
+    @ResourceLock("JavaClassDemo")
     public void testBoxedPrimitiveReturnsAndFieldsRejectNull() throws Exception {
         Assertions.assertEquals(42, interpret(DEMO + "Demo.boxedInt(true)"));
         Assertions.assertEquals(1.5, interpret(DEMO + "Demo.boxedDouble(true)"));

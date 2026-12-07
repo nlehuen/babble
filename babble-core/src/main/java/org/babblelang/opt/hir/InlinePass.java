@@ -206,10 +206,6 @@ public final class InlinePass implements HirPass {
         return CrossModuleInlineExporter.collectCrossModuleExports(module, moduleKey);
     }
 
-    public static boolean isCrossModuleInlineCandidate(HirFunction fn, HirModule module) {
-        return CrossModuleInlineExporter.isCrossModuleInlineCandidate(fn, module);
-    }
-
     /** Checks whether a free {@link HirFunction} is a safe, self-contained inline candidate. */
     public static boolean isInlineCandidate(HirFunction fn) {
         return isInlineCandidate(fn, MAX_INLINE_NODES);
