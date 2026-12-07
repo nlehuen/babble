@@ -202,7 +202,7 @@ final class CollectionCallChecker {
             return null;
         }
         Type base = Type.withoutNull(expected);
-        if (base instanceof Type.Array arr && !arr.element().hasSyntheticTypeVar()) {
+        if (base instanceof Type.Array arr && !Type.hasSyntheticTypeVar(arr.element())) {
             return arr.element();
         }
         return null;

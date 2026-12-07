@@ -226,7 +226,6 @@ final class ExpressionTyper {
         if (ctx.type() != null) {
             org.babblelang.analysis.model.Capability.Position pos =
                     (kind == LoweringTargets.DefKind.MEMBER
-                                    || kind == LoweringTargets.DefKind.REQUIRED
                                     || kind == LoweringTargets.DefKind.STATIC
                                     || ctx.EXPORT() != null)
                             ? org.babblelang.analysis.model.Capability.Position.STORED
@@ -236,9 +235,7 @@ final class ExpressionTyper {
             declared = qt.type();
             declaredCap = qt.capability();
             checker.walk.declaredCapabilities.put(ctx, declaredCap);
-            if (kind == LoweringTargets.DefKind.MEMBER
-                    || kind == LoweringTargets.DefKind.REQUIRED
-                    || kind == LoweringTargets.DefKind.STATIC) {
+            if (kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC) {
                 ScopeNode bodyScope = checker.scopeOf(ctx);
                 if (bodyScope != null && bodyScope.type != null) {
                     TypeNode.Member member =
@@ -1171,7 +1168,7 @@ final class ExpressionTyper {
             checker.warn("Cannot cast to parameterized type: " + target, ctx.right);
             return Type.ERROR;
         }
-        if (target != null && target.hasTypeVar()) {
+        if (target != null && Type.hasTypeVar(target)) {
             checker.warn("Cannot cast to type parameter: " + target, ctx.right);
             return Type.ERROR;
         }

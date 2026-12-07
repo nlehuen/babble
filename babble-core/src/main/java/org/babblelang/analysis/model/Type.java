@@ -1553,31 +1553,31 @@ public sealed interface Type {
         return type instanceof Union union ? union.members() : List.of(type);
     }
 
-    /** Whether this type mentions a type variable. */
-    default boolean hasTypeVar() {
-        return anyMatch(Type.TypeVar.class::isInstance);
+    /** Whether {@code type} mentions a type variable. */
+    static boolean hasTypeVar(Type type) {
+        return anyMatch(type, Type.TypeVar.class::isInstance);
     }
 
     /**
-     * Whether this type mentions a synthetic type variable (one a call is still solving, with no
+     * Whether {@code type} mentions a synthetic type variable (one a call is still solving, with no
      * owner).
      */
-    default boolean hasSyntheticTypeVar() {
-        return anyMatch(t -> t instanceof Type.TypeVar tv && tv.owner() == null);
+    static boolean hasSyntheticTypeVar(Type type) {
+        return anyMatch(type, t -> t instanceof Type.TypeVar tv && tv.owner() == null);
     }
 
-    /** Structural predicate catamorphism over this type and all nested type children. */
-    default boolean anyMatch(Predicate<Type> predicate) {
-        if (predicate.test(this)) {
+    /** Structural predicate catamorphism over {@code type} and all nested type children. */
+    static boolean anyMatch(Type type, Predicate<Type> predicate) {
+        if (predicate.test(type)) {
             return true;
         }
-        return switch (this) {
+        return switch (type) {
             case Union u -> anyMatchList(u.members(), predicate);
             case Intersection i -> anyMatchList(i.members(), predicate);
-            case Array a -> a.element().anyMatch(predicate);
+            case Array a -> anyMatch(a.element(), predicate);
             case Tuple tup -> {
                 for (TupleElem e : tup.elements()) {
-                    if (e.type().anyMatch(predicate)) {
+                    if (anyMatch(e.type(), predicate)) {
                         yield true;
                     }
                 }
@@ -1585,18 +1585,18 @@ public sealed interface Type {
             }
             case Function fn -> {
                 for (Parameter p : fn.parameters()) {
-                    if (p.type().anyMatch(predicate)) {
+                    if (anyMatch(p.type(), predicate)) {
                         yield true;
                     }
                 }
-                yield fn.result().anyMatch(predicate);
+                yield anyMatch(fn.result(), predicate);
             }
             case Overloaded ov -> anyMatchList(ov.alternatives(), predicate);
             case Instance inst -> anyMatchList(inst.typeArguments(), predicate);
             case JavaInstance ji -> anyMatchList(ji.typeArguments(), predicate);
             case CoreCollection cc -> anyMatchList(cc.typeArguments(), predicate);
             case JavaMethod jm -> anyMatchList(jm.typeArguments(), predicate);
-            case ArrayOfFactory af -> af.element() != null && af.element().anyMatch(predicate);
+            case ArrayOfFactory af -> af.element() != null && anyMatch(af.element(), predicate);
             case Simple ignored -> false;
             case TypeVar ignored -> false;
             case ClassValue ignored -> false;
@@ -1609,7 +1609,7 @@ public sealed interface Type {
 
     private static boolean anyMatchList(List<? extends Type> types, Predicate<Type> predicate) {
         for (Type t : types) {
-            if (t.anyMatch(predicate)) {
+            if (anyMatch(t, predicate)) {
                 return true;
             }
         }
@@ -1621,12 +1621,12 @@ public sealed interface Type {
      * short-circuit, or {@code null} to descend into children. Preserves physical identity when no
      * child changes.
      */
-    default Type mapTypes(UnaryOperator<Type> mapper) {
-        Type direct = mapper.apply(this);
+    static Type mapTypes(Type type, UnaryOperator<Type> mapper) {
+        Type direct = mapper.apply(type);
         if (direct != null) {
             return direct;
         }
-        return switch (this) {
+        return switch (type) {
             case Union u -> {
                 List<Type> mapped = mapList(u.members(), mapper);
                 yield mapped != u.members() ? union(mapped) : u;
@@ -1636,7 +1636,7 @@ public sealed interface Type {
                 yield mapped != i.members() ? intersection(mapped) : i;
             }
             case Array a -> {
-                Type elem = a.element().mapTypes(mapper);
+                Type elem = mapTypes(a.element(), mapper);
                 yield elem != a.element() ? new Array(elem, a.elementCapability()) : a;
             }
             case Tuple tup -> {
@@ -1644,7 +1644,7 @@ public sealed interface Type {
                         mapElements(
                                 tup.elements(),
                                 orig -> {
-                                    Type mt = orig.type().mapTypes(mapper);
+                                    Type mt = mapTypes(orig.type(), mapper);
                                     return mt != orig.type() ? orig.withType(mt) : orig;
                                 });
                 yield mapped != tup.elements() ? new Tuple(mapped) : tup;
@@ -1654,12 +1654,12 @@ public sealed interface Type {
                         mapElements(
                                 fn.parameters(),
                                 orig -> {
-                                    Type mappedType = orig.type().mapTypes(mapper);
+                                    Type mappedType = mapTypes(orig.type(), mapper);
                                     return mappedType != orig.type()
                                             ? orig.withType(mappedType)
                                             : orig;
                                 });
-                Type res = fn.result().mapTypes(mapper);
+                Type res = mapTypes(fn.result(), mapper);
                 yield (mappedParams != fn.parameters() || res != fn.result())
                         ? new Function(
                                 fn.typeParameters(),
@@ -1676,7 +1676,7 @@ public sealed interface Type {
                         mapElements(
                                 ov.alternatives(),
                                 orig -> {
-                                    Type m = orig.mapTypes(mapper);
+                                    Type m = mapTypes(orig, mapper);
                                     return m instanceof Function mf ? mf : orig;
                                 });
                 yield mapped != ov.alternatives() ? new Overloaded(mapped) : ov;
@@ -1708,12 +1708,12 @@ public sealed interface Type {
                 if (af.element() == null) {
                     yield af;
                 }
-                Type mapped = af.element().mapTypes(mapper);
+                Type mapped = mapTypes(af.element(), mapper);
                 yield mapped != af.element()
                         ? new ArrayOfFactory(mapped, af.elementCapability())
                         : af;
             }
-            default -> this;
+            default -> type;
         };
     }
 
@@ -1727,7 +1727,7 @@ public sealed interface Type {
     }
 
     private static List<Type> mapList(List<Type> src, UnaryOperator<Type> mapper) {
-        return mapElements(src, t -> t.mapTypes(mapper));
+        return mapElements(src, t -> mapTypes(t, mapper));
     }
 
     private static <E> List<E> mapElements(List<E> src, UnaryOperator<E> mapper) {

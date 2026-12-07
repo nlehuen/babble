@@ -186,7 +186,7 @@ public final class IrAssertionChecker {
                                     exp,
                                     null,
                                     "No "
-                                            + exp.tier().label().toUpperCase()
+                                            + exp.tier().label().toUpperCase(java.util.Locale.ROOT)
                                             + " snapshot captured for ["
                                             + exp.describe()
                                             + " (stage="

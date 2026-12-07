@@ -3,6 +3,7 @@ package org.babblelang.analysis.model;
 import com.google.errorprone.annotations.CheckReturnValue;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -22,9 +23,13 @@ import org.babblelang.effects.Effect;
 public final class EffectSet {
 
     /** Canonical algebraic modifier display order. */
-    public static final Effect[] ALGEBRAIC_ORDER = {
-        Effect.IDEMPOTENT, Effect.COMMUTATIVE, Effect.ASSOCIATIVE, Effect.MONOTONE, Effect.INJECTIVE
-    };
+    public static final List<Effect> ALGEBRAIC_ORDER =
+            List.of(
+                    Effect.IDEMPOTENT,
+                    Effect.COMMUTATIVE,
+                    Effect.ASSOCIATIVE,
+                    Effect.MONOTONE,
+                    Effect.INJECTIVE);
 
     public static final EffectSet EMPTY =
             new EffectSet(

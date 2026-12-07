@@ -297,7 +297,7 @@ public final class AxiomDumper {
                             Effect.MONOTONE,
                             Effect.INJECTIVE)) {
                 if (eff.has(e)) {
-                    words.add(e.name().toLowerCase());
+                    words.add(e.name().toLowerCase(java.util.Locale.ROOT));
                 }
             }
             if (view) words.add("view");

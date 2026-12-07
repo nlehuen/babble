@@ -134,7 +134,7 @@ final class HirPipelineAnalysis {
         IrEffect eff = fx.shallowEffectOf(expr);
         if (eff.kind() == IrEffect.Kind.IMPURE || eff.kind() == IrEffect.Kind.WRITE) {
             for (IrEffect.AliasClass readAlias : producerReads) {
-                if (readAlias.overlapsWrite(eff.alias())) {
+                if (IrEffect.AliasClass.overlapsWrite(readAlias, eff.alias())) {
                     conflict[0] = true;
                     return;
                 }

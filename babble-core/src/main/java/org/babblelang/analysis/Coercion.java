@@ -48,8 +48,8 @@ sealed interface Coercion {
      * member that is kept as is, so no value is ever narrowed. The result is always the rank of a
      * numeric type the target accepts unchanged.
      */
-    default int wideningRank() {
-        return switch (this) {
+    static int wideningRank(Coercion coercion) {
+        return switch (coercion) {
             case Widen w -> Type.numericRank(w.to());
             case PerMember p -> {
                 int widened = -1;
@@ -59,7 +59,7 @@ sealed interface Coercion {
                     if (c instanceof Identity) {
                         kept = Math.max(kept, Type.numericRank(p.members().get(i)));
                     } else {
-                        widened = Math.max(widened, c.wideningRank());
+                        widened = Math.max(widened, wideningRank(c));
                     }
                 }
                 yield widened < 0 ? -1 : Math.max(widened, kept);

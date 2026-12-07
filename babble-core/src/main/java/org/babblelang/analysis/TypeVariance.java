@@ -581,7 +581,7 @@ final class TypeVariance {
     }
 
     private static boolean mentionsTypeVar(Type t, Type.TypeVar tv) {
-        return t.anyMatch(x -> x.equals(tv));
+        return Type.anyMatch(t, x -> x.equals(tv));
     }
 
     private static boolean javaTypeMentions(java.lang.reflect.Type gt, TypeVariable<?> tv) {

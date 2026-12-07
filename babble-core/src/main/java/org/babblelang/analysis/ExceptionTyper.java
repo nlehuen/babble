@@ -279,7 +279,7 @@ final class ExceptionTyper {
         if (target == Type.ERROR) {
             return Type.ERROR;
         }
-        if (target.hasTypeVar()) {
+        if (Type.hasTypeVar(target)) {
             checker.warn("Cannot catch type parameter: " + target, clause.type());
             return Type.ERROR;
         }

@@ -180,7 +180,8 @@ final class OverloadCallResolver {
                 resultType = checker.algebra.substitute(resultType, env);
             }
             Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());
-            if (resultType.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
+            if (Type.anyMatch(
+                    resultType, t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
                 checker.warn(
                         "Missing type: cannot infer type arguments for "
                                 + receiverText
@@ -368,7 +369,7 @@ final class OverloadCallResolver {
         }
         Type substituted = checker.algebra.substitute(alt.result(), env);
         Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());
-        if (substituted.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
+        if (Type.anyMatch(substituted, t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
             return null;
         }
         return substituted;

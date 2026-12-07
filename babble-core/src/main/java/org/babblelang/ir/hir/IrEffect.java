@@ -72,22 +72,22 @@ public record IrEffect(
 
         /**
          * Returns {@code true} if a write to {@code writeAlias} may modify a location in {@code
-         * this} read alias class.
+         * readAlias}.
          */
-        default boolean overlapsWrite(AliasClass writeAlias) {
-            if (this instanceof None || this instanceof Frozen) {
+        static boolean overlapsWrite(AliasClass readAlias, AliasClass writeAlias) {
+            if (readAlias instanceof None || readAlias instanceof Frozen) {
                 return false;
             }
             if (writeAlias instanceof None || writeAlias instanceof Frozen) {
                 return false;
             }
-            if (this instanceof UniqueParam u1 && writeAlias instanceof UniqueParam u2) {
+            if (readAlias instanceof UniqueParam u1 && writeAlias instanceof UniqueParam u2) {
                 return u1.paramIndex == u2.paramIndex;
             }
-            if (this instanceof UniqueParam && writeAlias instanceof Shared) {
+            if (readAlias instanceof UniqueParam && writeAlias instanceof Shared) {
                 return false;
             }
-            if (this instanceof Shared && writeAlias instanceof UniqueParam) {
+            if (readAlias instanceof Shared && writeAlias instanceof UniqueParam) {
                 return false;
             }
             return true;
@@ -152,7 +152,7 @@ public record IrEffect(
         }
         return switch (kind) {
             case PURE, READ -> false;
-            case WRITE -> readAlias.overlapsWrite(alias);
+            case WRITE -> AliasClass.overlapsWrite(readAlias, alias);
             case IMPURE -> true;
         };
     }

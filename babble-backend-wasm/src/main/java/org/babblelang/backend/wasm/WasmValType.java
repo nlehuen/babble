@@ -198,18 +198,6 @@ public sealed interface WasmValType permits WasmValType.Num, WasmValType.Packed,
         return new Ref(ht, false);
     }
 
-    default boolean isPacked() {
-        return this instanceof Packed;
-    }
-
-    /**
-     * Returns the stack/local value type corresponding to a storage type (packed i8/i16 widen to
-     * i32).
-     */
-    default WasmValType unpacked() {
-        return this instanceof Packed ? I32 : this;
-    }
-
     String wat();
 
     void writeTo(ByteArrayOutputStream out);

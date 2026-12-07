@@ -403,11 +403,12 @@ public final class BabbleObjects {
         if (args.length != 1) {
             throw new BabbleException("compareTo expects 1 argument");
         }
-        if (args[0] == null || args[0].getClass() != en.getClass()) {
+        if (!(args[0] instanceof Enum<?> other)
+                || other.getDeclaringClass() != en.getDeclaringClass()) {
             throw new BabbleException(
                     "Cannot compare " + babbleClass.name() + " and " + Types.describe(args[0]));
         }
-        return en.ordinal() - ((Enum<?>) args[0]).ordinal();
+        return en.ordinal() - other.ordinal();
     }
 
     /** Generated {@code toString()} target for plain compiled classes. */

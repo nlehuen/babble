@@ -1055,20 +1055,15 @@ public class BabbleCompilerTestCase {
             Assertions.assertEquals(23.0, res);
             byte[] dumpedMain =
                     java.nio.file.Files.readAllBytes(first.resolve("babble/lib/vec$ba.class"));
-            List<String> dotOps =
-                    methodInstructions(
-                            java.nio.file.Files.list(first.resolve("babble/lib"))
-                                    .filter(p -> p.getFileName().toString().contains("$Vec.class"))
-                                    .findFirst()
-                                    .map(p -> {
-                                        try {
-                                            return java.nio.file.Files.readAllBytes(p);
-                                        } catch (Exception ex) {
-                                            throw new RuntimeException(ex);
-                                        }
-                                    })
-                                    .orElseThrow(),
-                            "m$dot$spec");
+            byte[] vecBytes;
+            try (var files = java.nio.file.Files.list(first.resolve("babble/lib"))) {
+                java.nio.file.Path vecClass =
+                        files.filter(p -> p.getFileName().toString().contains("$Vec.class"))
+                                .findFirst()
+                                .orElseThrow();
+                vecBytes = java.nio.file.Files.readAllBytes(vecClass);
+            }
+            List<String> dotOps = methodInstructions(vecBytes, "m$dot$spec");
             Assertions.assertTrue(
                     dotOps.stream()
                             .noneMatch(o -> o.contains("org/babblelang/runtime/jvm/Operators")),

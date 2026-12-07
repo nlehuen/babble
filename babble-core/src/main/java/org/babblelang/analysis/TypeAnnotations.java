@@ -150,7 +150,7 @@ final class TypeAnnotations {
                 if (boundCtx != null) {
                     Type bound = annotation(boundCtx, scope);
                     Type.TypeVar tv = vars.get(i);
-                    if (bound.equals(tv) || (tv.isVariadic() && bound.anyMatch(tv::equals))) {
+                    if (bound.equals(tv) || (tv.isVariadic() && Type.anyMatch(bound, tv::equals))) {
                         checker.warn(
                                 "Type error: cyclic bound for type parameter " + tv.name(),
                                 boundCtx);

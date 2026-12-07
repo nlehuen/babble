@@ -2200,8 +2200,12 @@ public final class BatestCoverageReporter {
                                                         : "")));
                 String caseLabel = caseName.isEmpty() ? "case #" + f.key().index() : caseName;
                 out.printf(
+                        java.util.Locale.ROOT,
                         "  [%s] %s:%d (%s)%n",
-                        f.label(), f.key().file(), f.key().line(), caseLabel);
+                        f.label(),
+                        f.key().file(),
+                        f.key().line(),
+                        caseLabel);
                 out.println("    expected:  " + singleLine(f.expected()));
                 if (f.interpret() != null) {
                     out.println(
@@ -2869,7 +2873,11 @@ public final class BatestCoverageReporter {
                         String tag =
                                 li.isMissedLine()
                                         ? "MISS  "
-                                        : String.format("BR %d/%d", li.cb(), li.cb() + li.mb());
+                                        : String.format(
+                                                java.util.Locale.ROOT,
+                                                "BR %d/%d",
+                                                li.cb(),
+                                                li.cb() + li.mb());
                         String text =
                                 (srcLines != null && li.line() >= 1 && li.line() <= srcLines.size())
                                         ? srcLines.get(li.line() - 1)
@@ -2950,7 +2958,11 @@ public final class BatestCoverageReporter {
                         String tag =
                                 li.isMissedLine()
                                         ? "MISS  "
-                                        : String.format("BR %d/%d", li.cb(), li.cb() + li.mb());
+                                        : String.format(
+                                                java.util.Locale.ROOT,
+                                                "BR %d/%d",
+                                                li.cb(),
+                                                li.cb() + li.mb());
                         String text =
                                 (srcLines != null && li.line() >= 1 && li.line() <= srcLines.size())
                                         ? srcLines.get(li.line() - 1)

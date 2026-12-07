@@ -515,7 +515,7 @@ final class WasmNumericRuntimeGen {
         if (kind == PrimitiveKind.INT) {
             emitUnboxBranch(c, ts.boxShortType, null);
         }
-        rt.emitStringLit(c, "Expected " + kind.name().toLowerCase());
+        rt.emitStringLit(c, "Expected " + kind.name().toLowerCase(java.util.Locale.ROOT));
         c.localGet(1).call(rt.fnThrowMsg).unreachable();
     }
 

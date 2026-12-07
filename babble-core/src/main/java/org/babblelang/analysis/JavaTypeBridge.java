@@ -1716,7 +1716,7 @@ final class JavaTypeBridge {
                 return true;
             }
             if (resolveJavaSam(baseBound) instanceof JavaSamResolution.Valid valid) {
-                if (!baseBound.anyMatch(t -> t instanceof Type.TypeVar)) {
+                if (!Type.anyMatch(baseBound, t -> t instanceof Type.TypeVar)) {
                     Type.Function sam = samFunctionType(valid.samType(), null);
                     if (sam != null && !matchesCallableSamArity(argument, sam)) {
                         return false;
@@ -1744,7 +1744,7 @@ final class JavaTypeBridge {
                 inVarTail
                         ? javaVarArgParamType(candidate, index, env)
                         : javaExecutableParamType(candidate, index, env);
-        if (!paramPattern.anyMatch(t -> t instanceof Type.TypeVar tv && tv.owner() == null)) {
+        if (!Type.anyMatch(paramPattern, t -> t instanceof Type.TypeVar tv && tv.owner() == null)) {
             if (genericParam instanceof ParameterizedType pt
                     && hasWildcard(pt)
                     && !(Type.withoutNull(argument) instanceof Type.Function)

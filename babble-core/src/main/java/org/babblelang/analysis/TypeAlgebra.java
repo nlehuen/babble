@@ -226,7 +226,7 @@ final class TypeAlgebra {
      */
     int wideningRank(Type from, Type to) {
         Coercion c = coercion(from, to);
-        return c == null ? -1 : c.wideningRank();
+        return c == null ? -1 : Coercion.wideningRank(c);
     }
 
     boolean needsNumericWidening(Type from, Type to) {
@@ -1665,38 +1665,40 @@ final class TypeAlgebra {
         if (type == null || bindings.isEmpty()) {
             return type;
         }
-        return type.mapTypes(t -> {
-            if (t instanceof Type.TypeVar tv) {
-                return bindings.getOrDefault(tv, tv);
-            }
-            if (t instanceof Type.Tuple tup) {
-                return TuplePackAlgebra.substituteTuple(this, tup, bindings);
-            }
-            if (t instanceof Type.Function fn) {
-                Map<Type.TypeVar, Type> active = bindings;
-                if (!fn.typeParameters().isEmpty()) {
-                    active = new HashMap<>(bindings);
-                    fn.typeParameters().forEach(active::remove);
-                    if (active.isEmpty()) {
-                        return fn;
+        return Type.mapTypes(
+                type,
+                t -> {
+                    if (t instanceof Type.TypeVar tv) {
+                        return bindings.getOrDefault(tv, tv);
                     }
-                }
-                List<Type.Parameter> params =
-                        TuplePackAlgebra.substituteFunctionParams(this, fn, active);
-                Type.Function substituted =
-                        new Type.Function(
-                                fn.typeParameters(),
-                                params,
-                                substitute(fn.result(), active),
-                                fn.returnCapability(),
-                                fn.effects(),
-                                fn.forwardedEffectParams(),
-                                fn.capturedCallings());
-                env.derived(fn, substituted);
-                return substituted;
-            }
-            return null;
-        });
+                    if (t instanceof Type.Tuple tup) {
+                        return TuplePackAlgebra.substituteTuple(this, tup, bindings);
+                    }
+                    if (t instanceof Type.Function fn) {
+                        Map<Type.TypeVar, Type> active = bindings;
+                        if (!fn.typeParameters().isEmpty()) {
+                            active = new HashMap<>(bindings);
+                            fn.typeParameters().forEach(active::remove);
+                            if (active.isEmpty()) {
+                                return fn;
+                            }
+                        }
+                        List<Type.Parameter> params =
+                                TuplePackAlgebra.substituteFunctionParams(this, fn, active);
+                        Type.Function substituted =
+                                new Type.Function(
+                                        fn.typeParameters(),
+                                        params,
+                                        substitute(fn.result(), active),
+                                        fn.returnCapability(),
+                                        fn.effects(),
+                                        fn.forwardedEffectParams(),
+                                        fn.capturedCallings());
+                        env.derived(fn, substituted);
+                        return substituted;
+                    }
+                    return null;
+                });
     }
 
     /** {@code source} seen as an instance of {@code targetNode}, one of its ancestors, or null. */
@@ -1841,9 +1843,7 @@ final class TypeAlgebra {
             return TuplePackAlgebra.projectToJava(this, tup, targetClass);
         }
         if (source instanceof Type.Array) {
-            return (targetClass == Object.class
-                            || targetClass == Cloneable.class
-                            || targetClass == java.io.Serializable.class)
+            return (targetClass == Cloneable.class || targetClass == java.io.Serializable.class)
                     ? JavaTypeBridge.fromJava(targetClass)
                     : null;
         }
@@ -1951,30 +1951,34 @@ final class TypeAlgebra {
             return null;
         }
         BadArraySubstitution[] found = new BadArraySubstitution[1];
-        pattern.anyMatch(t -> {
-            if (t instanceof Type.Array arr && !Type.isPrimitiveScalar(arr.element())) {
-                Type sub = substitute(arr.element(), env);
-                if (Type.isPrimitiveScalar(sub)) {
-                    found[0] =
-                            new BadArraySubstitution(
-                                    findPrimitivelyBoundVar(arr.element(), env), arr, sub);
-                    return true;
-                }
-            }
-            return false;
-        });
+        Type.anyMatch(
+                pattern,
+                t -> {
+                    if (t instanceof Type.Array arr && !Type.isPrimitiveScalar(arr.element())) {
+                        Type sub = substitute(arr.element(), env);
+                        if (Type.isPrimitiveScalar(sub)) {
+                            found[0] =
+                                    new BadArraySubstitution(
+                                            findPrimitivelyBoundVar(arr.element(), env), arr, sub);
+                            return true;
+                        }
+                    }
+                    return false;
+                });
         return found[0];
     }
 
     private static Type.TypeVar findPrimitivelyBoundVar(Type elem, Map<Type.TypeVar, Type> env) {
         Type.TypeVar[] found = new Type.TypeVar[1];
-        elem.anyMatch(t -> {
-            if (t instanceof Type.TypeVar tv && Type.isPrimitiveScalar(env.get(tv))) {
-                found[0] = tv;
-                return true;
-            }
-            return false;
-        });
+        Type.anyMatch(
+                elem,
+                t -> {
+                    if (t instanceof Type.TypeVar tv && Type.isPrimitiveScalar(env.get(tv))) {
+                        found[0] = tv;
+                        return true;
+                    }
+                    return false;
+                });
         return found[0];
     }
 

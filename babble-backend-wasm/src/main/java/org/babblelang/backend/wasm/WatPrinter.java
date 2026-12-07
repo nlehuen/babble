@@ -422,7 +422,7 @@ public final class WatPrinter {
             } else if (c == '\t') {
                 sb.append("\\t");
             } else if (c < 0x20 || c == 0x7F) {
-                sb.append(String.format("\\%02x", (int) c));
+                sb.append(String.format(java.util.Locale.ROOT, "\\%02x", (int) c));
             } else {
                 sb.append(c);
             }
@@ -437,7 +437,7 @@ public final class WatPrinter {
             if (u >= 0x20 && u <= 0x7E && u != '"' && u != '\\') {
                 sb.append((char) u);
             } else {
-                sb.append(String.format("\\%02x", u));
+                sb.append(String.format(java.util.Locale.ROOT, "\\%02x", u));
             }
         }
         return sb.toString();

@@ -1,7 +1,6 @@
 package org.babblelang;
 
 import java.io.BufferedReader;
-import java.io.Console;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
@@ -103,16 +102,7 @@ public final class Main {
      * exists (the build targets JDK 21, hence the reflection).
      */
     static boolean isTerminal() {
-        Console console = System.console();
-        if (console == null) {
-            return false;
-        }
-        try {
-            return (Boolean) Console.class.getMethod("isTerminal").invoke(console);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            // JDK 21: a console is a terminal.
-            return true;
-        }
+        return org.babblelang.runtime.jvm.Launcher.isTerminal();
     }
 
     /**
