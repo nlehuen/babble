@@ -72,6 +72,14 @@ final class HirCallLowerer {
             return new HirExpr.Freeze(arg, meta.withFrozen(true));
         }
 
+        // 0b2. Unshadowed built-in scalar conversion calls (byte..bool, BIP064-P2)
+        HirExpr scalarConv =
+                tryLowerBuiltinScalarConversion(
+                        call, args, binding, spreadAdapts, calleeText, line, meta);
+        if (scalarConv != null) {
+            return scalarConv;
+        }
+
         // 0c. Direct fast compiled record constructor call (BIP014-I4)
         LoweringTargets.RecordNewTarget recordNew = builder.lowering.recordNewTarget(nodeId);
         if (recordNew != null && binding != null) {
@@ -911,6 +919,128 @@ final class HirCallLowerer {
             argTexts[i] = builder.tree.textOf(args.get(i).argSpan());
         }
         return new CallSite(builder.sourceName, line, calleeText, argTexts);
+    }
+
+    private HirExpr tryLowerBuiltinScalarConversion(
+            TypedExpr call,
+            List<TypedExpr.CallArg> args,
+            LoweringTargets.ArgumentBinding binding,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            String calleeText,
+            int line,
+            ExprMeta meta) {
+        TypedExpr rawCallee = rawCalleeExpr(call);
+        if (!(rawCallee instanceof TypedExpr.CoreTypeRef ctr)
+                || ctr.refKind() != TypedExpr.CoreRefKind.SCALAR
+                || !ctr.isFinalName()
+                || !ctr.isDefinitelyDefinedExternal()
+                || ctr.resolvesToFileScope()) {
+            return null;
+        }
+        Type builtinType = BuiltinAxioms.current().builtins().get(ctr.name());
+        if (!(builtinType instanceof Type.Overloaded) || ctr.type() != builtinType) {
+            return null;
+        }
+        PrimitiveKind to =
+                switch (ctr.name()) {
+                    case "byte" -> PrimitiveKind.BYTE;
+                    case "short" -> PrimitiveKind.SHORT;
+                    case "int" -> PrimitiveKind.INT;
+                    case "long" -> PrimitiveKind.LONG;
+                    case "float" -> PrimitiveKind.FLOAT;
+                    case "double" -> PrimitiveKind.DOUBLE;
+                    case "bool" -> PrimitiveKind.BOOL;
+                    case "char" -> PrimitiveKind.CHAR;
+                    default -> PrimitiveKind.NONE;
+                };
+        if (!to.isPrimitive()) {
+            return null;
+        }
+        if (args.size() == 1
+                && !args.get(0).isSpread()
+                && spreadAdapts == null
+                && (binding == null || binding.isIdentityPositional())) {
+            HirExpr arg = builder.lowerExpr(args.get(0).expr());
+            PrimitiveKind from = arg.meta().kind();
+            if (arg.meta().wideningRank() >= 0 && from.isPrimitive()) {
+                PrimitiveKind widened = PrimitiveKind.ofNumericRank(arg.meta().wideningRank());
+                if (widened.isPrimitive()) {
+                    from = widened;
+                }
+            }
+            if (isInfalliblePrimitiveConv(from, to)) {
+                return new HirExpr.ProvenConvert(
+                        arg, to, meta.withKind(to).withEffects(EffectSet.EMPTY));
+            }
+            if (isCheckedPrimitiveConv(from, to)) {
+                String argText = builder.tree.textOf(args.get(0).argSpan());
+                return new HirExpr.Convert(arg, to, argText, meta.withKind(to));
+            }
+        }
+        return new HirExpr.DynamicCall(
+                builder.lowerExpr(ctr),
+                lowerCallArgs(args, spreadAdapts),
+                binding,
+                null,
+                callSite(line, calleeText, args),
+                meta);
+    }
+
+    private static boolean isInfalliblePrimitiveConv(PrimitiveKind from, PrimitiveKind to) {
+        if (!from.isPrimitive() || !to.isPrimitive()) {
+            return false;
+        }
+        return switch (to) {
+            case BOOL -> from == PrimitiveKind.BOOL;
+            case BYTE -> from == PrimitiveKind.BYTE;
+            case SHORT -> from == PrimitiveKind.BYTE || from == PrimitiveKind.SHORT;
+            case CHAR -> from == PrimitiveKind.CHAR;
+            case INT ->
+                    from == PrimitiveKind.BYTE
+                            || from == PrimitiveKind.SHORT
+                            || from == PrimitiveKind.CHAR
+                            || from == PrimitiveKind.INT;
+            case LONG ->
+                    from == PrimitiveKind.BYTE
+                            || from == PrimitiveKind.SHORT
+                            || from == PrimitiveKind.CHAR
+                            || from == PrimitiveKind.INT
+                            || from == PrimitiveKind.LONG;
+            case FLOAT, DOUBLE -> from.isNumeric();
+            case NONE -> false;
+        };
+    }
+
+    private static boolean isCheckedPrimitiveConv(PrimitiveKind from, PrimitiveKind to) {
+        if (!from.isPrimitive() || !to.isPrimitive()) {
+            return false;
+        }
+        return switch (to) {
+            case BYTE ->
+                    from == PrimitiveKind.SHORT
+                            || from == PrimitiveKind.INT
+                            || from == PrimitiveKind.LONG
+                            || from == PrimitiveKind.CHAR
+                            || from == PrimitiveKind.FLOAT
+                            || from == PrimitiveKind.DOUBLE;
+            case SHORT ->
+                    from == PrimitiveKind.INT
+                            || from == PrimitiveKind.LONG
+                            || from == PrimitiveKind.CHAR
+                            || from == PrimitiveKind.FLOAT
+                            || from == PrimitiveKind.DOUBLE;
+            case INT ->
+                    from == PrimitiveKind.LONG
+                            || from == PrimitiveKind.FLOAT
+                            || from == PrimitiveKind.DOUBLE;
+            case LONG -> from == PrimitiveKind.FLOAT || from == PrimitiveKind.DOUBLE;
+            case CHAR ->
+                    from == PrimitiveKind.BYTE
+                            || from == PrimitiveKind.SHORT
+                            || from == PrimitiveKind.INT
+                            || from == PrimitiveKind.LONG;
+            case BOOL, FLOAT, DOUBLE, NONE -> false;
+        };
     }
 
     private static boolean hasNamedArgs(List<TypedExpr.CallArg> args) {

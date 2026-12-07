@@ -135,6 +135,8 @@ final class TryCatchEmitter {
                 expr = n.operand();
             } else if (expr instanceof HirExpr.Convert cv) {
                 expr = cv.operand();
+            } else if (expr instanceof HirExpr.ProvenConvert pv) {
+                expr = pv.operand();
             } else if (expr instanceof HirExpr.Widen w) {
                 expr = w.operand();
             } else if (expr instanceof HirExpr.Block b && !b.statements().isEmpty()) {

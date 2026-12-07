@@ -827,6 +827,7 @@ public final class WasmObjectSystem {
             case HirExpr.Literally l -> exprEscapesThis(l.body());
             case HirExpr.Narrow n -> exprEscapesThis(n.operand());
             case HirExpr.Convert cv -> exprEscapesThis(cv.operand());
+            case HirExpr.ProvenConvert pv -> exprEscapesThis(pv.operand());
             case HirExpr.Widen w -> exprEscapesThis(w.operand());
             case HirExpr.SpreadAdapt s -> exprEscapesThis(s.value());
             case HirExpr.JavaMethodCall c ->

@@ -231,7 +231,7 @@ top-level:
               (def o#3 4:int)
               (call name(Vec) (*:int (get-field name(v).n) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
               (def o#4 2:int)
-              (call name(Vec) (call name(int) (/:double (convert[double] (get-field name(v).n)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
+              (call name(Vec) (convert.checked[int] (/:double (convert[double] (get-field name(v).n)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
 ```
 
 ```hir
@@ -252,7 +252,7 @@ top-level:
                 (def o#3 4:int)
                 (call name(Vec) (*:int var($cse0) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
                 (def o#4 2:int)
-                (call name(Vec) (call name(int) (/:double (convert[double] var($cse0)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int))))
+                (call name(Vec) (convert.checked[int] (/:double (convert[double] var($cse0)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int))))
 ```
 
 ## Non-tail recurse in reference-only function and class method

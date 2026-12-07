@@ -784,7 +784,13 @@ public final class HirTreeRewrite {
             }
             case HirExpr.Convert cv -> {
                 HirExpr no = fn.apply(cv.operand());
-                yield no == cv.operand() ? cv : new HirExpr.Convert(no, cv.targetKind(), cv.meta());
+                yield no == cv.operand() ? cv : cv.withOperand(no);
+            }
+            case HirExpr.ProvenConvert pv -> {
+                HirExpr no = fn.apply(pv.operand());
+                yield no == pv.operand()
+                        ? pv
+                        : new HirExpr.ProvenConvert(no, pv.targetKind(), pv.meta());
             }
             case HirExpr.Widen w -> {
                 HirExpr no = fn.apply(w.operand());
@@ -797,6 +803,7 @@ public final class HirTreeRewrite {
                         : new HirExpr.EnumConstRef(
                                 nr,
                                 e.classId(),
+                                e.externalEnumJvmName(),
                                 e.typeId(),
                                 e.enumName(),
                                 e.constantName(),
@@ -1146,12 +1153,15 @@ public final class HirTreeRewrite {
             case HirExpr.Narrow n ->
                     new HirExpr.Narrow(
                             n.operand(), n.narrowKind(), n.guardId(), n.targetDesc(), meta);
-            case HirExpr.Convert cv -> new HirExpr.Convert(cv.operand(), cv.targetKind(), meta);
+            case HirExpr.Convert cv -> cv.withMeta(meta);
+            case HirExpr.ProvenConvert pv ->
+                    new HirExpr.ProvenConvert(pv.operand(), pv.targetKind(), meta);
             case HirExpr.Widen w -> new HirExpr.Widen(w.operand(), w.wideningRank(), meta);
             case HirExpr.EnumConstRef e ->
                     new HirExpr.EnumConstRef(
                             e.receiver(),
                             e.classId(),
+                            e.externalEnumJvmName(),
                             e.typeId(),
                             e.enumName(),
                             e.constantName(),

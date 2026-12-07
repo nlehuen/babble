@@ -259,8 +259,8 @@ fn run (x:int) -> double {pure unique}
   (def i 0:int)
   (while (<:bool var(i) 3:int)
     (block
-      (def v (freeze (record-new Vec3 (call name(double) var(x)) 1.0:double 0.0:double)))
-      (set s (+:double (+:double (+:double var(s) (call name(double) name(TOP_K))) (as var(x) double|double|)) (get-field var(v).x)))
+      (def v (freeze (record-new Vec3 (proven-convert[double] var(x)) 1.0:double 0.0:double)))
+      (set s (+:double (+:double (+:double var(s) (proven-convert[double] name(TOP_K))) (as var(x) double|double|)) (get-field var(v).x)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```
@@ -273,9 +273,9 @@ fn run (x:int) -> double {pure unique}
   (while (<:bool var(i) 3:int)
     (block
       (block
-        (def $sr_v_0 (call name(double) var(x)))
+        (def $sr_v_0 (proven-convert[double] var(x)))
         (def $sr_v_2 0.0:double))
-      (set s (+:double (+:double (+:double var(s) (call name(double) 7:int)) (as var(x) double|double|)) var($sr_v_0)))
+      (set s (+:double (+:double (+:double var(s) 7.0:double) (as var(x) double|double|)) var($sr_v_0)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```
@@ -288,9 +288,9 @@ fn run (x:int) -> double {pure unique}
   (while (<:bool var(i) 3:int)
     (block
       (block
-        (def $sr_v_0 (call name(double) var(x)))
+        (def $sr_v_0 (proven-convert[double] var(x)))
         (def $sr_v_2 0.0:double))
-      (set s (+:double (+:double (+:double var(s) (call name(double) 7:int)) (as var(x) double|double|)) var($sr_v_0)))
+      (set s (+:double (+:double (+:double var(s) 7.0:double) (as var(x) double|double|)) var($sr_v_0)))
       (set i (+:int var(i) 1:int))))
   var(s)
 ```

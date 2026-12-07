@@ -775,6 +775,7 @@ public final class WasmPortabilityChecker {
             case HirExpr.Literally l -> checkExpr(l.body(), target, topLevelDefined, out);
             case HirExpr.Narrow n -> checkExpr(n.operand(), target, topLevelDefined, out);
             case HirExpr.Convert cv -> checkExpr(cv.operand(), target, topLevelDefined, out);
+            case HirExpr.ProvenConvert pv -> checkExpr(pv.operand(), target, topLevelDefined, out);
             case HirExpr.Widen w -> checkExpr(w.operand(), target, topLevelDefined, out);
             case HirExpr.EnumConstRef e -> checkExpr(e.receiver(), target, topLevelDefined, out);
             case HirExpr.EnumOp e -> {

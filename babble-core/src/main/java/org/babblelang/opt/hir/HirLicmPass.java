@@ -436,7 +436,8 @@ public final class HirLicmPass implements HirPass {
                             || b.op() == HirExpr.BinaryOp.FLOOR_DIV
                             || b.op() == HirExpr.BinaryOp.MOD;
             case HirExpr.Unary u -> containsCallOrNestedOp(u.operand());
-            case HirExpr.Convert cv -> containsCallOrNestedOp(cv.operand());
+            case HirExpr.Convert cv -> cv.isChecked() || containsCallOrNestedOp(cv.operand());
+            case HirExpr.ProvenConvert pv -> containsCallOrNestedOp(pv.operand());
             case HirExpr.Widen w -> containsCallOrNestedOp(w.operand());
             case HirExpr.Narrow n -> containsCallOrNestedOp(n.operand());
             default -> false;
@@ -816,6 +817,15 @@ public final class HirLicmPass implements HirPass {
             case HirExpr.Convert cv ->
                     checkOperandsInvariant(
                             cv.operand(),
+                            modified,
+                            localGuardVars,
+                            localBoundsGuardVars,
+                            blockDefinedVars,
+                            boundsDependent,
+                            ok);
+            case HirExpr.ProvenConvert pv ->
+                    checkOperandsInvariant(
+                            pv.operand(),
                             modified,
                             localGuardVars,
                             localBoundsGuardVars,

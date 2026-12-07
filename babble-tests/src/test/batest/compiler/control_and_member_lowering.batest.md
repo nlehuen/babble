@@ -471,28 +471,28 @@ fn getS () -> obj {io}
 ```
 
 ```hir
-;; hir -O0,-O1 top-level
+;; hir -O0 top-level
 top-level:
   (def TopErrA (class-ref TopErrA))
   (def TopErrB (class-ref TopErrB))
   (def getS (fn-ref getS))
   (def before (get-jfield SampleHelpers.mutableCounter (call-fn getS)))
-  (set-jfield mutableCounter (call-fn getS) (call name(byte) 0:int))
+  (set-jfield mutableCounter (call-fn getS) (convert.checked[byte] 0:int))
   (def loc 10:int)
-  (set-name loc += (call name(byte) 5:int))
+  (set-name loc += (convert.checked[byte] 5:int))
   (call name(assert) (and (==:bool (get-jfield SampleHelpers.mutableCounter (call-fn getS)) name(before)) (==:bool name(loc) 15:int)))
 ```
 
 ```hir
-;; hir -O2 top-level
+;; hir -O1,-O2 top-level
 top-level:
   (def TopErrA (class-ref TopErrA))
   (def TopErrB (class-ref TopErrB))
   (def getS (fn-ref getS))
   (def before (get-jfield SampleHelpers.mutableCounter (call-fn getS)))
-  (set-jfield mutableCounter (call-fn getS) (call name(byte) 0:int))
+  (set-jfield mutableCounter (call-fn getS) 0:byte)
   (def loc 10:int)
-  (set-name loc += (call name(byte) 5:int))
+  (set-name loc += 5:byte)
   (call name(assert) (and (==:bool (get-jfield SampleHelpers.mutableCounter (call-fn getS)) name(before)) (==:bool name(loc) 15:int)))
 ```
 

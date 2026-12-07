@@ -569,19 +569,19 @@ assert(f(2) == 3.0 and f(2, 4.5) == 6.5 and f(2, null) == 2.0)
 ```hir
 ;; hir -O0 fn=f
 fn f (x:int, d:obj=1:int) -> double {nothrow unique}
-  (+:double (call name(double) var(x)) (if (is var(d) double) (block (narrow.is[double] var(d))) (block 0.0:double)))
+  (+:double (proven-convert[double] var(x)) (if (is var(d) double) (block (narrow.is[double] var(d))) (block 0.0:double)))
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (x:int, d:obj=1:int) -> double {nothrow unique}
-  (+:double (call name(double) var(x)) (if (is var(d) double) (narrow.is[double] var(d)) 0.0:double))
+  (+:double (proven-convert[double] var(x)) (if (is var(d) double) (narrow.is[double] var(d)) 0.0:double))
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (x:int, d:obj=1:int) -> double {nothrow unique}
-  (+:double (call name(double) var(x)) (if (is var(d) double) (narrow.is[double] var(d)) 0.0:double))
+  (+:double (proven-convert[double] var(x)) (if (is var(d) double) (narrow.is[double] var(d)) 0.0:double))
 ```
 
 ## Variadic function and bound method adapted to Java SAM exercise maxArity restIndex branch

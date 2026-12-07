@@ -28,7 +28,7 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
   (def i 0:int)
   (while (<:bool var(i) var(n))
     (block
-      (set a += (+:double (call name(double) (+:int (call-method var(mc).pm var(n)) (call-method var(fmc).pm var(n)))) (jcall Math.sin 0.0:double)))
+      (set a += (+:double (proven-convert[double] (+:int (call-method var(mc).pm var(n)) (call-method var(fmc).pm var(n)))) (jcall Math.sin 0.0:double)))
       (set i += 1:int)))
   var(a)
 ```
@@ -40,10 +40,10 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
   (def a 0.0:double)
   (def i 0:int)
   (block
-    (def $licm0 (+:int (+:int var(n) var(n)) 4:int))
+    (def $licm0 (+:double (proven-convert[double] (+:int (+:int var(n) var(n)) 4:int)) 0.0:double))
     (while (<:bool var(i) var(n))
       (block
-        (set a += (+:double (call name(double) var($licm0)) 0.0:double))
+        (set a += var($licm0))
         (set i += 1:int))))
   var(a)
 ```
@@ -56,10 +56,10 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
   (def i 0:int)
   (block
     (def $cse0 (+:int var(n) 2:int))
-    (def $licm0 (+:int var($cse0) var($cse0)))
+    (def $licm0 (+:double (proven-convert[double] (+:int var($cse0) var($cse0))) 0.0:double))
     (while (<:bool var(i) var(n))
       (block
-        (set a += (+:double (call name(double) var($licm0)) 0.0:double))
+        (set a += var($licm0))
         (set i += 1:int))))
   var(a)
 ```
@@ -141,7 +141,7 @@ fn run (n:int, x:int) -> double {pure unique}
     (block
       (def s (core-new list 1:int))
       (def r (array-new OF 1:int 2:int))
-      (set a += (+:double (call name(double) (+:int (call-fn bm (move var(s))) (call-fn bf (freeze (move var(r)))))) (call-fn bigSink (widen[double] (+:int var(x) 1:int)))))
+      (set a += (+:double (proven-convert[double] (+:int (call-fn bm (move var(s))) (call-fn bf (freeze (move var(r)))))) (call-fn bigSink (widen[double] (+:int var(x) 1:int)))))
       (set i += 1:int)))
   var(a)
 ```
@@ -160,7 +160,7 @@ fn run (n:int, x:int) -> double {pure unique}
       (block
         (def s#1 (core-new list 1:int))
         (def r (array-new OF 1:int 2:int))
-        (set a += (+:double (call name(double) (+:int (block
+        (set a += (+:double (proven-convert[double] (+:int (block
                   (def s#2 (move var(s#1)))
                   (jcall List.size var(s#2))) (block
                   (def s#3 (freeze (move var(r))))
@@ -178,7 +178,7 @@ fn run (n:int, x:int) -> double {pure unique}
     (block
       (def s#1 (core-new list 1:int))
       (def r (array-new OF 1:int 2:int))
-      (set a += (+:double (call name(double) (+:int (block
+      (set a += (+:double (proven-convert[double] (+:int (block
                 (def s#2 (move var(s#1)))
                 (jcall List.size var(s#2))) (block
                 (def s#3 (freeze (move var(r))))

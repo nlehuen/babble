@@ -107,14 +107,14 @@ print(double(bad))
 Not a double: "xyz"
 ```
 
-## Error: Type error: expected any, got any?
+## Error: No applicable overload of double for (any?)
 
 ```babble
 print(double(dynOpt(null)))
 ```
 
 ```error
-Type error: expected any, got any?
+No applicable overload of double for (any?): candidates are (value: byte | short | int | long | float | double), (value: any)
 ```
 
 ## Error: f is not callable
@@ -128,14 +128,14 @@ print(f())
 f is not callable
 ```
 
-## Error: Missing parameter: value
+## Error: No applicable overload of int for ()
 
 ```babble
 print(int())
 ```
 
 ```error
-Missing parameter: value
+No applicable overload of int for (): candidates are (value: byte | short | char | int), (value: any)
 ```
 
 ## Error: f is not callable (2)

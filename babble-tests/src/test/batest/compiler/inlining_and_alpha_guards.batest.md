@@ -350,23 +350,19 @@ assert(run(byte(2), 4, 1.5f))
 ```hir
 ;; hir -O0 fn=run
 fn run (b:byte, i:int, f:float) -> bool {pure unique}
-  (and (and (and (and (and (and (and (==:bool (call-fn wS var(b)) (call name(short) 2:int)) (==:bool (call-fn wS (call name(byte) 3:int)) (call name(short) 3:int))) (==:bool (call-fn wL var(i)) 5:long)) (==:bool (call-fn wL 5:int) 6:long)) (==:bool (call-fn wF var(i)) 5.5:float)) (==:bool (call-fn wF 2:int) 3.5:float)) (==:bool (call-fn wD var(f)) 2.0:double)) (==:bool (call-fn wD 2.5:float) 3.0:double))
+  (and (and (and (and (and (and (and (==:bool (call-fn wS var(b)) (convert.checked[short] 2:int)) (==:bool (call-fn wS (convert.checked[byte] 3:int)) (convert.checked[short] 3:int))) (==:bool (call-fn wL var(i)) 5:long)) (==:bool (call-fn wL 5:int) 6:long)) (==:bool (call-fn wF var(i)) 5.5:float)) (==:bool (call-fn wF 2:int) 3.5:float)) (==:bool (call-fn wD var(f)) 2.0:double)) (==:bool (call-fn wD 2.5:float) 3.0:double))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run (b:byte, i:int, f:float) -> bool {pure unique}
-  (and (and (and (and (and (and (and (==:bool (widen[short] var(b)) (call name(short) 2:int)) (==:bool (block
-                    (def x (call name(byte) 3:int))
-                    (widen[short] var(x))) (call name(short) 3:int))) true:bool) true:bool) true:bool) (==:bool (+:long (convert[long] var(i)) 1:long) 5:long)) (==:bool (+:float (convert[float] var(i)) 1.5:float) 5.5:float)) (==:bool (+:double (convert[double] var(f)) 0.5:double) 2.0:double))
+  (and (and (and (==:bool (widen[short] var(b)) 2:short) (==:bool (+:long (convert[long] var(i)) 1:long) 5:long)) (==:bool (+:float (convert[float] var(i)) 1.5:float) 5.5:float)) (==:bool (+:double (convert[double] var(f)) 0.5:double) 2.0:double))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (b:byte, i:int, f:float) -> bool {pure unique}
-  (and (and (and (and (==:bool (widen[short] var(b)) (call name(short) 2:int)) (==:bool (block
-              (def x (call name(byte) 3:int))
-              (widen[short] var(x))) (call name(short) 3:int))) (==:bool (+:long (convert[long] var(i)) 1:long) 5:long)) (==:bool (+:float (convert[float] var(i)) 1.5:float) 5.5:float)) (==:bool (+:double (convert[double] var(f)) 0.5:double) 2.0:double))
+  (and (and (and (==:bool (widen[short] var(b)) 2:short) (==:bool (+:long (convert[long] var(i)) 1:long) 5:long)) (==:bool (+:float (convert[float] var(i)) 1.5:float) 5.5:float)) (==:bool (+:double (convert[double] var(f)) 0.5:double) 2.0:double))
 ```
 
 ## InlinePass: widened single-stmt inline call and trailing-return callee
@@ -385,21 +381,21 @@ assert(run(3) == 6.0)
 ;; hir -O0 fn=run
 fn run (p:int) -> double {nothrow monotone unique}
   (def d (widen[double] (call-fn idI var(p))))
-  (+:double var(d) (call name(double) (call-fn idR var(p))))
+  (+:double var(d) (proven-convert[double] (call-fn idR var(p))))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run (p:int) -> double {nothrow monotone unique}
   (def d (widen[double] var(p)))
-  (+:double var(d) (call name(double) var(p)))
+  (+:double var(d) (proven-convert[double] var(p)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (p:int) -> double {nothrow monotone unique}
   (def d (widen[double] var(p)))
-  (+:double var(d) (call name(double) var(p)))
+  (+:double var(d) (proven-convert[double] var(p)))
 ```
 
 ## Canonical HIR golden: small-function inlining and dead-code elimination (-O0 vs -O1)

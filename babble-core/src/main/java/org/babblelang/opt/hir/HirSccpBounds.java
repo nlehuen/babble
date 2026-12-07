@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.IntBounds.CmpOp;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -1335,7 +1336,9 @@ final class HirSccpBounds {
             case HirExpr.Binary b ->
                     new HirExpr.Binary(
                             b.op(), b.left(), b.right(), b.leftText(), b.rightText(), newMeta);
-            case HirExpr.Convert cv -> new HirExpr.Convert(cv.operand(), cv.targetKind(), newMeta);
+            case HirExpr.Convert cv -> cv.withMeta(newMeta);
+            case HirExpr.ProvenConvert pv ->
+                    new HirExpr.ProvenConvert(pv.operand(), pv.targetKind(), newMeta);
             case HirExpr.Widen w -> new HirExpr.Widen(w.operand(), w.wideningRank(), newMeta);
             case HirExpr.ArrayOp op ->
                     new HirExpr.ArrayOp(
@@ -1695,15 +1698,24 @@ final class HirSccpBounds {
             boolean rewriting,
             int[] rewrites) {
         HirExpr.Convert cur =
-                (rewriting && op.expr() != cv.operand())
-                        ? new HirExpr.Convert(op.expr(), cv.targetKind(), cv.meta())
-                        : cv;
+                (rewriting && op.expr() != cv.operand()) ? cv.withOperand(op.expr()) : cv;
         HirExpr folded = HirConstFolder.tryFoldConvert(cur);
         if (folded != null) {
             Lat lat =
                     folded instanceof HirExpr.Const fc
                             ? Lat.ofConst(fc.value(), fc.meta().kind())
-                            : op.lat();
+                            : (IntBounds.isDiscreteIntegral(cv.targetKind())
+                                            && IntBounds.isDiscreteIntegral(
+                                                    cur.operand().meta().kind())
+                                            && op.lat().boundsFor(cur.operand().meta().kind())
+                                                    != null)
+                                    ? Lat.ofBounds(
+                                            IntBounds.convert(
+                                                    op.lat().boundsFor(cur.operand().meta().kind()),
+                                                    cur.operand().meta().kind(),
+                                                    cv.targetKind()),
+                                            cv.targetKind())
+                                    : op.lat();
             if (rewriting) {
                 rewrites[0]++;
                 return new HirSccpPass.Eval(folded, lat);
@@ -1713,15 +1725,13 @@ final class HirSccpBounds {
         if (op.lat().isConst() && cv.targetKind().isPrimitive()) {
             HirExpr sFold =
                     HirConstFolder.tryFoldConvert(
-                            new HirExpr.Convert(
+                            cur.withOperand(
                                     new HirExpr.Const(
                                             op.lat().value(),
-                                            ExprMeta.of(cv.meta().line(), op.lat().kind())),
-                                    cv.targetKind(),
-                                    cv.meta()));
+                                            ExprMeta.of(cv.meta().line(), op.lat().kind()))));
             if (sFold instanceof HirExpr.Const fc) {
                 Lat lat = Lat.ofConst(fc.value(), fc.meta().kind());
-                if (rewriting && HirPurity.isPureNothrowTerminating(cur, module)) {
+                if (rewriting && HirPurity.isPureNothrowTerminating(cur.operand(), module)) {
                     rewrites[0]++;
                     return new HirSccpPass.Eval(fc, lat);
                 }
@@ -1732,9 +1742,103 @@ final class HirSccpBounds {
                 && IntBounds.isDiscreteIntegral(cur.operand().meta().kind())) {
             IntBounds ob = op.lat().boundsFor(cur.operand().meta().kind());
             if (ob != null) {
-                IntBounds cb = IntBounds.convert(ob, cur.operand().meta().kind(), cv.targetKind());
-                HirExpr annotated = attachBounds(cur, cb, cv.targetKind(), rewriting);
-                return new HirSccpPass.Eval(annotated, Lat.ofBounds(cb, cv.targetKind()));
+                if (cur.isChecked()
+                        && cur.meta().wideningRank() < 0
+                        && cur.meta().checkedType() == null
+                        && ob.min() >= IntBounds.minValue(cv.targetKind())
+                        && ob.max() <= IntBounds.maxValue(cv.targetKind())) {
+                    IntBounds pb =
+                            IntBounds.convert(ob, cur.operand().meta().kind(), cv.targetKind());
+                    HirExpr.ProvenConvert pv =
+                            new HirExpr.ProvenConvert(
+                                    cur.operand(),
+                                    cv.targetKind(),
+                                    cur.meta()
+                                            .withEffects(EffectSet.EMPTY)
+                                            .withBounds(pb)
+                                            .withWideningRank(-1));
+                    HirExpr foldedPv = HirConstFolder.tryFoldProvenConvert(pv);
+                    HirExpr outExpr = foldedPv != null ? foldedPv : pv;
+                    Lat lat = Lat.ofBounds(pb, cv.targetKind());
+                    if (rewriting) {
+                        rewrites[0]++;
+                        return new HirSccpPass.Eval(outExpr, lat);
+                    }
+                    return new HirSccpPass.Eval(cur, lat);
+                }
+                IntBounds cb =
+                        cur.isChecked()
+                                ? IntBounds.meet(ob, IntBounds.full(cv.targetKind()))
+                                : IntBounds.convert(
+                                        ob, cur.operand().meta().kind(), cv.targetKind());
+                if (cb != null) {
+                    HirExpr annotated = attachBounds(cur, cb, cv.targetKind(), rewriting);
+                    return new HirSccpPass.Eval(annotated, Lat.ofBounds(cb, cv.targetKind()));
+                }
+            }
+        }
+        return new HirSccpPass.Eval(cur, Lat.BOTTOM);
+    }
+
+    static HirSccpPass.Eval evalProvenConvertOp(
+            HirExpr.ProvenConvert pv,
+            HirSccpPass.Eval op,
+            HirModule module,
+            boolean rewriting,
+            int[] rewrites) {
+        HirExpr.ProvenConvert cur =
+                (rewriting && op.expr() != pv.operand())
+                        ? new HirExpr.ProvenConvert(op.expr(), pv.targetKind(), pv.meta())
+                        : pv;
+        HirExpr folded = HirConstFolder.tryFoldProvenConvert(cur);
+        if (folded != null) {
+            Lat lat;
+            if (folded instanceof HirExpr.Const fc) {
+                lat = Lat.ofConst(fc.value(), fc.meta().kind());
+            } else if (IntBounds.isDiscreteIntegral(pv.targetKind())
+                    && IntBounds.isDiscreteIntegral(cur.operand().meta().kind())
+                    && op.lat().boundsFor(cur.operand().meta().kind()) != null) {
+                lat =
+                        Lat.ofBounds(
+                                IntBounds.convert(
+                                        op.lat().boundsFor(cur.operand().meta().kind()),
+                                        cur.operand().meta().kind(),
+                                        pv.targetKind()),
+                                pv.targetKind());
+            } else {
+                lat = Lat.BOTTOM;
+            }
+            if (rewriting) {
+                rewrites[0]++;
+                return new HirSccpPass.Eval(folded, lat);
+            }
+            return new HirSccpPass.Eval(cur, lat);
+        }
+        if (op.lat().isConst()) {
+            HirExpr sFold =
+                    HirConstFolder.tryFoldProvenConvert(
+                            new HirExpr.ProvenConvert(
+                                    new HirExpr.Const(
+                                            op.lat().value(),
+                                            ExprMeta.of(pv.meta().line(), op.lat().kind())),
+                                    pv.targetKind(),
+                                    pv.meta()));
+            if (sFold instanceof HirExpr.Const fc) {
+                Lat lat = Lat.ofConst(fc.value(), fc.meta().kind());
+                if (rewriting && HirPurity.isPureNothrowTerminating(cur.operand(), module)) {
+                    rewrites[0]++;
+                    return new HirSccpPass.Eval(fc, lat);
+                }
+                return new HirSccpPass.Eval(cur, lat);
+            }
+        }
+        if (IntBounds.isDiscreteIntegral(pv.targetKind())
+                && IntBounds.isDiscreteIntegral(cur.operand().meta().kind())) {
+            IntBounds ob = op.lat().boundsFor(cur.operand().meta().kind());
+            if (ob != null) {
+                IntBounds cb = IntBounds.convert(ob, cur.operand().meta().kind(), pv.targetKind());
+                HirExpr annotated = attachBounds(cur, cb, pv.targetKind(), rewriting);
+                return new HirSccpPass.Eval(annotated, Lat.ofBounds(cb, pv.targetKind()));
             }
         }
         return new HirSccpPass.Eval(cur, Lat.BOTTOM);

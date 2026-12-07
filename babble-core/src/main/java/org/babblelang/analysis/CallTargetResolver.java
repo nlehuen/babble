@@ -400,8 +400,10 @@ final class CallTargetResolver {
 
             Type calleeType = calleeExpr.type();
             if (unwrappedCallee instanceof TypedExpr.CoreTypeRef ctr
-                    && ctr.refKind() == TypedExpr.CoreRefKind.SCALAR) {
-                return evalCoreConversionCall(resType, ev.exprs);
+                    && ctr.refKind() == TypedExpr.CoreRefKind.SCALAR
+                    && "string".equals(ctr.name())
+                    && calleeType == BuiltinAxioms.current().builtins().get("string")) {
+                return evalStringConversionCall(ev.exprs);
             }
             if (isImportCall(call, unwrappedCallee)) {
                 return evalImportCall(call, resType);
@@ -604,30 +606,13 @@ final class CallTargetResolver {
         return null;
     }
 
-    private EvalResult evalCoreConversionCall(Type target, TypedExpr[] argExprs) {
+    private EvalResult evalStringConversionCall(TypedExpr[] argExprs) {
         if (argExprs.length != 1) {
             return EvalResult.EMPTY_CONST_SHARED;
         }
         Type src = w.effectiveType(argExprs[0]);
-        if (target == Type.STRING) {
-            w.applyEffects(ec.javaResolver.toStringProfile(src));
-            w.flow.recordActiveTryUnwinds();
-            return EvalResult.EMPTY_CONST_SHARED;
-        }
-        boolean isTotalNumericWidening =
-                Type.isNumericScalar(src)
-                        && Type.isNumericScalar(target)
-                        && Type.numericRank(src) <= Type.numericRank(target);
-        boolean isTotalCharWidening =
-                src == Type.CHAR
-                        && (target == Type.INT
-                                || target == Type.LONG
-                                || target == Type.FLOAT
-                                || target == Type.DOUBLE);
-        if (target != src && !isTotalNumericWidening && !isTotalCharWidening) {
-            w.accum.nothrow = false;
-            w.flow.recordActiveTryUnwinds();
-        }
+        w.applyEffects(ec.javaResolver.toStringProfile(src));
+        w.flow.recordActiveTryUnwinds();
         return EvalResult.EMPTY_CONST_SHARED;
     }
 

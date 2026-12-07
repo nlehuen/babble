@@ -246,7 +246,8 @@ public final class HirPredicateReorderPass implements HirPass {
             case HirExpr.Binary b -> 1 + exprCost(b.left()) + exprCost(b.right());
             case HirExpr.Logic l -> 1 + exprCost(l.left()) + exprCost(l.right());
             case HirExpr.Is i -> 1 + exprCost(i.left());
-            case HirExpr.Convert cv -> 1 + exprCost(cv.operand());
+            case HirExpr.Convert cv -> (cv.isChecked() ? 2 : 1) + exprCost(cv.operand());
+            case HirExpr.ProvenConvert pv -> 1 + exprCost(pv.operand());
             case HirExpr.Widen w -> 1 + exprCost(w.operand());
             default -> 2;
         };

@@ -712,7 +712,7 @@ fn matchFold () -> double {pure unique}
   (def d
     (match 9:long
       (case 1:long (block 1:int))
-      (else x (block (call name(int) var(x))))))
+      (else x (block (convert.checked[int] var(x))))))
   (+:double (+:double (+:double var(a) (convert[double] var(b))) (convert[double] var(c))) (convert[double] var(d)))
 ```
 
@@ -722,18 +722,14 @@ fn matchFold () -> double {pure unique}
   (def d
     (block
       (def x 9:long)
-      (call name(int) 9:long)))
+      9:int))
   (+:double 25.0:double (convert[double] var(d)))
 ```
 
 ```hir
 ;; hir -O2 fn=matchFold
 fn matchFold () -> double {pure unique}
-  (def d
-    (block
-      (def x 9:long)
-      (call name(int) 9:long)))
-  (+:double 25.0:double (convert[double] var(d)))
+  34.0:double
 ```
 
 ## Constant match with guarded range, double, and bool patterns

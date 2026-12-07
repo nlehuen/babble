@@ -326,7 +326,7 @@ assert(run(3, true) == 12.5 and run(3, false) == 18.5)
 ```hir
 ;; hir -O0 fn=run
 fn run (p:int, fl:bool) -> double {pure unique}
-  (+:double (call-fn widen var(p)) (call name(double) (+:int (call-fn choose var(fl) var(p) 9:int) (call-fn sum2 (core-new list 1:int 2:int)))))
+  (+:double (call-fn widen var(p)) (proven-convert[double] (+:int (call-fn choose var(fl) var(p) 9:int) (call-fn sum2 (core-new list 1:int 2:int)))))
 ```
 
 ```hir
@@ -334,26 +334,21 @@ fn run (p:int, fl:bool) -> double {pure unique}
 fn run (p:int, fl:bool) -> double {pure unique}
   (block
     (def $try0 (+:double (convert[double] var(p)) 0.5:double))
-    (def $try1
-      (block
-        (def $try2 name(double))
-        (def $try3
-          (block
-            (def $try4
-              (block
-                (if var(fl) (set y (box var(p))) (set y (box 9:int)))
-                (nonnull var(y))))
-            (def $try5
-              (block
-                (def xs (core-new list 1:int 2:int))
-                (def s 0:int)
-                (for e in var(xs)
-                  (block
-                    (def d (*:int var(e) 2:int))
-                    (set s += var(d))))
-                var(s)))
-            (+:int var($try4) var($try5))))
-        (call var($try2) var($try3))))
+    (def $try1 (proven-convert[double] (block
+          (def $try2
+            (block
+              (if var(fl) (set y (box var(p))) (set y (box 9:int)))
+              (nonnull var(y))))
+          (def $try3
+            (block
+              (def xs (core-new list 1:int 2:int))
+              (def s 0:int)
+              (for e in var(xs)
+                (block
+                  (def d (*:int var(e) 2:int))
+                  (set s += var(d))))
+              var(s)))
+          (+:int var($try2) var($try3)))))
     (+:double var($try0) var($try1)))
 ```
 
@@ -362,26 +357,21 @@ fn run (p:int, fl:bool) -> double {pure unique}
 fn run (p:int, fl:bool) -> double {pure unique}
   (block
     (def $try0 (+:double (convert[double] var(p)) 0.5:double))
-    (def $try1
-      (block
-        (def $try2 name(double))
-        (def $try3
-          (block
-            (def $try4
-              (block
-                (if var(fl) (set y (box var(p))) (set y (box 9:int)))
-                (nonnull var(y))))
-            (def $try5
-              (block
-                (def xs (core-new list 1:int 2:int))
-                (def s 0:int)
-                (for e in var(xs)
-                  (block
-                    (def d (*:int var(e) 2:int))
-                    (set s += var(d))))
-                var(s)))
-            (+:int var($try4) var($try5))))
-        (call var($try2) var($try3))))
+    (def $try1 (proven-convert[double] (block
+          (def $try2
+            (block
+              (if var(fl) (set y (box var(p))) (set y (box 9:int)))
+              (nonnull var(y))))
+          (def $try3
+            (block
+              (def xs (core-new list 1:int 2:int))
+              (def s 0:int)
+              (for e in var(xs)
+                (block
+                  (def d (*:int var(e) 2:int))
+                  (set s += var(d))))
+              var(s)))
+          (+:int var($try2) var($try3)))))
     (+:double var($try0) var($try1)))
 ```
 

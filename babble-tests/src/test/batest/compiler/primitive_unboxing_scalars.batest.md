@@ -17,25 +17,25 @@ assert(mix(byte(2), short(3), 4, 100L, 2.5f, 1.0, 'B', true) == 0.0)
 ```hir
 ;; hir -O0 fn=mix
 fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow unique}
-  (def sl (+:long (+:long (+:long var(l) (call name(long) var(i))) (call name(long) var(b))) (call name(long) var(s))))
-  (def sf (+:float var(f) (call name(float) var(i))))
-  (if (and var(ok) (==:bool var(c) 'A')) (block (+:double (+:double (call name(double) var(sl)) (call name(double) var(sf))) var(d))) (block 0.0:double))
+  (def sl (+:long (+:long (+:long var(l) (proven-convert[long] var(i))) (proven-convert[long] var(b))) (proven-convert[long] var(s))))
+  (def sf (+:float var(f) (proven-convert[float] var(i))))
+  (if (and var(ok) (==:bool var(c) 'A')) (block (+:double (+:double (proven-convert[double] var(sl)) (proven-convert[double] var(sf))) var(d))) (block 0.0:double))
 ```
 
 ```hir
 ;; hir -O1 fn=mix
 fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow unique}
-  (def sl (+:long (+:long (+:long var(l) (call name(long) var(i))) (call name(long) var(b))) (call name(long) var(s))))
-  (def sf (+:float var(f) (call name(float) var(i))))
-  (if (and var(ok) (==:bool var(c) 'A')) (+:double (+:double (call name(double) var(sl)) (call name(double) var(sf))) var(d)) 0.0:double)
+  (def sl (+:long (+:long (+:long var(l) (proven-convert[long] var(i))) (proven-convert[long] var(b))) (proven-convert[long] var(s))))
+  (def sf (+:float var(f) (proven-convert[float] var(i))))
+  (if (and var(ok) (==:bool var(c) 'A')) (+:double (+:double (proven-convert[double] var(sl)) (proven-convert[double] var(sf))) var(d)) 0.0:double)
 ```
 
 ```hir
 ;; hir -O2 fn=mix
 fn mix (b:byte, s:short, i:int, l:long, f:float, d:double, c:char, ok:bool) -> double {nothrow unique}
-  (def sl (+:long (+:long (+:long var(l) (call name(long) var(i))) (call name(long) var(b))) (call name(long) var(s))))
-  (def sf (+:float var(f) (call name(float) var(i))))
-  (if (and var(ok) (==:bool var(c) 'A')) (+:double (+:double (call name(double) var(sl)) (call name(double) var(sf))) var(d)) 0.0:double)
+  (def sl (+:long (+:long (+:long var(l) (proven-convert[long] var(i))) (proven-convert[long] var(b))) (proven-convert[long] var(s))))
+  (def sf (+:float var(f) (proven-convert[float] var(i))))
+  (if (and var(ok) (==:bool var(c) 'A')) (+:double (+:double (proven-convert[double] var(sl)) (proven-convert[double] var(sf))) var(d)) 0.0:double)
 ```
 
 ## Unboxed unary negation and arithmetic on narrow/wide primitives (parameterized against -O1 folding)
@@ -58,7 +58,7 @@ fn negMix (b:byte, s:short, l:long, f:float) -> double {nothrow unique}
   (def ns (neg (convert[int] var(s))))
   (def nl (+:long (neg var(l)) 10:long))
   (def nf (+:float (neg var(f)) 1.5:float))
-  (+:double (+:double (call name(double) (+:int var(nb) var(ns))) (call name(double) (+:long var(l) var(nl)))) (call name(double) (+:float var(f) var(nf))))
+  (+:double (+:double (proven-convert[double] (+:int var(nb) var(ns))) (proven-convert[double] (+:long var(l) var(nl)))) (proven-convert[double] (+:float var(f) var(nf))))
 ```
 
 ```hir
@@ -68,7 +68,7 @@ fn negMix (b:byte, s:short, l:long, f:float) -> double {nothrow unique}
   (def ns (neg (convert[int] var(s))))
   (def nl (-:long 10:long var(l)))
   (def nf (+:float (neg var(f)) 1.5:float))
-  (+:double (+:double (call name(double) (+:int var(nb) var(ns))) (call name(double) (+:long var(l) var(nl)))) (call name(double) (+:float var(f) var(nf))))
+  (+:double (+:double (proven-convert[double] (+:int var(nb) var(ns))) (proven-convert[double] (+:long var(l) var(nl)))) (proven-convert[double] (+:float var(f) var(nf))))
 ```
 
 ```hir
@@ -77,7 +77,7 @@ fn negMix (b:byte, s:short, l:long, f:float) -> double {nothrow unique}
   (def nb (neg (convert[int] var(b))))
   (def ns (neg (convert[int] var(s))))
   (def nf (+:float (neg var(f)) 1.5:float))
-  (+:double (+:double (call name(double) (+:int var(nb) var(ns))) (call name(double) 10:long)) (call name(double) (+:float var(f) var(nf))))
+  (+:double (+:double (proven-convert[double] (+:int var(nb) var(ns))) 10.0:double) (proven-convert[double] (+:float var(f) var(nf))))
 ```
 
 ## Parameterized against -O1 folding to exercise unboxed byte/short truthiness
@@ -180,7 +180,7 @@ assert(h.sum(1L) == 2017L and h.f == 3.5f and h.c == 'Z')
 class H (b:byte, s:short, l:long, f:float, c:char)
   (def sum (fn-ref H.sum))
   fn H.sum (x:long) -> long {nothrow unique}
-    (+:long (+:long (+:long (get-this-field l) var(x)) (call name(long) (get-this-field b))) (call name(long) (get-this-field s)))
+    (+:long (+:long (+:long (get-this-field l) var(x)) (proven-convert[long] (get-this-field b))) (proven-convert[long] (get-this-field s)))
 ```
 
 ```hir
@@ -188,7 +188,7 @@ class H (b:byte, s:short, l:long, f:float, c:char)
 class H (b:byte, s:short, l:long, f:float, c:char)
   (def sum (fn-ref H.sum))
   fn H.sum (x:long) -> long {nothrow unique}
-    (+:long (+:long (+:long (get-this-field l) var(x)) (call name(long) (get-this-field b))) (call name(long) (get-this-field s)))
+    (+:long (+:long (+:long (get-this-field l) var(x)) (proven-convert[long] (get-this-field b))) (proven-convert[long] (get-this-field s)))
 ```
 
 ## Case 9

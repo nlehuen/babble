@@ -184,7 +184,9 @@ fn run (er:obj) -> int {volatile unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (er:obj) -> int {volatile unique}
-  (call-method var(er).getThrow)
+  (block
+    (if (<:bool (get-field var(er).v) 0:int) (throw (jnew BabbleException "neg")))
+    (get-field var(er).v))
   (def a 0:int)
   (def i 0:int)
   (block

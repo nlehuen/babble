@@ -453,8 +453,12 @@ final class HirEmitter {
             case HirExpr.Literally l -> emitStmt(l.body());
             case HirExpr.Narrow n -> emitStmt(n.operand());
             case HirExpr.Convert cv
-                    when cv.targetKind() == PrimitiveKind.NONE && cv.meta().checkedType() == null ->
+                    when !cv.isChecked()
+                            && cv.targetKind() == PrimitiveKind.NONE
+                            && cv.meta().checkedType() == null ->
                     emitStmt(cv.operand());
+            case HirExpr.ProvenConvert pv when pv.meta().checkedType() == null ->
+                    emitStmt(pv.operand());
             case HirExpr.Widen w
                     when w.operand().meta().kind().isPrimitive()
                             && w.meta().checkedType() == null ->
@@ -475,7 +479,8 @@ final class HirEmitter {
                 || expr instanceof HirExpr.Freeze
                 || expr instanceof HirExpr.Literally
                 || expr instanceof HirExpr.Narrow
-                || expr instanceof HirExpr.Convert
+                || (expr instanceof HirExpr.Convert cv && !cv.isChecked())
+                || expr instanceof HirExpr.ProvenConvert
                 || expr instanceof HirExpr.Widen
                 || expr instanceof HirExpr.TypeApply)) {
             ctx.activeLineOverride = debugEmitter.emitExprLocation(expr, ctx);
@@ -565,7 +570,8 @@ final class HirEmitter {
             case HirExpr.Freeze f -> emitAndWiden(f.operand());
             case HirExpr.Literally l -> emitAndWiden(l.body());
             case HirExpr.Narrow n -> emitAndWiden(n.operand());
-            case HirExpr.Convert cv -> emitAs(cv.operand(), cv.targetKind());
+            case HirExpr.Convert cv -> emitConvert(cv);
+            case HirExpr.ProvenConvert pv -> emitProvenConvert(pv);
             case HirExpr.Widen w -> {
                 emitAndWiden(w.operand());
                 widenStackRank(w.wideningRank());
@@ -594,6 +600,151 @@ final class HirEmitter {
 
     void emitBoxed(HirExpr expr) {
         emitAs(expr, PrimitiveKind.NONE);
+    }
+
+    private void emitProvenConvert(HirExpr.ProvenConvert pv) {
+        PrimitiveKind from = pv.operand().meta().kind();
+        PrimitiveKind to = pv.targetKind();
+        emitAs(pv.operand(), from);
+        emitRawPrimitiveConvert(ctx.mv, from, to);
+        ctx.stackKind = to;
+        if (pv.meta().checkedType() != null) {
+            controlOps.checkType(pv.meta().checkedType());
+        }
+    }
+
+    private void emitConvert(HirExpr.Convert cv) {
+        if (!cv.isChecked()) {
+            emitAs(cv.operand(), cv.targetKind());
+            return;
+        }
+        PrimitiveKind from = cv.operand().meta().kind();
+        PrimitiveKind to = cv.targetKind();
+        emitAs(cv.operand(), from);
+        ConstantPool.pushString(ctx.mv, cv.checkedArgText());
+        ctx.line(cv.meta().line());
+        String methodName = "check" + convSuffix(from) + "To" + convSuffix(to);
+        String methodDesc = "(" + jvmDescriptor(from) + "Ljava/lang/String;)" + jvmDescriptor(to);
+        ctx.mv.visitMethodInsn(
+                INVOKESTATIC,
+                "org/babblelang/runtime/jvm/natives/ConvertFunction",
+                methodName,
+                methodDesc,
+                false);
+        ctx.stackKind = to;
+        if (cv.meta().checkedType() != null) {
+            controlOps.checkType(cv.meta().checkedType());
+        }
+    }
+
+    private static String convSuffix(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE -> "Byte";
+            case SHORT -> "Short";
+            case INT -> "Int";
+            case LONG -> "Long";
+            case FLOAT -> "Float";
+            case DOUBLE -> "Double";
+            case CHAR -> "Char";
+            case BOOL -> "Bool";
+            case NONE -> throw new IllegalArgumentException("Expected primitive kind");
+        };
+    }
+
+    private static void emitRawPrimitiveConvert(
+            MethodVisitor mv, PrimitiveKind from, PrimitiveKind to) {
+        if (from == to) {
+            return;
+        }
+        switch (from) {
+            case BYTE, SHORT, INT, CHAR -> {
+                switch (to) {
+                    case BYTE -> mv.visitInsn(I2B);
+                    case SHORT -> {
+                        if (from != PrimitiveKind.BYTE) {
+                            mv.visitInsn(I2S);
+                        }
+                    }
+                    case CHAR -> mv.visitInsn(I2C);
+                    case INT -> {}
+                    case LONG -> mv.visitInsn(I2L);
+                    case FLOAT -> mv.visitInsn(I2F);
+                    case DOUBLE -> mv.visitInsn(I2D);
+                    default ->
+                            throw new IllegalStateException(
+                                    "Unsupported ProvenConvert " + from + " -> " + to);
+                }
+            }
+            case LONG -> {
+                switch (to) {
+                    case BYTE -> {
+                        mv.visitInsn(L2I);
+                        mv.visitInsn(I2B);
+                    }
+                    case SHORT -> {
+                        mv.visitInsn(L2I);
+                        mv.visitInsn(I2S);
+                    }
+                    case CHAR -> {
+                        mv.visitInsn(L2I);
+                        mv.visitInsn(I2C);
+                    }
+                    case INT -> mv.visitInsn(L2I);
+                    case FLOAT -> mv.visitInsn(L2F);
+                    case DOUBLE -> mv.visitInsn(L2D);
+                    default ->
+                            throw new IllegalStateException(
+                                    "Unsupported ProvenConvert " + from + " -> " + to);
+                }
+            }
+            case FLOAT -> {
+                switch (to) {
+                    case BYTE -> {
+                        mv.visitInsn(F2I);
+                        mv.visitInsn(I2B);
+                    }
+                    case SHORT -> {
+                        mv.visitInsn(F2I);
+                        mv.visitInsn(I2S);
+                    }
+                    case CHAR -> {
+                        mv.visitInsn(F2I);
+                        mv.visitInsn(I2C);
+                    }
+                    case INT -> mv.visitInsn(F2I);
+                    case LONG -> mv.visitInsn(F2L);
+                    case DOUBLE -> mv.visitInsn(F2D);
+                    default ->
+                            throw new IllegalStateException(
+                                    "Unsupported ProvenConvert " + from + " -> " + to);
+                }
+            }
+            case DOUBLE -> {
+                switch (to) {
+                    case BYTE -> {
+                        mv.visitInsn(D2I);
+                        mv.visitInsn(I2B);
+                    }
+                    case SHORT -> {
+                        mv.visitInsn(D2I);
+                        mv.visitInsn(I2S);
+                    }
+                    case CHAR -> {
+                        mv.visitInsn(D2I);
+                        mv.visitInsn(I2C);
+                    }
+                    case INT -> mv.visitInsn(D2I);
+                    case LONG -> mv.visitInsn(D2L);
+                    case FLOAT -> mv.visitInsn(D2F);
+                    default ->
+                            throw new IllegalStateException(
+                                    "Unsupported ProvenConvert " + from + " -> " + to);
+                }
+            }
+            default ->
+                    throw new IllegalStateException(
+                            "Unsupported ProvenConvert " + from + " -> " + to);
+        }
     }
 
     void convertStack(PrimitiveKind from, PrimitiveKind to) {
@@ -1057,9 +1208,11 @@ final class HirEmitter {
             popOn(mv, ctx.stackKind);
         }
         String enumJvm =
-                e.classId() >= 0 && classGens.containsKey(e.classId())
-                        ? classGens.get(e.classId()).name
-                        : resolveEnumJvmName(e.typeId());
+                e.externalEnumJvmName() != null
+                        ? e.externalEnumJvmName()
+                        : (e.classId() >= 0 && classGens.containsKey(e.classId())
+                                ? classGens.get(e.classId()).name
+                                : resolveEnumJvmName(e.typeId()));
         mv.visitFieldInsn(GETSTATIC, enumJvm, e.constantName(), "L" + enumJvm + ";");
         ctx.stackKind = PrimitiveKind.NONE;
     }

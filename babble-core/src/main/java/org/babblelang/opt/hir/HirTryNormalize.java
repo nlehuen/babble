@@ -775,6 +775,7 @@ public final class HirTryNormalize {
             case HirExpr.Literally l -> containsTryOrLoop(l.body());
             case HirExpr.Narrow n -> containsTryOrLoop(n.operand());
             case HirExpr.Convert cv -> containsTryOrLoop(cv.operand());
+            case HirExpr.ProvenConvert pv -> containsTryOrLoop(pv.operand());
             case HirExpr.Widen w -> containsTryOrLoop(w.operand());
         };
     }

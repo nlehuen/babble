@@ -35,7 +35,7 @@ fn RV.run (n:int) -> double {pure unique}
   (def k 0:int)
   (while (<:bool var(k) var(n))
     (block
-      (set r += (+:double (+:double (call name(double) (jcall String.length (jcall String.trim (+:obj (+:obj "  " (get-this-field s)) "  ")))) (as (get-this-field a) double|double|)) (/:double (+:double (get-this-field d) 1.0:double) 2.0:double)))
+      (set r += (+:double (+:double (proven-convert[double] (jcall String.length (jcall String.trim (+:obj (+:obj "  " (get-this-field s)) "  ")))) (as (get-this-field a) double|double|)) (/:double (+:double (get-this-field d) 1.0:double) 2.0:double)))
       (set k += 1:int)))
   var(r)
 ```
@@ -51,7 +51,7 @@ fn RV.run (n:int) -> double {pure unique}
     (def $licm2 (/:double (+:double (get-this-field d) 1.0:double) 2.0:double))
     (while (<:bool var(k) var(n))
       (block
-        (set r += (+:double (+:double (call name(double) (jcall String.length (jcall String.trim var($licm0)))) (as var($licm1) double|double|)) var($licm2)))
+        (set r += (+:double (+:double (proven-convert[double] (jcall String.length (jcall String.trim var($licm0)))) (as var($licm1) double|double|)) var($licm2)))
         (set k += 1:int))))
   var(r)
 ```
@@ -67,7 +67,7 @@ fn RV.run (n:int) -> double {pure unique}
     (def $licm2 (/:double (+:double (get-this-field d) 1.0:double) 2.0:double))
     (while (<:bool var(k) var(n))
       (block
-        (set r += (+:double (+:double (call name(double) (jcall String.length (jcall String.trim var($licm0)))) (as var($licm1) double|double|)) var($licm2)))
+        (set r += (+:double (+:double (proven-convert[double] (jcall String.length (jcall String.trim var($licm0)))) (as var($licm1) double|double|)) var($licm2)))
         (set k += 1:int))))
   var(r)
 ```
@@ -244,7 +244,7 @@ fn run (b:byte) -> int {nothrow unique}
       (block
         (set a += (+:int (block
               (def v#1 (widen[short] var($licm0)))
-              (def r#1 (if var(mf) (call name(int) var(v#1)) 0:int))
+              (def r#1 (if var(mf) (proven-convert[int] var(v#1)) 0:int))
               var(r#1)) (block
               (def v#2 (widen[int] var($licm1)))
               (def r#2 (if var(mf) var(v#2) 0:int))
@@ -264,7 +264,7 @@ fn run (b:byte) -> int {nothrow unique}
     (block
       (set a += (+:int (block
             (def v#1 (widen[short] var(b)))
-            (def r#1 (if var(mf) (call name(int) var(v#1)) 0:int))
+            (def r#1 (if var(mf) (proven-convert[int] var(v#1)) 0:int))
             var(r#1)) (block
             (def v#2 (widen[int] var(b)))
             (def r#2 (if var(mf) var(v#2) 0:int))

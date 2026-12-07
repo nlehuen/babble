@@ -268,7 +268,7 @@ assert(run(1) == "1:2:3:4:true:A:ok")
 ```hir
 ;; hir -O0 fn=run
 fn run (k:int) -> obj {pure unique}
-  (def p (record-new Pack (call name(byte) var(k)) (call name(short) (+:int var(k) 1:int)) (+:int var(k) 2:int) (call name(long) (+:int var(k) 3:int)) (call name(float) var(k)) (call name(double) var(k)) (>:bool var(k) 0:int) 'A' "ok"))
+  (def p (record-new Pack (convert.checked[byte] var(k)) (convert.checked[short] (+:int var(k) 1:int)) (+:int var(k) 2:int) (proven-convert[long] (+:int var(k) 3:int)) (proven-convert[float] var(k)) (proven-convert[double] var(k)) (>:bool var(k) 0:int) 'A' "ok"))
   (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" (get-field var(p).b)) ":") (get-field var(p).s)) ":") (get-field var(p).i)) ":") (get-field var(p).l)) ":") (get-field var(p).z)) ":") (get-field var(p).c)) ":") (get-field var(p).t))
 ```
 
@@ -276,12 +276,10 @@ fn run (k:int) -> obj {pure unique}
 ;; hir -O1 fn=run
 fn run (k:int) -> obj {pure unique}
   (block
-    (def $sr_p_0 (call name(byte) var(k)))
-    (def $sr_p_1 (call name(short) (+:int var(k) 1:int)))
+    (def $sr_p_0 (convert.checked[byte] var(k)))
+    (def $sr_p_1 (convert.checked[short] (+:int var(k) 1:int)))
     (def $sr_p_2 (+:int var(k) 2:int))
-    (def $sr_p_3 (call name(long) (+:int var(k) 3:int)))
-    (call name(float) var(k))
-    (call name(double) var(k))
+    (def $sr_p_3 (proven-convert[long] (+:int var(k) 3:int)))
     (def $sr_p_6 (>:bool var(k) 0:int))
     (def $sr_p_7 'A')
     (def $sr_p_8 "ok"))
@@ -292,12 +290,10 @@ fn run (k:int) -> obj {pure unique}
 ;; hir -O2 fn=run
 fn run (k:int) -> obj {pure unique}
   (block
-    (def $sr_p_0 (call name(byte) var(k)))
-    (def $sr_p_1 (call name(short) (+:int var(k) 1:int)))
+    (def $sr_p_0 (convert.checked[byte] var(k)))
+    (def $sr_p_1 (convert.checked[short] (+:int var(k) 1:int)))
     (def $sr_p_2 (+:int var(k) 2:int))
-    (def $sr_p_3 (call name(long) (+:int var(k) 3:int)))
-    (call name(float) var(k))
-    (call name(double) var(k))
+    (def $sr_p_3 (proven-convert[long] (+:int var(k) 3:int)))
     (def $sr_p_6 (>:bool var(k) 0:int))
     (def $sr_p_8 "ok"))
   (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj (+:obj "" var($sr_p_0)) ":") var($sr_p_1)) ":") var($sr_p_2)) ":") var($sr_p_3)) ":") var($sr_p_6)) ":") 'A') ":ok")
@@ -364,7 +360,7 @@ fn run () -> double {pure unique}
   (def s 0.0:double)
   (for i in (core-new list 1:int 2:int 3:int)
     (block
-      (def v (record-new Vec3 (call name(double) var(i)) 1.0:double 0.0:double))
+      (def v (record-new Vec3 (proven-convert[double] var(i)) 1.0:double 0.0:double))
       (set s (+:double (+:double var(s) (get-field var(v).x)) (get-field var(v).y)))))
   (try
     (block
@@ -385,7 +381,7 @@ fn run () -> double {pure unique}
   (for i in (core-new list 1:int 2:int 3:int)
     (block
       (block
-        (def $sr_v_0 (call name(double) var(i)))
+        (def $sr_v_0 (proven-convert[double] var(i)))
         (def $sr_v_1 1.0:double)
         (def $sr_v_2 0.0:double))
       (set s (+:double (+:double var(s) var($sr_v_0)) var($sr_v_1)))))
@@ -411,7 +407,7 @@ fn run () -> double {pure unique}
   (for i in (core-new list 1:int 2:int 3:int)
     (block
       (block
-        (def $sr_v_0 (call name(double) var(i)))
+        (def $sr_v_0 (proven-convert[double] var(i)))
         (def $sr_v_2 0.0:double))
       (set s (+:double (+:double var(s) var($sr_v_0)) 1.0:double))))
   (try
@@ -446,21 +442,21 @@ fn run () -> double {nothrow unique}
   (def a (get-field (record-new vec_mod$ba$C0$ExtVec 2.0:double 5.0:double).x))
   (def b (get-field (freeze (record-new Vec3 3.0:double 4.0:double 5.0:double)).y))
   (def h (record-new Holder (core-new list 1:int) 7:int))
-  (+:double (+:double var(a) var(b)) (call name(double) (get-field (move var(h)).count)))
+  (+:double (+:double var(a) var(b)) (proven-convert[double] (get-field (move var(h)).count)))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
   (def h (record-new Holder (core-new list 1:int) 7:int))
-  (+:double 6.0:double (call name(double) (get-field (move var(h)).count)))
+  (+:double 6.0:double (proven-convert[double] (get-field (move var(h)).count)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
   (def h (record-new Holder (core-new list 1:int) 7:int))
-  (+:double 6.0:double (call name(double) (get-field (move var(h)).count)))
+  (+:double 6.0:double (proven-convert[double] (get-field (move var(h)).count)))
 ```
 
 ## SROA with freeze/move RHS, non-candidate param copy, non-record call, and one-armed if
@@ -485,7 +481,7 @@ fn r (p:obj, fl:bool) -> double {nothrow unique}
   (def c var(p))
   (def d (call-fn mk 1.0:double))
   (if var(fl) (block (call name(discard) (get-field var(a).x))))
-  (+:double (+:double (+:double (get-field var(a).y) (call name(double) (get-field var(b).count))) (get-field var(c).x)) (get-field var(d).x))
+  (+:double (+:double (+:double (get-field var(a).y) (proven-convert[double] (get-field var(b).count))) (get-field var(c).x)) (get-field var(d).x))
 ```
 
 ```hir
@@ -502,7 +498,7 @@ fn r (p:obj, fl:bool) -> double {nothrow unique}
   (block
     (def $sr_d_0 28.0:double)
     (def $sr_d_2 0.0:double))
-  (+:double (+:double (+:double var($sr_a_1) (call name(double) var($sr_b_1))) (get-field var(c).x)) var($sr_d_0))
+  (+:double (+:double (+:double var($sr_a_1) (proven-convert[double] var($sr_b_1))) (get-field var(c).x)) var($sr_d_0))
 ```
 
 ```hir
@@ -511,7 +507,7 @@ fn r (p:obj, fl:bool) -> double {nothrow unique}
   (block
     (core-new list 1:int)
     (def $sr_h_1 4:int))
-  (+:double (+:double (+:double 2.0:double (call name(double) 4:int)) (get-field var(p).x)) 28.0:double)
+  (+:double (+:double 6.0:double (get-field var(p).x)) 28.0:double)
 ```
 
 ## Projection beta-reduction with primitive widening (int -> double) and value-used local record def
@@ -532,17 +528,17 @@ assert(r() == 10.0)
 fn r () -> double {nothrow unique}
   (def x (widen[double] (get-field (record-new P 3:int (widen[double] 4:int)).a)))
   (def y (get-field (record-new P 3:int (widen[double] 4:int)).b))
-  (+:double (+:double var(x) var(y)) (call name(double) (get-field (call-fn mk).a)))
+  (+:double (+:double var(x) var(y)) (proven-convert[double] (get-field (call-fn mk).a)))
 ```
 
 ```hir
 ;; hir -O1 fn=r
 fn r () -> double {nothrow unique}
-  (+:double 7.0:double (call name(double) (get-field (block (def p (record-new P 3:int 4.0:double))).a)))
+  (+:double 7.0:double (proven-convert[double] (get-field (block (def p (record-new P 3:int 4.0:double))).a)))
 ```
 
 ```hir
 ;; hir -O2 fn=r
 fn r () -> double {nothrow unique}
-  (+:double 7.0:double (call name(double) (get-field (block (def p (record-new P 3:int 4.0:double))).a)))
+  (+:double 7.0:double (proven-convert[double] (get-field (block (def p (record-new P 3:int 4.0:double))).a)))
 ```

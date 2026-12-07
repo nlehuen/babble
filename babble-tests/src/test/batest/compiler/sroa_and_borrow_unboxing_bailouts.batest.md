@@ -43,7 +43,7 @@ fn run (n:int, k:int) -> double {pure unique}
   (def w1 (get-field (record-new P var(n) (widen[double] var(k))).b))
   (def w2 (+:double (convert[double] (get-field (record-new P var(n) (widen[double] var(k))).a)) 1.5:double))
   (def bx (get-field (record-new AnyBox (box var(n))).v))
-  (+:double (+:double var(w1) var(w2)) (call name(double) (as var(bx) int|int|)))
+  (+:double (+:double var(w1) var(w2)) (proven-convert[double] (as var(bx) int|int|)))
 ```
 
 ```hir
@@ -52,7 +52,7 @@ fn run (n:int, k:int) -> double {pure unique}
   (def w1 (widen[double] var(k)))
   (def w2 (+:double (convert[double] var(n)) 1.5:double))
   (def bx (box var(n)))
-  (+:double (+:double var(w1) var(w2)) (call name(double) (as var(bx) int|int|)))
+  (+:double (+:double var(w1) var(w2)) (proven-convert[double] (as var(bx) int|int|)))
 ```
 
 ```hir
@@ -62,7 +62,7 @@ fn run (n:int, k:int) -> double {pure unique}
     (def $cse0 (widen[double] var(k)))
     (def w1 var($cse0))
     (def w2 (+:double (convert[double] var(n)) 1.5:double)))
-  (+:double (+:double var(w1) var(w2)) (call name(double) var(n)))
+  (+:double (+:double var(w1) var(w2)) (proven-convert[double] var(n)))
 ```
 
 ## Projection beta-reduction and SROA with impure, local, and anonymous record class refs
@@ -89,7 +89,7 @@ fn run () -> double {io}
   (def R (class-ref R))
   (def c (get-field (record-new class 10:int 20:int).x))
   (call name(assert) (==:bool (jcall StringBuilder.toString var(log)) "CS"))
-  (+:double (+:double var(a) (get-field var(v).x)) (call name(double) (+:int (get-field (record-new R 3:int).k) var(c))))
+  (+:double (+:double var(a) (get-field var(v).x)) (proven-convert[double] (+:int (get-field (record-new R 3:int).k) var(c))))
 ```
 
 ```hir
@@ -110,7 +110,7 @@ fn run () -> double {io}
     (def $sr_v_2 6.0:double))
   (class-ref R)
   (call name(assert) (==:bool (jcall StringBuilder.toString var(log)) "CS"))
-  (+:double (+:double var(a) var($sr_v_0)) (call name(double) 13:int))
+  (+:double (+:double var(a) var($sr_v_0)) 13.0:double)
 ```
 
 ```hir
@@ -129,7 +129,7 @@ fn run () -> double {io}
     (def $sr_v_2 6.0:double))
   (class-ref R)
   (call name(assert) (==:bool (jcall StringBuilder.toString var(log)) "CS"))
-  (+:double 6.0:double (call name(double) 13:int))
+  19.0:double
 ```
 
 ## Projection beta-reduction on cross-module record via local and impure module receivers
@@ -508,7 +508,7 @@ fn work (a:obj, b:obj) -> double {pure unique}
   (def xs (core-new list var(a)))
   (def h (record-new Holder (core-new list 1:int) 2:int))
   (def h2 (move var(h)))
-  (set tmp (box (+:double (+:double (get-field var(a).x) (get-field var(b).y)) (call name(double) (+:int (get-field var(h2).count) (jcall List.size var(xs)))))))
+  (set tmp (box (+:double (+:double (get-field var(a).x) (get-field var(b).y)) (proven-convert[double] (+:int (get-field var(h2).count) (jcall List.size var(xs)))))))
   (try
     (block
       (if (<:bool (nonnull var(tmp)) 0.0:double) (box (block (call name(assert) false:bool))))
@@ -526,7 +526,7 @@ fn work (a:obj, b:obj) -> double {pure unique}
     (core-new list 1:int)
     (def $sr_h_1 2:int))
   (block (def $sr_h2_1 var($sr_h_1)))
-  (set tmp (box (+:double (+:double (get-field var(a).x) (get-field var(b).y)) (call name(double) (+:int var($sr_h2_1) (jcall List.size var(xs)))))))
+  (set tmp (box (+:double (+:double (get-field var(a).x) (get-field var(b).y)) (proven-convert[double] (+:int var($sr_h2_1) (jcall List.size var(xs)))))))
   (try
     (block
       (if (<:bool (nonnull var(tmp)) 0.0:double) (box (call name(assert) false:bool)))
@@ -545,7 +545,7 @@ fn work (a:obj, b:obj) -> double {pure unique}
     (block
       (core-new list 1:int)
       (def $sr_h_1 2:int))
-    (set tmp (box (+:double (+:double var($cse0) (get-field var(b).y)) (call name(double) (+:int 2:int (jcall List.size var(xs))))))))
+    (set tmp (box (+:double (+:double var($cse0) (get-field var(b).y)) (proven-convert[double] (+:int 2:int (jcall List.size var(xs))))))))
   (try
     (block
       (if (<:bool (nonnull var(tmp)) 0.0:double) (box (call name(assert) false:bool)))

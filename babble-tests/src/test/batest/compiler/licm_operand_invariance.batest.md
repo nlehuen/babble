@@ -164,8 +164,8 @@ fn run (b:byte, raw:obj) -> double {pure unique}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:double (call-fn bigSink (as var(b) double|double|)) (call name(double) (+:int (+:int (+:int (call-fn bigInt name(topRO)) (call-fn bigInt (block
-                      (def t (call name(int) var(b)))
+      (set a += (+:double (call-fn bigSink (as var(b) double|double|)) (proven-convert[double] (+:int (+:int (+:int (call-fn bigInt name(topRO)) (call-fn bigInt (block
+                      (def t (proven-convert[int] var(b)))
                       var(t)))) (call-fn bigInt (as var(raw) int|int|))) (jcall String.length (jcall String.trim "  hi  "))))))
       (set k += 1:int)))
   var(a)
@@ -176,19 +176,21 @@ fn run (b:byte, raw:obj) -> double {pure unique}
 fn run (b:byte, raw:obj) -> double {pure unique}
   (def a 0.0:double)
   (def k 0:int)
-  (while (<:bool var(k) 2:int)
-    (block
-      (set a += (+:double (block
-            (def x#1 (as var(b) double|double|))
-            var(x#1)) (call name(double) (+:int (+:int (+:int 4:int (block
-                    (def x#2
-                      (block
-                        (def t (call name(int) var(b)))
-                        var(t)))
-                    var(x#2))) (block
-                  (def x#3 (as var(raw) int|int|))
-                  var(x#3))) 2:int))))
-      (set k += 1:int)))
+  (block
+    (def $licm0 (+:int (block
+          (def x#1
+            (block
+              (def t (proven-convert[int] var(b)))
+              var(t)))
+          var(x#1)) 4:int))
+    (while (<:bool var(k) 2:int)
+      (block
+        (set a += (+:double (block
+              (def x#2 (as var(b) double|double|))
+              var(x#2)) (proven-convert[double] (+:int (+:int var($licm0) (block
+                    (def x#3 (as var(raw) int|int|))
+                    var(x#3))) 2:int))))
+        (set k += 1:int))))
   var(a)
 ```
 
@@ -201,10 +203,10 @@ fn run (b:byte, raw:obj) -> double {pure unique}
     (block
       (set a += (+:double (block
             (def x#1 (as var(b) double|double|))
-            var(x#1)) (call name(double) (+:int (+:int (+:int 4:int (block
+            var(x#1)) (proven-convert[double] (+:int (+:int (+:int 4:int (block
                     (def x#2
                       (block
-                        (def t (call name(int) var(b)))
+                        (def t (proven-convert[int] var(b)))
                         var(t)))
                     var(x#2))) (block
                   (def x#3 (as var(raw) int|int|))

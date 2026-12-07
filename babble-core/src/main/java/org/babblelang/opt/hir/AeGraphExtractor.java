@@ -762,8 +762,16 @@ final class AeGraphExtractor {
                                 state,
                                 nextVarId,
                                 rewrites);
-                yield new HirExpr.Convert(
-                        op, n.kind(), wantMeta.withKind(n.kind()).withWideningRank(-1));
+                ExprMeta convMeta = wantMeta.withKind(n.kind()).withWideningRank(-1);
+                boolean implicitCompatible =
+                        ck == PrimitiveKind.NONE
+                                || n.kind() == PrimitiveKind.NONE
+                                || (ck.numericRank() >= 0
+                                        && n.kind().numericRank() >= 0
+                                        && ck.numericRank() <= n.kind().numericRank());
+                yield implicitCompatible
+                        ? new HirExpr.Convert(op, n.kind(), convMeta)
+                        : new HirExpr.ProvenConvert(op, n.kind(), convMeta);
             }
             case WIDEN -> {
                 PrimitiveKind ck = inferChildKind(state.graph.find(n.child(0)), state);

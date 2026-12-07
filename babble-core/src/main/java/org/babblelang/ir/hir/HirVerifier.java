@@ -604,6 +604,31 @@ public final class HirVerifier {
                                     + " != targetKind "
                                     + cv.targetKind());
                 }
+                if (cv.isChecked()
+                        && (!cv.targetKind().isPrimitive()
+                                || !cv.operand().meta().kind().isPrimitive())) {
+                    throw new IllegalStateException(
+                            "HirVerifier: checked Convert requires primitive operand & target: "
+                                    + cv);
+                }
+            }
+            case HirExpr.ProvenConvert pv -> {
+                if (pv.targetKind() == null || !pv.targetKind().isPrimitive()) {
+                    throw new IllegalStateException(
+                            "HirVerifier: ProvenConvert requires primitive targetKind: " + pv);
+                }
+                verifyExpr(module, pv.operand(), enclosingFunctionId, loopDepth, vars);
+                if (!pv.operand().meta().kind().isPrimitive()) {
+                    throw new IllegalStateException(
+                            "HirVerifier: ProvenConvert requires primitive operand: " + pv);
+                }
+                if (pv.meta().kind() != pv.targetKind()) {
+                    throw new IllegalStateException(
+                            "HirVerifier: ProvenConvert meta kind "
+                                    + pv.meta().kind()
+                                    + " != targetKind "
+                                    + pv.targetKind());
+                }
             }
             case HirExpr.Widen w -> {
                 if (w.wideningRank() < 1 || w.wideningRank() > 5) {

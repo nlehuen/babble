@@ -246,7 +246,7 @@ assert(checkDet((array of int).of(1, 2), "abc", true) == 7)
 ;; hir -O0 fn=checkDet
 fn checkDet (arr:obj, s:obj, flag:bool) -> int {pure unique}
   (def a (call-fn bigClamp (call-fn bigClamp (if (and var(flag) true:bool) (block (+:int (array-op SIZE var(arr)) (jcall String.length var(s)))) (block (call (type-apply name(idT)) 1:int))))))
-  (def b (jcall Math.abs (jcall Math.abs (call name(int) (as (array-op SIZE var(arr)) double|double|)))))
+  (def b (jcall Math.abs (jcall Math.abs (convert.checked[int] (as (array-op SIZE var(arr)) double|double|)))))
   (+:int var(a) var(b))
 ```
 
@@ -258,7 +258,7 @@ fn checkDet (arr:obj, s:obj, flag:bool) -> int {pure unique}
       (def x (if (and var(flag) true:bool) (+:int (array-op SIZE var(arr)) (jcall String.length var(s))) (call (type-apply name(idT)) 1:int)))
       (def r (if (<:bool var(x) 0:int) 0:int var(x)))
       var(r)))
-  (def b (jcall Math.abs (call name(int) (as (array-op SIZE var(arr)) double|double|))))
+  (def b (jcall Math.abs (convert.checked[int] (as (array-op SIZE var(arr)) double|double|))))
   (+:int var(a) var(b))
 ```
 
@@ -270,6 +270,6 @@ fn checkDet (arr:obj, s:obj, flag:bool) -> int {pure unique}
       (def x (if var(flag) (+:int (array-op SIZE var(arr)) (jcall String.length var(s))) (call (type-apply name(idT)) 1:int)))
       (def r (if (<:bool var(x) 0:int) 0:int var(x)))
       var(r)))
-  (def b (jcall Math.abs (call name(int) (as (array-op SIZE var(arr)) double|double|))))
+  (def b (jcall Math.abs (convert.checked[int] (as (array-op SIZE var(arr)) double|double|))))
   (+:int var(a) var(b))
 ```

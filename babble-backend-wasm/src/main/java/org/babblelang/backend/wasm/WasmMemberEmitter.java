@@ -367,8 +367,11 @@ public final class WasmMemberEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
+        boolean hasClassRef =
+                rn.classRef() != null
+                        && !(rn.classRef() instanceof HirExpr.Const cst && cst.value() == null);
         if (ci.perEvalVTable()) {
-            if (rn.classRef() != null) {
+            if (hasClassRef) {
                 fe.emitBoxed(rn.classRef());
                 if (rn.classRefIsInstance()) {
                     // Another record of the same evaluation (this(...) in a record method).
@@ -381,7 +384,7 @@ public final class WasmMemberEmitter {
             } else {
                 c.globalGet(ci.vtableGlobalIdx).refAsNonNull();
             }
-        } else if (rn.classRef() != null && !calls.isGuaranteedDefinedPureRef(rn.classRef())) {
+        } else if (hasClassRef && !calls.isGuaranteedDefinedPureRef(rn.classRef())) {
             fe.emitVoid(rn.classRef());
         }
         for (HirVar cv : ci.hir.capturedVars()) {

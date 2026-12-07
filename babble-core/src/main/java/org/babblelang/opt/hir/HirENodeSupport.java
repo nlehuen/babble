@@ -378,7 +378,11 @@ final class HirENodeSupport {
                 HirExpr src =
                         u instanceof HirExpr.Widen w
                                 ? w.operand()
-                                : (u instanceof HirExpr.Convert cv ? cv.operand() : null);
+                                : u instanceof HirExpr.ProvenConvert pv
+                                        ? pv.operand()
+                                        : (u instanceof HirExpr.Convert cv && !cv.isChecked()
+                                                ? cv.operand()
+                                                : null);
                 if (src != null && u.meta().wideningRank() < 0 && src.meta().wideningRank() < 0) {
                     PrimitiveKind sk = src.meta().kind();
                     PrimitiveKind dk = u.meta().kind();

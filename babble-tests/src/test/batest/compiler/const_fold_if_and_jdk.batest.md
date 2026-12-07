@@ -28,30 +28,24 @@ assert(f())
 ;; hir -O0 fn=f
 fn f () -> bool {pure unique}
   (def e (if false:bool (box (block 1:int))))
-  (def s (if true:bool (widen[short] (block (call name(byte) 7:int))) (block (call name(short) 8:int))))
-  (def i (if true:bool (widen[int] (block (call name(short) 7:int))) (block 8:int)))
+  (def s (if true:bool (widen[short] (block (convert.checked[byte] 7:int))) (block (convert.checked[short] 8:int))))
+  (def i (if true:bool (widen[int] (block (convert.checked[short] 7:int))) (block 8:int)))
   (def l (if true:bool (block 9:long) (block 10:long)))
-  (def fl (if false:bool (block 1.0:float) (block (call name(float) 4:int))))
+  (def fl (if false:bool (block 1.0:float) (block (proven-convert[float] 4:int))))
   (def d (if true:bool (widen[double] (block 5:int)) (block 6.5:double)))
-  (and (and (and (and (and (==:bool var(e) null) (==:bool var(s) (call name(short) 7:int))) (==:bool var(i) 7:int)) (==:bool var(l) 9:long)) (==:bool var(fl) 4.0:float)) (==:bool var(d) 5.0:double))
+  (and (and (and (and (and (==:bool var(e) null) (==:bool var(s) (convert.checked[short] 7:int))) (==:bool var(i) 7:int)) (==:bool var(l) 9:long)) (==:bool var(fl) 4.0:float)) (==:bool var(d) 5.0:double))
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f () -> bool {pure unique}
-  (def s (widen[short] (call name(byte) 7:int)))
-  (def i (widen[int] (call name(short) 7:int)))
-  (def fl (call name(float) 4:int))
-  (and (and (and (and (and (==:bool null null) (==:bool var(s) (call name(short) 7:int))) true:bool) true:bool) (==:bool var(i) 7:int)) (==:bool var(fl) 4.0:float))
+  (and (and (and (and (and (==:bool null null) true:bool) true:bool) true:bool) true:bool) true:bool)
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f () -> bool {pure unique}
-  (def s (widen[short] (call name(byte) 7:int)))
-  (def i (widen[int] (call name(short) 7:int)))
-  (def fl (call name(float) 4:int))
-  (and (and (and (==:bool null null) (==:bool var(s) (call name(short) 7:int))) (==:bool var(i) 7:int)) (==:bool var(fl) 4.0:float))
+  (==:bool null null)
 ```
 
 ## Constant if-pruning with folded arithmetic branches and multi-statement blocks

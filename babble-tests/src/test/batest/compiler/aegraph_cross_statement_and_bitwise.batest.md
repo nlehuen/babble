@@ -261,7 +261,7 @@ assert(shiftLaws(7, 10L) == 98L)
 fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
   (def s1 (+:int (+:int (+:int (+:int (+:int (+:int (<<:int var(x) 0:int) (>>:int var(x) 0:int)) (>>>:int var(x) 0:int)) (<<:int var(x) 32:int)) (<<:int 0:int var(x))) (>>:int 0:int var(x))) (>>>:int 0:int var(x))))
   (def s2 (+:long (+:long (+:long (+:long (+:long (+:long (<<:long var(lx) 0:int) (>>:long var(lx) 0:int)) (>>>:long var(lx) 0:int)) (<<:long var(lx) 64:int)) (&:long var(lx) -1:long)) (|:long var(lx) 0:long)) (^:long var(lx) 0:long)))
-  (+:long (call name(long) var(s1)) var(s2))
+  (+:long (proven-convert[long] var(s1)) var(s2))
 ```
 
 ```hir
@@ -269,7 +269,7 @@ fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
 fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
   (def s1 (+:int var(x) (+:int var(x) (+:int var(x) var(x)))))
   (def s2 (+:long (+:long (+:long (+:long (+:long (+:long var(lx) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)))
-  (+:long (call name(long) var(s1)) var(s2))
+  (+:long (proven-convert[long] var(s1)) var(s2))
 ```
 
 ```hir
@@ -277,7 +277,7 @@ fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
 fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
   (def s1 (+:int (+:int (+:int var(x) var(x)) var(x)) var(x)))
   (def s2 (+:long (+:long (+:long (+:long (+:long (+:long var(lx) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)))
-  (+:long (call name(long) var(s1)) var(s2))
+  (+:long (proven-convert[long] var(s1)) var(s2))
 ```
 
 ## Boolean bitwise identities (`&`, `|`, `^`)
@@ -440,7 +440,7 @@ fn convChain (b:byte, x:int) -> double {pure unique}
   (def d (widen[double] var(l)))
   (def boxed (box var(x)))
   (def back (as var(boxed) int|int|))
-  (+:double var(d) (call name(double) var(back)))
+  (+:double var(d) (proven-convert[double] var(back)))
 ```
 
 ```hir
@@ -452,7 +452,7 @@ fn convChain (b:byte, x:int) -> double {pure unique}
   (def d (widen[double] var(l)))
   (def boxed (box var(x)))
   (def back (as var(boxed) int|int|))
-  (+:double var(d) (call name(double) var(back)))
+  (+:double var(d) (proven-convert[double] var(back)))
 ```
 
 ```hir
@@ -460,7 +460,7 @@ fn convChain (b:byte, x:int) -> double {pure unique}
 fn convChain (b:byte, x:int) -> double {pure unique}
   (def l (widen[long] var(b)))
   (def d (widen[double] var(l)))
-  (+:double var(d) (call name(double) var(x)))
+  (+:double var(d) (proven-convert[double] var(x)))
 ```
 
 ## Cascading int and bool constant folding after algebraic identities

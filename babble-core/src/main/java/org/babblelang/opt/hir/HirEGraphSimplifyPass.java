@@ -427,6 +427,13 @@ public final class HirEGraphSimplifyPass implements HirPass {
                 return folded;
             }
         }
+        if (cur instanceof HirExpr.ProvenConvert pv) {
+            HirExpr folded = HirConstFolder.tryFoldProvenConvert(pv);
+            if (folded != null) {
+                rewrites[0]++;
+                return folded;
+            }
+        }
 
         // Short-circuit logic folding
         if (cur instanceof HirExpr.Logic l) {
