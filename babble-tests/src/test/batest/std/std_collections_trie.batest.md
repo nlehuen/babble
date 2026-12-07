@@ -5,7 +5,7 @@ Covers `Trie of V`, `MutableTrie of V`, `DaTrie of V`, `trie`, and `trieFrom`: C
 ```babble
 ;; babble preamble
 def col = import("std/collections")
-def throws = fn io (f: fn io (): any?): bool -> (var ok = false; try (f()) catch e then (ok = true); ok)
+def throws = fn io (f: fn io (): any?): bool -> (var ok = false; try (f()) catch _ then (ok = true); ok)
 def keysOf = fn (xs: Iterable of string): mut unique list of string -> (def out = list of string (); for k in xs then (out.add(k)); out)
 def eKeys = fn of V (xs: Iterable of (col.MapEntry of (string, V))): mut unique list of string -> (def out = list of string (); for e in xs then (out.add(e.key)); out)
 def eVals = fn of V (xs: Iterable of (col.MapEntry of (string, V))): mut unique list of V -> (def out = list of V (); for e in xs then (out.add(e.value)); out)

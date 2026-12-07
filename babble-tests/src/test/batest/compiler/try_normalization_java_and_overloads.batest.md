@@ -20,6 +20,10 @@ def run = fn io (s: string, f: bool): int -> (
 assert(run("8", false) == 16 and run("bad", true) == 6)
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (s:obj, f:bool) -> int {io}

@@ -274,6 +274,10 @@ def readThrough = fn (x: int): int -> (
 assert(readThrough(5) == 110 and readThrough(0) == 0)
 ```
 
+```stderr
+Warning: Mutable variable 'f' is never reassigned; declare it with 'def'
+```
+
 ```hir
 ;; hir -O0 fn=readThrough
 fn readThrough (x:int) -> int {pure unique}

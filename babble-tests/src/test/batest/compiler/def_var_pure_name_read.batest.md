@@ -96,6 +96,10 @@ def guardedLate = fn (f: bool): int -> (
 assert(sumLate() == 20 and guardedLate(true) == 20 and guardedLate(false) == -1)
 ```
 
+```stderr
+Warning: Unused catch variable 'e'
+```
+
 ```hir
 ;; hir -O0,-O1 fn=sumLate
 fn sumLate () -> int {nothrow unique}

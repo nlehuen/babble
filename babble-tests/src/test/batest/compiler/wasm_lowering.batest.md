@@ -160,7 +160,7 @@ assert(cleanup == 1)
 def caught = try (
     safeFinally(true)
     false
-) catch e: exception then (
+) catch _: exception then (
     true
 )
 assert(caught)

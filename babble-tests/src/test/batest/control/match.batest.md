@@ -322,6 +322,10 @@ def h = fn (v: long, n: int): string -> (
 assert(h(1, 2) == "below" and h(5, 2) == "in" and h(9, 2) == "above")
 ```
 
+```stderr
+Warning: Expression of type int ('n+1') is evaluated in 32-bit arithmetic before widening to long and may overflow
+```
+
 ## Guards, guard fallthrough, and guard-to-body narrowing
 
 ```babble

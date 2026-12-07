@@ -76,6 +76,10 @@ assert(not (d is IList))
 assert(java.lang.String == java.lang.String)
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('java.lang.String')
+```
+
 ## Error: java.lang.NullPointerException
 
 ```babble
@@ -94,7 +98,7 @@ def c = javax.swing.SwingConstants.CENTER
 def s = java.lang.String.valueOf(true)
 assert("" + int == "int")
 assert("" + double == "double")
-assert(STDOUT != null)
+assert(not same(STDOUT, null))
 assert(s == "true")
 assert(c == 0)
 assert("" + classof("hi") == "java.lang.String")
@@ -149,10 +153,15 @@ assert(a is IC and a is IP and a is java.lang.Runnable and not (a is IO))
 assert(Impl().c() == 42)
 ```
 
+```stderr
+Warning: Redundant type test: IC is always IP
+Warning: Redundant type test: IC is always java.lang.Runnable
+```
+
 ## Case 13
 
 ```babble
-def Impl = class (private def secret: int = 7, def pub: int = 3) ()
+def Impl = class (private def _secret: int = 7, def pub: int = 3) ()
 def Diff = class (def pub: int = 3) ()
 def Val = record (x: int) ()
 def inst = Impl()
@@ -196,7 +205,7 @@ def pCons = java.util.function.Consumer(fn io (p: java.awt.Point) -> ( seen = p.
 def Holder = class (def x: int) ()
 pCons.accept(java.awt.Point(9, 1))
 assert(seen == 9)
-assert(java.lang.String.valueOf(Holder) != null)
+assert(not same(java.lang.String.valueOf(Holder), null))
 ```
 
 ## Case 17
@@ -211,6 +220,10 @@ def b: any = true
 def s: any = "hi"
 assert(p is java.awt.Point and arr.size() == 2 and it.hasNext())
 assert(i is int and not (i is double) and d is double and b is bool and s is string)
+```
+
+```stderr
+Warning: Impossible type test: int can never be double
 ```
 
 ## Case 18

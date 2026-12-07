@@ -89,11 +89,18 @@ def B = class () ()
 def o1 = java.lang.StringBuilder("a")
 def o2 = java.lang.StringBuilder("a")
 assert(A == A)
-assert(A != B)
+def aCls: any = A
+def strCls: any = java.lang.String
+assert(aCls != B)
 assert(same(o1, o1))
 assert(not same(o1, o2))
 assert(java.lang.String == java.lang.String)
-assert(java.lang.String != java.lang.Integer)
+assert(strCls != java.lang.Integer)
+```
+
+```stderr
+Warning: Self-comparison using '==' ('A')
+Warning: Self-comparison using '==' ('java.lang.String')
 ```
 
 ## Case 9
@@ -216,16 +223,23 @@ assert(sum == 75)
 ## Case 21
 
 ```babble
-def A = class (x: int) ()
-def B = class (x: int) ()
+def A = class (_: int) ()
+def B = class (_: int) ()
 def a = A(1)
 def b = B(1)
+def aAny: any = a
+def strCls: any = java.lang.String
 assert(a == a)
-assert(a != b)
-assert(a != "x")
+assert(aAny != b)
+assert(aAny != "x")
 assert(java.lang.String == java.lang.String)
-assert(java.lang.String != java.lang.Integer)
-assert(java.lang.String != "s")
+assert(strCls != java.lang.Integer)
+assert(strCls != "s")
+```
+
+```stderr
+Warning: Self-comparison using '==' ('a')
+Warning: Self-comparison using '==' ('java.lang.String')
 ```
 
 ## Error: Type error: expected string, got Foo
@@ -320,6 +334,10 @@ def n: any? = null
 assert(a is double and b is bool and a is any and not (n is any))
 ```
 
+```stderr
+Warning: Redundant type test: double is always any
+```
+
 ## Case 30
 
 ```babble
@@ -332,6 +350,10 @@ def c: any = C(9)
 def jlTyped: java.util.List of any = java.util.ArrayList()
 def jl: any = jlTyped
 assert(c is I and c is C and c is java.lang.Runnable and jl is java.util.List)
+```
+
+```stderr
+Warning: Redundant type test: C is always java.lang.Runnable
 ```
 
 ## Error: Cannot cast to a function type

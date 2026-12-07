@@ -19,6 +19,10 @@ def arith = fn (x: int, y: int): int -> (
 )
 ```
 
+```stderr
+Warning: Identical operands on '-' ('y')
+```
+
 ```babble
 ;; babble equivalent fn=arith
 def arith = fn (x: int, y: int): int -> (
@@ -58,7 +62,7 @@ Exhibit [Z2.3](../../../../../docs/design/05-reference/bip045_the-optimization-z
 ```babble
 def combine = fn (x: int, name: string): string -> (
     def n = (x + 3) + 4
-    def m = (2 * n) * 5
+    def _ = (2 * n) * 5
     ("user" + ": ") + name + (" #" + "1")
 )
 ```
@@ -67,7 +71,7 @@ def combine = fn (x: int, name: string): string -> (
 ;; babble equivalent fn=combine
 def combine = fn (x: int, name: string): string -> (
     def n = x + 7
-    def m = n * 10
+    def _ = n * 10
     "user: " + name + " #1"
 )
 ```
@@ -82,6 +86,11 @@ Exhibit [Z2.4](../../../../../docs/design/05-reference/bip045_the-optimization-z
 def check = fn (a: int, b: int, s: string, x: double, flag: bool): bool -> (
     (s == s) and (x == x) and (not (not flag) == true) and not (a < b)
 )
+```
+
+```stderr
+Warning: Self-comparison using '==' ('s')
+Warning: Self-comparison using '==' ('x')
 ```
 
 ```babble

@@ -88,8 +88,8 @@ assert(rest9(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 55)
 
 ```babble
 def I9 = interface (def f: fn (int, int, int, int, int, int, int, int, int): int)
-def C9 = class (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, def i: int = 9) implements I9 (
-    def f = fn (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int): int -> (a + i + this.i)
+def C9 = class (_: int, _: int, _: int, _: int, _: int, _: int, _: int, _: int, def i: int = 9) implements I9 (
+    def f = fn (a: int, _: int, _: int, _: int, _: int, _: int, _: int, _: int, i: int): int -> (a + i + this.i)
 )
 def itf: I9 = C9(1, 2, 3, 4, 5, 6, 7, 8)
 assert(itf.f(1, 1, 1, 1, 1, 1, 1, 1, 2) == 12)

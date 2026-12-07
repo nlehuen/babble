@@ -515,7 +515,7 @@ Cannot move or consume this inside init
 ## Cannot pass this to unique sink inside init
 
 ```babble
-def consume = fn (x: mut unique any): bool -> (x != null)
+def consume = fn (x: mut unique any): bool -> (not same(x, null))
 def C = class (def x: int) (
     init (
         assert(consume(this))

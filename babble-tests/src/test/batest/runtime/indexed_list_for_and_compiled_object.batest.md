@@ -23,7 +23,7 @@ assert(sumLiteral() == 80)
 
 def empty = list of int ()
 var ran = false
-for x in empty then (ran = true)
+for _ in empty then (ran = true)
 assert(not ran)
 ```
 
@@ -90,7 +90,7 @@ def sub = l.subList(1, 3)
 var s = 0; for x in sub then (s += x); assert(s == 50)
 l.add(40)
 def f = fn (v: java.util.List of int): int -> (var n = 0; for e in v then (n += e); n)
-def cme = try (f(sub); false) catch e: java.util.ConcurrentModificationException then (true)
+def cme = try (f(sub); false) catch _: java.util.ConcurrentModificationException then (true)
 assert(cme)
 ```
 
@@ -104,7 +104,7 @@ def directAlias = fn (xs: list of int, ys: mut list of int) -> (
 var g = list(1, 2)
 def getG = fn io (): mut list of int -> (g)
 def threw = try (directAlias(getG(), getG()); false)
-    catch e: java.util.ConcurrentModificationException then (true)
+    catch _: java.util.ConcurrentModificationException then (true)
 assert(threw)
 ```
 
@@ -117,7 +117,7 @@ def push = fn (b: mut B, v: int) -> (b.b.add(v))
 def go = fn (b: mut B) -> (for x in b.a then (push(b, x)))
 def xs = list(1, 2)
 def threw = try (go(B(xs, xs)); false)
-    catch e: java.util.ConcurrentModificationException then (true)
+    catch _: java.util.ConcurrentModificationException then (true)
 assert(threw)
 ```
 

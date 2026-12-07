@@ -37,7 +37,7 @@ assert(has(7, array of int.of(7)) and not has(9, 1..3) and not has("x", 1..3))
 ## Arrays widen numbers, as array membership patterns do
 
 ```babble
-assert(3l in array of int.of(3) and 3 in array of double.of(3.0))
+assert(3L in array of int.of(3) and 3 in array of double.of(3.0))
 ```
 
 ## Precedence: below arithmetic and ranges, above not, and and or
@@ -48,6 +48,10 @@ assert(3l in array of int.of(3) and 3 in array of double.of(3.0))
 def x = 2
 assert(not x in 5..9 and x + 1 in 1..3 and x in 1..3 == true)
 assert(x in 1..3 and x not in 5..9 or false)
+```
+
+```stderr
+Warning: Add explicit parentheses to clarify precedence between 'and' and 'or'
 ```
 
 ## The tested value is evaluated before the container
@@ -119,7 +123,7 @@ Ranges, collections and maps compare with Java equality, so a `long` is never in
 
 ```babble
 def r = 2..5
-print(3l in r)
+print(3L in r)
 ```
 
 ```error
@@ -131,7 +135,7 @@ print(3l in r)
 
 ```babble
 def l = list of int(3)
-print(3l not in l)
+print(3L not in l)
 ```
 
 ```error

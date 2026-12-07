@@ -70,6 +70,11 @@ def caught = try (
 assert(caught == "bad port|root")
 ```
 
+```stderr
+Warning: Redundant type test: exception is always exception
+Warning: Redundant type test: exception is always java.lang.RuntimeException
+```
+
 ## assert(false, ...) throws core exception
 
 ```babble
@@ -222,7 +227,7 @@ def r = try (
     ) catch then (
         1
     )
-) catch e: java.lang.Error then (
+) catch _: java.lang.Error then (
     2
 )
 assert(r == 2)
@@ -352,6 +357,10 @@ def msg = try (f(); "none") catch e: exception then (e.getMessage())
 assert(msg == "inner-fail" and log == list("inner", "outer"))
 ```
 
+```stderr
+Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```
+
 ## break and continue unwind inner finally blocks without running outer finally
 
 ```babble
@@ -389,6 +398,10 @@ def info = try (
 assert(info == "primary|1|secondary")
 ```
 
+```stderr
+Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```
+
 ## Self-suppression guard: rethrowing the exact same Throwable in finally does not crash
 
 ```babble
@@ -405,6 +418,10 @@ def count = try (
 assert(count == 0)
 ```
 
+```stderr
+Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+```
+
 ## Finally throwing on normal exit propagates normally (no primary in flight)
 
 ```babble
@@ -419,6 +436,11 @@ def msg = try (
     e.getMessage()
 )
 assert(msg == "cleanup-fail")
+```
+
+```stderr
+Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
+Warning: Unreachable statement after diverging control flow
 ```
 
 ## Nested fn or inner loop inside finally may return / break locally
@@ -474,6 +496,10 @@ def info = try (
     "" + e.getMessage() + "|" + e.getSuppressed().get(0).getMessage()
 )
 assert(info == "from-catch|from-fin")
+```
+
+```stderr
+Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
 ```
 
 ## Error: Cannot return from a finally block

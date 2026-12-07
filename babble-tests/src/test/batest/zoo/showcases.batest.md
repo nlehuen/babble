@@ -54,7 +54,7 @@ def Vec2 = record (x: double, y: double) (
 
 def march = fn (n: int, k: double): double -> (
     var pos = Vec2(0.0, 0.0)
-    for i in 0..<n then (
+    for _ in 0..<n then (
         def step = Vec2(1.0, 2.0).scale(java.lang.Math.sqrt(k))
         pos = pos.plus(step)
     )
@@ -66,7 +66,7 @@ def march = fn (n: int, k: double): double -> (
 ;; hir -O0 fn=march
 fn march (n:int, k:double) -> double {nothrow unique}
   (def pos (record-new Vec2 0.0:double 0.0:double))
-  (for-range i ..< 0:int var(n)
+  (for-range _ ..< 0:int var(n)
     (block
       (def step (call-method (record-new Vec2 1.0:double 2.0:double).scale (jcall Math.sqrt var(k))))
       (set pos (call-method var(pos).plus var(step)))))
@@ -81,7 +81,7 @@ fn march (n:int, k:double) -> double {nothrow unique}
     (def $sr_pos_1 0.0:double))
   (block
     (def $licm0 (jcall Math.sqrt var(k)))
-    (for-range i ..< 0:int var(n)
+    (for-range _ ..< 0:int var(n)
       (block
         (block
           (def $sr_step_0 (*:double 1.0:double var($licm0)))
@@ -105,7 +105,7 @@ def march = fn (n: int, k: double): double -> (
     var pos_x = 0.0
     var pos_y = 0.0
     def licm0 = java.lang.Math.sqrt(k)
-    for i in 0..<n then (
+    for _ in 0..<n then (
         pos_x = pos_x + 1.0 * licm0
         pos_y = pos_y + 2.0 * licm0
     )

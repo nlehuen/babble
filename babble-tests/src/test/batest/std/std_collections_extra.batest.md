@@ -7,7 +7,7 @@ Covers `Deque`, `PriorityQueue` (including natural ordering across primitive typ
 def col = import("std/collections")
 def throws = fn io (f: fn io (): any?): bool -> (
     var ok = false
-    try (f()) catch e then (ok = true)
+    try (f()) catch _ then (ok = true)
     ok
 )
 ```

@@ -396,14 +396,14 @@ A `private` method, non-exported local/module-private helper function or nominal
 
 ```babble warn=W0019
 def math = import("std/math")
-1 + 2
+export def three = 1 + 2
 ```
 
 ### Fixed example
 
 ```babble ok
 def math = import("std/math")
-math.abs(-3)
+export def three = math.abs(-3)
 ```
 
 ## W0020: Unused or return-only generic type parameter

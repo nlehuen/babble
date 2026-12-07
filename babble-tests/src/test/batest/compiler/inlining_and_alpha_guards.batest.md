@@ -410,6 +410,10 @@ def caller = fn (x: int): int -> (
 assert(caller(5) == 21)
 ```
 
+```stderr
+Warning: Unreachable statement after diverging control flow
+```
+
 ```hir
 ;; hir -O0 fn=caller
 fn caller (x:int) -> int {nothrow unique}

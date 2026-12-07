@@ -25,7 +25,7 @@ def t = tuple(1, 2)
 def e = tuple(...t, 3).size()
 def g = tuple(bump(), 7).size() + tuple(bump(), 8).get(1)
 def idx = 4 + 5
-var oob = false; try (tuple(1, 2).get(idx)) catch err then (oob = true)
+var oob = false; try (tuple(1, 2).get(idx)) catch _ then (oob = true)
 assert(e == 3 and g == 10 and ticks == 2 and oob)
 ```
 

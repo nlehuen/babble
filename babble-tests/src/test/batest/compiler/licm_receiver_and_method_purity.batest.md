@@ -1,12 +1,12 @@
 # LICM Receiver Purity, Frozen Fields, and Method Calls
 
 References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
-Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
+try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def bigSink = fn nothrow (x: double): double -> (return x; x)
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
 
 ## LICM in for-loop (Logic, DIV, Block) and DCE of unused MakeOverloadSet
@@ -19,6 +19,10 @@ def run = fn (a: int, b: int, flag: bool, xs: list of int): double -> (
   acc
 )
 assert(run(10, 2, true, list(1, 2, 3)) == 57.0)
+```
+
+```stderr
+Warning: Unused function 'unusedOv'
 ```
 
 ```hir
@@ -59,7 +63,7 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
 ## HirPurity.isDeterministic: loop-invariant non-static String.length, If, FunctionRef, CoreCollectionRef
 
 ```babble
-def useRef = fn nothrow (f: fn nothrow (int): int, c: any): int -> (return f(1); 0)
+def useRef = fn nothrow (f: fn nothrow (int): int, _c: any): int -> (return f(1); 0)
 def run = fn (s: string, flag: bool, n: int): int -> (
   var i = 0; var acc = 0
   while i < n then (
@@ -69,6 +73,10 @@ def run = fn (s: string, flag: bool, n: int): int -> (
   acc
 )
 assert(run("abc", true, 3) == 18)
+```
+
+```stderr
+Warning: Unreachable statement after diverging control flow
 ```
 
 ```hir
@@ -255,7 +263,7 @@ def CR = record (x: int) (
         def cap = fn (): int -> (this.x)
         var a = 0; var i = 0
         while i < n then (
-            a += this.x + (fn nothrow (k: int): int -> (return k + 1; k))(n)
+            a += this.x + (fn nothrow (k: int): int -> (try (k + 1) finally ()))(n)
             i += 1
         )
         a + cap()

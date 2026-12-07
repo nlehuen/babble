@@ -95,7 +95,7 @@ def shift34 = fn (): int -> (
     var v31 = 0
     var v32 = 0
     var v33 = 1
-    for i in 0..40 then (
+    for _ in 0..40 then (
         v0 = v1
         v1 = v2
         v2 = v3
@@ -373,7 +373,7 @@ assert(g3(null, 0) == 0 and g3(Pt(3), 2) == 6)
 def Pt = record (x: int) ()
 def g4 = fn (p: Pt?, q: Pt?, n: int): int -> (
     var s = 0
-    for i in 0..<n then (
+    for _ in 0..<n then (
         if p != null and q != null then (s += p.x + q.x) else (return s)
     )
     s
@@ -461,7 +461,7 @@ def viaFn = fn (n: int): int -> (
 )
 def viaLoop = fn (n: int): int -> (
     var lim = 2; var acc = 0
-    for x in 0..n then (if x <= lim then (acc += x; for k in 0..<1 then (lim += 1)))
+    for x in 0..n then (if x <= lim then (acc += x; for _ in 0..<1 then (lim += 1)))
     acc
 )
 assert(viaFn(10) == 55 and viaLoop(10) == 55)
@@ -661,6 +661,12 @@ assert("a.b".split(".").size() == 0)
 for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) then (println("" + x))
 ```
 
+```stderr
+Warning: Floating-point literal loses precision as double: rounds to '4.9E-324'
+Warning: Floating-point literal loses precision as double: rounds to '9.9E-324'
+Warning: Floating-point literal loses precision as double: rounds to '9.9E-323'
+```
+
 ```stdout
 4.9E-324
 9.9E-324
@@ -673,7 +679,7 @@ for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) then (println("" +
 
 ```babble
 println("" + double("0x1p3") + " " + float("0X1.8P1") + " " + double("-0x.8p-1d"))
-println(try ("" + double("0x1.8")) catch e then ("ERR"))
+println(try ("" + double("0x1.8")) catch _ then ("ERR"))
 ```
 
 ```stdout
@@ -765,7 +771,7 @@ println(test(10))
 
 ```babble
 def a: any = (array of int).of(1, 2)
-def b: any = (array of long).of(1l, 2l)
+def b: any = (array of long).of(1L, 2L)
 def c: any = (array of any).of(1, 2)
 println("" + (a == b) + "," + (a == c))
 ```
@@ -800,7 +806,7 @@ println("" + s.indexOf(128512) + "," + s.lastIndexOf(128512))
 
 ```babble
 def a: list of any = list of any(1)
-def b: list of any = list of any(1l)
+def b: list of any = list of any(1L)
 println(a == b)
 ```
 
@@ -849,7 +855,7 @@ false
 def C = class (def x: int) ()
 def mkC = fn (a: int): C -> ( C(a) )
 var prev = mkC(0); var cnt = 0
-for i in 0..<3 then (
+for _ in 0..<3 then (
     def cur = mkC(0)
     if same(cur, prev) then ( cnt += 1 )
     prev = cur
@@ -882,10 +888,14 @@ false
 
 ```babble
 export def f = fn (d: int): int -> (
-    try ( var x = 10; x //= d; 1 ) catch e then ( 99 )
+    try ( var x = 10; x //= d; 1 ) catch _ then ( 99 )
 )
-var z = 0
+def z = 0
 println(f(z))
+```
+
+```stderr
+Warning: Variable 'x' is assigned or updated, but its value is never read
 ```
 
 ```stdout
@@ -896,11 +906,15 @@ println(f(z))
 
 ```babble
 export def f = fn (d: int): int -> (
-    def ignored = ( var x = 10; x //= d; 1 )
+    def _ = ( var x = 10; x //= d; 1 )
     42
 )
-var z = 0
+def z = 0
 println(f(z))
+```
+
+```stderr
+Warning: Variable 'x' is assigned or updated, but its value is never read
 ```
 
 ```error
@@ -912,10 +926,10 @@ java.lang.ArithmeticException: / by zero
 ```babble
 export def f = fn (x: int): int -> (
     match x
-    case (try ( 10 // x ) catch e then ( 0 )) then ( 1 )
+    case (try ( 10 // x ) catch _ then ( 0 )) then ( 1 )
     else ( 2 )
 )
-var z = 0
+def z = 0
 println(f(z))
 ```
 
@@ -968,7 +982,7 @@ export def test = fn (flag: bool): int -> (
     def b = x * 3
     a + b
 )
-var f = true
+def f = true
 println(test(f))
 ```
 

@@ -1,16 +1,16 @@
 # LICM Hoisting: Record Fields, As-Widening, and Frozen Arrays
 
 References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
-Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
+try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigByte = fn nothrow (x: byte): byte -> (return x; x)
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def bigFloat = fn nothrow (x: float): float -> (return x; x)
-def bigSink = fn nothrow (x: double): double -> (return x; x)
-def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s; s)
-def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
+def bigByte = fn nothrow (x: byte): byte -> (try (x) finally ())
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def bigFloat = fn nothrow (x: float): float -> (try (x) finally ())
+def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
+def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); try (s) finally ())
+def nonPureThrow = fn (x: int): double -> (def q = 10 / x; try (double(q)) finally ())
 ```
 
 ## Class-based LICM hoisting: As widening, Block, and dead cell-bump branch

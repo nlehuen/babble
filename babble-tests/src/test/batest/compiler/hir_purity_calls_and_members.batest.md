@@ -6,7 +6,7 @@ References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,Al
 ;; babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
     def getPure = fn nothrow (): int -> (if this.v < 0 then (return this.v); this.v)
-    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v; this.v)
+    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); try (this.v) finally ())
     def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); if this.v < 0 then (return this.v + n); this.v + n)
 )
 ```
@@ -15,8 +15,8 @@ export def ExtRec = record (v: int) (
 ;; babble preamble
 var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); try (n) finally ())
 ```
 
 ## HirPurity.allArgsPrimitiveOrImmutable: String.equals on immutable String vs mutable Point
@@ -30,6 +30,11 @@ def run = fn io (n: int): int -> (
     ); a
 )
 assert(run(2) == 2)
+```
+
+```stderr
+Warning: Unused local variable 'u1'
+Warning: Unused local variable 'u2'
 ```
 
 ```hir
@@ -88,6 +93,14 @@ def run = fn (ji: java.lang.Integer, chOpt: char?): int -> (
 assert(run(java.lang.Integer.valueOf(2), 'a') == 1)
 ```
 
+```stderr
+Warning: Unused local variable 'uE'
+Warning: Unused local variable 'uC'
+Warning: Unused local variable 'uU'
+Warning: Unused local variable 'uB1'
+Warning: Unused local variable 'uB2'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (ji:int, chOpt:obj) -> int {nothrow unique}
@@ -124,6 +137,12 @@ def run = fn io (): int -> (
     1
 )
 assert(run() == 1 and tick == 1)
+```
+
+```stderr
+Warning: Unused local variable 'uOv'
+Warning: Unused local variable 'uM1'
+Warning: Unused local variable 'uM2'
 ```
 
 ```hir
@@ -164,6 +183,12 @@ def run = fn volatile (er: ext.ExtRec): int -> (
     a
 )
 assert(run(ext.ExtRec(4)) >= 18)
+```
+
+```stderr
+Warning: Unused local variable 'u1'
+Warning: Unused local variable 'u2'
+Warning: Unused local variable 'u3'
 ```
 
 ```hir
@@ -227,6 +252,13 @@ def run = fn io (vi: I): int -> (def u1 = R(1).b(); def u2 = getI().a(); def u3 
 assert(run(R(2)) == 1 and tick == 1)
 ```
 
+```stderr
+Warning: Unused local variable 'u'
+Warning: Unused local variable 'u1'
+Warning: Unused local variable 'u2'
+Warning: Unused local variable 'u3'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (vi:obj) -> int {io}
@@ -262,6 +294,13 @@ def run = fn (): int -> (
     def u1 = getR().x; def u2 = getR().m(); 1
 )
 assert(run() == 1)
+```
+
+```stderr
+Warning: Unused local variable 'u'
+Warning: Unused local variable 'u0'
+Warning: Unused local variable 'u1'
+Warning: Unused local variable 'u2'
 ```
 
 ```hir
@@ -305,6 +344,13 @@ def run = fn io (k: int): int -> (
     def r = list(2); def u4 = move(r); u2
 )
 assert(run(3) == 4)
+```
+
+```stderr
+Warning: Unused local variable 'u0'
+Warning: Unused local variable 'u1'
+Warning: Unused local variable 'u3'
+Warning: Unused local variable 'u4'
 ```
 
 ```hir

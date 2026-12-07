@@ -6,7 +6,7 @@ Covers deterministic JVM overlay paths in `ffi/jvm.jvm.ba`, `time.jvm.ba`, `sys.
 ;; babble preamble
 def throws = fn io (g: fn io (): any?): bool -> (
     var ok = false
-    try (g()) catch e then (ok = true)
+    try (g()) catch _ then (ok = true)
     ok
 )
 def tmpDir = fn io (p: string): string -> (
@@ -43,7 +43,7 @@ def sys = import("std/sys")
 def ri = sys.runtimeInfo()
 assert(ri.target == "jvm" and ri.cpuCount >= 1 and ri.os.length() > 0)
 sys.collectCycles()
-assert(sys.env.all().size() >= 0 and sys.env.get("__NO_SUCH_ENV__") == null)
+assert(not same(sys.env.all(), null) and sys.env.get("__NO_SUCH_ENV__") == null)
 assert(sys.secureRandomBytes(8).size() == 8 and throws(fn io (): any? -> (sys.secureRandomBytes(-1))))
 assert(throws(fn io (): any? -> (sys.process.exec(list()))))
 ```

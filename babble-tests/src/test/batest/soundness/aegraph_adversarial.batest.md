@@ -27,6 +27,11 @@ assert((tickL(9L) & 0L) == 0L and (tickL(9L) | -1L) == -1L and (0L << tick(3)) =
 assert(ticks == 10)
 ```
 
+```stderr
+Warning: Bitwise AND with 0 ('tick(9)&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('tickL(9L)&0L') always evaluates to 0
+```
+
 ## Mutable var reassignment invalidates prior e-class bindings
 
 ```babble
@@ -54,6 +59,10 @@ assert(negZeroRes == 0.0 and (1.0 / negZeroRes) < 0.0)
 assert((1.0 / (if -0.0 == 0.0 then (-0.0) else (0.0))) < 0.0)
 ```
 
+```stderr
+Warning: Self-comparison using '!=' ('infRes')
+```
+
 ## Branch equality preserves IEEE-754 float `NaN`, `Infinity`, and `-0.0f` semantics
 
 ```babble
@@ -66,6 +75,10 @@ def infResF = checkFloatEqF(infF, infF)
 def negZeroResF = checkFloatEqF(-0.0f, 0.0f)
 assert(checkFloatEqF(nanF, nanF) == 2.0f and infResF != infResF)
 assert(negZeroResF == 0.0f and (1.0f / negZeroResF) < 0.0f)
+```
+
+```stderr
+Warning: Self-comparison using '!=' ('infResF')
 ```
 
 ## Branch equality does not leak across mutations, loops, or scope exit
@@ -126,8 +139,10 @@ assert(sharedAlias() == 20)
 ## Shift masking and non-combining chained shifts preserve exact bit semantics
 
 ```babble
+def shI = fn (v: int, s: int): int -> (v << s)
+def shL = fn (v: long, s: int): long -> (v << s)
 def shiftEdge = fn (x: int, lx: long): long -> (
-    long(x << 32) + long(x << 33) + long((x << 20) << 20) + (lx << 64) + ((lx << 40) << 40)
+    long(shI(x, 32)) + long(shI(x, 33)) + long((x << 20) << 20) + shL(lx, 64) + ((lx << 40) << 40)
 )
 assert(shiftEdge(1, 1L) == 4L and shiftEdge(5, 3L) == 18L)
 ```
@@ -141,7 +156,7 @@ def wrapEdges = fn (x: int, lx: long): long -> (
     long((x + minI) + minI) + ((lx + minL) + minL) + long((x * 2) // 2)
 )
 assert(wrapEdges(1500000000, 10L) == 1500000000L + 10L + (-647483648L))
-assert(wrapEdges(-2147483648, -9223372036854775808L) == -2147483648L + (-9223372036854775808L))
+assert(wrapEdges(-2147483648, -9223372036854775808L) == 9223372034707292160L)
 ```
 
 ## Division guard anchoring and exception ordering are preserved
@@ -152,7 +167,7 @@ def rightEff = fn io (): int -> (ranRight = true; 7)
 def divGuard = fn (d: int): int -> (if d != 0 then (100 // d + (100 // d)) else (-1))
 def divZeroOrder = fn io (a: int): int -> ((10 // a) * 0 + rightEff())
 assert(divGuard(0) == -1 and divGuard(4) == 50)
-assert(try (divZeroOrder(0); false) catch e then (not ranRight))
+assert(try (divZeroOrder(0); false) catch _ then (not ranRight))
 ```
 
 ## Fresh mutable allocations never CSE across identical calls (`same`)
@@ -193,15 +208,15 @@ assert(litBarrier(5) == 15)
 
 ```babble
 def nonNullTry = fn (s: string?): string -> (
-    try (def a = s!; a) catch e then ("c")
+    try (def a = s!; a) catch _ then ("c")
     "" + s!
 )
 def nonNullShort = fn (x: int, s: string?): string -> (
     def ok = (x == 1) or (("" + s!) == "x")
     if ok then ("" + s!) else ("no")
 )
-assert(try (nonNullTry(null); false) catch e then (true))
-assert(try (nonNullShort(1, null); false) catch e then (true))
+assert(try (nonNullTry(null); false) catch _ then (true))
+assert(try (nonNullShort(1, null); false) catch _ then (true))
 ```
 
 ## Scoped NonNull invalidates across reassignment and captured closure mutation
@@ -212,9 +227,9 @@ def nonNullMut = fn (s0: string?): string -> (
 )
 def nonNullCap = fn (): bool -> (
     var s: string? = "hi"; def clear = fn () -> (s = null); def a = s!; clear()
-    try (def b = "" + s!; a + b == "never") catch e then (true)
+    try (def b = "" + s!; a + b == "never") catch _ then (true)
 )
-assert(try (nonNullMut("hi"); false) catch e then (true) and nonNullCap())
+assert(try (nonNullMut("hi"); false) catch _ then (true) and nonNullCap())
 ```
 
 ## Lossy int/long to float to double conversion chains must not collapse
@@ -262,7 +277,7 @@ assert(rI == 2 and rL == 1L and log == "abcdef")
 var log = ""
 def t = fn io (s: string, v: int): int -> (log = log + s; v)
 def throwFirst = fn io (z: int): int -> (-(100 // z) + t("X", 9))
-assert(try (throwFirst(0); false) catch e then (log == ""))
+assert(try (throwFirst(0); false) catch _ then (log == ""))
 ```
 
 ## Mid-expression `VarAssign` never retroactively aliases or drops earlier sibling operands
@@ -276,7 +291,7 @@ def midDrop = fn io (z: int): int -> (
     t("A") + ((100 // z) + ((t("B") + (d = (x = 100 // z) * 0)) - x))
 )
 assert(midVal(5) == 18)
-assert(try (midDrop(0); false) catch e then (log == "A"))
+assert(try (midDrop(0); false) catch _ then (log == "A"))
 ```
 
 ## Mid-expression `VarAssign` preserves pure left-to-right exception precedence

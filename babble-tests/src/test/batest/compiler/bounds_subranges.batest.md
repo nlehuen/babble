@@ -53,7 +53,7 @@ def sumOutsideHundred = fn (n: int, x: int): int -> (
         else (
             if x == 50 then (return -999)
             var s = 0
-            for i in 0..<n then (
+            for _ in 0..<n then (
                 s += 1000 // x
             )
             s
@@ -72,7 +72,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
     (else (block
         (if (==:bool var(x) 50:int) (block (return -999:int)))
         (def s 0:int)
-        (for-range i ..< 0:int var(n)
+        (for-range _ ..< 0:int var(n)
           (block
             (set s += (//:int 1000:int var(x)))))
         var(s))))
@@ -86,7 +86,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
     (else (block
         (if (==:bool var(x) 50:int) (return -999:int))
         (def s 0:int)
-        (for-range i ..< 0:int var(n)
+        (for-range _ ..< 0:int var(n)
           (block
             (set s += (//:int 1000:int var(x)))))
         var(s))))
@@ -101,7 +101,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
         (def s 0:int)
         (block
           (def $licm0 (//:int 1000:int var(x)))
-          (for-range i ..< 0:int var(n)
+          (for-range _ ..< 0:int var(n)
             (block
               (set s += var($licm0)))))
         var(s))))

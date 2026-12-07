@@ -33,7 +33,7 @@ def f1 = fn (a: int): int -> ( a + 1 )
 def f2 = fn (s: string): int -> ( s.length() )
 def RNonLit = record (x: int) ( def m = overload(f2, f1) )
 def r = RNonLit(1)
-assert(r.x == 1 and r.m != null)
+assert(r.x == 1 and not same(r.m, null))
 ```
 
 ## Fast record bailouts: Java SAM field and more than eight parameters
@@ -103,9 +103,9 @@ assert(callU(true) == 10 and callU(false) == 20)
 ## SAM parameter unions with Babble fn, second Java SAM, and non-SAM
 
 ```babble
-def p1 = fn (x: java.lang.Runnable | fn (): any?): bool -> ( x != null )
-def p2 = fn (x: java.lang.Runnable | java.util.concurrent.Callable of int): bool -> ( x != null )
-def p3 = fn (x: java.lang.Runnable | int): bool -> ( x != null )
+def p1 = fn (x: java.lang.Runnable | fn (): any?): bool -> ( not same(x, null) )
+def p2 = fn (x: java.lang.Runnable | java.util.concurrent.Callable of int): bool -> ( not same(x, null) )
+def p3 = fn (x: java.lang.Runnable | int): bool -> ( not same(x, null) )
 assert(p1(fn () -> (())) and p2(fn () -> (())) and p3(1))
 ```
 

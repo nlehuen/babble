@@ -134,15 +134,15 @@ assert(('a'..'z').contains('m') and not ('a'..'z').contains('A'))
 ## Long ranges including Long MAX_VALUE and MIN_VALUE
 
 ```babble
-def hi = 9223372036854775807l
+def hi = 9223372036854775807L
 def a = list of long()
-for x in (hi - 2l)..hi then ( a.add(x) )
-expectEq(a, list of long(hi - 2l, hi - 1l, hi))
+for x in (hi - 2L)..hi then ( a.add(x) )
+expectEq(a, list of long(hi - 2L, hi - 1L, hi))
 
-def r = (0l..<10l).step(3l).reversed()
-expectEq(collectLong(r), list of long(9l, 6l, 3l, 0l))
-assert(r.contains(6l) and not r.contains(7l))
-assert(((-9223372036854775807l - 1l)..hi).contains(hi))
+def r = (0L..<10L).step(3L).reversed()
+expectEq(collectLong(r), list of long(9L, 6L, 3L, 0L))
+assert(r.contains(6L) and not r.contains(7L))
+assert(((-9223372036854775807L - 1L)..hi).contains(hi))
 ```
 
 ## Non-discrete float and double interval ranges
@@ -221,8 +221,8 @@ expectEq(sumIter((1..4).reversed()), 10)
 ```babble
 expectEq("" + ('a'..'e'), "a..e")
 expectEq("" + ('a'..<'e').step(2).reversed(), "(a..<e).step(2).reversed()")
-expectEq("" + (1l..5l), "1..5")
-expectEq("" + (1l..<9l).step(4l), "(1..<9).step(4)")
+expectEq("" + (1L..5L), "1..5")
+expectEq("" + (1L..<9L).step(4L), "(1..<9).step(4)")
 expectEq("" + ("a".."c"), "a..c")
 ```
 
@@ -231,7 +231,7 @@ expectEq("" + ("a".."c"), "a..c")
 ```babble
 expectEq("" + (0.5..2.0), "0.5..2.0")
 expectEq("" + (0.5f..<2.0f), "0.5..<2.0")
-expectEq("" + (1l..5l).reversed(), "(1..5).reversed()")
+expectEq("" + (1L..5L).reversed(), "(1..5).reversed()")
 ```
 
 ## Char and long contains outside bounds and between steps
@@ -239,17 +239,17 @@ expectEq("" + (1l..5l).reversed(), "(1..5).reversed()")
 ```babble
 def c = ('a'..<'k').step(3)
 assert(c.contains('d') and not c.contains('e') and not c.contains('k') and not c.contains('0'))
-def l = 10l..<20l
-assert(l.contains(19l) and not l.contains(5l) and not l.contains(20l))
-assert(not (10l..20l).contains(21l) and not ('a'..'c').contains('d'))
-assert((10l..20l).contains(20l) and ('a'..'c').contains('c'))
+def l = 10L..<20L
+assert(l.contains(19L) and not l.contains(5L) and not l.contains(20L))
+assert(not (10L..20L).contains(21L) and not ('a'..'c').contains('d'))
+assert((10L..20L).contains(20L) and ('a'..'c').contains('c'))
 ```
 
 ## Contains through a range of any rejects other element types
 
 ```babble
 def rc: range of any = 'a'..'e'
-def rl: range of any = 1l..3l
+def rl: range of any = 1L..3L
 def rs: range of any = "b".."d"
 def rb: range of any = byte(1)..byte(3)
 assert(not rc.contains(1) and not rl.contains(2) and not rs.contains(1))
@@ -263,7 +263,7 @@ def rh: range of any = short(1)..short(3)
 def ri: range of any = 1..3
 def big = java.math.BigInteger
 def rn: range of any = big.ONE..big.TEN
-assert(rh.contains(short(2)) and ri.contains(2) and not ri.contains(2l))
+assert(rh.contains(short(2)) and ri.contains(2) and not ri.contains(2L))
 assert(rn.contains(big.TWO) and not rn.contains("x"))
 ```
 
@@ -272,8 +272,8 @@ assert(rn.contains(big.TWO) and not rn.contains("x"))
 ```babble
 def it = ('e'..'a').iterator()
 assert(not it.hasNext() and ('a'..'b').iterator().next() == 'a')
-def li = (1l..1l).iterator()
-expectEq(li.next(), 1l)
+def li = (1L..1L).iterator()
+expectEq(li.next(), 1L)
 assert(not li.hasNext())
 ```
 
@@ -289,7 +289,7 @@ def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
 )
 assert(drained((5..<5).iterator()) and drained((1..3).iterator()))
 assert(drained(('c'..<'c').iterator()) and drained(('a'..'b').iterator()))
-assert(drained((3l..<3l).iterator()))
+assert(drained((3L..<3L).iterator()))
 ```
 
 ## Bound precedence with arithmetic and closures capturing loop variable
@@ -318,7 +318,7 @@ Range step must be positive: 0
 
 ```babble
 var k = -2
-for i in (1..10).step(k) then (
+for _ in (1..10).step(k) then (
     assert(false)
 )
 ```
@@ -341,7 +341,7 @@ Range step must be positive: -2
 
 ```babble
 var s = 0
-for i in (1..10).step(s) then (
+for _ in (1..10).step(s) then (
     assert(false)
 )
 ```
@@ -409,14 +409,14 @@ assert(sumMod(6, 2) == 33)
 
 ```babble
 def sumLong = fn (n: long, k: long): long -> (
-    var s = 0l
-    for i in 0l..<n then ( s += (i mod 3l) + (i // 3l) + (i mod 8l) + (i // 8l) )
-    for i in 0l..n then ( s += i mod 5l )
-    for i in (0l..<n).step(3l) then ( s += i // 3l )
-    for i in (0l..n).step(k) then ( s += i mod 3l )
+    var s = 0L
+    for i in 0L..<n then ( s += (i mod 3L) + (i // 3L) + (i mod 8L) + (i // 8L) )
+    for i in 0L..n then ( s += i mod 5L )
+    for i in (0L..<n).step(3L) then ( s += i // 3L )
+    for i in (0L..n).step(k) then ( s += i mod 3L )
     s
 )
-assert(sumLong(6l, 2l) == 39l)
+assert(sumLong(6L, 2L) == 39L)
 ```
 
 ## Function-local counted char loops with constant and dynamic steps
@@ -435,13 +435,13 @@ assert(sumChar('f', 2) == 65)
 
 ```babble
 def sumRev = fn (n: int, m: long): long -> (
-    var s = 0l
+    var s = 0L
     for i in (0..n).step(2).reversed() then ( s += long(i mod 3) )
-    for j in (0l..m).step(2l).reversed() then ( s += j mod 3l )
+    for j in (0L..m).step(2L).reversed() then ( s += j mod 3L )
     s
 )
 var f = sumRev
-assert(f(6, 6l) == 6l)
+assert(f(6, 6L) == 6L)
 ```
 
 ## Non-inlined reversed stepped char counted loops
@@ -462,10 +462,10 @@ assert(f('f', 2) == 65)
 ```babble
 def safeDiv = fn (c: bool): long -> (
     def a = if c then ( 1 ) else ( (1 // 0) + (1 mod 0) )
-    def b = if c then ( 2l ) else ( (1l // 0l) + (1l mod 0l) )
+    def b = if c then ( 2L ) else ( (1L // 0L) + (1L mod 0L) )
     long(a) + b
 )
-assert(safeDiv(true) == 3l)
+assert(safeDiv(true) == 3L)
 ```
 
 ```stderr

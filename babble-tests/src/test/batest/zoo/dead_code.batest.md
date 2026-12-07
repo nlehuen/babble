@@ -24,6 +24,10 @@ def sumOnly = fn (n: int): int -> (
 )
 ```
 
+```stderr
+Warning: Variable 'dead' is assigned or updated, but its value is never read
+```
+
 ```babble
 ;; babble equivalent fn=sumOnly
 def sumOnly = fn (n: int): int -> (
@@ -74,6 +78,10 @@ def early = fn io (x: int): int -> (
 )
 ```
 
+```stderr
+Warning: Unreachable statement after diverging control flow
+```
+
 ```babble
 ;; babble equivalent fn=early
 def early = fn io (x: int): int -> (
@@ -94,7 +102,7 @@ Exhibit [Z4.4](../../../../../docs/design/05-reference/bip045_the-optimization-z
 def safeAdd = fn (a: int, b: int): int -> (
     try (
         a + b
-    ) catch e: exception then (
+    ) catch _: exception then (
         -1
     )
 )

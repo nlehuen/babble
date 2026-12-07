@@ -152,7 +152,7 @@ def TryInit = class (fail: bool) (
     var done: bool
     init (
         try (if fail then (throw exception("boom")); this.c = 1)
-        catch e then (this.c = 2)
+        catch _ then (this.c = 2)
         finally (this.done = true)
         this.c += 10
     )
@@ -185,7 +185,7 @@ def Pair of (A, B) = class () (
     def first: A
     def second: B
     init (a: A, b: B) -> (this.first = a; this.second = b)
-    init (a: A, b: B, tag: bool) -> (this(a, b))
+    init (a: A, b: B, _: bool) -> (this(a, b))
 )
 def p1 = Pair(1, "one")
 def p2 = Pair of (int, string)(2, "two", false)

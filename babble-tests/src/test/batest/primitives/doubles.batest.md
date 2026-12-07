@@ -64,6 +64,11 @@ assert(not (nan <= 1.0))
 assert(not (nan >= 1.0))
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('nan')
+Warning: Self-comparison using '!=' ('nan')
+```
+
 ## Mixed int and double arithmetic always promotes to double
 
 ```babble

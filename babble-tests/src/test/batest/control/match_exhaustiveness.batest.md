@@ -27,6 +27,10 @@ assert(not xor(Pair(true, true)) and xor(Pair(true, false)))
 assert(xor(Pair(false, true)) and not xor(Pair(false, false)))
 ```
 
+```stderr
+Warning: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
+```
+
 ## Exhaustive ADT alias and nullable union without else
 
 ```babble

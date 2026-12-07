@@ -647,11 +647,8 @@ public final class UnusedDeclarationAnalyzer {
             category = DeclCategory.LOCAL_VAR_OR_DEF;
         }
 
-        if (isFileScope) {
-            if (interactiveSession
-                    || (category != DeclCategory.IMPORT_BINDING && !isExportingModule)) {
-                return;
-            }
+        if (isFileScope && (interactiveSession || !isExportingModule)) {
+            return;
         }
 
         String freshContainer =

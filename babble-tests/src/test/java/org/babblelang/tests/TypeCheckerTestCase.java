@@ -642,8 +642,8 @@ public class TypeCheckerTestCase {
                 decls
                         + "def f = fn (v: any, s: S, n: java.lang.Number) -> (\n"
                         + "  (v as int) + (1 as double)\n"
-                        + "  def ns: string? = null as string?\n"
-                        + "  def np: P? = null as P?\n"
+                        + "  def _ns: string? = null as string?\n"
+                        + "  def _np: P? = null as P?\n"
                         + "  n as int\n)");
         assertDiagnostics(
                 decls

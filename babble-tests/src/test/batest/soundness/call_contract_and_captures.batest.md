@@ -383,7 +383,7 @@ assert(ok(false) == 7)
 ```babble
 def Box = class (var x: int) ()
 def h1 = fn (x: Box, f: fn (Box): Box): Box -> ( f(x) )
-def h2 = fn (x: Box, f: fn (Box): Box): Box? -> ( def r = f(x); x )
+def h2 = fn (x: Box, f: fn (Box): Box): Box? -> ( def _ = f(x); x )
 def ok = fn (c: bool): int -> (
     def b = Box(9)
     def h = if c then ( h1 ) else ( h2 )

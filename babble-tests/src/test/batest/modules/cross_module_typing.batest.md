@@ -95,6 +95,11 @@ assert(im.ping() == 1 and im.val() == 2 and im.pong() == 3)
 assert(im is m.IExp and im is ILocal)
 ```
 
+```stderr
+Warning: Redundant type test: Impl is always IExp
+Warning: Redundant type test: Impl is always ILocal
+```
+
 ## Case 2
 
 ```babble

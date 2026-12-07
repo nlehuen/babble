@@ -181,6 +181,10 @@ def check = fn (x: int?): bool -> ( x is any? )
 assert(check(1) and check(null))
 ```
 
+```stderr
+Warning: Redundant type test: int? is always any?
+```
+
 ```hir
 ;; hir -O0,-O1 fn=check
 fn check (x:obj) -> bool {nothrow unique}

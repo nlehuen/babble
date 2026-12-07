@@ -83,6 +83,11 @@ assert(two != three)
 assert(two <> three)
 ```
 
+```stderr
+Warning: Self-comparison using '<=' ('two')
+Warning: Self-comparison using '==' ('two')
+```
+
 ## Error: Integer out of range: 99999999999
 
 ```babble

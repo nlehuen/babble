@@ -50,11 +50,11 @@ expectInt(x mod 1, 0)
 expectInt(x // 8, -1)
 expectInt(x mod 8, 1)
 
-var y = -17l
-expectLong(y // 8l, -3l)
-expectLong(y mod 8l, 7l)
-expectLong(y // 1l, -17l)
-expectLong(y mod 1l, 0l)
+var y = -17L
+expectLong(y // 8L, -3L)
+expectLong(y mod 8L, 7L)
+expectLong(y // 1L, -17L)
+expectLong(y mod 1L, 0L)
 ```
 
 ## MIN_VALUE floorDiv and mod by -1 wrap without trapping
@@ -65,10 +65,10 @@ var neg1 = -1
 expectInt(minI // neg1, minI)
 expectInt(minI mod neg1, 0)
 
-var minL = -9223372036854775807l - 1l
-var neg1L = -1l
+var minL = -9223372036854775807L - 1L
+var neg1L = -1L
 expectLong(minL // neg1L, minL)
-expectLong(minL mod neg1L, 0l)
+expectLong(minL mod neg1L, 0L)
 ```
 
 ## Integral promotion (byte, short, int, long) and compound assignment //=
@@ -76,8 +76,8 @@ expectLong(minL mod neg1L, 0l)
 ```babble
 expectInt(byte(-7) // short(3), -3)
 expectInt(byte(-7) mod short(3), 2)
-expectLong(int(-7) // 3l, -3l)
-expectLong(int(-7) mod 3l, 2l)
+expectLong(int(-7) // 3L, -3L)
+expectLong(int(-7) mod 3L, 2L)
 
 var n = -17
 n //= 4
@@ -85,9 +85,9 @@ expectInt(n, -5)
 n //= -2
 expectInt(n, 2)
 
-var m = -17l
-m //= 4l
-expectLong(m, -5l)
+var m = -17L
+m //= 4L
+expectLong(m, -5L)
 ```
 
 ## Precedence with *, /, +, - and range operators
@@ -128,8 +128,8 @@ java.lang.ArithmeticException: / by zero
 ## Modulo by zero with mod throws ArithmeticException
 
 ```babble
-var d = 0l
-def x = 10l mod d
+var d = 0L
+def x = 10L mod d
 ```
 
 ```error
@@ -150,8 +150,8 @@ java.lang.ArithmeticException: / by zero
 ## Long floor division by zero throws ArithmeticException
 
 ```babble
-var d = 0l
-def x = 10l // d
+var d = 0L
+def x = 10L // d
 ```
 
 ```error
@@ -191,10 +191,10 @@ assert(fastInt(-7, "hello", list(1, 2, 3, 4), (map of (string, int)).of("a", 1, 
 
 ```babble
 def fastLong = fn (y: long, arr: array of int): long -> (
-    (y // 8l) + (y mod 8l) + (long(arr.size()) mod 3l) + ((y mod 7l) // 3l)
+    (y // 8L) + (y mod 8L) + (long(arr.size()) mod 3L) + ((y mod 7L) // 3L)
 )
 var fl = fastLong
-assert(fl(-17l, array of int(4)) == 6l)
+assert(fl(-17L, array of int(4)) == 6L)
 ```
 
 ## Function-local branch-merged int divisors and constant folding
@@ -209,16 +209,24 @@ var fi = sccpI
 assert(fi(10, true) == 3 and fi(10, false) == 3)
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```
+
 ## Function-local branch-merged long divisors and constant folding
 
 ```babble
 def sccpL = fn (x: long, fl: bool): long -> (
-    var a = 0l; var b = 0l; var d = 0l; var m = 0l; var t = 0l
-    if fl then ( a = -7l; b = 3l; d = 1l; m = -1l; t = 3l ) else ( a = -7l; b = 3l; d = 1l; m = -1l; t = 3l )
+    var a = 0L; var b = 0L; var d = 0L; var m = 0L; var t = 0L
+    if fl then ( a = -7L; b = 3L; d = 1L; m = -1L; t = 3L ) else ( a = -7L; b = 3L; d = 1L; m = -1L; t = 3L )
     (a // b) + (a mod b) + (x // d) + (x // m) + (x mod d) + (x mod m) + (x // t) + (x mod t)
 )
 var fl2 = sccpL
-assert(fl2(10l, true) == 3l and fl2(10l, false) == 3l)
+assert(fl2(10L, true) == 3L and fl2(10L, false) == 3L)
+```
+
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ## Function-local branch-merged int zero divisor throws ArithmeticException
@@ -233,6 +241,10 @@ var fg = gzI
 fg(5, true)
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```
+
 ```error
 java.lang.ArithmeticException: / by zero
 ```
@@ -241,12 +253,16 @@ java.lang.ArithmeticException: / by zero
 
 ```babble
 def gzL = fn (y: long, fl: bool): long -> (
-    var z = 1l
-    if fl then ( z = 0l ) else ( z = 0l )
+    var z = 1L
+    if fl then ( z = 0L ) else ( z = 0L )
     y mod z
 )
 var fg = gzL
-fg(5l, false)
+fg(5L, false)
+```
+
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ```error

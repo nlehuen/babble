@@ -196,7 +196,7 @@ def a2: array of java.lang.Runnable = (array of MyRun).of(MyRun())
 def a5: array of java.lang.CharSequence = (array of string).of("hi")
 def c: java.lang.Cloneable = a1
 def s: java.io.Serializable = a1
-assert(a1.size() == 1 and a2.size() == 1 and a5.size() == 1 and c != null and s != null)
+assert(a1.size() == 1 and a2.size() == 1 and a5.size() == 1 and not same(c, null) and not same(s, null))
 ```
 
 ## Covariant nested primitive arrays assignable to Cloneable and Serializable arrays
@@ -275,7 +275,7 @@ Warning: Redundant cast: any
 def check = fn (u: array of (int | string), j: java.util.AbstractList of any?): bool -> (
     def c5 = u as array of (string | bool)
     def c6 = j as java.io.Serializable
-    c5.size() == 1 and c6 != null
+    c5.size() == 1 and not same(c6, null)
 )
 def al = java.util.ArrayList of any?()
 def arr: array of (int | string) = (array of (int | string)).of("k")
@@ -378,7 +378,7 @@ def MBox = class (var v: int) ()
 def f = fn (b: bool, x: shared MBox, y: any, z: shared any) -> (
     def u1: any | MBox = if b then ( y ) else ( x )
     def u2: shared any = if b then ( z ) else ( x )
-    assert(u1 != null and u2 != null and x.v == 1)
+    assert(not same(u1, null) and not same(u2, null) and x.v == 1)
 )
 f(true, freeze(MBox(1)), 1, freeze(MBox(2)))
 ```

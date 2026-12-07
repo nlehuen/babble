@@ -8,7 +8,7 @@ Covers `TypeChecker` wasm import specs and namespace resolution, `OperatorTypes`
 axiom wasm.env.add: fn (int, string, string?): string?
 axiom wasm.env.add: fn (int, string, string?): string?
 axiom wasm.env.noop: fn ()
-def check = fn (flag: bool): bool -> (if flag then (wasm.env.add != null) else (wasm.env.noop != null))
+def check = fn (flag: bool): bool -> (if flag then (not same(wasm.env.add, null)) else (not same(wasm.env.noop, null)))
 println(true)
 ```
 
@@ -229,6 +229,10 @@ def ff = fn idempotent (x: float): float -> (1.0f)
 def idemp = fn idempotent (x: int): int -> (if x < 0 then (-(-0)) else (0))
 def wrap0 = fn idempotent (w: Wrap): Wrap -> (Wrap(0))
 println(fl(1L) + long(fd(1.0)) + long(ff(1.0f)) + idemp(-3) + wrap0(Wrap(5)).v)
+```
+
+```stderr
+Warning: Negative integer zero '-0' is identical to '0' (only floating-point '-0.0' has a negative zero)
 ```
 
 ```stdout

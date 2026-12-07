@@ -220,7 +220,7 @@ def f = fn (n: int): int -> (
     if n == 0 then ( return forever (recurse(1)) )
     recurse(n + 1)
 )
-assert(f != null)
+assert(not same(f, null))
 ```
 
 ## forever inside a parenthesized block and in the then branch acknowledges recursion
@@ -228,7 +228,7 @@ assert(f != null)
 ```babble
 def a = fn (n: int): int -> ( ( forever (recurse(n + 1)) ) )
 def b = fn (n: int): int -> ( if n > 0 then ( forever (recurse(n + 1)) ) else ( recurse(n - 1) ) )
-assert(a != null and b != null)
+assert(not same(a, null) and not same(b, null))
 ```
 
 ## Nested function, class, object, and interface returns do not count as base cases
@@ -298,7 +298,7 @@ def f = fn (n: int): int -> (
     if n == 0 then ( 0 )
     else (
         try ( throw exception("next") )
-        catch e then ( recurse(n - 1) )
+        catch _ then ( recurse(n - 1) )
     )
 )
 assert(f(20000) == 0)
@@ -312,7 +312,7 @@ def f = fn io (n: int): int -> (
     if n == 0 then ( 0 )
     else (
         try ( throw exception("next") )
-        catch e then ( recurse(n - 1) )
+        catch _ then ( recurse(n - 1) )
         finally ( ticks += 1 )
     )
 )
@@ -322,7 +322,7 @@ assert(f(5) == 0 and ticks == 5)
 ## Variadic and spread self-calls bypass static tail-call binding
 
 ```babble
-def vr = fn (n: int, xs: int...): int -> ( if n == 0 then ( var c = 0; for x in xs then ( c += 1 ); c ) else ( recurse(n - 1, 1) ) )
+def vr = fn (n: int, xs: int...): int -> ( if n == 0 then ( var c = 0; for _ in xs then ( c += 1 ); c ) else ( recurse(n - 1, 1) ) )
 def sp = fn (n: int, xs: list of int): int -> ( if n == 0 then ( xs.size() ) else ( sp(n - 1, ...list(1, 2, 3)) ) )
 assert(vr(3, 1) == 1 and sp(3, list(1)) == 3)
 ```
@@ -344,7 +344,7 @@ assert(firstOver(0, deep) == deep + 1)
 
 ```babble
 def skipAll = fn (n: int, xs: list of int): int -> (
-    for x in xs then (
+    for _ in xs then (
         if n > 0 then ( return recurse(n - 1, xs) )
     )
     n

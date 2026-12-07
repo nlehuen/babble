@@ -223,7 +223,7 @@ No applicable overload of f for (array of int): candidates are (xs: array of bor
 
 ```babble
 def g = overload (
-    fn of T (xs: T...): int -> ( var n = 0; for x in xs then ( n += 1 ); n ),
+    fn of T (xs: T...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n ),
     fn (tag: string, xs: list of int): int -> ( tag.length() + xs.size() )
 )
 assert(g(...list(1, 2)) == 2 and g(...array.of("a", "b", "c")) == 3 and g("k", ...array.of(1, 2)) == 3)

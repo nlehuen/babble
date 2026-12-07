@@ -5,7 +5,7 @@ Targets: Faces, JavaTypes (checkParameters, convertResult), Values (toJava, from
 
 ```babble
 ;; babble preamble
-def Task = class (id: int) implements java.lang.Runnable (
+def Task = class (_: int) implements java.lang.Runnable (
     def run = fn () -> ( )
 )
 ```
@@ -39,6 +39,10 @@ def dp: mut shared java.util.function.DoublePredicate = fn (x: double) -> (x > 1
 def ff: mut shared java.io.FilenameFilter = fn (d, s) -> (s == "pom.xml")
 assert(java.util.stream.IntStream.range(1, 4).allMatch(ip) and java.util.stream.DoubleStream.of(1.5).allMatch(dp))
 assert(java.io.File(".").list(ff)!.size() >= 0)
+```
+
+```stderr
+Warning: Redundant size comparison: java.io.File(".").list(ff)!.size() is always >= 0
 ```
 
 ## BIP022-D7: `def ip: IntPredicate = fn ...` eagerly adapts `ip` to an `IntPredicate` instance,
@@ -101,6 +105,12 @@ assert(x is java.lang.Runnable)
 assert(not (x is java.lang.AutoCloseable))
 ```
 
+```stderr
+Warning: Redundant type test: Impl is always JRun
+Warning: Redundant type test: Impl is always java.lang.Runnable
+Warning: Impossible type test: Impl can never be java.lang.AutoCloseable
+```
+
 ## Case 8
 
 ```babble
@@ -110,7 +120,7 @@ def r: mut shared java.lang.Runnable = R()
 r.run()
 def O = java.util.Objects
 assert(ran and O.equals(r, r) and not O.equals(r, R()) and O.hashCode(r) == O.hashCode(r))
-assert(java.lang.String.valueOf(r) != null and java.lang.Thread(R()) != null)
+assert(not same(java.lang.String.valueOf(r), null) and not same(java.lang.Thread(R()), null))
 ```
 
 ## Case 9
@@ -132,6 +142,10 @@ assert(got is java.lang.Runnable)
 assert(a is java.lang.Runnable)
 ```
 
+```stderr
+Warning: Redundant type test: Task is always java.lang.Runnable
+```
+
 ## Case 11
 
 ```babble
@@ -151,5 +165,5 @@ assert(uComp.applyAsInt(3) == 7)
 def func: java.util.function.IntPredicate = fn (x: int): bool -> ( x > 0 )
 assert(java.util.Objects.equals(func, func))
 assert(java.util.Objects.hashCode(func) == java.util.Objects.hashCode(func))
-assert(java.lang.String.valueOf(func) != null)
+assert(not same(java.lang.String.valueOf(func), null))
 ```

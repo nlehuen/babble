@@ -354,7 +354,7 @@ assert(pickDiff(true)(3) == 3 and pickDiff(false)(3) == 4)
 ```babble
 def holder = object ( var c: any? = null )
 def Esc = class (x) (
-    def _ = ( holder.c = this )
+    init ( holder.c = this )
     def r: int = x + 1
 )
 ```
@@ -368,7 +368,7 @@ Missing type: x
 ```babble
 def Wrap of T = class (var v: T) (
     def inner = fn (x) -> (
-        def keep: T = this.v
+        def _: T = this.v
         x
     )
 )

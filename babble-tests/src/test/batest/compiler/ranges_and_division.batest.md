@@ -197,6 +197,12 @@ def dropPure = fn (n: int): int -> (
 assert(dropPure(10) == 42)
 ```
 
+```stderr
+Warning: Unused local variable 'unused'
+Warning: Unused local variable 'unusedMod'
+Warning: Unused local variable 'unusedLoop'
+```
+
 ```hir
 ;; hir -O0 fn=dropPure
 fn dropPure (n:int) -> int {nothrow unique}
@@ -227,7 +233,7 @@ fn dropPure (n:int) -> int {nothrow unique}
 ```babble
 def bounds = fn (): bool -> (
     def a = (1..10).start() + (1..10).end() == 11
-    def b = (10l..20l).start() + (10l..20l).end() == 30l
+    def b = (10L..20L).start() + (10L..20L).end() == 30L
     def c = ('a'..'z').start() == 'a' and ('a'..'z').end() == 'z'
     def d = (1.5..4.5).start() + (1.5..4.5).end() == 6.0
     a and b and c and d
@@ -261,11 +267,11 @@ fn bounds () -> bool {nothrow unique}
 
 ```babble
 def checkEmpty = fn (x: long): bool -> (
-    def a = not (1..5).isEmpty() and (5..<5).isEmpty() and not (1l..5l).isEmpty() and (5l..<5l).isEmpty()
+    def a = not (1..5).isEmpty() and (5..<5).isEmpty() and not (1L..5L).isEmpty() and (5L..<5L).isEmpty()
     def b = not ('a'..'z').isEmpty() and ('z'..'a').isEmpty() and ('a'..<'a').isEmpty() and (2.0..1.0).isEmpty()
-    a and b and (0l..<100l).step(5l).contains(x)
+    a and b and (0L..<100L).step(5L).contains(x)
 )
-assert(checkEmpty(15l) and not checkEmpty(14l))
+assert(checkEmpty(15L) and not checkEmpty(14L))
 ```
 
 ```hir
@@ -292,12 +298,17 @@ fn checkEmpty (x:long) -> bool {nothrow unique}
 
 ```babble
 def longOps = fn (flag: bool, x: int): long -> (
-    def c = (-7l // 3l) + (-7l mod 3l) + (10l // 3l) + (10l mod 3l)
+    def c = (-7L // 3L) + (-7L mod 3L) + (10L // 3L) + (10L mod 3L)
     def same1 = if flag then (x) else (x)
     def same2 = if flag then (4) else (4)
     c + same1 + same2
 )
-assert(longOps(true, 10) == 17l and longOps(false, 10) == 17l)
+assert(longOps(true, 10) == 17L and longOps(false, 10) == 17L)
+```
+
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ```hir

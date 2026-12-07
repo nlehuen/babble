@@ -95,6 +95,10 @@ assert(o1 != optArr)
 assert(o1.hashCode() == o2.hashCode())
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('o1')
+```
+
 ## Case 9
 
 ```babble

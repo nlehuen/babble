@@ -7,7 +7,7 @@ References: `BIP008` (typing & object model), `BIP022` (intersections), `analysi
 def tests = import("org.babblelang.tests")
 def HasVal = interface ( def x: int )
 def SubHasVal = interface extends HasVal ()
-def Holder = class (var x: int, private def secret: int) implements SubHasVal ()
+def Holder = class (var x: int, private def secret: int) implements SubHasVal ( def _s = fn (): int -> ( this.secret ) )
 def GenBox of T = class (v0: T) ( var val = v0 )
 def CntIter = class (private var i: int) (
     def hasNext = fn (): bool -> ( this.i < 2 )
@@ -67,7 +67,7 @@ assert(run(list("a", "b")) == 2)
 
 ```babble
 def readMagic = fn (x: java.io.ObjectStreamConstants & java.lang.Runnable): short -> ( x.STREAM_MAGIC )
-assert(readMagic != null)
+assert(not same(readMagic, null))
 ```
 
 ## Reading field inherited through sub-interface and bounded TypeVar
@@ -150,7 +150,7 @@ def RunDef = interface extends java.lang.Runnable (
 )
 def Impl = class () implements RunDef ()
 def r: mut shared java.lang.Runnable = Impl(); r.run()
-assert(r != null)
+assert(not same(r, null))
 ```
 
 ## Inherited default method with wrong signature fails interface conformance
@@ -212,7 +212,7 @@ assert(sumMix(freeze(array.of(5, 6))) == 11)
 var s1 = 0; for x in JavaIterWrap(list(10, 20)) then ( s1 += x )
 var s2 = 0; for x in CntIter(0) then ( s2 += x )
 def it = list(1, 2).iterator()
-var c = 0; for x in it then ( c += 1 )
+var c = 0; for _ in it then ( c += 1 )
 assert(s1 == 30 and s2 == 3 and c == 2)
 ```
 

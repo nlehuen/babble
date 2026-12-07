@@ -65,6 +65,10 @@ try ( discard(x as E2) ) catch: exception then ( caught = true )
 assert(caught)
 ```
 
+```stderr
+Warning: Impossible type test: E1 can never be E2
+```
+
 ## Cross-enum `EnumRange` `in` check via `any` returns `false`
 
 ```babble
@@ -184,7 +188,7 @@ assert(not (D.D in (D.B..<D.D)))
 assert((D.A..<D.C).toString() == "A..<C")
 assert(r.reversed().reversed() == r)
 var cnt = 0
-for x in D.D..D.A then ( cnt += 1 )
+for _ in D.D..D.A then ( cnt += 1 )
 assert(cnt == 0)
 ```
 
@@ -268,7 +272,7 @@ assert(calc(P.LO, P.HI) == 40 + 1 - 1 - 1)
 ```babble
 def T = enum ( def A; def B; def C )
 def cmpWithTry = fn (a: T, fail: bool): int -> (
-    a.compareTo(try ( if fail then (T.valueOf("NOPE")!) else (T.C) ) catch e then ( T.B ))
+    a.compareTo(try ( if fail then (T.valueOf("NOPE")!) else (T.C) ) catch _ then ( T.B ))
 )
 assert(cmpWithTry(T.A, false) == -2)
 assert(cmpWithTry(T.A, true) == -1)
@@ -308,7 +312,7 @@ Function boom declared nothrow violates nothrow guarantee
 ```babble
 def E = enum ( def A; def B; def C )
 def makeRange = fn (fail: bool): range of E -> (
-    (try ( if fail then (throw exception("x")) else (E.A) ) catch e then ( E.B ))..E.C
+    (try ( if fail then (throw exception("x")) else (E.A) ) catch _ then ( E.B ))..E.C
 )
 println(makeRange(true))
 ```

@@ -499,7 +499,7 @@ Function listDestr declared nothrow violates nothrow guarantee
 ```babble
 def f = fn (xs: list of int): int -> (
     def _ = match xs
-    case is list(def a, ...) then (1)
+    case is list(def _, ...) then (1)
     else (0)
     42
 )
@@ -762,7 +762,7 @@ Function sneaky violates pure guarantee (performs I/O or external mutation): mar
 ```babble
 def sneaky = fn calling f (f: fn (): int): int -> (
     def inner = fn (): int -> ( f() )
-    def unused = inner()
+    def _ = inner()
     42
 )
 println(sneaky(fn io (): int -> ( print("RAN!"); 0 )))

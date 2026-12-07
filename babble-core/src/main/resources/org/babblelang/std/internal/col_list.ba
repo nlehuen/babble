@@ -59,7 +59,7 @@ export def keyEq = fn (a: any?, b: any?): bool -> (
         case def x: char then (match b case def y: char then (x == y) else (false))
         else (
             match b
-                case def y: int | long | double | float | short | byte | char then (false)
+                case is int | long | double | float | short | byte | char then (false)
                 else (a == b)
         )
 )

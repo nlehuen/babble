@@ -88,7 +88,7 @@ def f = fn (v: P | list of int | int): int -> (
     case def w: P(1, _) then (w.a)
     case def w: P(def x, _) then (w.b + x)
     case def w: list(1, _) then (w.size())
-    case def w: list(def h, ...def t) then (h + t.size())
+    case def _: list(def h, ...def t) then (h + t.size())
     case def w: int then (w)
     else (0)
 )
@@ -106,7 +106,7 @@ def Node = record (v: int, next: Node?) ()
 def sumNodes = fn (n: Node?): double -> (
     match n
     case null then (0)
-    case def w: Node(def v, def rest) then (v + sumNodes(rest))
+    case def _: Node(def v, def rest) then (v + sumNodes(rest))
 )
 println(sumNodes(Node(1, Node(2, null))))
 ```
@@ -120,7 +120,7 @@ println(sumNodes(Node(1, Node(2, null))))
 ```babble
 def dropSeq = fn (xs: list of int, k: int): int -> (
     match xs
-    case def w: list(def h, ...def t) then (if h < k then (h) else (0))
+    case def _: list(def h, ...def _) then (if h < k then (h) else (0))
     else (0)
 )
 println(dropSeq(list(1, 2), 5))
@@ -425,7 +425,7 @@ Impossible pattern: string cannot match is array
 ## Untyped array destructure on generic type variable and frozen array
 
 ```babble
-def f of T = fn (x: T): int -> (match x case is array(def a, ...def r) then (2) else (0))
+def f of T = fn (x: T): int -> (match x case is array(def _, ...def _) then (2) else (0))
 def g = fn (a: shared array of int): int -> (match a case is array(def x, _) then (x) else (0))
 println(f(array.of(1, 2, 3)) + g(freeze(array.of(10, 20))))
 ```

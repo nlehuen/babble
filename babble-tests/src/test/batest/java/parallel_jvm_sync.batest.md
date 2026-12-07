@@ -66,6 +66,10 @@ def out = parallel (
 assert(out == 18)
 ```
 
+```stderr
+Warning: Identical operands on '-' ('b')
+```
+
 ## Generic record with mut field is Sync when type argument is Sync
 
 ```babble
@@ -91,7 +95,7 @@ Type error: type argument MutHold(list(int)) does not satisfy bound Sync
 ```babble
 def ok = try (
     parallel (
-        def a = (throw java.io.IOException("io-fail"))
+        def _a = (throw java.io.IOException("io-fail"))
         def b = 1
     ) then (b == 0)
 ) catch e: java.io.IOException then (e.getMessage() == "io-fail")
@@ -125,8 +129,8 @@ assert(r.get(0) == 10 and r.get(1) == 20 and r.get(2) == 30)
 ```babble
 def zero = 0
 parallel (
-    def a = 1
-    def b = 1 // zero
+    def _a = 1
+    def _b = 1 // zero
 )
 ```
 

@@ -72,7 +72,7 @@ assert(makeFrozen().size() == 0 and other.size() == 0)
 def useFixtures = fn (): int -> (
     def a = APC()
     def u = UH()
-    assert(a != null and u != null)
+    assert(not same(a, null) and not same(u, null))
     UH.compute(4)
 )
 assert(useFixtures() == 9)
@@ -154,6 +154,12 @@ def checkEq = fn (): bool -> (
     (Box == Box) and (java.lang.String == java.lang.String) and (id == id)
 )
 assert(checkEq())
+```
+
+```stderr
+Warning: Self-comparison using '==' ('Box')
+Warning: Self-comparison using '==' ('java.lang.String')
+Warning: Self-comparison using '==' ('id')
 ```
 
 ## Local immutable class axiom allows storing borrowed Java parameter

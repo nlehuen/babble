@@ -34,11 +34,12 @@ assert((not 0.5) == false)
 ## Case 3
 
 ```babble
+def anyOf = fn (v: any?): any? -> (v)
 assert(true == true)
-assert(not (true == 1))
-assert(not (false == null))
+assert(not (anyOf(true) == 1))
+assert(not (anyOf(false) == null))
 assert(null == null)
-assert(null != 1)
+assert(anyOf(null) != 1)
 def a = "ab"
 def b = "a" + "b"
 assert(a == b)
@@ -116,14 +117,23 @@ var f = cmpBool
 assert(f(true) and f(false))
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Self-comparison using '==' ('a')
+Warning: Self-comparison using '!=' ('b')
+```
+
 ## Branch-merged nullable equality and inequality
 
 ```babble
-def cmpNull = fn (p: bool): bool -> (
-    def a: string? = if p then (null) else (null)
-    def b: string? = if p then ("ok") else ("ok")
-    (a == null) and not (a != null) and (b != null) and not (b == null) and (a != b)
+def cmpNull = fn (p: bool, n: string?, s: string?): bool -> (
+    def a: string? = if p then (n) else (null)
+    def b: string? = if p then (s) else ("ok")
+    def aEq = (a == null); def aNe = (a != null)
+    def bNe = (b != null); def bEq = (b == null)
+    aEq and not aNe and bNe and not bEq and (a != b)
 )
 var f = cmpNull
-assert(f(true) and f(false))
+assert(f(true, null, "ok") and f(false, null, "ok"))
 ```

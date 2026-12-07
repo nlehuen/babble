@@ -60,6 +60,11 @@ assert(maybe is ShapeWithText)
 assert(maybe is ShapeWithText?)
 ```
 
+```stderr
+Warning: Redundant type test: (Shape & (Named | Label))? is always (Shape & (Named | Label))?
+Warning: Redundant type test: (Shape & (Named | Label))? is always (Shape & (Named | Label))?
+```
+
 ## Case 4
 
 ```babble
@@ -73,6 +78,11 @@ assert(d is Shape?)
 assert(d is Shape)
 assert(not (d is Named?))
 assert(not (d is Label?))
+```
+
+```stderr
+Warning: Redundant type test: Disk? is always Shape?
+Warning: Redundant type test: Disk? is always Shape?
 ```
 
 ## Case 5

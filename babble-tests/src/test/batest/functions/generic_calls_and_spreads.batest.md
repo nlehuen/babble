@@ -7,7 +7,7 @@ References: `BIP008` (generics), `BIP012` (`of` type application), `BIP023` (var
 def Demo = import("org.babblelang.tests").JavaClassDemo
 def Base = interface ( def tag: fn (): int )
 def Sub = record (n: int) implements Base ( def tag = fn (): int -> ( this.n ) )
-def Empty of T = class () ( def zero = fn (): int -> ( 0 ) )
+def Empty of _T = class () ( def zero = fn (): int -> ( 0 ) )
 def Bounded of (T: Base) = class (def v: T) ()
 def id of T = fn (x: T): T -> ( x )
 def apply of (A, B) = fn (f: fn (A): B, x: A): B -> ( f(x) )

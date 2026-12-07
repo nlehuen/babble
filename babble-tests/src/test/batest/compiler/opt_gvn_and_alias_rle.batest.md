@@ -420,7 +420,7 @@ def lossy = fn (x: int): double -> (def f: float = x; def d: double = f; d)
 def widenAs = fn (x: int): any -> (x as double)
 def nc = fn (x: any?): int -> (if x != null then (x as int) else (-1))
 assert(lossy(16777217) == 16777216.0 and widenAs(3) is double and nc(4) == 4 and nc(null) == -1)
-var bad = false; try (nc("oops")) catch e: exception then (bad = true); assert(bad)
+var bad = false; try (nc("oops")) catch _: exception then (bad = true); assert(bad)
 ```
 
 ```hir

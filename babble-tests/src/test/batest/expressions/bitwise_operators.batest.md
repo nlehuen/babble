@@ -15,6 +15,10 @@ assert((-1 & 255) == 255)
 assert((-2 | 1) == -1)
 ```
 
+```stderr
+Warning: Bitwise AND with 0 ('0&255') always evaluates to 0
+```
+
 ## Basic long bitwise and widening
 
 ```babble
@@ -27,6 +31,12 @@ assert(((a | b) ^ b) == a)
 assert((a | 7) is long)
 assert((7 & a) is long)
 assert((1 ^ 2L) is long)
+```
+
+```stderr
+Warning: Redundant type test: long is always long
+Warning: Redundant type test: long is always long
+Warning: Redundant type test: long is always long
 ```
 
 ## Byte and short promote to int
@@ -43,21 +53,32 @@ assert((s >> 4) is int and (s >> 4) == 15)
 assert((b >>> 1) is int and (b >>> 1) == 7)
 ```
 
-## Shifts and shift count masking
+```stderr
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+```
+
+## Shifts within bit width
 
 ```babble
-assert((1 << 0) == 1)
-assert((1 << 31) == -2147483648)
-assert((1 << 32) == 1)
-assert((1 << 33) == 2)
-assert((-1 >> 1) == -1)
-assert((-1 >>> 1) == 2147483647)
-assert((-1 >>> 31) == 1)
-assert((-1 >>> 32) == -1)
-assert((1L << 63) == (-9223372036854775807L - 1L))
-assert((1L << 64) == 1L)
-assert((-1L >>> 1) == 9223372036854775807L)
-assert((-1L >> 60) == -1L)
+assert((1 << 0) == 1 and (1 << 31) == -2147483648)
+assert((-1 >> 1) == -1 and (-1 >>> 1) == 2147483647 and (-1 >>> 31) == 1)
+assert((1L << 63) == -9223372036854775808L)
+assert((-1L >>> 1) == 9223372036854775807L and (-1L >> 60) == -1L)
+```
+
+## Runtime shift count masking
+
+```babble
+def shl = fn (a: int, b: int): int -> (a << b)
+def ushr = fn (a: int, b: int): int -> (a >>> b)
+def shlL = fn (a: long, b: int): long -> (a << b)
+assert(shl(1, 32) == 1 and shl(1, 33) == 2 and ushr(-1, 32) == -1 and shlL(1L, 64) == 1L)
 ```
 
 ## Shift result type depends only on left operand
@@ -73,6 +94,13 @@ assert(r1 is int and r1 == 16)
 assert(r2 is int and r2 == 0)
 assert(r3 is int and r3 == 268435455)
 assert(r4 is long and r4 == 8L)
+```
+
+```stderr
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: int is always int
+Warning: Redundant type test: long is always long
 ```
 
 ## Non-short-circuiting bool bitwise operators
@@ -99,6 +127,13 @@ assert((1 == 2 | 2 == 2) == true)
 assert((1 == 2 ^ 2 == 2) == true)
 assert((not false | false) == true)
 assert((1 | 2) == 3 and (3 & 6) == 2)
+```
+
+```stderr
+Warning: Add explicit parentheses to clarify precedence between '+' and '<<'
+Warning: Add explicit parentheses to clarify precedence between '+' and '>>'
+Warning: Add explicit parentheses to clarify precedence between '^' and '|'
+Warning: Add explicit parentheses to clarify precedence between '&' and '^'
 ```
 
 ## Match OR-pattern coexistence
@@ -233,6 +268,10 @@ def mask = fn (x: int): int -> (
 assert(mask(-1) == 0 and mask(0) == 100 and mask(3) == 25)
 def folded = (~0 & 255) | (1 << 8) ^ (16 >> 2)
 assert(folded == 511)
+```
+
+```stderr
+Warning: Add explicit parentheses to clarify precedence between '^' and '|'
 ```
 
 ## MIN_VALUE shifts and complement

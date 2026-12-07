@@ -145,7 +145,7 @@ Type error: expected list(string), got java.util.ArrayList(int)
 
 ```babble
 def toAny of T = fn (x: T): any? -> (
-    def y: any? = x
+    def _: any? = x
     def z: T | int = x
     z
 )

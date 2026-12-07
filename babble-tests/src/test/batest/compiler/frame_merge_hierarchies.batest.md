@@ -16,6 +16,7 @@ def MyClose = interface extends java.io.Closeable ()
 def R1 = record (x: int) implements Left ( def tag = fn (): string -> ( "r1" ) )
 def R2 = record (x: int) implements Right ( def tag = fn (): string -> ( "r2" ) )
 def RC = record (x: int) implements java.io.Closeable ( def close = fn (): any? -> ( null ) )
+def ok = fn (v: any?): bool -> ( v != null )
 ```
 
 ## Babble interface diamond merges: 2-level LCA and subtype
@@ -23,7 +24,7 @@ def RC = record (x: int) implements java.io.Closeable ( def close = fn (): any? 
 ```babble
 def joinLR = fn (f: bool): any -> ( if f then ( (array of Left?)(0) ) else ( (array of Right?)(0) ) )
 def joinSub = fn (f: bool): any -> ( if f then ( (array of Leaf?)(0) ) else ( (array of Left?)(0) ) )
-assert(joinLR(true) != null and joinLR(false) != null and joinSub(true) != null)
+assert(ok(joinLR(true)) and ok(joinLR(false)) and ok(joinSub(true)))
 ```
 
 ```hir
@@ -50,7 +51,7 @@ fn joinLR (f:bool) -> obj {pure unique}
 def joinSup = fn (f: bool): any -> ( if f then ( (array of Mid?)(0) ) else ( (array of Leaf?)(0) ) )
 def joinAmbig = fn (f: bool): any -> ( if f then ( (array of Fork1?)(0) ) else ( (array of Fork2?)(0) ) )
 def joinDisj = fn (f: bool): any -> ( if f then ( (array of Left?)(0) ) else ( (array of AltBase?)(0) ) )
-assert(joinSup(true) != null and joinAmbig(false) != null and joinDisj(true) != null)
+assert(ok(joinSup(true)) and ok(joinAmbig(false)) and ok(joinDisj(true)))
 ```
 
 ```hir
@@ -77,7 +78,7 @@ fn joinAmbig (f:bool) -> obj {pure unique}
 def joinRec = fn (f: bool): any -> ( if f then ( R1(1) ) else ( R2(2) ) )
 def joinRJ = fn io (f: bool): any -> ( if f then ( R1(1) ) else ( java.lang.StringBuilder("a") ) )
 def joinJR = fn io (f: bool): any -> ( if f then ( java.lang.StringBuilder("b") ) else ( R2(2) ) )
-assert((joinRec(true) as R1).x == 1 and joinRJ(false) != null and joinJR(true) != null)
+assert((joinRec(true) as R1).x == 1 and ok(joinRJ(false)) and ok(joinJR(true)))
 ```
 
 ```hir
@@ -103,7 +104,7 @@ fn joinRec (f:bool) -> obj {nothrow unique}
 ```babble
 def implA = fn (f: bool): any -> ( if f then ( (array of R1?)(0) ) else ( (array of Base?)(0) ) )
 def implB = fn (f: bool): any -> ( if f then ( (array of Base?)(0) ) else ( (array of R1?)(0) ) )
-assert(implA(true) != null and implA(false) != null and implB(true) != null)
+assert(ok(implA(true)) and ok(implA(false)) and ok(implB(true)))
 ```
 
 ```hir
@@ -129,7 +130,7 @@ fn implA (f:bool) -> obj {pure unique}
 ```babble
 def unrA = fn (f: bool): any -> ( if f then ( (array of R1?)(0) ) else ( (array of AltBase?)(0) ) )
 def unrB = fn (f: bool): any -> ( if f then ( (array of AltBase?)(0) ) else ( (array of R1?)(0) ) )
-assert(unrA(true) != null and unrA(false) != null and unrB(true) != null)
+assert(ok(unrA(true)) and ok(unrA(false)) and ok(unrB(true)))
 ```
 
 ```hir
@@ -155,7 +156,7 @@ fn unrA (f:bool) -> obj {pure unique}
 ```babble
 def acRec = fn (f: bool): any -> ( if f then ( (array of java.lang.AutoCloseable?)(0) ) else ( (array of RC?)(0) ) )
 def acIf = fn (f: bool): any -> ( if f then ( (array of MyClose?)(0) ) else ( (array of java.lang.AutoCloseable?)(0) ) )
-assert(acRec(true) != null and acIf(false) != null)
+assert(ok(acRec(true)) and ok(acIf(false)))
 ```
 
 ```hir
@@ -181,7 +182,7 @@ fn acRec (f:bool) -> obj {pure unique}
 ```babble
 def runA = fn (f: bool): any -> ( if f then ( (array of java.lang.Runnable?)(0) ) else ( (array of RC?)(0) ) )
 def runB = fn (f: bool): any -> ( if f then ( (array of RC?)(0) ) else ( (array of java.lang.Runnable?)(0) ) )
-assert(runA(true) != null and runB(false) != null)
+assert(ok(runA(true)) and ok(runB(false)))
 ```
 
 ```hir
@@ -211,7 +212,7 @@ def mixCh = fn (f: bool): any -> (
 def mixDisj = fn (f: bool): any -> (
     if f then ( (array of MyClose?)(0) ) else ( (array of java.io.Flushable?)(0) )
 )
-assert(mixCh(true) != null and mixDisj(false) != null)
+assert(ok(mixCh(true)) and ok(mixDisj(false)))
 ```
 
 ```hir
@@ -238,7 +239,7 @@ fn mixCh (f:bool) -> obj {pure unique}
 def rw = fn (f: bool): any -> (
     if f then ( (array of java.nio.channels.ReadableByteChannel?)(0) ) else ( (array of java.nio.channels.WritableByteChannel?)(0) )
 )
-assert(rw(true) != null and rw(false) != null)
+assert(ok(rw(true)) and ok(rw(false)))
 ```
 
 ```hir
@@ -266,7 +267,7 @@ def bi = fn (f: bool): any -> (
     if f then ( (array of java.nio.channels.ByteChannel?)(0) ) else ( (array of java.nio.channels.InterruptibleChannel?)(0) )
 )
 def cf = fn (f: bool): any -> ( if f then ( (array of java.io.Closeable?)(0) ) else ( (array of java.io.Flushable?)(0) ) )
-assert(bi(true) != null and cf(false) != null)
+assert(ok(bi(true)) and ok(cf(false)))
 ```
 
 ```hir
@@ -292,7 +293,7 @@ fn bi (f:bool) -> obj {pure unique}
 ```babble
 def ci = fn (f: bool): any -> ( if f then ( (array of java.lang.StringBuilder?)(0) ) else ( (array of java.io.Flushable?)(0) ) )
 def ic = fn (f: bool): any -> ( if f then ( (array of java.io.Flushable?)(0) ) else ( (array of java.lang.StringBuilder?)(0) ) )
-assert(ci(true) != null and ic(false) != null)
+assert(ok(ci(true)) and ok(ic(false)))
 ```
 
 ```hir
@@ -322,7 +323,7 @@ def loopJoin = fn (n: int): any -> (
     while i < n then ( cur = if i == 0 then ( R1(i) ) else ( R2(i) ); i += 1 )
     cur
 )
-assert(leafCheck(true) != null and loopJoin(2) != null)
+assert(ok(leafCheck(true)) and ok(loopJoin(2)))
 ```
 
 ```hir

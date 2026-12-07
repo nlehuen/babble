@@ -9,6 +9,7 @@ def A = class () implements I (def id = fn (): int -> (1))
 def B = class () implements I (def id = fn (): int -> (2))
 def C = class () ()
 def mayL = fn (f: bool, v: long): long -> (if f then (throw exception("e")) else (v))
+def ok = fn (v: any?): bool -> (v != null)
 ```
 
 ## Array and class branch merges in JVM stack frames
@@ -19,7 +20,7 @@ def merge = fn (f: bool): int -> (
     def r2 = if f then ((array of string).of("a")) else ((array of int).of(1))
     def r3 = if f then (A()) else (C())
     def r4: I = if f then (A()) else (B())
-    r4.id() + (if r1 != null and r2 != null and r3 != null then (1) else (0))
+    r4.id() + (if ok(r1) and ok(r2) and ok(r3) then (1) else (0))
 )
 assert(merge(true) == 2 and merge(false) == 3)
 ```
@@ -30,7 +31,7 @@ assert(merge(true) == 2 and merge(false) == 3)
 def mergeArr = fn (f: bool): bool -> (
     def r1 = if f then ((array of A).of(A())) else ((array of B).of(B()))
     def r2 = if f then ((array of A).of(A())) else ((array of C).of(C()))
-    r1 != null and r2 != null
+    ok(r1) and ok(r2)
 )
 assert(mergeArr(true) and mergeArr(false))
 ```
@@ -42,8 +43,8 @@ def ops = fn (f: bool, x: int): int -> (
     def rb = byte(0)..<byte(3)
     def rs = "a"..<"d"
     var n = x
-    n <<= (try (mayL(f, 2L)) catch e then (1L))
-    n >>= (try (mayL(f, 1L)) catch e then (0L))
+    n <<= (try (mayL(f, 2L)) catch _ then (1L))
+    n >>= (try (mayL(f, 1L)) catch _ then (0L))
     n + (if rb.contains(byte(2)) and not rb.contains(byte(3)) and rs.contains("c") then (1) else (0))
 )
 assert(ops(false, 4) == 9 and ops(true, 4) == 9)
@@ -69,7 +70,7 @@ def rec = fn (n: int, step: int = 1, xs: int...): int -> (
 )
 def localEnumRange = fn (): int -> (
     def E = enum (def P; def Q; def R)
-    var c = 0; for e in E.P..E.R then (c += 1)
+    var c = 0; for _ in E.P..E.R then (c += 1)
     c
 )
 assert(rec(2) == 5 and localEnumRange() == 3)

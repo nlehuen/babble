@@ -101,6 +101,11 @@ assert(not (Disk() is Shape & Named))
 assert((a as Shape & Named).name() == "tile")
 ```
 
+```stderr
+Warning: Redundant type test: Tile is always Shape & Named
+Warning: Impossible type test: Disk can never be Shape & Named
+```
+
 ## Error: Type error: expected Shape & Named, got Disk (2)
 
 ```babble

@@ -13,7 +13,7 @@ assert(sumLoop(4) == 6 and sumFor(4) == 10)
 ## Inlined helpers with try/catch and match bindings
 
 ```babble
-def safeDiv = fn (a: int, b: int): int -> (try (a // b) catch e then (-1))
+def safeDiv = fn (a: int, b: int): int -> (try (a // b) catch _ then (-1))
 def matchBind = fn (x: int): int -> (match x case def v: int then (v * 2))
 assert(safeDiv(6, 2) == 3 and safeDiv(6, 0) == -1 and matchBind(5) == 10)
 ```
@@ -36,7 +36,7 @@ assert(r1 == 7 and r2 == 14)
 ```babble
 def useOnce = fn (a: int, b: int): int -> (a + b)
 def run = fn volatile (x: int): int -> (
-    var cap = x
+    def cap = x
     def readCap = fn volatile (): int -> (cap)
     var m = x
     def r1 = useOnce(cap + 1, readCap())

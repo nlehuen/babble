@@ -63,6 +63,10 @@ def r = java.lang.Runnable(f)
 assert(r is java.lang.Runnable)
 ```
 
+```stderr
+Warning: Redundant type test: java.lang.Runnable is always java.lang.Runnable
+```
+
 ## A functional interface built from a value that is never produced is never built
 
 ```babble
@@ -109,9 +113,9 @@ def org = import("org")
 def fac = org.antlr.v4.runtime.CharStreams.fromString("x")
 def Demo = org.babblelang.tests.JavaClassDemo
 def demo = Demo()
-assert(fac != null)
+assert(not same(fac, null))
 assert(Demo.Internal1().toString() == "Internal1")
 assert(Demo.Internal3().toString() == "Internal3")
 assert(demo.nullable(null) == "null")
-assert(java.sql.DriverManager.getDrivers() <> null)
+assert(not same(java.sql.DriverManager.getDrivers(), null))
 ```

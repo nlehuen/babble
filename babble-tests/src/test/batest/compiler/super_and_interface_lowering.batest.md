@@ -25,6 +25,11 @@ def gVal: G0 = dyn(GG()) as G0
 assert(gVal.deep() == "g0:gg" and (GG() is G0) and (GG() is G1))
 ```
 
+```stderr
+Warning: Redundant type test: GG is always G0
+Warning: Redundant type test: GG is always G1
+```
+
 ```hir
 ;; hir -O0,-O1 class=GG
 class GG
@@ -49,6 +54,10 @@ def SubP = interface extends java.util.function.IntPredicate (
 )
 def sp = (class () implements SubP ())()
 assert(sp is java.util.function.IntPredicate and sp.test(3))
+```
+
+```stderr
+Warning: Redundant type test: class is always java.util.function.IntPredicate
 ```
 
 ```hir

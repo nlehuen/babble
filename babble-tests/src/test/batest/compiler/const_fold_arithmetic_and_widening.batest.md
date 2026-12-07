@@ -21,6 +21,11 @@ def f = fn (): bool -> (
 assert(f())
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('b1')
+Warning: Self-comparison using '!=' ('b1')
+```
+
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {nothrow unique}

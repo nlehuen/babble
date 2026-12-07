@@ -4,35 +4,30 @@ References: BIP042-I1, BIP014-I5, org.babblelang.ir.egraph.AlgebraicRules, org.b
 
 ```babble
 ;; babble preamble
-;; Non-trailing return prevents InlinePass from inlining so cancellation is directly observable.
+;; try/finally prevents InlinePass from inlining so cancellation is directly observable.
 def encode = fn axiom pure nothrow monotone injective (raw: int): double -> (
     def r = raw * 10.0 + 5.0
-    return r
-    r
+    try (r) finally ()
 )
 
 def tagStr = fn axiom pure nothrow injective (s: string): string -> (
     def r = "k:" + s
-    return r
-    r
+    try (r) finally ()
 )
 
 def clamp = fn axiom pure nothrow monotone (x: int): int -> (
     def r = if x < 0 then ( 0 ) else ( x )
-    return r
-    r
+    try (r) finally ()
 )
 
 def negInt = fn axiom pure nothrow injective (x: int): int -> (
     def r = -x
-    return r
-    r
+    try (r) finally ()
 )
 
 def mayThrow = fn axiom pure injective (x: int): int -> (
     if x < 0 then ( assert(false) )
-    return x
-    x
+    try (x) finally ()
 )
 ```
 
@@ -194,15 +189,7 @@ fn bailouts (a:int, b:int) -> bool {nothrow unique}
 ;; hir -O2 fn=bailouts
 fn bailouts (a:int, b:int) -> bool {nothrow unique}
   (def x (+:int var(a) 1:int))
-  (def sx
-    (block
-      (def r#1 (+:double (*:double (convert[double] var(x)) 10.0:double) 5.0:double))
-      var(r#1)))
-  (def sy
-    (block
-      (def r#2 (+:double (*:double (convert[double] var(b)) 10.0:double) 5.0:double))
-      var(r#2)))
-  (def mutOk (<:bool var(sx) var(sy)))
+  (def mutOk (<:bool var(x) var(b)))
   var(mutOk)
 ```
 

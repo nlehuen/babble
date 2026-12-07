@@ -31,7 +31,7 @@ def f1 = fn (x: shared ErrA): int -> (
     try ( throw x ) catch e: ErrA then ( e.v )
 )
 def f2 = fn (x: ErrA | ErrB): int -> (
-    try ( throw x ) catch e: ErrA | ErrB then ( 1 )
+    try ( throw x ) catch _: ErrA | ErrB then ( 1 )
 )
 assert(rethrow(ErrA(3)) == 3 and f1(freeze(ErrA(4))) == 4 and f2(ErrB(5)) == 1)
 ```
@@ -46,7 +46,7 @@ def f2 = fn (x: ErrAB): int -> (
     try ( throw x ) catch e: ISub & IOther then ( e.tag() + e.code() )
 )
 def f3 = fn (x: ISub & IOther): int -> (
-    try ( throw x ) catch e: java.lang.Throwable then ( 9 )
+    try ( throw x ) catch _: java.lang.Throwable then ( 9 )
 )
 assert(f1(ErrAB(2)) == 2 and f2(ErrAB(3)) == 6 and f3(ErrAB(1)) == 9)
 ```
@@ -58,7 +58,7 @@ def f1 = fn (x: ErrA | ErrB): int -> (
     try ( throw x ) catch e: ErrA then ( e.v ) catch e: ErrB then ( e.v + 10 )
 )
 def f2 = fn (x: ErrA): int -> (
-    try ( throw x ) catch e: ISub & IOther then ( 1 ) catch e: ErrA then ( e.v )
+    try ( throw x ) catch _: ISub & IOther then ( 1 ) catch e: ErrA then ( e.v )
 )
 assert(f1(ErrB(5)) == 15 and f2(ErrA(4)) == 4)
 ```
@@ -67,7 +67,7 @@ assert(f1(ErrB(5)) == 15 and f2(ErrA(4)) == 4)
 
 ```babble
 def f3 = fn (x: java.io.IOException | java.lang.IllegalStateException): int -> (
-    try ( throw x ) catch e then ( 7 )
+    try ( throw x ) catch _ then ( 7 )
 )
 assert(f3(java.io.IOException("a")) == 7)
 ```
@@ -79,8 +79,8 @@ def f = fn io (b: bool): int -> (
     def e: java.lang.AssertionError | java.io.IOException =
         if b then ( java.lang.AssertionError("boom") ) else ( java.io.IOException("io") )
     try ( throw e )
-    catch x then ( 1 )
-    catch x: java.lang.AssertionError then ( 2 )
+    catch _ then ( 1 )
+    catch _: java.lang.AssertionError then ( 2 )
 )
 assert(f(false) == 1 and f(true) == 2)
 ```
@@ -101,7 +101,7 @@ assert(f() == 7)
 ```babble
 def f = fn (b: bool): int -> (
     try ( if b then ( throw ErrA(1) ) else ( 1 ) )
-    catch e: IBase & java.io.Serializable then ( 2 )
+    catch _: IBase & java.io.Serializable then ( 2 )
 )
 assert(f(false) == 1)
 ```

@@ -617,9 +617,7 @@ public class EffectsTestCase {
                 xs.add(Box(2))
                 def a = xs.get(0)
                 def b = xs.get(1)
-                if a != null and b != null then (
-                    swap(a, b)
-                )
+                swap(a, b)
                 """);
     }
 

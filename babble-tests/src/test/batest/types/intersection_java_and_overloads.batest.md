@@ -166,7 +166,7 @@ Cannot assign a function to org.babblelang.tests.JavaClassDemo.action: convert i
 ```babble
 def f1 = fn io (x: mut shared Demo.LeftObj & Demo.RightStr): string? -> ( x.tag() )
 def f2 = fn io (x: mut shared Demo.RightStr & Demo.LeftObj): string? -> ( x.tag() )
-assert(f1 != null and f2 != null)
+assert(not same(f1, null) and not same(f2, null))
 ```
 
 ## Java-to-Java member conflict reports lazily on x.val()
@@ -196,6 +196,10 @@ Conflicting member tag in A & org.babblelang.tests.JavaClassDemo$RightStr
 def r: any = fn () -> () as (java.lang.Runnable & java.io.Serializable)
 assert(r is java.lang.Runnable & java.io.Serializable)
 assert(not (Disk() is Shape & java.io.Serializable))
+```
+
+```stderr
+Warning: Impossible type test: Disk can never be Shape & java.io.Serializable
 ```
 
 ## Overload set with Shape & Named meet and union runtime split
@@ -263,6 +267,10 @@ def C = class (def k: int = 7) (
 assert(C().mr.getAsInt() == 7 and C().mr is java.io.Serializable and Demo.isSerializableRunnable(C.sr))
 ```
 
+```stderr
+Warning: Redundant type test: java.util.function.IntSupplier & java.io.Serializable is always java.io.Serializable
+```
+
 ## Object SAM-typed def with direct fn RHS materializes as field
 
 ```babble
@@ -319,7 +327,7 @@ assert(run(list.of(f1, 42)))
 
 ```babble
 def f1: shared (fn ()) | int = fn () -> ()
-def res = for x: (java.lang.Runnable & java.io.Serializable) | int in list.of(f1) then (
+def res = for _: (java.lang.Runnable & java.io.Serializable) | int in list.of(f1) then (
     fn (n: int): int -> ( n + 1 )
 )
 assert(res!(41) == 42)
@@ -330,7 +338,7 @@ assert(res!(41) == 42)
 ```babble
 var ran = false
 def take = fn io (r: mut shared java.lang.Runnable?): bool -> ( if r != null then ( r.run(); true ) else ( false ) )
-assert(take(for i in list.of(1) then ( fn io () -> ( ran = true ) )) and ran)
+assert(take(for _ in list.of(1) then ( fn io () -> ( ran = true ) )) and ran)
 ```
 
 ## SAM-demoted field cannot use super
@@ -724,6 +732,11 @@ def chk = fn (xs: shared array of (java.lang.Runnable & java.io.Serializable)): 
 assert(chk(...fns) and chk(...fa))
 ```
 
+```stderr
+Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
+Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+```
+
 ## Babble SAM and SAM+markers list spreads adapt callables eagerly
 
 ```babble
@@ -733,6 +746,11 @@ def chkB = fn (xs: list of (java.lang.Runnable & java.io.Serializable)): bool ->
     xs.get(0) is java.io.Serializable
 )
 assert(chkL(...fns) and chkB(...fns))
+```
+
+```stderr
+Warning: Redundant type test: java.lang.Runnable is always java.lang.Runnable
+Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
 ```
 
 ## Union-split overload preserves per-branch SpreadAdapt
@@ -800,6 +818,11 @@ def chk = fn (xs: (java.lang.Runnable & java.io.Serializable)...): bool -> (
 assert(chk(...ffns))
 ```
 
+```stderr
+Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
+Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
+```
+
 ## Union-split overload non-spread and mixed TO_SAM rest adaptation
 
 ```babble
@@ -822,6 +845,11 @@ def ov = overload (
     )
 )
 def u: int | string = "s"; assert(ov(u, fn io () -> ()))
+```
+
+```stderr
+Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.lang.Runnable
+Warning: Redundant type test: java.lang.Runnable & java.io.Serializable is always java.io.Serializable
 ```
 
 ## Generic union-split overload SAM+markers rest adaptation

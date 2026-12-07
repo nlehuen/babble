@@ -7,7 +7,7 @@ Covers AVL tree growth, left/right rotations, 2-child removal, iteration, hash s
 def col = import("std/collections")
 def throws = fn io (f: fn io (): any?): bool -> (
     var ok = false
-    try (f()) catch e then (ok = true)
+    try (f()) catch _ then (ok = true)
     ok
 )
 ```
@@ -88,7 +88,7 @@ while i < 24 then (assert(s.add(i)); i += 1)
 assert(not s.add(5) and s.size() == 24 and s.remove(0) and s.remove(12) and s.remove(23) and not s.remove(99))
 assert(s.add(12))
 var n: int = 0
-for x in s then (n += 1)
+for _ in s then (n += 1)
 assert(n == 22)
 s.clear()
 assert(s.isEmpty() and not s.contains(1))
@@ -123,7 +123,7 @@ assert(a.isEmpty())
 var i: int = 0
 while i < 12 then (a.add(i mod 4); i += 1)
 assert(a.indexOf(2) == 2 and a.lastIndexOf(2) == 10 and a.indexOf(9) == -1 and a.lastIndexOf(9) == -1)
-assert(a.contains(3) and not a.contains(9) and a.set(0, 77) == 0 and a.remove(0) == 77)
+assert(a.contains(3) and not a.contains(9) and a.set(0, 77) == 0 and a.remove(int(0)) == 77)
 assert(throws(fn io (): any? -> (a.get(-1))))
 a.clear(); assert(a.isEmpty())
 ```
@@ -143,7 +143,7 @@ def cp = col.copyOf(xs); col.fill(cp, 3); assert(cp.size() == 10 and cp.get(0) =
 ```babble
 def arr = array of int (3); arr.set(0, 3); arr.set(1, 1); col.sortArray(arr); assert(arr.get(0) == 0)
 def a = col.arrayList of int()
-assert(throws(fn io (): any? -> (a.set(0, 1))) and throws(fn io (): any? -> (a.remove(0))))
+assert(throws(fn io (): any? -> (a.set(0, 1))) and throws(fn io (): any? -> (a.remove(int(0)))))
 ```
 
 ## `TreeSet` iteration, CME, exhaustion, and `TreeMap` free-list reuse

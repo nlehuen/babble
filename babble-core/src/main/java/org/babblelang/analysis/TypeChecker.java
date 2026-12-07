@@ -512,6 +512,10 @@ final class TypeChecker {
                         LoweringAnalyzer.publish(createLoweringContext(finalTree));
                     }
                     publishTailCalls(finalTree);
+                    if (pass.analysis.typeDiagnostics().isEmpty()
+                            && pass.analysis.structuredErrors().isEmpty()) {
+                        diagSink.publishPostTypingWarningsTo(pass.analysis);
+                    }
                     this.builtSummary =
                             TypedModuleSummary.build(pass, this, new StaticRefs(pass, this));
                 });

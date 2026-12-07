@@ -10,6 +10,11 @@ def bitSymL = fn (x: long): long -> ((-1L & x) + (0L & x) + (0L | x) + (-1L | x)
 assert(bitSymI(13) == 23 and bitSymL(13L) == 23L)
 ```
 
+```stderr
+Warning: Bitwise AND with 0 ('0&x') always evaluates to 0
+Warning: Bitwise AND with 0 ('0L&x') always evaluates to 0
+```
+
 ```hir
 ;; hir -O0 fn=bitSymI
 fn bitSymI (x:int) -> int {nothrow unique}
@@ -90,7 +95,11 @@ def bitCompI = fn (x: int, y: int, k: int): int -> (
     (~x & x) + (x & ~x) + (~x | x) + (x | ~x) + (~x ^ x) + (x ^ ~x) + (x ^ (x ^ y)) + (x ^ (y ^ x)) + (-1 >> k)
 )
 def bitSafe = fn (d: int): int -> ((10 // d) & 0)
-assert(bitCompI(9, 4, 3) == 3 and bitSafe(2) == 0 and try (bitSafe(0)) catch e then (-99) == -99)
+assert(bitCompI(9, 4, 3) == 3 and bitSafe(2) == 0 and try (bitSafe(0)) catch _ then (-99) == -99)
+```
+
+```stderr
+Warning: Bitwise AND with 0 ('(10//d)&0') always evaluates to 0
 ```
 
 ```hir
@@ -149,6 +158,12 @@ def f = fn (p: bool): int -> (
 assert(f(true) - f(false) == -3)
 ```
 
+```stderr
+Warning: Identical operands on '&' ('p')
+Warning: Identical operands on '|' ('p')
+Warning: Identical operands on '^' ('p')
+```
+
 ```hir
 ;; hir -O0 fn=f
 fn f (p:bool) -> int {nothrow unique}
@@ -171,8 +186,19 @@ fn f (p:bool) -> int {nothrow unique}
 
 ```babble
 def foldIntShift = fn (x: int): int -> (~(x & 0) + (((x & 0) + 1) << 3) + (((x & 0) + 16) >> 2) + (((x & 0) - 4) >>> 2))
-def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch e then (try (((x & 0) + 10) mod (x & 0)) catch e2 then (77)))
+def foldDivZero = fn (x: int): int -> (try (((x & 0) + 10) // (x & 0)) catch _ then (try (((x & 0) + 10) mod (x & 0)) catch _ then (77)))
 assert(foldIntShift(42) == 1073741834 and foldDivZero(5) == 77)
+```
+
+```stderr
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
 ```
 
 ```hir
@@ -201,6 +227,17 @@ def f2 = fn (x: int): int -> ((if (x & 0) > -1 then (1) else (0)) + (if (x & 0) 
 assert(f1(4) == 5 and f2(4) == 5)
 ```
 
+```stderr
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+```
+
 ```hir
 ;; hir -O0 fn=f1
 fn f1 (x:int) -> int {nothrow unique}
@@ -224,6 +261,15 @@ fn f1 (x:int) -> int {nothrow unique}
 ```babble
 def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
 assert(foldNeq(9) == 6)
+```
+
+```stderr
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Impossible bitmask comparison: (x & 0) can never equal 1 (always true for '!=')
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Impossible bitmask comparison: (x & 0) can never equal 1 (always false for '==')
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
 ```
 
 ```hir
@@ -255,6 +301,18 @@ def foldLong = fn (l: long): long -> (
 assert(foldLong(9L) == 30L + (-4L >>> 2))
 ```
 
+```stderr
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+```
+
 ```hir
 ;; hir -O0 fn=foldLong
 fn foldLong (l:long) -> long {nothrow unique}
@@ -276,9 +334,20 @@ fn foldLong (l:long) -> long {nothrow unique}
 ## ENodeConstFolder: long div/mod-by-zero guards and bool xor/equality folding
 
 ```babble
-def foldLongZero = fn (l: long): long -> (try (((l & 0L) + 10L) // (l & 0L)) catch e then (try (((l & 0L) + 10L) mod (l & 0L)) catch e2 then (88L)))
+def foldLongZero = fn (l: long): long -> (try (((l & 0L) + 10L) // (l & 0L)) catch _ then (try (((l & 0L) + 10L) mod (l & 0L)) catch _ then (88L)))
 def foldBool = fn (x: int): bool -> (((x == x) ^ false) and not ((x == x) ^ true) and ((x == x) == true) and ((x == x) != false))
 assert(foldLongZero(9L) == 88L and foldBool(3))
+```
+
+```stderr
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Bitwise AND with 0 ('l&0L') always evaluates to 0
+Warning: Self-comparison using '==' ('x')
+Warning: Self-comparison using '==' ('x')
+Warning: Self-comparison using '==' ('x')
+Warning: Self-comparison using '==' ('x')
 ```
 
 ```hir
@@ -445,7 +514,7 @@ def nonNullElim = fn (s: string?): int -> (
     def b = s!
     a.length() + b.length()
 )
-assert(nonNullElim("abc") == 6 and try (nonNullElim(null)) catch e then (-1) == -1)
+assert(nonNullElim("abc") == 6 and try (nonNullElim(null)) catch _ then (-1) == -1)
 ```
 
 ```hir
@@ -479,7 +548,7 @@ def nonNullStrAdd = fn (s: string?): string -> (
     a + ((s! + "x") + "y")
 )
 assert(nonNullStrAdd("hi") == "hihixy")
-assert(try (nonNullStrAdd(null); false) catch e then (true))
+assert(try (nonNullStrAdd(null); false) catch _ then (true))
 ```
 
 ```hir
@@ -513,6 +582,10 @@ def brEq = fn (a: int, b: int, ch: char, l: long, f: bool): long -> (
         (if l == 10L then (l + 1L) else (0L)) + (if f == true and f then (1) else (0))
 )
 assert(brEq(5, 5, 'x', 10L, true) == 19L)
+```
+
+```stderr
+Warning: Identical operands on 'and' ('ch=='x'')
 ```
 
 ```hir
@@ -572,6 +645,12 @@ def bitMix = fn (x: int, y: int, z: int, d: int): int -> (
 assert(bitMix(5, 3, 1, 2) == 1 + 4 + 5 + 5 + 0 + 0 - 1 - 1)
 ```
 
+```stderr
+Warning: Identical operands on '&' ('10//d')
+Warning: Identical operands on '|' ('10//d')
+Warning: Identical operands on '^' ('10//d')
+```
+
 ```hir
 ;; hir -O0 fn=bitMix
 fn bitMix (x:int, y:int, z:int, d:int) -> int {pure unique}
@@ -603,6 +682,14 @@ def bitBoolSafe = fn (d: int): int -> (
         (try (10 // z) catch e then (4)) + (try (10 mod z) catch e then (8))
 )
 assert(bitBoolSafe(2) == 13 and try (bitBoolSafe(0)) catch e then (-1) == -1)
+```
+
+```stderr
+Warning: Identical operands on '&' ('10//d==5')
+Warning: Identical operands on '^' ('10//d==5')
+Warning: Unused catch variable 'e'
+Warning: Unused catch variable 'e'
+Warning: Unused catch variable 'e'
 ```
 
 ```hir

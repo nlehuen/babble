@@ -148,8 +148,8 @@ def f = fn volatile (v: long, r: range of long, c: list of any, a: array of int)
     case in a then (4)
     else (0)
 )
-def g = fn volatile (v: long): int -> (f(v, 10l..20l, list of any(30l), array of int.of(40)))
-assert(g(3l) == 1 and g(12l) == 2 and g(30l) == 3 and g(40l) == 4 and g(41l) == 0)
+def g = fn volatile (v: long): int -> (f(v, 10L..20L, list of any(30L), array of int.of(40)))
+assert(g(3L) == 1 and g(12L) == 2 and g(30L) == 3 and g(40L) == 4 and g(41L) == 0)
 ```
 
 ## Relational patterns across long and float
@@ -283,8 +283,8 @@ assert(eC('a', 'a') and not eC('a', 'b') and eS("a", "a") and not eS("a", "b"))
 ```babble
 def f = fn (v: any): int -> (
     match v
-    case def xs: list(def a, ...def t) then (xs.size() + t.size())
-    case def s: array(def a, ...def t) then (match t case is array of int(def b) then (b) else (0))
+    case def xs: list(def _, ...def t) then (xs.size() + t.size())
+    case def _: array(def _, ...def t) then (match t case is array of int(def b) then (b) else (0))
     case def p: Circle(def r) then (r + p.r)
     else (0)
 )
@@ -333,10 +333,10 @@ assert(m(3.5) == 3 and g(3) == 3 and (try (d(0)) catch e: Circle then (e.r)) == 
 
 ```babble
 def f = fn (x: any?): string -> (
-    match x case def a: any then ( "any" ) else ( "null" )
+    match x case def _: any then ( "any" ) else ( "null" )
 )
 def g = fn (x: any?): string -> (
-    match x case def n: int | string then ( "u" ) else ( "o" )
+    match x case def _: int | string then ( "u" ) else ( "o" )
 )
 println(f(1) + f(null) + g(2) + g("s") + g(2.5))
 ```
@@ -348,7 +348,7 @@ anynulluuo
 ## Pattern typed any? matches null too
 
 ```babble
-def f = fn (x: any?): string -> ( match x case def a: any? then ( "matched" ) )
+def f = fn (x: any?): string -> ( match x case def _: any? then ( "matched" ) )
 println(f(null) + f(1))
 ```
 

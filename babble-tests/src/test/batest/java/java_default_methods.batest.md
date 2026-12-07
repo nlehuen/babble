@@ -75,6 +75,11 @@ assert(string(Base) == "interface Base")
 assert(string(Impl) == "class Impl")
 ```
 
+```stderr
+Warning: Redundant type test: Impl is always Base
+Warning: Redundant type test: Impl is always Mid
+```
+
 ## Error: I.m has no default
 
 ```babble

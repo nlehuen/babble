@@ -6,11 +6,10 @@ References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 ;; babble preamble
 def clamp = fn axiom pure nothrow idempotent (x: int): int -> (if x < 0 then (0) else (x))
 
-;; Non-trailing return prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
+;; try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
 def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
     def r = if x < 0 then (0) else (x)
-    return r
-    r
+    try (r) finally ()
 )
 
 var tick = 0
@@ -23,6 +22,10 @@ def bump = fn io (): int -> (tick += 1; tick)
 def simplify = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
 def reassoc = fn (x: int): int -> ( (x + 1) + 2 )
 assert(simplify(7) == 7 and reassoc(5) == 8)
+```
+
+```stderr
+Warning: Identical operands on '-' ('x')
 ```
 
 ```hir
@@ -334,6 +337,10 @@ def f = fn (x: int, y: int): double -> (
 assert(f(2, 3) == 15.0)
 ```
 
+```stderr
+Warning: Unreachable statement after diverging control flow
+```
+
 ```hir
 ;; hir -O0 fn=f
 fn f (x:int, y:int) -> double {nothrow unique}
@@ -390,6 +397,17 @@ def reflFloat = fn (d: double, f: float): bool -> (
 assert(reflEq(false, 7, "hi") and reflFloat(java.lang.Double.NaN, java.lang.Float.NaN))
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('b')
+Warning: Self-comparison using '!=' ('b')
+Warning: Self-comparison using '!=' ('x')
+Warning: Self-comparison using '==' ('s')
+Warning: Self-comparison using '==' ('d')
+Warning: Self-comparison using '!=' ('d')
+Warning: Self-comparison using '==' ('f')
+Warning: Self-comparison using '!=' ('f')
+```
+
 ```hir
 ;; hir -O0 fn=reflEq
 fn reflEq (b:bool, x:int, s:obj) -> bool {nothrow unique}
@@ -435,6 +453,11 @@ def checkNoRefl = fn io (a: any): bool -> (
     (a == a) and not (a != a) and not (bump() == bump()) and (bump() != bump())
 )
 assert(checkNoRefl(java.lang.Object()) and tick == 4)
+```
+
+```stderr
+Warning: Self-comparison using '==' ('a')
+Warning: Self-comparison using '!=' ('a')
 ```
 
 ```hir

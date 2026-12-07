@@ -9,7 +9,7 @@ def sys = import("std/sys")
 def K = class (def v: int) implements Comparable of K (
     def compareTo = fn (other: K): int -> (this.v - other.v)
 )
-def bad = fn io (f: fn io (): null): bool -> (var ok = false; try (f()) catch e then (ok = true); ok)
+def bad = fn io (f: fn io (): null): bool -> (var ok = false; try (f()) catch _ then (ok = true); ok)
 ```
 
 ## LinkedHashMap keySet, values, and TreeMap Comparable keys
@@ -122,5 +122,5 @@ def d = fnMod.distinct(list of any?(1.5f, 1.5f, 2.5, 2.5, null, null, K(1)))
 def s = fnMod.seq(list(1, 2, 3, 4)).chunked(2).toList()
 def it = fnMod.seqArray((array of int).of(9)).iterator()
 assert(it.next() == 9 and d.size() == 4 and s.size() == 2)
-var ex = false; try (it.next()) catch e then (ex = true); assert(ex)
+var ex = false; try (it.next()) catch _ then (ex = true); assert(ex)
 ```

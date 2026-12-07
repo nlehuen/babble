@@ -19,6 +19,10 @@ assert(s is Shape)
 assert(s is Rect)
 ```
 
+```stderr
+Warning: Redundant type test: Shape is always Shape
+```
+
 ## Case 2
 
 ```babble

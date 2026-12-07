@@ -58,6 +58,11 @@ assert(c.calc(3, 1.5, false) == 5.5 and c.check(4) == 2.0)
 assert((c is Calc) and (c is Impl) and not ("no" is Calc))
 ```
 
+```stderr
+Warning: Redundant type test: Calc is always Calc
+Warning: Impossible type test: string can never be Calc
+```
+
 ```hir
 ;; hir -O0 class=Impl
 class Impl (bias:double)
@@ -132,6 +137,10 @@ def d: Diamond = DiamondImpl()
 assert(d.id(9) == 10 and (d is Base))
 ```
 
+```stderr
+Warning: Redundant type test: Diamond is always Base
+```
+
 ```hir
 ;; hir -O0,-O1 interface=Base
 interface Base
@@ -158,6 +167,11 @@ def CombinedImpl = class () implements Combined ()
 def cb: Combined = CombinedImpl()
 def ca: AbsA = CombinedImpl()
 assert(cb.f(7) == 21 and ca.f(7) == 21 and (cb is AbsA) and (cb is DefB))
+```
+
+```stderr
+Warning: Redundant type test: Combined is always AbsA
+Warning: Redundant type test: Combined is always DefB
 ```
 
 ```hir
@@ -390,6 +404,10 @@ def n: Op = NsImpl(7)
 assert(f.run(6) == 24 and f.base(6) == 106 and n.run(6) == 113 and (n is NsImpl) and (n is Op))
 ```
 
+```stderr
+Warning: Redundant type test: NsImpl is always Op
+```
+
 ```hir
 ;; hir -O0,-O1 class=FieldImpl
 class FieldImpl (func:obj)
@@ -522,6 +540,10 @@ def s2: sh.Shape = Rect(3.0, 4.0)
 assert(s2.scale(2.0) == 25.0 and (s2 is sh.Shape))
 ```
 
+```stderr
+Warning: Redundant type test: Shape is always Shape
+```
+
 ```hir
 ;; hir -O0,-O1 class=Rect
 class Rect (w:double, h:double)
@@ -550,6 +572,11 @@ class Rect (w:double, h:double)
 def check = 1 is Later
 def Later = class () ()
 assert(not check and (Later() is Later))
+```
+
+```stderr
+Warning: Impossible type test: int can never be Later
+Warning: Redundant type test: Later is always Later
 ```
 
 ```hir
@@ -687,6 +714,10 @@ def Impl = class () implements mid.C (
 )
 def c: mid.C = Impl()
 assert(c.y() + c.z() == 5 and (c is mid.C))
+```
+
+```stderr
+Warning: Redundant type test: C is always C
 ```
 
 ```hir

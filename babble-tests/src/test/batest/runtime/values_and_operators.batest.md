@@ -248,8 +248,8 @@ assert(dOrS == 3.0 and dOrS2 == "ok" and an == 5 and uNum == 3.0)
 
 ```babble
 def RImpl = class () implements java.lang.Runnable ( def run = fn () -> () )
-assert((dyn(RImpl()) as java.lang.Runnable) != null)
-assert((dyn(fn () -> ()) as java.lang.Runnable) != null)
+assert(not same(dyn(RImpl()) as java.lang.Runnable, null))
+assert(not same(dyn(fn () -> ()) as java.lang.Runnable, null))
 ```
 
 ## Error: Type error: expected (x: int): int, got string
@@ -288,16 +288,21 @@ assert(MyComp().rev().compare(1, 5) > 0)
 ## BabbleInstance record value equals/hashCode vs class reference equals & custom toString
 
 ```babble
-def Val = record (x: int) ()
-def Val2 = record (x: int) ()
-def Ref = class (def x: int) (
-    private def p = 9
-    def toString = fn (): string -> ( "Ref(" + this.x + ")" )
+def V1 = record (x: int) ()
+def V2 = record (x: int) ()
+def Rf = class (def x: int) (
+    private def _p = 9
+    def toString = fn (): string -> ("R(" + this.x + ")")
 )
-def v = Val(1)
-assert(v != Val2(1) and v != Val(2) and v == v and Ref(1) != Ref(1))
-assert(string(Ref(5)) == "Ref(5)" and ju.Objects.equals(v, Val(1)))
-assert(ju.List.of(v).hashCode() == ju.List.of(Val(1)).hashCode())
+def v = V1(1)
+def vAny: any = v
+assert(vAny != V2(1) and v != V1(2) and v == v and Rf(1) != Rf(1))
+assert(string(Rf(5)) == "R(5)" and ju.Objects.equals(v, V1(1)))
+assert(ju.List.of(v).hashCode() == ju.List.of(V1(1)).hashCode())
+```
+
+```stderr
+Warning: Self-comparison using '==' ('v')
 ```
 
 ## BabbleInterface hierarchy and Values.fromJava round-trip
@@ -311,6 +316,11 @@ def O = class () ()
 def x = dyn(C())
 assert(x is IC and x is IB and x is IA and not (dyn(O()) is IA))
 assert(x is java.lang.Runnable and not (x is java.io.Serializable))
+```
+
+```stderr
+Warning: Redundant type test: IC is always IB
+Warning: Redundant type test: IC is always IA
 ```
 
 ## Case 26
@@ -492,7 +502,7 @@ Not a number: dyn("a")
 ```babble
 def C = class (def x: int) (
     private def secret = 99
-    def m = fn (): int -> ( 1 )
+    def m = fn (): int -> ( this.secret - 98 )
 ) static (
     private def sp = 7
     private var sv = 10
@@ -522,7 +532,12 @@ def C = class (def n: int) (
 def a = C(1)
 def b = C(2)
 def am = a.m1
-assert(am == am and am == a.m1 and am != b.m1 and am != a.m2 and am != "x")
+def amAny: any = am
+assert(am == am and am == a.m1 and am != b.m1 and am != a.m2 and amAny != "x")
+```
+
+```stderr
+Warning: Self-comparison using '==' ('am')
 ```
 
 ## JavaClass, JavaObject equals/toString, array length, Java field write
@@ -533,8 +548,14 @@ def pt = java.awt.Point(1, 2)
 pt.x = 7
 def arr = java.lang.String("ab").toCharArray()
 assert(o == o and o != java.lang.Object() and pt.x == 7 and arr.size() == 2)
-assert(java.lang.String == java.lang.String and java.lang.String != java.lang.Integer)
+def strCls: any = java.lang.String
+assert(java.lang.String == java.lang.String and strCls != java.lang.Integer)
 assert(string(java.awt.Point(3, 4)) == "java.awt.Point[x=3,y=4]")
+```
+
+```stderr
+Warning: Self-comparison using '==' ('o')
+Warning: Self-comparison using '==' ('java.lang.String')
 ```
 
 ## Values.hash in Java HashMap with double, NaN, Point, and Object

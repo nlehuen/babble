@@ -395,13 +395,14 @@ fn fwd () -> int {nothrow unique}
 
 ```babble
 def Box = class (def v: int) ()
-for x in list(1, 2) then ()
-def t: any? = try () catch e then ()
+for _ in list(1, 2) then ()
+def t: any? = try () catch _ then ()
 def run = fn (): int -> ( def a = Box(4); def b = move(a); b.v )
 assert(t == null and run() == 4)
 ```
 
 ```stderr
+Warning: Empty 'catch' block silently swallows exceptions
 Warning: try block cannot throw; catch clause is unreachable
 ```
 

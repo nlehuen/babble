@@ -73,7 +73,7 @@ def arr = java.util.regex.Pattern.compile(",").split("a,b")
 def arrCopy = java.util.Arrays.copyOf(arr, 3)
 def arrObj = arrCopy as java.lang.Object
 assert(arrCopy.size() == 3)
-assert(arrObj != null)
+assert(not same(arrObj, null))
 ```
 
 ```stderr
@@ -279,6 +279,10 @@ assert(v is V1)
 assert((u is int) and not (u is string))
 ```
 
+```stderr
+Warning: Impossible type test: int can never be string
+```
+
 ## Case 24
 
 ```babble
@@ -288,6 +292,11 @@ def f: any = fn (x: int): int -> ( x )
 assert((sb is java.lang.Appendable) and not (sb is java.lang.String))
 assert(not (r is java.lang.Runnable))
 assert(f is any)
+```
+
+```stderr
+Warning: Impossible type test: java.lang.CharSequence & java.lang.Appendable can never be string
+Warning: Redundant type test: any is always any
 ```
 
 ## Case 25
@@ -301,6 +310,11 @@ assert(not genTest(1))
 assert(not testImp("a"))
 assert(num is java.lang.Comparable)
 assert("hi" is java.lang.CharSequence)
+```
+
+```stderr
+Warning: Impossible type test: string can never be int
+Warning: Redundant type test: string is always java.lang.CharSequence
 ```
 
 ## Case 26
@@ -333,6 +347,10 @@ def checkObj = fn (obj: any?): string -> (
 assert(checkObj(Both()) == "run:both:any")
 assert(checkObj("s") == "any")
 assert(checkObj(null) == "")
+```
+
+```stderr
+Warning: Redundant type test: any is always any
 ```
 
 ## Case 28
@@ -404,7 +422,7 @@ assert(guardNonNull(null) == -2 and guardNonNull(10) == 12)
 
 ```babble
 def guardElse = fn (x: int?): int -> (
-    if x != null then ( def ok = x + 3 ) else ( return -3 )
+    if x != null then ( def _ = x + 3 ) else ( return -3 )
     x + 3
 )
 assert(guardElse(null) == -3 and guardElse(10) == 13)

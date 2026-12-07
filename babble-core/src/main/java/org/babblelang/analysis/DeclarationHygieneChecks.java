@@ -51,17 +51,17 @@ final class DeclarationHygieneChecks {
         this.sourceName = checker.pass.analysis.sourceName();
     }
 
-    static void analyze(TypeChecker checker, TypedProgramTree tree) {
+    static void analyze(TypeChecker checker, TypedProgramTree tree, boolean checkWarnings) {
         if (checker == null || checker.file == null || tree == null) {
             return;
         }
-        new DeclarationHygieneChecks(checker, tree).run();
+        new DeclarationHygieneChecks(checker, tree).run(checkWarnings);
     }
 
-    private void run() {
+    private void run(boolean checkWarnings) {
         collectExportedLocalDescriptors();
         checkExposedPrivateTypes();
-        if (checker.diagSink.diagnostics.isEmpty()) {
+        if (checkWarnings && checker.diagSink.diagnostics.isEmpty()) {
             checkTypeParameterShadowing(checker.file);
             checkHidingFields();
         }
@@ -134,12 +134,6 @@ final class DeclarationHygieneChecks {
         }
         for (Type.TypeVar tv : checker.annotator.typeVarsOf(desc)) {
             if (reportIfExposed(exportName, tv.bound(), fallbackSpan)) {
-                return;
-            }
-        }
-        for (int i = 0; i < desc.parents.size(); i++) {
-            Type parentType = checker.annotator.parentAnnotation(desc, i);
-            if (reportIfExposed(exportName, parentType, fallbackSpan)) {
                 return;
             }
         }
@@ -298,7 +292,7 @@ final class DeclarationHygieneChecks {
                             ? checker.annotator.resolveTypeVar(name, outerAt, outerScope)
                             : null;
             if (outerTv != null) {
-                checker.diagSink.addWarning(
+                checker.diagSink.addPostTypingWarning(
                         Diagnostic.warning(
                                         DiagnosticCode.W0021,
                                         "Type parameter '"
@@ -335,7 +329,7 @@ final class DeclarationHygieneChecks {
                     b.secondary(
                             AstSpans.of(sourceName, def), "type '" + name + "' is declared here");
                 }
-                checker.diagSink.addWarning(b.build());
+                checker.diagSink.addPostTypingWarning(b.build());
             }
         }
     }
@@ -401,7 +395,7 @@ final class DeclarationHygieneChecks {
 
         String hiddenInherited = findHiddenInheritedFieldOwner(node.descriptor, m.name, isStatic);
         if (hiddenInherited != null) {
-            checker.diagSink.addWarning(
+            checker.diagSink.addPostTypingWarning(
                     Diagnostic.warning(
                                     DiagnosticCode.W0022,
                                     "Field '"
@@ -426,7 +420,7 @@ final class DeclarationHygieneChecks {
 
         TypeNode enclosingOwner = findEnclosingTypeWithField(node, m.name);
         if (enclosingOwner != null) {
-            checker.diagSink.addWarning(
+            checker.diagSink.addPostTypingWarning(
                     Diagnostic.warning(
                                     DiagnosticCode.W0022,
                                     "Field '"

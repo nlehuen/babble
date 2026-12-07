@@ -105,9 +105,9 @@ Tuple index -1 out of bounds for tuple of (int, string)
 ```babble
 def t = tuple(1, "a")
 def idx = 5
-def msg = try (t.get(idx); "ok") catch e then ("oob")
+def msg = try (t.get(idx); "ok") catch _ then ("oob")
 def neg = -1
-def msg2 = try (t.get(neg); "ok") catch e then ("oob")
+def msg2 = try (t.get(neg); "ok") catch _ then ("oob")
 assert(msg == "oob" and msg2 == "oob")
 ```
 
@@ -192,6 +192,12 @@ assert(v1 is tuple of (int, string) and v1 is tuple of (int, string?))
 assert(v2 is tuple of (int, string?) and v2 is tuple of (int, any?) and not (v2 is tuple of (int, string)))
 ```
 
+```stderr
+Warning: Impossible type test: tuple of () can never be tuple of (int)
+Warning: Redundant type test: tuple of (int, string) is always tuple of (int, string?)
+Warning: Redundant type test: tuple of (int, string?) is always tuple of (int, any?)
+```
+
 ## Reified is rejection and as cast on tuples
 
 ```babble
@@ -207,7 +213,7 @@ assert(ok.get(0) == 1 and ok.get(1) == "a")
 
 ```babble
 def v: any = tuple(1, 2)
-def res = try (v as tuple of (int, string); "ok") catch e: exception then ("bad")
+def res = try (v as tuple of (int, string); "ok") catch _: exception then ("bad")
 assert(res == "bad")
 ```
 
@@ -290,7 +296,7 @@ assert(a.equals(a) and a.equals(b) and not a.equals(c) and not a.equals("hi") an
 assert(same(a, a) and not same(a, c))
 def it = tuple(7).iterator()
 assert(it.hasNext() and it.next() == 7 and not it.hasNext())
-def oob = try (it.next(); "ok") catch e then ("done")
+def oob = try (it.next(); "ok") catch _ then ("done")
 assert(oob == "done")
 ```
 
@@ -320,11 +326,20 @@ def t: tuple of (int, string) = tuple(1, "a")
 assert(not (t is tuple of (int, int)) and not (t is tuple of (int)))
 ```
 
+```stderr
+Warning: Impossible type test: tuple of (int, string) can never be tuple of (int, int)
+Warning: Impossible type test: tuple of (int, string) can never be tuple of (int)
+```
+
 ## Overlapping is check on tuple with widened element succeeds
 
 ```babble
 def t: tuple of (any, string) = tuple(1, "a")
 assert(t is tuple of (int, string) and not (t is tuple of (bool, string)))
+```
+
+```stderr
+Warning: Impossible type test: tuple of (int, string) can never be tuple of (bool, string)
 ```
 
 ## Constant literal index and dynamic get on tuple
@@ -377,11 +392,16 @@ Type error: tuple spread ... requires a tuple, got int
 ## Tuple constructor propagates throw expression
 
 ```babble
-def f = fn (): int -> (def t = tuple(throw exception("boom"), 1); 0)
-def g = fn (): int -> (def t = tuple(...(throw exception("boom"))); 0)
-def r1 = try (f()) catch e then (1)
-def r2 = try (g()) catch e then (2)
+def f = fn (): int -> (def _ = tuple(throw exception("boom"), 1); 0)
+def g = fn (): int -> (def _ = tuple(...(throw exception("boom"))); 0)
+def r1 = try (f()) catch _ then (1)
+def r2 = try (g()) catch _ then (2)
 assert(r1 == 1 and r2 == 2)
+```
+
+```stderr
+Warning: Unreachable statement after diverging control flow
+Warning: Unreachable statement after diverging control flow
 ```
 
 ## Tuple get rejects wrong arity, named arg, spread arg, and non-int index
@@ -410,7 +430,11 @@ Missing parameter: index
 def t = tuple(10, 20)
 assert(t.get(...tuple(1)) == 20)
 def f = fn (): int -> (t.get(throw exception("boom")); 0)
-assert((try (f()) catch e then (9)) == 9)
+assert((try (f()) catch _ then (9)) == 9)
+```
+
+```stderr
+Warning: Unreachable statement after diverging control flow
 ```
 
 ## Tuple type annotation rejects unknown element types
@@ -511,6 +535,6 @@ No such name: undefIdx
 def t = tuple(10, 20)
 def idx = 0
 assert(t.get(-idx) == 10)
-def big = -3000000000l
+def big = -3000000000L
 assert(big < 0)
 ```

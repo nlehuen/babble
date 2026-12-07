@@ -157,6 +157,10 @@ def checkClosure = fn (): int | string -> (
 assert(checkClosure() == 9)
 ```
 
+```stderr
+Warning: Redundant type test: int is always int
+```
+
 ## Default for 'a' binds outer b, skipping the later parameter b in the same list
 
 ```babble
@@ -284,7 +288,7 @@ Type error: expected string?, got (x: int): int
 ```babble
 def r: shared fn () = fn () -> ( )
 def holder = java.lang.Thread(r)
-assert(holder != null)
+assert(not same(holder, null))
 ```
 
 ## Runtime cast mismatch on plain class reports Type error

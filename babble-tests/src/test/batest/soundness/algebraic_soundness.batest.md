@@ -271,7 +271,7 @@ def Bomb = class () (
 )
 def run = fn (): int -> (
     def b = Bomb()
-    def unused = b.toString()
+    def _ = b.toString()
     42
 )
 println(run())

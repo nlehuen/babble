@@ -56,26 +56,26 @@ assert(cntT(true, false, true) == 2 and catC('h', 'i', '!') == "hi!")
 ## Empty primitive rest views exercise 0-element ArgumentsView factories
 
 ```babble
-def cB = fn (xs: byte...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
-def cS = fn (xs: short...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
-def cL = fn (xs: long...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
+def cB = fn (xs: byte...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
+def cS = fn (xs: short...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
+def cL = fn (xs: long...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
 assert(cB() == 0 and cS() == 0 and sumInts() == 0 and cL() == 0)
 ```
 
 ## Case 7
 
 ```babble
-def cF = fn (xs: float...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
-def cD = fn (xs: double...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
-def cZ = fn (xs: bool...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
+def cF = fn (xs: float...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
+def cD = fn (xs: double...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
+def cZ = fn (xs: bool...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
 assert(cF() == 0 and cD() == 0 and cZ() == 0)
 ```
 
 ## Case 8
 
 ```babble
-def cC = fn (xs: char...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
-def cStr = fn (xs: string...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
+def cC = fn (xs: char...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
+def cStr = fn (xs: string...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
 assert(cC() == 0 and cStr() == 0 and cStr(...array.of("a", "b")) == 2)
 ```
 
@@ -92,7 +92,7 @@ assert(sumInts(0, ...a1, 10, ...l1, ...s1, 20) == 45)
 ## Case 10
 
 ```babble
-def cnt = fn (xs: any?...): int -> ( var c = 0; for x in xs then ( c += 1 ); c )
+def cnt = fn (xs: any?...): int -> ( var c = 0; for _ in xs then ( c += 1 ); c )
 def ab = (array of byte).of(byte(1), byte(2))
 def ash = (array of short).of(short(3), short(4))
 def al = array.of(5L, 6L)

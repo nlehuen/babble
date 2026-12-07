@@ -345,7 +345,7 @@ def c3 = C.unmodifiableList(c2)
 def c4 = C.synchronizedList(c2)
 def c5 = C.nCopies(2, "y")
 def c6: java.util.Comparator of string = C.reverseOrder()
-assert(c1.size() + c3.size() + c4.size() + c5.size() == 4 and c6 != null)
+assert(c1.size() + c3.size() + c4.size() + c5.size() == 4 and not same(c6, null))
 ```
 
 ## Case 30
@@ -464,7 +464,7 @@ assert(minOp.apply("a", "b") == "a" and maxOp.apply("a", "b") == "b")
 ```babble
 assert(java.lang.System.lineSeparator().length() > 0)
 assert(java.lang.System.getProperty("babble.nonexistent.key", "fallback") == "fallback")
-assert(java.lang.Runtime.getRuntime() != null)
+assert(not same(java.lang.Runtime.getRuntime(), null))
 assert(java.io.StringWriter().getBuffer().length() == 0)
 ```
 
@@ -481,7 +481,7 @@ assert(java.util.regex.Pattern.compile("a+").pattern() == "a+")
 ```babble
 def cs: java.lang.CharSequence = "abcdef"
 assert(cs.subSequence(1, 4).toString() == "bcd")
-assert(java.lang.System.getenv() != null)
+assert(not same(java.lang.System.getenv(), null))
 assert(java.lang.System.getenv("BABBLE_NONEXISTENT_ENV") == null)
 assert(java.time.LocalDate.of(2025, 3, 4).toString() == "2025-03-04")
 ```

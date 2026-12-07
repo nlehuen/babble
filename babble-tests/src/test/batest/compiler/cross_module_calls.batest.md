@@ -41,7 +41,7 @@ export def K_INT: int = geo.K_INT
 ```babble
 ;; babble module=dyn_mod.ba
 def pick = fn (): string -> ( "geo.ba" )
-def unused = fn io () -> ( import(pick()) )
+def _ = fn io () -> ( import(pick()) )
 export def bigSq = fn (x: double): double -> ( if x < 0.0 then ( return x * x ); x * x )
 export def K_DYN: int = 7
 ```

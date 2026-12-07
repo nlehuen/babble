@@ -590,20 +590,24 @@ final class TypeCheckDiagnostics {
 
     void runPostTypingAnalyzers(TypedProgramTree finalTree) {
         String sourceName = checker.pass.analysis.sourceName();
+        boolean hasErrors =
+                !checker.diagSink.diagnostics.isEmpty()
+                        || !checker.pass.analysis.structuredErrors().isEmpty()
+                        || !checker.pass.analysis.typeDiagnostics().isEmpty();
         TypedBugPatternAnalyzer.analyze(
                 finalTree,
                 checker.algebra,
                 sourceName,
                 checker.diagSink::hasDiagnosticIn,
                 checker.diagSink::addDiagnostic,
-                checker.diagSink::addWarning);
-        DeclarationHygieneChecks.analyze(checker, finalTree);
-        if (!checker.diagSink.diagnostics.isEmpty()) {
+                hasErrors ? w -> {} : checker.diagSink::addPostTypingWarning);
+        DeclarationHygieneChecks.analyze(checker, finalTree, !hasErrors);
+        if (hasErrors || !checker.diagSink.diagnostics.isEmpty()) {
             return;
         }
         Set<BindingId> ignoredChainingParams =
                 CallArgumentBugAnalyzer.analyze(
-                        finalTree, sourceName, checker.diagSink::addWarning);
+                        finalTree, sourceName, checker.diagSink::addPostTypingWarning);
         Set<BindingId> typeRefs = new HashSet<>();
         for (BabbleParser.DefExpressionContext def : checker.annotator.referencedTypeDefs()) {
             BindingId bid = checker.walk.declBindings.get(def);
@@ -618,13 +622,13 @@ final class TypeCheckDiagnostics {
                 checker.pass.session != null,
                 checker.annotator::parentAnnotation,
                 sourceName,
-                checker.diagSink::addWarning);
+                checker.diagSink::addPostTypingWarning);
         GenericTypeParamAnalyzer.analyze(
                 finalTree,
                 checker.annotator::typeVarsOf,
                 checker.annotator::parentAnnotation,
                 sourceName,
-                checker.diagSink::addWarning);
+                checker.diagSink::addPostTypingWarning);
         checkTypeAliasTypeParameters(checker.file, sourceName);
     }
 
@@ -652,7 +656,7 @@ final class TypeCheckDiagnostics {
                                                                 && Type.anyMatch(
                                                                         other.bound(), tv::equals));
                         if (!used) {
-                            checker.diagSink.addWarning(
+                            checker.diagSink.addPostTypingWarning(
                                     Diagnostic.warning(
                                                     DiagnosticCode.W0020,
                                                     "Unused type parameter '"

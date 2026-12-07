@@ -7,6 +7,7 @@ References: BIP005 (modules & exports), BIP016/BIP017 (cross-module effects), BI
 var loads = 0
 def bump = fn io (): int -> ( loads += 1; loads )
 def secret = 99
+discard(secret)
 export def pi = 3.0
 export def add = fn (a: int, b: int): int -> ( a + b )
 export def Box = class (var x: int) (
@@ -182,6 +183,11 @@ assert(s.area() == 9 and s.opposite() == Vec(4, 5) and s is shapes.Shape)
 assert(s.describe() == "shape of area 9.0")
 assert(Vec(1, 1).plus(Vec(2, 2)) == Vec(3, 3))
 assert(shapes.unitSquare().corner is Vec and shapes.count() == 1)
+```
+
+```stderr
+Warning: Redundant type test: Square is always Shape
+Warning: Redundant type test: Vec is always Vec
 ```
 
 ## Hyphen, dot, leading-digit, and Java-keyword module paths with overloaded exports

@@ -5,9 +5,9 @@ References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,Al
 ```babble
 ;; babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
-    def getPure = fn nothrow (): int -> (return this.v; this.v)
-    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v; this.v)
-    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return this.v + n; this.v)
+    def getPure = fn nothrow (): int -> (return this.v)
+    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v)
+    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return this.v + n)
 )
 ```
 
@@ -15,8 +15,8 @@ export def ExtRec = record (v: int) (
 ;; babble preamble
 var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
+def bigInt = fn nothrow (x: int): int -> (return x)
+def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n)
 ```
 
 ## EGraph.foldUnary: boolean NOT on bool/null and float negation

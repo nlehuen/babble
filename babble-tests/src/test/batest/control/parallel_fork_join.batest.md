@@ -19,8 +19,8 @@ assert(sum == 84)
 
 ```babble
 def res: any? = parallel (
-    def a = 1 + 2
-    def b = 3 + 4
+    def _a = 1 + 2
+    def _b = 3 + 4
 )
 assert(res == null)
 ```
@@ -255,10 +255,14 @@ assert(make(10)(2) == 33)
 def k = 3
 def res = parallel (
     def a: double = (var s = 0; for i in 0..<k then (s += i); s)
-    def b = try (if k < 0 then (throw exception("neg")) else (match k case 1 then (1) else (k + 10))) catch ex: exception then (0) finally (var z = 0; z += 1)
+    def b = try (if k < 0 then (throw exception("neg")) else (match k case 1 then (1) else (k + 10))) catch _: exception then (0) finally (var z = 0; z += 1)
     def c = (def g = fn (): int -> (k * 2); g())
 ) then (a + double(b + c))
 assert(res == 22.0)
+```
+
+```stderr
+Warning: Variable 'z' is assigned or updated, but its value is never read
 ```
 
 ## Parallel join capturing branch result in closure and bare-only join

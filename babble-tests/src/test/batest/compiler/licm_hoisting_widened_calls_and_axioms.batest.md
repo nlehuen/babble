@@ -1,22 +1,21 @@
 # LICM Hoisting: Widened Calls, Java Axioms, and Captures
 
 References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
-Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
+try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigByte = fn nothrow (x: byte): byte -> (return x; x)
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def bigFloat = fn nothrow (x: float): float -> (return x; x)
-def bigSink = fn nothrow (x: double): double -> (return x; x)
-def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s; s)
-def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
+def bigByte = fn nothrow (x: byte): byte -> (try (x) finally ())
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def bigFloat = fn nothrow (x: float): float -> (try (x) finally ())
+def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
+def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); try (s) finally ())
 ```
 
 ## Hoisting widened non-inlineable float calls mixed with mutated float
 
 ```babble
-def tF = fn nothrow (m: bool, v: float): float -> (def r = if m then (v) else (0.0f); return r; r)
+def tF = fn nothrow (m: bool, v: float): float -> (def r = if m then (v) else (0.0f); try (r) finally ())
 def run = fn (i: int): float -> (
   var a = 0.0f; var mf = true; var mfl = 1.0f; var k = 0
   while k < 2 then (a += tF(mf, bigInt(i)) + (mfl + bigInt(i)); mf = not mf; mfl += 1.0f; k += 1); a
@@ -84,7 +83,7 @@ fn run (i:int) -> float {nothrow unique}
 ## Hoisting widened non-inlineable double calls mixed with mutated double
 
 ```babble
-def tD = fn nothrow (m: bool, v: double): double -> (def r = if m then (v) else (0.0); return r; r)
+def tD = fn nothrow (m: bool, v: double): double -> (def r = if m then (v) else (0.0); try (r) finally ())
 def run = fn (fl: float, i: int): double -> (
   var a = 0.0; var mf = true; var md = 1.0; var k = 0
   while k < 2 then (a += tD(mf, bigFloat(fl)) + (md + bigInt(i)); mf = not mf; md += 1.0; k += 1); a
@@ -205,6 +204,7 @@ fn run (ro:int) -> int {io}
 ## Hoisted pure DirectBabbleCall alongside non-hoistable mutated Math.sin and throwing call
 
 ```babble
+def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
 def run = fn (ro: int): double -> (
   var a = 0.0; var ml = 1.0; var k = 0
   while k < 2 then (
@@ -212,6 +212,10 @@ def run = fn (ro: int): double -> (
   ); a
 )
 assert(java.lang.Math.round(run(4) * 100.0) == 1084L)
+```
+
+```stderr
+Warning: Unreachable statement after diverging control flow
 ```
 
 ```hir

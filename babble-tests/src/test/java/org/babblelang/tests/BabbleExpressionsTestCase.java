@@ -186,17 +186,21 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
 
     @Test
     public void testEqualityAcrossUnrelatedTypes() throws Exception {
-        // Equality is total: incomparable operands are simply not equal.
-        Assertions.assertEquals(false, interpret(" 1 == \"x\" "));
-        Assertions.assertEquals(true, interpret(" 1 <> \"x\" "));
-        Assertions.assertEquals(false, interpret(" \"x\" == 1 "));
-        Assertions.assertEquals(false, interpret(" 1 == true "));
-        Assertions.assertEquals(true, interpret(" 1 <> true "));
+        // Dynamic equality is total: incomparable runtime values are simply not equal, while
+        // statically disjoint equality is rejected at compile time (BIP066-P1, E0234).
+        Assertions.assertEquals(false, interpret(" def a: any = 1; a == \"x\" "));
+        Assertions.assertEquals(true, interpret(" def a: any = 1; a <> \"x\" "));
+        Assertions.assertEquals(false, interpret(" def a: any = \"x\"; a == 1 "));
+        Assertions.assertEquals(false, interpret(" def a: any = 1; a == true "));
+        Assertions.assertEquals(true, interpret(" def a: any = 1; a <> true "));
 
         Assertions.assertEquals(true, interpret(" null == null "));
         Assertions.assertEquals(false, interpret(" null <> null "));
-        Assertions.assertEquals(false, interpret(" null == 1 "));
-        Assertions.assertEquals(true, interpret(" 1 <> null "));
+        Assertions.assertEquals(false, interpret(" def a: any? = null; a == 1 "));
+        Assertions.assertEquals(true, interpret(" def a: any? = 1; a <> null "));
+
+        Assertions.assertThrows(ScriptException.class, () -> interpret(" 1 == \"x\" "));
+        Assertions.assertThrows(ScriptException.class, () -> interpret(" 1 <> null "));
     }
 
     @Test

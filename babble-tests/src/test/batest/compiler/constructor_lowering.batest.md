@@ -21,6 +21,11 @@ def run = fn (): double -> (
 assert(run() == 3.0)
 ```
 
+```stderr
+Warning: Unused local variable 'dead'
+Warning: Unused local variable 'unused'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run () -> double {nothrow unique}

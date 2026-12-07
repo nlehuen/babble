@@ -465,14 +465,14 @@ public class OptimizationZooTestCase {
                     def plus = fn (o: Vec2): Vec2 -> (Vec2(this.x + o.x, this.y + o.y))
                     def dot = fn (o: Vec2): double -> (this.x * o.x + this.y * o.y)
                 )
-                def Box = class (v0: int) (
+                export def Box = class (v0: int) (
                     var v = v0
                     def setAndDouble = fn mut (nv: int): int -> (
                         this.v = nv
                         this.v + this.v
                     )
                 )
-                def Shape = interface (
+                export def Shape = interface (
                     def area: fn (): double
                 )
                 def Circle = record (r: double) implements Shape (
@@ -493,7 +493,7 @@ public class OptimizationZooTestCase {
                 )
 
                 export def zoo = fn (
-                    n: int, flag: bool, b1: mut unique Box, b2: mut unique Box, s: Shape
+                    n: int, _flag: bool, b1: mut unique Box, b2: mut unique Box, s: Shape
                 ): double -> (
                     def scores = list of double ()
                     for x in 0..500 then (scores.add(encode(x)))
