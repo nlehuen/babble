@@ -3,8 +3,8 @@ package org.babblelang.runtime.jvm;
 public class Slot<T> {
     private final String name;
     private final boolean isFinal;
-    private boolean set = false;
-    private T value;
+    private volatile boolean set = false;
+    private volatile T value;
 
     public Slot(String name, boolean isFinal) {
         this.name = name;
@@ -17,14 +17,11 @@ public class Slot<T> {
 
     /** Gives the slot its value: the initial write of a definition, or a later write. */
     public void set(T value) {
-        if (set) {
-            if (isFinal) {
-                throw new BabbleException("Cannot assign to def: " + name);
-            }
-        } else {
-            set = true;
+        if (set && isFinal) {
+            throw new BabbleException("Cannot assign to def: " + name);
         }
         this.value = value;
+        this.set = true;
     }
 
     /**

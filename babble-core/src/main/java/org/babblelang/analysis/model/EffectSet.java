@@ -206,6 +206,10 @@ public final class EffectSet {
         return effects.contains(Effect.NOTHROW);
     }
 
+    public boolean isThreadsafe() {
+        return effects.contains(Effect.THREADSAFE);
+    }
+
     public boolean mutThis() {
         return mutThis;
     }
@@ -358,9 +362,20 @@ public final class EffectSet {
      * requirement.
      */
     public EffectSet relaxedForForwardedCallback() {
+        EnumSet<Effect> kept = EnumSet.noneOf(Effect.class);
+        for (Effect e : declared) {
+            if (e == Effect.THREADSAFE
+                    || e == Effect.ASSOCIATIVE
+                    || e == Effect.COMMUTATIVE
+                    || e == Effect.IDEMPOTENT
+                    || e == Effect.MONOTONE
+                    || e == Effect.INJECTIVE) {
+                kept.add(e);
+            }
+        }
         return new EffectSet(
-                EnumSet.noneOf(Effect.class),
-                EnumSet.noneOf(Effect.class),
+                kept,
+                kept,
                 true,
                 false,
                 false,
@@ -391,6 +406,9 @@ public final class EffectSet {
         }
         if (!cb.isNothrow()) {
             combined.remove(Effect.NOTHROW);
+        }
+        if (!cb.isThreadsafe()) {
+            combined.remove(Effect.THREADSAFE);
         }
         if (!cb.isPure()) {
             combined.remove(Effect.PURE);
@@ -424,7 +442,7 @@ public final class EffectSet {
 
     /** Formats explicitly written BIP016 surface modifiers for default type display. */
     public String formatDeclaredPrefix() {
-        return formatSurface(declared, io, explicitVolatile, mutThis, explicitSharedThis);
+        return formatSurface(declared, io, explicitVolatile, mutThis, explicitSharedThis, true);
     }
 
     /** Formats active BIP016 surface modifiers for effect diagnostics. */
@@ -432,7 +450,13 @@ public final class EffectSet {
         boolean showIO = io || !effects.contains(Effect.HERMETIC);
         boolean showVolatile = !showIO && !effects.contains(Effect.DETERMINISTIC);
         boolean showShared = explicitSharedThis || (showSharedThis && !borrowThis);
-        return formatSurface(effects, showIO, showVolatile, mutThis, showShared);
+        return formatSurface(
+                effects,
+                showIO,
+                showVolatile,
+                mutThis,
+                showShared,
+                declared.contains(Effect.THREADSAFE));
     }
 
     public static String formatSurface(
@@ -441,6 +465,16 @@ public final class EffectSet {
             boolean showVolatile,
             boolean showMut,
             boolean showShared) {
+        return formatSurface(set, showIO, showVolatile, showMut, showShared, true);
+    }
+
+    public static String formatSurface(
+            Set<Effect> set,
+            boolean showIO,
+            boolean showVolatile,
+            boolean showMut,
+            boolean showShared,
+            boolean showThreadsafe) {
         StringJoiner joiner = new StringJoiner(" ");
         if (showIO) {
             joiner.add("io");
@@ -449,6 +483,9 @@ public final class EffectSet {
         }
         if (set.contains(Effect.NOTHROW)) {
             joiner.add("nothrow");
+        }
+        if (showThreadsafe && set.contains(Effect.THREADSAFE)) {
+            joiner.add("threadsafe");
         }
         if (showMut) {
             joiner.add("mut");

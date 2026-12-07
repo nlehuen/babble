@@ -11,8 +11,8 @@ axiom double: fn (value: any): double
 axiom float: fn (value: byte | short | int | long | float | double | java.lang.Number | string): float
 axiom int: fn (value: any): int
 axiom long: fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): long
-axiom print: fn io (values: any?..., to: java.lang.Appendable = ...): null
-axiom println: fn io (values: any?..., to: java.lang.Appendable = ...): null
+axiom print: fn io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
+axiom println: fn io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 axiom same: fn nothrow commutative (a: any?, b: any?): bool
 axiom short: fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): short
 axiom string: fn (value: any?): string

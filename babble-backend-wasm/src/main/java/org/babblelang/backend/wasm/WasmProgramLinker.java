@@ -1052,6 +1052,10 @@ public final class WasmProgramLinker {
                     for (HirExpr s : hc.body()) walkExpr(s, visitor);
                 for (HirExpr s : t.finallyBody()) walkExpr(s, visitor);
             }
+            case HirExpr.Parallel p -> {
+                for (HirExpr.ParallelBranch br : p.branches()) walkExpr(br.value(), visitor);
+                for (HirExpr s : p.joinBody()) walkExpr(s, visitor);
+            }
             case HirExpr.DynamicCall c -> {
                 walkExpr(c.callee(), visitor);
                 for (var a : c.args()) walkExpr(a.value(), visitor);
@@ -1551,6 +1555,11 @@ public final class WasmProgramLinker {
                 for (HirExpr.HirCatch hc : t.catches())
                     for (HirExpr s : hc.body()) collectOverloadMetas(s, out);
                 for (HirExpr s : t.finallyBody()) collectOverloadMetas(s, out);
+            }
+            case HirExpr.Parallel p -> {
+                for (HirExpr.ParallelBranch br : p.branches())
+                    collectOverloadMetas(br.value(), out);
+                for (HirExpr s : p.joinBody()) collectOverloadMetas(s, out);
             }
             case HirExpr.DynamicCall c -> {
                 collectOverloadMetas(c.callee(), out);

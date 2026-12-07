@@ -63,11 +63,11 @@ Any JDK 21+ and Maven 3.9 build Babble (`release 21`); CI runs JDK 21 + Node 22.
 - **Merge with `--rebase` only**: merge PRs with `gh pr merge <N> --rebase` (squash and merge commits are disabled on this repository; GitHub automatically deletes the remote branch on merge, so omit `--delete-branch`, especially inside git worktrees). Because rebase merges create new commits on `master`, start the next change from a fresh `origin/master`, not from the old branch.
 - **Always watch a PR after creating it**: subscribe to its CI and reviews (via single-wakeup CLI watch, e.g., `gh pr checks <N> --watch`) and fix what fails without asking first.
 
-## BIPs, Architecture & Known Issues
+## BIPs, Architecture & Formal Verification
 
 - **Design docs**: numbered BIPs live in lifecycle subfolders of `docs/design/` (`01-drafts/` through `06-archived/`); see [`docs/design/README.md`](docs/design/README.md) for the authoritative index, statuses, and roadmap. Skip `06-archived/` during normal engineering.
-- **Pipeline**: Babble source → parsed AST → analysis (`BlockScopes` → `TypeChecks` → `Resolver` → `TypeChecker` + `EffectChecker`) → tree-walking `Interpreter` *or* unified typed `HIR` compiler (`HirBuilder` → `PassManager` (`-O0`/`-O1`/`-O2`) → `HirEmitter` → ASM JVM bytecode *or* `WasmProgramLinker` → `WasmWriter` → WebAssembly 3.0 `.wasm`), with strict AST/HIR/backend separation. Full subsystem breakdown in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-- **Known issue**: the interpreter is single-threaded (keeps current scope in a field); multi-threaded `examples/raytracer/raytracer_jvm.ba` renders (`threads > 1`) run only in compiled mode (`threads = 1` or `raytracer_ppm.ba` for interpreted mode).
+- **Pipeline**: Babble source → parsed AST → analysis (`BlockScopes` → `TypeChecks` → `Resolver` → `TypeChecker` + `EffectChecker`, including `Send`/`Sync`, `@THREADSAFE`, and `parallel (...)` DRF verification per `BIP043`) → thread-safe tree-walking `Interpreter` *or* unified typed `HIR` compiler (`HirBuilder` → `PassManager` (`-O0`/`-O1`/`-O2`) → `HirEmitter` → ASM JVM bytecode *or* `WasmProgramLinker` → `WasmWriter` → WebAssembly 3.0 `.wasm`), with strict AST/HIR/backend separation. Full subsystem breakdown in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+- **Lean 4 formal proofs (`formal/`, `BIP046-I4`)**: `./formal/verify.sh` type-checks the zero-`sorry`, zero-custom-axiom Lean 4 proofs (`formal/BabbleFormal/*.lean`) of `BIP043` Data-Race Freedom over `BIP053`'s 2×3 capability grid, adaptive chunking & fail-fast cancellation runtime protocol invariants, and `std/parallel.reduce` partition-tree equivalence.
 
 ## Tests
 

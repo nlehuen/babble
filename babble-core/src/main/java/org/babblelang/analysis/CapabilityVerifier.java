@@ -572,6 +572,12 @@ final class CapabilityVerifier {
                 }
                 verifyExpr(t.finallyBody(), owner, inCtor, requireCap);
             }
+            case TypedExpr.Parallel p -> {
+                for (TypedExpr.ParallelBranch b : p.branches()) {
+                    verifyExpr(b.value(), owner, inCtor, requireCap);
+                }
+                verifyExpr(p.joinBlock(), owner, inCtor, requireCap);
+            }
             case TypedExpr.Match m -> {
                 verifyExpr(m.scrutinee(), owner, inCtor, requireCap);
                 Capability scrutCap = nodeCaps.get(m.scrutinee().nodeId());

@@ -8,7 +8,7 @@ def Vec3 = import("../vec3.ba").Vec3
 def AABB = import("../aabb.ba").AABB
 def Describable = import("../interfaces.ba").Describable
 
-export def Sdf = interface extends Describable (
+export def Sdf = interface extends Describable, Send, Sync (
     ;; Signed distance from point p to the surface (< 0 inside, 0 on boundary, > 0 outside).
     def distance: fn (p: Vec3): double
     ;; Conservative world-space AABB enclosing all points where distance(p) <= 0.
@@ -249,7 +249,7 @@ export def SdfOctahedron = record (size: double) implements Sdf (
 
 ;; Procedural SDF adapter wrapping an arbitrary pure distance function and conservative AABB.
 export def SdfFn = record (
-    distFn: fn (p: Vec3): double,
+    distFn: fn threadsafe (p: Vec3): double,
     bbox: AABB,
     label: string = "sdf_fn"
 ) implements Sdf (

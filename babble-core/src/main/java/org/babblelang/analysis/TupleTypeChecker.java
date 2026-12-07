@@ -23,21 +23,24 @@ final class TupleTypeChecker {
     static final EffectSet TUPLE_SIZE_EFFECTS = OperatorTypes.PURE_DET_NOTHROW;
     static final EffectSet TUPLE_GET_EFFECTS =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                    EnumSet.of(
+                            Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
                     false,
                     false,
                     false,
                     true);
     static final EffectSet TUPLE_ITER_EFFECTS =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                    EnumSet.of(
+                            Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
                     false,
                     false,
                     false,
                     true);
     static final EffectSet TUPLE_PROTOCOL_EFFECTS =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                    EnumSet.of(
+                            Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
                     false,
                     false,
                     false,

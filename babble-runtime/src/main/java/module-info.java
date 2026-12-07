@@ -6,4 +6,5 @@ module org.babblelang.runtime {
     exports org.babblelang.runtime.jvm.natives.java;
 
     uses org.babblelang.runtime.jvm.ModuleCompiler;
+    uses org.babblelang.runtime.jvm.PlatformRuntime;
 }

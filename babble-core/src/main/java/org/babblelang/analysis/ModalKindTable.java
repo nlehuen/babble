@@ -111,6 +111,16 @@ final class ModalKindTable {
          */
         boolean isJavaClassImmutable(Class<?> cls);
 
+        /** Whether the axioms say instances of {@code cls} are {@code Send} ({@code BIP043}). */
+        default boolean isJavaClassSend(Class<?> cls) {
+            return isJavaClassImmutable(cls);
+        }
+
+        /** Whether the axioms say instances of {@code cls} are {@code Sync} ({@code BIP043}). */
+        default boolean isJavaClassSync(Class<?> cls) {
+            return isJavaClassImmutable(cls);
+        }
+
         /**
          * The declared or inferred type of a field of {@code node}, in terms of the node's type
          * parameters; {@link Type#ERROR} if unknown.
@@ -136,6 +146,8 @@ final class ModalKindTable {
     private final Types types;
     private final Map<TypeDescriptor, ModalKind> nodeKinds = new IdentityHashMap<>();
     private final Map<TypeDescriptor, ModalKind> valueNodeKinds = new IdentityHashMap<>();
+    private final Map<TypeDescriptor, ModalKind> sendNodeKinds = new IdentityHashMap<>();
+    private final Map<TypeDescriptor, ModalKind> syncNodeKinds = new IdentityHashMap<>();
 
     /**
      * The nodes whose kind is being computed: a record reaching itself assumes it crosses (greatest
@@ -147,12 +159,20 @@ final class ModalKindTable {
     private final Set<TypeDescriptor> valueInProgress =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
+    private final Set<TypeDescriptor> sendInProgress =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private final Set<TypeDescriptor> syncInProgress =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
     private boolean caching;
 
     /** Whether the kind being computed relied on the assumption about a node in progress. */
     private boolean assumed;
 
     private boolean valueAssumed;
+    private boolean sendAssumed;
+    private boolean syncAssumed;
 
     ModalKindTable(Types types) {
         this.types = types;
@@ -164,6 +184,22 @@ final class ModalKindTable {
                     @Override
                     public boolean isJavaClassImmutable(Class<?> cls) {
                         return javaImmutable.test(cls);
+                    }
+
+                    @Override
+                    public boolean isJavaClassSend(Class<?> cls) {
+                        return javaImmutable.test(cls)
+                                || (checker.effectChecker != null
+                                        ? checker.effectChecker.isJavaClassSend(cls)
+                                        : BuiltinAxioms.current().isSend(cls));
+                    }
+
+                    @Override
+                    public boolean isJavaClassSync(Class<?> cls) {
+                        return javaImmutable.test(cls)
+                                || (checker.effectChecker != null
+                                        ? checker.effectChecker.isJavaClassSync(cls)
+                                        : BuiltinAxioms.current().isSync(cls));
                     }
 
                     @Override
@@ -195,6 +231,8 @@ final class ModalKindTable {
         this.caching = caching;
         nodeKinds.clear();
         valueNodeKinds.clear();
+        sendNodeKinds.clear();
+        syncNodeKinds.clear();
     }
 
     boolean isDeeplyImmutable(Type type) {
@@ -611,5 +649,555 @@ final class ModalKindTable {
                 && node.staticTopLevel
                 && !types.capturesEnclosing(node)
                 && node.fileScope;
+    }
+
+    // ---------------------------------------------------------------- BIP043 Send / Sync
+
+    /**
+     * Whether values of {@code type} are {@code Send} (safe to transfer ownership across threads;
+     * {@code Axis.PORTABILITY}, verified in {@code formal/BabbleFormal/ModalKind.lean}).
+     */
+    boolean isSend(Type type) {
+        return sendKindOf(type).crossesUnconditionally(Axis.PORTABILITY);
+    }
+
+    /**
+     * Whether values of {@code type} are inherently {@code Sync} (safe to access concurrently
+     * across threads via shared references; {@code Axis.CONTENTION && Axis.PORTABILITY}).
+     */
+    boolean isSync(Type type) {
+        return syncKindOf(type).crossesUnconditionally(Axis.CONTENTION);
+    }
+
+    /**
+     * Capability-qualified {@code Sync} check ({@code BIP053} + {@code BIP044} §7.2): a {@code
+     * const shared} or {@code const unique} reference to any {@code Send} type is {@code Sync}
+     * (verified by {@code BabbleFormal.const_shared_send_is_sync}).
+     */
+    boolean isQualSync(Type type, org.babblelang.analysis.model.Capability cap) {
+        if (cap != null && cap.guaranteesDeepImmutability()) {
+            return isSend(type);
+        }
+        return isSync(type);
+    }
+
+    /**
+     * Returns the first field name of {@code node} that violates {@code Send} (or {@code null} if
+     * all fields are {@code Send}).
+     */
+    String firstNonSendField(TypeDescriptor node) {
+        for (TypeDescriptor.Member member : node.members.values()) {
+            if (member.isMethod() || member.hasFunction) {
+                continue;
+            }
+            Type mt = types.memberType(node, member);
+            if (mt == Type.ERROR || !sendKindOf(mt).crossesUnconditionally(Axis.PORTABILITY)) {
+                return member.name;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the first field or mut-method name of {@code node} that violates {@code Sync} (or
+     * {@code null} if {@code node} satisfies {@code Sync}).
+     */
+    String firstNonSyncMember(TypeDescriptor node) {
+        for (TypeDescriptor.Member member : node.members.values()) {
+            if (member.isMethod() || member.hasFunction) {
+                if (member.isMethod()
+                        && node.kind != ClassShape.Kind.VALUE_CLASS
+                        && hasUnsafeMutMethod(node, member)) {
+                    return member.name;
+                }
+                continue;
+            }
+            if (member.isMutable()) {
+                return member.name;
+            }
+            Type mt = types.memberType(node, member);
+            if (mt == Type.ERROR) {
+                return member.name;
+            }
+            boolean mutField = member.capability != null && member.capability.isMut();
+            boolean ok =
+                    mutField
+                            ? syncKindOf(mt).crossesUnconditionally(Axis.CONTENTION)
+                            : sendKindOf(mt).crossesUnconditionally(Axis.PORTABILITY);
+            if (!ok) {
+                return member.name;
+            }
+        }
+        return null;
+    }
+
+    private ModalKind sendKindOf(Type type) {
+        if (type == null
+                || type == Type.ERROR
+                || type == Type.NOTHING
+                || Type.isCoreScalar(type)
+                || type == Type.NULL
+                || type == Type.SEND
+                || type == Type.SYNC) {
+            return ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.TypeVar tv) {
+            Type bound = tv.bound();
+            if (bound != null
+                    && bound != Type.ANY
+                    && sendKindOf(bound).crossesUnconditionally(Axis.PORTABILITY)) {
+                return ModalKind.ALWAYS;
+            }
+            return ModalKind.dependingOn(Set.of(tv));
+        }
+        if (type instanceof Type.Array arr) {
+            return sendKindOf(arr.element());
+        }
+        if (type instanceof Type.Union u) {
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type member : u.members()) {
+                kind = kind.meet(sendKindOf(member));
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Intersection inter) {
+            for (Type member : inter.members()) {
+                if (sendKindOf(member).crossesUnconditionally(Axis.PORTABILITY)) {
+                    return ModalKind.ALWAYS;
+                }
+            }
+            return ModalKind.NEVER;
+        }
+        if (type instanceof Type.Tuple tup) {
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type.TupleElem elem : tup.elements()) {
+                if (elem.spread()) {
+                    if (elem.type() instanceof Type.TypeVar tv) {
+                        kind = kind.meet(sendKindOf(tv));
+                    } else {
+                        return ModalKind.NEVER;
+                    }
+                } else {
+                    kind = kind.meet(sendKindOf(elem.type()));
+                }
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Function fn) {
+            return fn.effects().isThreadsafe() ? ModalKind.ALWAYS : ModalKind.NEVER;
+        }
+        if (type instanceof Type.Overloaded ov) {
+            for (Type.Function alt : ov.alternatives()) {
+                if (!alt.effects().isThreadsafe()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return ov.alternatives().isEmpty() ? ModalKind.NEVER : ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.ClassValue cv) {
+            return types.capturesEnclosing(cv.descriptor()) ? ModalKind.NEVER : ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.JavaClassValue
+                || type instanceof Type.JavaPackage
+                || type instanceof Type.Module) {
+            return ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.JavaInstance ji) {
+            Class<?> cls = ji.type();
+            if (isCoreSendCollection(cls) || Range.class.isAssignableFrom(cls)) {
+                if (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty()) {
+                    return ModalKind.NEVER;
+                }
+                ModalKind kind = ModalKind.ALWAYS;
+                for (Type ta : ji.typeArguments()) {
+                    kind = kind.meet(sendKindOf(ta));
+                    if (kind.isNever()) {
+                        return ModalKind.NEVER;
+                    }
+                }
+                return kind;
+            }
+            if (!types.isJavaClassSend(cls)
+                    || (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty())) {
+                return ModalKind.NEVER;
+            }
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type ta : ji.typeArguments()) {
+                kind = kind.meet(sendKindOf(ta));
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Instance inst) {
+            ClassShape.Kind kind = inst.descriptor().kind;
+            if (kind == ClassShape.Kind.ENUM) {
+                return ModalKind.ALWAYS;
+            }
+            if (kind == ClassShape.Kind.INTERFACE) {
+                return inst.descriptor().requiresSendTransitive()
+                        ? ModalKind.ALWAYS
+                        : ModalKind.NEVER;
+            }
+            if (kind == ClassShape.Kind.OBJECT) {
+                return sendNodeKind(inst.descriptor());
+            }
+            if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
+                return instantiateSend(sendNodeKind(inst.descriptor()), types.instanceEnv(inst));
+            }
+        }
+        return ModalKind.NEVER;
+    }
+
+    private ModalKind instantiateSend(ModalKind kind, Map<Type.TypeVar, Type> env) {
+        if (kind.isNever() || kind.deps().isEmpty()) {
+            return kind;
+        }
+        ModalKind result = ModalKind.ALWAYS;
+        for (Type.TypeVar dep : kind.deps()) {
+            Type arg = env.get(dep);
+            result =
+                    result.meet(arg != null ? sendKindOf(arg) : ModalKind.dependingOn(Set.of(dep)));
+            if (result.isNever()) {
+                return ModalKind.NEVER;
+            }
+        }
+        return result;
+    }
+
+    private ModalKind sendNodeKind(TypeDescriptor node) {
+        ModalKind cached = sendNodeKinds.get(node);
+        if (cached != null) {
+            return cached;
+        }
+        if (types.capturesEnclosing(node)) {
+            if (caching) {
+                sendNodeKinds.put(node, ModalKind.NEVER);
+            }
+            return ModalKind.NEVER;
+        }
+        if (sendInProgress.contains(node)) {
+            sendAssumed = true;
+            return ModalKind.ALWAYS;
+        }
+        boolean outerAssumed = sendAssumed;
+        sendAssumed = false;
+        sendInProgress.add(node);
+        ModalKind kind = ModalKind.ALWAYS;
+        try {
+            for (TypeDescriptor.Member member : node.members.values()) {
+                if (member.isMethod() || member.hasFunction) {
+                    continue;
+                }
+                Type mt = types.memberType(node, member);
+                kind = mt == Type.ERROR ? ModalKind.NEVER : kind.meet(sendKindOf(mt));
+                if (kind.isNever()) {
+                    break;
+                }
+            }
+        } finally {
+            sendInProgress.remove(node);
+        }
+        if (caching && (!sendAssumed || sendInProgress.isEmpty())) {
+            sendNodeKinds.put(node, kind);
+        }
+        sendAssumed = outerAssumed || (sendAssumed && !sendInProgress.isEmpty());
+        return kind;
+    }
+
+    private ModalKind syncKindOf(Type type) {
+        if (type == null
+                || type == Type.ERROR
+                || type == Type.NOTHING
+                || Type.isCoreScalar(type)
+                || type == Type.NULL
+                || type == Type.SYNC) {
+            return ModalKind.ALWAYS;
+        }
+        if (type == Type.SEND) {
+            return ModalKind.NEVER;
+        }
+        if (type instanceof Type.TypeVar tv) {
+            Type bound = tv.bound();
+            if (bound != null
+                    && bound != Type.ANY
+                    && syncKindOf(bound).crossesUnconditionally(Axis.CONTENTION)) {
+                return ModalKind.ALWAYS;
+            }
+            return ModalKind.dependingOn(Set.of(tv));
+        }
+        if (type instanceof Type.Array) {
+            return ModalKind.NEVER;
+        }
+        if (type instanceof Type.Union u) {
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type member : u.members()) {
+                kind = kind.meet(syncKindOf(member));
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Intersection inter) {
+            for (Type member : inter.members()) {
+                if (syncKindOf(member).crossesUnconditionally(Axis.CONTENTION)) {
+                    return ModalKind.ALWAYS;
+                }
+            }
+            return ModalKind.NEVER;
+        }
+        if (type instanceof Type.Tuple tup) {
+            ModalKind kind = ModalKind.ALWAYS;
+            for (Type.TupleElem elem : tup.elements()) {
+                if (elem.spread()) {
+                    if (elem.type() instanceof Type.TypeVar tv) {
+                        kind = kind.meet(syncKindOf(tv));
+                    } else {
+                        return ModalKind.NEVER;
+                    }
+                } else {
+                    kind = kind.meet(syncKindOf(elem.type()));
+                }
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Function fn) {
+            return fn.effects().isThreadsafe() ? ModalKind.ALWAYS : ModalKind.NEVER;
+        }
+        if (type instanceof Type.Overloaded ov) {
+            for (Type.Function alt : ov.alternatives()) {
+                if (!alt.effects().isThreadsafe()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return ov.alternatives().isEmpty() ? ModalKind.NEVER : ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.ClassValue cv) {
+            return types.capturesEnclosing(cv.descriptor()) ? ModalKind.NEVER : ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.JavaClassValue
+                || type instanceof Type.JavaPackage
+                || type instanceof Type.Module) {
+            return ModalKind.ALWAYS;
+        }
+        if (type instanceof Type.JavaInstance ji) {
+            Class<?> cls = ji.type();
+            if (Range.class.isAssignableFrom(cls)) {
+                if (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty()) {
+                    return ModalKind.NEVER;
+                }
+                ModalKind kind = ModalKind.ALWAYS;
+                for (Type ta : ji.typeArguments()) {
+                    kind = kind.meet(syncKindOf(ta));
+                    if (kind.isNever()) {
+                        return ModalKind.NEVER;
+                    }
+                }
+                return kind;
+            }
+            if (cls == java.util.Map.Entry.class) {
+                if (ji.typeArguments().isEmpty()) {
+                    return ModalKind.NEVER;
+                }
+                ModalKind kind = ModalKind.ALWAYS;
+                for (int i = 0; i < ji.typeArguments().size(); i++) {
+                    org.babblelang.analysis.model.Capability cap = ji.typeArgCapability(i);
+                    ModalKind argKind =
+                            cap.guaranteesDeepImmutability()
+                                    ? sendKindOf(ji.typeArguments().get(i))
+                                    : syncKindOf(ji.typeArguments().get(i));
+                    kind = kind.meet(argKind);
+                    if (kind.isNever()) {
+                        return ModalKind.NEVER;
+                    }
+                }
+                return kind;
+            }
+            if (!types.isJavaClassSync(cls)
+                    || (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty())) {
+                return ModalKind.NEVER;
+            }
+            ModalKind kind = ModalKind.ALWAYS;
+            for (int i = 0; i < ji.typeArguments().size(); i++) {
+                org.babblelang.analysis.model.Capability cap = ji.typeArgCapability(i);
+                ModalKind argKind =
+                        cap.guaranteesDeepImmutability()
+                                ? sendKindOf(ji.typeArguments().get(i))
+                                : syncKindOf(ji.typeArguments().get(i));
+                kind = kind.meet(argKind);
+                if (kind.isNever()) {
+                    return ModalKind.NEVER;
+                }
+            }
+            return kind;
+        }
+        if (type instanceof Type.Instance inst) {
+            ClassShape.Kind kind = inst.descriptor().kind;
+            if (kind == ClassShape.Kind.ENUM) {
+                return ModalKind.ALWAYS;
+            }
+            if (kind == ClassShape.Kind.INTERFACE) {
+                return inst.descriptor().requiresSyncTransitive()
+                        ? ModalKind.ALWAYS
+                        : ModalKind.NEVER;
+            }
+            if (kind == ClassShape.Kind.OBJECT) {
+                return syncNodeKind(inst.descriptor());
+            }
+            if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
+                return instantiateSync(
+                        syncNodeKind(inst.descriptor()), types.instanceEnv(inst), inst);
+            }
+        }
+        return ModalKind.NEVER;
+    }
+
+    private ModalKind instantiateSync(
+            ModalKind kind, Map<Type.TypeVar, Type> env, Type.Instance inst) {
+        if (kind.isNever() || (kind.deps().isEmpty() && kind.strictDeps().isEmpty())) {
+            return kind;
+        }
+        ModalKind result = ModalKind.ALWAYS;
+        for (Type.TypeVar dep : kind.strictDeps()) {
+            Type arg = env.get(dep);
+            result =
+                    result.meet(
+                            arg != null
+                                    ? syncKindOf(arg)
+                                    : ModalKind.dependingStrictlyOn(Set.of(dep)));
+            if (result.isNever()) {
+                return ModalKind.NEVER;
+            }
+        }
+        for (Type.TypeVar dep : kind.deps()) {
+            int idx = dep.index();
+            Type arg = env.get(dep);
+            if (arg == null) {
+                result = result.meet(ModalKind.dependingOn(Set.of(dep)));
+            } else if (idx >= 0
+                    && idx < inst.typeArgCapabilities().size()
+                    && inst.typeArgCapability(idx).guaranteesDeepImmutability()) {
+                result = result.meet(sendKindOf(arg));
+            } else {
+                result = result.meet(syncKindOf(arg));
+            }
+            if (result.isNever()) {
+                return ModalKind.NEVER;
+            }
+        }
+        return result;
+    }
+
+    private boolean hasUnsafeMutMethod(TypeDescriptor node, TypeDescriptor.Member member) {
+        Type mt = types.probeMemberType(node, member);
+        if (mt == null) {
+            syncAssumed = true;
+            return false;
+        }
+        if (mt instanceof Type.Function tf) {
+            return tf.effects().mutThis() && !tf.effects().isThreadsafe();
+        }
+        if (mt instanceof Type.Overloaded ov) {
+            for (Type.Function alt : ov.alternatives()) {
+                if (alt.effects().mutThis() && !alt.effects().isThreadsafe()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private ModalKind syncNodeKind(TypeDescriptor node) {
+        ModalKind cached = syncNodeKinds.get(node);
+        if (cached != null) {
+            return cached;
+        }
+        if (types.capturesEnclosing(node)) {
+            if (caching) {
+                syncNodeKinds.put(node, ModalKind.NEVER);
+            }
+            return ModalKind.NEVER;
+        }
+        if (syncInProgress.contains(node)) {
+            syncAssumed = true;
+            return ModalKind.ALWAYS;
+        }
+        boolean outerAssumed = syncAssumed;
+        syncAssumed = false;
+        syncInProgress.add(node);
+        ModalKind kind = ModalKind.ALWAYS;
+        try {
+            for (TypeDescriptor.Member member : node.members.values()) {
+                if (member.isMethod() || member.hasFunction) {
+                    if (member.isMethod()
+                            && node.kind != ClassShape.Kind.VALUE_CLASS
+                            && hasUnsafeMutMethod(node, member)) {
+                        kind = ModalKind.NEVER;
+                        break;
+                    }
+                    continue;
+                }
+                if (member.isMutable()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+                Type mt = types.memberType(node, member);
+                if (mt == Type.ERROR) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+                if (member.capability != null && member.capability.isMut()) {
+                    ModalKind mk = syncKindOf(mt);
+                    if (mk.isNever()) {
+                        kind = ModalKind.NEVER;
+                    } else if (!mk.deps().isEmpty() || !mk.strictDeps().isEmpty()) {
+                        Set<Type.TypeVar> strict = new LinkedHashSet<>(mk.deps());
+                        strict.addAll(mk.strictDeps());
+                        kind = kind.meet(ModalKind.dependingStrictlyOn(strict));
+                    }
+                } else {
+                    // `def` field with stored `const shared` capability (BIP053): Sync iff type is
+                    // Send!
+                    ModalKind mk = sendKindOf(mt);
+                    if (mk.isNever()) {
+                        kind = ModalKind.NEVER;
+                    } else if (!mk.deps().isEmpty() || !mk.strictDeps().isEmpty()) {
+                        Set<Type.TypeVar> deps = new LinkedHashSet<>(mk.deps());
+                        deps.addAll(mk.strictDeps());
+                        kind = kind.meet(ModalKind.dependingOn(deps));
+                    }
+                }
+                if (kind.isNever()) {
+                    break;
+                }
+            }
+        } finally {
+            syncInProgress.remove(node);
+        }
+        if (caching && (!syncAssumed || syncInProgress.isEmpty())) {
+            syncNodeKinds.put(node, kind);
+        }
+        syncAssumed = outerAssumed || (syncAssumed && !syncInProgress.isEmpty());
+        return kind;
+    }
+
+    private static boolean isCoreSendCollection(Class<?> cls) {
+        return cls == java.util.List.class
+                || cls == java.util.Set.class
+                || cls == java.util.SortedSet.class
+                || cls == java.util.Map.class
+                || cls == java.util.SortedMap.class
+                || cls == java.util.Map.Entry.class;
     }
 }

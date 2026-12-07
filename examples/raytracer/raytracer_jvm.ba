@@ -2,8 +2,8 @@
     Unified Babble Ray Tracer — Multi-Threaded JVM PNG Entrypoint
 
     Uses the pure-Babble core and scene library behind the thin JVM IO adapter
-    (io/jvm/png.ba: multi-threaded scanline workers + BufferedImage + ImageIO PNG).
-    Pass threads=1 to run single-threaded (including under -Dbabble.mode=interpret).
+    (io/jvm/png.ba: DRF-verified std/parallel.map scanlines + BufferedImage + ImageIO PNG).
+    Multi-threaded rendering runs identically in both compiled and -Dbabble.mode=interpret modes.
 
     Usage:
         java -jar target/babble-1.0-SNAPSHOT.jar examples/raytracer/raytracer_jvm.ba [scene] [output.png] [width] [samples] [threads]

@@ -38,6 +38,7 @@ public class BabbleCompiledScript extends BabbleScript {
     @Override
     public Object eval(ScriptRuntime runtime) throws ScriptException {
         Interpreter interpreter = new Interpreter(runtime, scopes, sourceName);
+        InterpreterState prev = interpreter.pushState(runtime.root());
         InterpreterFrames.push(interpreter, "<module>");
         try {
             return interpreter.visitFile(file);
@@ -57,6 +58,7 @@ public class BabbleCompiledScript extends BabbleScript {
                     snap.frames());
         } finally {
             InterpreterFrames.pop();
+            interpreter.popState(prev);
             BabbleScriptEngine.flush(runtime.writer());
         }
     }

@@ -946,6 +946,10 @@ final class MatchTyper {
             checker.warn("Cannot test type parameter with 'is': " + target, at);
             return false;
         }
+        if (Type.containsParallelMarker(target)) {
+            checker.warn("Cannot test erased parallelism marker with 'is': " + target, at);
+            return false;
+        }
         if (TypeAlgebra.containsFunction(target)) {
             checker.warn("Cannot test a function type with 'is'", at);
             return false;

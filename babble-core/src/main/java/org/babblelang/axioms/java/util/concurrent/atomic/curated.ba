@@ -1,0 +1,53 @@
+;; Curated axioms for java.util.concurrent.atomic (BIP043-I2)
+
+axiom java.util.concurrent.atomic.AtomicBoolean: class notnull send sync (
+    def compareAndSet: fn mut nothrow threadsafe (expectedValue: bool, newValue: bool): bool
+    def get: fn volatile nothrow threadsafe (): bool
+    def getAndSet: fn mut nothrow threadsafe (newValue: bool): bool
+    def set: fn mut nothrow threadsafe (newValue: bool): null
+) static (
+    def new: fn nothrow fresh ()
+    def new: fn nothrow fresh (initialValue: bool)
+)
+
+axiom java.util.concurrent.atomic.AtomicInteger: class notnull send sync (
+    def addAndGet: fn mut nothrow threadsafe (delta: int): int
+    def compareAndSet: fn mut nothrow threadsafe (expectedValue: int, newValue: int): bool
+    def decrementAndGet: fn mut nothrow threadsafe (): int
+    def get: fn volatile nothrow threadsafe (): int
+    def getAndAdd: fn mut nothrow threadsafe (delta: int): int
+    def getAndDecrement: fn mut nothrow threadsafe (): int
+    def getAndIncrement: fn mut nothrow threadsafe (): int
+    def getAndSet: fn mut nothrow threadsafe (newValue: int): int
+    def incrementAndGet: fn mut nothrow threadsafe (): int
+    def set: fn mut nothrow threadsafe (newValue: int): null
+) static (
+    def new: fn nothrow fresh ()
+    def new: fn nothrow fresh (initialValue: int)
+)
+
+axiom java.util.concurrent.atomic.AtomicLong: class notnull send sync (
+    def addAndGet: fn mut nothrow threadsafe (delta: long): long
+    def compareAndSet: fn mut nothrow threadsafe (expectedValue: long, newValue: long): bool
+    def decrementAndGet: fn mut nothrow threadsafe (): long
+    def get: fn volatile nothrow threadsafe (): long
+    def getAndAdd: fn mut nothrow threadsafe (delta: long): long
+    def getAndDecrement: fn mut nothrow threadsafe (): long
+    def getAndIncrement: fn mut nothrow threadsafe (): long
+    def getAndSet: fn mut nothrow threadsafe (newValue: long): long
+    def incrementAndGet: fn mut nothrow threadsafe (): long
+    def set: fn mut nothrow threadsafe (newValue: long): null
+) static (
+    def new: fn nothrow fresh ()
+    def new: fn nothrow fresh (initialValue: long)
+)
+
+axiom java.util.concurrent.atomic.AtomicReference of V: class notnull send sync (
+    def compareAndSet: fn mut nothrow threadsafe (expectedValue: shared V, newValue: shared V): bool
+    def get: fn volatile nothrow threadsafe (): V
+    def getAndSet: fn mut nothrow threadsafe (newValue: shared V): V
+    def set: fn mut nothrow threadsafe (newValue: shared V): null
+) static (
+    def new: fn nothrow fresh ()
+    def new: fn nothrow fresh (initialValue: shared V)
+)

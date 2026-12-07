@@ -4,25 +4,25 @@
 ;; Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
 ;; Zero host imports; safe on JVM, wasm-js, wasm-bare, and native.
 
-def hiWord = fn axiom pure nothrow (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
-def loWord = fn axiom pure nothrow (x: double): int -> (
+def hiWord = fn axiom pure nothrow threadsafe (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
+def loWord = fn axiom pure nothrow threadsafe (x: double): int -> (
     int((java.lang.Double.doubleToRawLongBits(x) << 32) >> 32)
 )
-def fromWords = fn axiom pure nothrow (hi: int, lo: int): double -> (
+def fromWords = fn axiom pure nothrow threadsafe (hi: int, lo: int): double -> (
     java.lang.Double.longBitsToDouble((long(hi) << 32) | (long(lo) & 4294967295L))
 )
-def setHi = fn axiom pure nothrow (x: double, hi: int): double -> (fromWords(hi, loWord(x)))
-def setLo = fn axiom pure nothrow (x: double, lo: int): double -> (fromWords(hiWord(x), lo))
-def isNaN = fn axiom pure nothrow (x: double): bool -> (java.lang.Double.isNaN(x))
-def isZero = fn axiom pure nothrow (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
-def toInt = fn axiom pure nothrow (x: double): int -> (int(x))
-def toLong = fn axiom pure nothrow (x: double): long -> (long(x))
+def setHi = fn axiom pure nothrow threadsafe (x: double, hi: int): double -> (fromWords(hi, loWord(x)))
+def setLo = fn axiom pure nothrow threadsafe (x: double, lo: int): double -> (fromWords(hiWord(x), lo))
+def isNaN = fn axiom pure nothrow threadsafe (x: double): bool -> (java.lang.Double.isNaN(x))
+def isZero = fn axiom pure nothrow threadsafe (x: double): bool -> (((hiWord(x) & 2147483647) | loWord(x)) == 0)
+def toInt = fn axiom pure nothrow threadsafe (x: double): int -> (int(x))
+def toLong = fn axiom pure nothrow threadsafe (x: double): long -> (long(x))
 
 def LN2_HI = 0.6931471803691238
 def LN2_LO = 1.9082149292705877e-10
 
 ;; Exact IEEE-754 power-of-two scaling (ldexp / scalb)
-export def scalbn = fn axiom pure nothrow (x: double, n: int): double -> (
+export def scalbn = fn axiom pure nothrow threadsafe (x: double, n: int): double -> (
     if x == 0.0 or isNaN(x) or java.lang.Double.isInfinite(x) then (
         return x
     )
@@ -48,7 +48,7 @@ export def scalbn = fn axiom pure nothrow (x: double, n: int): double -> (
 )
 
 ;; fdlibm e_exp.c
-export def exp = fn axiom pure nothrow (x: double): double -> (
+export def exp = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     def hx = hiWord(x)
     def xsb = (hx >>> 31) & 1
@@ -98,7 +98,7 @@ export def exp = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm s_expm1.c
-export def expm1 = fn axiom pure nothrow (x: double): double -> (
+export def expm1 = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     def hx = hiWord(x)
     def xsb = hx & -2147483648
@@ -177,7 +177,7 @@ export def expm1 = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm e_log.c
-export def log = fn axiom pure nothrow (x0: double): double -> (
+export def log = fn axiom pure nothrow threadsafe (x0: double): double -> (
     var x = x0
     var hx = hiWord(x)
     def lx = loWord(x)
@@ -228,7 +228,7 @@ export def log = fn axiom pure nothrow (x0: double): double -> (
 )
 
 ;; fdlibm s_log1p.c
-export def log1p = fn axiom pure nothrow (x: double): double -> (
+export def log1p = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ax = hx & 2147483647
     var k = 1
@@ -295,7 +295,7 @@ export def log1p = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm e_log10.c
-export def log10 = fn axiom pure nothrow (x0: double): double -> (
+export def log10 = fn axiom pure nothrow threadsafe (x0: double): double -> (
     var x = x0
     var hx = hiWord(x)
     def lx = loWord(x)
@@ -317,7 +317,7 @@ export def log10 = fn axiom pure nothrow (x0: double): double -> (
     z + y * 0.30102999566361177
 )
 
-export def log2 = fn axiom pure nothrow (x: double): double -> (
+export def log2 = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     if isZero(x) then (return -1.0 / 0.0)
     if x < 0.0 then (return 0.0 / 0.0)
@@ -339,7 +339,7 @@ export def log2 = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm s_cbrt.c
-export def cbrt = fn axiom pure nothrow (x0: double): double -> (
+export def cbrt = fn axiom pure nothrow threadsafe (x0: double): double -> (
     if isZero(x0) or isNaN(x0) or java.lang.Double.isInfinite(x0) then (return x0)
     def sign = if x0 < 0.0 then (-1.0) else (1.0)
     def x = java.lang.Math.abs(x0)
@@ -364,7 +364,7 @@ export def cbrt = fn axiom pure nothrow (x0: double): double -> (
 )
 
 ;; fdlibm e_hypot.c
-export def hypot = fn axiom pure nothrow (x: double, y: double): double -> (
+export def hypot = fn axiom pure nothrow threadsafe (x: double, y: double): double -> (
     var a = java.lang.Math.abs(x)
     var b = java.lang.Math.abs(y)
     if isNaN(a) or isNaN(b) or java.lang.Double.isInfinite(a) or java.lang.Double.isInfinite(b) then (
@@ -421,7 +421,7 @@ export def hypot = fn axiom pure nothrow (x: double, y: double): double -> (
 )
 
 ;; fdlibm e_sinh.c
-export def sinh = fn axiom pure nothrow (x: double): double -> (
+export def sinh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) or isZero(x) or java.lang.Double.isInfinite(x) then (return x)
     def hx = hiWord(x)
     def ix = hx & 2147483647
@@ -442,7 +442,7 @@ export def sinh = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm e_cosh.c
-export def cosh = fn axiom pure nothrow (x: double): double -> (
+export def cosh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     def ix = hiWord(x) & 2147483647
     if ix >= 2146435072 then (return x * x)
@@ -466,7 +466,7 @@ export def cosh = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm s_tanh.c
-export def tanh = fn axiom pure nothrow (x: double): double -> (
+export def tanh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) or isZero(x) then (return x)
     def hx = hiWord(x)
     def ix = hx & 2147483647
@@ -488,7 +488,7 @@ export def tanh = fn axiom pure nothrow (x: double): double -> (
 )
 
 ;; fdlibm e_pow.c
-export def pow = fn axiom pure nothrow (x: double, y: double): double -> (
+export def pow = fn axiom pure nothrow threadsafe (x: double, y: double): double -> (
     if isZero(y) then (return 1.0)
     if isNaN(x) or isNaN(y) then (return x + y)
     def yAbs = java.lang.Math.abs(y)

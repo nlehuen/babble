@@ -193,7 +193,7 @@ def p1: fn (): null = println
 ```
 
 ```error
-Type error: expected (): null, got io (values: any?..., to: java.lang.Appendable = ...): null
+Type error: expected (): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (x: int): null, got io (values: (any | froze...
@@ -203,7 +203,7 @@ def p2: fn (x: int): null = println
 ```
 
 ```error
-Type error: expected (x: int): null, got io (values: any?..., to: java.lang.Appendable = ...): null
+Type error: expected (x: int): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (s: string): null, got io (values: (any | fr...
@@ -213,7 +213,7 @@ def p3: fn (s: string): null = println
 ```
 
 ```error
-Type error: expected (s: string): null, got io (values: any?..., to: java.lang.Appendable = ...): null
+Type error: expected (s: string): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (x: int): any?, got io (values: (any | froze...
@@ -223,7 +223,7 @@ def p4: fn (x: int): any? = println
 ```
 
 ```error
-Type error: expected (x: int): any?, got io (values: any?..., to: java.lang.Appendable = ...): null
+Type error: expected (x: int): any?, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Error: Type error: expected (v: string): null, got io (values: (any | fr...
@@ -233,7 +233,7 @@ def bad: fn (v: string): null = print
 ```
 
 ```error
-Type error: expected (v: string): null, got io (values: any?..., to: java.lang.Appendable = ...): null
+Type error: expected (v: string): null, got io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 ```
 
 ## Case 21

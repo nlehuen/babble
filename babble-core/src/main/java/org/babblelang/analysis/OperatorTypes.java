@@ -411,14 +411,24 @@ final class OperatorTypes {
 
     static final EffectSet PURE_DET_NOTHROW =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     false,
                     false,
                     false,
                     true);
     static final EffectSet PURE_DET_NOTHROW_UNIQUE =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     false,
                     false,
                     true,

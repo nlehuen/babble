@@ -434,6 +434,7 @@ public final class HirBuilder {
                     new HirExpr.While(lowerExpr(w.condition()), lowerExpr(w.body()), metaOf(w));
             case TypedExpr.For f -> lowerFor(f);
             case TypedExpr.Try t -> lowerTryExpr(t);
+            case TypedExpr.Parallel p -> lowerParallelExpr(p);
             case TypedExpr.Break b ->
                     new HirExpr.Break(b.value() != null ? lowerExpr(b.value()) : null, metaOf(b));
             case TypedExpr.Continue c -> new HirExpr.Continue(metaOf(c));
@@ -883,6 +884,39 @@ public final class HirBuilder {
                 bodyWiden,
                 lowering.forElemSamTarget(f.nodeId()),
                 metaOf(f, lowering.forEffects(f.nodeId())));
+    }
+
+    private HirExpr lowerParallelExpr(TypedExpr.Parallel p) {
+        List<HirExpr.ParallelBranch> branches = new ArrayList<>(p.branches().size());
+        for (TypedExpr.ParallelBranch b : p.branches()) {
+            HirVar target = b.target() != null ? hirVar(b.target()) : null;
+            HirExpr val = lowerExpr(b.value());
+            branches.add(new HirExpr.ParallelBranch(b.name(), target, val));
+        }
+        List<HirExpr> joinBody = List.of();
+        List<HirVar> joinDeclVars = List.of();
+        boolean joinOpensNs = false;
+        String[] joinDeclNames = new String[0];
+        boolean hasJoin = p.joinBlock() != null;
+        if (hasJoin) {
+            TypedExpr.Block joinBlk = unwrapBlock(p.joinBlock());
+            List<HirExpr> stmts = new ArrayList<>(joinBlk.statements().size());
+            for (TypedExpr e : joinBlk.statements()) {
+                stmts.add(lowerExpr(e));
+            }
+            if (!stmts.isEmpty()) {
+                int last = stmts.size() - 1;
+                stmts.set(last, wrapJavaSam(stmts.get(last), joinBlk.nodeId()));
+            }
+            joinBody = stmts;
+            joinDeclVars = hirVars(joinBlk.declaredFrameBindings());
+            joinOpensNs = joinDeclVars.isEmpty() && joinBlk.opensScope();
+            if (joinOpensNs) {
+                joinDeclNames = joinBlk.declaredNames().toArray(new String[0]);
+            }
+        }
+        return new HirExpr.Parallel(
+                branches, joinBody, joinDeclVars, joinOpensNs, joinDeclNames, hasJoin, metaOf(p));
     }
 
     private HirExpr lowerTryExpr(TypedExpr.Try t) {

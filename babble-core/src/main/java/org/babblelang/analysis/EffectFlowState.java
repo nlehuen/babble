@@ -399,6 +399,8 @@ final class EffectFlowState {
         boolean hermetic = true;
         boolean deterministic = true;
         boolean nothrow = true;
+        boolean threadsafe = true;
+        String nonThreadsafeDetail;
         boolean throwsJavaError;
         boolean uniqueResult = true;
         boolean terminating;
@@ -439,6 +441,13 @@ final class EffectFlowState {
             this.mutThis = mutThis;
             this.borrowThis = borrowThis;
             this.terminating = terminating;
+        }
+
+        void markNonThreadsafe(String detail) {
+            threadsafe = false;
+            if (nonThreadsafeDetail == null && detail != null) {
+                nonThreadsafeDetail = detail;
+            }
         }
 
         void recordAssignedOuterVar(
@@ -486,6 +495,30 @@ final class EffectFlowState {
             if (!callee.isNothrow()) {
                 nothrow = false;
             }
+            if (!callee.isThreadsafe()) {
+                threadsafe = false;
+            }
+            if (!callee.terminating()) {
+                terminating = false;
+            }
+        }
+
+        /**
+         * Applies effects of a hermetic, deterministic {@code mut} call on a locally-owned target.
+         */
+        void applyLocallyOwnedMutEffects(EffectSet callee) {
+            if (!callee.isHermetic()) {
+                hermetic = false;
+            }
+            if (!callee.isDeterministic()) {
+                deterministic = false;
+            }
+            if (!callee.isNothrow()) {
+                nothrow = false;
+            }
+            if (!callee.isThreadsafe() && (!callee.isHermetic() || !callee.isDeterministic())) {
+                threadsafe = false;
+            }
             if (!callee.terminating()) {
                 terminating = false;
             }
@@ -509,6 +542,7 @@ final class EffectFlowState {
                 stmtHasSideEffect = true;
                 port.checkCaseFrameWrite(null);
                 if (writeOwner != config.ownerKey()) {
+                    threadsafe = false;
                     if (config.frameChain().contains(writeOwner)) {
                         frameWriteOwners.add(writeOwner);
                     } else {
@@ -647,6 +681,8 @@ final class EffectFlowState {
     final FlowEnv flow = new FlowEnv();
     final EffectAccum accum;
     final SymbolicFlowBuilder symbolic;
+    ParallelEffectAnalyzer.BranchContext activeParallelBranch;
+    boolean activeThreadsafeCall;
 
     EffectFlowState(
             CallableConfig config,

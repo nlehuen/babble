@@ -79,6 +79,14 @@ final class TypeAlgebra {
          */
         boolean isDeeplyImmutable(Type type);
 
+        default boolean isSend(Type type) {
+            return false;
+        }
+
+        default boolean isSync(Type type) {
+            return false;
+        }
+
         /**
          * {@link #substitute} derived {@code to} from {@code from} (to track which literal a
          * function type comes from).
@@ -409,7 +417,9 @@ final class TypeAlgebra {
                                 rel(sub, valid.samType(), mode, borrow, waive) != null,
                                 intersection);
                     }
-                    return null;
+                    if (!Type.containsParallelMarker(intersection)) {
+                        return null;
+                    }
                 }
                 for (Type member : intersection.members()) {
                     if (rel(sub, member, mode, borrow, waive) == null) {
@@ -451,6 +461,12 @@ final class TypeAlgebra {
             // Left intersection: one member suffices (BIP022-D3); union members were distributed
             if (sub instanceof Type.Intersection intersection) {
                 return firstOf(intersection.members(), m -> rel(m, sup, mode, borrow, waive));
+            }
+            if (sup == Type.SEND) {
+                return id(env.isSend(sub));
+            }
+            if (sup == Type.SYNC) {
+                return id(env.isSync(sub));
             }
             if (sub == Type.NULL) {
                 return id(sup == Type.NULL);
@@ -1270,6 +1286,12 @@ final class TypeAlgebra {
         Class<?> ca = JavaTypeBridge.javaClassOf(a);
         Class<?> cb = JavaTypeBridge.javaClassOf(b);
         if (ca != null && cb != null) {
+            if ((org.babblelang.runtime.jvm.Range.class.isAssignableFrom(ca)
+                            && java.util.Collection.class.isAssignableFrom(cb))
+                    || (org.babblelang.runtime.jvm.Range.class.isAssignableFrom(cb)
+                            && java.util.Collection.class.isAssignableFrom(ca))) {
+                return false;
+            }
             return (ca.isInterface() && cb.isInterface())
                     || (ca.isInterface() && !Modifier.isFinal(cb.getModifiers()))
                     || (cb.isInterface() && !Modifier.isFinal(ca.getModifiers()));
@@ -1923,36 +1945,20 @@ final class TypeAlgebra {
         if (pattern == null || env == null || env.isEmpty()) {
             return null;
         }
-        boolean anyPrimitive = false;
-        for (Type v : env.values()) {
-            if (v != null && Type.isPrimitiveScalar(v)) {
-                anyPrimitive = true;
-                break;
-            }
-        }
+        boolean anyPrimitive =
+                env.values().stream().anyMatch(v -> v != null && Type.isPrimitiveScalar(v));
         if (!anyPrimitive) {
             return null;
         }
-        return scanPrimitiveArraySubstitution(pattern, env);
-    }
-
-    private BadArraySubstitution scanPrimitiveArraySubstitution(
-            Type type, Map<Type.TypeVar, Type> env) {
-        if (type == null) {
-            return null;
-        }
         BadArraySubstitution[] found = new BadArraySubstitution[1];
-        type.anyMatch(t -> {
-            if (t instanceof Type.Array arr) {
-                Type elem = arr.element();
-                if (!Type.isPrimitiveScalar(elem)) {
-                    Type substitutedElem = substitute(elem, env);
-                    if (Type.isPrimitiveScalar(substitutedElem)) {
-                        found[0] =
-                                new BadArraySubstitution(
-                                        findPrimitivelyBoundVar(elem, env), arr, substitutedElem);
-                        return true;
-                    }
+        pattern.anyMatch(t -> {
+            if (t instanceof Type.Array arr && !Type.isPrimitiveScalar(arr.element())) {
+                Type sub = substitute(arr.element(), env);
+                if (Type.isPrimitiveScalar(sub)) {
+                    found[0] =
+                            new BadArraySubstitution(
+                                    findPrimitivelyBoundVar(arr.element(), env), arr, sub);
+                    return true;
                 }
             }
             return false;

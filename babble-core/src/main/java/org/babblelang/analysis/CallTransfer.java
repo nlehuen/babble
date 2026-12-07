@@ -344,7 +344,11 @@ final class CallTransfer {
         }
 
         // Step 2: Base effects, runtime call checks, Java error propagation, and frame owners.
-        state.accum.applyEffects(contract.effects());
+        if (ParallelEffectAnalyzer.isLocalMutCallThreadsafe(contract, input, state, port)) {
+            state.accum.applyLocallyOwnedMutEffects(contract.effects());
+        } else {
+            state.accum.applyEffects(contract.effects());
+        }
         if (contract.throwsJavaError()) {
             state.accum.throwsJavaError = true;
         }
@@ -463,15 +467,21 @@ final class CallTransfer {
                 String reason =
                         (contract.isJavaCall() ? "mut Java method " : "mut method ")
                                 + input.callLabel();
-                EffectEscapeRules.recordTargetMutation(
-                        state,
-                        recvRef,
-                        input.receiverType() == Type.ERROR,
-                        reason,
-                        input.callKey(),
-                        rm.shallow(),
-                        rm.mayWriteRef(),
-                        port);
+                boolean prevTs = state.activeThreadsafeCall;
+                state.activeThreadsafeCall = contract.effects().isThreadsafe();
+                try {
+                    EffectEscapeRules.recordTargetMutation(
+                            state,
+                            recvRef,
+                            input.receiverType() == Type.ERROR,
+                            reason,
+                            input.callKey(),
+                            rm.shallow(),
+                            rm.mayWriteRef(),
+                            port);
+                } finally {
+                    state.activeThreadsafeCall = prevTs;
+                }
             }
             if (!rm.borrow()) {
                 // Hermetic non-borrow Java methods (e.g. Map.put, List.set, keySet/iterator)

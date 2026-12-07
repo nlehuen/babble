@@ -184,6 +184,12 @@ public final class HirLiveness {
                 }
                 for (HirVar v : t.finallyDeclaredVars()) registerVar(v, idToIdx, idxToVar);
             }
+            case HirExpr.Parallel p -> {
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    registerVar(br.target(), idToIdx, idxToVar);
+                }
+                for (HirVar v : p.joinDeclaredVars()) registerVar(v, idToIdx, idxToVar);
+            }
             case HirExpr.Match m -> {
                 registerVar(m.scrutineeVar(), idToIdx, idxToVar);
                 for (HirExpr.MatchArm arm : m.arms()) {
@@ -432,6 +438,37 @@ public final class HirLiveness {
                         case HirExpr.For f -> transferFor(f, out, returnOut, exnOut);
                         case HirExpr.Try t ->
                                 transferTry(t, out, breakOut, continueIn, returnOut, exnOut);
+                        case HirExpr.Parallel p -> {
+                            BitSet afterBranches =
+                                    p.hasJoin()
+                                            ? transferList(
+                                                    p.joinBody(),
+                                                    out,
+                                                    breakOut,
+                                                    continueIn,
+                                                    returnOut,
+                                                    exnOut)
+                                            : copy(out);
+                            for (HirExpr.ParallelBranch br : p.branches()) {
+                                if (br.target() != null) {
+                                    killVar(afterBranches, br.target());
+                                }
+                            }
+                            BitSet res = union(afterBranches, exnOut);
+                            BitSet empty = new BitSet();
+                            for (HirExpr.ParallelBranch br : p.branches()) {
+                                BitSet brIn =
+                                        transferExpr(
+                                                br.value(),
+                                                afterBranches,
+                                                empty,
+                                                empty,
+                                                empty,
+                                                exnOut);
+                                res.or(brIn);
+                            }
+                            yield res;
+                        }
                         case HirExpr.Match m ->
                                 transferMatch(m, out, breakOut, continueIn, returnOut, exnOut);
                         case HirExpr.Return r ->

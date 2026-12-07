@@ -71,6 +71,8 @@ final class ExpressionTyper {
             case BabbleParser.ForExpressionContext c -> visitForExpression(c, expected, role);
             case BabbleParser.TryExpressionContext c ->
                     checker.exceptionTyper.typeTry(c, expected, role);
+            case BabbleParser.ParallelExpressionContext c ->
+                    visitParallelExpression(c, expected, role);
             case BabbleParser.ClassExpressionContext c -> visitClassExpression(c, expected, role);
             case BabbleParser.InterfaceExpressionContext c ->
                     visitInterfaceExpression(c, expected, role);
@@ -511,6 +513,36 @@ final class ExpressionTyper {
     private Type visitObjectExpression(
             BabbleParser.ObjectExpressionContext ctx, Type expected, TypeChecker.Role role) {
         return new Type.Instance(checker.pass.typeNodes.get(ctx).descriptor);
+    }
+
+    private Type visitParallelExpression(
+            BabbleParser.ParallelExpressionContext ctx, Type expected, TypeChecker.Role role) {
+        TypeEnv outerEnv = checker.walk.env;
+        for (BabbleParser.ExpressionContext stmt : ctx.parallelBlock.expression()) {
+            checker.setEnv(outerEnv);
+            if (stmt instanceof BabbleParser.DefExpressionContext def) {
+                Type branchType = visitDefExpression(def, Type.ANY, TypeChecker.Role.VALUE);
+                Type declared = def.type() != null ? checker.annotator.declaredType(def) : null;
+                Type resultType = declared != null ? declared : branchType;
+                if (checker.checkingEffects
+                        && resultType != Type.ERROR
+                        && !checker.modalKinds.isSend(resultType)) {
+                    checker.warn(
+                            "Parallel branch result '"
+                                    + def.name.getText()
+                                    + "' is not Send: "
+                                    + resultType,
+                            def.value);
+                }
+            } else {
+                checker.synth(stmt);
+            }
+        }
+        checker.setEnv(outerEnv);
+        if (ctx.joinBlock != null) {
+            return checker.type(ctx.joinBlock, expected, role);
+        }
+        return Type.NULL;
     }
 
     private Type visitEnumExpression(
@@ -1141,6 +1173,10 @@ final class ExpressionTyper {
         }
         if (target != null && target.hasTypeVar()) {
             checker.warn("Cannot cast to type parameter: " + target, ctx.right);
+            return Type.ERROR;
+        }
+        if (Type.containsParallelMarker(target)) {
+            checker.warn("Cannot cast to erased parallelism marker: " + target, ctx.right);
             return Type.ERROR;
         }
         if (containsFunction(target)) {

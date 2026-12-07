@@ -234,6 +234,9 @@ final class EffectEscapeRules {
         if (targetIsErrorType || target == null || target.moved()) {
             return;
         }
+        if (state.activeParallelBranch != null && !state.activeThreadsafeCall) {
+            ParallelEffectAnalyzer.onBranchTargetMutation(state, target, null, port);
+        }
         port.checkCaseTargetMutation(target, reason, atKey, shallow);
         if (!state.flow.activeForIterables.isEmpty()) {
             boolean reported = false;

@@ -1,0 +1,25 @@
+;; Curated axioms for java.util.concurrent (BIP043-I2)
+
+axiom java.util.concurrent.ConcurrentHashMap of (K, V): class notnull send sync (
+    def clear: fn mut threadsafe (): null
+    def containsKey: fn volatile threadsafe (key: any!): bool
+    def get: fn volatile threadsafe (key: any!): V?
+    def isEmpty: fn volatile threadsafe (): bool
+    def put: fn mut threadsafe (key: shared K!, value: shared V!): V?
+    def putIfAbsent: fn mut threadsafe (key: shared K!, value: shared V!): V?
+    def remove: fn mut threadsafe (key: any!): V?
+    def size: fn volatile threadsafe nonneg (): int
+) static (
+    def new: fn fresh ()
+    def new: fn fresh (initialCapacity: int)
+)
+
+axiom java.util.concurrent.CopyOnWriteArrayList of E: class notnull send sync (
+    def add: fn mut threadsafe (e: shared E): bool
+    def clear: fn mut threadsafe (): null
+    def get: fn volatile threadsafe (index: int): E
+    def isEmpty: fn volatile threadsafe (): bool
+    def size: fn volatile threadsafe nonneg (): int
+) static (
+    def new: fn fresh ()
+)

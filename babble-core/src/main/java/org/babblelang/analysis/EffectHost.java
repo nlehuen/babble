@@ -27,6 +27,18 @@ interface EffectHost {
 
     boolean isDeeplyImmutable(Type type);
 
+    default boolean isSend(Type type) {
+        return isDeeplyImmutable(type);
+    }
+
+    default boolean isSync(Type type) {
+        return isDeeplyImmutable(type);
+    }
+
+    default boolean isQualSync(Type type, org.babblelang.analysis.model.Capability cap) {
+        return cap != null && cap.guaranteesDeepImmutability() ? isSend(type) : isSync(type);
+    }
+
     Type memberType(TypeDescriptor owner, TypeDescriptor.Member member);
 
     Type instanceMemberType(Type.Instance inst, TypeDescriptor.Member member);

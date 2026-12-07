@@ -1,9 +1,9 @@
 package org.babblelang.runtime.jvm;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class Namespace implements Scope<Object> {
@@ -15,10 +15,10 @@ public class Namespace implements Scope<Object> {
     private static final AtomicInteger EPOCH = new AtomicInteger();
 
     private final Namespace parent;
-    final Map<String, Slot<Object>> locals = new HashMap<>();
+    final Map<String, Slot<Object>> locals = new ConcurrentHashMap<>();
 
     /** Whether a {@link #resolve} looked through this scope without finding its name here. */
-    private boolean walked;
+    private volatile boolean walked;
 
     public Namespace() {
         this.parent = null;

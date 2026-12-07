@@ -319,6 +319,10 @@ public final class InlinePass implements HirPass {
                 ok[0] = false;
                 return;
             }
+            case HirExpr.Parallel p -> {
+                ok[0] = false;
+                return;
+            }
             case HirExpr.SelfRecurseCall c -> {
                 ok[0] = false;
                 return;

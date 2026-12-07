@@ -1103,9 +1103,9 @@ final class OperatorAndLoopEffectAnalyzer {
                             hnCid > 0 ? ec.summaries.get(hnCid) : null;
                     EffectSet hnEff = hnSum != null ? hnSum.effects() : hasNextFn.effects();
                     if (hnSum != null) {
-                        w.applyCallableSummaryEffects(hnSum);
+                        w.accum.applyLocallyOwnedMutEffects(hnSum.effects());
                     } else {
-                        w.applyEffects(hnEff);
+                        w.accum.applyLocallyOwnedMutEffects(hnEff);
                         if (!hnEff.isNothrow()) {
                             w.accum.throwsJavaError = true;
                         }
@@ -1119,9 +1119,9 @@ final class OperatorAndLoopEffectAnalyzer {
                             nxCid > 0 ? ec.summaries.get(nxCid) : null;
                     EffectSet nxEff = nxSum != null ? nxSum.effects() : nextFn.effects();
                     if (nxSum != null) {
-                        w.applyCallableSummaryEffects(nxSum);
+                        w.accum.applyLocallyOwnedMutEffects(nxSum.effects());
                     } else {
-                        w.applyEffects(nxEff);
+                        w.accum.applyLocallyOwnedMutEffects(nxEff);
                         if (!nxEff.isNothrow()) {
                             w.accum.throwsJavaError = true;
                         }
@@ -1236,14 +1236,14 @@ final class OperatorAndLoopEffectAnalyzer {
             classes.add(java.util.Iterator.class);
         }
         for (Class<?> cls : classes) {
-            w.applyEffects(
+            w.accum.applyLocallyOwnedMutEffects(
                     w.ec.javaResolver
                             .resolveJavaMethodProfile(
                                     cls,
                                     "hasNext",
                                     JavaEffectResolver.lookupPublicMethod(cls, "hasNext"))
                             .effects());
-            w.applyEffects(
+            w.accum.applyLocallyOwnedMutEffects(
                     w.ec.javaResolver
                             .resolveJavaMethodProfile(
                                     cls, "next", JavaEffectResolver.lookupPublicMethod(cls, "next"))

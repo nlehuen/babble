@@ -1023,6 +1023,25 @@ final class FieldInitAnalysis {
                             inClosure,
                             thisUsedBeforeAll,
                             defFinalSafe);
+            case TypedExpr.Parallel par -> {
+                InitState cur = state;
+                for (TypedExpr.ParallelBranch b : par.branches()) {
+                    walkExpr(decl, fm, b.value(), state, 0, true, thisUsedBeforeAll, defFinalSafe);
+                }
+                if (par.joinBlock() != null) {
+                    cur =
+                            walkExpr(
+                                    decl,
+                                    fm,
+                                    par.joinBlock(),
+                                    cur,
+                                    loopDepth,
+                                    inClosure,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                }
+                yield cur;
+            }
             case TypedExpr.While wh -> {
                 InitState afterTest =
                         walkExpr(

@@ -515,6 +515,30 @@ public final class HirTreeRewrite {
                                 t.hasFinally(),
                                 t.meta());
             }
+            case HirExpr.Parallel p -> {
+                List<HirExpr.ParallelBranch> nbrs = null;
+                for (int idx = 0; idx < p.branches().size(); idx++) {
+                    HirExpr.ParallelBranch br = p.branches().get(idx);
+                    HirExpr nv = fn.apply(br.value());
+                    if (nv != br.value()) {
+                        if (nbrs == null) {
+                            nbrs = new ArrayList<>(p.branches());
+                        }
+                        nbrs.set(idx, new HirExpr.ParallelBranch(br.name(), br.target(), nv));
+                    }
+                }
+                List<HirExpr> njb = rewriteList(p.joinBody(), fn);
+                yield (nbrs == null && njb == p.joinBody())
+                        ? p
+                        : new HirExpr.Parallel(
+                                nbrs != null ? nbrs : p.branches(),
+                                njb,
+                                p.joinDeclaredVars(),
+                                p.joinOpensNamespaceScope(),
+                                p.joinDeclaredNames(),
+                                p.hasJoin(),
+                                p.meta());
+            }
             case HirExpr.Break b -> {
                 HirExpr nv = b.value() != null ? fn.apply(b.value()) : null;
                 yield nv == b.value() ? b : new HirExpr.Break(nv, b.meta());
@@ -979,6 +1003,15 @@ public final class HirTreeRewrite {
                             t.finallyDeclaredNames(),
                             t.finallyNothrow(),
                             t.hasFinally(),
+                            meta);
+            case HirExpr.Parallel p ->
+                    new HirExpr.Parallel(
+                            p.branches(),
+                            p.joinBody(),
+                            p.joinDeclaredVars(),
+                            p.joinOpensNamespaceScope(),
+                            p.joinDeclaredNames(),
+                            p.hasJoin(),
                             meta);
             case HirExpr.Break b -> new HirExpr.Break(b.value(), meta);
             case HirExpr.Continue c -> new HirExpr.Continue(meta);

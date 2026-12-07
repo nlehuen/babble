@@ -185,6 +185,16 @@ final class HirSlotAllocator {
                     addDefConflicts(cc.var(), in, liveness, conflicts);
                 }
             }
+            case HirExpr.Parallel p -> {
+                List<HirVar> targets = new ArrayList<>();
+                for (HirExpr.ParallelBranch br : p.branches()) {
+                    if (br.target() != null) {
+                        addDefConflicts(br.target(), in, liveness, conflicts);
+                        targets.add(br.target());
+                    }
+                }
+                addVarListClique(targets, liveness, conflicts);
+            }
             default -> {}
         }
 

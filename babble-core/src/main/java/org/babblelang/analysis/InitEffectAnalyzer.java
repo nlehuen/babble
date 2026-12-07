@@ -79,7 +79,9 @@ final class InitEffectAnalyzer {
             uniqueParams[i] = p.isUnique();
             borrowParams[i] = !p.isShared() && !uniqueParams[i];
         }
-        EnumSet<Effect> opt = EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW);
+        EnumSet<Effect> opt =
+                EnumSet.of(
+                        Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW, Effect.THREADSAFE);
         return new EffectChecker.CallableSummary(
                 EffectSet.ofInferred(opt, false, true, true, true),
                 mutParams,
@@ -145,6 +147,9 @@ final class InitEffectAnalyzer {
         }
         if (analyzer.accum.nothrow) {
             nextEffects.add(Effect.NOTHROW);
+        }
+        if (analyzer.accum.threadsafe) {
+            nextEffects.add(Effect.THREADSAFE);
         }
         boolean ctorUnique =
                 analyzer.accum.hermetic

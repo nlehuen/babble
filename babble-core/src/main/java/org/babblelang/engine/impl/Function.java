@@ -30,23 +30,28 @@ public class Function implements BabbleFunction {
     @Override
     public Object invoke(
             Object thiz, ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
-        return InterpreterFrames.inFrame(
-                interpreter,
-                InterpreterFrames.symbolFor(definition, thiz, interpreter.sourceName),
-                () -> {
-                    Object[] curArgs = args;
-                    String[] curNames = names;
-                    // A self tail call (BIP024) ends an activation with the next arguments.
-                    while (true) {
-                        Interpreter.checkInterrupted();
-                        Object result = activate(thiz, rt, curArgs, curNames);
-                        if (!(result instanceof TailCall next)) {
-                            return result;
+        InterpreterState prev = interpreter.pushState(closure);
+        try {
+            return InterpreterFrames.inFrame(
+                    interpreter,
+                    InterpreterFrames.symbolFor(definition, thiz, interpreter.sourceName),
+                    () -> {
+                        Object[] curArgs = args;
+                        String[] curNames = names;
+                        // A self tail call (BIP024) ends an activation with the next arguments.
+                        while (true) {
+                            Interpreter.checkInterrupted();
+                            Object result = activate(thiz, rt, curArgs, curNames);
+                            if (!(result instanceof TailCall next)) {
+                                return result;
+                            }
+                            curArgs = next.args();
+                            curNames = next.names();
                         }
-                        curArgs = next.args();
-                        curNames = next.names();
-                    }
-                });
+                    });
+        } finally {
+            interpreter.popState(prev);
+        }
     }
 
     /** One activation of the function: a fresh frame, its parameters bound, and its body run. */

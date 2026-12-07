@@ -28,7 +28,7 @@ export def exp = fn nothrow (x: double): double -> (java.lang.StrictMath.exp(x))
 export def expm1 = fn nothrow (x: double): double -> (java.lang.StrictMath.expm1(x))
 export def log = fn nothrow (x: double): double -> (java.lang.StrictMath.log(x))
 export def log1p = fn nothrow (x: double): double -> (java.lang.StrictMath.log1p(x))
-export def log2 = fn axiom pure nothrow (x: double): double -> (
+export def log2 = fn axiom pure nothrow threadsafe (x: double): double -> (
     if java.lang.Double.isNaN(x) then (0.0 / 0.0) else if java.lang.Math.abs(x) == 0.0 then (-1.0 / 0.0) else if x < 0.0 then (0.0 / 0.0) else if java.lang.Double.isInfinite(x) then (x) else (
         var bits: long = java.lang.Double.doubleToRawLongBits(x)
         var k: int = 0
@@ -82,7 +82,7 @@ export def round = overload (
     fn nothrow (x: double): long -> (java.lang.Math.round(x))
 )
 
-export def trunc = fn axiom pure nothrow idempotent (x: double): double -> (
+export def trunc = fn axiom pure nothrow threadsafe idempotent (x: double): double -> (
     if x < 0.0 then (java.lang.Math.ceil(x)) else (java.lang.Math.floor(x))
 )
 

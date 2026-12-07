@@ -787,6 +787,14 @@ final class EffectChecker {
         return javaResolver.isJavaClassDeeplyImmutable(cls);
     }
 
+    boolean isJavaClassSend(Class<?> cls) {
+        return javaResolver.isJavaClassSend(cls);
+    }
+
+    boolean isJavaClassSync(Class<?> cls) {
+        return javaResolver.isJavaClassSync(cls);
+    }
+
     boolean isImmutableConstantValue(Type type) {
         return javaResolver.isImmutableConstantValue(type);
     }
@@ -1122,7 +1130,12 @@ final class EffectChecker {
                 return new CallableSummary(
                         prefix.toEffectSet(), mutParams, borrowParams, uniqueParams);
             }
-            EnumSet<Effect> opt = EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW);
+            EnumSet<Effect> opt =
+                    EnumSet.of(
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE);
             boolean borrowThis = !prefix.explicitSharedThis();
             EffectSet set =
                     new EffectSet(
@@ -1165,7 +1178,9 @@ final class EffectChecker {
             }
             borrowParams[i] = !storedAsField && !p.isShared() && !uniqueParams[i];
         }
-        EnumSet<Effect> opt = EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW);
+        EnumSet<Effect> opt =
+                EnumSet.of(
+                        Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW, Effect.THREADSAFE);
         return new CallableSummary(
                 EffectSet.ofInferred(opt, false, true, ctorStored.isEmpty(), true),
                 mutParams,
@@ -1325,6 +1340,10 @@ final class EffectChecker {
         }
         if (analyzer.accum.nothrow) {
             nextEffects.add(Effect.NOTHROW);
+        }
+        if (analyzer.accum.threadsafe
+                && (!analyzer.accum.mutThis || prefix.effects().contains(Effect.THREADSAFE))) {
+            nextEffects.add(Effect.THREADSAFE);
         }
         EffectSet nextSet =
                 new EffectSet(
@@ -1494,6 +1513,9 @@ final class EffectChecker {
         }
         if (analyzer.accum.nothrow) {
             nextEffects.add(Effect.NOTHROW);
+        }
+        if (analyzer.accum.threadsafe) {
+            nextEffects.add(Effect.THREADSAFE);
         }
         boolean ctorUnique =
                 analyzer.accum.hermetic

@@ -153,6 +153,6 @@ final class InterpreterFrames {
     }
 
     private static int lineOf(ParserRuleContext ctx) {
-        return ctx.getStart().getLine();
+        return ctx == null ? -1 : ctx.getStart().getLine();
     }
 }

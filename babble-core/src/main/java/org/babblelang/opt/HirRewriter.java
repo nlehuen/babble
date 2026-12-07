@@ -396,6 +396,30 @@ public final class HirRewriter {
                                 t.hasFinally(),
                                 t.meta());
             }
+            case HirExpr.Parallel p -> {
+                List<HirExpr.ParallelBranch> nbrs = null;
+                for (int idx = 0; idx < p.branches().size(); idx++) {
+                    HirExpr.ParallelBranch br = p.branches().get(idx);
+                    HirExpr nv = transform.apply(br.value());
+                    if (nv != br.value()) {
+                        if (nbrs == null) {
+                            nbrs = new ArrayList<>(p.branches());
+                        }
+                        nbrs.set(idx, new HirExpr.ParallelBranch(br.name(), br.target(), nv));
+                    }
+                }
+                List<HirExpr> njb = rewriteList(p.joinBody(), transform);
+                yield (nbrs == null && njb == p.joinBody())
+                        ? p
+                        : new HirExpr.Parallel(
+                                nbrs != null ? nbrs : p.branches(),
+                                njb,
+                                p.joinDeclaredVars(),
+                                p.joinOpensNamespaceScope(),
+                                p.joinDeclaredNames(),
+                                p.hasJoin(),
+                                p.meta());
+            }
             case HirExpr.Break b -> {
                 HirExpr nv = b.value() != null ? transform.apply(b.value()) : null;
                 yield nv == b.value() ? b : new HirExpr.Break(nv, b.meta());

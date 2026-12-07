@@ -20,7 +20,7 @@ def Hittable = import("../interfaces.ba").Hittable
 def Material = import("../interfaces.ba").Material
 def Sdf = import("sdf.ba").Sdf
 
-export def MaterialField = interface (
+export def MaterialField = interface extends Send, Sync (
     ;; Selects a material for a confirmed SDF hit point and outward surface normal.
     def sample: fn (p: Vec3, normal: Vec3): shared Material
 )

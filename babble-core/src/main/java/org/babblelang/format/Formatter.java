@@ -291,6 +291,7 @@ public final class Formatter {
                 || parent instanceof BabbleParser.WhileExpressionContext
                 || parent instanceof BabbleParser.ForExpressionContext
                 || parent instanceof BabbleParser.TryExpressionContext
+                || parent instanceof BabbleParser.ParallelExpressionContext
                 || parent instanceof BabbleParser.CatchClauseContext
                 || parent instanceof BabbleParser.CaseClauseContext
                 || parent instanceof BabbleParser.ElseClauseContext

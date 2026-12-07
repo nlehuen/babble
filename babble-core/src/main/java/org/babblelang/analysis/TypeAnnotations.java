@@ -873,7 +873,7 @@ final class TypeAnnotations {
      * Object}, which drop out.
      */
     private static boolean isIntersectable(Type type) {
-        if (type == Type.ANY) {
+        if (type == Type.ANY || Type.isParallelMarker(type)) {
             return true;
         }
         if (type instanceof Type.Instance instance) {
@@ -1298,6 +1298,8 @@ final class TypeAnnotations {
                                 new Type.JavaInstance(
                                         org.babblelang.runtime.jvm.BabbleException.class);
                         case "any" -> Type.ANY;
+                        case "Send" -> Type.SEND;
+                        case "Sync" -> Type.SYNC;
                         case "void" -> Type.NULL;
                         default -> null;
                     };

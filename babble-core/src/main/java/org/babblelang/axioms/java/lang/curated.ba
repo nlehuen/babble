@@ -211,11 +211,14 @@ axiom java.lang.String: class notnull (
     def valueOf: fn volatile (obj: any?): string!
 )
 
-axiom java.lang.StringBuffer: class notnull (
+axiom java.lang.StringBuffer: class notnull send sync (
+    def append: fn mut nothrow threadsafe (i: int): java.lang.StringBuffer!
+    def append: fn mut nothrow threadsafe (str: string?): java.lang.StringBuffer!
     def length: fn nothrow nonneg (): int
+    def toString: fn volatile nothrow threadsafe (): string!
 )
 
-axiom java.lang.StringBuilder: class notnull (
+axiom java.lang.StringBuilder: class notnull send (
     def append: fn ... (obj: any?): java.lang.StringBuilder!
     def length: fn nothrow nonneg (): int
 ) static (

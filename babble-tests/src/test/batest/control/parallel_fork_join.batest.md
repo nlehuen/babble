@@ -1,0 +1,215 @@
+# Structured parallel fork-join expressions
+
+References: `BIP043-I4` (`parallel (def ... ) [then (...)]` across front end, DRF effect checker, thread-safe interpreter, HIR, JVM `LambdaMetafactory`, and sequential Wasm 3.0 lowering).
+
+## Basic parallel fork-join with bindings
+
+```babble
+def sum = parallel (
+    def a = 10 + 20
+    def b = 3 * 4
+    def c = 50 - 8
+) then (
+    a + b + c
+)
+assert(sum == 84)
+```
+
+## Parallel without then returns null
+
+```babble
+def res: any? = parallel (
+    def a = 1 + 2
+    def b = 3 + 4
+)
+assert(res == null)
+```
+
+## Divide-and-conquer recursion with recurse
+
+```babble
+def fib = fn (n: int): int -> (
+    if n <= 1 then (n)
+    else if n < 6 then (recurse(n - 1) + recurse(n - 2))
+    else (
+        parallel (
+            def a = recurse(n - 1)
+            def b = recurse(n - 2)
+        ) then (a + b)
+    )
+)
+assert(fib(10) == 55)
+```
+
+## Nested parallel fork-join blocks
+
+```babble
+def total = parallel (
+    def left = parallel (
+        def a = 10
+        def b = 20
+    ) then (a + b)
+    def right = parallel (
+        def c = 30
+        def d = 40
+    ) then (c + d)
+) then (left + right)
+assert(total == 100)
+```
+
+## Parallel inside class and record methods capturing this
+
+```babble
+def Calc = record (base: int) (
+    def compute = fn (x: int, y: int): int -> (
+        parallel (
+            def a = this.base + x
+            def b = this.base * y
+        ) then (a + b)
+    )
+)
+assert(Calc(10).compute(5, 3) == 45)
+```
+
+## Scoped read-only borrow of mut unique collection
+
+```babble
+def xs = list(1, 2, 3, 4)
+def total = parallel (
+    def s1 = xs.get(0) + xs.get(1)
+    def s2 = xs.get(2) + xs.get(3)
+) then (s1 + s2)
+xs.add(5)
+assert(total == 10 and xs.size() == 5)
+```
+
+## Disjoint move of unique collections into sibling branches
+
+```babble
+def a = list(1, 2)
+def b = list(10, 20)
+def total = parallel (
+    def s1 = (def x = move(a); x.add(3); x.size())
+    def s2 = (def y = move(b); y.add(30); y.size())
+) then (s1 + s2)
+assert(total == 6)
+```
+
+## Unique result returned from parallel branch stays unique
+
+```babble
+def res = parallel (
+    def a = list(1, 2)
+    def b = list(3, 4)
+) then (
+    a.add(9)
+    b.add(8)
+    a.size() + b.size()
+)
+assert(res == 6)
+```
+
+## Fail-fast exception propagation
+
+```babble
+def msg = try (
+    parallel (
+        def a = 1 + 2
+        def b = throw exception("branch failed")
+    ) then (a + b)
+) catch e: exception then (
+    e.getMessage()
+)
+assert(msg == "branch failed")
+```
+
+## Sibling branches cannot see each other's bindings
+
+```babble
+parallel (
+    def a = 1
+    def b = a + 1
+) then (a + b)
+```
+
+```error
+No such name: a
+```
+
+## Duplicate branch binding rejected
+
+```babble
+parallel (
+    def a = 1
+    def a = 2
+) then (a)
+```
+
+```error
+Duplicate parallel branch name: a
+```
+
+## Var binding not allowed in parallel branch
+
+```babble
+parallel (
+    var a = 1
+    def b = 2
+) then (a + b)
+```
+
+```error
+var is not allowed as a parallel branch binding: use def
+```
+
+## Return out of parallel branch rejected
+
+```babble
+def f = fn (): int -> (
+    parallel (
+        def a = (return 1)
+        def b = 2
+    ) then (a + b)
+)
+f()
+```
+
+```error
+Cannot return out of a parallel branch
+```
+
+## Break out of parallel branch rejected
+
+```babble
+while true then (
+    parallel (
+        def a = (break; 1)
+        def b = 2
+    ) then (a + b)
+)
+```
+
+```error
+break outside of a loop
+```
+
+## Return inside nested lambda inside parallel branch allowed
+
+```babble
+def res = parallel (
+    def a = (def g = fn (x: int): int -> (return x + 1); g(10))
+    def b = (def h = fn (x: int): int -> (return x * 2); h(5))
+) then (a + b)
+assert(res == 21)
+```
+
+## Mixed bare statement and def branch with then join block
+
+```babble
+def log = fn io threadsafe (): null -> (null)
+def res = parallel (
+    log()
+    def x = 40 + 2
+) then (x)
+assert(res == 42)
+```

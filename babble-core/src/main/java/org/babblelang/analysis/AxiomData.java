@@ -43,7 +43,8 @@ final class AxiomData {
     }
 
     /** Canonical order of class words in {@code class [words...] ( ... )}. */
-    static final List<String> CLASS_WORD_ORDER = List.of("exact", "notnull", "immutable");
+    static final List<String> CLASS_WORD_ORDER =
+            List.of("exact", "notnull", "immutable", "send", "sync");
 
     /** Optional axiom-only return scalar bound modifier ({@code BIP047-D14}). */
     enum ReturnBound {
@@ -82,6 +83,7 @@ final class AxiomData {
                     "mut",
                     "shared",
                     "nothrow",
+                    "threadsafe",
                     "idempotent",
                     "commutative",
                     "associative",
@@ -355,13 +357,27 @@ final class AxiomData {
         }
     }
 
-    /** Class-level axiom flags ({@code exact}, {@code nullmarked}, {@code immutable}). */
+    /**
+     * Class-level axiom flags ({@code exact}, {@code notnull}, {@code immutable}, {@code send},
+     * {@code sync}).
+     */
     record ClassAxiom(
             Class<?> targetClass,
             boolean exact,
             boolean nullMarked,
             boolean immutable,
-            List<MemberAxiom> members) {}
+            boolean send,
+            boolean sync,
+            List<MemberAxiom> members) {
+        ClassAxiom(
+                Class<?> targetClass,
+                boolean exact,
+                boolean nullMarked,
+                boolean immutable,
+                List<MemberAxiom> members) {
+            this(targetClass, exact, nullMarked, immutable, immutable, immutable, members);
+        }
+    }
 
     /**
      * Mutable builder / immutable table of axioms (for one package, or a program's local/exported
@@ -740,6 +756,8 @@ final class AxiomData {
             boolean exact = false;
             boolean nullMarked = false;
             boolean immutable = false;
+            boolean send = false;
+            boolean sync = false;
             for (org.antlr.v4.runtime.Token w : typeCtx.classWords) {
                 String text = w.getText();
                 switch (text) {
@@ -756,6 +774,14 @@ final class AxiomData {
                         if (immutable)
                             errors.report("Duplicate axiom class modifier: immutable", ctx);
                         immutable = true;
+                    }
+                    case "send" -> {
+                        if (send) errors.report("Duplicate axiom class modifier: send", ctx);
+                        send = true;
+                    }
+                    case "sync" -> {
+                        if (sync) errors.report("Duplicate axiom class modifier: sync", ctx);
+                        sync = true;
                     }
                     default -> errors.report("Unknown axiom class modifier: " + text, ctx);
                 }
@@ -787,7 +813,14 @@ final class AxiomData {
                         errors);
             }
             return new ParsedAxiom(
-                    new ClassAxiom(targetClass, exact, nullMarked, immutable, List.copyOf(members)),
+                    new ClassAxiom(
+                            targetClass,
+                            exact,
+                            nullMarked,
+                            immutable,
+                            send || sync || immutable,
+                            sync || immutable,
+                            List.copyOf(members)),
                     null,
                     null,
                     null);
@@ -935,6 +968,7 @@ final class AxiomData {
         boolean explicitBorrowedReceiver = false;
         boolean sharedReceiver = false;
         boolean nothrow = false;
+        boolean threadsafe = false;
         boolean uniqueReturn =
                 retTypeCtx != null
                         && retTypeCtx.capPrefix() != null
@@ -960,6 +994,7 @@ final class AxiomData {
                     case "mut" -> mutReceiver = true;
                     case "shared" -> sharedReceiver = true;
                     case "nothrow" -> nothrow = true;
+                    case "threadsafe" -> threadsafe = true;
                     case "unique" -> uniqueReturn = true;
                     case "idempotent" -> algebraic.add(Effect.IDEMPOTENT);
                     case "commutative" -> algebraic.add(Effect.COMMUTATIVE);
@@ -1025,6 +1060,7 @@ final class AxiomData {
                         || mutReceiver
                         || sharedReceiver
                         || nothrow
+                        || threadsafe
                         || uniqueReturn
                         || !algebraic.isEmpty()
                         || view
@@ -1131,7 +1167,15 @@ final class AxiomData {
         if (inferredEffects) {
             effectSet = EffectSet.EMPTY;
         } else if (io) {
-            effectSet = EffectSet.IO_DECLARED;
+            if (threadsafe) {
+                EnumSet<Effect> ts = EnumSet.of(Effect.THREADSAFE);
+                effectSet =
+                        new EffectSet(
+                                ts, ts, false, false, false, false, false, false, true, false,
+                                true);
+            } else {
+                effectSet = EffectSet.IO_DECLARED;
+            }
         } else {
             EnumSet<Effect> effs = EnumSet.copyOf(algebraic);
             effs.add(Effect.HERMETIC);
@@ -1143,6 +1187,9 @@ final class AxiomData {
             }
             if (nothrow) {
                 effs.add(Effect.NOTHROW);
+            }
+            if (threadsafe || (curated && !volatileEff && !mutReceiver && !anyParamMut)) {
+                effs.add(Effect.THREADSAFE);
             }
             boolean isCtor = "new".equals(memberName);
             boolean borrowThis = !sharedReceiver;

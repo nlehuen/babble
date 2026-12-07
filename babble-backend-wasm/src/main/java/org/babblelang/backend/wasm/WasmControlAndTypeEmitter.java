@@ -565,6 +565,83 @@ final class WasmControlAndTypeEmitter {
         }
     }
 
+    /** Deterministic sequential lowering of {@code parallel (...) [then (...)]} on Wasm 3.0. */
+    void emitParallel(HirExpr.Parallel p) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int n = p.branches().size();
+        int[] branchResultLocals = new int[n];
+        PrimitiveKind[] branchKinds = new PrimitiveKind[n];
+        // Evaluate every branch sequentially left-to-right BEFORE entering join scope so
+        // sibling branches cannot observe each other's bindings.
+        for (int i = 0; i < n; i++) {
+            HirExpr.ParallelBranch br = p.branches().get(i);
+            if (br.target() != null) {
+                PrimitiveKind tk = br.target().primitiveKind();
+                branchKinds[i] = tk;
+                fn.emitAs(br.value(), tk);
+                int tmp = ctx.newLocal("par_br_" + i, ts.valTypeFor(tk));
+                c.localSet(tmp);
+                branchResultLocals[i] = tmp;
+            } else if (br.name() != null && p.hasJoin()) {
+                branchKinds[i] = PrimitiveKind.NONE;
+                fn.emitBoxed(br.value());
+                int tmp = ctx.newLocal("par_br_" + i, ts.anyRef());
+                c.localSet(tmp);
+                branchResultLocals[i] = tmp;
+            } else {
+                branchKinds[i] = PrimitiveKind.NONE;
+                fn.emitBoxed(br.value());
+                c.drop();
+                branchResultLocals[i] = -1;
+            }
+        }
+        if (!p.hasJoin()) {
+            c.refNull(ts.anyType);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        Map<String, Integer> nsScope = null;
+        if (p.joinOpensNamespaceScope()) {
+            nsScope = new HashMap<>();
+            for (String name : p.joinDeclaredNames()) {
+                int local = ctx.newLocal("ns_" + name, ts.anyRef());
+                c.globalGet(rt.gUndefined).localSet(local);
+                nsScope.put(name, local);
+            }
+            ctx.nsScopes.add(nsScope);
+        }
+        for (HirVar v : p.joinDeclaredVars()) {
+            fn.allocateLocalVar(v);
+        }
+        for (int i = 0; i < n; i++) {
+            HirExpr.ParallelBranch br = p.branches().get(i);
+            if (branchResultLocals[i] < 0) {
+                continue;
+            }
+            if (br.target() != null) {
+                fn.allocateLocalVar(br.target());
+                WasmFuncEmitter.VarSlot slot = ctx.vars.get(br.target().id());
+                c.localGet(branchResultLocals[i]);
+                ctx.stackKind = branchKinds[i];
+                fn.storeVarSlotAndKeep(slot, true);
+                c.drop();
+            } else if (nsScope != null && br.name() != null) {
+                Integer local = nsScope.get(br.name());
+                if (local != null) {
+                    c.localGet(branchResultLocals[i]).localSet(local);
+                }
+            }
+        }
+        try {
+            fn.emitStmtList(p.joinBody(), p.meta().kind());
+        } finally {
+            if (nsScope != null) {
+                ctx.nsScopes.remove(ctx.nsScopes.size() - 1);
+            }
+        }
+    }
+
     void emitIf(HirExpr.If i) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;

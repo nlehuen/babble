@@ -258,6 +258,51 @@ final class JavaEffectResolver {
         return hostEffects.builtinAxioms().isDeeplyImmutable(cls);
     }
 
+    boolean isJavaClassSend(Class<?> cls) {
+        if (cls == null) {
+            return false;
+        }
+        AxiomData.AxiomTable axioms = localAxioms.get();
+        if (!axioms.isEmpty()
+                && AxiomData.lookupClassFlag(
+                        cls, axioms::directClassAxiom, AxiomData.ClassAxiom::send)) {
+            return true;
+        }
+        return hostEffects.builtinAxioms().isSend(cls);
+    }
+
+    boolean isJavaClassSync(Class<?> cls) {
+        if (cls == null) {
+            return false;
+        }
+        AxiomData.AxiomTable axioms = localAxioms.get();
+        if (!axioms.isEmpty()
+                && AxiomData.lookupClassFlag(
+                        cls, axioms::directClassAxiom, AxiomData.ClassAxiom::sync)) {
+            return true;
+        }
+        return hostEffects.builtinAxioms().isSync(cls);
+    }
+
+    static boolean isJavaMethodMutForVariance(
+            HostEffects hostEffects, Class<?> owner, java.lang.reflect.Method method) {
+        if (method.isAnnotationPresent(org.babblelang.effects.Mut.class)) {
+            return true;
+        }
+        AxiomData.MemberAxiom ax =
+                hostEffects.builtinAxioms().methodAxiom(owner, method.getName(), method);
+        if (ax != null && !ax.inferredEffects()) {
+            return ax.effects().mutThis();
+        }
+        if (hostEffects.bytecodeEffectAnalysis()) {
+            BytecodeEffectAnalyzer.Result r =
+                    BytecodeEffectAnalyzer.analyze(
+                            method, hostEffects.builtinAxioms(), hostEffects.classLoader());
+            return !r.effects().isUnconstrained() && r.effects().mutThis();
+        }
+        return false;
+    }
+
     boolean isDeeplyImmutable(Type type) {
         return host.isDeeplyImmutable(type);
     }
@@ -329,33 +374,13 @@ final class JavaEffectResolver {
 
     private EffectSet toStringProfile(Type type, Set<TypeDescriptor> visiting) {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
-            return EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
-                    false,
-                    true,
-                    false,
-                    true);
+            return PURE_DETERMINISTIC_NOTHROW;
         }
         if (Type.isCoreScalar(type) || type == Type.NULL) {
-            return EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
-                    false,
-                    true,
-                    false,
-                    true);
+            return PURE_DETERMINISTIC_NOTHROW;
         }
         if (type instanceof Type.Union u) {
-            EffectSet acc =
-                    EffectSet.ofInferred(
-                            EnumSet.of(
-                                    Effect.PURE,
-                                    Effect.HERMETIC,
-                                    Effect.DETERMINISTIC,
-                                    Effect.NOTHROW),
-                            false,
-                            true,
-                            false,
-                            true);
+            EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
             for (Type m : u.members()) {
                 acc = acc.intersect(toStringProfile(m, visiting));
             }
@@ -375,17 +400,7 @@ final class JavaEffectResolver {
                 }
             }
             if (node.kind == ClassShape.Kind.VALUE_CLASS) {
-                EffectSet acc =
-                        EffectSet.ofInferred(
-                                EnumSet.of(
-                                        Effect.PURE,
-                                        Effect.HERMETIC,
-                                        Effect.DETERMINISTIC,
-                                        Effect.NOTHROW),
-                                false,
-                                true,
-                                false,
-                                true);
+                EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
                 if (!visiting.add(node)) {
                     return acc;
                 }
@@ -410,7 +425,7 @@ final class JavaEffectResolver {
                         EnumSet.of(Effect.PURE, Effect.HERMETIC), false, true, false, false);
             }
             return EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.NOTHROW),
+                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.NOTHROW, Effect.THREADSAFE),
                     false,
                     true,
                     false,
@@ -433,7 +448,12 @@ final class JavaEffectResolver {
 
     private static final EffectSet PURE_DETERMINISTIC_NOTHROW =
             EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                    EnumSet.of(
+                            Effect.PURE,
+                            Effect.HERMETIC,
+                            Effect.DETERMINISTIC,
+                            Effect.NOTHROW,
+                            Effect.THREADSAFE),
                     false,
                     true,
                     false,
@@ -600,25 +620,10 @@ final class JavaEffectResolver {
                 || type instanceof Type.Function
                 || type instanceof Type.ClassValue
                 || type instanceof Type.JavaClassValue) {
-            return EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
-                    false,
-                    true,
-                    false,
-                    true);
+            return PURE_DETERMINISTIC_NOTHROW;
         }
         if (type instanceof Type.Union u) {
-            EffectSet acc =
-                    EffectSet.ofInferred(
-                            EnumSet.of(
-                                    Effect.PURE,
-                                    Effect.HERMETIC,
-                                    Effect.DETERMINISTIC,
-                                    Effect.NOTHROW),
-                            false,
-                            true,
-                            false,
-                            true);
+            EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
             for (Type m : u.members()) {
                 acc = acc.intersect(singleEqualityProfile(m, visiting));
             }
@@ -626,17 +631,7 @@ final class JavaEffectResolver {
         }
         if (type instanceof Type.Instance inst) {
             if (inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
-                EffectSet acc =
-                        EffectSet.ofInferred(
-                                EnumSet.of(
-                                        Effect.PURE,
-                                        Effect.HERMETIC,
-                                        Effect.DETERMINISTIC,
-                                        Effect.NOTHROW),
-                                false,
-                                true,
-                                false,
-                                true);
+                EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
                 if (!visiting.add(inst.descriptor())) {
                     return acc;
                 }
@@ -654,12 +649,7 @@ final class JavaEffectResolver {
                     visiting.remove(inst.descriptor());
                 }
             }
-            return EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
-                    false,
-                    true,
-                    false,
-                    true);
+            return PURE_DETERMINISTIC_NOTHROW;
         }
         if (type instanceof Type.JavaInstance ji) {
             return resolveJavaMethodProfile(
@@ -675,7 +665,7 @@ final class JavaEffectResolver {
             return singleEqualityProfile(tup.elementUnion(), visiting);
         }
         return EffectSet.ofInferred(
-                EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
                 false,
                 true,
                 false,
@@ -684,34 +674,14 @@ final class JavaEffectResolver {
 
     EffectSet comparisonProfile(Type left, Type right) {
         if (left instanceof Type.Union lu) {
-            EffectSet acc =
-                    EffectSet.ofInferred(
-                            EnumSet.of(
-                                    Effect.PURE,
-                                    Effect.HERMETIC,
-                                    Effect.DETERMINISTIC,
-                                    Effect.NOTHROW),
-                            false,
-                            true,
-                            false,
-                            true);
+            EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
             for (Type m : lu.members()) {
                 acc = acc.intersect(comparisonProfile(m, right));
             }
             return acc;
         }
         if (right instanceof Type.Union ru) {
-            EffectSet acc =
-                    EffectSet.ofInferred(
-                            EnumSet.of(
-                                    Effect.PURE,
-                                    Effect.HERMETIC,
-                                    Effect.DETERMINISTIC,
-                                    Effect.NOTHROW),
-                            false,
-                            true,
-                            false,
-                            true);
+            EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
             for (Type m : ru.members()) {
                 acc = acc.intersect(comparisonProfile(left, m));
             }
@@ -730,23 +700,13 @@ final class JavaEffectResolver {
             return comparisonProfile(lt.elementUnion(), rt.elementUnion());
         }
         if (Type.isCoreScalar(left) && Type.isCoreScalar(right)) {
-            return EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
-                    false,
-                    true,
-                    false,
-                    true);
+            return PURE_DETERMINISTIC_NOTHROW;
         }
         if (left instanceof Type.Instance li
                 && right instanceof Type.Instance ri
                 && li.descriptor().isEnum()
                 && li.descriptor().id.equals(ri.descriptor().id)) {
-            return EffectSet.ofInferred(
-                    EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
-                    false,
-                    true,
-                    false,
-                    true);
+            return PURE_DETERMINISTIC_NOTHROW;
         }
         if (left instanceof Type.JavaInstance ji) {
             Method cmp = lookupPublicMethod(ji.type(), "compareTo", ji.type());
@@ -993,13 +953,20 @@ final class JavaEffectResolver {
     }
 
     private static void collectAnnotationsInto(AnnotatedElement el, EnumSet<Effect> out) {
-        if (el == null || el.isAnnotationPresent(IO.class)) {
+        if (el == null) {
+            return;
+        }
+        if (el.isAnnotationPresent(org.babblelang.effects.ThreadSafe.class)) {
+            out.add(Effect.THREADSAFE);
+        }
+        if (el.isAnnotationPresent(IO.class)) {
             return;
         }
         if (el.isAnnotationPresent(Pure.class)) {
             out.add(Effect.PURE);
             out.add(Effect.HERMETIC);
             out.add(Effect.DETERMINISTIC);
+            out.add(Effect.THREADSAFE);
         }
         if (el.isAnnotationPresent(Volatile.class)) {
             out.add(Effect.HERMETIC);

@@ -3,7 +3,7 @@
 def Vec3 = import("vec3.ba").Vec3
 def Ray = import("ray.ba").Ray
 
-export def Background = interface (
+export def Background = interface extends Send, Sync (
     def sample: fn (r: Ray): Vec3
 )
 

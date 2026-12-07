@@ -46,6 +46,40 @@ public sealed interface Type {
     Simple CHAR = new Simple("char", Character.class);
     Simple STRING = new Simple("string", String.class);
 
+    /** Built-in erased structural marker interface for cross-thread ownership transfer (BIP043). */
+    Simple SEND = new Simple("Send", Object.class);
+
+    /** Built-in erased structural marker interface for safe concurrent shared access (BIP043). */
+    Simple SYNC = new Simple("Sync", Object.class);
+
+    static boolean isParallelMarker(Type type) {
+        return type == SEND || type == SYNC;
+    }
+
+    static boolean containsParallelMarker(Type type) {
+        if (type == null) {
+            return false;
+        }
+        if (isParallelMarker(type)) {
+            return true;
+        }
+        if (type instanceof Union u) {
+            for (Type m : u.members()) {
+                if (containsParallelMarker(m)) {
+                    return true;
+                }
+            }
+        }
+        if (type instanceof Intersection i) {
+            for (Type m : i.members()) {
+                if (containsParallelMarker(m)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /**
      * Position in the strict widening chain {@code byte < short < int < long < float < double}, or
      * -1.
@@ -195,6 +229,9 @@ public sealed interface Type {
      * arguments on {@code sup}).
      */
     private static boolean impliesNominally(Type sub, Type sup) {
+        if (sub == SYNC && sup == SEND) {
+            return true;
+        }
         if (sub instanceof Instance s && sup instanceof Instance t && t.typeArguments().isEmpty()) {
             return s.descriptor() != t.descriptor() && s.descriptor().isSubtypeOf(t.descriptor());
         }

@@ -74,15 +74,15 @@ export def round = overload (
     fn nothrow (x: double): long -> (java.lang.Math.round(x))
 )
 
-export def trunc = fn axiom pure nothrow idempotent (x: double): double -> (
+export def trunc = fn axiom pure nothrow threadsafe idempotent (x: double): double -> (
     if x < 0.0 then (java.lang.Math.ceil(x)) else (java.lang.Math.floor(x))
 )
 
 export def signum = overload (
-    fn axiom pure nothrow idempotent (x: float): float -> (
+    fn axiom pure nothrow threadsafe idempotent (x: float): float -> (
         if java.lang.Float.isNaN(x) or x == 0.0f then (x) else if x > 0.0f then (1.0f) else (-1.0f)
     ),
-    fn axiom pure nothrow idempotent (x: double): double -> (
+    fn axiom pure nothrow threadsafe idempotent (x: double): double -> (
         if java.lang.Double.isNaN(x) or x == 0.0 then (x) else if x > 0.0 then (1.0) else (-1.0)
     )
 )
