@@ -76,7 +76,6 @@ final class ControlAndOpEmitter {
                 u.meta().line(),
                 u.operandText(),
                 isBitNot ? Operators.BIT_NOT : Operators.NEGATE,
-                null,
                 operand,
                 -1);
         mv.visitJumpInsn(GOTO, end);
@@ -366,7 +365,7 @@ final class ControlAndOpEmitter {
         mv.visitMethodInsn(
                 INVOKESTATIC, BABBLE_OBJECTS, "isInstance", "(Ljava/lang/Object;)Z", false);
         mv.visitJumpInsn(IFEQ, numbers);
-        emitOperatorCall(lineNumber, leftText, Operators.method(operator), rightText, left, right);
+        emitOperatorCall(lineNumber, leftText, Operators.method(operator), left, right);
         mv.visitJumpInsn(GOTO, end);
         mv.visitLabel(numbers);
         mv.visitVarInsn(ALOAD, left);
@@ -384,12 +383,7 @@ final class ControlAndOpEmitter {
     }
 
     private void emitOperatorCall(
-            int lineNumber,
-            String receiver,
-            String method,
-            String argumentText,
-            int receiverLocal,
-            int argument) {
+            int lineNumber, String receiver, String method, int receiverLocal, int argument) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
         CallSite site =

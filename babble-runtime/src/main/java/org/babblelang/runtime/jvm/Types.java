@@ -124,7 +124,7 @@ public final class Types {
                 return false;
             }
             BabbleClass cls = BabbleObjects.babbleClass(java);
-            return javaClass.isInstance(java) || cls != null && cls.isJava(javaClass);
+            return javaClass.isInstance(java) || (cls != null && cls.isJava(javaClass));
         }
 
         @Override
@@ -135,7 +135,7 @@ public final class Types {
             }
             BabbleClass cls = BabbleObjects.babbleClass(java);
             return JavaTypes.box(javaClass).isInstance(java)
-                    || cls != null && cls.isJava(javaClass);
+                    || (cls != null && cls.isJava(javaClass));
         }
     }
 

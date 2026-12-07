@@ -293,7 +293,7 @@ final class AlgebraicTermExtractor {
                         ? null
                         : term;
             }
-            case TypedExpr.Literal lit -> extractLiteral(lit, type, kind);
+            case TypedExpr.Literal lit -> extractLiteral(lit);
             case TypedExpr.VarRef vr -> {
                 BindingId decl = vr.binding();
                 if (decl != null) {
@@ -390,8 +390,7 @@ final class AlgebraicTermExtractor {
         };
     }
 
-    private static AlgebraicVerifier.Term extractLiteral(
-            TypedExpr.Literal lit, Type type, PrimitiveKind kind) {
+    private static AlgebraicVerifier.Term extractLiteral(TypedExpr.Literal lit) {
         return switch (lit.kind()) {
             case NULL -> new AlgebraicVerifier.Const(null, Type.NULL, PrimitiveKind.NONE);
             case BOOL -> new AlgebraicVerifier.Const(lit.value(), Type.BOOL, PrimitiveKind.BOOL);

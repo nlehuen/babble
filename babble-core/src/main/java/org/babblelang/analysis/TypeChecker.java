@@ -1679,10 +1679,7 @@ final class TypeChecker {
                 return List.of();
             }
             ScopeNode scope = scopeOf(cls);
-            EffectChecker.CallableSummary cs =
-                    effectChecker != null
-                            ? effectChecker.constructorSummary(node, Math.max(0, ctorIndex))
-                            : null;
+
             List<BabbleParser.ClassParamContext> decls = cls.classParameters().classParam();
             int kwStart = ScopeAnalysis.keywordOnlyStart(cls.classParameters());
             List<Type.Parameter> result = new ArrayList<>(decls.size());
@@ -1818,11 +1815,13 @@ final class TypeChecker {
             EffectChecker.CallableSummary cs,
             EffectChecker.ParamMods pm,
             boolean borrowByDefault) {
-        boolean mut = cs != null && i < cs.mutParams().length ? cs.mutParams()[i] : pm.mut();
+        boolean mut = (cs != null && i < cs.mutParams().length) ? cs.mutParams()[i] : pm.mut();
         boolean borrow =
-                cs != null && i < cs.borrowParams().length ? cs.borrowParams()[i] : borrowByDefault;
+                (cs != null && i < cs.borrowParams().length)
+                        ? cs.borrowParams()[i]
+                        : borrowByDefault;
         boolean unique =
-                cs != null && i < cs.uniqueParams().length ? cs.uniqueParams()[i] : pm.unique();
+                (cs != null && i < cs.uniqueParams().length) ? cs.uniqueParams()[i] : pm.unique();
         return new Type.Parameter(
                 name, type, optional, keywordOnly, rest, mut, borrow, pm.shared(), unique);
     }

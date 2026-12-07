@@ -234,12 +234,12 @@ public final class Formatter {
                                                         || parent
                                                                 instanceof
                                                                 BabbleParser.OverloadTypeContext
-                                                        || parent
+                                                        || (parent
                                                                         instanceof
                                                                         BabbleParser
                                                                                         .AxiomValueHeadContext
                                                                                 avh
-                                                                && avh.OVERLOAD() != null)
+                                                                && avh.OVERLOAD() != null))
                                                 ? ((ParserRuleContext) parent)
                                                         .getStart()
                                                         .getTokenIndex()
@@ -251,7 +251,7 @@ public final class Formatter {
             ParserRuleContext parent = sep.getParent();
             int position = parent.children.indexOf(sep);
             boolean first =
-                    position == 0 || parent instanceof BabbleParser.BlockContext && position == 1;
+                    position == 0 || (parent instanceof BabbleParser.BlockContext && position == 1);
             // Followed by the end of the file, by the block's ")", or at the end of axiomMembers.
             boolean last =
                     parent instanceof BabbleParser.AxiomMembersContext
@@ -501,9 +501,9 @@ public final class Formatter {
                 || restEllipsis[token.getTokenIndex()]
                 || spreadEllipsis[before.getTokenIndex()]
                 || before.getType() == BabbleLexer.TILDE
-                || before.getType() == BabbleLexer.MINUS
+                || (before.getType() == BabbleLexer.MINUS
                         && unaryMinus[before.getTokenIndex()]
-                        && type != BabbleLexer.MINUS) {
+                        && type != BabbleLexer.MINUS)) {
             return false;
         }
         return type != OPEN || !callParentheses[token.getTokenIndex()];

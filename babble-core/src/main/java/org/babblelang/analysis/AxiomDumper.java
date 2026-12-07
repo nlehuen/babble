@@ -423,6 +423,7 @@ public final class AxiomDumper {
                 }
             }
         } catch (Throwable ignored) {
+            // Expected/best-effort fallback; ignore.
         }
         // 2. Scan classpath directories & jars.
         try {
@@ -469,6 +470,7 @@ public final class AxiomDumper {
                 }
             }
         } catch (Throwable ignored) {
+            // Expected/best-effort fallback; ignore.
         }
 
         List<Class<?>> result = new ArrayList<>();
@@ -479,6 +481,7 @@ public final class AxiomDumper {
                     result.add(c);
                 }
             } catch (Throwable ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
         result.sort(Comparator.comparing(Class::getName));

@@ -18,7 +18,7 @@ import org.babblelang.parser.BabbleParser;
  * <p>Holds parse-tree pointers ({@code ctx}, {@code scope}, {@code parentTypes}, {@code
  * objectInit}, member/constructor AST contexts) needed only during front-end resolution, type
  * checking, and {@code TypedTree} emission. All AST-free passes operate directly on {@link
- * #descriptor()}.
+ * #descriptor}.
  */
 final class TypeNode {
     static final class Member {

@@ -33,8 +33,8 @@ import org.junit.jupiter.api.TestFactory;
 import org.opentest4j.AssertionFailedError;
 
 /**
- * Discovers and executes all {@code babble-tests/src/test/batest/**&#47;*.batest} (v1, {@code
- * BIP009}) and {@code babble-tests/src/test/batest/**&#47;*.batest.md} (v2, {@code BIP029})
+ * Discovers and executes all <code>babble-tests/src/test/batest/**&#47;*.batest</code> (v1, {@code
+ * BIP009}) and <code>babble-tests/src/test/batest/**&#47;*.batest.md</code> (v2, {@code BIP029})
  * specification files in JUnit 5. Automatically runs in {@code interpret}, {@code compile -O1}, and
  * {@code compile -O0} Surefire executions.
  */

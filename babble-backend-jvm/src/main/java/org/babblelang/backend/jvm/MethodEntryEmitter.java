@@ -1381,15 +1381,6 @@ final class MethodEntryEmitter {
             List<HirParam> params,
             int kwStart,
             int restIndex,
-            ClassShape shape) {
-        bindParameters(paramNames, params, kwStart, restIndex, shape, null, null);
-    }
-
-    private void bindParameters(
-            String[] paramNames,
-            List<HirParam> params,
-            int kwStart,
-            int restIndex,
             ClassShape shape,
             Map<Integer, Integer> deferredMembers,
             int[] outParamSlots) {

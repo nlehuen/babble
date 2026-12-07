@@ -603,10 +603,6 @@ public final class WasmLoopEmitter {
     }
 
     /**
-     * Calls a 0-argument method {@code memberName} on a Babble {@code $Object} stored in {@code
-     * recvLocal}.
-     */
-    /**
      * Pushes whether the value in {@code recvLocal} is a Babble object with a member named {@code
      * name} (a field, a method, or an inherited interface default). The program is closed-world, so
      * the test compares the object's class id with those of the classes that have the member.

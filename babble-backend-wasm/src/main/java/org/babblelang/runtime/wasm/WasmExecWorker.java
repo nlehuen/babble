@@ -310,12 +310,14 @@ public final class WasmExecWorker implements Closeable {
             try {
                 w.close();
             } catch (IOException ignored) {
+                // Best-effort close during worker teardown.
             }
         }
         if (r != null) {
             try {
                 r.close();
             } catch (IOException ignored) {
+                // Best-effort close during worker teardown.
             }
         }
     }

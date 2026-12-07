@@ -86,9 +86,11 @@ public final class Main {
         int status =
                 run(
                         args,
-                        new BufferedReader(new InputStreamReader(System.in)),
-                        new PrintWriter(System.out, true),
-                        new PrintWriter(System.err, true),
+                        new BufferedReader(
+                                new InputStreamReader(
+                                        System.in, java.nio.charset.StandardCharsets.UTF_8)),
+                        new PrintWriter(System.out, true, java.nio.charset.StandardCharsets.UTF_8),
+                        new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8),
                         isTerminal());
         if (status != 0) {
             // Not on success: threads the script started may still be working.

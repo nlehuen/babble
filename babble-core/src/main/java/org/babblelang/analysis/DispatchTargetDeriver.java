@@ -1275,10 +1275,10 @@ final class DispatchTargetDeriver {
                     inter.members().stream()
                             .anyMatch(m ->
                                     m instanceof Type.JavaInstance
-                                            || m instanceof Type.Instance inst
+                                            || (m instanceof Type.Instance inst
                                                     && TypeAlgebra.implementsJava(
                                                             inst.descriptor(),
-                                                            best.getDeclaringClass()));
+                                                            best.getDeclaringClass())));
         } else if (!isJavaLike && receiverType instanceof Type.Instance inst) {
             isJavaLike = TypeAlgebra.implementsJava(inst.descriptor(), best.getDeclaringClass());
         }
@@ -1294,7 +1294,7 @@ final class DispatchTargetDeriver {
             return;
         }
         boolean isStatic = Modifier.isStatic(accessible.getModifiers());
-        if (receiverType instanceof Type.JavaClassValue && !isStatic
+        if ((receiverType instanceof Type.JavaClassValue && !isStatic)
                 || !staticallyApplicable(accessible.getParameterTypes(), varArgs, arguments)) {
             return;
         }

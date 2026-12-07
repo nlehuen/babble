@@ -544,8 +544,8 @@ final class OperatorTypes {
             return union.members().stream().allMatch(OperatorTypes::isNumeric);
         }
         return Type.isNumericScalar(type)
-                || type instanceof Type.JavaInstance instance
-                        && Number.class.isAssignableFrom(instance.type());
+                || (type instanceof Type.JavaInstance instance
+                        && Number.class.isAssignableFrom(instance.type()));
     }
 
     boolean number(Type type, String text, ParserRuleContext at) {

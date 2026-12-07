@@ -784,7 +784,7 @@ final class TupleTypeChecker {
             Type.Parameter param = parameters.get(i);
             Type pattern = relaxedCallback(param.type(), i, forwardedEffectParams);
             Map<Type.TypeVar, Type> hintEnv =
-                    solver.placeholderEnvWithHints(solving, store, retHints);
+                    CallSolver.placeholderEnvWithHints(solving, store, retHints);
             Type expectedArg =
                     !la.fromTupleSpread() ? checker.algebra.substitute(pattern, hintEnv) : null;
             Type actual = la.fromTupleSpread() ? la.type() : checker.check(la.expr(), expectedArg);

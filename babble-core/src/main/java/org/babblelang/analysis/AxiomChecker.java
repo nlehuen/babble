@@ -283,6 +283,7 @@ public final class AxiomChecker {
                     return;
                 }
             } catch (Throwable ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
     }
@@ -315,6 +316,7 @@ public final class AxiomChecker {
                     return;
                 }
             } catch (Throwable ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
     }
@@ -341,6 +343,7 @@ public final class AxiomChecker {
                     return;
                 }
             } catch (Throwable ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
     }
@@ -380,6 +383,7 @@ public final class AxiomChecker {
                     return;
                 }
             } catch (Throwable ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
     }
@@ -410,6 +414,7 @@ public final class AxiomChecker {
                     seenOutputs.put(fx, x);
                 }
             } catch (Throwable ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
     }

@@ -30,6 +30,7 @@ public class Bip020P4ArrayGenericsTestCase {
         try {
             engine.compile(source);
         } catch (ScriptException ignored) {
+            // Expected/best-effort fallback; ignore.
         }
         String raw = err.toString().strip();
         if (raw.isEmpty()) {

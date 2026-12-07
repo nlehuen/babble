@@ -276,7 +276,6 @@ final class HirPipelineLifter {
                             consumerFor.body(),
                             streamId,
                             consumerFor.loopVar(),
-                            curBinderSym,
                             isStmtPos);
             if (rootId < 0) {
                 return null;
@@ -299,12 +298,7 @@ final class HirPipelineLifter {
         b.addDeclaredVars(forLoop.bodyDeclaredVars());
         int rootId =
                 b.peelConsumerBody(
-                        forLoop,
-                        forLoop.body(),
-                        src.streamId,
-                        forLoop.loopVar(),
-                        src.binderSym,
-                        isStmtPos);
+                        forLoop, forLoop.body(), src.streamId, forLoop.loopVar(), isStmtPos);
         if (rootId < 0) {
             return null;
         }
@@ -558,7 +552,6 @@ final class HirPipelineLifter {
                 List<HirExpr> body,
                 int streamId,
                 HirVar curElemVar,
-                String curBinderSym,
                 boolean isStmtPos) {
             Set<Integer> modified = collectModifiedVars(body);
             List<HirExpr> stmts = unwrapSingleBlockStmts(body);
@@ -585,7 +578,7 @@ final class HirPipelineLifter {
                                                 streamId,
                                                 mapExprId));
                         curElemVar = d.var();
-                        curBinderSym = nextBinder;
+
                         peeledStages++;
                         idx++;
                         continue;

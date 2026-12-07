@@ -1010,9 +1010,7 @@ public sealed interface Type {
             boolean showSharedThis =
                     effects.explicitSharedThis()
                             || (expected.effects().borrowThis() && !effects.borrowThis());
-            boolean showUniqueReturn =
-                    effects.explicitUniqueResult()
-                            || (expected.effects().uniqueResult() && effects.uniqueResult());
+
             String prefix =
                     EffectSet.formatSurface(
                                     shown, showIO, showVolatile, effects.mutThis(), showSharedThis)

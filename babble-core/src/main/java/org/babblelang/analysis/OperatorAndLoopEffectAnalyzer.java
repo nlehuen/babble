@@ -664,7 +664,7 @@ final class OperatorAndLoopEffectAnalyzer {
                             ? (sum.uniqueParams().length > 0 && sum.uniqueParams()[0])
                             : tf.parameters().get(0).unique();
             paramWritesRef =
-                    sum != null && sum.paramModes().length > 0
+                    (sum != null && sum.paramModes().length > 0)
                             ? sum.paramModes()[0].mayWriteRef()
                             : mutP;
             boolean readP = sum != null && sum.readParams().length > 0 && sum.readParams()[0];

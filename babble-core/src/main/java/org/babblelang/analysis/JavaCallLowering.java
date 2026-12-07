@@ -603,7 +603,6 @@ final class JavaCallLowering {
                     checkStoredCallbackReturnCapability(
                             ec,
                             w,
-                            owner,
                             recvType,
                             samMethod,
                             genericParamTypes[pIdx],
@@ -629,8 +628,7 @@ final class JavaCallLowering {
                                         && genericParamTypes != null
                                         && pIdx < genericParamTypes.length
                                         && recvType != null
-                                ? resolveJavaReceiverTypeVarCap(
-                                        recvType, owner, genericParamTypes[pIdx])
+                                ? resolveJavaReceiverTypeVarCap(recvType, genericParamTypes[pIdx])
                                 : null;
                 if (expectedCap == null
                         && !methodTvCaps.isEmpty()
@@ -735,7 +733,6 @@ final class JavaCallLowering {
                         ec,
                         w,
                         profile,
-                        owner,
                         methodName,
                         genericParamTypes,
                         effectiveParamModes,
@@ -816,7 +813,6 @@ final class JavaCallLowering {
     private static void checkStoredCallbackReturnCapability(
             EffectChecker ec,
             CoreEffectAnalyzer w,
-            Class<?> owner,
             Type recvType,
             Method samMethod,
             java.lang.reflect.Type paramGenericType,
@@ -824,7 +820,7 @@ final class JavaCallLowering {
             TypedExpr argExpr) {
         java.lang.reflect.Type resolvedRet =
                 resolveSamReturnTypeInParam(samMethod, paramGenericType);
-        Capability targetElemCap = resolveJavaReceiverTypeVarCap(recvType, owner, resolvedRet);
+        Capability targetElemCap = resolveJavaReceiverTypeVarCap(recvType, resolvedRet);
         if (targetElemCap == null) {
             return;
         }
@@ -904,7 +900,7 @@ final class JavaCallLowering {
     }
 
     private static Capability resolveJavaReceiverTypeVarCap(
-            Type recvType, Class<?> declaringClass, java.lang.reflect.Type genericType) {
+            Type recvType, java.lang.reflect.Type genericType) {
         if (!(genericType instanceof java.lang.reflect.TypeVariable<?> tv)) {
             return null;
         }
@@ -962,7 +958,6 @@ final class JavaCallLowering {
             EffectChecker ec,
             CoreEffectAnalyzer w,
             EffectChecker.JavaCallProfile profile,
-            Class<?> owner,
             String methodName,
             java.lang.reflect.Type[] genericParamTypes,
             CallContract.SlotMode[] effectiveParamModes,
@@ -983,7 +978,7 @@ final class JavaCallLowering {
             return Capability.MUT_BORROWED;
         }
         if (hasReceiver && recvType != null && genericReturnType != null) {
-            Capability elemCap = resolveJavaReceiverTypeVarCap(recvType, owner, genericReturnType);
+            Capability elemCap = resolveJavaReceiverTypeVarCap(recvType, genericReturnType);
             if (elemCap != null) {
                 Capability cursorBackingCap = w.flow.constBackedCursorCap(recvRef);
                 Capability effectiveRecvCap = cursorBackingCap != null ? cursorBackingCap : recvCap;

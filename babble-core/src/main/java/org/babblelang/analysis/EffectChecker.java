@@ -1038,7 +1038,7 @@ final class EffectChecker {
             Type.Parameter tp = target.parameters().get(i);
             boolean mut = i < mutParams.length && mutParams[i];
             boolean borrow = i < borrowParams.length ? borrowParams[i] : borrowRest;
-            if (mut && !tp.mut()
+            if ((mut && !tp.mut())
                     || (tp.borrow() && !borrow && !javaResolver.isDeeplyImmutable(tp.type()))) {
                 return false;
             }

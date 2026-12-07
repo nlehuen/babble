@@ -785,7 +785,7 @@ public final class BytecodeEffectAnalyzer {
             }
 
             // Run ASM Analyzer<ProvValue> for sound control-flow value lattice.
-            ProvInterpreter interp = new ProvInterpreter(this, isStatic, isCtor, argTypes);
+            ProvInterpreter interp = new ProvInterpreter(this, argTypes);
             Frame<ProvValue>[] frames;
             try {
                 Analyzer<ProvValue> analyzer = new Analyzer<>(interp);
@@ -1367,6 +1367,7 @@ public final class BytecodeEffectAnalyzer {
                         return Modifier.isFinal(f.getModifiers())
                                 && Modifier.isStatic(f.getModifiers());
                     } catch (NoSuchFieldException ignored) {
+                        // Expected/best-effort fallback; ignore.
                     }
                 }
                 return false;
@@ -1385,6 +1386,7 @@ public final class BytecodeEffectAnalyzer {
                         return Modifier.isFinal(f.getModifiers())
                                 && !Modifier.isStatic(f.getModifiers());
                     } catch (NoSuchFieldException ignored) {
+                        // Expected/best-effort fallback; ignore.
                     }
                 }
                 return false;
@@ -1399,23 +1401,19 @@ public final class BytecodeEffectAnalyzer {
 
     private static final class ProvInterpreter extends Interpreter<ProvValue> {
         private final Session session;
-        private final boolean isStatic;
-        private final boolean isCtor;
-        private final Type[] argTypes;
-        private int nextParamLocal = 0;
 
-        ProvInterpreter(Session session, boolean isStatic, boolean isCtor, Type[] argTypes) {
+        private final Type[] argTypes;
+
+        ProvInterpreter(Session session, Type[] argTypes) {
             super(Opcodes.ASM9);
             this.session = session;
-            this.isStatic = isStatic;
-            this.isCtor = isCtor;
             this.argTypes = argTypes;
         }
 
         @Override
         public ProvValue newParameterValue(boolean isInstanceMethod, int local, Type type) {
             if (isInstanceMethod && local == 0) {
-                nextParamLocal = 1;
+
                 return ProvValue.THIS_VAL;
             }
             int paramIdx = findParamIndex(isInstanceMethod, local);
@@ -1489,6 +1487,7 @@ public final class BytecodeEffectAnalyzer {
                     return f.get(null) != null;
                 }
             } catch (Throwable ignored) {
+                // Expected/best-effort fallback; ignore.
             }
             return false;
         }

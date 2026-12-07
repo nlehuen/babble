@@ -887,8 +887,8 @@ final class TypeAlgebra {
                     Type.Parameter fp = from.parameters().get(fi);
                     Type.Parameter tp = to.parameters().get(i);
                     if (i < fromRest
-                            && (tp.optional() && !fp.optional()
-                                    || !tp.keywordOnly() && fp.keywordOnly())) {
+                            && ((tp.optional() && !fp.optional())
+                                    || (!tp.keywordOnly() && fp.keywordOnly()))) {
                         return false;
                     }
                     if (!paramRelates(from, fi, fp, to, i, tp, withEffects)) {
@@ -901,7 +901,7 @@ final class TypeAlgebra {
                     if (k < toKw) {
                         int ti = toRest + 1 + k;
                         Type.Parameter tp = to.parameters().get(ti);
-                        if (tp.optional() && !fp.optional()
+                        if ((tp.optional() && !fp.optional())
                                 || !paramRelates(from, fi, fp, to, ti, tp, withEffects)) {
                             return false;
                         }
@@ -951,8 +951,8 @@ final class TypeAlgebra {
                     Type.Parameter tp = to.parameters().get(i);
                     // BIP021-D3: a required parameter cannot satisfy an optional one, and a
                     // keyword-only parameter cannot satisfy a positional one.
-                    if (tp.optional() && !fp.optional()
-                            || !tp.keywordOnly() && fp.keywordOnly()
+                    if ((tp.optional() && !fp.optional())
+                            || (!tp.keywordOnly() && fp.keywordOnly())
                             || !paramRelates(from, i, fp, to, i, tp, withEffects)) {
                         return false;
                     }
@@ -1115,8 +1115,8 @@ final class TypeAlgebra {
     /** Interface types and intersections of them: what {@code is} can intersect (BIP022-D5). */
     static boolean isInterfaceLike(Type type) {
         return type instanceof Type.Intersection
-                || type instanceof Type.Instance instance && instance.descriptor().isInterface()
-                || type instanceof Type.JavaInstance java && java.type().isInterface();
+                || (type instanceof Type.Instance instance && instance.descriptor().isInterface())
+                || (type instanceof Type.JavaInstance java && java.type().isInterface());
     }
 
     static boolean isErasedToObjectArray(Type base) {
@@ -1863,7 +1863,7 @@ final class TypeAlgebra {
         return type instanceof Type.Function
                 || type instanceof Type.Overloaded
                 || type instanceof Type.JavaMethod
-                || type instanceof Type.ClassValue value && !value.descriptor().isInterface();
+                || (type instanceof Type.ClassValue value && !value.descriptor().isInterface());
     }
 
     /**

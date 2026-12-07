@@ -201,7 +201,7 @@ final class CollectionEffectAnalyzer {
                         staysUnique = false;
                     }
                 } else if (fromType instanceof Type.Instance inst) {
-                    applyBabbleIteratorFromEffects(ec, w, inst, rawType, argRefs[i], argExprs[i]);
+                    applyBabbleIteratorFromEffects(ec, w, inst, argRefs[i], argExprs[i]);
                     staysUnique = false;
                     terminating = false;
                 } else {
@@ -341,7 +341,7 @@ final class CollectionEffectAnalyzer {
                         }
                     }
                 } else if (fromType instanceof Type.Instance inst) {
-                    applyBabbleIteratorFromEffects(ec, w, inst, rawType, argRefs[i], argExprs[i]);
+                    applyBabbleIteratorFromEffects(ec, w, inst, argRefs[i], argExprs[i]);
                     eff = stripNothrow(eff);
                     throwsJavaError = true;
                     terminating = false;
@@ -652,7 +652,6 @@ final class CollectionEffectAnalyzer {
             EffectChecker ec,
             CoreEffectAnalyzer w,
             Type.Instance inst,
-            Type rawFrom,
             ValueRef fromRef,
             TypedExpr fromExpr) {
         TypeDescriptor.Member iterMem = ec.host.findMember(inst.descriptor(), "iterator");

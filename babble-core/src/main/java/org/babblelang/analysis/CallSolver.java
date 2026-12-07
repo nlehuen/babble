@@ -1207,7 +1207,6 @@ final class CallSolver {
         Set<Type.TypeVar> solving = Set.copyOf(solvingList);
         ConstraintStore store = checker.algebra.store(solving, true);
         Map<Type.TypeVar, Type> retHints = collectReturnHints(resultPattern, expected, solving);
-        boolean frozenBorrowSafePattern = true;
 
         List<Type> paramPatterns = new ArrayList<>(arguments.size());
         List<BabbleParser.ExpressionContext> argExprs = new ArrayList<>(arguments.size());

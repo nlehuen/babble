@@ -488,7 +488,7 @@ final class ParallelEffectAnalyzer {
         if (input.hasReceiver()
                 && contract.receiverMode() != null
                 && contract.receiverMode().mut()
-                && !isTargetLocallyOwned(input.receiverRef(), state, port)) {
+                && !isTargetLocallyOwned(input.receiverRef(), state)) {
             return false;
         }
         for (int i = 0; i < input.args().size(); i++) {
@@ -497,7 +497,7 @@ final class ParallelEffectAnalyzer {
             if (pIdx >= 0
                     && pIdx < contract.paramModes().length
                     && contract.paramModes()[pIdx].mut()
-                    && !isTargetLocallyOwned(arg.effectiveRef(), state, port)) {
+                    && !isTargetLocallyOwned(arg.effectiveRef(), state)) {
                 return false;
             }
         }
@@ -513,8 +513,7 @@ final class ParallelEffectAnalyzer {
         return false;
     }
 
-    private static boolean isTargetLocallyOwned(
-            ValueRef target, EffectFlowState state, EffectDiagnosticPort port) {
+    private static boolean isTargetLocallyOwned(ValueRef target, EffectFlowState state) {
         if (target == null || target.isEmpty() || target.moved()) {
             return true;
         }

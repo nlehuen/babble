@@ -36,7 +36,7 @@ interface EffectHost {
     }
 
     default boolean isQualSync(Type type, org.babblelang.analysis.model.Capability cap) {
-        return cap != null && cap.guaranteesDeepImmutability() ? isSend(type) : isSync(type);
+        return (cap != null && cap.guaranteesDeepImmutability()) ? isSend(type) : isSync(type);
     }
 
     Type memberType(TypeDescriptor owner, TypeDescriptor.Member member);

@@ -114,6 +114,7 @@ public final class CompiledMethod implements BabbleFunction {
     }
 
     /** Index of the variadic rest parameter, or {@code -1} if none. */
+    @Override
     public int restIndex() {
         return restIndex;
     }

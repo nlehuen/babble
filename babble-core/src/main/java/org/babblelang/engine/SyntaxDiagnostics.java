@@ -93,7 +93,7 @@ final class SyntaxDiagnostics {
                             : "expected ')' before " + friendlyToken(offending);
         } else {
             String expected = expectedHint(recognition, parser);
-            code = classifySyntaxCode(recognition, parser, tokens, offending);
+            code = classifySyntaxCode(tokens, offending);
             primaryLabel =
                     expected != null
                             ? "expected " + expected
@@ -124,11 +124,7 @@ final class SyntaxDiagnostics {
         return DiagnosticCode.E0001;
     }
 
-    private static DiagnosticCode classifySyntaxCode(
-            RecognitionException recognition,
-            BabbleParser parser,
-            CommonTokenStream tokens,
-            Token offending) {
+    private static DiagnosticCode classifySyntaxCode(CommonTokenStream tokens, Token offending) {
         Token prev = prevDefaultToken(tokens, offending.getTokenIndex());
         if (prev != null) {
             if ((prev.getType() == BabbleLexer.INT || prev.getType() == BabbleLexer.DOUBLE_LIT)

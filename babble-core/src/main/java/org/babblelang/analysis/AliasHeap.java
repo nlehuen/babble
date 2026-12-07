@@ -627,8 +627,7 @@ final class AliasHeap {
                 out.addAll(cur.wildcardFields());
                 if (explicit == null || explicit.isEmpty()) {
                     if (cur.wildcardFields().isEmpty()) {
-                        NodeId mat =
-                                materializeUnderUnique(id, cur, field, next != null ? next : nodes);
+                        NodeId mat = materializeUnderUnique(id, field);
                         if (next == null) {
                             next = new LinkedHashMap<>(nodes);
                         }
@@ -714,8 +713,7 @@ final class AliasHeap {
                 nextHeap, val.isEmpty() ? val : val.withSourceBinding(ATTACHED_PROJECTION));
     }
 
-    private static NodeId materializeUnderUnique(
-            NodeId parentId, HeapNode parentNode, String field, Map<NodeId, HeapNode> map) {
+    private static NodeId materializeUnderUnique(NodeId parentId, String field) {
         if (projectionDepth(parentId) < MAX_FIELD_PROJ_DEPTH) {
             return new NodeId.FieldProj(parentId, field);
         }
@@ -902,7 +900,7 @@ final class AliasHeap {
                     next = new LinkedHashMap<>(nodes);
                 }
                 String seg = "[" + constIndexKey + "]";
-                NodeId mat = materializeUnderUnique(id, cur, seg, next);
+                NodeId mat = materializeUnderUnique(id, seg);
                 ensureMaterializedUniqueNode(next, id, cur, seg, mat);
                 out.add(mat);
                 continue;
@@ -927,7 +925,7 @@ final class AliasHeap {
                         next = new LinkedHashMap<>(nodes);
                     }
                     String seg = constIndexKey != null ? "[" + constIndexKey + "]" : "[*]";
-                    NodeId mat = materializeUnderUnique(id, cur, seg, next);
+                    NodeId mat = materializeUnderUnique(id, seg);
                     ensureMaterializedUniqueNode(next, id, cur, seg, mat);
                     out.add(mat);
                 }

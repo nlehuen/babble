@@ -238,8 +238,8 @@ public final class Repl {
 
     private static String unquote(String text) {
         if (text.length() >= 2
-                && (text.startsWith("\"") && text.endsWith("\"")
-                        || text.startsWith("'") && text.endsWith("'"))) {
+                && ((text.startsWith("\"") && text.endsWith("\""))
+                        || (text.startsWith("'") && text.endsWith("'")))) {
             return text.substring(1, text.length() - 1);
         }
         return text;

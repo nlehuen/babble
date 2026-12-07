@@ -7,7 +7,6 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
-import org.babblelang.runtime.wasm.WasmRuntimeOpsGen;
 
 /**
  * Closed-world WebAssembly 3.0 {@code enum} runtime and lowering helper ({@code BIP056-D12}):
@@ -60,20 +59,19 @@ public final class WasmEnumSystem {
         }
     }
 
-    private final WasmProgramLinker linker;
     private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
-    private final WasmRuntimeOpsGen ops;
+
     private final WasmObjectSystem objects;
     private final Map<String, EnumInfo> byTypeId = new LinkedHashMap<>();
 
     public WasmEnumSystem(WasmProgramLinker linker) {
-        this.linker = linker;
+
         this.mod = linker.module();
         this.ts = linker.types();
         this.rt = linker.runtime();
-        this.ops = linker.ops();
+
         this.objects = linker.objects();
     }
 

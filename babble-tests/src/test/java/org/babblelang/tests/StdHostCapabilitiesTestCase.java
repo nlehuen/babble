@@ -190,6 +190,7 @@ public class StdHostCapabilitiesTestCase {
                                 s.getOutputStream().flush();
                             }
                         } catch (Exception ignored) {
+                            // Expected/best-effort fallback; ignore.
                         }
                     });
             serverThread.start();
@@ -216,6 +217,7 @@ public class StdHostCapabilitiesTestCase {
                         s.getOutputStream().write("pong".getBytes(StandardCharsets.UTF_8));
                         s.getOutputStream().flush();
                     } catch (Exception ignored) {
+                        // Expected/best-effort fallback; ignore.
                     }
                 });
         clientThread.start();

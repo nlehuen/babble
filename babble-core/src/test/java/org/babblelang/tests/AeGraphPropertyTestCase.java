@@ -185,7 +185,7 @@ public class AeGraphPropertyTestCase {
                     g.exitScope();
                     int mark = scopeMarks.pop();
                     while (pool.size() > mark) {
-                        pool.remove(pool.size() - 1);
+                        pool.removeLast();
                     }
                 }
                 int id;

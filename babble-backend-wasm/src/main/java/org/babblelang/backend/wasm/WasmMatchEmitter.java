@@ -1470,24 +1470,4 @@ final class WasmMatchEmitter {
             default -> throw new IllegalStateException("Unexpected op: " + op);
         };
     }
-
-    private static WasmInstr.SimpleOp f32CmpOp(HirExpr.BinaryOp op) {
-        return switch (op) {
-            case LT -> WasmInstr.SimpleOp.F32_LT;
-            case LTE -> WasmInstr.SimpleOp.F32_LE;
-            case GT -> WasmInstr.SimpleOp.F32_GT;
-            case GTE -> WasmInstr.SimpleOp.F32_GE;
-            default -> throw new IllegalStateException("Unexpected op: " + op);
-        };
-    }
-
-    private static WasmInstr.SimpleOp f64CmpOp(HirExpr.BinaryOp op) {
-        return switch (op) {
-            case LT -> WasmInstr.SimpleOp.F64_LT;
-            case LTE -> WasmInstr.SimpleOp.F64_LE;
-            case GT -> WasmInstr.SimpleOp.F64_GT;
-            case GTE -> WasmInstr.SimpleOp.F64_GE;
-            default -> throw new IllegalStateException("Unexpected op: " + op);
-        };
-    }
 }

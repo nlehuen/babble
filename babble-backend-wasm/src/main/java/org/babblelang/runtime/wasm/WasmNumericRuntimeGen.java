@@ -305,10 +305,6 @@ final class WasmNumericRuntimeGen {
     }
 
     /**
-     * Parses a decimal signed 64-bit integer from a stripped string. Returns {@code (value: i64,
-     * status: i32)} where {@code 0 = OK}, {@code 1 = NOT_INT}, {@code 2 = OVERFLOW}.
-     */
-    /**
      * The non-ASCII BMP characters {@code Character.digit(ch, 10)} reads as {@code 0}: each starts
      * a run of ten decimal digits (general category {@code Nd}).
      */

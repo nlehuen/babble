@@ -1893,8 +1893,8 @@ final class JavaTypeBridge {
         Class<?> java = javaClassOf(argument);
         if (java != null) {
             return JavaTypes.box(parameter).isAssignableFrom(java)
-                    || parameter.isPrimitive()
-                            && JavaTypes.isWidening(java, JavaTypes.box(parameter));
+                    || (parameter.isPrimitive()
+                            && JavaTypes.isWidening(java, JavaTypes.box(parameter)));
         }
         if (argument instanceof Type.Instance instance) {
             return parameter == Object.class

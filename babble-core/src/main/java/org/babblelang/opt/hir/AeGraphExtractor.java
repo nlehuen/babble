@@ -428,8 +428,7 @@ final class AeGraphExtractor {
                         && !(node.op() == ENode.Op.CALL && callTemplateIsString(node, state))) {
                     continue;
                 }
-                Plan candPlan =
-                        planNode(node, rootOrigExpr, allowCse, depth, state, stmtSubExprs, memo);
+                Plan candPlan = planNode(node, rootOrigExpr, depth, state, stmtSubExprs, memo);
                 if (candPlan != null && isBetter(candPlan, best)) {
                     best = candPlan;
                 }
@@ -482,7 +481,6 @@ final class AeGraphExtractor {
     private static Plan planNode(
             ENode node,
             HirExpr rootOrigExpr,
-            boolean allowCse,
             int depth,
             AeGraphState state,
             Map<Integer, SubExpr> stmtSubExprs,

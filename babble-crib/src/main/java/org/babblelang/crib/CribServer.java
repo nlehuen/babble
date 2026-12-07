@@ -250,7 +250,7 @@ public final class CribServer implements Closeable {
         }
     }
 
-    private void handleCrib(HttpExchange exchange) throws IOException {
+    private void handleCrib(HttpExchange exchange) {
         boolean textFormat = false;
         try {
             if (refuseUntrusted(exchange)) {

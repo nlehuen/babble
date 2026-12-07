@@ -64,6 +64,7 @@ final class CompositeClassLoader extends ClassLoader {
             try {
                 return delegate.loadClass(name);
             } catch (ClassNotFoundException ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
         throw new ClassNotFoundException(name);

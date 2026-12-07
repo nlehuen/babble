@@ -203,7 +203,7 @@ public final class Spreads {
     /**
      * Adapts an {@link Iterable} or JVM array to a fresh JVM array of {@code componentType},
      * copying arrays directly when {@code srcComp == componentType} and unboxing/widening via
-     * {@link Values#toJava} otherwise.
+     * {@link Faces#toJava} otherwise.
      */
     public static Object asArray(Object source, Class<?> componentType) {
         return asArray(source, componentType, null, null, null);
@@ -211,7 +211,7 @@ public final class Spreads {
 
     /**
      * Adapts an {@link Iterable} or JVM array to a fresh JVM array of {@code componentType},
-     * propagating {@code rt} to {@link Values#toJava} for Babble callable adapters and widening
+     * propagating {@code rt} to {@link Faces#toJava} for Babble callable adapters and widening
      * boxed numeric elements when storing into boxed numeric wrapper arrays.
      */
     public static Object asArray(Object source, Class<?> componentType, ScriptRuntime rt) {

@@ -65,7 +65,7 @@ public class ModuleSourcesTestCase {
         }
 
         @Override
-        public ModuleText read(ModuleId module) throws IOException {
+        public ModuleText read(ModuleId module) {
             reads++;
             return new ModuleText(
                     texts.get(module.key()), String.valueOf(versions.get(module.key())));

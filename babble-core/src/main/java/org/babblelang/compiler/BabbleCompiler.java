@@ -186,7 +186,10 @@ public final class BabbleCompiler {
                 engine != null ? engine.builtinAxioms() : BuiltinAxioms.standard();
         String dumpAxioms = System.getProperty("babble.dumpAxioms");
         if (dumpAxioms != null && !dumpAxioms.isBlank()) {
-            AxiomDumper.dumpTargets(dumpAxioms, activeAxioms, new PrintWriter(System.err, true));
+            AxiomDumper.dumpTargets(
+                    dumpAxioms,
+                    activeAxioms,
+                    new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8));
         }
         IrObserver observer = resolveIrObserver(engine, dumpIr, internalName, optLevel);
         Map<String, HirFunction> inlineMap =

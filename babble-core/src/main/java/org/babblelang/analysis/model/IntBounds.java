@@ -621,7 +621,8 @@ public final class IntBounds {
             return null;
         }
         if (a.intervals == null && b.intervals == null) {
-            return canonicalSingle(Math.max(a.min, b.min), Math.min(a.max, b.max));
+            return canonicalSingle(
+                    /* min= */ Math.max(a.min, b.min), /* max= */ Math.min(a.max, b.max));
         }
         int ka = a.intervalCount();
         int kb = b.intervalCount();

@@ -486,6 +486,7 @@ public final class Benchmarks {
                 : String.format(java.util.Locale.ROOT, "%.2fx", base / Math.max(opt2, 1e-6));
     }
 
+    @SuppressWarnings("UnusedVariable") // Prevents JIT dead-code elimination of benchmark results.
     private static volatile Object blackhole;
 
     /** The median time of an eval, in milliseconds, after warming up. */

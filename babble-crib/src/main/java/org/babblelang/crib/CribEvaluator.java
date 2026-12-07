@@ -199,7 +199,7 @@ public final class CribEvaluator {
         AtomicReference<String> poisonRef = new AtomicReference<>();
         ClassLoader baseTccl = CribEvaluator.class.getClassLoader();
         Boolean verifyOverride =
-                mode == CribMode.INTERPRET || mode == CribMode.BABBLEBABBLE ? null : verify;
+                (mode == CribMode.INTERPRET || mode == CribMode.BABBLEBABBLE) ? null : verify;
 
         Thread execThread =
                 new Thread(
@@ -736,7 +736,7 @@ public final class CribEvaluator {
                         testCase,
                         mode.engineMode(),
                         mode.optLevelOrNull(),
-                        mode == CribMode.INTERPRET || mode == CribMode.BABBLEBABBLE
+                        (mode == CribMode.INTERPRET || mode == CribMode.BABBLEBABBLE)
                                 ? null
                                 : req.verify(),
                         req.forcePortable());

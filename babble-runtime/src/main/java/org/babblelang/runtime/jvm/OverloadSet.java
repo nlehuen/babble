@@ -14,7 +14,8 @@ import org.babblelang.common.OverloadAltMeta;
  * <p>Holds the flattened array of {@link Callable} alternatives along with per-alternative
  * signature metadata so compiled code can reach statically resolved alternatives via {@link
  * #member(int)}, calls through set types can select by signature via {@link #select(String)}, and
- * untyped/reflective calls can fall back to {@link #call(Object...)}.
+ * untyped/reflective calls can fall back to {@link #call(ScriptRuntime, Object[], String[],
+ * CallSite)}.
  */
 public final class OverloadSet implements Callable {
 

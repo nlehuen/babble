@@ -165,9 +165,6 @@ public final class BuiltinAxioms {
         return AxiomData.lookupConstructor(owner, exactCtor, this::directMembers);
     }
 
-    /**
-     * Inherited non-exact curated contract for Babble override checking (§3.2), or {@code null}.
-     */
     /** The contract {@code owner} itself declares for {@code methodName}, if any. */
     AxiomData.MemberAxiom ownContract(Class<?> owner, String methodName, int arity) {
         if (isEmpty()) {

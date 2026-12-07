@@ -69,8 +69,10 @@ public final class FileModuleCompiler implements ModuleCompiler {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         SimpleScriptContext context = new SimpleScriptContext();
-        context.setWriter(new PrintWriter(System.out, true));
-        context.setErrorWriter(new PrintWriter(System.err, true));
+        context.setWriter(
+                new PrintWriter(System.out, true, java.nio.charset.StandardCharsets.UTF_8));
+        context.setErrorWriter(
+                new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8));
         engine.setContext(context);
         engine.put(BabbleScriptEngine.MODE, "compile");
         org.babblelang.engine.ModuleSource effective =

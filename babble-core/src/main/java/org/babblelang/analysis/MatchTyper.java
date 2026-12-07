@@ -739,12 +739,7 @@ final class MatchTyper {
                     tp, null, tp.patternArgs(), domain, remaining, null);
         }
         Type target =
-                resolvePatternType(
-                        tp.patternType().nullableType(),
-                        tp.patternType(),
-                        scope,
-                        tp.patternArgs() != null,
-                        tp);
+                resolvePatternType(tp.patternType().nullableType(), tp.patternType(), scope, tp);
         if (target == Type.ERROR) {
             return new PatternTyping(Type.ERROR, remaining);
         }
@@ -793,7 +788,7 @@ final class MatchTyper {
             return destructurer.typeTupleDestructure(
                     bp, null, bp.patternArgs(), domain, remaining, bp);
         }
-        Type target = resolveBindingType(typeCtx, scope, bp.patternArgs() != null, bp);
+        Type target = resolveBindingType(typeCtx, scope, bp);
         if (target == Type.ERROR) {
             checker.walk.declarationTypes.put(bp, Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
@@ -870,7 +865,6 @@ final class MatchTyper {
             List<BabbleParser.NullableTypeContext> parts,
             ParserRuleContext at,
             ScopeNode scope,
-            boolean hasArgs,
             ParserRuleContext owner) {
         BabbleParser.SimpleTypeContext singleSimple = null;
         if (parts.size() == 1
@@ -879,12 +873,12 @@ final class MatchTyper {
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
             singleSimple = simple;
-            if (!checkSingleSimpleType(simple, scope, hasArgs)) {
+            if (!checkSingleSimpleType(simple, scope)) {
                 return Type.ERROR;
             }
         }
         Type target = checker.annotator.groupAnnotation(parts, scope, true);
-        if (!validateIsTargetType(target, at, hasArgs)) {
+        if (!validateIsTargetType(target, at)) {
             return Type.ERROR;
         }
         recordBuiltinIfSimple(owner, singleSimple);
@@ -892,10 +886,7 @@ final class MatchTyper {
     }
 
     private Type resolveBindingType(
-            BabbleParser.TypeContext typeCtx,
-            ScopeNode scope,
-            boolean hasArgs,
-            ParserRuleContext owner) {
+            BabbleParser.TypeContext typeCtx, ScopeNode scope, ParserRuleContext owner) {
         if (typeCtx.capPrefix() != null) {
             checker.warn("Cannot test capability with 'is'", typeCtx);
             return Type.ERROR;
@@ -908,20 +899,19 @@ final class MatchTyper {
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
             singleSimple = simple;
-            if (!checkSingleSimpleType(simple, scope, hasArgs)) {
+            if (!checkSingleSimpleType(simple, scope)) {
                 return Type.ERROR;
             }
         }
         Type target = checker.annotator.annotation(typeCtx, scope, true);
-        if (!validateIsTargetType(target, typeCtx, hasArgs)) {
+        if (!validateIsTargetType(target, typeCtx)) {
             return Type.ERROR;
         }
         recordBuiltinIfSimple(owner, singleSimple);
         return target;
     }
 
-    private boolean checkSingleSimpleType(
-            BabbleParser.SimpleTypeContext simple, ScopeNode scope, boolean hasArgs) {
+    private boolean checkSingleSimpleType(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
         String name = simple.typeName().getText();
         if ("void".equals(name)) {
             checker.warn("Type error: cannot test 'is void'", simple);
@@ -938,7 +928,7 @@ final class MatchTyper {
         return true;
     }
 
-    private boolean validateIsTargetType(Type target, ParserRuleContext at, boolean hasArgs) {
+    private boolean validateIsTargetType(Type target, ParserRuleContext at) {
         if (target == Type.ERROR) {
             return false;
         }

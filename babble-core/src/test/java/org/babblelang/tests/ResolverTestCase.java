@@ -87,8 +87,8 @@ public class ResolverTestCase {
     private static ParserRuleContext method(ParserRuleContext ctx) {
         for (ParserRuleContext p = ctx.getParent(); p != null; p = p.getParent()) {
             if (p instanceof BabbleParser.FunctionLiteralContext
-                    || p instanceof BabbleParser.ClassExpressionContext
-                            && isInClassBody(ctx, (BabbleParser.ClassExpressionContext) p)
+                    || (p instanceof BabbleParser.ClassExpressionContext
+                            && isInClassBody(ctx, (BabbleParser.ClassExpressionContext) p))
                     || p instanceof BabbleParser.ObjectExpressionContext
                     || p instanceof BabbleParser.FileContext) {
                 return p;

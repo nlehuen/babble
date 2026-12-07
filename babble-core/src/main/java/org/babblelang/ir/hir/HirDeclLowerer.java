@@ -45,7 +45,7 @@ final class HirDeclLowerer {
 
         // Compute compiled JVM names and implemented interfaces for every class/object.
         for (int tid : builder.orderedClasses) {
-            TypedTypeDecl decl = builder.tree.typeDecl(tid);
+
             ClassShape shape = builder.lowering.shape(tid);
             List<Class<?>> javaIfaces = implementableJavaInterfaces(shape);
             List<String> implemented = implementedInterfaces(shape, javaIfaces);

@@ -229,10 +229,7 @@ public final class ConvertFunction implements Callable {
             double d = n.doubleValue();
             // 9223372036854775808.0 == 2^63 (exact in IEEE 754); -9223372036854775808.0 == -2^63
             // (exact).
-            if (Double.isNaN(d)
-                    || Double.isInfinite(d)
-                    || d >= 9223372036854775808.0
-                    || d < -9223372036854775808.0) {
+            if (Double.isNaN(d) || Double.isInfinite(d) || d >= 0x1p63 || d < -0x1p63) {
                 throw new BabbleException("Out of the long range: " + rangeDetail(n, text));
             }
             return (long) d;

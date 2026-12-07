@@ -374,7 +374,8 @@ public final class Faces {
         private final String[] paramDescriptors;
         private final ScriptRuntime rt;
 
-        SamInvoker(Callable callable, SamFactory sam, String[] paramDescriptors, ScriptRuntime rt) {
+        private SamInvoker(
+                Callable callable, SamFactory sam, String[] paramDescriptors, ScriptRuntime rt) {
             this.callable = callable;
             this.sam = sam;
             this.paramDescriptors = paramDescriptors;

@@ -326,15 +326,6 @@ final class MatchEffectAnalyzer {
             TypedPattern pat,
             ValueRef scrutRef,
             Type scrutType,
-            boolean isTopLevel) {
-        evalPatternEffects(w, pat, scrutRef, scrutType, Capability.CONST_BORROWED, isTopLevel);
-    }
-
-    private static void evalPatternEffects(
-            CoreEffectAnalyzer w,
-            TypedPattern pat,
-            ValueRef scrutRef,
-            Type scrutType,
             Capability scrutCap,
             boolean isTopLevel) {
         if (pat == null) {

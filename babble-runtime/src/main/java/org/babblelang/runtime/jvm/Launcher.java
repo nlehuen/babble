@@ -52,7 +52,8 @@ public final class Launcher {
     private final JarModules modules;
     private final Namespace implicits;
     private final Writer out;
-    private PrintWriter errOut = new PrintWriter(System.err, true);
+    private PrintWriter errOut =
+            new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8);
     private final Object args;
 
     Launcher(ProgramIndex index, Path location, Writer out, List<String> args) {
@@ -118,7 +119,10 @@ public final class Launcher {
                 combined,
                 location,
                 effective,
-                out != null ? out : new PrintWriter(System.out, true),
+                out != null
+                        ? out
+                        : new PrintWriter(
+                                System.out, true, java.nio.charset.StandardCharsets.UTF_8),
                 args != null ? args : List.of());
     }
 
@@ -159,8 +163,10 @@ public final class Launcher {
     }
 
     public static void main(String[] args) {
-        PrintWriter out = new PrintWriter(System.out);
-        PrintWriter err = new PrintWriter(System.err, true);
+        PrintWriter out =
+                new PrintWriter(System.out, false, java.nio.charset.StandardCharsets.UTF_8);
+        PrintWriter err =
+                new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8);
         int status = launch(args, out, err);
         if (status != 0) {
             // Not on success: threads the program started may still be working.
@@ -222,7 +228,11 @@ public final class Launcher {
     }
 
     int run(PrintWriter err) {
-        this.errOut = err != null ? err : new PrintWriter(System.err, true);
+        this.errOut =
+                err != null
+                        ? err
+                        : new PrintWriter(
+                                System.err, true, java.nio.charset.StandardCharsets.UTF_8);
         if (index.main() == null) {
             this.errOut.println("Error: " + ProgramIndex.RESOURCE + " names no main module");
             return FAILED;

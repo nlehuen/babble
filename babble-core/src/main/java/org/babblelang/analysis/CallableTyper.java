@@ -74,7 +74,7 @@ final class CallableTyper {
             if (node == null || checker.facts.exportedTypeNodes.contains(node)) {
                 return false;
             }
-            BabbleParser.DefExpressionContext def = checker.owningDefExpr(cls);
+            BabbleParser.DefExpressionContext def = TypeChecker.owningDefExpr(cls);
             return def != null && !ScopeAnalysis.isVar(def) && !isExported(def);
         }
         if (owner instanceof BabbleParser.FunctionLiteralContext fn) {
@@ -103,7 +103,7 @@ final class CallableTyper {
                 }
                 return true;
             }
-            BabbleParser.DefExpressionContext def = checker.owningDefExpr(fn);
+            BabbleParser.DefExpressionContext def = TypeChecker.owningDefExpr(fn);
             return def != null && !ScopeAnalysis.isVar(def) && !isExported(def);
         }
         return false;
@@ -159,18 +159,18 @@ final class CallableTyper {
                                         checker.checkingEffects && checker.inFile(literal))
                                 : EffectChecker.ParamMods.NONE;
                 boolean mut =
-                        summary != null && i < summary.mutParams().length
+                        (summary != null && i < summary.mutParams().length)
                                 ? summary.mutParams()[i]
                                 : pm.mut();
                 boolean borrow =
-                        summary != null && i < summary.borrowParams().length
+                        (summary != null && i < summary.borrowParams().length)
                                 ? summary.borrowParams()[i]
                                 : (checker.effectChecker != null
                                         && !untyped
                                         && !pm.shared()
                                         && !pm.unique());
                 boolean unique =
-                        summary != null && i < summary.uniqueParams().length
+                        (summary != null && i < summary.uniqueParams().length)
                                 ? summary.uniqueParams()[i]
                                 : pm.unique();
                 cap =
@@ -329,7 +329,7 @@ final class CallableTyper {
                 && base instanceof Type.Function fn
                 && !fn.typeParameters().isEmpty()
                 && literal.typeParameters() == null
-                && checker.annotator.typeVarsOf(checker.owningDef(literal)).isEmpty()) {
+                && checker.annotator.typeVarsOf(TypeChecker.owningDef(literal)).isEmpty()) {
             checker.walk.contextualTypeParams.putIfAbsent(literal, fn.typeParameters());
         }
     }
@@ -397,7 +397,7 @@ final class CallableTyper {
                 // none explains it (TypeChecker.reportSilentRecursiveResults).
                 checker.walk.silentRecursiveResults.add(literal);
             } else {
-                BabbleParser.DefExpressionContext def = checker.owningDef(literal);
+                BabbleParser.DefExpressionContext def = TypeChecker.owningDef(literal);
                 if (def != null) {
                     checker.warn("Missing type: " + def.name.getText() + " (recursive)", def);
                     checker.walk.failedDefs.add(def);
@@ -531,7 +531,7 @@ final class CallableTyper {
     boolean isGenericFunctionSelector(BabbleParser.SelectorContext selector) {
         if (selector.nonOrExpr() == null) {
             Object resolved =
-                    checker.resolveName(
+                    TypeChecker.resolveName(
                             selector,
                             selector.ident().getText(),
                             checker.facts.occurrenceScopes.get(selector));
@@ -963,7 +963,7 @@ final class CallableTyper {
                 ScopeNode scope = checker.facts.occurrenceScopes.get(sel);
                 Object resolved =
                         scope != null
-                                ? checker.resolveName(sel, sel.ident().getText(), scope)
+                                ? TypeChecker.resolveName(sel, sel.ident().getText(), scope)
                                 : null;
                 if (resolved instanceof BabbleParser.DefExpressionContext def
                         && !ScopeAnalysis.isVar(def)) {
@@ -1015,7 +1015,7 @@ final class CallableTyper {
                 ScopeNode scope = checker.facts.occurrenceScopes.get(sel);
                 Object resolved =
                         scope != null
-                                ? checker.resolveName(sel, sel.ident().getText(), scope)
+                                ? TypeChecker.resolveName(sel, sel.ident().getText(), scope)
                                 : null;
                 if (resolved instanceof BabbleParser.DefExpressionContext def
                         && !ScopeAnalysis.isVar(def)
@@ -1160,7 +1160,7 @@ final class CallableTyper {
             }
             if (p.getParent() instanceof BabbleParser.ClassExpressionContext cls
                     && cls.staticBlock == p) {
-                BabbleParser.DefExpressionContext owningDef = checker.owningDefExpr(cls);
+                BabbleParser.DefExpressionContext owningDef = TypeChecker.owningDefExpr(cls);
                 if (owningDef != null && checker.annotator.symbolOf(owningDef) == tv.owner()) {
                     return false;
                 }
@@ -1200,7 +1200,7 @@ final class CallableTyper {
             }
             if (result == Type.ERROR && ctx.nonOrExpr() == null) {
                 Object resolved =
-                        checker.resolveName(
+                        TypeChecker.resolveName(
                                 ctx,
                                 ctx.ident().getText(),
                                 checker.facts.occurrenceScopes.get(ctx));

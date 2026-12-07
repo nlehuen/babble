@@ -407,6 +407,7 @@ public class JvmDebugMetadataTestCase {
                 try {
                     vm.dispose();
                 } catch (Exception ignored) {
+                    // Expected/best-effort fallback; ignore.
                 }
             }
             proc.destroyForcibly();

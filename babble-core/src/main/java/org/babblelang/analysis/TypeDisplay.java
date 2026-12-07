@@ -7,7 +7,7 @@ import org.babblelang.analysis.model.Type;
 /**
  * Types as Babble source writes them (BIP012): {@code list of int}, {@code map of (string, int)},
  * {@code fn io (n: int): string}, {@code (list of int)?}. What {@code :type} shows in the
- * interactive mode (BIP004 §9). Diagnostics keep {@link Type#toString()}, which their wording
+ * interactive mode (BIP004 §9). Diagnostics keep {@code Type.toString()}, which their wording
  * relies on.
  */
 final class TypeDisplay {

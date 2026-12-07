@@ -158,7 +158,7 @@ final class HirSccpBounds {
                 return null;
             }
             if (kind == PrimitiveKind.LONG) {
-                if (dv < (double) Long.MIN_VALUE || dv >= 9223372036854775808.0) {
+                if (dv < (double) Long.MIN_VALUE || dv >= 0x1p63) {
                     return null;
                 }
                 long lv = (long) dv;
