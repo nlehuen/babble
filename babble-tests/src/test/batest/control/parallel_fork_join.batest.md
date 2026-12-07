@@ -297,3 +297,54 @@ def Obj = object (
 )
 assert(Obj.total == 16)
 ```
+
+## Parallel inside lambda inside class method referencing this
+
+```babble
+def Box = record (v: int) (
+    def make = fn (k: int) -> (
+        fn (): int -> (
+            parallel (
+                def a = this.v + k
+                def b = this.v * 2
+            ) then (a + b)
+        )
+    )
+)
+assert(Box(6).make(4)() == 22)
+```
+
+## Parallel capturing forward-captured cell-boxed def
+
+```babble
+def f = fn (): int -> (
+    def reader = fn (): int -> (x)
+    def x = 10
+    parallel (def a = x + 1; def b = reader()) then (a + b)
+)
+assert(f() == 21)
+```
+
+## Parallel with all primitive branch target kinds
+
+```babble
+def res = parallel (
+    def b: byte = byte(2)
+    def s: short = short(3)
+    def c: char = 'A'
+    def fl: float = float(1.5)
+    def lg: long = 10L
+    def flag: bool = true
+) then (int(b) + int(s) + int(c) + int(fl) + int(lg) + (if flag then (1) else (0)))
+assert(res == 82)
+```
+
+## Parallel branch catching exception locally
+
+```babble
+def res = parallel (
+    def a = try (throw exception("local")) catch e: exception then (if e.getMessage() == "local" then (5) else (0))
+    def b = 10
+) then (a + b)
+assert(res == 15)
+```

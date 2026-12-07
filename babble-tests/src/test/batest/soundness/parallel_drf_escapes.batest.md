@@ -320,3 +320,61 @@ f()
 ```error
 Cannot return out of a parallel branch
 ```
+
+## Reject writing outer var directly inside parallel branch
+
+```babble
+var x = 1
+parallel (
+    def a = (x = 5; 1)
+    def b = 2
+) then (a + b)
+```
+
+```error
+Parallel branch must be threadsafe: writes outer variable 'x'
+```
+
+## Reject mutating outer list through local alias inside parallel branch
+
+```babble
+def xs = list(1, 2)
+parallel (
+    def a = (def al = xs; al.add(3); 1)
+    def b = xs.size()
+) then (a + b)
+```
+
+```error
+Parallel branch must be threadsafe: mutates outer variable 'xs' without move
+```
+
+## Reject moving outer binding while sibling branch mutates it
+
+```babble
+def xs = list(1, 2)
+parallel (
+    def a = move(xs)
+    def b = (xs.add(3); 1)
+) then (a.size() + b)
+```
+
+```error
+Cannot move 'xs' in parallel while another branch also uses it
+```
+
+## Reject moving deeply-unique non-Send interface value into parallel branch
+
+```babble
+def Handle = interface (def id: fn (): int)
+def Impl = class (var n: int) implements Handle (def id = fn (): int -> (this.n))
+def h: mut unique Handle = Impl(1)
+parallel (
+    def a = (def x = move(h); 1)
+    def b = 2
+) then (a + b)
+```
+
+```error
+Cannot move non-Send variable 'h' into parallel branch
+```
