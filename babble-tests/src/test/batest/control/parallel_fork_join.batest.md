@@ -359,3 +359,25 @@ def mk = parallel (
 ) then (fn (): int -> (a * 3))
 assert(mk() == 36)
 ```
+
+## Parallel branch using recurse as value
+
+```babble
+def rec = fn (k: int): int -> (
+    if k <= 0 then (1) else (
+        parallel (def a = (def g = recurse; g(k - 1)); def b = 2) then (a + b)
+    )
+)
+assert(rec(2) == 5)
+```
+
+## Parallel branch with nameless catch, exhaustive match, and bare nested parallel
+
+```babble
+def noop = fn io threadsafe (): null -> (null)
+def r = parallel (
+    def a = try (throw exception("x")) catch : exception then (match true case true then (2) case false then (0))
+    def b = parallel (noop(); def p = 3) then (p)
+) then (a + b)
+assert(r == 5)
+```

@@ -65,3 +65,23 @@ def out = parallel (
 ) then (a.get() + (b - b))
 assert(out == 18)
 ```
+
+## Generic record with mut field is Sync when type argument is Sync
+
+```babble
+def MutHold of T = record (x: mut T) ()
+def okSync = fn of (U: Sync) (v: U): int -> (1)
+assert(okSync(MutHold(java.util.concurrent.atomic.AtomicInteger(1))) == 1)
+```
+
+## Generic record with mut field is not Sync when type argument is non-Sync
+
+```babble
+def MutHold of T = record (x: mut T) ()
+def okSync = fn of (U: Sync) (v: U): int -> (1)
+okSync(MutHold(list(1)))
+```
+
+```error
+Type error: type argument MutHold(list(int)) does not satisfy bound Sync
+```

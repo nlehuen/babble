@@ -895,8 +895,6 @@ public final class HirBuilder {
         }
         List<HirExpr> joinBody = List.of();
         List<HirVar> joinDeclVars = List.of();
-        boolean joinOpensNs = false;
-        String[] joinDeclNames = new String[0];
         boolean hasJoin = p.joinBlock() != null;
         if (hasJoin) {
             TypedExpr.Block joinBlk = unwrapBlock(p.joinBlock());
@@ -910,13 +908,9 @@ public final class HirBuilder {
             }
             joinBody = stmts;
             joinDeclVars = hirVars(joinBlk.declaredFrameBindings());
-            joinOpensNs = joinDeclVars.isEmpty() && joinBlk.opensScope();
-            if (joinOpensNs) {
-                joinDeclNames = joinBlk.declaredNames().toArray(new String[0]);
-            }
         }
         return new HirExpr.Parallel(
-                branches, joinBody, joinDeclVars, joinOpensNs, joinDeclNames, hasJoin, metaOf(p));
+                branches, joinBody, joinDeclVars, false, new String[0], hasJoin, metaOf(p));
     }
 
     private HirExpr lowerTryExpr(TypedExpr.Try t) {
