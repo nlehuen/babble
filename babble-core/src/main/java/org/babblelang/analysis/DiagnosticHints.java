@@ -289,13 +289,41 @@ public final class DiagnosticHints {
             if (message.contains("Unchecked cast")) {
                 return DiagnosticCode.W0003;
             }
-            if (containsAny(message, "Redundant cast", "always", "never null")) {
+            if (containsAny(
+                    message,
+                    "Redundant cast",
+                    "Redundant non-null assertion",
+                    "Redundant type test",
+                    "Impossible type test",
+                    "always",
+                    "never null")) {
                 return DiagnosticCode.W0004;
             }
             if (message.contains("catch")) {
                 return DiagnosticCode.W0005;
             }
+            if (message.startsWith("Ambiguous list.remove")) {
+                return DiagnosticCode.W0006;
+            }
+            if (startsWithAny(message, "Duplicate map key", "Duplicate set element")) {
+                return DiagnosticCode.W0007;
+            }
             return DiagnosticCode.W0001;
+        }
+        if (message.startsWith("Comparison with NaN")) {
+            return DiagnosticCode.E0236;
+        }
+        if (startsWithAny(
+                message, "Incompatible equality comparison:", "Impossible null comparison:")) {
+            return DiagnosticCode.E0234;
+        }
+        if (startsWithAny(
+                        message,
+                        "Incompatible element type for ",
+                        "Incompatible key type for ",
+                        "Incompatible value type for ")
+                || message.startsWith("Modifying collection with itself")) {
+            return DiagnosticCode.E0235;
         }
         // Scope & declarations
         if (message.startsWith("Spread ")

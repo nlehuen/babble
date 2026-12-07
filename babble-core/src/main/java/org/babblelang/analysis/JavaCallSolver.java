@@ -625,6 +625,7 @@ final class JavaCallSolver {
         if (recordTarget) {
             solver.recordMethod(best, varArgs, ctx);
         }
+        CollectionLookupChecker.checkJavaMethodCall(checker, best, arguments, argumentTypes, ctx);
         return result;
     }
 

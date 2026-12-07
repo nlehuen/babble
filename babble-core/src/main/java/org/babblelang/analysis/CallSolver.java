@@ -331,6 +331,8 @@ final class CallSolver {
                 }
                 javaCalls.checkJavaArgumentWidening(
                         best, bestEnv, arguments, argumentTypes, match.varArgs(), ctx);
+                CollectionLookupChecker.checkJavaMethodCall(
+                        checker, best, arguments, argumentTypes, ctx);
                 return JavaTypeBridge.javaMethodResult(best, bestEnv, checker.algebra);
             }
             Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> receiverCapEnv =

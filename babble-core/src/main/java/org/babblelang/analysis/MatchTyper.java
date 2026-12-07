@@ -975,47 +975,17 @@ final class MatchTyper {
     }
 
     private boolean overlapsValue(Type remaining, Type patType) {
-        if (remaining == Type.ERROR
-                || patType == Type.ERROR
-                || remaining == Type.NOTHING
-                || patType == Type.NOTHING) {
-            return true;
-        }
-        if (patType == Type.NULL) {
-            return Type.containsNull(remaining)
-                    || remaining == Type.ANY
-                    || remaining instanceof Type.TypeVar;
-        }
-        for (Type rm : Type.membersOf(remaining)) {
-            for (Type pm : Type.membersOf(patType)) {
-                if (Type.isNumericScalar(rm) && Type.isNumericScalar(pm)) {
-                    return true;
-                }
-            }
-        }
-        return checker.algebra.overlapsErased(remaining, patType);
+        return ValueEqualityOverlap.overlapsValue(checker.algebra, remaining, patType);
     }
 
     /**
      * Like {@link #overlapsValue}, but for containers that test membership with Java equality
      * ({@code Range.contains}, {@code Collection.contains}, {@code Map.containsKey}): two distinct
      * numeric scalar types (a {@code long} scrutinee against a {@code range of int}) never hold an
-     * equal boxed value, so they do not overlap. {@code remaining} is resolved; an {@code error} or
-     * {@code nothing} element type overlaps everything through {@link TypeAlgebra#overlapsErased}.
+     * equal boxed value, so they do not overlap.
      */
     private boolean overlapsByJavaEquality(Type remaining, Type elemType) {
-        for (Type rm : Type.membersOf(remaining)) {
-            for (Type pm : Type.membersOf(elemType)) {
-                if (Type.isNumericScalar(rm) && Type.isNumericScalar(pm)) {
-                    if (rm.equals(pm)) {
-                        return true;
-                    }
-                } else if (checker.algebra.overlapsErased(rm, pm)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return ValueEqualityOverlap.overlapsJavaEquality(checker.algebra, remaining, elemType);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

@@ -45,8 +45,7 @@ def JvmEnv = class () implements core.Env (
 
 def readJavaStream = fn io (stream: mut shared java.io.InputStream?): string -> (
     if stream == null then (return "")
-    def bytes = stream.readAllBytes()
-    if bytes == null then ("") else (text.decodeUtf8Lossy(bytes))
+    text.decodeUtf8Lossy(stream.readAllBytes())
 )
 
 def JvmProcess = class () implements core.Process (

@@ -384,3 +384,59 @@ def bad: java.lang.Runnable = fn (x: int): int -> ( x )
 def ok: java.lang.Runnable = fn io (): null -> ( null )
 ok
 ```
+
+## E0234: Incompatible equality or impossible null comparison
+
+An `==` or `!=` comparison tests two expressions whose static value domains are disjoint (for example, `string` and `int`, two distinct `enum`s or `record`s, or a non-nullable expression against `null`), so the result is statically predetermined and indicates a bug.
+
+### Failing example
+
+```babble fail=E0234
+def sameText = fn (n: int): bool -> ( n == "42" )
+sameText(42)
+```
+
+### Fixed example
+
+```babble ok
+def sameText = fn (n: int): bool -> ( string(n) == "42" )
+sameText(42)
+```
+
+## E0235: Incompatible collection lookup or self-modification
+
+A collection or map lookup/removal method (`contains`, `indexOf`, `lastIndexOf`, `remove`, `get`, `containsKey`, `containsValue`, `containsAll`, `removeAll`, `retainAll`) was called with an argument whose type can never match any stored element/key/value under boxed Java equality, or a bulk mutating method (`addAll`, `removeAll`, `retainAll`) was called with the collection itself.
+
+### Failing example
+
+```babble fail=E0235
+def xs = list("a", "b")
+xs.indexOf(1)
+```
+
+### Fixed example
+
+```babble ok
+def xs = list("a", "b")
+xs.indexOf("b")
+```
+
+## E0236: Comparison with NaN
+
+Comparing against `NaN` with `==` or `!=` always evaluates to `false` or `true` under IEEE-754 floating-point semantics (`NaN != NaN`). Test for `NaN` with `java.lang.Double.isNaN(x)` or `std/math.isNaN(x)`.
+
+### Failing example
+
+```babble fail=E0236
+def math = import("std/math")
+def check = fn (x: double): bool -> ( x == math.NAN )
+check(1.0)
+```
+
+### Fixed example
+
+```babble ok
+def math = import("std/math")
+def check = fn (x: double): bool -> ( math.isNaN(x) )
+check(1.0)
+```

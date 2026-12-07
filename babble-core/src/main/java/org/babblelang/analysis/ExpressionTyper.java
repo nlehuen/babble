@@ -1091,6 +1091,8 @@ final class ExpressionTyper {
         Type target = checker.diag.resolveIsTarget(ctx);
         if (target != Type.ERROR && checker.diag.isUncheckedArrayCheck(source, target)) {
             checker.analysisWarn("Unchecked cast: " + target, ctx);
+        } else {
+            EqualityAndTestChecks.checkIsTest(checker, ctx, source, target);
         }
         return Type.BOOL;
     }

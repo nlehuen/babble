@@ -65,6 +65,10 @@ final class OperatorTypes {
             ParserRuleContext rightAt,
             Type right) {
         if (op == BabbleLexer.EQ || op == BabbleLexer.NEQ) {
+            if (!seeding(checker)) {
+                EqualityAndTestChecks.checkEquality(
+                        checker, operator, ctx, leftAt, left, rightAt, right);
+            }
             return Type.BOOL;
         }
         boolean seeding = checker.seedingRecursion();
@@ -230,6 +234,10 @@ final class OperatorTypes {
                 }
                 return Type.BOOL;
         }
+    }
+
+    private static boolean seeding(TypeChecker checker) {
+        return checker.seedingRecursion();
     }
 
     private static boolean isRangeType(Type type) {
