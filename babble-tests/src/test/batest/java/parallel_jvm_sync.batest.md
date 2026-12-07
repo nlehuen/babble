@@ -85,3 +85,37 @@ okSync(MutHold(list(1)))
 ```error
 Type error: type argument MutHold(list(int)) does not satisfy bound Sync
 ```
+
+## Checked IOException from parallel branch propagates unwrapped to catch
+
+```babble
+def ok = try (
+    parallel (
+        def a = (throw java.io.IOException("io-fail"))
+        def b = 1
+    ) then (b == 0)
+) catch e: java.io.IOException then (e.getMessage() == "io-fail")
+assert(ok)
+```
+
+## Concurrent named arguments in parallel map
+
+```babble
+def sub = fn (x: int, y: int): int -> (x - y)
+def par = import("std/parallel")
+def named = par.map(0..<32, fn (i: int): int -> (sub(y: i, x: 100)))
+assert(named.get(0) == 100 and named.get(31) == 69)
+```
+
+## Concurrent local enum creation in parallel map
+
+```babble
+def pick = fn (n: int): int -> (
+    def C = enum ( def R; def G; def B )
+    def c = if n mod 3 == 0 then (C.R) else if n mod 3 == 1 then (C.G) else (C.B)
+    match c case C.R then (10) case C.G then (20) case C.B then (30)
+)
+def par = import("std/parallel")
+def r = par.map(0..<32, pick)
+assert(r.get(0) == 10 and r.get(1) == 20 and r.get(2) == 30)
+```

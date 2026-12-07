@@ -186,7 +186,7 @@ axiom java.util.LinkedList of E: class (
 )
 
 ;; QUESTIONABLE: enforced on Babble classes, but assumes every Java List implementation obeys core list effects (and SubList views can throw ConcurrentModificationException)
-axiom java.util.List of E: class notnull (
+axiom java.util.List of E: class notnull send (
     def add: fn mut shallow (index: int, element: shared E): void
     def addAll: fn mut shallow (index: int, c: shared (java.util.Collection of E)!): bool
     def get: fn (index: int): E
@@ -213,7 +213,7 @@ axiom java.util.Locale: class immutable (
 )
 
 ;; QUESTIONABLE: enforced on Babble classes (and overridden for WeakHashMap, IdentityHashMap), but assumes every other Java Map implementation obeys core map effects (note access-order LinkedHashMap.get mutates order and TreeMap subMap.size invokes the comparator)
-axiom java.util.Map of (K, V): class notnull (
+axiom java.util.Map of (K, V): class notnull send (
     def clear: fn mut shallow (): void
     def compute: fn ... (key: K, remappingFunction: java.util.function.BiFunction of (K, V?, V?)!): V?
     def computeIfAbsent: fn ... (key: K, mappingFunction: java.util.function.Function of (K, V)!): V?
@@ -244,7 +244,7 @@ axiom java.util.Map of (K, V): class notnull (
 
 ;; getKey and getValue are not nothrow: an IdentityHashMap or EnumMap entry throws
 ;; IllegalStateException once removed (BIP032 J2)
-axiom java.util.Map.Entry of (K, V): class notnull (
+axiom java.util.Map.Entry of (K, V): class notnull send sync (
     def equals: fn (o: any?): bool
     def getKey: fn (): K
     def getValue: fn (): V
@@ -346,7 +346,10 @@ axiom java.util.ServiceLoader of S: class notnull (
     def iterator: fn io (): (java.util.Iterator of S)!
 )
 
-axiom java.util.SortedMap of (K, V): class notnull (
+axiom java.util.Set of E: class notnull send (
+)
+
+axiom java.util.SortedMap of (K, V): class notnull send (
     def comparator: fn nothrow (): (java.util.Comparator of K)?
     def firstKey: fn (): K
     def headMap: fn view (toKey: K): java.util.SortedMap of (K, V)!
@@ -355,7 +358,7 @@ axiom java.util.SortedMap of (K, V): class notnull (
     def tailMap: fn view (fromKey: K): java.util.SortedMap of (K, V)!
 )
 
-axiom java.util.SortedSet of E: class notnull (
+axiom java.util.SortedSet of E: class notnull send (
     def comparator: fn nothrow (): (java.util.Comparator of E)?
     def first: fn (): E
     def headSet: fn view (toElement: E): (java.util.SortedSet of E)!

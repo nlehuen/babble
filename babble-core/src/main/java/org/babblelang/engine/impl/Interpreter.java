@@ -37,17 +37,25 @@ import org.babblelang.runtime.jvm.Types;
 import org.babblelang.runtime.jvm.Values;
 
 public class Interpreter extends BabbleBaseVisitor<Object> {
+    static {
+        org.babblelang.runtime.jvm.PlatformRuntime.setInterruptErrorFactory(
+                org.babblelang.engine.ExecutionInterruptedError::new);
+    }
+
+    private record CachedCallSite(CallSite site, String[] names) {}
+
+    private record BranchFailure(
+            ParserRuleContext lastNode, InterpreterFrames.FailureSnapshot workerSnap) {}
+
     final ScriptRuntime runtime;
     final String sourceName;
-    private static final String[] NO_CALL_NAMES = new String[0];
     ScopeAnalysis scopes;
     private static final ThreadLocal<InterpreterState> CURRENT = new ThreadLocal<>();
     private final java.util.Map<String, BabbleClass> enumCache = new ConcurrentHashMap<>();
 
     // Static descriptions of the sites, built the first time each one runs.
     private final java.util.Map<ParseTree, OpSite> opSites = new ConcurrentHashMap<>();
-    private final java.util.Map<ParseTree, CallSite> callSites = new ConcurrentHashMap<>();
-    private final java.util.Map<ParseTree, String[]> callNames = new ConcurrentHashMap<>();
+    private final java.util.Map<ParseTree, CachedCallSite> callSites = new ConcurrentHashMap<>();
 
     /**
      * An interpreter on its own, outside of the engine, for tests of its own state: only the block
@@ -512,6 +520,8 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             }
         }
         Namespace outerNs = namespace();
+        Thread callerThread = Thread.currentThread();
+        java.util.Map<Throwable, BranchFailure> failures = new ConcurrentHashMap<>();
         @SuppressWarnings("unchecked")
         java.util.concurrent.Callable<Object>[] tasks = new java.util.concurrent.Callable[n];
         for (int i = 0; i < n; i++) {
@@ -519,22 +529,49 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             final BabbleParser.DefExpressionContext def = defs[i];
             tasks[i] =
                     () -> {
+                        boolean onWorker = Thread.currentThread() != callerThread;
                         Namespace branchNs = outerNs.child(new String[0], new boolean[0]);
                         InterpreterState prev = pushState(branchNs);
                         InterpreterState st = CURRENT.get();
                         Namespace prevNs = st.namespace;
                         ParserRuleContext prevLast = st.last;
                         st.namespace = branchNs;
+                        InterpreterFrames.push(this, "<parallel>");
+                        boolean failed = false;
                         try {
                             return widen(def != null ? def : expr, visit(expr));
+                        } catch (Throwable t) {
+                            failed = true;
+                            InterpreterFrames.recordFailure(t);
+                            InterpreterFrames.FailureSnapshot workerSnap =
+                                    onWorker ? InterpreterFrames.consumeFailure(t, this) : null;
+                            failures.put(t, new BranchFailure(st.last, workerSnap));
+                            throw t;
                         } finally {
+                            InterpreterFrames.pop();
                             st.namespace = prevNs;
-                            st.last = prevLast;
+                            if (!failed) {
+                                st.last = prevLast;
+                            }
                             popState(prev);
                         }
                     };
         }
-        Object[] results = org.babblelang.runtime.jvm.ParallelSupport.forkJoinCallables(tasks);
+        Object[] results;
+        try {
+            results = org.babblelang.runtime.jvm.ParallelSupport.forkJoinCallables(tasks);
+        } catch (Throwable t) {
+            BranchFailure bf = failures.get(t);
+            if (bf != null) {
+                if (bf.workerSnap() != null) {
+                    InterpreterFrames.recordWorkerFailure(t, bf.workerSnap());
+                }
+                if (bf.lastNode() != null) {
+                    setLast(bf.lastNode());
+                }
+            }
+            throw t;
+        }
         if (ctx.joinBlock == null) {
             return null;
         }
@@ -1906,20 +1943,21 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         };
     }
 
+    private CachedCallSite cachedCallSite(BabbleParser.CallContext ctx) {
+        return callSites.computeIfAbsent(
+                ctx,
+                k ->
+                        new CachedCallSite(
+                                org.babblelang.analysis.SyntaxText.callSite(ctx, sourceName),
+                                org.babblelang.analysis.SyntaxText.callNames(ctx)));
+    }
+
     private String[] callNamesFor(BabbleParser.CallContext ctx) {
-        String[] raw = callNames.get(ctx);
-        return raw == NO_CALL_NAMES ? null : raw;
+        return cachedCallSite(ctx).names();
     }
 
     private CallSite callSite(BabbleParser.CallContext ctx) {
-        CallSite site = callSites.get(ctx);
-        if (site == null) {
-            site = org.babblelang.analysis.SyntaxText.callSite(ctx, sourceName);
-            callSites.put(ctx, site);
-            String[] parsedNames = org.babblelang.analysis.SyntaxText.callNames(ctx);
-            callNames.put(ctx, parsedNames == null ? NO_CALL_NAMES : parsedNames);
-        }
-        return site;
+        return cachedCallSite(ctx).site();
     }
 
     @Override

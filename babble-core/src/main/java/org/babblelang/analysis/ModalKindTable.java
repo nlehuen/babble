@@ -810,19 +810,6 @@ final class ModalKindTable {
         }
         if (type instanceof Type.JavaInstance ji) {
             Class<?> cls = ji.type();
-            if (isCoreSendCollection(cls) || Range.class.isAssignableFrom(cls)) {
-                if (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty()) {
-                    return ModalKind.NEVER;
-                }
-                ModalKind kind = ModalKind.ALWAYS;
-                for (Type ta : ji.typeArguments()) {
-                    kind = kind.meet(sendKindOf(ta));
-                    if (kind.isNever()) {
-                        return ModalKind.NEVER;
-                    }
-                }
-                return kind;
-            }
             if (!types.isJavaClassSend(cls)
                     || (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty())) {
                 return ModalKind.NEVER;
@@ -993,37 +980,6 @@ final class ModalKindTable {
         }
         if (type instanceof Type.JavaInstance ji) {
             Class<?> cls = ji.type();
-            if (Range.class.isAssignableFrom(cls)) {
-                if (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty()) {
-                    return ModalKind.NEVER;
-                }
-                ModalKind kind = ModalKind.ALWAYS;
-                for (Type ta : ji.typeArguments()) {
-                    kind = kind.meet(syncKindOf(ta));
-                    if (kind.isNever()) {
-                        return ModalKind.NEVER;
-                    }
-                }
-                return kind;
-            }
-            if (cls == java.util.Map.Entry.class) {
-                if (ji.typeArguments().isEmpty()) {
-                    return ModalKind.NEVER;
-                }
-                ModalKind kind = ModalKind.ALWAYS;
-                for (int i = 0; i < ji.typeArguments().size(); i++) {
-                    org.babblelang.analysis.model.Capability cap = ji.typeArgCapability(i);
-                    ModalKind argKind =
-                            cap.guaranteesDeepImmutability()
-                                    ? sendKindOf(ji.typeArguments().get(i))
-                                    : syncKindOf(ji.typeArguments().get(i));
-                    kind = kind.meet(argKind);
-                    if (kind.isNever()) {
-                        return ModalKind.NEVER;
-                    }
-                }
-                return kind;
-            }
             if (!types.isJavaClassSync(cls)
                     || (cls.getTypeParameters().length > 0 && ji.typeArguments().isEmpty())) {
                 return ModalKind.NEVER;
@@ -1190,14 +1146,5 @@ final class ModalKindTable {
         }
         syncAssumed = outerAssumed || (syncAssumed && !syncInProgress.isEmpty());
         return kind;
-    }
-
-    private static boolean isCoreSendCollection(Class<?> cls) {
-        return cls == java.util.List.class
-                || cls == java.util.Set.class
-                || cls == java.util.SortedSet.class
-                || cls == java.util.Map.class
-                || cls == java.util.SortedMap.class
-                || cls == java.util.Map.Entry.class;
     }
 }

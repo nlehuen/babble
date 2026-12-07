@@ -92,6 +92,24 @@ final class InterpreterFrames {
         frames.capturedSnapshot = frames.snapshot();
     }
 
+    /**
+     * Records a failure snapshot captured on a {@code parallel} worker thread onto the joining
+     * thread, combining the worker's branch frames with the joining thread's outer call frames.
+     */
+    static void recordWorkerFailure(Throwable t, FailureSnapshot workerSnap) {
+        InterpreterFrames frames = CURRENT.get();
+        if (frames == null || frames.capturedThrowable == t) {
+            return;
+        }
+        FailureSnapshot outer = frames.snapshot();
+        List<BabbleFrame> merged =
+                new ArrayList<>(workerSnap.frames().size() + outer.frames().size());
+        merged.addAll(workerSnap.frames());
+        merged.addAll(outer.frames());
+        frames.capturedThrowable = t;
+        frames.capturedSnapshot = new FailureSnapshot(workerSnap.span(), List.copyOf(merged));
+    }
+
     /** Consumes any captured snapshot for {@code t}, or snapshots the current top-level frame. */
     static FailureSnapshot consumeFailure(Throwable t, Interpreter fallback) {
         InterpreterFrames frames = CURRENT.get();

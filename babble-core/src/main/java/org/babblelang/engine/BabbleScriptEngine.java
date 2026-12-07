@@ -77,6 +77,11 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         }
     }
 
+    static {
+        org.babblelang.runtime.jvm.PlatformRuntime.setInterruptErrorFactory(
+                ExecutionInterruptedError::new);
+    }
+
     /**
      * {@code import} takes a name with this extension for a Babble file, any other for a Java
      * package.

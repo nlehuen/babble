@@ -29,10 +29,37 @@ public final class ParallelSupport {
         return PlatformRuntime.current().forkJoin(branches);
     }
 
+    private static int checkedIntRangeLength(int start, int end) {
+        long len = (long) end - (long) start;
+        if (len <= 0L) {
+            return 0;
+        }
+        if (len > Integer.MAX_VALUE) {
+            throw new BabbleException("Parallel range too large: " + len);
+        }
+        return (int) len;
+    }
+
+    private static int checkedLongRangeLength(long start, long end) {
+        if (end <= start) {
+            return 0;
+        }
+        long len;
+        try {
+            len = Math.subtractExact(end, start);
+        } catch (ArithmeticException overflow) {
+            throw new BabbleException("Parallel range too large");
+        }
+        if (len > Integer.MAX_VALUE) {
+            throw new BabbleException("Parallel range too large: " + len);
+        }
+        return (int) len;
+    }
+
     /** Parallel map over an integer range {@code [start, end)} preserving exact index order. */
     public static <U> List<U> mapRange(
             int start, int end, IntFunction<U> fn, int threads, int chunkSize) {
-        int count = Math.max(0, end - start);
+        int count = checkedIntRangeLength(start, end);
         if (count == 0) {
             return new ArrayList<>(0);
         }
@@ -54,14 +81,10 @@ public final class ParallelSupport {
     /** Parallel map over a long range {@code [start, end)} preserving exact index order. */
     public static <U> List<U> mapLongRange(
             long start, long end, LongFunction<U> fn, int threads, int chunkSize) {
-        long len = Math.max(0L, end - start);
-        if (len == 0L) {
+        int count = checkedLongRangeLength(start, end);
+        if (count == 0) {
             return new ArrayList<>(0);
         }
-        if (len > Integer.MAX_VALUE) {
-            throw new BabbleException("Parallel range too large: " + len);
-        }
-        int count = (int) len;
         @SuppressWarnings("unchecked")
         U[] out = (U[]) new Object[count];
         PlatformRuntime.current()
@@ -125,7 +148,7 @@ public final class ParallelSupport {
     /** Parallel filter over an integer range {@code [start, end)} preserving exact order. */
     public static List<Integer> filterRange(
             int start, int end, IntPredicate pred, int threads, int chunkSize) {
-        int count = Math.max(0, end - start);
+        int count = checkedIntRangeLength(start, end);
         if (count == 0) {
             return new ArrayList<>(0);
         }
@@ -265,7 +288,7 @@ public final class ParallelSupport {
             BiFunction<R, R, R> combine,
             int threads,
             int chunkSize) {
-        int count = Math.max(0, end - start);
+        int count = checkedIntRangeLength(start, end);
         return reduceIndexed(count, seed, i -> map.apply(start + i), combine, threads, chunkSize);
     }
 
@@ -276,7 +299,7 @@ public final class ParallelSupport {
             BiFunction<Integer, Integer, Integer> combine,
             int threads,
             int chunkSize) {
-        int count = Math.max(0, end - start);
+        int count = checkedIntRangeLength(start, end);
         return reduceIndexed(count, seed, i -> start + i, combine, threads, chunkSize);
     }
 
@@ -328,7 +351,7 @@ public final class ParallelSupport {
 
     public static void forEachRange(
             int start, int end, IntConsumer fn, int threads, int chunkSize) {
-        int count = Math.max(0, end - start);
+        int count = checkedIntRangeLength(start, end);
         PlatformRuntime.current()
                 .parallelFor(
                         count,
