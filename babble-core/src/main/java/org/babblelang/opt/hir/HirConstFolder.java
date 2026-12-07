@@ -4,6 +4,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.BuiltinAxioms;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.egraph.ENodeConstFolder;
@@ -829,8 +831,16 @@ final class HirConstFolder {
         return null;
     }
 
-    /** Folds explicit {@link HirExpr.Convert} on constants, identity, and box/unbox chains. */
+    /**
+     * Folds explicit {@link HirExpr.Convert} on constants, identity, bounds, and box/unbox chains.
+     */
     static HirExpr tryFoldConvert(HirExpr.Convert cv) {
+        if (cv.meta().wideningRank() >= 0 || cv.meta().checkedType() != null) {
+            return null;
+        }
+        if (cv.isChecked()) {
+            return tryFoldCheckedConvert(cv);
+        }
         HirExpr op = HirRewriter.unwrapTransparent(cv.operand());
         PrimitiveKind to = cv.targetKind();
         PrimitiveKind from = op.meta().kind();
@@ -851,6 +861,7 @@ final class HirConstFolder {
         }
         // unbox[T](box(a)) -> a when a already has exact stack kind T
         if (op instanceof HirExpr.Convert inner
+                && !inner.isChecked()
                 && inner.targetKind() == PrimitiveKind.NONE
                 && to.isPrimitive()
                 && inner.operand().meta().kind() == to
@@ -859,6 +870,7 @@ final class HirConstFolder {
         }
         // Lossless primitive widening chain: convert[T2](convert[T1](a)) -> convert[T2](a)
         if (op instanceof HirExpr.Convert inner
+                && !inner.isChecked()
                 && inner.targetKind().isPrimitive()
                 && to.isPrimitive()
                 && inner.operand().meta().kind().isPrimitive()) {
@@ -876,12 +888,326 @@ final class HirConstFolder {
         return null;
     }
 
+    private static HirExpr tryFoldCheckedConvert(HirExpr.Convert cv) {
+        HirExpr op = HirRewriter.unwrapTransparent(cv.operand());
+        if (op.meta().wideningRank() >= 0 || op.meta().checkedType() != null) {
+            return null;
+        }
+        PrimitiveKind to = cv.targetKind();
+        PrimitiveKind from = op.meta().kind();
+        if (op instanceof HirExpr.Const c) {
+            Object foldedVal = tryEvalCheckedConstConvert(c.value(), to);
+            if (foldedVal != null) {
+                return new HirExpr.Const(
+                        foldedVal,
+                        cv.meta().withKind(to).withEffects(EffectSet.EMPTY).withWideningRank(-1));
+            }
+            return null;
+        }
+        if (IntBounds.isDiscreteIntegral(from) && IntBounds.isDiscreteIntegral(to)) {
+            IntBounds ob = localIntBounds(op, 0);
+            if (ob != null
+                    && ob.min() >= IntBounds.minValue(to)
+                    && ob.max() <= IntBounds.maxValue(to)) {
+                HirExpr.ProvenConvert pv =
+                        new HirExpr.ProvenConvert(
+                                cv.operand(),
+                                to,
+                                cv.meta()
+                                        .withKind(to)
+                                        .withEffects(EffectSet.EMPTY)
+                                        .withWideningRank(-1));
+                HirExpr simplified = tryFoldProvenConvert(pv);
+                return simplified != null ? simplified : pv;
+            }
+        }
+        return null;
+    }
+
+    private static Object tryEvalCheckedConstConvert(Object val, PrimitiveKind to) {
+        if (val == null) {
+            return null;
+        }
+        return switch (to) {
+            case BYTE -> {
+                if (val instanceof Byte
+                        || val instanceof Short
+                        || val instanceof Integer
+                        || val instanceof Long) {
+                    long l = ((Number) val).longValue();
+                    yield (l >= Byte.MIN_VALUE && l <= Byte.MAX_VALUE) ? (byte) l : null;
+                }
+                if (val instanceof Character c) {
+                    yield c <= Byte.MAX_VALUE ? (byte) c.charValue() : null;
+                }
+                if (val instanceof Float || val instanceof Double) {
+                    double d = ((Number) val).doubleValue();
+                    yield (!Double.isNaN(d) && d > -129.0 && d < 128.0) ? (byte) (int) d : null;
+                }
+                yield null;
+            }
+            case SHORT -> {
+                if (val instanceof Byte
+                        || val instanceof Short
+                        || val instanceof Integer
+                        || val instanceof Long) {
+                    long l = ((Number) val).longValue();
+                    yield (l >= Short.MIN_VALUE && l <= Short.MAX_VALUE) ? (short) l : null;
+                }
+                if (val instanceof Character c) {
+                    yield c <= Short.MAX_VALUE ? (short) c.charValue() : null;
+                }
+                if (val instanceof Float || val instanceof Double) {
+                    double d = ((Number) val).doubleValue();
+                    yield (!Double.isNaN(d) && d > -32769.0 && d < 32768.0)
+                            ? (short) (int) d
+                            : null;
+                }
+                yield null;
+            }
+            case INT -> {
+                if (val instanceof Byte
+                        || val instanceof Short
+                        || val instanceof Integer
+                        || val instanceof Long) {
+                    long l = ((Number) val).longValue();
+                    yield (l >= Integer.MIN_VALUE && l <= Integer.MAX_VALUE) ? (int) l : null;
+                }
+                if (val instanceof Character c) {
+                    yield (int) c.charValue();
+                }
+                if (val instanceof Float || val instanceof Double) {
+                    double d = ((Number) val).doubleValue();
+                    yield (!Double.isNaN(d) && d > -2147483649.0 && d < 2147483648.0)
+                            ? (int) d
+                            : null;
+                }
+                yield null;
+            }
+            case LONG -> {
+                if (val instanceof Byte
+                        || val instanceof Short
+                        || val instanceof Integer
+                        || val instanceof Long) {
+                    yield ((Number) val).longValue();
+                }
+                if (val instanceof Character c) {
+                    yield (long) c.charValue();
+                }
+                if (val instanceof Float || val instanceof Double) {
+                    double d = ((Number) val).doubleValue();
+                    yield (!Double.isNaN(d) && !Double.isInfinite(d) && d >= -0x1p63 && d < 0x1p63)
+                            ? (long) d
+                            : null;
+                }
+                yield null;
+            }
+            case CHAR -> {
+                if (val instanceof Character c) {
+                    yield c;
+                }
+                if (val instanceof Byte
+                        || val instanceof Short
+                        || val instanceof Integer
+                        || val instanceof Long) {
+                    long l = ((Number) val).longValue();
+                    yield (l >= 0L && l <= Character.MAX_VALUE) ? (char) l : null;
+                }
+                yield null;
+            }
+            default -> null;
+        };
+    }
+
+    /**
+     * Folds {@link HirExpr.ProvenConvert} on constants, identity, sign-extension shift pairs
+     * ({@code ((x << 24) >> 24) -> byte}), and lossless widening prefixes ({@code BIP064-P2}).
+     */
+    static HirExpr tryFoldProvenConvert(HirExpr.ProvenConvert pv) {
+        if (pv.meta().wideningRank() >= 0 || pv.meta().checkedType() != null) {
+            return null;
+        }
+        HirExpr op = HirRewriter.unwrapTransparent(pv.operand());
+        if (op.meta().wideningRank() >= 0 || op.meta().checkedType() != null) {
+            return null;
+        }
+        PrimitiveKind to = pv.targetKind();
+        PrimitiveKind from = op.meta().kind();
+        if (from == to && hasExactPrimitiveStack(op)) {
+            return op;
+        }
+        if (op instanceof HirExpr.Const c) {
+            ExprMeta constMeta = pv.meta().withKind(to).withWideningRank(-1);
+            if (c.value() instanceof Number n) {
+                if (HirPurity.isNumericKind(to)) {
+                    return new HirExpr.Const(convertNumber(n, to), constMeta);
+                }
+                if (to == PrimitiveKind.CHAR) {
+                    return new HirExpr.Const((char) n.intValue(), constMeta);
+                }
+            }
+            if (c.value() instanceof Character ch) {
+                if (HirPurity.isNumericKind(to)) {
+                    return new HirExpr.Const(convertNumber((int) ch.charValue(), to), constMeta);
+                }
+                if (to == PrimitiveKind.CHAR) {
+                    return new HirExpr.Const(ch, constMeta);
+                }
+            }
+            if (c.value() instanceof Boolean b && to == PrimitiveKind.BOOL) {
+                return new HirExpr.Const(b, constMeta);
+            }
+        }
+        // Sign-extension shift-pair elision: ProvenConvert[byte]((x << 24) >> 24) ->
+        // ProvenConvert[byte](x),
+        // ProvenConvert[int]((v << 32) >> 32) -> ProvenConvert[int](v), etc.
+        if ((to == PrimitiveKind.BYTE || to == PrimitiveKind.SHORT || to == PrimitiveKind.INT)
+                && (from == PrimitiveKind.INT || from == PrimitiveKind.LONG)
+                && op instanceof HirExpr.Binary shr
+                && shr.op() == HirExpr.BinaryOp.SHR) {
+            int srcBits = from == PrimitiveKind.LONG ? 64 : 32;
+            int dstBits = to == PrimitiveKind.BYTE ? 8 : (to == PrimitiveKind.SHORT ? 16 : 32);
+            int needed = srcBits - dstBits;
+            if (needed > 0 && constShiftCount(shr.right(), srcBits) == needed) {
+                HirExpr innerLeft = HirRewriter.unwrapTransparent(shr.left());
+                if (innerLeft instanceof HirExpr.Binary shl
+                        && shl.op() == HirExpr.BinaryOp.SHL
+                        && shl.meta().kind() == from
+                        && shl.meta().wideningRank() < 0
+                        && shl.meta().checkedType() == null
+                        && constShiftCount(shl.right(), srcBits) == needed) {
+                    HirExpr raw = shl.left();
+                    if (raw.meta().kind() == from
+                            && raw.meta().wideningRank() < 0
+                            && raw.meta().checkedType() == null) {
+                        return new HirExpr.ProvenConvert(raw, to, pv.meta().withWideningRank(-1));
+                    }
+                }
+            }
+        }
+        // Lossless intermediate integral widening: ProvenConvert[to](ProvenConvert[k1](x: k0))
+        if (op instanceof HirExpr.ProvenConvert inner
+                && inner.meta().wideningRank() < 0
+                && inner.meta().checkedType() == null) {
+            PrimitiveKind k0 = inner.operand().meta().kind();
+            PrimitiveKind k1 = inner.targetKind();
+            boolean losslessIntegral =
+                    (k0 == PrimitiveKind.BYTE
+                                    && (k1 == PrimitiveKind.SHORT
+                                            || k1 == PrimitiveKind.INT
+                                            || k1 == PrimitiveKind.LONG))
+                            || ((k0 == PrimitiveKind.SHORT || k0 == PrimitiveKind.CHAR)
+                                    && (k1 == PrimitiveKind.INT || k1 == PrimitiveKind.LONG))
+                            || (k0 == PrimitiveKind.INT && k1 == PrimitiveKind.LONG);
+            if (losslessIntegral) {
+                if (k0 == to && hasExactPrimitiveStack(inner.operand())) {
+                    return inner.operand();
+                }
+                return new HirExpr.ProvenConvert(
+                        inner.operand(), to, pv.meta().withWideningRank(-1));
+            }
+        }
+        return null;
+    }
+
+    private static int constShiftCount(HirExpr expr, int width) {
+        HirExpr u = HirRewriter.unwrapTransparent(expr);
+        if (u instanceof HirExpr.Const c && c.value() instanceof Number n) {
+            return width == 64 ? (int) (n.longValue() & 63L) : (n.intValue() & 31);
+        }
+        return -1;
+    }
+
+    static IntBounds localIntBounds(HirExpr expr, int depth) {
+        if (expr == null) {
+            return null;
+        }
+        HirExpr u = HirRewriter.unwrapTransparent(expr);
+        PrimitiveKind kind = u.meta().kind();
+        if (!IntBounds.isDiscreteIntegral(kind)) {
+            return null;
+        }
+        if (u.meta().bounds() != null) {
+            return u.meta().bounds();
+        }
+        if (depth > 8) {
+            return IntBounds.full(kind);
+        }
+        if (u instanceof HirExpr.Const c) {
+            if (c.value() instanceof Number n) {
+                return IntBounds.exact(n.longValue());
+            }
+            if (c.value() instanceof Character ch) {
+                return IntBounds.exact(ch.charValue());
+            }
+        }
+        if (u instanceof HirExpr.ProvenConvert pv && pv.meta().wideningRank() < 0) {
+            PrimitiveKind sk = pv.operand().meta().kind();
+            if (IntBounds.isDiscreteIntegral(sk)) {
+                IntBounds ob = localIntBounds(pv.operand(), depth + 1);
+                if (ob != null) {
+                    return IntBounds.convert(ob, sk, kind);
+                }
+            }
+        }
+        if (u instanceof HirExpr.Convert cv && cv.meta().wideningRank() < 0) {
+            if (cv.isChecked()) {
+                return IntBounds.full(kind);
+            }
+            PrimitiveKind sk = cv.operand().meta().kind();
+            if (IntBounds.isDiscreteIntegral(sk)) {
+                IntBounds ob = localIntBounds(cv.operand(), depth + 1);
+                if (ob != null) {
+                    return IntBounds.convert(ob, sk, kind);
+                }
+            }
+        }
+        if (u instanceof HirExpr.Widen w && w.meta().wideningRank() < 0) {
+            PrimitiveKind sk = w.operand().meta().kind();
+            if (IntBounds.isDiscreteIntegral(sk)) {
+                IntBounds ob = localIntBounds(w.operand(), depth + 1);
+                if (ob != null) {
+                    return IntBounds.convert(ob, sk, kind);
+                }
+            }
+        }
+        if (u instanceof HirExpr.Binary b
+                && b.meta().checkedType() == null
+                && b.meta().wideningRank() < 0
+                && (kind == PrimitiveKind.INT || kind == PrimitiveKind.LONG)
+                && b.left().meta().kind() == kind
+                && IntBounds.isDiscreteIntegral(b.right().meta().kind())) {
+            IntBounds lb = localIntBounds(b.left(), depth + 1);
+            IntBounds rb = localIntBounds(b.right(), depth + 1);
+            if (lb != null && rb != null) {
+                IntBounds res =
+                        switch (b.op()) {
+                            case BIT_AND -> IntBounds.bitAnd(lb, rb, kind);
+                            case BIT_OR -> IntBounds.bitOr(lb, rb, kind);
+                            case BIT_XOR -> IntBounds.bitXor(lb, rb, kind);
+                            case SHL -> IntBounds.shl(lb, rb, kind);
+                            case SHR -> IntBounds.shr(lb, rb, kind);
+                            case USHR -> IntBounds.ushr(lb, rb, kind);
+                            case ADD -> IntBounds.add(lb, rb, kind);
+                            case SUB -> IntBounds.sub(lb, rb, kind);
+                            case MOD -> IntBounds.floorMod(lb, rb, kind);
+                            default -> IntBounds.full(kind);
+                        };
+                if (res != null) {
+                    return res;
+                }
+            }
+        }
+        return IntBounds.full(kind);
+    }
+
     private static boolean hasExactPrimitiveStack(HirExpr expr) {
         return expr instanceof HirExpr.Const
                 || expr instanceof HirExpr.VarRead
                 || expr instanceof HirExpr.Binary
                 || expr instanceof HirExpr.Unary
                 || expr instanceof HirExpr.Convert
+                || expr instanceof HirExpr.ProvenConvert
                 || expr instanceof HirExpr.Widen
                 || expr instanceof HirExpr.If;
     }

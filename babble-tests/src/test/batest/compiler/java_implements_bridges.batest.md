@@ -399,7 +399,7 @@ assert(IsPos().test(1.5) and not IsPos().test(-0.5))
 class LongInc (d:int)
   (def applyAsLong (fn-ref LongInc.applyAsLong))
   fn LongInc.applyAsLong (x:obj) -> int {pure unique}
-    (+:int (call name(int) (as var(x) long|long|)) var(d))
+    (+:int (convert.checked[int] (as var(x) long|long|)) var(d))
 ```
 
 ```hir
@@ -407,7 +407,7 @@ class LongInc (d:int)
 class LongInc (d:int)
   (def applyAsLong (fn-ref LongInc.applyAsLong))
   fn LongInc.applyAsLong (x:obj) -> int {pure unique}
-    (+:int (call name(int) (as var(x) long|long|)) var(d))
+    (+:int (convert.checked[int] (as var(x) long|long|)) var(d))
 ```
 
 ## Case 12

@@ -1753,4 +1753,12 @@ final class AxiomData {
     static Type resolveStandaloneType(BabbleParser.TypeContext ctx, ErrorSink errors) {
         return AxiomBuiltinParser.resolveStandaloneType(ctx, errors);
     }
+
+    /**
+     * Parses a {@code builtins.ba} Babble-name axiom ({@code fn ...} or {@code overload (fn ..., fn
+     * ...)}) into a {@link Type.Function} or {@link Type.Overloaded}.
+     */
+    static Type parseBabbleBuiltinAxiom(BabbleParser.AxiomExpressionContext ctx, ErrorSink errors) {
+        return AxiomBuiltinParser.parseBabbleBuiltinAxiom(ctx, errors);
+    }
 }

@@ -57,7 +57,7 @@ public final class BuiltinAxioms {
 
     private final boolean loadFromClasspath;
     private final AxiomData.AxiomTable fixedTable;
-    private final Map<String, Type.Function> fixedBuiltins;
+    private final Map<String, Type> fixedBuiltins;
     private final Map<String, AxiomData.AxiomTable> packageCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> nullMarkedCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Boolean> immutableCache = new ConcurrentHashMap<>();
@@ -67,7 +67,7 @@ public final class BuiltinAxioms {
     private final Map<Class<?>, Boolean> curatedSupertypeViolationCache = new ConcurrentHashMap<>();
     private final Map<Class<?>, Optional<AxiomData.MemberAxiom>> retainedCallbackContractCache =
             new ConcurrentHashMap<>();
-    private volatile Map<String, Type.Function> builtinsCache;
+    private volatile Map<String, Type> builtinsCache;
     private volatile Set<Type.Function> builtinFnSet;
     private volatile AnnotationStubs annotationStubs;
 
@@ -80,7 +80,7 @@ public final class BuiltinAxioms {
     private BuiltinAxioms(
             boolean loadFromClasspath,
             AxiomData.AxiomTable fixedTable,
-            Map<String, Type.Function> fixedBuiltins) {
+            Map<String, Type> fixedBuiltins) {
         this.loadFromClasspath = loadFromClasspath;
         this.fixedTable = fixedTable;
         this.fixedBuiltins = fixedBuiltins;
@@ -132,7 +132,7 @@ public final class BuiltinAxioms {
     /** Builds a standalone {@link BuiltinAxioms} from Babble axiom source text. */
     @TestOnly
     public static BuiltinAxioms fromSource(String source, String sourceName) {
-        Map<String, Type.Function> builtins = new LinkedHashMap<>();
+        Map<String, Type> builtins = new LinkedHashMap<>();
         AxiomData.AxiomTable table = parseAxiomFile(source, sourceName, true, builtins);
         return new BuiltinAxioms(false, table, Collections.unmodifiableMap(builtins));
     }
@@ -657,15 +657,18 @@ public final class BuiltinAxioms {
         return !supMutRecv && subMutRecv;
     }
 
-    /** Built-in Babble function signatures from {@code builtins.ba} (empty when {@link #EMPTY}). */
-    public Map<String, Type.Function> builtins() {
+    /**
+     * Built-in Babble function and overload signatures from {@code builtins.ba} (empty when {@link
+     * #EMPTY}).
+     */
+    public Map<String, Type> builtins() {
         if (this == EMPTY) {
             return Map.of();
         }
         if (!loadFromClasspath) {
             return fixedBuiltins != null ? fixedBuiltins : Map.of();
         }
-        Map<String, Type.Function> cached = builtinsCache;
+        Map<String, Type> cached = builtinsCache;
         if (cached != null) {
             return cached;
         }
@@ -676,7 +679,7 @@ public final class BuiltinAxioms {
             }
             String resourcePath = AXIOMS_RESOURCE_ROOT + "builtins.ba";
             ClassLoader cl = BuiltinAxioms.class.getClassLoader();
-            Map<String, Type.Function> loaded = new LinkedHashMap<>();
+            Map<String, Type> loaded = new LinkedHashMap<>();
             try (InputStream in =
                     cl != null
                             ? cl.getResourceAsStream(resourcePath)
@@ -689,9 +692,15 @@ public final class BuiltinAxioms {
                 throw new IllegalStateException(
                         "Failed to read built-in axioms resource " + resourcePath, e);
             }
-            Map<String, Type.Function> unmod = Collections.unmodifiableMap(loaded);
+            Map<String, Type> unmod = Collections.unmodifiableMap(loaded);
             Set<Type.Function> idSet = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-            idSet.addAll(unmod.values());
+            for (Type t : unmod.values()) {
+                if (t instanceof Type.Function f) {
+                    idSet.add(f);
+                } else if (t instanceof Type.Overloaded ov) {
+                    idSet.addAll(ov.alternatives());
+                }
+            }
             builtinFnSet = idSet;
             builtinsCache = unmod;
             return unmod;
@@ -704,7 +713,18 @@ public final class BuiltinAxioms {
             return false;
         }
         if (!loadFromClasspath) {
-            return fixedBuiltins != null && fixedBuiltins.containsValue(fn);
+            if (fixedBuiltins == null) {
+                return false;
+            }
+            for (Type t : fixedBuiltins.values()) {
+                if (t == fn) {
+                    return true;
+                }
+                if (t instanceof Type.Overloaded ov && ov.alternatives().contains(fn)) {
+                    return true;
+                }
+            }
+            return false;
         }
         if (builtinFnSet == null) {
             builtins();
@@ -763,7 +783,7 @@ public final class BuiltinAxioms {
             String source,
             String sourceName,
             boolean curated,
-            Map<String, Type.Function> babbleBuiltinsOut) {
+            Map<String, Type> babbleBuiltinsOut) {
         BabbleParser.FileContext file;
         try {
             file = BabbleScriptEngine.parseSource(source, sourceName);
@@ -783,24 +803,16 @@ public final class BuiltinAxioms {
                 sink.report("Expected axiom declaration", expr);
                 continue;
             }
-            if (AxiomData.isBabbleFunctionAxiom(ax)) {
+            if (AxiomData.isBabbleNameAxiom(ax)) {
                 String bName = AxiomData.babbleName(ax);
-                Type.Function fn =
-                        AxiomData.parseBabbleAxiomFunction(
-                                ax, t -> AxiomData.resolveStandaloneType(t, sink), sink);
-                if (fn != null && babbleBuiltinsOut != null) {
+                Type bt = AxiomData.parseBabbleBuiltinAxiom(ax, sink);
+                if (bt != null && babbleBuiltinsOut != null) {
                     if (babbleBuiltinsOut.containsKey(bName)) {
                         sink.report("Duplicate built-in axiom: " + bName, ax);
                     } else {
-                        babbleBuiltinsOut.put(bName, fn);
+                        babbleBuiltinsOut.put(bName, bt);
                     }
                 }
-                continue;
-            }
-            if (AxiomData.isBabbleValueAxiom(ax)) {
-                sink.report(
-                        "Built-in prelude axiom must be a function: " + AxiomData.babbleName(ax),
-                        ax);
                 continue;
             }
             AxiomData.ParsedAxiom parsed = AxiomData.parse(ax, null, curated, sink);

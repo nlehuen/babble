@@ -39,7 +39,7 @@ assert(res.count == 10 and Plain(7).k == 7)
 ```hir
 ;; hir -O0 fn=merge
 fn merge (a:obj, b:obj, v:obj) -> obj {pure}
-  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (call name(int) (get-field var(v).x))))
+  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (convert.checked[int] (get-field var(v).x))))
   (set c (+:int var(c) 1:int))
   (record-new Holder (get-field var(a).items) var(c))
 ```
@@ -47,7 +47,7 @@ fn merge (a:obj, b:obj, v:obj) -> obj {pure}
 ```hir
 ;; hir -O1 fn=merge
 fn merge (a:obj, b:obj, v:obj) -> obj {pure}
-  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (call name(int) (get-field var(v).x))))
+  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (convert.checked[int] (get-field var(v).x))))
   (set c (+:int var(c) 1:int))
   (record-reuse var(a) Holder (get-field var(a).items) var(c))
 ```
@@ -55,7 +55,7 @@ fn merge (a:obj, b:obj, v:obj) -> obj {pure}
 ```hir
 ;; hir -O2 fn=merge
 fn merge (a:obj, b:obj, v:obj) -> obj {pure}
-  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (call name(int) (get-field var(v).x))))
+  (def c (+:int (+:int (get-field var(a).count) (get-field var(b).count)) (convert.checked[int] (get-field var(v).x))))
   (set c (+:int var(c) 1:int))
   (record-reuse var(a) Holder (get-field var(a).items) var(c))
 ```

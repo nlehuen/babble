@@ -98,9 +98,9 @@ class C
   (def a (fn-ref C.a))
   (def b (fn-ref C.b))
   fn C.a (x:obj) -> int {pure unique}
-    (if (is var(x) int) (block (narrow.is[int] var(x))) (block (call name(int) var(x))))
+    (if (is var(x) int) (block (narrow.is[int] var(x))) (block (convert.checked[int] var(x))))
   fn C.b (x:obj) -> double {nothrow unique}
-    (if (is var(x) int) (block (call name(double) (narrow.is[int] var(x)))) (block var(x)))
+    (if (is var(x) int) (block (proven-convert[double] (narrow.is[int] var(x)))) (block var(x)))
 ```
 
 ```hir
@@ -109,9 +109,9 @@ class C
   (def a (fn-ref C.a))
   (def b (fn-ref C.b))
   fn C.a (x:obj) -> int {pure unique}
-    (if (is var(x) int) (narrow.is[int] var(x)) (call name(int) var(x)))
+    (if (is var(x) int) (narrow.is[int] var(x)) (convert.checked[int] var(x)))
   fn C.b (x:obj) -> double {nothrow unique}
-    (if (is var(x) int) (call name(double) (narrow.is[int] var(x))) var(x))
+    (if (is var(x) int) (proven-convert[double] (narrow.is[int] var(x))) var(x))
 ```
 
 ```hir
@@ -120,9 +120,9 @@ class C
   (def a (fn-ref C.a))
   (def b (fn-ref C.b))
   fn C.a (x:obj) -> int {pure unique}
-    (if (is var(x) int) (narrow.is[int] var(x)) (call name(int) var(x)))
+    (if (is var(x) int) (narrow.is[int] var(x)) (convert.checked[int] var(x)))
   fn C.b (x:obj) -> double {nothrow unique}
-    (if (is var(x) int) (call name(double) (narrow.is[int] var(x))) var(x))
+    (if (is var(x) int) (proven-convert[double] (narrow.is[int] var(x))) var(x))
 ```
 
 ## Optional union bridge null-guard adaptation into primitive double and default float
@@ -141,7 +141,7 @@ assert(u.f() == 11.5 and u.f(3) == 4.5)
 class C
   (def f (fn-ref C.f))
   fn C.f (x:double=10.0:double, fl:float=1.5:float) -> double {nothrow unique}
-    (+:double var(x) (call name(double) var(fl)))
+    (+:double var(x) (proven-convert[double] var(fl)))
 ```
 
 ```hir
@@ -149,7 +149,7 @@ class C
 class C
   (def f (fn-ref C.f))
   fn C.f (x:double=10.0:double, fl:float=1.5:float) -> double {nothrow unique}
-    (+:double var(x) (call name(double) var(fl)))
+    (+:double var(x) (proven-convert[double] var(fl)))
 ```
 
 ## Optional union bridge null-guard adaptation and non-optional boxed widening into nullable double
@@ -228,21 +228,21 @@ assert(s == 44)
 ;; hir -O0 top-level
 top-level:
   (def s 0:int)
-  (for b in (array-new OF (call name(byte) 1:int) (call name(byte) 2:int))
+  (for b in (array-new OF (convert.checked[byte] 1:int) (convert.checked[byte] 2:int))
     (block
-      (set-name s += (call name(int) var(b)))))
+      (set-name s += (proven-convert[int] var(b)))))
   (for z in (array-new OF true:bool false:bool true:bool)
     (block
       (if var(z) (box (block (set-name s += 10:int))))))
-  (for sh in (array-new OF (call name(short) 3:int) (call name(short) 4:int))
+  (for sh in (array-new OF (convert.checked[short] 3:int) (convert.checked[short] 4:int))
     (block
-      (set-name s += (call name(int) var(sh)))))
+      (set-name s += (proven-convert[int] var(sh)))))
   (for l in (array-new OF 5:long 6:long)
     (block
-      (set-name s += (call name(int) var(l)))))
+      (set-name s += (convert.checked[int] var(l)))))
   (for f in (array-new OF 1.0:float 2.0:float)
     (block
-      (set-name s += (call name(int) var(f)))))
+      (set-name s += (convert.checked[int] var(f)))))
   (call name(assert) (==:bool name(s) 44:int))
 ```
 
@@ -250,21 +250,21 @@ top-level:
 ;; hir -O1 top-level
 top-level:
   (def s 0:int)
-  (for b in (array-new OF (call name(byte) 1:int) (call name(byte) 2:int))
+  (for b in (array-new OF 1:byte 2:byte)
     (block
-      (set-name s += (call name(int) var(b)))))
+      (set-name s += (proven-convert[int] var(b)))))
   (for z in (array-new OF true:bool false:bool true:bool)
     (block
       (if var(z) (box (set-name s += 10:int)))))
-  (for sh in (array-new OF (call name(short) 3:int) (call name(short) 4:int))
+  (for sh in (array-new OF 3:short 4:short)
     (block
-      (set-name s += (call name(int) var(sh)))))
+      (set-name s += (proven-convert[int] var(sh)))))
   (for l in (array-new OF 5:long 6:long)
     (block
-      (set-name s += (call name(int) var(l)))))
+      (set-name s += (convert.checked[int] var(l)))))
   (for f in (array-new OF 1.0:float 2.0:float)
     (block
-      (set-name s += (call name(int) var(f)))))
+      (set-name s += (convert.checked[int] var(f)))))
   (call name(assert) (==:bool name(s) 44:int))
 ```
 
@@ -272,21 +272,21 @@ top-level:
 ;; hir -O2 top-level
 top-level:
   (def s 0:int)
-  (for b in (array-new OF (call name(byte) 1:int) (call name(byte) 2:int))
+  (for b in (array-new OF 1:byte 2:byte)
     (block
-      (set-name s += (call name(int) var(b)))))
+      (set-name s += (proven-convert[int] var(b)))))
   (for z in (array-new OF true:bool false:bool true:bool)
     (block
       (if var(z) (box (set-name s += 10:int)))))
-  (for sh in (array-new OF (call name(short) 3:int) (call name(short) 4:int))
+  (for sh in (array-new OF 3:short 4:short)
     (block
-      (set-name s += (call name(int) var(sh)))))
+      (set-name s += (proven-convert[int] var(sh)))))
   (for l in (array-new OF 5:long 6:long)
     (block
-      (set-name s += (call name(int) var(l)))))
+      (set-name s += (convert.checked[int] var(l)))))
   (for f in (array-new OF 1.0:float 2.0:float)
     (block
-      (set-name s += (call name(int) var(f)))))
+      (set-name s += (convert.checked[int] var(f)))))
   (call name(assert) (==:bool name(s) 44:int))
 ```
 
@@ -302,18 +302,18 @@ assert(s == 71)
 ```
 
 ```hir
-;; hir -O0,-O1 top-level
+;; hir -O0 top-level
 top-level:
   (def s 0:int)
   (for z in (array-new OF true:bool)
     (block
       (def g#1 (fn-ref g#1))
       (set-name s += (call-fn g#1))))
-  (for b in (array-new OF (call name(byte) 2:int))
+  (for b in (array-new OF (convert.checked[byte] 2:int))
     (block
       (def g#2 (fn-ref g#2))
       (set-name s += (call-fn g#2))))
-  (for h in (array-new OF (call name(short) 3:int))
+  (for h in (array-new OF (convert.checked[short] 3:int))
     (block
       (def g#3 (fn-ref g#3))
       (set-name s += (call-fn g#3))))
@@ -325,18 +325,18 @@ top-level:
 ```
 
 ```hir
-;; hir -O2 top-level
+;; hir -O1,-O2 top-level
 top-level:
   (def s 0:int)
   (for z in (array-new OF true:bool)
     (block
       (def g#1 (fn-ref g#1))
       (set-name s += (call-fn g#1))))
-  (for b in (array-new OF (call name(byte) 2:int))
+  (for b in (array-new OF 2:byte)
     (block
       (def g#2 (fn-ref g#2))
       (set-name s += (call-fn g#2))))
-  (for h in (array-new OF (call name(short) 3:int))
+  (for h in (array-new OF 3:short)
     (block
       (def g#3 (fn-ref g#3))
       (set-name s += (call-fn g#3))))
@@ -417,23 +417,23 @@ assert(ab.get(1) == byte(2) and as_.get(0) == short(3) and af.get(1) == 2.5f and
 ```
 
 ```hir
-;; hir -O0,-O1 top-level
+;; hir -O0 top-level
 top-level:
-  (def ab (array-new FROM (call (select core-col(list).of) (call name(byte) 1:int) (call name(byte) 2:int))))
-  (def as_ (array-new FROM (call (select core-col(list).of) (call name(short) 3:int) (call name(short) 4:int))))
+  (def ab (array-new FROM (call (select core-col(list).of) (convert.checked[byte] 1:int) (convert.checked[byte] 2:int))))
+  (def as_ (array-new FROM (call (select core-col(list).of) (convert.checked[short] 3:int) (convert.checked[short] 4:int))))
   (def af (array-new FROM (call (select core-col(list).of) 1.5:float 2.5:float)))
   (def az (array-new FROM (call (select core-col(list).of) true:bool false:bool)))
   (def ac (array-new FROM (call (select core-col(list).of) 'x' 'y')))
-  (call name(assert) (and (and (and (and (==:bool (array-op GET name(ab) 1:int) (call name(byte) 2:int)) (==:bool (array-op GET name(as_) 0:int) (call name(short) 3:int))) (==:bool (array-op GET name(af) 1:int) 2.5:float)) (array-op GET name(az) 0:int)) (==:bool (array-op GET name(ac) 1:int) 'y')))
+  (call name(assert) (and (and (and (and (==:bool (array-op GET name(ab) 1:int) (convert.checked[byte] 2:int)) (==:bool (array-op GET name(as_) 0:int) (convert.checked[short] 3:int))) (==:bool (array-op GET name(af) 1:int) 2.5:float)) (array-op GET name(az) 0:int)) (==:bool (array-op GET name(ac) 1:int) 'y')))
 ```
 
 ```hir
-;; hir -O2 top-level
+;; hir -O1,-O2 top-level
 top-level:
-  (def ab (array-new FROM (call (select core-col(list).of) (call name(byte) 1:int) (call name(byte) 2:int))))
-  (def as_ (array-new FROM (call (select core-col(list).of) (call name(short) 3:int) (call name(short) 4:int))))
+  (def ab (array-new FROM (call (select core-col(list).of) 1:byte 2:byte)))
+  (def as_ (array-new FROM (call (select core-col(list).of) 3:short 4:short)))
   (def af (array-new FROM (call (select core-col(list).of) 1.5:float 2.5:float)))
   (def az (array-new FROM (call (select core-col(list).of) true:bool false:bool)))
   (def ac (array-new FROM (call (select core-col(list).of) 'x' 'y')))
-  (call name(assert) (and (and (and (and (==:bool (array-op GET name(ab) 1:int) (call name(byte) 2:int)) (==:bool (array-op GET name(as_) 0:int) (call name(short) 3:int))) (==:bool (array-op GET name(af) 1:int) 2.5:float)) (array-op GET name(az) 0:int)) (==:bool (array-op GET name(ac) 1:int) 'y')))
+  (call name(assert) (and (and (and (and (==:bool (array-op GET name(ab) 1:int) 2:byte) (==:bool (array-op GET name(as_) 0:int) 3:short)) (==:bool (array-op GET name(af) 1:int) 2.5:float)) (array-op GET name(az) 0:int)) (==:bool (array-op GET name(ac) 1:int) 'y')))
 ```

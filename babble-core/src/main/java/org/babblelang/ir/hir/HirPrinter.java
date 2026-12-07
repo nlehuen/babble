@@ -672,10 +672,17 @@ public final class HirPrinter {
                     sb.append("(box ");
                 } else if (cv.operand().meta().kind() == PrimitiveKind.NONE) {
                     sb.append("(unbox[").append(kindTag(cv.targetKind())).append("] ");
+                } else if (cv.isChecked()) {
+                    sb.append("(convert.checked[").append(kindTag(cv.targetKind())).append("] ");
                 } else {
                     sb.append("(convert[").append(kindTag(cv.targetKind())).append("] ");
                 }
                 printExpr(sb, cv.operand(), depth + 1);
+                sb.append(')');
+            }
+            case HirExpr.ProvenConvert pv -> {
+                sb.append("(proven-convert[").append(kindTag(pv.targetKind())).append("] ");
+                printExpr(sb, pv.operand(), depth + 1);
                 sb.append(')');
             }
             case HirExpr.Widen w -> {

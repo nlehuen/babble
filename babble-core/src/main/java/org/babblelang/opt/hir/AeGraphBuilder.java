@@ -209,6 +209,7 @@ final class AeGraphBuilder {
                     case HirExpr.Logic l -> controlFlow.visitLogic(l, state);
                     case HirExpr.SafeCall sc -> controlFlow.visitSafeCall(sc, state);
                     case HirExpr.Convert cv -> visitConvert(cv, state);
+                    case HirExpr.ProvenConvert pv -> visitProvenConvert(pv, state);
                     case HirExpr.Widen w -> visitWiden(w, state);
                     case HirExpr.As a -> visitAs(a, state);
                     case HirExpr.Narrow n -> visitNarrow(n, state);
@@ -435,20 +436,55 @@ final class AeGraphBuilder {
 
     private Res visitConvert(HirExpr.Convert cv, AeGraphState state) {
         Res op = visit(cv.operand(), state);
-        HirExpr.Convert cur =
-                op.expr() != cv.operand()
-                        ? new HirExpr.Convert(op.expr(), cv.targetKind(), cv.meta())
-                        : cv;
+        HirExpr.Convert cur = op.expr() != cv.operand() ? cv.withOperand(op.expr()) : cv;
         HirExpr folded = HirConstFolder.tryFoldConvert(cur);
         if (folded != null) {
             rewrites[0]++;
             return visit(folded, state);
         }
         IrEffect eff = fx.shallowEffectOf(cur);
-        if (cur.meta().checkedType() == null
+        if (!cur.isChecked()
+                && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
                 && !state.graph.overBudget()) {
             ENode node = ENode.convert(cur.targetKind(), op.operandValId());
+            return finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    HirENodeSupport.opCost(ENode.Op.CONVERT) + op.exprCost(),
+                    op.maxLeafId(),
+                    state,
+                    true,
+                    true);
+        }
+        noteEffect(eff, state);
+        return freshOpaqueRes(cur, cur.meta().kind(), false, state);
+    }
+
+    private Res visitProvenConvert(HirExpr.ProvenConvert pv, AeGraphState state) {
+        Res op = visit(pv.operand(), state);
+        HirExpr.ProvenConvert cur =
+                op.expr() != pv.operand()
+                        ? new HirExpr.ProvenConvert(op.expr(), pv.targetKind(), pv.meta())
+                        : pv;
+        HirExpr folded = HirConstFolder.tryFoldProvenConvert(cur);
+        if (folded != null) {
+            rewrites[0]++;
+            return visit(folded, state);
+        }
+        IrEffect eff = fx.shallowEffectOf(cur);
+        PrimitiveKind from = cur.operand().meta().kind();
+        PrimitiveKind to = cur.targetKind();
+        int fr = from.numericRank();
+        int tr = to.numericRank();
+        if (fr >= 0
+                && tr >= 0
+                && fr <= tr
+                && cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && !state.graph.overBudget()) {
+            ENode node = ENode.convert(to, op.operandValId());
             return finishAeGraphNode(
                     cur,
                     node,

@@ -30,9 +30,9 @@ fn run (b:byte, sh:short, s:obj) -> int {io}
       (def $try2
         (try
           (block
-            (call name(short) (call-fn parse var(s))))
+            (convert.checked[short] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            (call name(short) 1:int))))
+            (convert.checked[short] 1:int))))
       (call-fn addSh var($try1) var($try2))))
   (def r2
     (block
@@ -57,9 +57,9 @@ fn run (b:byte, sh:short, s:obj) -> int {io}
       (def $try2
         (try
           (block
-            (call name(short) (call-fn parse var(s))))
+            (convert.checked[short] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            (call name(short) 1:int))))
+            1:short)))
       (call-fn addSh var($try1) var($try2))))
   (def r2
     (block
@@ -84,9 +84,9 @@ fn run (b:byte, sh:short, s:obj) -> int {io}
       (def $try2
         (try
           (block
-            (call name(short) (call-fn parse var(s))))
+            (convert.checked[short] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
-            (call name(short) 1:int))))
+            1:short)))
       (call-fn addSh var($try1) var($try2))))
   (def r2
     (block
@@ -118,7 +118,7 @@ fn run (n:int, s:obj) -> long {io}
     (def $try1
       (try
         (block
-          (call name(long) (call-fn parse var(s))))
+          (proven-convert[long] (call-fn parse var(s))))
         (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           1:long)))
     (+:long var($try0) var($try1)))
@@ -132,7 +132,7 @@ fn run (n:int, s:obj) -> long {io}
     (def $try1
       (try
         (block
-          (call name(long) (call-fn parse var(s))))
+          (proven-convert[long] (call-fn parse var(s))))
         (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           1:long)))
     (+:long var($try0) var($try1)))
@@ -146,7 +146,7 @@ fn run (n:int, s:obj) -> long {io}
     (def $try1
       (try
         (block
-          (call name(long) (call-fn parse var(s))))
+          (proven-convert[long] (call-fn parse var(s))))
         (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
           1:long)))
     (+:long var($try0) var($try1)))
@@ -172,7 +172,7 @@ fn run (n:int, s:obj) -> double {io}
       (def $try1
         (try
           (block
-            (call name(float) (call-fn parse var(s))))
+            (proven-convert[float] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             1.0:float)))
       (+:float var($try0) var($try1))))
@@ -182,11 +182,11 @@ fn run (n:int, s:obj) -> double {io}
       (def $try3
         (try
           (block
-            (call name(double) (call-fn parse var(s))))
+            (proven-convert[double] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             1.0:double)))
       (+:double var($try2) var($try3))))
-  (+:double (call name(double) var(r4)) var(r5))
+  (+:double (proven-convert[double] var(r4)) var(r5))
 ```
 
 ```hir
@@ -198,7 +198,7 @@ fn run (n:int, s:obj) -> double {io}
       (def $try1
         (try
           (block
-            (call name(float) (call-fn parse var(s))))
+            (proven-convert[float] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             1.0:float)))
       (+:float var($try0) var($try1))))
@@ -208,11 +208,11 @@ fn run (n:int, s:obj) -> double {io}
       (def $try3
         (try
           (block
-            (call name(double) (call-fn parse var(s))))
+            (proven-convert[double] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             1.0:double)))
       (+:double var($try2) var($try3))))
-  (+:double (call name(double) var(r4)) var(r5))
+  (+:double (proven-convert[double] var(r4)) var(r5))
 ```
 
 ```hir
@@ -224,7 +224,7 @@ fn run (n:int, s:obj) -> double {io}
       (def $try1
         (try
           (block
-            (call name(float) (call-fn parse var(s))))
+            (proven-convert[float] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             1.0:float)))
       (+:float var($try0) var($try1))))
@@ -234,11 +234,11 @@ fn run (n:int, s:obj) -> double {io}
       (def $try3
         (try
           (block
-            (call name(double) (call-fn parse var(s))))
+            (proven-convert[double] (call-fn parse var(s))))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException|org.babblelang.runtime.jvm.BabbleException
             1.0:double)))
       (+:double var($try2) var($try3))))
-  (+:double (call name(double) var(r4)) var(r5))
+  (+:double (proven-convert[double] var(r4)) var(r5))
 ```
 
 ## Control-flow containsTry: If (cond, then, else)

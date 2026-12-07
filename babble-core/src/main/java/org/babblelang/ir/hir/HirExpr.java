@@ -82,6 +82,7 @@ public sealed interface HirExpr
                 HirExpr.Freeze,
                 HirExpr.Narrow,
                 HirExpr.Convert,
+                HirExpr.ProvenConvert,
                 HirExpr.Widen,
                 HirExpr.Literally {
 
@@ -1171,12 +1172,24 @@ public sealed interface HirExpr
     record EnumConstRef(
             HirExpr receiver,
             int classId,
+            String externalEnumJvmName,
             String typeId,
             String enumName,
             String constantName,
             int ordinal,
             ExprMeta meta)
-            implements HirExpr {}
+            implements HirExpr {
+        public EnumConstRef(
+                HirExpr receiver,
+                int classId,
+                String typeId,
+                String enumName,
+                String constantName,
+                int ordinal,
+                ExprMeta meta) {
+            this(receiver, classId, null, typeId, enumName, constantName, ordinal, meta);
+        }
+    }
 
     /** Built-in target-neutral Babble {@code enum} operations ({@code BIP056-D5}, {@code D11}). */
     enum EnumOpKind {
@@ -1341,8 +1354,39 @@ public sealed interface HirExpr
             HirExpr operand, NarrowKind narrowKind, int guardId, String targetDesc, ExprMeta meta)
             implements HirExpr {}
 
-    /** Explicit boxing, unboxing, or primitive kind conversion ({@code BIP039-D4}). */
-    record Convert(HirExpr operand, PrimitiveKind targetKind, ExprMeta meta) implements HirExpr {}
+    /**
+     * Explicit boxing, unboxing, primitive widening, or range-checked scalar conversion ({@code
+     * BIP039-D4}, {@code BIP064-P2}).
+     *
+     * <p>When {@code checkedArgText != null}, represents an explicit narrowing conversion call
+     * (e.g. {@code byte(v: int)}) that performs an unboxed range check at runtime and throws {@code
+     * Out of the <type> range: <detail>} if out of bounds.
+     */
+    record Convert(HirExpr operand, PrimitiveKind targetKind, String checkedArgText, ExprMeta meta)
+            implements HirExpr {
+        public Convert(HirExpr operand, PrimitiveKind targetKind, ExprMeta meta) {
+            this(operand, targetKind, null, meta);
+        }
+
+        public boolean isChecked() {
+            return checkedArgText != null;
+        }
+
+        public Convert withOperand(HirExpr newOperand) {
+            return new Convert(newOperand, targetKind, checkedArgText, meta);
+        }
+
+        public Convert withMeta(ExprMeta newMeta) {
+            return new Convert(operand, targetKind, checkedArgText, newMeta);
+        }
+    }
+
+    /**
+     * Statically proven infallible ({@code pure nothrow}) conversion between two concrete {@link
+     * PrimitiveKind}s ({@code BIP064-P2}).
+     */
+    record ProvenConvert(HirExpr operand, PrimitiveKind targetKind, ExprMeta meta)
+            implements HirExpr {}
 
     /**
      * Explicit numeric widening to target rank {@code 1..5} (short, int, long, float, double)

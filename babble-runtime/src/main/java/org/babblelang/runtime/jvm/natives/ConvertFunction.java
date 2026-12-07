@@ -314,6 +314,158 @@ public final class ConvertFunction implements Callable {
         return ErrorFormat.format(value);
     }
 
+    // ---------------------------------------------------------------- unboxed checked primitive
+    // conversions (BIP064-P2)
+
+    private static BabbleException outOfRange(String typeName, Object boxedValue, String text) {
+        return new BabbleException(
+                "Out of the " + typeName + " range: " + rangeDetail(boxedValue, text));
+    }
+
+    public static byte checkShortToByte(short value, String text) {
+        if (value < Byte.MIN_VALUE || value > Byte.MAX_VALUE) {
+            throw outOfRange("byte", value, text);
+        }
+        return (byte) value;
+    }
+
+    public static byte checkIntToByte(int value, String text) {
+        if (value < Byte.MIN_VALUE || value > Byte.MAX_VALUE) {
+            throw outOfRange("byte", value, text);
+        }
+        return (byte) value;
+    }
+
+    public static byte checkLongToByte(long value, String text) {
+        if (value < Byte.MIN_VALUE || value > Byte.MAX_VALUE) {
+            throw outOfRange("byte", value, text);
+        }
+        return (byte) value;
+    }
+
+    public static byte checkCharToByte(char value, String text) {
+        if (value > Byte.MAX_VALUE) {
+            throw outOfRange("byte", value, text);
+        }
+        return (byte) value;
+    }
+
+    public static byte checkFloatToByte(float value, String text) {
+        double d = value;
+        if (Double.isNaN(d) || d >= 128.0 || d <= -129.0) {
+            throw outOfRange("byte", value, text);
+        }
+        return (byte) (int) d;
+    }
+
+    public static byte checkDoubleToByte(double value, String text) {
+        if (Double.isNaN(value) || value >= 128.0 || value <= -129.0) {
+            throw outOfRange("byte", value, text);
+        }
+        return (byte) (int) value;
+    }
+
+    public static short checkIntToShort(int value, String text) {
+        if (value < Short.MIN_VALUE || value > Short.MAX_VALUE) {
+            throw outOfRange("short", value, text);
+        }
+        return (short) value;
+    }
+
+    public static short checkLongToShort(long value, String text) {
+        if (value < Short.MIN_VALUE || value > Short.MAX_VALUE) {
+            throw outOfRange("short", value, text);
+        }
+        return (short) value;
+    }
+
+    public static short checkCharToShort(char value, String text) {
+        if (value > Short.MAX_VALUE) {
+            throw outOfRange("short", value, text);
+        }
+        return (short) value;
+    }
+
+    public static short checkFloatToShort(float value, String text) {
+        double d = value;
+        if (Double.isNaN(d) || d >= 32768.0 || d <= -32769.0) {
+            throw outOfRange("short", value, text);
+        }
+        return (short) (int) d;
+    }
+
+    public static short checkDoubleToShort(double value, String text) {
+        if (Double.isNaN(value) || value >= 32768.0 || value <= -32769.0) {
+            throw outOfRange("short", value, text);
+        }
+        return (short) (int) value;
+    }
+
+    public static int checkLongToInt(long value, String text) {
+        if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+            throw outOfRange("int", value, text);
+        }
+        return (int) value;
+    }
+
+    public static int checkFloatToInt(float value, String text) {
+        double d = value;
+        if (Double.isNaN(d) || d >= 2147483648.0 || d <= -2147483649.0) {
+            throw outOfRange("int", value, text);
+        }
+        return (int) d;
+    }
+
+    public static int checkDoubleToInt(double value, String text) {
+        if (Double.isNaN(value) || value >= 2147483648.0 || value <= -2147483649.0) {
+            throw outOfRange("int", value, text);
+        }
+        return (int) value;
+    }
+
+    public static long checkFloatToLong(float value, String text) {
+        double d = value;
+        if (Double.isNaN(d) || Double.isInfinite(d) || d >= 0x1p63 || d < -0x1p63) {
+            throw outOfRange("long", value, text);
+        }
+        return (long) d;
+    }
+
+    public static long checkDoubleToLong(double value, String text) {
+        if (Double.isNaN(value) || Double.isInfinite(value) || value >= 0x1p63 || value < -0x1p63) {
+            throw outOfRange("long", value, text);
+        }
+        return (long) value;
+    }
+
+    public static char checkByteToChar(byte value, String text) {
+        if (value < 0) {
+            throw outOfRange("char", value, text);
+        }
+        return (char) value;
+    }
+
+    public static char checkShortToChar(short value, String text) {
+        if (value < 0) {
+            throw outOfRange("char", value, text);
+        }
+        return (char) value;
+    }
+
+    public static char checkIntToChar(int value, String text) {
+        if (value < 0 || value > Character.MAX_VALUE) {
+            throw outOfRange("char", value, text);
+        }
+        return (char) value;
+    }
+
+    public static char checkLongToChar(long value, String text) {
+        if (value < 0 || value > Character.MAX_VALUE) {
+            throw outOfRange("char", value, text);
+        }
+        return (char) value;
+    }
+
     @Override
     public String toString() {
         return name();

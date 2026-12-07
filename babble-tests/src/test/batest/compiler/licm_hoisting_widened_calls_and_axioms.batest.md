@@ -222,7 +222,7 @@ fn run (ro:int) -> double {nothrow unique}
   (def k 0:int)
   (while (<:bool var(k) 2:int)
     (block
-      (set a += (+:double (+:double (call name(double) (call-fn bigInt (jcall String.length "ok"))) (jcall Math.sin var(ml))) (call-fn nonPureThrow var(ro))))
+      (set a += (+:double (+:double (proven-convert[double] (call-fn bigInt (jcall String.length "ok"))) (jcall Math.sin var(ml))) (call-fn nonPureThrow var(ro))))
       (set ml += 0.5:double)
       (set k += 1:int)))
   var(a)
@@ -238,10 +238,10 @@ fn run (ro:int) -> double {nothrow unique}
     (def $licm0
       (block
         (def q (/:double 10.0:double (convert[double] var(ro))))
-        (call name(double) var(q))))
+        var(q)))
     (while (<:bool var(k) 2:int)
       (block
-        (set a += (+:double (+:double (call name(double) 2:int) (jcall Math.sin var(ml))) var($licm0)))
+        (set a += (+:double (+:double 2.0:double (jcall Math.sin var(ml))) var($licm0)))
         (set ml += 0.5:double)
         (set k += 1:int))))
   var(a)
@@ -257,7 +257,7 @@ fn run (ro:int) -> double {nothrow unique}
     (def $licm0 (/:double 10.0:double (convert[double] var(ro))))
     (while (<:bool var(k) 2:int)
       (block
-        (set a += (+:double (+:double (call name(double) 2:int) (jcall Math.sin var(ml))) (call name(double) var($licm0))))
+        (set a += (+:double (+:double 2.0:double (jcall Math.sin var(ml))) var($licm0)))
         (set ml += 0.5:double)
         (set k += 1:int))))
   var(a)

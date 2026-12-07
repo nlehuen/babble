@@ -5,8 +5,10 @@ import java.util.EnumSet;
 import java.util.List;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.effects.Effect;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
@@ -17,7 +19,101 @@ import org.babblelang.parser.BabbleParser;
  * ...}). Extracted from {@link AxiomData} for file-size headroom ahead of {@code BIP053-I3}.
  */
 final class AxiomBuiltinParser {
+    private static final TypeAlgebra STANDALONE_ALGEBRA =
+            new TypeAlgebra(
+                    new TypeAlgebra.Env() {
+                        @Override
+                        public List<Type.TypeVar> typeParameters(TypeDescriptor node) {
+                            return List.of();
+                        }
+
+                        @Override
+                        public Type parentType(TypeDescriptor node, int index) {
+                            return Type.ERROR;
+                        }
+
+                        @Override
+                        public Type.Function samFunctionType(Type.JavaInstance java) {
+                            return null;
+                        }
+
+                        @Override
+                        public boolean checkingEffects() {
+                            return false;
+                        }
+
+                        @Override
+                        public boolean callableSatisfies(Type from, Type.Function target) {
+                            return false;
+                        }
+
+                        @Override
+                        public boolean isDeeplyImmutable(Type type) {
+                            return Type.isCoreScalar(type) || type == Type.NULL;
+                        }
+                    });
+
     private AxiomBuiltinParser() {}
+
+    /**
+     * Parses a {@code builtins.ba} Babble-name axiom ({@code axiom foo: fn ...} or {@code axiom
+     * foo: overload (fn ..., fn ...)}) into a {@link Type.Function} or {@link Type.Overloaded}.
+     */
+    static Type parseBabbleBuiltinAxiom(
+            BabbleParser.AxiomExpressionContext ctx, AxiomData.ErrorSink errors) {
+        if (AxiomData.isBabbleFunctionAxiom(ctx)) {
+            return parseBabbleAxiomFunction(ctx, t -> resolveStandaloneType(t, errors), errors);
+        }
+        String name = AxiomData.babbleName(ctx);
+        if (name == null || !AxiomData.isBabbleValueAxiom(ctx)) {
+            return null;
+        }
+        if (ctx.EXPORT() != null) {
+            errors.report("Axiom about a Babble name cannot be exported: " + name, ctx);
+            return null;
+        }
+        BabbleParser.AxiomValueTypeContext avt = ctx.axiomType().axiomValueType();
+        BabbleParser.AxiomValueHeadContext head = avt != null ? avt.axiomValueHead() : null;
+        if (head == null
+                || head.OVERLOAD() == null
+                || avt.capPrefix(0) != null
+                || !avt.nullableType().isEmpty()) {
+            errors.report("Built-in prelude axiom must be a function: " + name, ctx);
+            return null;
+        }
+        return parseStandaloneOverload(name, head.type(), head, errors);
+    }
+
+    private static Type parseStandaloneOverload(
+            String setName,
+            List<BabbleParser.TypeContext> typeList,
+            ParserRuleContext at,
+            AxiomData.ErrorSink errors) {
+        List<Type.Function> alts = new ArrayList<>();
+        boolean failed = false;
+        for (BabbleParser.TypeContext operand : typeList) {
+            Type t = resolveStandaloneType(operand, errors);
+            if (t == Type.ERROR) {
+                failed = true;
+            } else if (t instanceof Type.Function fn) {
+                alts.add(fn);
+            } else if (t instanceof Type.Overloaded nested) {
+                alts.addAll(nested.alternatives());
+            } else {
+                errors.report("Type error: expected function type, got " + t, operand);
+                failed = true;
+            }
+        }
+        if (failed) {
+            return null;
+        }
+        String ambig = OverloadSolver.checkWellFormed(STANDALONE_ALGEBRA, setName, alts);
+        if (ambig != null) {
+            errors.report(ambig, at);
+            return null;
+        }
+        return new Type.Overloaded(List.copyOf(alts));
+    }
 
     /**
      * Parses a Babble-name axiom ({@code axiom foo: fn ... (params): ret}) or Wasm host-import
@@ -256,6 +352,13 @@ final class AxiomBuiltinParser {
         if (ctx instanceof BabbleParser.NullTypeContext) {
             return Type.NULL;
         }
+        if (ctx instanceof BabbleParser.FunctionTypeContext fnCtx) {
+            return parseStandaloneFunctionType(fnCtx, errors);
+        }
+        if (ctx instanceof BabbleParser.OverloadTypeContext ovCtx) {
+            Type ov = parseStandaloneOverload("overload", ovCtx.type(), ovCtx, errors);
+            return ov != null ? ov : Type.ERROR;
+        }
         if (ctx instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
             List<String> path = ScopeAnalysis.simpleTypePath(simple);
@@ -321,5 +424,128 @@ final class AxiomBuiltinParser {
         }
         errors.report("Unsupported type in builtins axiom: " + ctx.getText(), ctx);
         return Type.ERROR;
+    }
+
+    private static Type.Function parseStandaloneFunctionType(
+            BabbleParser.FunctionTypeContext fnCtx, AxiomData.ErrorSink errors) {
+        boolean io = false;
+        boolean explicitVolatile = false;
+        boolean mutThis = false;
+        boolean sharedThis = false;
+        BabbleParser.CapPrefixContext retCapCtx =
+                fnCtx.type() != null ? fnCtx.type().capPrefix() : null;
+        Capability returnCap =
+                ScopeAnalysis.resolveCapPrefix(retCapCtx, Capability.Position.RETURN);
+        boolean uniqueRet = returnCap.isUnique();
+        EnumSet<Effect> explicit = EnumSet.noneOf(Effect.class);
+        if (fnCtx.effectPrefix() != null) {
+            for (BabbleParser.EffectWordContext w : fnCtx.effectPrefix().effectWord()) {
+                switch (w.getText()) {
+                    case "io" -> io = true;
+                    case "volatile" -> explicitVolatile = true;
+                    case "pure", "axiom", "const", "borrowed" -> {}
+                    case "mut" -> mutThis = true;
+                    case "shared" -> sharedThis = true;
+                    case "nothrow" -> explicit.add(Effect.NOTHROW);
+                    case "threadsafe" -> explicit.add(Effect.THREADSAFE);
+                    case "idempotent" -> explicit.add(Effect.IDEMPOTENT);
+                    case "commutative" -> explicit.add(Effect.COMMUTATIVE);
+                    case "associative" -> explicit.add(Effect.ASSOCIATIVE);
+                    case "monotone" -> explicit.add(Effect.MONOTONE);
+                    case "injective" -> explicit.add(Effect.INJECTIVE);
+                    default -> errors.report("Unknown effect word in axiom: " + w.getText(), w);
+                }
+            }
+        }
+
+        List<Type.Parameter> params = new ArrayList<>();
+        boolean anyMutParam = false;
+        int kwStart = ScopeAnalysis.keywordOnlyStart(fnCtx.fnTypeParameters());
+        int index = 0;
+        for (BabbleParser.FnTypeParamContext p : fnCtx.fnTypeParameters().fnTypeParam()) {
+            Type pt = resolveStandaloneType(p.type(), errors);
+            if (pt == null) {
+                pt = Type.ERROR;
+            }
+            boolean rest = p.rest != null;
+            if (rest && ScopeAnalysis.isParamRestNullable(p) && pt != Type.ERROR) {
+                pt = Type.nullable(pt);
+            }
+            Capability pCap =
+                    ScopeAnalysis.resolveCapPrefix(
+                            p.type() != null ? p.type().capPrefix() : null,
+                            Capability.Position.PARAM);
+            anyMutParam |= pCap.isMut();
+            String pName = p.ident() != null ? p.ident().getText() : "p" + index;
+            boolean optional = p.optional != null;
+            boolean keywordOnly = index >= kwStart;
+            params.add(new Type.Parameter(pName, pt, optional, keywordOnly, rest, pCap));
+            index++;
+        }
+
+        Type retType =
+                fnCtx.type() != null
+                        ? resolveStandaloneType(fnCtx.type(), errors)
+                        : Type.NULLABLE_ANY;
+        if (retType == null) {
+            retType = Type.ERROR;
+        }
+
+        EffectSet effectSet;
+        if (io) {
+            EnumSet<Effect> ioEffs =
+                    explicit.contains(Effect.THREADSAFE)
+                            ? EnumSet.of(Effect.THREADSAFE)
+                            : EnumSet.noneOf(Effect.class);
+            effectSet =
+                    new EffectSet(
+                            ioEffs,
+                            ioEffs,
+                            mutThis,
+                            !sharedThis,
+                            sharedThis,
+                            uniqueRet,
+                            uniqueRet,
+                            false,
+                            true,
+                            false,
+                            true);
+        } else {
+            EnumSet<Effect> effs = EnumSet.copyOf(explicit);
+            effs.add(Effect.HERMETIC);
+            if (!explicitVolatile) {
+                effs.add(Effect.DETERMINISTIC);
+            }
+            if (!mutThis && !anyMutParam) {
+                effs.add(Effect.PURE);
+                if (!explicitVolatile) {
+                    effs.add(Effect.THREADSAFE);
+                }
+            }
+            effectSet = EffectSet.ofInferred(effs, mutThis, !sharedThis, uniqueRet, true);
+            if (sharedThis) {
+                effectSet =
+                        new EffectSet(
+                                effectSet.effects(),
+                                effectSet.declared(),
+                                mutThis,
+                                false,
+                                true,
+                                uniqueRet,
+                                uniqueRet,
+                                true,
+                                false,
+                                explicitVolatile,
+                                false);
+            }
+        }
+        return new Type.Function(
+                List.of(),
+                params,
+                retType,
+                returnCap,
+                effectSet,
+                java.util.Set.of(),
+                java.util.Set.of());
     }
 }

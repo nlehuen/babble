@@ -1068,10 +1068,17 @@ public final class HirCanonicalPrinter {
                     sb.append("(box ");
                 } else if (cv.operand().meta().kind() == PrimitiveKind.NONE) {
                     sb.append("(unbox[").append(kindTag(cv.targetKind())).append("] ");
+                } else if (cv.isChecked()) {
+                    sb.append("(convert.checked[").append(kindTag(cv.targetKind())).append("] ");
                 } else {
                     sb.append("(convert[").append(kindTag(cv.targetKind())).append("] ");
                 }
                 printExpr(sb, cv.operand(), norm, indent + 1);
+                sb.append(')');
+            }
+            case HirExpr.ProvenConvert pv -> {
+                sb.append("(proven-convert[").append(kindTag(pv.targetKind())).append("] ");
+                printExpr(sb, pv.operand(), norm, indent + 1);
                 sb.append(')');
             }
             case HirExpr.Widen w -> {
@@ -1624,6 +1631,7 @@ public final class HirCanonicalPrinter {
                 case HirExpr.Literally l -> scanExpr(l.body());
                 case HirExpr.Narrow n -> scanExpr(n.operand());
                 case HirExpr.Convert cv -> scanExpr(cv.operand());
+                case HirExpr.ProvenConvert pv -> scanExpr(pv.operand());
                 case HirExpr.Widen w -> scanExpr(w.operand());
             }
         }

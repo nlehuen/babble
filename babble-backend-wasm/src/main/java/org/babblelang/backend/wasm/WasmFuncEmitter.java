@@ -577,7 +577,8 @@ public final class WasmFuncEmitter {
                         || expr instanceof HirExpr.Freeze
                         || expr instanceof HirExpr.Literally
                         || expr instanceof HirExpr.Narrow
-                        || expr instanceof HirExpr.Convert
+                        || (expr instanceof HirExpr.Convert cv && !cv.isChecked())
+                        || expr instanceof HirExpr.ProvenConvert
                         || expr instanceof HirExpr.Widen
                         || expr instanceof HirExpr.TypeApply)) {
             org.babblelang.common.SourceSpan span = expr.meta().span();
@@ -648,7 +649,8 @@ public final class WasmFuncEmitter {
             case HirExpr.Freeze f -> emitAndWiden(f.operand());
             case HirExpr.Literally l -> emitAndWiden(l.body());
             case HirExpr.Narrow n -> emitAndWiden(n.operand());
-            case HirExpr.Convert cv -> emitAs(cv.operand(), cv.targetKind());
+            case HirExpr.Convert cv -> WasmConvEmitter.emitConvert(this, ts, rt, ops, cv);
+            case HirExpr.ProvenConvert pv -> WasmConvEmitter.emitProvenConvert(this, ts, pv);
             case HirExpr.Widen w -> {
                 emitAndWiden(w.operand());
                 widenStackRank(w.wideningRank(), w.meta().line());

@@ -236,6 +236,7 @@ public final class HirSccpPass implements HirPass {
                 case HirExpr.Unary u -> evalUnary(u, flow, rewriting);
                 case HirExpr.Binary b -> evalBinary(b, flow, rewriting);
                 case HirExpr.Convert cv -> evalConvert(cv, flow, rewriting);
+                case HirExpr.ProvenConvert pv -> evalProvenConvert(pv, flow, rewriting);
                 case HirExpr.Widen w -> evalWiden(w, flow, rewriting);
                 case HirExpr.JavaMethodCall jm -> evalJavaMethodCall(jm, flow, rewriting);
                 case HirExpr.CoreMethodCall cm -> evalCoreMethodCall(cm, flow, rewriting);
@@ -1711,6 +1712,11 @@ public final class HirSccpPass implements HirPass {
         private Eval evalConvert(HirExpr.Convert cv, Flow flow, boolean rewriting) {
             Eval op = eval(cv.operand(), flow, rewriting);
             return HirSccpBounds.evalConvertOp(cv, op, module, rewriting, rewrites);
+        }
+
+        private Eval evalProvenConvert(HirExpr.ProvenConvert pv, Flow flow, boolean rewriting) {
+            Eval op = eval(pv.operand(), flow, rewriting);
+            return HirSccpBounds.evalProvenConvertOp(pv, op, module, rewriting, rewrites);
         }
 
         private Eval evalWiden(HirExpr.Widen w, Flow flow, boolean rewriting) {

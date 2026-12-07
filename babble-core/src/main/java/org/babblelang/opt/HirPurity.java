@@ -282,6 +282,9 @@ public final class HirPurity {
                             && isPureNothrowTerminating(l.body(), module, visitingFns);
             case HirExpr.Narrow n -> isPureNothrowTerminating(n.operand(), module, visitingFns);
             case HirExpr.Convert cv -> {
+                if (cv.isChecked()) {
+                    yield false;
+                }
                 PrimitiveKind from = cv.operand().meta().kind();
                 PrimitiveKind to = cv.targetKind();
                 boolean safe =
@@ -294,6 +297,8 @@ public final class HirPurity {
                                         && from.numericRank() <= to.numericRank());
                 yield safe && isPureNothrowTerminating(cv.operand(), module, visitingFns);
             }
+            case HirExpr.ProvenConvert pv ->
+                    isPureNothrowTerminating(pv.operand(), module, visitingFns);
             case HirExpr.Widen w ->
                     w.operand().meta().kind().isPrimitive()
                             && isPureNothrowTerminating(w.operand(), module, visitingFns);
@@ -730,11 +735,14 @@ public final class HirPurity {
             case HirExpr.Narrow n ->
                     isReceiverLocalMutExpr(n.operand(), cls, localIds, module, visitingFns);
             case HirExpr.Convert c ->
-                    c.meta().kind().isPrimitive()
+                    !c.isChecked()
+                            && c.meta().kind().isPrimitive()
                             && isNumericKind(c.meta().kind())
                             && isNumericKind(c.operand().meta().kind())
                             && isReceiverLocalMutExpr(
                                     c.operand(), cls, localIds, module, visitingFns);
+            case HirExpr.ProvenConvert pv ->
+                    isReceiverLocalMutExpr(pv.operand(), cls, localIds, module, visitingFns);
             case HirExpr.Unary u ->
                     (u.op() == HirExpr.UnaryOp.NOT
                                     || (u.meta().kind().isPrimitive()

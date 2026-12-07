@@ -1276,9 +1276,13 @@ final class HirNameInitAnalysis {
                 }
                 case HirExpr.Convert cv -> {
                     HirExpr no = fn.apply(cv.operand());
-                    yield no == cv.operand()
-                            ? cv
-                            : new HirExpr.Convert(no, cv.targetKind(), cv.meta());
+                    yield no == cv.operand() ? cv : cv.withOperand(no);
+                }
+                case HirExpr.ProvenConvert pv -> {
+                    HirExpr no = fn.apply(pv.operand());
+                    yield no == pv.operand()
+                            ? pv
+                            : new HirExpr.ProvenConvert(no, pv.targetKind(), pv.meta());
                 }
                 case HirExpr.Widen w -> {
                     HirExpr no = fn.apply(w.operand());

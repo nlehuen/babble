@@ -1,19 +1,43 @@
-;; Babble built-in prelude (BIP019-I7)
+;; Babble built-in prelude (BIP019-I7, BIP064-P2)
 
 axiom affiche: fn io (values: any?..., to: java.lang.Appendable = ...): null
 axiom afficherc: fn io (values: any?..., to: java.lang.Appendable = ...): null
 axiom assert: fn (c: bool, message: any? = ...): bool
-axiom bool: fn (value: bool | string): bool
-axiom byte: fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): byte
-axiom char: fn (value: char | byte | short | int | long | string): char
+axiom bool: overload (
+    fn nothrow (value: bool): bool,
+    fn (value: bool | string): bool
+)
+axiom byte: overload (
+    fn nothrow (value: byte): byte,
+    fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): byte
+)
+axiom char: overload (
+    fn nothrow (value: char): char,
+    fn (value: char | byte | short | int | long | string): char
+)
 axiom classof: fn nothrow (v: any?): shared any?
-axiom double: fn (value: any): double
-axiom float: fn (value: byte | short | int | long | float | double | java.lang.Number | string): float
-axiom int: fn (value: any): int
-axiom long: fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): long
+axiom double: overload (
+    fn nothrow (value: byte | short | int | long | float | double): double,
+    fn (value: any): double
+)
+axiom float: overload (
+    fn nothrow (value: byte | short | int | long | float | double): float,
+    fn (value: byte | short | int | long | float | double | java.lang.Number | string): float
+)
+axiom int: overload (
+    fn nothrow (value: byte | short | char | int): int,
+    fn (value: any): int
+)
+axiom long: overload (
+    fn nothrow (value: byte | short | char | int | long): long,
+    fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): long
+)
 axiom print: fn io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 axiom println: fn io threadsafe (values: any?..., to: java.lang.Appendable = ...): null
 axiom same: fn nothrow commutative (a: any?, b: any?): bool
-axiom short: fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): short
+axiom short: overload (
+    fn nothrow (value: byte | short): short,
+    fn (value: byte | short | int | long | float | double | java.lang.Number | char | string): short
+)
 axiom string: fn (value: any?): string
 axiom suppose: fn (c: bool, message: any? = ...): bool

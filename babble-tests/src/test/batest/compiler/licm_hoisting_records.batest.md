@@ -36,10 +36,10 @@ fn run (n:int, b:byte, f:bool) -> double {io}
   (def bump (fn-ref bump))
   (while (<:bool var(i) var(n))
     (block
-      (set a += (+:double (as (call name(byte) 2:int) double|double|) (block
-            (def t (+:int (call name(int) var(b)) 1:int))
-            (call name(double) var(t)))))
-      (if (and var(f) false:bool) (box (block (set a += (call name(double) (call-fn bump))))))
+      (set a += (+:double (as (convert.checked[byte] 2:int) double|double|) (block
+            (def t (+:int (proven-convert[int] var(b)) 1:int))
+            (proven-convert[double] var(t)))))
+      (if (and var(f) false:bool) (box (block (set a += (proven-convert[double] (call-fn bump))))))
       (set i += 1:int)))
   var(a)
 ```
@@ -53,10 +53,10 @@ fn run (n:int, b:byte, f:bool) -> double {io}
   (def bump (fn-ref bump))
   (while (<:bool var(i) var(n))
     (block
-      (set a += (+:double (as (call name(byte) 2:int) double|double|) (block
-            (def t (+:int (call name(int) var(b)) 1:int))
-            (call name(double) var(t)))))
-      (if (and var(f) false:bool) (box (set a += (call name(double) (call-fn bump)))))
+      (set a += (+:double (as 2:byte double|double|) (block
+            (def t (+:int (proven-convert[int] var(b)) 1:int))
+            (proven-convert[double] var(t)))))
+      (if (and var(f) false:bool) (box (set a += (proven-convert[double] (call-fn bump)))))
       (set i += 1:int)))
   var(a)
 ```
@@ -69,9 +69,9 @@ fn run (n:int, b:byte, f:bool) -> double {io}
   (def c 1:int)
   (while (<:bool var(i) var(n))
     (block
-      (set a += (+:double (as (call name(byte) 2:int) double|double|) (block
-            (def t (+:int (call name(int) var(b)) 1:int))
-            (call name(double) var(t)))))
+      (set a += (+:double (as 2:byte double|double|) (block
+            (def t (+:int (proven-convert[int] var(b)) 1:int))
+            (proven-convert[double] var(t)))))
       (set i += 1:int)))
   var(a)
 ```
@@ -102,7 +102,7 @@ fn RV.run (n:int) -> long {nothrow unique}
       (def hs (widen[short] (call-fn bigByte (get-this-field a))))
       (def hi (widen[int] (call-fn bigByte (get-this-field a))))
       (def hl (widen[long] (call-fn bigInt (get-this-field i))))
-      (set r += (+:long (+:long (call name(long) var(hs)) (call name(long) var(hi))) var(hl)))
+      (set r += (+:long (+:long (proven-convert[long] var(hs)) (proven-convert[long] var(hi))) var(hl)))
       (set k += 1:int)))
   var(r)
 ```
@@ -121,7 +121,7 @@ fn RV.run (n:int) -> long {nothrow unique}
         (def hs (widen[short] var($licm0)))
         (def hi (widen[int] var($licm1)))
         (def hl (widen[long] var($licm2)))
-        (set r += (+:long (+:long (call name(long) var(hs)) (call name(long) var(hi))) var(hl)))
+        (set r += (+:long (+:long (proven-convert[long] var(hs)) (proven-convert[long] var(hi))) var(hl)))
         (set k += 1:int))))
   var(r)
 ```
@@ -139,7 +139,7 @@ fn RV.run (n:int) -> long {nothrow unique}
         (def hs (widen[short] var($licm0)))
         (def hi (widen[int] var($licm0)))
         (def hl (widen[long] var($licm1)))
-        (set r += (+:long (+:long (call name(long) var(hs)) (call name(long) var(hi))) var(hl)))
+        (set r += (+:long (+:long (proven-convert[long] var(hs)) (proven-convert[long] var(hi))) var(hl)))
         (set k += 1:int))))
   var(r)
 ```
@@ -169,7 +169,7 @@ fn RV.run (n:int) -> double {nothrow unique}
     (block
       (def hf (widen[float] (call-fn bigInt (get-this-field i))))
       (def hd (widen[double] (call-fn bigFloat (get-this-field fl))))
-      (set r += (+:double (call name(double) var(hf)) var(hd)))
+      (set r += (+:double (proven-convert[double] var(hf)) var(hd)))
       (set k += 1:int)))
   var(r)
 ```
@@ -186,7 +186,7 @@ fn RV.run (n:int) -> double {nothrow unique}
       (block
         (def hf (widen[float] var($licm0)))
         (def hd (widen[double] var($licm1)))
-        (set r += (+:double (call name(double) var(hf)) var(hd)))
+        (set r += (+:double (proven-convert[double] var(hf)) var(hd)))
         (set k += 1:int))))
   var(r)
 ```
@@ -203,7 +203,7 @@ fn RV.run (n:int) -> double {nothrow unique}
       (block
         (def hf (widen[float] var($licm0)))
         (def hd (widen[double] var($licm1)))
-        (set r += (+:double (call name(double) var(hf)) var(hd)))
+        (set r += (+:double (proven-convert[double] var(hf)) var(hd)))
         (set k += 1:int))))
   var(r)
 ```
@@ -284,7 +284,7 @@ fn RV.run () -> double {nothrow unique}
   (def a 0.0:double)
   (for e in (get-this-field arr)
     (block
-      (set a += (+:double (jcall Math.sin (get-this-field d)) (call name(double) var(e))))))
+      (set a += (+:double (jcall Math.sin (get-this-field d)) (proven-convert[double] var(e))))))
   var(a)
 ```
 
@@ -296,7 +296,7 @@ fn RV.run () -> double {nothrow unique}
     (def $licm0 (jcall Math.sin (get-this-field d)))
     (for e in (get-this-field arr)
       (block
-        (set a += (+:double var($licm0) (call name(double) var(e)))))))
+        (set a += (+:double var($licm0) (proven-convert[double] var(e)))))))
   var(a)
 ```
 
@@ -308,6 +308,6 @@ fn RV.run () -> double {nothrow unique}
     (def $licm0 (jcall Math.sin (get-this-field d)))
     (for e in (get-this-field arr)
       (block
-        (set a += (+:double var($licm0) (call name(double) var(e)))))))
+        (set a += (+:double var($licm0) (proven-convert[double] var(e)))))))
   var(a)
 ```

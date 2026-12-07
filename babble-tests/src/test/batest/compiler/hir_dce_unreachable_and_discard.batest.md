@@ -408,11 +408,29 @@ assert(a.flush("ok") == "ok")
 ```
 
 ```hir
-;; hir -O0,-O1 fn=Accum.flush
+;; hir -O0 fn=Accum.flush
 fn Accum.flush (part:obj) -> obj {mut unique}
   (call-method (get-this-field sb).append var(part))
   (def out (call-method (get-this-field sb).toString))
   (call-method (get-this-field sb).clear)
+  var(out)
+```
+
+```hir
+;; hir -O1 fn=Accum.flush
+fn Accum.flush (part:obj) -> obj {mut unique}
+  (call-method (get-this-field sb).append var(part))
+  (def out
+    (block
+      (def $this#1 (get-this-field sb))
+      (block
+        (def buf (get-field var($this#1).buf))
+        (def count (get-field var($this#1).len))
+        (jcall String.copyValueOf var(buf) 0:int var(count)))))
+  (block
+    (def $this#2 (get-this-field sb))
+    (set-this-field var($this#2).len 0:int)
+    null)
   var(out)
 ```
 
@@ -422,8 +440,14 @@ fn Accum.flush (part:obj) -> obj {mut unique}
   (block
     (def $cse0 (get-this-field sb))
     (call-method var($cse0).append var(part))
-    (def out (call-method var($cse0).toString))
-    (call-method var($cse0).clear))
+    (def out
+      (block
+        (def buf (get-field var($cse0).buf))
+        (def count (get-field var($cse0).len))
+        (jcall String.copyValueOf var(buf) 0:int var(count))))
+    (block
+      (set-this-field var($cse0).len 0:int)
+      null))
   var(out)
 ```
 

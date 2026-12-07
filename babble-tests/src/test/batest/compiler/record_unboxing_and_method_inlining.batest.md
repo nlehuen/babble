@@ -161,7 +161,7 @@ fn run (n:int) -> double {nothrow unique}
   (def a (record-new vec_mod$ba$C0$ExtVec 3.0:double 4.0:double))
   (def b (call-method (record-new vec_mod$ba$C0$ExtVec 1.0:double 2.0:double).neg))
   (def c (call-method var(a).plus var(b)))
-  (+:double (+:double (+:double (get-field var(c).x) (get-field var(c).y)) (call-method var(c).mag2)) (call name(double) var(n)))
+  (+:double (+:double (+:double (get-field var(c).x) (get-field var(c).y)) (call-method var(c).mag2)) (proven-convert[double] var(n)))
 ```
 
 ```hir
@@ -180,14 +180,14 @@ fn run (n:int) -> double {nothrow unique}
   (block
     (def $sr_c_0 (+:double var($sr_a_0) var($sr_b_0)))
     (def $sr_c_1 (+:double var($sr_a_1) var($sr_b_1))))
-  (+:double (+:double (+:double var($sr_c_0) var($sr_c_1)) (+:double (*:double var($sr_c_0) var($sr_c_0)) (*:double var($sr_c_1) var($sr_c_1)))) (call name(double) var(n)))
+  (+:double (+:double (+:double var($sr_c_0) var($sr_c_1)) (+:double (*:double var($sr_c_0) var($sr_c_0)) (*:double var($sr_c_1) var($sr_c_1)))) (proven-convert[double] var(n)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (n:int) -> double {nothrow unique}
   (block (def $sr_b_1 -2.0:double))
-  (+:double 12.0:double (call name(double) var(n)))
+  (+:double 12.0:double (proven-convert[double] var(n)))
 ```
 
 ## Overloaded operator methods on a compiled record
@@ -254,7 +254,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
   (def acc 0.0:double)
   (for k in (core-new list 1:int 2:int)
     (block
-      (def t (+:double (*:double (+:double (get-field var(a).x) (call name(double) var(k))) (call name(double) var(s))) (*:double (get-field var(a).y) (get-field var(a).z))))
+      (def t (+:double (*:double (+:double (get-field var(a).x) (proven-convert[double] var(k))) (proven-convert[double] var(s))) (*:double (get-field var(a).y) (get-field var(a).z))))
       (set acc (+:double (-:double (+:double (+:double var(acc) var(t)) (get-field var(a).x)) (get-field var(a).y)) (get-field var(a).z)))))
   (try
     (block
@@ -276,7 +276,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
     (def $licm4 (get-field var(a).z))
     (for k in (core-new list 1:int 2:int)
       (block
-        (def t (+:double (*:double (+:double var($licm0) (call name(double) var(k))) (call name(double) var(s))) var($licm1)))
+        (def t (+:double (*:double (+:double var($licm0) (proven-convert[double] var(k))) (proven-convert[double] var(s))) var($licm1)))
         (set acc (+:double (-:double (+:double (+:double var(acc) var(t)) var($licm2)) var($licm3)) var($licm4))))))
   (try
     (block
@@ -297,7 +297,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
     (for k in (core-new list 1:int 2:int)
       (block
         (block
-          (def t (+:double (*:double (+:double var($licm0) (call name(double) var(k))) (call name(double) var(s))) (*:double var($licm1) var($licm2))))
+          (def t (+:double (*:double (+:double var($licm0) (proven-convert[double] var(k))) (proven-convert[double] var(s))) (*:double var($licm1) var($licm2))))
           (set acc (+:double (-:double (+:double (+:double var(acc) var(t)) var($licm0)) var($licm1)) var($licm2)))))))
   (try
     (block
@@ -325,21 +325,21 @@ assert(run() == 35.0)
 ;; hir -O0 fn=run
 fn run () -> double {nothrow unique}
   (def c (call name(C) 10:int))
-  (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (call-method var(c).add 1:int 2:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
+  (+:double (proven-convert[double] (+:int (call-method var(c).add b=3:int a=2:int) (call-method var(c).add 1:int 2:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
   (def c (call name(C) 10:int))
-  (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
+  (+:double (proven-convert[double] (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
   (def c (call name(C) 10:int))
-  (+:double (call name(double) (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
+  (+:double (proven-convert[double] (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
 ## Class method inlining with constructor statements: safe this.field init vs leaking this

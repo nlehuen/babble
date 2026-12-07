@@ -101,7 +101,7 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
   (def a 0.0:double)
   (for e in var(xs)
     (block
-      (set a += (+:double (+:double (jcall Math.sin (get-field var(v).y)) (call name(double) var(e))) (if (<:bool var(e) 0:int) (block (neg (get-field var(v).x))) (block 0.0:double))))))
+      (set a += (+:double (+:double (jcall Math.sin (get-field var(v).y)) (proven-convert[double] var(e))) (if (<:bool var(e) 0:int) (block (neg (get-field var(v).x))) (block 0.0:double))))))
   (+:double var(a) (call-method var(v).len))
 ```
 
@@ -114,7 +114,7 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
     (def $licm1 (neg (get-field var(v).x)))
     (for e in var(xs)
       (block
-        (set a += (+:double (+:double var($licm0) (call name(double) var(e))) (if (<:bool var(e) 0:int) var($licm1) 0.0:double))))))
+        (set a += (+:double (+:double var($licm0) (proven-convert[double] var(e))) (if (<:bool var(e) 0:int) var($licm1) 0.0:double))))))
   (+:double var(a) (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)))
 ```
 
@@ -127,7 +127,7 @@ fn run (v:obj, xs:obj) -> double {nothrow unique}
     (def $licm1 (neg (get-field var(v).x)))
     (for e in var(xs)
       (block
-        (set a += (+:double (+:double var($licm0) (call name(double) var(e))) (if (<:bool var(e) 0:int) var($licm1) 0.0:double))))))
+        (set a += (+:double (+:double var($licm0) (proven-convert[double] var(e))) (if (<:bool var(e) 0:int) var($licm1) 0.0:double))))))
   (+:double var(a) (jcall Math.hypot (get-field var(v).x) (get-field var(v).y)))
 ```
 
@@ -220,10 +220,10 @@ fn Box.run (n:int, b:byte) -> double {pure unique}
   (while (<:bool var(i) var(n))
     (block
       (def l1 (widen[short] var(b)))
-      (def l2 (+:int (convert[int] (call name(short) 4:int)) (call name(int) var(b))))
-      (def l3 (widen[long] (+:int (call name(int) 5:int) 1:int)))
+      (def l2 (+:int (convert[int] (convert.checked[short] 4:int)) (proven-convert[int] var(b))))
+      (def l3 (widen[long] (+:int (proven-convert[int] 5:int) 1:int)))
       (def l4 (+:float 1.5:float 2.5:float))
-      (set a += (+:double (+:double (+:double (call name(double) var(l1)) (call name(double) var(l2))) (call name(double) var(l3))) (call name(double) var(l4))))
+      (set a += (+:double (+:double (+:double (proven-convert[double] var(l1)) (proven-convert[double] var(l2))) (proven-convert[double] var(l3))) (proven-convert[double] var(l4))))
       (set i += 1:int)))
   var(a)
 ```
@@ -236,9 +236,8 @@ fn Box.run (n:int, b:byte) -> double {pure unique}
   (while (<:bool var(i) var(n))
     (block
       (def l1 (widen[short] var(b)))
-      (def l2 (+:int (convert[int] (call name(short) 4:int)) (call name(int) var(b))))
-      (def l3 (widen[long] (+:int (call name(int) 5:int) 1:int)))
-      (set a += (+:double (+:double (+:double (call name(double) var(l1)) (call name(double) var(l2))) (call name(double) var(l3))) (call name(double) 4.0:float)))
+      (def l2 (+:int (proven-convert[int] var(b)) 4:int))
+      (set a += (+:double (+:double (+:double (proven-convert[double] var(l1)) (proven-convert[double] var(l2))) 6.0:double) 4.0:double))
       (set i += 1:int)))
   var(a)
 ```
@@ -251,9 +250,8 @@ fn Box.run (n:int, b:byte) -> double {pure unique}
   (while (<:bool var(i) var(n))
     (block
       (def l1 (widen[short] var(b)))
-      (def l2 (+:int (convert[int] (call name(short) 4:int)) (call name(int) var(b))))
-      (def l3 (widen[long] (+:int (call name(int) 5:int) 1:int)))
-      (set a += (+:double (+:double (+:double (call name(double) var(l1)) (call name(double) var(l2))) (call name(double) var(l3))) (call name(double) 4.0:float)))
+      (def l2 (+:int (proven-convert[int] var(b)) 4:int))
+      (set a += (+:double (+:double (+:double (proven-convert[double] var(l1)) (proven-convert[double] var(l2))) 6.0:double) 4.0:double))
       (set i += 1:int)))
   var(a)
 ```

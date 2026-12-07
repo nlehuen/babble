@@ -55,19 +55,19 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {pure unique}
-  (and (and (and (and (and (and (and (and (and (and (and (and (and (and (and (<:bool -5:int 2:int) (<=:bool 2:int 2:int)) (not (<=:bool 3:int 2:int))) (>:bool 3:int 2:int)) (>=:bool 3:int 3:int)) (==:bool 4:int 4:int)) (<>:bool 4:int 5:int)) (not (<>:bool 4:int 4:int))) (<:bool -5:long 2:long)) (<=:bool 2:long 2:long)) (>:bool 3:long 2:long)) (>=:bool 3:long 3:long)) (==:bool 4:long 4:long)) (<>:bool 4:long 5:long)) (<:bool (call name(byte) 1:int) (call name(byte) 2:int))) (<:bool (call name(short) 1:int) (call name(short) 2:int)))
+  (and (and (and (and (and (and (and (and (and (and (and (and (and (and (and (<:bool -5:int 2:int) (<=:bool 2:int 2:int)) (not (<=:bool 3:int 2:int))) (>:bool 3:int 2:int)) (>=:bool 3:int 3:int)) (==:bool 4:int 4:int)) (<>:bool 4:int 5:int)) (not (<>:bool 4:int 4:int))) (<:bool -5:long 2:long)) (<=:bool 2:long 2:long)) (>:bool 3:long 2:long)) (>=:bool 3:long 3:long)) (==:bool 4:long 4:long)) (<>:bool 4:long 5:long)) (<:bool (convert.checked[byte] 1:int) (convert.checked[byte] 2:int))) (<:bool (convert.checked[short] 1:int) (convert.checked[short] 2:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f () -> bool {pure unique}
-  (and (<:bool (call name(byte) 1:int) (call name(byte) 2:int)) (<:bool (call name(short) 1:int) (call name(short) 2:int)))
+  true:bool
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f () -> bool {pure unique}
-  (and (<:bool (call name(byte) 1:int) (call name(byte) 2:int)) (<:bool (call name(short) 1:int) (call name(short) 2:int)))
+  true:bool
 ```
 
 ## Case 3
@@ -147,7 +147,7 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {pure unique}
-  (def bConst (call name(byte) 3:int))
+  (def bConst (convert.checked[byte] 3:int))
   (def sConst (widen[short] var(bConst)))
   (def iConst (widen[int] var(sConst)))
   (def lConst (widen[long] var(iConst)))
@@ -159,19 +159,13 @@ fn f () -> bool {pure unique}
 ```hir
 ;; hir -O1 fn=f
 fn f () -> bool {pure unique}
-  (def bConst (call name(byte) 3:int))
-  (def sConst (widen[short] var(bConst)))
-  (def iConst (widen[int] var(sConst)))
-  (def lConst (widen[long] var(iConst)))
-  (==:bool var(lConst) 3:long)
+  true:bool
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f () -> bool {pure unique}
-  (def bConst (call name(byte) 3:int))
-  (def lConst (widen[long] var(bConst)))
-  (==:bool var(lConst) 3:long)
+  true:bool
 ```
 
 ## Direct literal widening conversions, string, and null constants
@@ -193,28 +187,24 @@ assert(f())
 ```hir
 ;; hir -O0 fn=f
 fn f () -> bool {pure unique}
-  (def bs (widen[short] (call name(byte) 3:int)))
-  (def sl (widen[long] (call name(short) 4:int)))
+  (def bs (widen[short] (convert.checked[byte] 3:int)))
+  (def sl (widen[long] (convert.checked[short] 4:int)))
   (def il 5:long)
   (def ifl (widen[float] 6:int))
   (def id (widen[double] 7:int))
   (def kStr "hi")
   (def kNull null)
-  (and (and (and (and (and (and (==:bool var(bs) (call name(short) 3:int)) (==:bool var(sl) 4:long)) (==:bool var(il) 5:long)) (==:bool var(ifl) 6.0:float)) (==:bool var(id) 7.0:double)) (==:bool var(kStr) "hi")) (==:bool var(kNull) null))
+  (and (and (and (and (and (and (==:bool var(bs) (convert.checked[short] 3:int)) (==:bool var(sl) 4:long)) (==:bool var(il) 5:long)) (==:bool var(ifl) 6.0:float)) (==:bool var(id) 7.0:double)) (==:bool var(kStr) "hi")) (==:bool var(kNull) null))
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f () -> bool {pure unique}
-  (def bs (widen[short] (call name(byte) 3:int)))
-  (def sl (widen[long] (call name(short) 4:int)))
-  (and (and (and (and (and (and (==:bool var(bs) (call name(short) 3:int)) true:bool) true:bool) true:bool) true:bool) (==:bool var(sl) 4:long)) (==:bool null null))
+  (==:bool null null)
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f () -> bool {pure unique}
-  (def bs (widen[short] (call name(byte) 3:int)))
-  (def sl (widen[long] (call name(short) 4:int)))
-  (and (and (==:bool var(bs) (call name(short) 3:int)) (==:bool var(sl) 4:long)) (==:bool null null))
+  (==:bool null null)
 ```

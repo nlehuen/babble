@@ -122,24 +122,22 @@ assert(run(byte(1)))
 ```hir
 ;; hir -O0 fn=run
 fn run (p:byte) -> bool {pure unique}
-  (def s (if true:bool (widen[short] (block (call name(byte) 3:int))) (widen[short] (block var(p)))))
+  (def s (if true:bool (widen[short] (block (convert.checked[byte] 3:int))) (widen[short] (block var(p)))))
   (def c1 (and (and (and (and (<:bool 'a' 'b') (<=:bool 'a' 'a')) (>:bool 'b' 'a')) (>=:bool 'b' 'b')) (<>:bool 'a' 'b')))
   (def b1 (and (and (==:bool true:bool true:bool) (<>:bool true:bool false:bool)) (not (==:bool false:bool true:bool))))
-  (and (and (==:bool var(s) (call name(short) 3:int)) var(c1)) var(b1))
+  (and (and (==:bool var(s) (convert.checked[short] 3:int)) var(c1)) var(b1))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run (p:byte) -> bool {pure unique}
-  (def s (widen[short] (call name(byte) 3:int)))
-  (and (and (==:bool var(s) (call name(short) 3:int)) true:bool) true:bool)
+  true:bool
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (p:byte) -> bool {pure unique}
-  (def s (widen[short] (call name(byte) 3:int)))
-  (==:bool var(s) (call name(short) 3:int))
+  true:bool
 ```
 
 ## Canonical HIR golden: loop-invariant Math.cos hoisted to preheader (-O0 vs -O1)

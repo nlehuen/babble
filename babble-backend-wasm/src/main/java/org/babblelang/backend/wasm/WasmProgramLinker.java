@@ -1141,6 +1141,7 @@ public final class WasmProgramLinker {
             case HirExpr.Literally l -> walkExpr(l.body(), visitor);
             case HirExpr.Narrow n -> walkExpr(n.operand(), visitor);
             case HirExpr.Convert cv -> walkExpr(cv.operand(), visitor);
+            case HirExpr.ProvenConvert pv -> walkExpr(pv.operand(), visitor);
             case HirExpr.Widen w -> walkExpr(w.operand(), visitor);
             case HirExpr.JavaMethodCall c -> {
                 walkExpr(c.receiver(), visitor);
@@ -1639,6 +1640,7 @@ public final class WasmProgramLinker {
             case HirExpr.Literally l -> collectOverloadMetas(l.body(), out);
             case HirExpr.Narrow n -> collectOverloadMetas(n.operand(), out);
             case HirExpr.Convert cv -> collectOverloadMetas(cv.operand(), out);
+            case HirExpr.ProvenConvert pv -> collectOverloadMetas(pv.operand(), out);
             case HirExpr.Widen w -> collectOverloadMetas(w.operand(), out);
             case HirExpr.JavaMethodCall c -> {
                 collectOverloadMetas(c.receiver(), out);

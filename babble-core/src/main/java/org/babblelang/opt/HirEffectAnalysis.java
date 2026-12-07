@@ -447,6 +447,8 @@ public final class HirEffectAnalysis {
             // BIP048-D5: an unmovable, unremovable side-effect barrier to every enclosing pass.
             case HirExpr.Literally ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Convert cv -> convertShallowEffect(cv);
+            case HirExpr.ProvenConvert pv ->
+                    hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
             case HirExpr.Widen w ->
                     w.operand().meta().kind().isPrimitive()
                             ? IrEffect.PURE_NOTHROW
@@ -855,6 +857,9 @@ public final class HirEffectAnalysis {
     }
 
     private static IrEffect convertShallowEffect(HirExpr.Convert cv) {
+        if (cv.isChecked() || cv.meta().checkedType() != null) {
+            return IrEffect.PURE_MAY_THROW;
+        }
         PrimitiveKind from = cv.operand().meta().kind();
         PrimitiveKind to = cv.targetKind();
         if (from == to || to == PrimitiveKind.NONE) {

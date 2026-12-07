@@ -98,13 +98,13 @@ println(f(5, 2, 3.5, 1.5))
 ```hir
 ;; hir -O0 fn=f
 fn f (a:int, b:int, x:double, y:double) -> double {nothrow unique}
-  (+:double (call name(double) (+:int (call-fn smath.ba#pick$0 var(a) var(b)) (call-fn smath.ba#pickAlias$0 var(a) var(b)))) (call-fn smath.ba#pick$1 var(x) var(y)))
+  (+:double (proven-convert[double] (+:int (call-fn smath.ba#pick$0 var(a) var(b)) (call-fn smath.ba#pickAlias$0 var(a) var(b)))) (call-fn smath.ba#pick$1 var(x) var(y)))
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (a:int, b:int, x:double, y:double) -> double {nothrow unique}
-  (+:double (call name(double) (+:int (if (<:bool var(a) var(b)) var(a) var(b)) (if (<:bool var(a) var(b)) var(a) var(b)))) (if (<:bool var(x) var(y)) var(x) var(y)))
+  (+:double (proven-convert[double] (+:int (if (<:bool var(a) var(b)) var(a) var(b)) (if (<:bool var(a) var(b)) var(a) var(b)))) (if (<:bool var(x) var(y)) var(x) var(y)))
 ```
 
 ```hir
@@ -112,7 +112,7 @@ fn f (a:int, b:int, x:double, y:double) -> double {nothrow unique}
 fn f (a:int, b:int, x:double, y:double) -> double {nothrow unique}
   (block
     (def $cse0 (<:bool var(a) var(b)))
-    (+:double (call name(double) (+:int (if var($cse0) var(a) var(b)) (if var($cse0) var(a) var(b)))) (if (<:bool var(x) var(y)) var(x) var(y))))
+    (+:double (proven-convert[double] (+:int (if var($cse0) var(a) var(b)) (if var($cse0) var(a) var(b)))) (if (<:bool var(x) var(y)) var(x) var(y))))
 ```
 
 ## Re-exported facade class and interface static methods (plain and overloaded)
@@ -133,13 +133,13 @@ println(run(2, 1.5))
 ```hir
 ;; hir -O0 fn=run
 fn run (n:int, d:double) -> double {nothrow unique}
-  (+:double (+:double (call name(double) (+:int (+:int (+:int (call-static (export name(sf).Box).ov sbox.ba#Box.ov$0 var(n)) (call-static (export name(sf).Helper).add shelper.ba#Helper.add var(n) 3:int)) (call-static (export name(sf).Helper).ov shelper.ba#Helper.ov$0 var(n))) (call-static (export name(sf).Helper).big shelper.ba#Helper.big var(n)))) (call-static (export name(sf).Box).ov sbox.ba#Box.ov$1 var(d))) (call-static (export name(sf).Helper).ov shelper.ba#Helper.ov$1 var(d)))
+  (+:double (+:double (proven-convert[double] (+:int (+:int (+:int (call-static (export name(sf).Box).ov sbox.ba#Box.ov$0 var(n)) (call-static (export name(sf).Helper).add shelper.ba#Helper.add var(n) 3:int)) (call-static (export name(sf).Helper).ov shelper.ba#Helper.ov$0 var(n))) (call-static (export name(sf).Helper).big shelper.ba#Helper.big var(n)))) (call-static (export name(sf).Box).ov sbox.ba#Box.ov$1 var(d))) (call-static (export name(sf).Helper).ov shelper.ba#Helper.ov$1 var(d)))
 ```
 
 ```hir
 ;; hir -O1,-O2 fn=run
 fn run (n:int, d:double) -> double {nothrow unique}
-  (+:double (+:double (call name(double) (+:int (+:int (+:int (+:int var(n) var(n)) 4:int) (*:int var(n) 2:int)) (call-static (export name(sf).Helper).big shelper.ba#Helper.big var(n)))) (+:double var(d) 2.0:double)) (*:double var(d) 3.0:double))
+  (+:double (+:double (proven-convert[double] (+:int (+:int (+:int (+:int var(n) var(n)) 4:int) (*:int var(n) 2:int)) (call-static (export name(sf).Helper).big shelper.ba#Helper.big var(n)))) (+:double var(d) 2.0:double)) (*:double var(d) 3.0:double))
 ```
 
 ## Non-inlined pure cross-module static method participates in GVN and SCCP
@@ -205,13 +205,13 @@ println(run(4, 1.5))
 ```hir
 ;; hir -O0 fn=run
 fn run (n:int, d:double) -> double {nothrow unique}
-  (+:double (call name(double) (call-static name(C).pair pair var(n))) (call-static name(C).ov ov var(d)))
+  (+:double (proven-convert[double] (call-static name(C).pair pair var(n))) (call-static name(C).ov ov var(d)))
 ```
 
 ```hir
 ;; hir -O1,-O2 fn=run
 fn run (n:int, d:double) -> double {nothrow unique}
-  (+:double (call name(double) (+:int var(n) 11:int)) (+:double var(d) 0.5:double))
+  (+:double (proven-convert[double] (+:int var(n) 11:int)) (+:double var(d) 0.5:double))
 ```
 
 ## Same-module interface static methods (plain, overloaded, this-call)
@@ -232,11 +232,11 @@ println(run(4, 1.5))
 ```hir
 ;; hir -O0 fn=run
 fn run (n:int, d:double) -> double {nothrow unique}
-  (+:double (call name(double) (call-static name(I).dbl dbl var(n))) (call-static name(I).ov ov var(d)))
+  (+:double (proven-convert[double] (call-static name(I).dbl dbl var(n))) (call-static name(I).ov ov var(d)))
 ```
 
 ```hir
 ;; hir -O1,-O2 fn=run
 fn run (n:int, d:double) -> double {nothrow unique}
-  (+:double (call name(double) (*:int var(n) 3:int)) (*:double var(d) 2.0:double))
+  (+:double (proven-convert[double] (*:int var(n) 3:int)) (*:double var(d) 2.0:double))
 ```
