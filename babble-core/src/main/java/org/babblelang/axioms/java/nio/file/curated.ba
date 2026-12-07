@@ -15,6 +15,9 @@ axiom java.nio.file.Files: class (
 )
 
 axiom java.nio.file.Path: class (
+    def getFileName: fn ... (): java.nio.file.Path?
+    def getParent: fn ... (): java.nio.file.Path?
+    def getRoot: fn ... (): java.nio.file.Path?
 ) static (
     def of: fn pure (first: string!, more: (array of string!)!...): java.nio.file.Path!
 )

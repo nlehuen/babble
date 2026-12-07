@@ -568,6 +568,7 @@ final class CollectionCallChecker {
             }
             primaryType = resolved[0];
             secondaryType = isMap ? resolved[1] : null;
+            CollectionLookupChecker.checkDuplicateFactoryConstants(checker, spec, args);
         }
 
         if (isSorted

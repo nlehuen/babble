@@ -126,7 +126,8 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/HostEffects",
                     "org/babblelang/analysis/AlgebraicVerifier",
                     "org/babblelang/analysis/SizeChangeTermination",
-                    "org/babblelang/analysis/MatchExhaustiveness");
+                    "org/babblelang/analysis/MatchExhaustiveness",
+                    "org/babblelang/analysis/ValueEqualityOverlap");
 
     private static final Set<String> HIR_BRIDGE_CLASSES =
             Set.of("org/babblelang/compiler/BabbleCompiler");

@@ -47,12 +47,13 @@ if args.size() >= 1 then (
             guestArgs.add(args.get(i))
             i += 1
         )
+        def fileName = scriptPath.getFileName()
         def res = api.runWith(
             source,
             if root != null then (FileSystemLoader(root.toString())) else (null),
             StdoutSink(),
             guestArgs,
-            scriptPath.getFileName().toString()
+            if fileName != null then (fileName.toString()) else (args.get(idx))
         )
         if not res.ok then (
             if errFmt == "json" and res.diagnostic != null then (

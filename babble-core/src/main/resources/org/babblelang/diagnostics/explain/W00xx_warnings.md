@@ -102,3 +102,45 @@ try ( 1 + 2 ) catch e then ( 0 )
 ```babble ok
 1 + 2
 ```
+
+## W0006: Ambiguous list.remove(int) call
+
+Calling `xs.remove(n)` on a `list of int` invokes `java.util.List.remove(int)` (index removal) rather than `Collection.remove(Object)` (element removal). Disambiguate with `xs.removeFirst()`, `xs.removeLast()`, `xs.remove(int(idx))` for index removal, or `xs.remove(java.lang.Integer.valueOf(elem))` for value removal.
+
+### Warning example
+
+```babble warn=W0006
+def drop = fn (): int -> (
+    def xs = list(10, 20, 30)
+    xs.remove(0)
+)
+drop()
+```
+
+### Fixed example
+
+```babble ok
+def drop = fn (): int -> (
+    def xs = list(10, 20, 30)
+    xs.removeFirst()
+)
+drop()
+```
+
+## W0007: Duplicate constant key or element in collection
+
+A `set(...)`, `sortedset(...)`, `map(...)`, or `sortedmap(...)` factory call contains duplicate compile-time constant elements or entry keys, causing an earlier entry or duplicate element to be overwritten or ignored.
+
+### Warning example
+
+```babble warn=W0007
+def m = map(entry("a", 1), entry("a", 2))
+m.size()
+```
+
+### Fixed example
+
+```babble ok
+def m = map(entry("a", 1), entry("b", 2))
+m.size()
+```

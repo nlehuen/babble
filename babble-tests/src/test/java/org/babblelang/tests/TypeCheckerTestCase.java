@@ -202,7 +202,8 @@ public class TypeCheckerTestCase {
                 "1:5 Not a number: true",
                 "2:1 Not a number: \"a\"",
                 "3:1 Not comparable: 1 and \"a\"",
-                "4:1 Not a number: null");
+                "4:1 Not a number: null",
+                "5:21 Incompatible equality comparison: bool and int can never be equal");
     }
 
     @Test

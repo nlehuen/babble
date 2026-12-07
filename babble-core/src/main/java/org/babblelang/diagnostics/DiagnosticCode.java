@@ -76,6 +76,15 @@ public enum DiagnosticCode {
             DiagnosticCategory.TYPE,
             "Invalid collection, range, or array expression"),
     E0233(Severity.ERROR, DiagnosticCategory.TYPE, "Invalid Java interop usage"),
+    E0234(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Incompatible equality or impossible null comparison"),
+    E0235(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Incompatible collection lookup or self-modification"),
+    E0236(Severity.ERROR, DiagnosticCategory.TYPE, "Comparison with NaN"),
 
     // ---------------------------------------------------------------- E0300–E0399: Effects,
     // Capabilities, Ownership, Termination
@@ -155,7 +164,12 @@ public enum DiagnosticCode {
             Severity.WARNING,
             DiagnosticCategory.TYPE,
             "Redundant null check or always-true type test"),
-    W0005(Severity.WARNING, DiagnosticCategory.TYPE, "Dead catch arm");
+    W0005(Severity.WARNING, DiagnosticCategory.TYPE, "Dead catch arm"),
+    W0006(Severity.WARNING, DiagnosticCategory.OVERLOAD, "Ambiguous list.remove(int) call"),
+    W0007(
+            Severity.WARNING,
+            DiagnosticCategory.TYPE,
+            "Duplicate constant key or element in collection");
 
     private static final Map<String, DiagnosticCode> BY_CODE = new HashMap<>();
 
