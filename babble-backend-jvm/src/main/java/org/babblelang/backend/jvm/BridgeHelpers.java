@@ -51,7 +51,7 @@ final class BridgeHelpers {
             String directParentJvm,
             String memberName,
             LoweringTargets.FunctionSignature sig) {
-        String desc = JvmPrimitives.bridgeDescriptor(sig);
+        String desc = emitter.nominalTypes.bridgeDescriptor(sig);
         String key = directParentJvm + "." + memberName + desc;
         return cache.computeIfAbsent(
                 key,
@@ -124,7 +124,7 @@ final class BridgeHelpers {
         return null;
     }
 
-    private static boolean specHasMethod(
+    private boolean specHasMethod(
             LoweringTargets.MemberSpec spec, String bridgeKey, String descriptor) {
         if (spec == null) {
             return false;
@@ -132,7 +132,9 @@ final class BridgeHelpers {
         if (spec.name().equals(bridgeKey)
                 && spec.callable()
                 && spec.declaredSignature() != null
-                && JvmPrimitives.bridgeDescriptor(spec.declaredSignature()).equals(descriptor)) {
+                && emitter.nominalTypes
+                        .bridgeDescriptor(spec.declaredSignature())
+                        .equals(descriptor)) {
             return true;
         }
         if (spec.isOverloaded() && bridgeKey.startsWith(spec.name() + "$")) {
@@ -140,7 +142,8 @@ final class BridgeHelpers {
                 int idx = Integer.parseInt(bridgeKey.substring(spec.name().length() + 1));
                 if (idx >= 0
                         && idx < spec.overloadSignatures().size()
-                        && JvmPrimitives.bridgeDescriptor(spec.overloadSignatures().get(idx))
+                        && emitter.nominalTypes
+                                .bridgeDescriptor(spec.overloadSignatures().get(idx))
                                 .equals(descriptor)) {
                     return true;
                 }
@@ -213,7 +216,8 @@ final class BridgeHelpers {
             }
             for (LoweringTargets.MemberSpec ancSpec : ancInfo.interfaceMembers().values()) {
                 if (ancSpec.callable() && ancSpec.declaredSignature() != null) {
-                    String desc = JvmPrimitives.bridgeDescriptor(ancSpec.declaredSignature());
+                    String desc =
+                            emitter.nominalTypes.bridgeDescriptor(ancSpec.declaredSignature());
                     result.putIfAbsent(
                             ancSpec.name() + "\0" + desc,
                             new AncestorMethod(
@@ -229,7 +233,7 @@ final class BridgeHelpers {
                     for (int k = 0; k < sigs.size(); k++) {
                         LoweringTargets.FunctionSignature sig = sigs.get(k);
                         String bKey = ancSpec.name() + "$" + k;
-                        String desc = JvmPrimitives.bridgeDescriptor(sig);
+                        String desc = emitter.nominalTypes.bridgeDescriptor(sig);
                         String sigKey = k < keys.size() ? keys.get(k) : null;
                         result.putIfAbsent(
                                 bKey + "\0" + desc,
@@ -271,7 +275,7 @@ final class BridgeHelpers {
                 def != null && def.providerSpec().callable()
                         ? def.providerSpec().declaredSignature()
                         : null;
-        String provDesc = provSig != null ? JvmPrimitives.bridgeDescriptor(provSig) : null;
+        String provDesc = provSig != null ? emitter.nominalTypes.bridgeDescriptor(provSig) : null;
         if (directParentJvm != null
                 && provDesc != null
                 && provSig.parameterKinds().length == argCount
@@ -279,8 +283,15 @@ final class BridgeHelpers {
             m.visitVarInsn(ALOAD, 0);
             m.visitVarInsn(ALOAD, 1);
             for (int i = 0; i < argCount; i++) {
-                JvmPrimitives.emitAdaptBridgeArg(
-                        m, targetSig, paramSlots, i, provSig.parameterKinds()[i], -1);
+                emitter.nominalTypes.emitAdaptBridgeArgAndRef(
+                        m,
+                        targetSig,
+                        paramSlots,
+                        i,
+                        provSig.parameterKinds()[i],
+                        provSig.parameterJvmDescriptor(i),
+                        -1,
+                        emitter.classWriter);
             }
             if (provSig.hasOptionalMask()) {
                 if (targetSig.hasOptionalMask()) {
@@ -295,7 +306,13 @@ final class BridgeHelpers {
                     JvmPrimitives.bridgeMethodName(memberName),
                     provDesc,
                     true);
-            JvmPrimitives.emitAdaptKind(m, provSig.returnKind(), targetSig.returnKind());
+            JvmNominalTypes.emitAdaptKindAndRef(
+                    m,
+                    provSig.returnKind(),
+                    emitter.nominalTypes.resolvedReturnDesc(provSig),
+                    targetSig.returnKind(),
+                    emitter.nominalTypes.resolvedReturnDesc(targetSig),
+                    emitter.classWriter);
             m.visitInsn(JvmPrimitives.returnInsn(targetSig.returnKind()));
             return;
         }
@@ -343,7 +360,13 @@ final class BridgeHelpers {
                         + JvmPrimitives.CALL_SITE
                         + ";)Ljava/lang/Object;",
                 true);
-        JvmPrimitives.emitAdaptKind(m, PrimitiveKind.NONE, targetSig.returnKind());
+        JvmNominalTypes.emitAdaptKindAndRef(
+                m,
+                PrimitiveKind.NONE,
+                "Ljava/lang/Object;",
+                targetSig.returnKind(),
+                emitter.nominalTypes.resolvedReturnDesc(targetSig),
+                emitter.classWriter);
         m.visitInsn(JvmPrimitives.returnInsn(targetSig.returnKind()));
     }
 }

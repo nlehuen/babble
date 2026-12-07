@@ -47,6 +47,44 @@ def orderTest = fn (): double -> (
 assert(orderTest() == -6.0)
 ```
 
+```hir
+;; hir -O0 fn=orderTest
+fn orderTest () -> double {nothrow unique}
+  (def n 1.0:double)
+  (def bump (fn-ref bump))
+  (call-fn combine (call-fn bump) (call-fn std/math#min$3 var(n) 5.0:double))
+```
+
+```hir
+;; hir -O1 fn=orderTest
+fn orderTest () -> double {nothrow unique}
+  (def n 1.0:double)
+  (def bump (fn-ref bump))
+  (block
+    name(combine)
+    (def a#1 (call-fn bump))
+    (def b
+      (block
+        (def a#2 var(n))
+        (jcall Math.min var(a#2) 5.0:double)))
+    (-:double var(b) var(a#1)))
+```
+
+```hir
+;; hir -O2 fn=orderTest
+fn orderTest () -> double {nothrow unique}
+  (def n 1.0:double)
+  (def bump (fn-ref bump))
+  (block
+    name(combine)
+    (def a#1 (call-fn bump))
+    (def b
+      (block
+        (def a#2 var(n))
+        (jcall Math.min var(a#2) 5.0:double)))
+    (-:double var(b) var(a#1)))
+```
+
 ## Immutable class static final methods, mutable class methods, and captured class methods
 
 ```babble
@@ -61,6 +99,39 @@ def c = Counter(2)
 assert(ImmutablePair(1.5, 2.5).scaled(3.0) == 12.0 and c.add(5) == 7)
 ```
 
+```hir
+;; hir -O0 class=ImmutablePair
+class ImmutablePair (x:double, y:double)
+  (def sum (fn-ref ImmutablePair.sum))
+  (def scaled (fn-ref ImmutablePair.scaled))
+  fn ImmutablePair.sum () -> double {nothrow unique}
+    (+:double (get-this-field x) (get-this-field y))
+  fn ImmutablePair.scaled (k:double) -> double {nothrow unique}
+    (*:double (call-method this.sum) var(k))
+```
+
+```hir
+;; hir -O1 class=ImmutablePair
+class ImmutablePair (x:double, y:double)
+  (def sum (fn-ref ImmutablePair.sum))
+  (def scaled (fn-ref ImmutablePair.scaled))
+  fn ImmutablePair.sum () -> double {nothrow unique}
+    (+:double (get-this-field x) (get-this-field y))
+  fn ImmutablePair.scaled (k:double) -> double {nothrow unique}
+    (*:double (+:double (get-this-field x) (get-this-field y)) var(k))
+```
+
+```hir
+;; hir -O2 class=ImmutablePair
+class ImmutablePair (x:double, y:double)
+  (def sum (fn-ref ImmutablePair.sum))
+  (def scaled (fn-ref ImmutablePair.scaled))
+  fn ImmutablePair.sum () -> double {nothrow unique}
+    (+:double (get-this-field x) (get-this-field y))
+  fn ImmutablePair.scaled (k:double) -> double {nothrow unique}
+    (*:double (+:double (get-this-field x) (get-this-field y)) var(k))
+```
+
 ## Local class capturing outer variable skips static final method hoisting
 
 ```babble
@@ -71,6 +142,27 @@ def makeCaptured = fn (k: int): int -> (
     Local(4).get()
 )
 assert(makeCaptured(6) == 10)
+```
+
+```hir
+;; hir -O0 fn=makeCaptured
+fn makeCaptured (k:int) -> int {nothrow unique}
+  (def Local (class-ref Local))
+  (call-method (call var(Local) 4:int).get)
+```
+
+```hir
+;; hir -O1 fn=makeCaptured
+fn makeCaptured (k:int) -> int {nothrow unique}
+  (def Local (class-ref Local))
+  (call-method (call var(Local) 4:int).get)
+```
+
+```hir
+;; hir -O2 fn=makeCaptured
+fn makeCaptured (k:int) -> int {nothrow unique}
+  (def Local (class-ref Local))
+  (call-method (call var(Local) 4:int).get)
 ```
 
 ## Constructor TDZ read through helper method throws Member used before definition
@@ -100,6 +192,33 @@ def runNonNull = fn (arr: array of string): string -> (
     Tag(checked).label()
 )
 assert(runNonNull(array.of(" hi ")) == "hi")
+```
+
+```hir
+;; hir -O0 fn=runNonNull
+fn runNonNull (arr:obj) -> obj {pure unique}
+  (def first (array-op GET var(arr) 0:int))
+  (def checked (nonnull var(first)))
+  (call-method (call name(Tag) var(checked)).label)
+```
+
+```hir
+;; hir -O1 fn=runNonNull
+fn runNonNull (arr:obj) -> obj {pure unique}
+  (def first (array-op GET var(arr) 0:int))
+  (def checked (nonnull var(first)))
+  (block
+    (def $this (call name(Tag) var(checked)))
+    (jcall String.trim (get-field var($this).name)))
+```
+
+```hir
+;; hir -O2 fn=runNonNull
+fn runNonNull (arr:obj) -> obj {pure unique}
+  (def first (array-op GET var(arr) 0:int))
+  (block
+    (def $this (call name(Tag) var(first)))
+    (jcall String.trim (get-field var($this).name)))
 ```
 
 ## Unannotated Java return Demo.first(list(null)) still fails null check at runtime
@@ -132,4 +251,22 @@ def recVal = fn (n: int): int -> (
     if n <= 0 then ( 1 ) else ( def f: fn (int): int = recurse; n * callFn(f, n - 1) )
 )
 assert(fact(5) == 120 and recVal(4) == 24)
+```
+
+```hir
+;; hir -O0 fn=fact
+fn fact (n:int) -> int {nothrow unique}
+  (if (<=:bool var(n) 1:int) (block 1:int) (block (*:int var(n) (self-recurse fact (-:int var(n) 1:int)))))
+```
+
+```hir
+;; hir -O1 fn=fact
+fn fact (n:int) -> int {nothrow unique}
+  (if (<=:bool var(n) 1:int) 1:int (*:int var(n) (self-recurse fact (-:int var(n) 1:int))))
+```
+
+```hir
+;; hir -O2 fn=fact
+fn fact (n:int) -> int {nothrow unique}
+  (if (<=:bool var(n) 1:int) 1:int (*:int var(n) (self-recurse fact (-:int var(n) 1:int))))
 ```

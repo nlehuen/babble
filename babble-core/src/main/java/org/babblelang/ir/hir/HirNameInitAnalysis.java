@@ -508,7 +508,8 @@ final class HirNameInitAnalysis {
                                     rd.fieldKinds(),
                                     rd.javaAccessors(),
                                     nfps,
-                                    rd.line());
+                                    rd.line(),
+                                    rd.fieldNominalDescriptors());
                 }
                 case HirPattern.SequenceDestructure sd -> {
                     List<HirPattern> neps = rewritePatternList(sd.elemPatterns(), fn);
@@ -725,7 +726,8 @@ final class HirNameInitAnalysis {
                                     g.fieldKind(),
                                     g.immutableField(),
                                     g.definitelyDefined(),
-                                    g.meta());
+                                    g.meta(),
+                                    g.fieldNominalDescriptor());
                 }
                 case HirExpr.JavaFieldGet g -> {
                     HirExpr nr = fn.apply(g.receiver());
@@ -1242,7 +1244,8 @@ final class HirNameInitAnalysis {
                                     r.optionalParamBits(),
                                     na,
                                     r.binding(),
-                                    r.meta());
+                                    r.meta(),
+                                    r.paramNominalDescriptors());
                 }
                 case HirExpr.RecordReuse r -> {
                     HirExpr nt = fn.apply(r.target());

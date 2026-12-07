@@ -38,12 +38,18 @@ final class TryCatchEmitter {
         c.line(ln);
         emitter.widenStackRank(r.meta().wideningRank());
         emitter.convertStack(c.stackKind, c.methodReturnKind);
+        if (c.methodReturnKind == PrimitiveKind.NONE) {
+            emitter.ensureRefDescriptor(c.methodReturnRefDesc);
+        }
         if (!c.activeFinallies.isEmpty()) {
             int retTmp = c.newLocal(c.methodReturnKind);
             storeKindOn(mv, c.methodReturnKind, retTmp);
             List<MethodEmitContext.ActiveFinally> popped = unwindFinallies(0);
             c.line(ln);
             loadKindOn(mv, c.methodReturnKind, retTmp);
+            if (c.methodReturnKind == PrimitiveKind.NONE) {
+                emitter.ensureRefDescriptor(c.methodReturnRefDesc);
+            }
             mv.visitInsn(returnInsn(c.methodReturnKind));
             restoreFinallies(popped);
         } else {

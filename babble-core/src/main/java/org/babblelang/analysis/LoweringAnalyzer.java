@@ -1034,16 +1034,15 @@ final class LoweringAnalyzer {
                 String[] fieldNames = new String[fieldCount];
                 int[] memberIndices = new int[fieldCount];
                 PrimitiveKind[] fieldKinds = new PrimitiveKind[fieldCount];
-                for (int i = 0; i < fieldCount; i++) {
-                    TypedPattern.FieldSubPattern f = rd.fields().get(i);
-                    fieldNames[i] = f.fieldName();
-                    memberIndices[i] = f.fieldIndex();
-                }
+                String[] fieldNominalDescs = new String[fieldCount];
                 if (!rd.isJavaRecord()) {
                     TypeDescriptor node = rd.typeDescriptor();
                     TypedTypeDecl ownerDecl = node != null ? tree.typeDeclByNodeId(node.id) : null;
                     for (int i = 0; i < fieldCount; i++) {
-                        String fn = fieldNames[i];
+                        TypedPattern.FieldSubPattern f = rd.fields().get(i);
+                        String fn = f.fieldName();
+                        fieldNames[i] = fn;
+                        memberIndices[i] = f.fieldIndex();
                         PrimitiveKind mk = node != null ? node.memberKinds.get(fn) : null;
                         if (mk == null && ownerDecl != null) {
                             for (TypedFieldDecl fd : ownerDecl.fields()) {
@@ -1054,13 +1053,25 @@ final class LoweringAnalyzer {
                             }
                         }
                         fieldKinds[i] = mk != null ? mk : PrimitiveKind.NONE;
+                        String nom = node != null ? node.memberNominalDescriptors.get(fn) : null;
+                        fieldNominalDescs[i] =
+                                nom != null
+                                        ? nom
+                                        : org.babblelang.analysis.model.NominalRefTypes
+                                                .primitiveDesc(fieldKinds[i]);
                     }
                 } else {
                     List<Method> accessors = rd.javaAccessors();
                     for (int i = 0; i < fieldCount; i++) {
+                        TypedPattern.FieldSubPattern f = rd.fields().get(i);
+                        fieldNames[i] = f.fieldName();
+                        memberIndices[i] = f.fieldIndex();
                         fieldKinds[i] =
                                 PrimitiveKind.of(
                                         JavaTypeBridge.fromJava(accessors.get(i).getReturnType()));
+                        fieldNominalDescs[i] =
+                                org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(
+                                        fieldKinds[i]);
                     }
                 }
                 LoweringTargets.RecordDestructureTarget rdt =
@@ -1072,7 +1083,8 @@ final class LoweringAnalyzer {
                                 rd.isJavaRecord() ? null : memberIndices,
                                 fieldKinds,
                                 rd.javaAccessors().toArray(new Method[0]),
-                                typeTest);
+                                typeTest,
+                                fieldNominalDescs);
                 lowering.setRecordDestructure(pid, rdt);
                 sink.onRecordDestructureTarget(origin, rdt);
                 for (TypedPattern.FieldSubPattern f : rd.fields()) {

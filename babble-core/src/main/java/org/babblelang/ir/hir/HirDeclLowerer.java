@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -317,12 +319,22 @@ final class HirDeclLowerer {
             String memberName = builder.methodMemberNames.get(cid);
             List<TypedParam> rawParams = fn.params();
             List<HirParam> params = new ArrayList<>(rawParams.size());
-            for (TypedParam p : rawParams) {
+            int packRestIdx = fn.packRestIndex();
+            for (int i = 0; i < rawParams.size(); i++) {
+                TypedParam p = rawParams.get(i);
+                PrimitiveKind pk = builder.lowering.bindingKind(p.binding());
+                String nominalDesc =
+                        (p.isRest()
+                                        || i == fn.restIndex()
+                                        || i == packRestIdx
+                                        || p.type() instanceof Type.TypeVar)
+                                ? NominalRefTypes.OBJECT_DESC
+                                : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
                 params.add(
                         new HirParam(
                                 p.name(),
                                 builder.hirVar(p.binding()),
-                                builder.lowering.bindingKind(p.binding()),
+                                pk,
                                 builder.normalizeWidenRank(
                                         builder.lowering.bindingWidenRank(p.binding())),
                                 builder.lowering.bindingCheckedType(p.binding()),
@@ -333,7 +345,8 @@ final class HirDeclLowerer {
                                 builder.lowering.bindingSamTarget(p.binding()),
                                 builder.lowering.paramOwnership(p.binding()),
                                 p.isVar(),
-                                p.span().line()));
+                                p.span().line(),
+                                nominalDesc));
             }
             TypedExpr.Block fnBlock = HirBuilder.unwrapBlock(fn.body());
             List<HirExpr> body = new ArrayList<>(fnBlock.statements().size());
@@ -353,6 +366,12 @@ final class HirDeclLowerer {
             } else {
                 captured = builder.hirVars(fn.capturedBindings());
             }
+            PrimitiveKind retKind = builder.lowering.callableReturnKind(cid);
+            Type retType = fn.signature() != null ? fn.signature().result() : null;
+            String retNominalDesc =
+                    (retType != null && !(retType instanceof Type.TypeVar))
+                            ? NominalRefTypes.encodeParamOrReturn(retType, retKind)
+                            : NominalRefTypes.primitiveDesc(retKind);
             return new HirFunction(
                     id,
                     fn.displayName(),
@@ -367,13 +386,14 @@ final class HirDeclLowerer {
                     fn.requiredParams(),
                     fn.keywordOnlyStart(),
                     fn.restIndex(),
-                    fn.packRestIndex(),
-                    builder.lowering.callableReturnKind(cid),
+                    packRestIdx,
+                    retKind,
                     builder.normalizeWidenRank(HirBuilder.outerWidenRank(fn.body())),
                     builder.lowering.callableEffects(cid),
                     body,
                     fn.span().line(),
-                    builder.sourceName);
+                    builder.sourceName,
+                    retNominalDesc);
         } finally {
             builder.currentCallableId = savedFn;
         }
@@ -468,11 +488,16 @@ final class HirDeclLowerer {
             String[] paramNames = shape.parameters();
             for (int i = 0; i < rawPrimaryParams.size(); i++) {
                 TypedParam p = rawPrimaryParams.get(i);
+                PrimitiveKind pk = builder.lowering.bindingKind(p.binding());
+                String nominalDesc =
+                        (p.isRest() || p.type() instanceof Type.TypeVar)
+                                ? NominalRefTypes.OBJECT_DESC
+                                : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
                 params.add(
                         new HirParam(
                                 paramNames[i],
                                 builder.hirVar(p.binding()),
-                                builder.lowering.bindingKind(p.binding()),
+                                pk,
                                 builder.normalizeWidenRank(
                                         builder.lowering.bindingWidenRank(p.binding())),
                                 builder.lowering.bindingCheckedType(p.binding()),
@@ -481,7 +506,10 @@ final class HirDeclLowerer {
                                         ? builder.lowerExpr(p.defaultValue())
                                         : null,
                                 builder.lowering.bindingSamTarget(p.binding()),
-                                p.span().line()));
+                                LoweringTargets.ParamOwnership.DEFAULT,
+                                false,
+                                p.span().line(),
+                                nominalDesc));
             }
 
             List<HirExpr> body = new ArrayList<>(decl.bodyStatements().size());
@@ -570,6 +598,14 @@ final class HirDeclLowerer {
                                 desc.enumNeedsRuntimeDuplicateCheck);
             }
 
+            String[] memberNominalDescs = new String[shape.memberCount()];
+            var td = decl.typeDescriptor();
+            for (int i = 0; i < memberNominalDescs.length; i++) {
+                String nom = td != null ? td.memberNominalDescriptors.get(shape.member(i)) : null;
+                memberNominalDescs[i] =
+                        nom != null ? nom : NominalRefTypes.primitiveDesc(memberKinds[i]);
+            }
+
             return new HirClass(
                     id,
                     isObject,
@@ -593,7 +629,8 @@ final class HirDeclLowerer {
                     fastRecord,
                     fastConstructorMask,
                     enumInfo,
-                    decl.span().line());
+                    decl.span().line(),
+                    memberNominalDescs);
         } finally {
             builder.currentCallableId = savedFn;
         }
@@ -673,11 +710,18 @@ final class HirDeclLowerer {
                 String[] paramNames = cs.parameters();
                 for (int i = 0; i < rawParams.size(); i++) {
                     TypedParam p = rawParams.get(i);
+                    PrimitiveKind pk = builder.lowering.bindingKind(p.binding());
+                    String nominalDesc =
+                            (p.isRest()
+                                            || i == initC.restIndex()
+                                            || p.type() instanceof Type.TypeVar)
+                                    ? NominalRefTypes.OBJECT_DESC
+                                    : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
                     ctorParams.add(
                             new HirParam(
                                     paramNames[i],
                                     builder.hirVar(p.binding()),
-                                    builder.lowering.bindingKind(p.binding()),
+                                    pk,
                                     builder.normalizeWidenRank(
                                             builder.lowering.bindingWidenRank(p.binding())),
                                     builder.lowering.bindingCheckedType(p.binding()),
@@ -688,7 +732,8 @@ final class HirDeclLowerer {
                                     builder.lowering.bindingSamTarget(p.binding()),
                                     builder.lowering.paramOwnership(p.binding()),
                                     p.isVar(),
-                                    p.span().line()));
+                                    p.span().line(),
+                                    nominalDesc));
                 }
                 List<TypedExpr> exprs =
                         initC.body() instanceof TypedExpr.Block blk ? blk.statements() : List.of();
@@ -1220,17 +1265,24 @@ final class HirDeclLowerer {
             int staticSlotIndex,
             int overloadAltIndex) {
         PrimitiveKind[] paramKinds = new PrimitiveKind[fn.params().size()];
+        String[] paramDescs = new String[fn.params().size()];
         boolean hasMutParam = false;
         for (int i = 0; i < fn.params().size(); i++) {
             HirParam p = fn.params().get(i);
             paramKinds[i] = p.kind();
+            paramDescs[i] = p.nominalDescriptor();
             if (p.isMut()) {
                 hasMutParam = true;
             }
         }
         LoweringTargets.FunctionSignature sig =
                 new LoweringTargets.FunctionSignature(
-                        paramKinds, fn.returnKind(), fn.optionalParamBits(), fn.restIndex());
+                        paramKinds,
+                        fn.returnKind(),
+                        fn.optionalParamBits(),
+                        fn.effectiveRestIndex(),
+                        paramDescs,
+                        fn.returnNominalDescriptor());
         return new LoweringTargets.ExportedFunctionTarget(
                 selfKey,
                 builder.sourceName,

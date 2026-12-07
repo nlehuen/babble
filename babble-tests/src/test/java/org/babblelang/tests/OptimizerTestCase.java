@@ -670,19 +670,19 @@ public class OptimizerTestCase {
         ClassNode cn = new ClassNode();
         new ClassReader(cs.getClassBytes()).accept(cn, 0);
 
-        List<String> listCalls = methodCalls(cn, "fn$0$reuseList");
+        List<String> listCalls = methodCalls(cn, "fn$0$reuseList$spec");
         Assertions.assertTrue(
                 listCalls.contains("org/babblelang/runtime/jvm/CoreCollections.listReuseOrCopy"),
                 "Expected listReuseOrCopy in reuseList, got: " + listCalls);
-        List<String> setCalls = methodCalls(cn, "fn$1$reuseSet");
+        List<String> setCalls = methodCalls(cn, "fn$1$reuseSet$spec");
         Assertions.assertTrue(
                 setCalls.contains("org/babblelang/runtime/jvm/CoreCollections.setReuseOrCopy"),
                 "Expected setReuseOrCopy in reuseSet, got: " + setCalls);
-        List<String> mapCalls = methodCalls(cn, "fn$2$reuseMap");
+        List<String> mapCalls = methodCalls(cn, "fn$2$reuseMap$spec");
         Assertions.assertTrue(
                 mapCalls.contains("org/babblelang/runtime/jvm/CoreCollections.mapReuseOrCopy"),
                 "Expected mapReuseOrCopy in reuseMap, got: " + mapCalls);
-        List<String> holderCalls = methodCalls(cn, "fn$3$bumpHolder");
+        List<String> holderCalls = methodCalls(cn, "fn$3$bumpHolder$spec");
         Assertions.assertTrue(
                 holderCalls.stream().noneMatch(c -> c.endsWith(".$new")),
                 "Expected in-place RecordReuse (no $new) in bumpHolder, got: " + holderCalls);

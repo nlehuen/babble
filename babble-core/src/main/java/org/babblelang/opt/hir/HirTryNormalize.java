@@ -528,7 +528,8 @@ public final class HirTryNormalize {
                                     r.optionalParamBits(),
                                     na,
                                     r.binding(),
-                                    r.meta()),
+                                    r.meta(),
+                                    r.paramNominalDescriptors()),
                             r.meta());
                 }
                 yield r;

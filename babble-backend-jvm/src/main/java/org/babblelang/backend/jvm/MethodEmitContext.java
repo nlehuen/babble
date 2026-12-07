@@ -81,8 +81,14 @@ final class MethodEmitContext {
     Map<Integer, Integer> definedSlots;
     Map<Integer, Integer> preallocatedSlots;
     final java.util.Set<Integer> initializedSlots = new java.util.HashSet<>();
+    static final String NULL_REF = "\0null";
+
     PrimitiveKind stackKind = PrimitiveKind.NONE;
     PrimitiveKind methodReturnKind = PrimitiveKind.NONE;
+    String methodReturnRefDesc = "Ljava/lang/Object;";
+    String stackRefInternalName;
+    final Map<Integer, String> persistentSlotRefNames = new HashMap<>();
+    final Map<Integer, String> blockSlotRefNames = new HashMap<>();
     List<HirVar> capturedVariables = List.of();
     int capturedLocal = -1;
     int staticTarget = -1;
@@ -133,6 +139,8 @@ final class MethodEmitContext {
                     public void visitLabel(Label label) {
                         if (!emittingLineLabel) {
                             checkedNonNullVars.clear();
+                            stackRefInternalName = null;
+                            blockSlotRefNames.clear();
                         }
                         super.visitLabel(label);
                     }
@@ -140,24 +148,71 @@ final class MethodEmitContext {
                     @Override
                     public void visitInsn(int opcode) {
                         insnCount++;
+                        if (opcode == Opcodes.ACONST_NULL) {
+                            stackRefInternalName = NULL_REF;
+                        } else if (opcode != Opcodes.DUP) {
+                            stackRefInternalName = null;
+                        }
                         super.visitInsn(opcode);
                     }
 
                     @Override
                     public void visitIntInsn(int opcode, int operand) {
                         insnCount++;
+                        if (opcode == Opcodes.NEWARRAY) {
+                            stackRefInternalName =
+                                    switch (operand) {
+                                        case Opcodes.T_BOOLEAN -> "[Z";
+                                        case Opcodes.T_CHAR -> "[C";
+                                        case Opcodes.T_FLOAT -> "[F";
+                                        case Opcodes.T_DOUBLE -> "[D";
+                                        case Opcodes.T_BYTE -> "[B";
+                                        case Opcodes.T_SHORT -> "[S";
+                                        case Opcodes.T_INT -> "[I";
+                                        case Opcodes.T_LONG -> "[J";
+                                        default -> null;
+                                    };
+                        } else {
+                            stackRefInternalName = null;
+                        }
                         super.visitIntInsn(opcode, operand);
                     }
 
                     @Override
                     public void visitVarInsn(int opcode, int varIndex) {
                         insnCount++;
+                        if (opcode == Opcodes.ALOAD) {
+                            String known = persistentSlotRefNames.get(varIndex);
+                            if (known == null) {
+                                known = blockSlotRefNames.get(varIndex);
+                            }
+                            stackRefInternalName = known;
+                        } else if (opcode == Opcodes.ASTORE) {
+                            if (!persistentSlotRefNames.containsKey(varIndex)) {
+                                if (stackRefInternalName != null) {
+                                    blockSlotRefNames.put(varIndex, stackRefInternalName);
+                                } else {
+                                    blockSlotRefNames.remove(varIndex);
+                                }
+                            }
+                            stackRefInternalName = null;
+                        } else {
+                            stackRefInternalName = null;
+                        }
                         super.visitVarInsn(opcode, varIndex);
                     }
 
                     @Override
                     public void visitTypeInsn(int opcode, String type) {
                         insnCount++;
+                        if (opcode == Opcodes.CHECKCAST) {
+                            stackRefInternalName = type;
+                        } else if (opcode == Opcodes.ANEWARRAY) {
+                            stackRefInternalName =
+                                    type.startsWith("[") ? "[" + type : "[L" + type + ";";
+                        } else {
+                            stackRefInternalName = null;
+                        }
                         super.visitTypeInsn(opcode, type);
                     }
 
@@ -165,6 +220,12 @@ final class MethodEmitContext {
                     public void visitFieldInsn(
                             int opcode, String owner, String name, String descriptor) {
                         insnCount++;
+                        if (opcode == Opcodes.GETFIELD || opcode == Opcodes.GETSTATIC) {
+                            stackRefInternalName =
+                                    JvmNominalTypes.internalNameOfDescriptor(descriptor);
+                        } else {
+                            stackRefInternalName = null;
+                        }
                         super.visitFieldInsn(opcode, owner, name, descriptor);
                     }
 
@@ -176,6 +237,12 @@ final class MethodEmitContext {
                             String descriptor,
                             boolean isInterface) {
                         insnCount++;
+                        int paren = descriptor.indexOf(')');
+                        stackRefInternalName =
+                                paren >= 0
+                                        ? JvmNominalTypes.internalNameOfDescriptor(
+                                                descriptor.substring(paren + 1))
+                                        : null;
                         super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
                     }
 
@@ -186,6 +253,12 @@ final class MethodEmitContext {
                             org.objectweb.asm.Handle bootstrapMethodHandle,
                             Object... bootstrapMethodArguments) {
                         insnCount++;
+                        int paren = descriptor.indexOf(')');
+                        stackRefInternalName =
+                                paren >= 0
+                                        ? JvmNominalTypes.internalNameOfDescriptor(
+                                                descriptor.substring(paren + 1))
+                                        : null;
                         super.visitInvokeDynamicInsn(
                                 name, descriptor, bootstrapMethodHandle, bootstrapMethodArguments);
                     }
@@ -194,12 +267,22 @@ final class MethodEmitContext {
                     public void visitJumpInsn(int opcode, Label label) {
                         insnCount++;
                         checkedNonNullVars.clear();
+                        stackRefInternalName = null;
+                        blockSlotRefNames.clear();
                         super.visitJumpInsn(opcode, label);
                     }
 
                     @Override
                     public void visitLdcInsn(Object value) {
                         insnCount++;
+                        if (value instanceof String) {
+                            stackRefInternalName = "java/lang/String";
+                        } else if (value instanceof org.objectweb.asm.Type t
+                                && t.getSort() == org.objectweb.asm.Type.OBJECT) {
+                            stackRefInternalName = "java/lang/Class";
+                        } else {
+                            stackRefInternalName = null;
+                        }
                         super.visitLdcInsn(value);
                     }
 
@@ -213,6 +296,8 @@ final class MethodEmitContext {
                     public void visitTableSwitchInsn(int min, int max, Label dflt, Label... lbls) {
                         insnCount++;
                         checkedNonNullVars.clear();
+                        stackRefInternalName = null;
+                        blockSlotRefNames.clear();
                         super.visitTableSwitchInsn(min, max, dflt, lbls);
                     }
 
@@ -220,7 +305,24 @@ final class MethodEmitContext {
                     public void visitLookupSwitchInsn(Label dflt, int[] keys, Label[] labels) {
                         insnCount++;
                         checkedNonNullVars.clear();
+                        stackRefInternalName = null;
+                        blockSlotRefNames.clear();
                         super.visitLookupSwitchInsn(dflt, keys, labels);
+                    }
+
+                    @Override
+                    public void visitMultiANewArrayInsn(String descriptor, int numDimensions) {
+                        insnCount++;
+                        stackRefInternalName = descriptor;
+                        super.visitMultiANewArrayInsn(descriptor, numDimensions);
+                    }
+
+                    @Override
+                    public void visitTryCatchBlock(
+                            Label start, Label end, Label handler, String type) {
+                        stackRefInternalName = null;
+                        blockSlotRefNames.clear();
+                        super.visitTryCatchBlock(start, end, handler, type);
                     }
                 };
         this.insnCount = 0;
@@ -239,6 +341,10 @@ final class MethodEmitContext {
         this.initializedSlots.clear();
         this.stackKind = PrimitiveKind.NONE;
         this.methodReturnKind = PrimitiveKind.NONE;
+        this.methodReturnRefDesc = "Ljava/lang/Object;";
+        this.stackRefInternalName = null;
+        this.persistentSlotRefNames.clear();
+        this.blockSlotRefNames.clear();
         this.capturedVariables = captured != null ? captured : List.of();
         this.capturedLocal = -1;
         this.staticTarget = -1;
@@ -260,6 +366,8 @@ final class MethodEmitContext {
     void finish() {
         for (int i = 0; i < deferred.size(); i++) {
             checkedNonNullVars.clear();
+            stackRefInternalName = null;
+            blockSlotRefNames.clear();
             deferred.get(i).run();
         }
         if (onFinishDebug != null) {

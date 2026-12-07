@@ -559,7 +559,8 @@ final class HirConvertMaterializer {
                                 r.optionalParamBits(),
                                 na,
                                 r.binding(),
-                                r.meta());
+                                r.meta(),
+                                r.paramNominalDescriptors());
             }
             case HirExpr.RecordReuse r -> {
                 HirExpr nt = materializeExpr(r.target());

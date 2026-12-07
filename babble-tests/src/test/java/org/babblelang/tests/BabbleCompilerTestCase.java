@@ -277,14 +277,14 @@ public class BabbleCompilerTestCase {
 
         StackTraceElement inner =
                 captured.stream()
-                        .filter(e -> e.getMethodName().equals("fn$0$inner"))
+                        .filter(e -> e.getMethodName().equals("fn$0$inner$spec"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(2, inner.getLineNumber());
         Assertions.assertEquals("trace.ba", inner.getFileName());
         StackTraceElement outer =
                 captured.stream()
-                        .filter(e -> e.getMethodName().equals("fn$1$outer"))
+                        .filter(e -> e.getMethodName().equals("fn$1$outer$spec"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(6, outer.getLineNumber());
@@ -1323,9 +1323,9 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals("705082704x10120", script.eval(new SimpleBindings()));
         Map<String, Map.Entry<Boolean, List<String>>> methods = jumpsAndCalls(script);
-        // Boxed $sum / walk delegate directly to $sum$spec / walk$spec, where the tail-call loop
-        // jumps back without self-recursion.
-        for (String suffix : List.of("$sum$spec", "$boxed", "$many", "walk$spec")) {
+        // Boxed $sum / $boxed / walk delegate directly to $sum$spec / $boxed$spec / walk$spec,
+        // where the tail-call loop jumps back without self-recursion.
+        for (String suffix : List.of("$sum$spec", "$boxed$spec", "$many", "walk$spec")) {
             List<String> names =
                     methods.keySet().stream()
                             .filter(n -> n.endsWith(suffix) && !n.startsWith("$m$"))
@@ -1338,7 +1338,7 @@ public class BabbleCompilerTestCase {
                             .anyMatch(c -> c.startsWith(name.replace("$spec", ""))),
                     name + " calls itself: " + methods.get(name).getValue());
         }
-        for (String suffix : List.of("$sum", "walk")) {
+        for (String suffix : List.of("$sum", "$boxed", "walk")) {
             String boxed =
                     methods.keySet().stream()
                             .filter(n -> n.endsWith(suffix) && !n.startsWith("$m$"))

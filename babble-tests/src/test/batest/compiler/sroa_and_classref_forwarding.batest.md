@@ -107,6 +107,12 @@ assert(d.x == 2.0 and d.y == 2.0 and d.z == 2.0)
 ```
 
 ```hir
+;; hir -O0 fn=Light.delta
+fn Light.delta (p:obj, k:double) -> obj {nothrow unique}
+  (call-method (call-method (get-this-field q).minus var(p)).times var(k))
+```
+
+```hir
 ;; hir -O1,-O2 fn=Light.delta
 fn Light.delta (p:obj, k:double) -> obj {nothrow unique}
   (block

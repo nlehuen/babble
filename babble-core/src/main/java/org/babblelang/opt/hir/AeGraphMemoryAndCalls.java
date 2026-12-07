@@ -128,7 +128,8 @@ final class AeGraphMemoryAndCalls {
                                 g.fieldKind(),
                                 g.immutableField(),
                                 g.definitelyDefined(),
-                                g.meta())
+                                g.meta(),
+                                g.fieldNominalDescriptor())
                         : g;
         IrEffect eff = b.fx.shallowEffectOf(cur);
         boolean hasKnownField =

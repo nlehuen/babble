@@ -165,7 +165,8 @@ public final class HirRewriter {
                                 g.fieldKind(),
                                 g.immutableField(),
                                 g.definitelyDefined(),
-                                g.meta());
+                                g.meta(),
+                                g.fieldNominalDescriptor());
             }
             case HirExpr.JavaFieldGet g -> {
                 HirExpr nr = transform.apply(g.receiver());
@@ -642,7 +643,8 @@ public final class HirRewriter {
                                 r.optionalParamBits(),
                                 na,
                                 r.binding(),
-                                r.meta());
+                                r.meta(),
+                                r.paramNominalDescriptors());
             }
             case HirExpr.RecordReuse r -> {
                 HirExpr nt = transform.apply(r.target());

@@ -99,9 +99,39 @@ public final class TypeDescriptor {
      * Per-constructor direct fast-factory metadata preserved across {@code detachAst()} for
      * cross-module {@code RecordNew} dispatch ({@code BIP014-I4}).
      */
-    public record FastCtor(int index, PrimitiveKind[] paramKinds, int optionalBits, boolean plain) {
+    public record FastCtor(
+            int index,
+            PrimitiveKind[] paramKinds,
+            int optionalBits,
+            boolean plain,
+            String[] paramJvmDescriptors) {
         public FastCtor {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
+            paramJvmDescriptors =
+                    paramJvmDescriptors != null
+                            ? paramJvmDescriptors.clone()
+                            : NominalRefTypes.defaultRefDescs(paramKinds);
+        }
+
+        public FastCtor(int index, PrimitiveKind[] paramKinds, int optionalBits, boolean plain) {
+            this(
+                    index,
+                    paramKinds,
+                    optionalBits,
+                    plain,
+                    NominalRefTypes.defaultRefDescs(paramKinds));
+        }
+
+        public String paramJvmDescriptor(int i) {
+            if (paramJvmDescriptors != null
+                    && i >= 0
+                    && i < paramJvmDescriptors.length
+                    && paramJvmDescriptors[i] != null) {
+                return paramJvmDescriptors[i];
+            }
+            return i >= 0 && i < paramKinds.length
+                    ? NominalRefTypes.primitiveDesc(paramKinds[i])
+                    : NominalRefTypes.OBJECT_DESC;
         }
     }
 
@@ -252,6 +282,7 @@ public final class TypeDescriptor {
 
     public final Map<Integer, FastCtor> fastCtors = new LinkedHashMap<>();
     public final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();
+    public final Map<String, String> memberNominalDescriptors = new LinkedHashMap<>();
     public final Set<String> definiteFields = new LinkedHashSet<>();
     public final Map<String, LoweringTargets.FunctionSignature> methodSignatures =
             new LinkedHashMap<>();

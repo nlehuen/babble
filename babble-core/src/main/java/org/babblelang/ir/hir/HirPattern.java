@@ -152,8 +152,38 @@ public sealed interface HirPattern
             List<PrimitiveKind> fieldKinds,
             List<java.lang.reflect.Method> javaAccessors,
             List<HirPattern> fieldPatterns,
-            int line)
+            int line,
+            List<String> fieldNominalDescriptors)
             implements HirPattern {
+        public RecordDestructure(
+                TypeTest typeTest,
+                boolean isJavaRecord,
+                int babbleClassId,
+                String babbleTypeId,
+                String babbleJvmName,
+                Class<?> javaRecordClass,
+                List<String> fieldNames,
+                int[] babbleMemberIndices,
+                List<PrimitiveKind> fieldKinds,
+                List<java.lang.reflect.Method> javaAccessors,
+                List<HirPattern> fieldPatterns,
+                int line) {
+            this(
+                    typeTest,
+                    isJavaRecord,
+                    babbleClassId,
+                    babbleTypeId,
+                    babbleJvmName,
+                    javaRecordClass,
+                    fieldNames,
+                    babbleMemberIndices,
+                    fieldKinds,
+                    javaAccessors,
+                    fieldPatterns,
+                    line,
+                    List.of());
+        }
+
         public RecordDestructure {
             fieldNames = List.copyOf(fieldNames);
             babbleMemberIndices =
@@ -161,6 +191,20 @@ public sealed interface HirPattern
             fieldKinds = List.copyOf(fieldKinds);
             javaAccessors = javaAccessors != null ? List.copyOf(javaAccessors) : List.of();
             fieldPatterns = List.copyOf(fieldPatterns);
+            fieldNominalDescriptors =
+                    fieldNominalDescriptors != null
+                            ? List.copyOf(fieldNominalDescriptors)
+                            : List.of();
+        }
+
+        public String fieldNominalDescriptor(int index, PrimitiveKind fk) {
+            if (fieldNominalDescriptors != null
+                    && index >= 0
+                    && index < fieldNominalDescriptors.size()
+                    && fieldNominalDescriptors.get(index) != null) {
+                return fieldNominalDescriptors.get(index);
+            }
+            return org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(fk);
         }
     }
 

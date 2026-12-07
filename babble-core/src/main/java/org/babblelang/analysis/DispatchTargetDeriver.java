@@ -375,6 +375,13 @@ final class DispatchTargetDeriver {
                                 inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS
                                         || !member.isMutable();
                         boolean defDefined = inst.descriptor().definiteFields.contains(name);
+                        String fieldDesc =
+                                inst.descriptor()
+                                        .memberNominalDescriptors
+                                        .getOrDefault(
+                                                name,
+                                                org.babblelang.analysis.model.NominalRefTypes
+                                                        .primitiveDesc(fk));
                         LoweringTargets.ClassFieldTarget cft =
                                 new LoweringTargets.ClassFieldTarget(
                                         inst.descriptor().id,
@@ -382,7 +389,8 @@ final class DispatchTargetDeriver {
                                         member.index,
                                         fk,
                                         immutableField,
-                                        defDefined);
+                                        defDefined,
+                                        fieldDesc);
                         lowering.setClassFieldTarget(nodeId, cft);
                         sink.onClassFieldTarget(astOrigin, cft);
                     }
@@ -520,7 +528,8 @@ final class DispatchTargetDeriver {
                                 fc.index(),
                                 fc.paramKinds(),
                                 fc.optionalBits(),
-                                fc.plain());
+                                fc.plain(),
+                                fc.paramJvmDescriptors());
                 lowering.setRecordNewTarget(nb.nodeId(), rnt);
                 sink.onRecordNewTarget(nb.astOrigin(), rnt);
             }

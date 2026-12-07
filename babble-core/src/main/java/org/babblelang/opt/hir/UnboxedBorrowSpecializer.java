@@ -435,7 +435,8 @@ final class UnboxedBorrowSpecializer {
                                 p.samTarget(),
                                 p.ownership(),
                                 p.mutable(),
-                                p.line()));
+                                p.line(),
+                                p.nominalDescriptor()));
             }
         }
 
@@ -470,11 +471,14 @@ final class UnboxedBorrowSpecializer {
                 newParams.size(),
                 newParams.size(),
                 -1,
+                -1,
                 orig.returnKind(),
                 orig.bodyWideningRank(),
                 orig.effects(),
                 newBody,
-                orig.line());
+                orig.line(),
+                orig.sourceModule(),
+                orig.returnNominalDescriptor());
     }
 
     private static List<HirVar> remapVarList(

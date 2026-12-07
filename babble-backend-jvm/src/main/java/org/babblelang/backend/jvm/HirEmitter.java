@@ -63,6 +63,7 @@ final class HirEmitter {
     final JvmDebugEmitter debugEmitter;
     final JvmLocalVarEmitter localVars;
     final Map<ClassWriter, String> writerClassNames = new java.util.IdentityHashMap<>();
+    final JvmNominalTypes nominalTypes;
     final MethodEntryEmitter entries;
     final FrameVarEmitter frameVars;
     final BridgeHelpers bridges;
@@ -110,6 +111,7 @@ final class HirEmitter {
         this.writerClassNames.put(classWriter, className);
         this.debugEmitter = new JvmDebugEmitter(module, sourceFile, debug);
         this.localVars = new JvmLocalVarEmitter(debug);
+        this.nominalTypes = new JvmNominalTypes(this.allClassJvmNames, this.allInterfaceJvmNames);
         this.entries = new MethodEntryEmitter(this);
         this.frameVars = new FrameVarEmitter(this);
         this.bridges = new BridgeHelpers(this);
@@ -122,6 +124,28 @@ final class HirEmitter {
 
     org.babblelang.common.DebugIndex debugIndex() {
         return debugEmitter.buildDebugIndex();
+    }
+
+    void ensureRefDescriptor(String resolvedDesc) {
+        String targetInternal = JvmNominalTypes.internalNameOfDescriptor(resolvedDesc);
+        if (targetInternal != null) {
+            ensureRefInternalName(targetInternal);
+        }
+    }
+
+    void ensureRefInternalName(String targetInternal) {
+        if (targetInternal == null || OBJECT.equals(targetInternal)) {
+            return;
+        }
+        String known = ctx.stackRefInternalName;
+        if (MethodEmitContext.NULL_REF.equals(known)) {
+            return;
+        }
+        if (known != null
+                && ((ScriptClassWriter) classWriter).isJvmAssignable(targetInternal, known)) {
+            return;
+        }
+        ctx.mv.visitTypeInsn(CHECKCAST, targetInternal);
     }
 
     int nextSuperHelper() {
@@ -801,7 +825,7 @@ final class HirEmitter {
                             H_INVOKESTATIC,
                             className,
                             method + "$spec",
-                            functionSpecDescriptor(fn),
+                            nominalTypes.functionSpecDescriptor(fn),
                             false));
         } else if (restIndex >= 0 || paramChecks != null) {
             mv.visitInsn(ACONST_NULL);
