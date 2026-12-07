@@ -420,7 +420,6 @@ final class MethodEntryEmitter {
                         + ";[Ljava/lang/Object;[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";)Ljava/lang/Object;";
-        boolean spread = fn.isSpread();
         boolean spec = fn.hasSpec();
         boolean hasOptMask = spec && fn.hasOptionalMask();
         int optBits = hasOptMask ? fn.optionalParamBits() : 0;
@@ -443,11 +442,11 @@ final class MethodEntryEmitter {
                                     new Handle(
                                             H_INVOKEVIRTUAL,
                                             gen.name,
-                                            spread ? method + "$call" : method,
+                                            spec ? method + "$call" : method,
                                             METHOD_DESCRIPTOR,
                                             false),
                                     Type.getMethodType(instantiated));
-                            if (spread) {
+                            if (spec) {
                                 m.visitLdcInsn(
                                         new Handle(
                                                 H_INVOKEVIRTUAL,
@@ -455,10 +454,6 @@ final class MethodEntryEmitter {
                                                 method,
                                                 methodDirectDescriptor(fn),
                                                 false));
-                            } else {
-                                m.visitInsn(ACONST_NULL);
-                            }
-                            if (spec) {
                                 m.visitLdcInsn(
                                         new Handle(
                                                 H_INVOKEVIRTUAL,
@@ -466,8 +461,11 @@ final class MethodEntryEmitter {
                                                 method + "$spec",
                                                 emitter.nominalTypes.methodSpecDescriptor(fn),
                                                 false));
-                            } else if (restIndex >= 0 || paramChecks != null) {
+                            } else {
                                 m.visitInsn(ACONST_NULL);
+                                if (restIndex >= 0 || paramChecks != null) {
+                                    m.visitInsn(ACONST_NULL);
+                                }
                             }
                             emitter.constantPool.emitStringArray(m, paramNames);
                             if (paramChecks != null) {
@@ -1646,64 +1644,51 @@ final class MethodEntryEmitter {
             int[] outParamSlots) {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
-        boolean spread = ctx.parameterBase >= 0;
-        int binder = spread ? BINDER_LOCAL : ctx.newLocal();
-        int arrayValue = spread ? -1 : ctx.newLocal();
-        if (!spread) {
-            emitter.constantPool.emitStringArray(mv, paramNames);
-            if (restIndex >= 0) {
-                ConstantPool.pushInt(mv, kwStart);
-                ConstantPool.pushInt(mv, restIndex);
-                mv.visitVarInsn(ALOAD, ARGS);
-                mv.visitVarInsn(ALOAD, NAMES);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ARGUMENTS,
-                        packRest ? "binderPackRest" : "binder",
-                        "([Ljava/lang/String;II[Ljava/lang/Object;[Ljava/lang/String;)L"
-                                + BINDER
-                                + ";",
-                        false);
-            } else if (kwStart < params.size()) {
-                ConstantPool.pushInt(mv, kwStart);
-                mv.visitVarInsn(ALOAD, ARGS);
-                mv.visitVarInsn(ALOAD, NAMES);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ARGUMENTS,
-                        "binder",
-                        "([Ljava/lang/String;I[Ljava/lang/Object;[Ljava/lang/String;)L"
-                                + BINDER
-                                + ";",
-                        false);
-            } else {
-                mv.visitVarInsn(ALOAD, ARGS);
-                mv.visitVarInsn(ALOAD, NAMES);
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ARGUMENTS,
-                        "binder",
-                        "([Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;)L"
-                                + BINDER
-                                + ";",
-                        false);
-            }
-            mv.visitVarInsn(ASTORE, binder);
+        int binder = ctx.newLocal();
+        int value = ctx.newLocal();
+        emitter.constantPool.emitStringArray(mv, paramNames);
+        if (restIndex >= 0) {
+            ConstantPool.pushInt(mv, kwStart);
+            ConstantPool.pushInt(mv, restIndex);
+            mv.visitVarInsn(ALOAD, ARGS);
+            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ARGUMENTS,
+                    packRest ? "binderPackRest" : "binder",
+                    "([Ljava/lang/String;II[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
+                    false);
+        } else if (kwStart < params.size()) {
+            ConstantPool.pushInt(mv, kwStart);
+            mv.visitVarInsn(ALOAD, ARGS);
+            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ARGUMENTS,
+                    "binder",
+                    "([Ljava/lang/String;I[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
+                    false);
+        } else {
+            mv.visitVarInsn(ALOAD, ARGS);
+            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ARGUMENTS,
+                    "binder",
+                    "([Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
+                    false);
         }
+        mv.visitVarInsn(ASTORE, binder);
 
         for (int i = 0; i < params.size(); i++) {
             HirParam param = params.get(i);
             HirExpr defaultValue = param.defaultValue();
-            int value = spread ? ctx.parameterBase + i : arrayValue;
 
             if (defaultValue != null) {
-                if (!spread) {
-                    mv.visitVarInsn(ALOAD, binder);
-                    ConstantPool.pushInt(mv, i);
-                    mv.visitMethodInsn(
-                            INVOKEVIRTUAL, BINDER, "take", "(I)Ljava/lang/Object;", false);
-                    mv.visitVarInsn(ASTORE, value);
-                }
+                mv.visitVarInsn(ALOAD, binder);
+                ConstantPool.pushInt(mv, i);
+                mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "take", "(I)Ljava/lang/Object;", false);
+                mv.visitVarInsn(ASTORE, value);
                 ctx.line(param.line());
                 Label bind = new Label();
                 mv.visitVarInsn(ALOAD, value);
@@ -1719,15 +1704,6 @@ final class MethodEntryEmitter {
                     ctx.mv.visitJumpInsn(GOTO, bind);
                 });
                 mv.visitLabel(bind);
-            } else if (spread) {
-                mv.visitVarInsn(ALOAD, value);
-                mv.visitLdcInsn(param.name());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ARGUMENTS,
-                        "require",
-                        "(Ljava/lang/Object;Ljava/lang/String;)V",
-                        false);
             } else {
                 mv.visitVarInsn(ALOAD, binder);
                 ConstantPool.pushInt(mv, i);
@@ -1818,14 +1794,8 @@ final class MethodEntryEmitter {
                         false);
             }
         }
-        if (spread) {
-            mv.visitVarInsn(ALOAD, binder);
-            mv.visitMethodInsn(
-                    INVOKESTATIC, ARGUMENTS, "rejectLeftovers", "(L" + BINDER + ";)V", false);
-        } else {
-            mv.visitVarInsn(ALOAD, binder);
-            mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "rejectLeftovers", "()V", false);
-        }
+        mv.visitVarInsn(ALOAD, binder);
+        mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "rejectLeftovers", "()V", false);
     }
 
     static String[] callArgNames(List<org.babblelang.ir.hir.HirCallArg> parameters) {

@@ -102,7 +102,6 @@ final class MethodEmitContext {
 
     int typedThisLocal = -1;
     int frameNs = -1;
-    int parameterBase = -1;
     final Deque<LoopTarget> loopTargets = new ArrayDeque<>();
     final Deque<ActiveFinally> activeFinallies = new ArrayDeque<>();
     final Set<Integer> nonNegativeVars = new HashSet<>();
@@ -330,7 +329,6 @@ final class MethodEmitContext {
         this.rtLocal = rt;
         this.nsLocal = ns;
         this.frameNs = ns;
-        this.parameterBase = -1;
         this.nextLocal = firstFreeLocal;
         this.currentLine = -1;
         this.activeLineOverride = 0;
