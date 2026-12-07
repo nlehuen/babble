@@ -296,10 +296,130 @@ parseOrNull("bad")
 def parseOrNull = fn (s: string): int? -> (
     try (
         int(s)
-    ) catch e then (
+    ) catch _ then (
         ;; invalid integer input falls back to null
         null
     )
 )
 parseOrNull("bad")
+```
+
+## W0016: Unused variable, parameter, or private field
+
+A local `def`/`var`, `for` loop variable, `catch` binding, `match` pattern binding, `private` field, or constructor/private-function parameter is never read. Remove the unused binding, or opt out explicitly with `_` (`def _ = ...`, `for _ in ...`, `fn (_, x)`, `catch _`) or a leading underscore (`_unused`).
+
+### Warning example
+
+```babble warn=W0016
+def sumCount = fn (n: int): int -> (
+    var total = 0
+    for step in 0..<n then (
+        total += 1
+    )
+    total
+)
+sumCount(3)
+```
+
+### Fixed example
+
+```babble ok
+def sumCount = fn (n: int): int -> (
+    var total = 0
+    for _ in 0..<n then (
+        total += 1
+    )
+    total
+)
+sumCount(3)
+```
+
+## W0017: Variable or collection modified but never read
+
+A mutable `var`, `private var` field, or freshly constructed local collection/array/builder is updated or populated locally, but its resulting value is never read or returned.
+
+### Warning example
+
+```babble warn=W0017
+def countPositive = fn (xs: list of int): int -> (
+    var count = 0
+    for x in xs then (
+        if x > 0 then ( count += 1 )
+    )
+    0
+)
+countPositive(list(1, 2))
+```
+
+### Fixed example
+
+```babble ok
+def countPositive = fn (xs: list of int): int -> (
+    var count = 0
+    for x in xs then (
+        if x > 0 then ( count += 1 )
+    )
+    count
+)
+countPositive(list(1, 2))
+```
+
+## W0018: Mutable var binding or private field never reassigned
+
+A local `var` variable, `var` parameter, or initialized `private var` field is read but never reassigned after its initial value, so it can be declared immutably with `def` (or without `var` on parameters).
+
+### Warning example
+
+```babble warn=W0018
+def doubleIt = fn (x: int): int -> (
+    var factor = 2
+    x * factor
+)
+doubleIt(5)
+```
+
+### Fixed example
+
+```babble ok
+def doubleIt = fn (x: int): int -> (
+    def factor = 2
+    x * factor
+)
+doubleIt(5)
+```
+
+## W0019: Unused private callable, local type, or import
+
+A `private` method, non-exported local/module-private helper function or nominal type/type alias, or `def m = import(...)` binding is never referenced.
+
+### Warning example
+
+```babble warn=W0019
+def math = import("std/math")
+1 + 2
+```
+
+### Fixed example
+
+```babble ok
+def math = import("std/math")
+math.abs(-3)
+```
+
+## W0020: Unused or return-only generic type parameter
+
+A generic type parameter (`of T`) on a function or nominal type is never referenced in its signature or body, or appears solely as a function's bare return type (`fn of T (...): T`) without appearing in any formal parameter.
+
+### Warning example
+
+```babble warn=W0020
+def idInt = fn of T (x: int): int -> ( x )
+idInt of string (7)
+```
+
+### Fixed example
+
+```babble ok
+def id = fn of T (x: T): T -> ( x )
+id(7)
 ```

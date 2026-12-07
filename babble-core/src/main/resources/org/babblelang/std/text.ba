@@ -305,13 +305,13 @@ export def parseInt = fn axiom pure nothrow threadsafe (s: string, radix: int = 
 export def parseDouble = fn axiom pure nothrow threadsafe (s: string): double? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
-    try (double(trimmed)) catch e: exception then (null)
+    try (double(trimmed)) catch _: exception then (null)
 )
 
 export def parseFloat = fn axiom pure nothrow threadsafe (s: string): float? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
-    try (float(trimmed)) catch e: exception then (null)
+    try (float(trimmed)) catch _: exception then (null)
 )
 
 export def parseBool = fn nothrow (s: string): bool? -> (

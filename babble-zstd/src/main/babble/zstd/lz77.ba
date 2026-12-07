@@ -74,14 +74,7 @@ export def paramsForLevel = fn (level: int, srcSizeHint: long, dictSize: int): L
             cLog = 17
             maxChain = 32
         )
-        case 11 | 12 then (
-            wLog = 22
-            hLog = 17
-            cLog = 17
-            maxChain = 64
-            minMatch = 3
-        )
-        case 13 then (
+        case 11 | 12 | 13 then (
             wLog = 22
             hLog = 17
             cLog = 17
@@ -310,7 +303,6 @@ export def MatchFinder = class () (
     private var windowSize: int = 1024
     private var histBuf: mut array of byte = array of byte (1024)
     private var histLen: int = 0
-    private var dictSeedLen: int = 0
     private var frameBytesBeforeBlock: long = 0L
 
     private var hashTable: mut array of int = array of int (256)
@@ -326,7 +318,6 @@ export def MatchFinder = class () (
         this.params = p
         this.windowSize = 1 << p.windowLog
         this.histLen = 0
-        this.dictSeedLen = 0
         this.frameBytesBeforeBlock = 0L
         this.store.reset()
         this.seqState.reset(d)
@@ -376,7 +367,6 @@ export def MatchFinder = class () (
             this.ensureHist(seedLen + common.MAX_BLOCK_SIZE)
             common.copyBytes(d.content, seedOff, this.histBuf, 0, seedLen)
             this.histLen = seedLen
-            this.dictSeedLen = seedLen
             ;; Index dictionary prefix positions
             def limit = seedLen - 6
             var pos = 0

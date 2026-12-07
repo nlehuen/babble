@@ -150,10 +150,12 @@ final class ArgumentBinder {
             } else {
                 boolean added = distinct.add(name);
                 int pIdx = -1;
-                for (int i = 0; i < n; i++) {
-                    if (name.equals(parameters.get(i).name())) {
-                        pIdx = i;
-                        break;
+                if (!"_".equals(name)) {
+                    for (int i = 0; i < n; i++) {
+                        if (name.equals(parameters.get(i).name())) {
+                            pIdx = i;
+                            break;
+                        }
                     }
                 }
                 if (pIdx < 0 || pIdx == restIdx) {

@@ -650,7 +650,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         if target is vals.NullVal then (
             vals.runtimeErrorAt("Cannot access member '" + e.member + "' on null", e.span, rt.currentPath)
         )
-        return selectMember(rtId, target, e.member, env.resolveThisClass())
+        return selectMember(target, e.member, env.resolveThisClass())
     )
 
     if e is ast.CallExpr then (
@@ -940,7 +940,7 @@ def evalAssignExpr = fn io (rtId: int, a: shared ast.AssignExpr, env: Env): shar
             )
             return rv
         )
-        def cur = selectMember(rtId, recv, mname, callerClass)
+        def cur = selectMember(recv, mname, callerClass)
         def rv = evalExpr(rtId, a.value, env, null)
         if rt.state.sig != vals.FlowSignal.NONE then (return rv)
         def res = ops.evalBinary(baseOp, cur, rv, hook)
@@ -957,7 +957,7 @@ def evalAssignExpr = fn io (rtId: int, a: shared ast.AssignExpr, env: Env): shar
 
 ;; --- Member selection ---
 
-def selectMember = fn io (rtId: int, target: shared Val, name: string, callerClass: vals.ClassVal?): shared Val -> (
+def selectMember = fn io (target: shared Val, name: string, callerClass: vals.ClassVal?): shared Val -> (
     if target is SuperVal then (
         def m = objs.findSuperMethod(target.cls, target.fromIface, target.qual, name)
         if m == null then (
@@ -1017,7 +1017,7 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
         if target is vals.NullVal then (
             return vals.NULL_VAL
         )
-        selectMember(rtId, target, calleeExpr.member, env.resolveThisClass())
+        selectMember(target, calleeExpr.member, env.resolveThisClass())
     ) else (
         evalExpr(rtId, calleeExpr, env, null)
     )

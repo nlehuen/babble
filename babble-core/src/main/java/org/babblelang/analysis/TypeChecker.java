@@ -500,13 +500,7 @@ final class TypeChecker {
                     effectChecker.verify(finalTree);
                     modalKinds.setCaching(false);
                     diagSink.mergeEffectDiagnostics();
-                    TypedBugPatternAnalyzer.analyze(
-                            finalTree,
-                            algebra,
-                            pass.analysis.sourceName(),
-                            diagSink::hasDiagnosticIn,
-                            diagSink::addDiagnostic,
-                            diagSink::addWarning);
+                    diag.runPostTypingAnalyzers(finalTree);
                     diagSink.publishTo(pass.analysis);
                     if (verify) {
                         verifyNoSilentErrors();

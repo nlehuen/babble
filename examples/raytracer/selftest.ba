@@ -30,7 +30,7 @@ def runTests = fn () -> (
     def v2: Vec3 = Vec3(1, 2, 3)
     assert(v1 == v2, "Vec3 structural equality failed")
     assert(same(v1, v2), "same() should be true for equal Vec3 records")
-    assert(v1 is Vec3 and classof(v1) == Vec3, "is / classof failed on Vec3")
+    literally (assert(v1 is Vec3 and classof(v1) == Vec3, "is / classof failed on Vec3"))
     assert(v1 + Vec3(4.0, 5.0, 6.0) == Vec3(5.0, 7.0, 9.0), "Vec3.plus failed")
     assert(v1.dot(Vec3(4.0, 5.0, 6.0)) == 32.0, "Vec3.dot failed")
     assert(Vec3(1.0, 0.0, 0.0).cross(Vec3(0.0, 1.0, 0.0)) == Vec3(0.0, 0.0, 1.0), "Vec3.cross failed")
@@ -51,8 +51,7 @@ def runTests = fn () -> (
     for ax in core.Axis.X..core.Axis.Z then (
         axisCount += 1
         def expectedCentroid: double = match ax
-            case core.Axis.X then (0.0)
-            case core.Axis.Y then (0.0)
+            case core.Axis.X | core.Axis.Y then (0.0)
             case core.Axis.Z then (-2.0)
         assert(boxAabb.centroid(ax) == expectedCentroid, "AABB.centroid Axis match failed")
     )
@@ -65,7 +64,7 @@ def runTests = fn () -> (
     def r: Ray = Ray(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
     def lamMat = core.Lambertian(Vec3(0.8, 0.3, 0.3))
     def sphere: core.Sphere = core.Sphere(Vec3(0.0, 0.0, -1.0), 0.5, lamMat)
-    assert(sphere is core.Hittable and sphere is core.Describable, "Sphere interface conformance failed")
+    literally (assert(sphere is core.Hittable and sphere is core.Describable, "Sphere interface conformance failed"))
     assert(sphere.describe() == "<sphere>(r=0.5)", "super(Hittable).describe() failed")
     assert(lamMat.describe() == "<lambertian>(Vec3(x: 0.8, y: 0.3, z: 0.3))", "super.describe() failed")
 
@@ -253,7 +252,7 @@ def runTests = fn () -> (
         sdfLamMat,
         materialField: SplitYMaterialField(sdfMetalMat, sdfLamMat)
     )
-    assert(marchedSphere is core.Hittable and marchedSphere is core.Describable, "RaymarchedSdf interface conformance failed")
+    literally (assert(marchedSphere is core.Hittable and marchedSphere is core.Describable, "RaymarchedSdf interface conformance failed"))
     def mHit: core.HitRecord? = marchedSphere.hit(Ray(Vec3(0.0, 0.25, 0.0), Vec3(0.0, 0.0, -2.0)), 0.001, math.INFINITY)
     if mHit == null then (return assert(false, "RaymarchedSdf exterior hit failed"))
     assert(mHit.frontFace, "RaymarchedSdf exterior frontFace failed")

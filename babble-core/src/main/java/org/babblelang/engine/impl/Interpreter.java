@@ -429,7 +429,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         setLast(ctx);
         value = widen(ctx, value);
         return switch (target.kind()) {
-            case LEXICAL -> namespace().initialize(id, value);
+            case LEXICAL -> "_".equals(id) ? value : namespace().initialize(id, value);
             case MEMBER -> Classes.initMember(namespace(), target.index(), value);
             case STATIC -> Classes.initStatic(namespace(), target.index(), value);
             case DEFAULT -> Classes.setDefault(namespace(), target.index(), value);
@@ -681,7 +681,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             BabbleParser.ElseClauseContext ec = ctx.elseClause();
             setLast(ec);
             Namespace before = namespace();
-            if (ec.name != null) {
+            if (ec.name != null && !"_".equals(ec.name.getText())) {
                 setNamespace(namespace().child(new String[0], new boolean[0]));
                 namespace().define(ec.name.getText(), true).set(scrutinee);
             }
@@ -774,7 +774,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                         yield false;
                     }
                 }
-                bindings.put(bp.name.getText(), value);
+                if (!"_".equals(bp.name.getText())) {
+                    bindings.put(bp.name.getText(), value);
+                }
                 yield true;
             }
         };
@@ -848,7 +850,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     return false;
                 }
             }
-            if (args.restPattern() != null && args.restPattern().name != null) {
+            if (args.restPattern() != null
+                    && args.restPattern().name != null
+                    && !"_".equals(args.restPattern().name.getText())) {
                 bindings.put(args.restPattern().name.getText(), tup.slice(fixed));
             }
             return true;
@@ -865,7 +869,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     return false;
                 }
             }
-            if (args.restPattern() != null && args.restPattern().name != null) {
+            if (args.restPattern() != null
+                    && args.restPattern().name != null
+                    && !"_".equals(args.restPattern().name.getText())) {
                 bindings.put(
                         args.restPattern().name.getText(),
                         org.babblelang.runtime.jvm.CoreCollections.listSlice(list, fixed));
@@ -882,7 +888,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                 return false;
             }
         }
-        if (args.restPattern() != null && args.restPattern().name != null) {
+        if (args.restPattern() != null
+                && args.restPattern().name != null
+                && !"_".equals(args.restPattern().name.getText())) {
             bindings.put(args.restPattern().name.getText(), ArraySupport.slice(rawArr, fixed));
         }
         return true;
@@ -897,9 +905,10 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     private Object runCatchBlock(BabbleParser.CatchClauseContext cc, Object bound) {
         Namespace before = namespace();
         String[] declared = scopes.declared(cc.catchBlock);
-        if (cc.name != null || declared.length > 0) {
+        boolean bindCatchVar = cc.name != null && !"_".equals(cc.name.getText());
+        if (bindCatchVar || declared.length > 0) {
             setNamespace(namespace().child(declared, scopes.declaredFinals(cc.catchBlock)));
-            if (cc.name != null) {
+            if (bindCatchVar) {
                 namespace().define(cc.name.getText(), true).set(bound);
             }
         }
@@ -1383,7 +1392,9 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         }
         Namespace before = namespace();
         setNamespace(namespace().child(blockDeclared, scopes.declaredFinals(ctx.forBlock)));
-        namespace().define(loopVar, true).set(elem);
+        if (!"_".equals(loopVar)) {
+            namespace().define(loopVar, true).set(elem);
+        }
         try {
             return widen(ctx.forBlock, visitStatements(ctx.forBlock.expression()));
         } finally {

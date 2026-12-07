@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -30,13 +31,30 @@ final class TypeAnnotations {
 
     final TypeChecker checker;
     private final Map<BabbleParser.TypeContext, Type> annotations = new HashMap<>();
+    private final Set<BabbleParser.DefExpressionContext> referencedTypeDefs =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
+    Set<BabbleParser.DefExpressionContext> referencedTypeDefs() {
+        return referencedTypeDefs;
+    }
+
+    private void markReferencedTypeDef(
+            ParserRuleContext useSite, BabbleParser.DefExpressionContext def) {
+        for (ParserRuleContext p = useSite; p != null; p = p.getParent()) {
+            if (p == def) {
+                return;
+            }
+        }
+        referencedTypeDefs.add(def);
+    }
+
     private final Map<QualKey, QualType> qualAnnotations = new HashMap<>();
     private final Map<ParserRuleContext, List<Type.TypeVar>> ownerTypeVars =
             new IdentityHashMap<>();
     private final Map<ParserRuleContext, Type.SymbolId> ownerSymbolIds = new IdentityHashMap<>();
-    private final java.util.Set<ParserRuleContext> boundsResolved =
+    private final Set<ParserRuleContext> boundsResolved =
             Collections.newSetFromMap(new IdentityHashMap<>());
-    private final java.util.Set<TypeDescriptor> activeArrayChecks =
+    private final Set<TypeDescriptor> activeArrayChecks =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
     TypeAnnotations(TypeChecker checker) {
@@ -1316,6 +1334,7 @@ final class TypeAnnotations {
             return builtin;
         }
         if (resolved instanceof BabbleParser.DefExpressionContext def) {
+            markReferencedTypeDef(type, def);
             if (path.size() == 1 && def.value instanceof BabbleParser.TypeAliasExpressionContext) {
                 Type alias = aliasOf(def);
                 return alias instanceof Type.TypeAlias typeAlias
@@ -1422,6 +1441,7 @@ final class TypeAnnotations {
                 && checker.pass.preludeAtoms.summary() != null) {
             t = checker.pass.preludeAtoms.summary().exportType(path.get(0));
         } else if (resolved instanceof BabbleParser.DefExpressionContext def) {
+            markReferencedTypeDef(simple, def);
             if (path.size() == 1 && def.value instanceof BabbleParser.TypeAliasExpressionContext) {
                 t = aliasOf(def);
             } else if (fromModule(def.value, checker.scopeOf(def), 0)) {

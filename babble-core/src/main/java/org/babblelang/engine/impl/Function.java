@@ -104,7 +104,9 @@ public class Function implements BabbleFunction {
             value =
                     org.babblelang.runtime.jvm.Types.check(
                             value, interpreter.scopes().lowering().checkedType(paramDecl));
-            namespace.defineParameter(parameters[i], value, !ScopeAnalysis.isVar(paramDecl));
+            if (!"_".equals(parameters[i])) {
+                namespace.defineParameter(parameters[i], value, !ScopeAnalysis.isVar(paramDecl));
+            }
         }
         binder.rejectLeftovers();
         Object result;

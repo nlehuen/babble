@@ -167,7 +167,7 @@ export def expm1 = fn axiom pure nothrow threadsafe (x: double): double -> (
     )
     if k < 20 then (
         def tw = fromWords(1072693248 - (2097152 >> k), 0)
-        var y: double = tw - (e - r)
+        def y: double = tw - (e - r)
         return setHi(y, hiWord(y) + (k << 20))
     )
     def tw = fromWords((1023 - k) << 20, 0)

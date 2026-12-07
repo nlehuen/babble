@@ -26,11 +26,13 @@ export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport
             if e.visibility == ast.Visibility.PRIVATE and not allowPrivate then (
                 vals.runtimeErrorAt("Private is only allowed inside a class, record, or object body", e.span, sourcePath)
             )
-            if seen.contains(e.name) then (
-                vals.runtimeErrorAt("Duplicate definition: " + e.name, e.span, sourcePath)
+            if e.name != "_" then (
+                if seen.contains(e.name) then (
+                    vals.runtimeErrorAt("Duplicate definition: " + e.name, e.span, sourcePath)
+                )
+                seen.add(e.name)
+                target.hoist(e.name, not e.isVar, e.visibility == ast.Visibility.EXPORT)
             )
-            seen.add(e.name)
-            target.hoist(e.name, not e.isVar, e.visibility == ast.Visibility.EXPORT)
         ) else if e is ast.InitExpr then (
             vals.runtimeErrorAt("init is only allowed inside a class or record body", e.span, sourcePath)
         )
@@ -50,7 +52,7 @@ def exprShadowsName = fn volatile (exprs: list of ast.Expr, name: string): bool 
     while i < exprs.size() then (
         def e = exprs.get(i)
         if e is ast.DefExpr then (
-            if e.name == name then (
+            if e.name != "_" and e.name == name then (
                 return true
             )
         )

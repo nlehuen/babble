@@ -9,18 +9,6 @@ def ops = import("operators.ba")
 def Val = vals.Val
 def CallHook = vals.CallHook
 
-def oneArg = fn (v: shared Val): list of Val -> (
-    def r = list of Val ()
-    r.add(v)
-    r
-)
-
-def oneNullName = fn (): list of string? -> (
-    def r = list of string? ()
-    r.add(null)
-    r
-)
-
 ;; --- Ranges (BIP013 / Range.java) ---
 
 export def makeRange = fn io (lo: shared Val, hi: shared Val, inclusive: bool, hook: shared CallHook?): shared Val -> (
@@ -170,7 +158,7 @@ export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: 
                 if c1 < 0 then (return false)
                 def c2 = ops.valCompare(v, r.endVal, hook)
                 if r.inclusive then (c2 <= 0) else (c2 < 0)
-            ) catch gt: vals.GuestThrow then (
+            ) catch _: vals.GuestThrow then (
                 false
             )
         )

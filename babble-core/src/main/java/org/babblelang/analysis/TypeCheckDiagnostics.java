@@ -1,9 +1,16 @@
 package org.babblelang.analysis;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.diagnostics.Diagnostic;
+import org.babblelang.diagnostics.DiagnosticCode;
 import org.babblelang.parser.BabbleBaseVisitor;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
@@ -579,5 +586,88 @@ final class TypeCheckDiagnostics {
             }
         }
         return false;
+    }
+
+    void runPostTypingAnalyzers(TypedProgramTree finalTree) {
+        String sourceName = checker.pass.analysis.sourceName();
+        TypedBugPatternAnalyzer.analyze(
+                finalTree,
+                checker.algebra,
+                sourceName,
+                checker.diagSink::hasDiagnosticIn,
+                checker.diagSink::addDiagnostic,
+                checker.diagSink::addWarning);
+        if (!checker.diagSink.diagnostics.isEmpty()) {
+            return;
+        }
+        Set<BindingId> typeRefs = new HashSet<>();
+        for (BabbleParser.DefExpressionContext def : checker.annotator.referencedTypeDefs()) {
+            BindingId bid = checker.walk.declBindings.get(def);
+            if (bid != null) {
+                typeRefs.add(bid);
+            }
+        }
+        UnusedDeclarationAnalyzer.analyze(
+                finalTree,
+                typeRefs,
+                checker.pass.session != null,
+                checker.annotator::parentAnnotation,
+                sourceName,
+                checker.diagSink::addWarning);
+        GenericTypeParamAnalyzer.analyze(
+                finalTree,
+                checker.annotator::typeVarsOf,
+                checker.annotator::parentAnnotation,
+                sourceName,
+                checker.diagSink::addWarning);
+        checkTypeAliasTypeParameters(checker.file, sourceName);
+    }
+
+    private void checkTypeAliasTypeParameters(ParseTree node, String sourceName) {
+        if (node == null) {
+            return;
+        }
+        if (node instanceof BabbleParser.DefExpressionContext def
+                && inFile(def)
+                && def.value instanceof BabbleParser.TypeAliasExpressionContext) {
+            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(def);
+            if (!vars.isEmpty()) {
+                Type resolved = checker.annotator.aliasOf(def);
+                if (resolved instanceof Type.TypeAlias alias && alias.aliased() != Type.ERROR) {
+                    for (Type.TypeVar tv : vars) {
+                        String n = tv.name();
+                        if (n == null || n.isEmpty() || n.startsWith("_")) {
+                            continue;
+                        }
+                        boolean used =
+                                Type.anyMatch(alias.aliased(), tv::equals)
+                                        || vars.stream()
+                                                .anyMatch(other ->
+                                                        other.bound() != null
+                                                                && Type.anyMatch(
+                                                                        other.bound(), tv::equals));
+                        if (!used) {
+                            checker.diagSink.addWarning(
+                                    Diagnostic.warning(
+                                                    DiagnosticCode.W0020,
+                                                    "Unused type parameter '"
+                                                            + n
+                                                            + "' on type alias '"
+                                                            + def.name.getText()
+                                                            + "'",
+                                                    AstSpans.of(sourceName, def))
+                                            .primaryLabel(
+                                                    "type parameter '"
+                                                            + n
+                                                            + "' is never referenced")
+                                            .build());
+                        }
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            checkTypeAliasTypeParameters(node.getChild(i), sourceName);
+        }
     }
 }

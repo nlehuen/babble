@@ -11,7 +11,6 @@ def Scene = core.Scene
 def Hittable = core.Hittable
 def HittableList = core.HittableList
 def BVHNode = core.BVHNode
-def Background = core.Background
 def SkyBackground = core.SkyBackground
 def SolidBackground = core.SolidBackground
 
