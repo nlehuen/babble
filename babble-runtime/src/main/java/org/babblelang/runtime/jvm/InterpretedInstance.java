@@ -172,7 +172,7 @@ public final class InterpretedInstance implements DynamicInstance {
         }
         ClassShape shape = babbleClass.shape();
         for (int i = 0; i < shape.memberCount(); i++) {
-            if (!shape.isMethod(i) && !Operators.equal(values[i], other.values[i])) {
+            if (!shape.isMethod(i) && !Operators.structuralEqual(values[i], other.values[i])) {
                 return false;
             }
         }

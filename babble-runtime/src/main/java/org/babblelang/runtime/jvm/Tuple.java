@@ -185,7 +185,7 @@ public final class Tuple implements Iterable<Object>, Comparable<Tuple> {
             return false;
         }
         for (int i = 0; i < elements.length; i++) {
-            if (!Operators.equal(elements[i], other.elements[i])) {
+            if (!Operators.structuralEqual(elements[i], other.elements[i])) {
                 return false;
             }
         }

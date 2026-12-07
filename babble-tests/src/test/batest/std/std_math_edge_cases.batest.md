@@ -257,7 +257,7 @@ assert(m.doubleToRawBits(m.atan2(4.9e-324, 1.0e-310)) == 4407845618597259666L)
 
 ## pow returns StrictMath's bits, signed-zero exponents included (BIP032 round 23)
 
-Babble's `==` tells `-0.0` from `0.0`, so the port tests zeros by their bits, as fdlibm's C `==` would not need to.
+With IEEE-754 `==` treating `-0.0 == 0.0` (`BIP061-I5`), the port tests exact signed-zero bits via `doubleToRawBits`.
 
 ```babble
 assert(m.doubleToRawBits(m.pow(1.1, 10.0)) == 4613023007588418110L)

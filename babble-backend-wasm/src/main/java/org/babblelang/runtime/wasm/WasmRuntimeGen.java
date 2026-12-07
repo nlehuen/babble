@@ -107,11 +107,13 @@ public final class WasmRuntimeGen {
     public final int fnNumAsDouble;
     public final int fnWidenNumeric;
     public final int fnEquals;
+    public final int fnIeeeEq;
     public final int fnJavaEquals;
     public final int fnSame;
     public final int fnHashCode;
     public final int fnJavaHash;
     public final int fnCompare;
+    public final int fnIeeeRel;
     public final int fnFormat;
 
     public final int fnMakeExn;
@@ -580,6 +582,12 @@ public final class WasmRuntimeGen {
                         ts.internFuncType(
                                 List.of(refAnyNull, refAnyNull), List.of(WasmValType.I32)),
                         List.of("a", "b"));
+        WasmModule.FuncDef dIeeeEq =
+                mod.addFunction(
+                        "ieee_eq",
+                        ts.internFuncType(
+                                List.of(refAnyNull, refAnyNull), List.of(WasmValType.I32)),
+                        List.of("a", "b"));
         WasmModule.FuncDef dJavaEquals =
                 mod.addFunction(
                         "java_equals",
@@ -609,6 +617,19 @@ public final class WasmRuntimeGen {
                                 List.of(refAnyNull, refAnyNull, refStr, refStr, WasmValType.I32),
                                 List.of(WasmValType.I32)),
                         List.of("a", "b", "lt", "rt", "line"));
+        WasmModule.FuncDef dIeeeRel =
+                mod.addFunction(
+                        "ieee_rel",
+                        ts.internFuncType(
+                                List.of(
+                                        refAnyNull,
+                                        refAnyNull,
+                                        WasmValType.I32,
+                                        refStr,
+                                        refStr,
+                                        WasmValType.I32),
+                                List.of(WasmValType.I32)),
+                        List.of("a", "b", "op", "lt", "rt", "line"));
         WasmModule.FuncDef dFormat =
                 mod.addFunction(
                         "format",
@@ -694,11 +715,13 @@ public final class WasmRuntimeGen {
         this.fnNumAsDouble = dNumAsDouble.funcIndex();
         this.fnWidenNumeric = dWidenNum.funcIndex();
         this.fnEquals = dEquals.funcIndex();
+        this.fnIeeeEq = dIeeeEq.funcIndex();
         this.fnJavaEquals = dJavaEquals.funcIndex();
         this.fnSame = dSame.funcIndex();
         this.fnHashCode = dHashCode.funcIndex();
         this.fnJavaHash = dJavaHash.funcIndex();
         this.fnCompare = dCompare.funcIndex();
+        this.fnIeeeRel = dIeeeRel.funcIndex();
         this.fnFormat = dFormat.funcIndex();
 
         this.fnMakeExn = dMakeExn.funcIndex();
@@ -754,6 +777,8 @@ public final class WasmRuntimeGen {
         numericGen.emitNumAsLong(dNumAsLong);
         numericGen.emitNumAsDouble(dNumAsDouble);
         numericGen.emitWidenNumeric(dWidenNum);
+        numericGen.emitIeeeEquals(dIeeeEq);
+        numericGen.emitIeeeRelOp(dIeeeRel);
 
         valueGen.emitMakeExn(dMakeExn);
         valueGen.emitThrowMsg(dThrowMsg);

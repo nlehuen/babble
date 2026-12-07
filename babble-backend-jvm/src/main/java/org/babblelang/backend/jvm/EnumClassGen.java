@@ -497,7 +497,7 @@ final class EnumClassGen {
         boxed.visitMethodInsn(
                 INVOKESTATIC,
                 RUNTIME + "Operators",
-                "equal",
+                "structuralEqual",
                 "(Ljava/lang/Object;Ljava/lang/Object;)Z",
                 false);
         Label next = new Label();

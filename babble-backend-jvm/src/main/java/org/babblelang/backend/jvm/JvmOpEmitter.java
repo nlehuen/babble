@@ -354,8 +354,10 @@ final class JvmOpEmitter {
 
     /**
      * Jumps to {@code target} when {@code left op right} evaluates to {@code branchIfTrue}, using
-     * {@code Float.compare}/{@code Double.compare} for floating-point values so NaN ordering and
-     * negation match Babble's reference interpreter.
+     * single-instruction {@code fcmpg}/{@code fcmpl} and {@code dcmpg}/{@code dcmpl} with IEEE-754
+     * {@code NaN} semantics ({@code BIP061-I5}). Selecting {@code g} for {@code LT}/{@code LTE}
+     * ({@code NaN -> +1}) and {@code l} for {@code GT}/{@code GTE}/{@code EQ}/{@code NEQ} ({@code
+     * NaN -> -1}) makes all 12 {@code (op, branchIfTrue)} pairs exact.
      */
     static void emitPrimitiveComparisonJump(
             MethodVisitor mv,
@@ -383,9 +385,11 @@ final class JvmOpEmitter {
         if (common == PrimitiveKind.LONG) {
             mv.visitInsn(LCMP);
         } else if (common == PrimitiveKind.FLOAT) {
-            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Float", "compare", "(FF)I", false);
+            boolean g = op == HirExpr.BinaryOp.LT || op == HirExpr.BinaryOp.LTE;
+            mv.visitInsn(g ? FCMPG : FCMPL);
         } else {
-            mv.visitMethodInsn(INVOKESTATIC, "java/lang/Double", "compare", "(DD)I", false);
+            boolean g = op == HirExpr.BinaryOp.LT || op == HirExpr.BinaryOp.LTE;
+            mv.visitInsn(g ? DCMPG : DCMPL);
         }
         HirExpr.BinaryOp jumpOp = branchIfTrue ? op : negateCmp(op);
         mv.visitJumpInsn(

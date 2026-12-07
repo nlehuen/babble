@@ -63,7 +63,7 @@ public final class Values {
             return false;
         }
         if (isPlain(a) && isPlain(b)) {
-            return Operators.equal(a, b);
+            return Operators.structuralEqual(a, b);
         }
         if (a instanceof Range<?> ra && b instanceof Range<?> rb) {
             return ra.sameRange(rb);

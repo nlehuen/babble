@@ -377,33 +377,55 @@ fn f (x:int, y:int) -> double {nothrow unique}
         var(r#4))))
 ```
 
-## Reflexive equality (a == a -> true, a != a -> false) on primitives (including NaN) and strings
+## Reflexive equality (a == a -> true, a != a -> false) on exact primitives and strings; floats/doubles stay un-folded
 
 ```babble
-def reflEq = fn (b: bool, x: int, d: double, f: float, s: string): bool -> (
+def reflEq = fn (b: bool, x: int, s: string): bool -> (
     (b == b) and not (b != b) and ((x + 1) == (1 + x)) and not (x != x) and
-    (d == d) and not (d != d) and (f == f) and not (f != f) and
     (s == s) and not (((s + "a") + "b") != (s + "ab"))
 )
-assert(reflEq(false, 7, java.lang.Double.NaN, java.lang.Float.NaN, "hi"))
+def reflFloat = fn (d: double, f: float): bool -> (
+    not (d == d) and (d != d) and not (f == f) and (f != f)
+)
+assert(reflEq(false, 7, "hi") and reflFloat(java.lang.Double.NaN, java.lang.Float.NaN))
 ```
 
 ```hir
 ;; hir -O0 fn=reflEq
-fn reflEq (b:bool, x:int, d:double, f:float, s:obj) -> bool {nothrow unique}
-  (and (and (and (and (and (and (and (and (and (==:bool var(b) var(b)) (not (<>:bool var(b) var(b)))) (==:bool (+:int var(x) 1:int) (+:int 1:int var(x)))) (not (<>:bool var(x) var(x)))) (==:bool var(d) var(d))) (not (<>:bool var(d) var(d)))) (==:bool var(f) var(f))) (not (<>:bool var(f) var(f)))) (==:bool var(s) var(s))) (not (<>:bool (+:obj (+:obj var(s) "a") "b") (+:obj var(s) "ab"))))
+fn reflEq (b:bool, x:int, s:obj) -> bool {nothrow unique}
+  (and (and (and (and (and (==:bool var(b) var(b)) (not (<>:bool var(b) var(b)))) (==:bool (+:int var(x) 1:int) (+:int 1:int var(x)))) (not (<>:bool var(x) var(x)))) (==:bool var(s) var(s))) (not (<>:bool (+:obj (+:obj var(s) "a") "b") (+:obj var(s) "ab"))))
+```
+
+```hir
+;; hir -O0 fn=reflFloat
+fn reflFloat (d:double, f:float) -> bool {nothrow unique}
+  (and (and (and (not (==:bool var(d) var(d))) (<>:bool var(d) var(d))) (not (==:bool var(f) var(f)))) (<>:bool var(f) var(f)))
 ```
 
 ```hir
 ;; hir -O1 fn=reflEq
-fn reflEq (b:bool, x:int, d:double, f:float, s:obj) -> bool {nothrow unique}
+fn reflEq (b:bool, x:int, s:obj) -> bool {nothrow unique}
   true:bool
 ```
 
 ```hir
+;; hir -O1 fn=reflFloat
+fn reflFloat (d:double, f:float) -> bool {nothrow unique}
+  (and (and (and (<>:bool var(d) var(d)) (<>:bool var(d) var(d))) (<>:bool var(f) var(f))) (<>:bool var(f) var(f)))
+```
+
+```hir
 ;; hir -O2 fn=reflEq
-fn reflEq (b:bool, x:int, d:double, f:float, s:obj) -> bool {nothrow unique}
+fn reflEq (b:bool, x:int, s:obj) -> bool {nothrow unique}
   true:bool
+```
+
+```hir
+;; hir -O2 fn=reflFloat
+fn reflFloat (d:double, f:float) -> bool {nothrow unique}
+  (block
+    (def $cse0 (<>:bool var(d) var(d)))
+    (and (and (and var($cse0) var($cse0)) (<>:bool var(f) var(f))) (<>:bool var(f) var(f))))
 ```
 
 ## Reflexive equality must not rewrite arbitrary any or impure operands

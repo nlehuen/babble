@@ -35,7 +35,7 @@ public final class ErrorFormat {
                 return false;
             }
             for (int i = 0; i < oa.length; i++) {
-                if (!Operators.equal(oa[i], ob[i])) {
+                if (!Operators.structuralEqual(oa[i], ob[i])) {
                     return false;
                 }
             }

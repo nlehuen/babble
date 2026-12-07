@@ -87,8 +87,8 @@ public class WasmCompilerTestCase {
                 assert(string(123) == "123")
                 assert(ok and 1 == 1.0)
                 def nan = 0.0 / 0.0
-                assert(nan == nan)
-                assert(-0.0 < 0.0)
+                assert(nan != nan and not (nan == nan))
+                assert(-0.0 == 0.0 and not (-0.0 < 0.0))
                 "ok:" + (i + 1)
                 """;
         for (CompilationTarget t :

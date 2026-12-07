@@ -212,14 +212,54 @@ final class HirConstFolder {
                 cmp = Character.compare(lch, rch);
             } else if (lc.value() instanceof Number ln && rc.value() instanceof Number rn) {
                 PrimitiveKind common = PrimitiveKind.comparisonKind(lk, rk);
-                cmp =
-                        switch (common) {
-                            case BYTE, SHORT, INT -> Integer.compare(ln.intValue(), rn.intValue());
-                            case LONG -> Long.compare(ln.longValue(), rn.longValue());
-                            case FLOAT -> Float.compare(ln.floatValue(), rn.floatValue());
-                            case DOUBLE -> Double.compare(ln.doubleValue(), rn.doubleValue());
-                            default -> throw new IllegalStateException();
-                        };
+                boolean res;
+                if (common == PrimitiveKind.FLOAT) {
+                    float lf = ln.floatValue();
+                    float rf = rn.floatValue();
+                    res =
+                            switch (b.op()) {
+                                case LT -> lf < rf;
+                                case LTE -> lf <= rf;
+                                case EQ -> lf == rf;
+                                case NEQ -> lf != rf;
+                                case GTE -> lf >= rf;
+                                case GT -> lf > rf;
+                                default -> throw new IllegalStateException();
+                            };
+                } else if (common == PrimitiveKind.DOUBLE) {
+                    double ld = ln.doubleValue();
+                    double rd = rn.doubleValue();
+                    res =
+                            switch (b.op()) {
+                                case LT -> ld < rd;
+                                case LTE -> ld <= rd;
+                                case EQ -> ld == rd;
+                                case NEQ -> ld != rd;
+                                case GTE -> ld >= rd;
+                                case GT -> ld > rd;
+                                default -> throw new IllegalStateException();
+                            };
+                } else {
+                    cmp =
+                            switch (common) {
+                                case BYTE, SHORT, INT ->
+                                        Integer.compare(ln.intValue(), rn.intValue());
+                                case LONG -> Long.compare(ln.longValue(), rn.longValue());
+                                default -> throw new IllegalStateException();
+                            };
+                    res =
+                            switch (b.op()) {
+                                case LT -> cmp < 0;
+                                case LTE -> cmp <= 0;
+                                case EQ -> cmp == 0;
+                                case NEQ -> cmp != 0;
+                                case GTE -> cmp >= 0;
+                                case GT -> cmp > 0;
+                                default -> throw new IllegalStateException();
+                            };
+                }
+                return new HirExpr.Const(
+                        res, b.meta().withKind(PrimitiveKind.BOOL).withWideningRank(-1));
             } else {
                 return null;
             }

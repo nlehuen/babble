@@ -1778,7 +1778,7 @@ final class ClassGen {
                 m.visitMethodInsn(
                         INVOKESTATIC,
                         RUNTIME + "Operators",
-                        "equal",
+                        "structuralEqual",
                         "(Ljava/lang/Object;Ljava/lang/Object;)Z",
                         false);
                 m.visitJumpInsn(IFEQ, falseLabel);
@@ -1809,7 +1809,7 @@ final class ClassGen {
                     m.visitMethodInsn(
                             INVOKESTATIC,
                             RUNTIME + "Operators",
-                            "equal",
+                            "structuralEqual",
                             "(Ljava/lang/Object;Ljava/lang/Object;)Z",
                             false);
                     m.visitJumpInsn(IFEQ, falseLabel);

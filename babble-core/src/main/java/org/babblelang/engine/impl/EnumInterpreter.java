@@ -100,7 +100,7 @@ final class EnumInterpreter {
                     interp.setNamespace(saved);
                 }
                 for (InterpretedEnumConstant prev : canonical) {
-                    if (Operators.equal(prev.value(), val)) {
+                    if (Operators.structuralEqual(prev.value(), val)) {
                         throw new BabbleException(
                                 "Duplicate enum value: " + ErrorFormat.format(val));
                     }
@@ -141,7 +141,7 @@ final class EnumInterpreter {
                             (thiz, rt, args, names, site) -> {
                                 Object query = args[0];
                                 for (InterpretedEnumConstant ec : canonicalValues) {
-                                    if (Operators.equal(ec.value(), query)) {
+                                    if (Operators.structuralEqual(ec.value(), query)) {
                                         return ec;
                                     }
                                 }

@@ -289,18 +289,42 @@ public final class Operators {
     }
 
     public static Object lt(Object a, Object b, OpSite site) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            if (isIntegral(na) && isIntegral(nb)) {
+                return na.longValue() < nb.longValue();
+            }
+            return na.doubleValue() < nb.doubleValue();
+        }
         return compare(a, b, site) < 0;
     }
 
     public static Object le(Object a, Object b, OpSite site) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            if (isIntegral(na) && isIntegral(nb)) {
+                return na.longValue() <= nb.longValue();
+            }
+            return na.doubleValue() <= nb.doubleValue();
+        }
         return compare(a, b, site) <= 0;
     }
 
     public static Object gt(Object a, Object b, OpSite site) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            if (isIntegral(na) && isIntegral(nb)) {
+                return na.longValue() > nb.longValue();
+            }
+            return na.doubleValue() > nb.doubleValue();
+        }
         return compare(a, b, site) > 0;
     }
 
     public static Object ge(Object a, Object b, OpSite site) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            if (isIntegral(na) && isIntegral(nb)) {
+                return na.longValue() >= nb.longValue();
+            }
+            return na.doubleValue() >= nb.doubleValue();
+        }
         return compare(a, b, site) >= 0;
     }
 
@@ -313,11 +337,34 @@ public final class Operators {
     }
 
     /**
-     * Equality never fails: null is only equal to null, numbers compare numerically across types so
-     * that "1 == 1.0" holds, arrays compare deeply by contents, and everything else uses Java's
-     * equals().
+     * Babble scalar equality ({@code ==} / {@code !=}): IEEE-754 numeric equality on numbers
+     * ({@code NaN != NaN}, {@code -0.0 == +0.0}, cross-numeric comparison), null-safe {@link
+     * Object#equals} on non-numeric values, and deep array equality on unwrapped arrays.
      */
     public static boolean equal(Object a, Object b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        if (a instanceof Number na && b instanceof Number nb) {
+            if (isIntegral(na) && isIntegral(nb)) {
+                return na.longValue() == nb.longValue();
+            }
+            return na.doubleValue() == nb.doubleValue();
+        }
+        Object ua = Values.unwrap(a);
+        Object ub = Values.unwrap(b);
+        if (ua != null && ub != null && ua.getClass().isArray() && ub.getClass().isArray()) {
+            return ErrorFormat.deepEquals(ua, ub);
+        }
+        return a.equals(b);
+    }
+
+    /**
+     * Structural / total-order value equality ({@link Double#compare}: {@code NaN == NaN}, {@code
+     * -0.0 != +0.0}), used by {@code same()}, record/tuple/array equality, enums, and {@code match}
+     * value patterns ({@code BIP061-I5}).
+     */
+    public static boolean structuralEqual(Object a, Object b) {
         if (a == null || b == null) {
             return a == b;
         }
@@ -333,10 +380,14 @@ public final class Operators {
     }
 
     /**
-     * Three-way comparison for the ordering operators. Values that have no ordering relative to
-     * each other are a hard error: "1 &lt; \"x\"" is meaningless, and silently answering true or
-     * false would hide the mistake.
+     * Total-order comparison ({@link Double#compare} on floats/doubles) exposed for {@link
+     * MatchSupport#relational} ({@code BIP061-I5}).
      */
+    public static int totalCompare(Object a, Object b, OpSite site) {
+        return compare(a, b, site);
+    }
+
+    /** Babble relational comparison with {@link Double#compare} total order for containers. */
     private static int compare(Object a, Object b, OpSite site) {
         if (a instanceof Number na && b instanceof Number nb) {
             return compareNumbers(na, nb);

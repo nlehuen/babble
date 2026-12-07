@@ -727,13 +727,13 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                             value, lo, hi, rangeSrc.inclusive(), step);
                 }
                 Object target = visit(vp.expr);
-                yield Operators.equal(value, target);
+                yield Operators.structuralEqual(value, target);
             }
             case BabbleParser.RelationalPatternContext rp -> {
                 Object rhs = visit(rp.rhs);
                 yield switch (rp.op.getType()) {
-                    case BabbleLexer.EQ -> Operators.equal(value, rhs);
-                    case BabbleLexer.NEQ -> !Operators.equal(value, rhs);
+                    case BabbleLexer.EQ -> Operators.structuralEqual(value, rhs);
+                    case BabbleLexer.NEQ -> !Operators.structuralEqual(value, rhs);
                     case BabbleLexer.LT ->
                             org.babblelang.runtime.jvm.MatchSupport.relational(
                                     value, rhs, org.babblelang.runtime.jvm.MatchSupport.OP_LT);

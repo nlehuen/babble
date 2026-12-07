@@ -678,7 +678,7 @@ final class MatchEmitter {
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 RUNTIME + "Operators",
-                "equal",
+                "structuralEqual",
                 "(Ljava/lang/Object;Ljava/lang/Object;)Z",
                 false);
         mv.visitJumpInsn(IFEQ, failLabel);
@@ -750,7 +750,7 @@ final class MatchEmitter {
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 RUNTIME + "Operators",
-                "equal",
+                "structuralEqual",
                 "(Ljava/lang/Object;Ljava/lang/Object;)Z",
                 false);
         mv.visitJumpInsn(invert ? IFNE : IFEQ, failLabel);

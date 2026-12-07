@@ -174,7 +174,10 @@ final class AeGraphState {
                         var.primitiveKind(),
                         true,
                         isNonNull,
-                        var.primitiveKind().isPrimitive() || isString,
+                        (var.primitiveKind().isPrimitive()
+                                        && var.primitiveKind() != PrimitiveKind.FLOAT
+                                        && var.primitiveKind() != PrimitiveKind.DOUBLE)
+                                || isString,
                         trustMeta && sameKind ? meta.bounds() : null);
         varToValId.put(var.id(), id);
         valIdToVar.putIfAbsent(id, new VarBinding(var, ep, var.primitiveKind()));

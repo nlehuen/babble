@@ -416,13 +416,17 @@ final class HirENodeSupport {
                     return graph.find(existing);
                 }
                 leaves.put(key, v);
+                PrimitiveKind vk = v.meta().kind();
                 int id =
                         graph.addOpaque(
                                 key,
-                                v.meta().kind(),
+                                vk,
                                 true,
                                 false,
-                                v.meta().kind().isPrimitive() || v.meta().stringType(),
+                                (vk.isPrimitive()
+                                                && vk != PrimitiveKind.FLOAT
+                                                && vk != PrimitiveKind.DOUBLE)
+                                        || v.meta().stringType(),
                                 v.meta().bounds());
                 varIds.put(key, id);
                 return id;
@@ -514,12 +518,14 @@ final class HirENodeSupport {
             if (!drop) {
                 nonDroppableOrder.add(key);
             }
+            PrimitiveKind rk = raw.meta().kind();
             return graph.addOpaque(
                     key,
-                    raw.meta().kind(),
+                    rk,
                     drop,
                     false,
-                    raw.meta().kind().isPrimitive() || raw.meta().stringType(),
+                    (rk.isPrimitive() && rk != PrimitiveKind.FLOAT && rk != PrimitiveKind.DOUBLE)
+                            || raw.meta().stringType(),
                     raw.meta().bounds());
         }
 
