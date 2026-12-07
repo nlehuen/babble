@@ -433,73 +433,43 @@ final class OverloadAndSpreadEmitter {
                 mv.visitFieldInsn(
                         GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
                 mv.visitVarInsn(ALOAD, mc.rtLocal);
-                if (fn.hasSpec()) {
-                    PrimitiveKind[] paramKinds = CallEmitter.paramKindsOf(fn);
-                    String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
-                    for (int p = 0; p < count; p++) {
-                        if (binding != null && p == binding.restParam()) {
-                            calls.emitPackedRestFromTemps(
-                                    binding, argLocals, argKinds, false, true);
-                        } else {
-                            int a = binding != null ? binding.paramToArg()[p] : p;
-                            if (a >= 0) {
-                                mv.visitVarInsn(ALOAD, argLocals[a]);
-                                if (binding != null) {
-                                    emitSpreadAdaptOnStack(binding.adaptForArg(a));
-                                }
-                                if (paramKinds[p].isPrimitive()) {
-                                    unboxOn(mv, paramKinds[p]);
-                                } else {
-                                    emitter.ensureRefDescriptor(paramDescs[p]);
-                                }
-                            } else {
-                                emitDefaultValueOn(mv, paramKinds[p]);
+                PrimitiveKind[] paramKinds = CallEmitter.paramKindsOf(fn);
+                String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
+                for (int p = 0; p < count; p++) {
+                    if (binding != null && p == binding.restParam()) {
+                        calls.emitPackedRestFromTemps(binding, argLocals, argKinds, false, true);
+                    } else {
+                        int a = binding != null ? binding.paramToArg()[p] : p;
+                        if (a >= 0) {
+                            mv.visitVarInsn(ALOAD, argLocals[a]);
+                            if (binding != null) {
+                                emitSpreadAdaptOnStack(binding.adaptForArg(a));
                             }
+                            if (paramKinds[p].isPrimitive()) {
+                                unboxOn(mv, paramKinds[p]);
+                            } else {
+                                emitter.ensureRefDescriptor(paramDescs[p]);
+                            }
+                        } else {
+                            emitDefaultValueOn(mv, paramKinds[p]);
                         }
                     }
-                    if (fn.hasOptionalMask()) {
-                        ConstantPool.pushInt(
-                                mv,
-                                binding != null
-                                        ? binding.specMaskFor(fn.optionalParamBits(), count)
-                                        : 0);
-                    }
-                    mc.line(ln);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            emitter.className,
-                            fn.jvmMethodName() + "$spec",
-                            emitter.nominalTypes.functionSpecDescriptor(fn),
-                            false);
-                    emitter.convertStack(fn.returnKind(), joinKind);
-                } else {
-                    mv.visitInsn(ACONST_NULL);
-                    for (int p = 0; p < count; p++) {
-                        if (binding != null && p == binding.restParam()) {
-                            calls.emitPackedRestFromTemps(
-                                    binding, argLocals, argKinds, false, true);
-                        } else {
-                            int a = binding != null ? binding.paramToArg()[p] : p;
-                            if (a >= 0) {
-                                mv.visitVarInsn(ALOAD, argLocals[a]);
-                                if (binding != null) {
-                                    emitSpreadAdaptOnStack(binding.adaptForArg(a));
-                                }
-                            } else {
-                                mv.visitFieldInsn(
-                                        GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                            }
-                        }
-                    }
-                    mc.line(ln);
-                    mv.visitMethodInsn(
-                            INVOKESTATIC,
-                            emitter.className,
-                            fn.jvmMethodName(),
-                            functionDirectDescriptor(fn),
-                            false);
-                    emitter.convertStack(PrimitiveKind.NONE, joinKind);
                 }
+                if (fn.hasOptionalMask()) {
+                    ConstantPool.pushInt(
+                            mv,
+                            binding != null
+                                    ? binding.specMaskFor(fn.optionalParamBits(), count)
+                                    : 0);
+                }
+                mc.line(ln);
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        emitter.className,
+                        fn.jvmMethodName() + "$spec",
+                        emitter.nominalTypes.functionSpecDescriptor(fn),
+                        false);
+                emitter.convertStack(fn.returnKind(), joinKind);
             } else {
                 mv.visitVarInsn(ALOAD, calleeLocal);
                 emitOverloadSelectOnStack(

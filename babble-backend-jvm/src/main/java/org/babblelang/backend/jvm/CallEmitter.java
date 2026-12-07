@@ -348,49 +348,33 @@ final class CallEmitter {
 
         String ownerJvm;
         String methodName;
-        boolean hasSpec;
         boolean hasOptionalMask;
         int optionalParamBits;
         PrimitiveKind[] paramKinds;
-        String[] paramNominalDescs = null;
+        String[] paramNominalDescs;
         String specDesc;
-        String directDesc;
         PrimitiveKind returnKind;
         if (c.externalTarget() != null) {
             LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
             LoweringTargets.FunctionSignature sig = ext.signature();
             ownerJvm = ext.ownerJvmName();
             methodName = ext.jvmMethodName();
-            hasSpec = sig.hasSpec();
             hasOptionalMask = sig.hasOptionalMask();
             optionalParamBits = sig.optionalParamBits();
             paramKinds = sig.parameterKinds();
-            if (hasSpec) {
-                paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(sig);
-                specDesc = emitter.nominalTypes.functionSpecDescriptor(sig);
-                directDesc = null;
-            } else {
-                specDesc = null;
-                directDesc = functionDirectDescriptor(sig);
-            }
+            paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(sig);
+            specDesc = emitter.nominalTypes.functionSpecDescriptor(sig);
             returnKind = sig.returnKind();
         } else {
             HirFunction fn = emitter.module.function(c.targetFunctionId());
             emitter.ensureFunctionScheduled(fn);
             ownerJvm = emitter.className;
             methodName = fn.jvmMethodName();
-            hasSpec = fn.hasSpec();
             hasOptionalMask = fn.hasOptionalMask();
             optionalParamBits = fn.optionalParamBits();
             paramKinds = paramKindsOf(fn);
-            if (hasSpec) {
-                paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(fn);
-                specDesc = emitter.nominalTypes.functionSpecDescriptor(fn);
-                directDesc = null;
-            } else {
-                specDesc = null;
-                directDesc = functionDirectDescriptor(fn);
-            }
+            paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(fn);
+            specDesc = emitter.nominalTypes.functionSpecDescriptor(fn);
             returnKind = fn.returnKind();
         }
 
@@ -400,22 +384,14 @@ final class CallEmitter {
         mv.visitFieldInsn(
                 GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
         mv.visitVarInsn(ALOAD, mc.rtLocal);
-        if (hasSpec) {
-            emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
-            if (hasOptionalMask) {
-                ConstantPool.pushInt(
-                        mv, binding != null ? binding.specMaskFor(optionalParamBits, count) : 0);
-            }
-            mc.line(ln);
-            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName + "$spec", specDesc, false);
-            mc.stackKind = returnKind;
-        } else {
-            mv.visitInsn(ACONST_NULL);
-            emitBoundBoxedArgs(c.args(), binding, count);
-            mc.line(ln);
-            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName, directDesc, false);
-            mc.stackKind = PrimitiveKind.NONE;
+        emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
+        if (hasOptionalMask) {
+            ConstantPool.pushInt(
+                    mv, binding != null ? binding.specMaskFor(optionalParamBits, count) : 0);
         }
+        mc.line(ln);
+        mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName + "$spec", specDesc, false);
+        mc.stackKind = returnKind;
         finishCallCheck(c.meta());
     }
 
@@ -427,32 +403,23 @@ final class CallEmitter {
 
         String ownerJvm;
         String methodName;
-        boolean hasSpec;
         boolean hasOptionalMask;
         int optionalParamBits;
         PrimitiveKind[] paramKinds;
         String specDesc;
-        String directDesc;
         PrimitiveKind returnKind;
         int staticSlotIndex;
-        String[] paramNominalDescs = null;
+        String[] paramNominalDescs;
         if (c.externalTarget() != null) {
             LoweringTargets.ExportedFunctionTarget ext = c.externalTarget();
             LoweringTargets.FunctionSignature sig = ext.signature();
             ownerJvm = ext.ownerJvmName();
             methodName = ext.jvmMethodName();
-            hasSpec = sig.hasSpec();
             hasOptionalMask = sig.hasOptionalMask();
             optionalParamBits = sig.optionalParamBits();
             paramKinds = sig.parameterKinds();
-            if (hasSpec) {
-                paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(sig);
-                specDesc = emitter.nominalTypes.functionSpecDescriptor(sig);
-                directDesc = null;
-            } else {
-                specDesc = null;
-                directDesc = functionDirectDescriptor(sig);
-            }
+            paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(sig);
+            specDesc = emitter.nominalTypes.functionSpecDescriptor(sig);
             returnKind = sig.returnKind();
             staticSlotIndex = ext.staticSlotIndex();
         } else {
@@ -460,18 +427,11 @@ final class CallEmitter {
             emitter.ensureFunctionScheduled(fn);
             ownerJvm = emitter.className;
             methodName = fn.jvmMethodName();
-            hasSpec = fn.hasSpec();
             hasOptionalMask = fn.hasOptionalMask();
             optionalParamBits = fn.optionalParamBits();
             paramKinds = paramKindsOf(fn);
-            if (hasSpec) {
-                paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(fn);
-                specDesc = emitter.nominalTypes.functionSpecDescriptor(fn);
-                directDesc = null;
-            } else {
-                specDesc = null;
-                directDesc = functionDirectDescriptor(fn);
-            }
+            paramNominalDescs = emitter.nominalTypes.resolvedParamDescs(fn);
+            specDesc = emitter.nominalTypes.functionSpecDescriptor(fn);
             returnKind = fn.returnKind();
             staticSlotIndex = resolveLocalStaticSlotIndex(c.targetFunctionId());
         }
@@ -500,22 +460,14 @@ final class CallEmitter {
         mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
         mv.visitInsn(SWAP);
         mv.visitVarInsn(ALOAD, mc.rtLocal);
-        if (hasSpec) {
-            emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
-            if (hasOptionalMask) {
-                ConstantPool.pushInt(
-                        mv, binding != null ? binding.specMaskFor(optionalParamBits, count) : 0);
-            }
-            mc.line(ln);
-            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName + "$spec", specDesc, false);
-            mc.stackKind = returnKind;
-        } else {
-            mv.visitInsn(ACONST_NULL);
-            emitBoundBoxedArgs(c.args(), binding, count);
-            mc.line(ln);
-            mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName, directDesc, false);
-            mc.stackKind = PrimitiveKind.NONE;
+        emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
+        if (hasOptionalMask) {
+            ConstantPool.pushInt(
+                    mv, binding != null ? binding.specMaskFor(optionalParamBits, count) : 0);
         }
+        mc.line(ln);
+        mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName + "$spec", specDesc, false);
+        mc.stackKind = returnKind;
         finishCallCheck(c.meta());
     }
 

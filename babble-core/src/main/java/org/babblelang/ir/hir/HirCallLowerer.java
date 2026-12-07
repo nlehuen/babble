@@ -13,7 +13,6 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
-import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
@@ -230,14 +229,10 @@ final class HirCallLowerer {
             if (bi != null && bi.ownerCallableId() == builder.currentCallableId) {
                 TypedCallable curFn = builder.tree.callable(builder.currentCallableId);
                 int count = curFn.params().size();
-                boolean spec = hasSpec(curFn);
                 boolean spread = isSpread(curFn);
                 boolean arityOk =
-                        binding != null
-                                ? binding.paramCount() == count
-                                : ((spec && args.size() == count)
-                                        || (spread && args.size() <= count));
-                if (arityOk && (spec || spread)) {
+                        binding != null ? binding.paramCount() == count : args.size() <= count;
+                if (arityOk && spread) {
                     return new HirExpr.SelfRecurseCall(
                             builder.functionIds.get(builder.currentCallableId),
                             lowerPositionalArgs(args, spreadAdapts),
@@ -315,7 +310,7 @@ final class HirCallLowerer {
                         && sel != null
                         && target.binding() != null
                         && target.binding().paramCount() == directFn.params().size()
-                        && (hasSpec(directFn) || isSpread(directFn))) {
+                        && isSpread(directFn)) {
                     return new HirExpr.DirectStaticMethodCall(
                             builder.lowerExpr(sel.receiver()),
                             sel.methodName(),
@@ -330,7 +325,7 @@ final class HirCallLowerer {
                         && !isMemberMethod(directFn)
                         && target.binding() != null
                         && target.binding().paramCount() == directFn.params().size()
-                        && (hasSpec(directFn) || isSpread(directFn))) {
+                        && isSpread(directFn)) {
                     return new HirExpr.DirectBabbleCall(
                             selectedCallee,
                             builder.functionIds.get(directCid),
@@ -344,7 +339,7 @@ final class HirCallLowerer {
                         && target.binding() != null
                         && target.binding().paramCount()
                                 == ovExtFn.signature().parameterKinds().length
-                        && (ovExtFn.signature().hasSpec() || ovExtFn.signature().isSpread())) {
+                        && ovExtFn.signature().hasSpec()) {
                     ExprMeta extMeta =
                             ovExtFn.returnBounds() != null
                                             && IntBounds.isDiscreteIntegral(meta.kind())
@@ -393,7 +388,7 @@ final class HirCallLowerer {
                         && !isMemberMethod(btFn)
                         && bt.binding() != null
                         && bt.binding().paramCount() == btFn.params().size()
-                        && (hasSpec(btFn) || isSpread(btFn))) {
+                        && isSpread(btFn)) {
                     directFnId = builder.functionIds.get(bt.directCallableId());
                 }
                 hirBranches.add(
@@ -422,7 +417,7 @@ final class HirCallLowerer {
             TypedCallable targetFn = builder.tree.callable(targetCid);
             if (targetFn != null
                     && binding.paramCount() == targetFn.params().size()
-                    && (hasSpec(targetFn) || isSpread(targetFn))) {
+                    && isSpread(targetFn)) {
                 if (builder.lowering.isStaticMethodDirectCall(nodeId) && sel != null) {
                     return new HirExpr.DirectStaticMethodCall(
                             builder.lowerExpr(sel.receiver()),
@@ -459,7 +454,7 @@ final class HirCallLowerer {
         if (extFn != null
                 && binding != null
                 && binding.paramCount() == extFn.signature().parameterKinds().length
-                && (extFn.signature().hasSpec() || extFn.signature().isSpread())) {
+                && extFn.signature().hasSpec()) {
             ExprMeta extMeta =
                     extFn.returnBounds() != null
                                     && IntBounds.isDiscreteIntegral(meta.kind())
@@ -985,7 +980,7 @@ final class HirCallLowerer {
         if (targetFn == null
                 || targetFn.restIndex() >= 0
                 || targetFn.packRestIndex() >= 0
-                || !(hasSpec(targetFn) || isSpread(targetFn))) {
+                || !isSpread(targetFn)) {
             return null;
         }
         int totalArgs = 0;
@@ -1186,28 +1181,6 @@ final class HirCallLowerer {
 
     private boolean isSpread(TypedCallable fn) {
         return fn.params().size() <= HirFunction.MAX_SPREAD;
-    }
-
-    private boolean hasSpec(TypedCallable fn) {
-        if (!isSpread(fn)) {
-            return false;
-        }
-        List<TypedParam> fnParams = fn.params();
-        int opt = 0;
-        for (TypedParam p : fnParams) {
-            if (p.defaultValue() != null) {
-                opt++;
-            }
-        }
-        if (opt > 32 || (opt > 0 && fnParams.size() > 32)) {
-            return false;
-        }
-        int slots = 3 + (opt > 0 ? 1 : 0);
-        for (TypedParam p : fnParams) {
-            PrimitiveKind kind = builder.lowering.bindingKind(p.binding());
-            slots += kind.slots();
-        }
-        return slots <= 250;
     }
 
     private static int methodCallableIdOf(TypedTypeDecl clsDecl, String member) {

@@ -1031,7 +1031,7 @@ final class HirDeclLowerer {
             HirExpr val = unwrapTransparent(d.value());
             if (val instanceof HirExpr.FunctionRef ref) {
                 HirFunction fn = hirFunctions.get(ref.functionId());
-                if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
+                if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec())) {
                     defTargets.put(
                             d.name(),
                             buildExportedFunctionTarget(selfKey, d.name(), fn, null, null, -1, -1));
@@ -1174,7 +1174,7 @@ final class HirDeclLowerer {
                 continue;
             }
             HirFunction fn = hirFunctions.get(ref.functionId());
-            if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
+            if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec())) {
                 if (alts == null) {
                     alts = out.computeIfAbsent(exportName, k -> new LinkedHashMap<>());
                 }
@@ -1218,7 +1218,7 @@ final class HirDeclLowerer {
             HirExpr sv = unwrapTransparent(sd.value());
             if (sv instanceof HirExpr.FunctionRef ref) {
                 HirFunction fn = hirFunctions.get(ref.functionId());
-                if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec() || fn.isSpread())) {
+                if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec())) {
                     out.put(
                             ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), -1),
                             buildExportedFunctionTarget(
@@ -1237,9 +1237,7 @@ final class HirDeclLowerer {
                         continue;
                     }
                     HirFunction fn = hirFunctions.get(ref.functionId());
-                    if (fn != null
-                            && fn.capturedVars().isEmpty()
-                            && (fn.hasSpec() || fn.isSpread())) {
+                    if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec())) {
                         out.put(
                                 ModuleDescriptor.staticMethodExportKey(shape.id(), sd.name(), alt),
                                 buildExportedFunctionTarget(

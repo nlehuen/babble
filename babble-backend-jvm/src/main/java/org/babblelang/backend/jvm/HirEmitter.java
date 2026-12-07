@@ -791,7 +791,6 @@ final class HirEmitter {
         }
         ensureFunctionScheduled(fn);
         String method = fn.jvmMethodName();
-        boolean spread = fn.isSpread();
         boolean spec = fn.hasSpec();
         boolean hasOptMask = spec && fn.hasOptionalMask();
         int restIndex = fn.effectiveRestIndex();
@@ -805,11 +804,11 @@ final class HirEmitter {
                 new Handle(
                         H_INVOKESTATIC,
                         className,
-                        spread ? method + "$call" : method,
+                        spec ? method + "$call" : method,
                         BODY_DESCRIPTOR,
                         false),
                 bodyType);
-        if (spread) {
+        if (spec) {
             mv.visitLdcInsn(
                     new Handle(
                             H_INVOKESTATIC,
@@ -817,10 +816,6 @@ final class HirEmitter {
                             method,
                             functionDirectDescriptor(fn),
                             false));
-        } else {
-            mv.visitInsn(ACONST_NULL);
-        }
-        if (spec) {
             mv.visitLdcInsn(
                     new Handle(
                             H_INVOKESTATIC,
@@ -828,8 +823,11 @@ final class HirEmitter {
                             method + "$spec",
                             nominalTypes.functionSpecDescriptor(fn),
                             false));
-        } else if (restIndex >= 0 || paramChecks != null) {
+        } else {
             mv.visitInsn(ACONST_NULL);
+            if (restIndex >= 0 || paramChecks != null) {
+                mv.visitInsn(ACONST_NULL);
+            }
         }
         mv.visitVarInsn(ALOAD, ctx.nsLocal);
         frameVars.capturedCells(fn.capturedVars());
