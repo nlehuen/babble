@@ -401,3 +401,27 @@ parallel (def a = n; def b = 2) then (a + b)
 ```error
 Parallel branch must be threadsafe: captures mutable variable 'n'
 ```
+
+## Threadsafe function cannot invoke non-threadsafe io callback parameter
+
+```babble
+def run = fn io threadsafe (cb: fn io (): int): int -> (cb())
+run(fn io (): int -> (1))
+```
+
+```error
+Function run declared threadsafe violates threadsafe guarantee
+```
+
+## Parallel branch cannot call non-threadsafe io callback parameter
+
+```babble
+def run = fn io (cb: fn io (): int): int -> (
+    parallel (def a = cb(); def b = 1) then (a + b)
+)
+run(fn io (): int -> (1))
+```
+
+```error
+Parallel branch must be threadsafe
+```
