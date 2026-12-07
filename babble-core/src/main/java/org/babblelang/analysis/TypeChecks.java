@@ -868,7 +868,15 @@ final class TypeChecks {
                         ? ScopeAnalysis.selectorToken(selector)
                         : ScopeAnalysis.assignToken(
                                 (BabbleParser.AssignExpressionContext) access.ctx());
-        analysis.typeDiagnostic(message, token.getLine(), token.getCharPositionInLine() + 1);
+        org.babblelang.common.SourceSpan span = AstSpans.of(analysis.sourceName(), token);
+        org.babblelang.diagnostics.Diagnostic.Builder diag =
+                org.babblelang.diagnostics.Diagnostic.error(
+                        org.babblelang.diagnostics.DiagnosticCode.E0111, message, span);
+        if (!module.exports().contains(member)) {
+            org.babblelang.diagnostics.Levenshtein.suggest(member, module.exports())
+                    .ifPresent(s -> diag.help("did you mean '" + s + "'?"));
+        }
+        analysis.recordError(diag.build());
     }
 
     /**

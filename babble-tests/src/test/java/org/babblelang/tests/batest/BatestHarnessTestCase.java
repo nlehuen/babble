@@ -444,7 +444,11 @@ public class BatestHarnessTestCase {
         for (BatestFile.BatestCase c : file.cases()) {
             BatestRunner.CaseOutcome interp = BatestRunner.run(file, c, Mode.INTERPRET);
             BatestRunner.CaseOutcome comp = BatestRunner.run(file, c, Mode.COMPILE);
-            Assertions.assertEquals(interp, comp, c.name());
+            Assertions.assertEquals(interp.kind(), comp.kind(), c.name());
+            Assertions.assertEquals(interp.text(), comp.text(), c.name());
+            Assertions.assertEquals(interp.stdout(), comp.stdout(), c.name());
+            Assertions.assertEquals(interp.stderr(), comp.stderr(), c.name());
+            Assertions.assertEquals(interp.error(), comp.error(), c.name());
             Assertions.assertNull(BatestRunner.evaluateBehavioral(c, interp), c.name());
         }
     }

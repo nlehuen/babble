@@ -59,26 +59,17 @@ final class JvmDebugEmitter {
         }
     }
 
-    boolean isDebug() {
-        return debug;
-    }
-
     /** Returns the JSR-45 SMAP string for {@code visitSource}, or {@code null} if not needed. */
     String smap() {
-        return debug ? cachedSmap : null;
+        return cachedSmap;
     }
 
     void beginMethod(String classInternalName, String methodName) {
         this.currentClassInternalName = classInternalName;
         this.currentMethodName = methodName;
         this.currentBabbleSymbol =
-                classInternalName != null && methodName != null
-                        ? BabbleStackTrace.demangleSymbol(
-                                classInternalName.replace('/', '.'),
-                                methodName,
-                                moduleSourceName,
-                                0)
-                        : "<module>";
+                BabbleStackTrace.demangleSymbol(
+                        classInternalName.replace('/', '.'), methodName, moduleSourceName, 0);
     }
 
     void endMethod() {
@@ -95,9 +86,6 @@ final class JvmDebugEmitter {
      *     expr} is inlined and its raw line must be remapped), or {@code 0} for normal expressions
      */
     int emitExprLocation(HirExpr expr, MethodEmitContext ctx) {
-        if (expr == null) {
-            return 0;
-        }
         ExprMeta meta = expr.meta();
         SourceSpan span = meta.span();
         InlineSite inline = meta.inlineSite();
@@ -159,7 +147,7 @@ final class JvmDebugEmitter {
     }
 
     DebugIndex buildDebugIndex() {
-        return debug ? debugIndex.build() : DebugIndex.EMPTY;
+        return debugIndex.build();
     }
 
     private void preallocateInlines(HirModule module) {
@@ -196,11 +184,15 @@ final class JvmDebugEmitter {
             return null;
         }
         ExprMeta meta = expr.meta();
-        if (meta.inlineSite() == null && meta.span().hasLocation()) {
-            maxSourceLine =
-                    Math.max(maxSourceLine, Math.max(meta.span().line(), meta.span().endLine()));
-        } else if (meta.inlineSite() != null) {
-            SourceSpan outer = meta.inlineSite().outermostCallSiteSpan();
+        InlineSite site = meta.inlineSite();
+        if (site == null) {
+            if (meta.span().hasLocation()) {
+                maxSourceLine =
+                        Math.max(
+                                maxSourceLine, Math.max(meta.span().line(), meta.span().endLine()));
+            }
+        } else {
+            SourceSpan outer = site.outermostCallSiteSpan();
             if (outer.hasLocation()) {
                 maxSourceLine = Math.max(maxSourceLine, Math.max(outer.line(), outer.endLine()));
             }

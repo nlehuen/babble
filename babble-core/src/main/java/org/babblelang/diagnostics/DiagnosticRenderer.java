@@ -181,20 +181,12 @@ public final class DiagnosticRenderer {
         StringBuilder sb = new StringBuilder();
 
         // Header: error[E0201]: message
-        if (ansi) {
-            sb.append(sevColor);
-        }
-        sb.append(diag.severity().richLabel());
-        if (diag.code() != null) {
-            sb.append('[').append(diag.code().code()).append(']');
-        }
-        if (ansi) {
-            sb.append(ANSI_RESET).append(ANSI_BOLD);
-        }
-        sb.append(": ").append(diag.message());
-        if (ansi) {
-            sb.append(ANSI_RESET);
-        }
+        String header =
+                diag.code() != null
+                        ? diag.severity().richLabel() + "[" + diag.code().code() + "]"
+                        : diag.severity().richLabel();
+        appendStyled(sb, ansi, sevColor, header);
+        appendStyled(sb, ansi, ANSI_BOLD, ": " + diag.message());
 
         // Group spans by sourceName (primary file first, then cross-file secondaries in order).
         Map<String, List<LabeledSpan>> byFile = new LinkedHashMap<>();
@@ -230,13 +222,7 @@ public final class DiagnosticRenderer {
                 appendGutterBar(sb, ansi);
             }
             sb.append('\n').append(pad);
-            if (ansi) {
-                sb.append(ANSI_BOLD_BLUE);
-            }
-            sb.append(fileIdx == 0 ? "--> " : "::: ");
-            if (ansi) {
-                sb.append(ANSI_RESET);
-            }
+            appendStyled(sb, ansi, ANSI_BOLD_BLUE, fileIdx == 0 ? "--> " : "::: ");
             sb.append(fileName).append(':').append(hsp.line());
             if (hsp.hasColumn()) {
                 sb.append(':').append(hsp.column());
@@ -259,35 +245,17 @@ public final class DiagnosticRenderer {
 
         for (String help : diag.helps()) {
             sb.append('\n').append(pad).append(' ');
-            if (ansi) {
-                sb.append(ANSI_BOLD_CYAN);
-            }
-            sb.append("= help:");
-            if (ansi) {
-                sb.append(ANSI_RESET);
-            }
+            appendStyled(sb, ansi, ANSI_BOLD_CYAN, "= help:");
             sb.append(' ').append(help);
         }
         for (String note : diag.notes()) {
             sb.append('\n').append(pad).append(' ');
-            if (ansi) {
-                sb.append(ANSI_BOLD_BLUE);
-            }
-            sb.append("= note:");
-            if (ansi) {
-                sb.append(ANSI_RESET);
-            }
+            appendStyled(sb, ansi, ANSI_BOLD_BLUE, "= note:");
             sb.append(' ').append(note);
         }
         if (showExplain && diag.code() != null) {
             sb.append('\n').append(pad).append(' ');
-            if (ansi) {
-                sb.append(ANSI_BOLD_BLUE);
-            }
-            sb.append("= note:");
-            if (ansi) {
-                sb.append(ANSI_RESET);
-            }
+            appendStyled(sb, ansi, ANSI_BOLD_BLUE, "= note:");
             sb.append(" run 'babble --explain ")
                     .append(diag.code().code())
                     .append("' for more details");
@@ -384,13 +352,7 @@ public final class DiagnosticRenderer {
             sb.append('\n').append(pad);
             appendGutterBar(sb, ansi);
             sb.append(' ');
-            if (ansi) {
-                sb.append(accent);
-            }
-            sb.append("...");
-            if (ansi) {
-                sb.append(ANSI_RESET);
-            }
+            appendStyled(sb, ansi, accent, "...");
             for (int l = tailStart; l <= endLine; l++) {
                 appendMultiLineSourceRow(sb, l, lines[l - 1], gutter, accent, ansi);
             }
@@ -400,16 +362,8 @@ public final class DiagnosticRenderer {
         sb.append('\n').append(pad);
         appendGutterBar(sb, ansi);
         sb.append(' ');
-        if (ansi) {
-            sb.append(accent);
-        }
-        sb.append('|').append(marker);
-        if (!ls.label().isEmpty()) {
-            sb.append(' ').append(ls.label());
-        }
-        if (ansi) {
-            sb.append(ANSI_RESET);
-        }
+        String closing = ls.label().isEmpty() ? "|" + marker : "|" + marker + " " + ls.label();
+        appendStyled(sb, ansi, accent, closing);
     }
 
     private static void appendMultiLineSourceRow(
@@ -420,30 +374,15 @@ public final class DiagnosticRenderer {
             String accent,
             boolean ansi) {
         sb.append('\n');
-        if (ansi) {
-            sb.append(ANSI_BOLD_BLUE);
-        }
-        sb.append(String.format("%" + gutter + "d", lineNum)).append(" | ");
-        if (ansi) {
-            sb.append(accent);
-        }
-        sb.append("| ");
-        if (ansi) {
-            sb.append(ANSI_RESET);
-        }
+        appendStyled(sb, ansi, ANSI_BOLD_BLUE, String.format("%" + gutter + "d | ", lineNum));
+        appendStyled(sb, ansi, accent, "| ");
         sb.append(RuntimeDiagnosticFormat.expandTabs(rawLine));
     }
 
     private static void appendSourceLine(
             StringBuilder sb, int lineNum, String rawLine, int gutter, boolean ansi) {
         sb.append('\n');
-        if (ansi) {
-            sb.append(ANSI_BOLD_BLUE);
-        }
-        sb.append(String.format("%" + gutter + "d", lineNum)).append(" | ");
-        if (ansi) {
-            sb.append(ANSI_RESET);
-        }
+        appendStyled(sb, ansi, ANSI_BOLD_BLUE, String.format("%" + gutter + "d | ", lineNum));
         sb.append(RuntimeDiagnosticFormat.expandTabs(rawLine));
     }
 
@@ -482,25 +421,22 @@ public final class DiagnosticRenderer {
         sb.append(' ').append(" ".repeat(startDisp));
         String accent = ls.style() == LabelStyle.PRIMARY ? sevColor : ANSI_BOLD_BLUE;
         char ch = ls.style() == LabelStyle.PRIMARY ? '^' : '-';
-        if (ansi) {
-            sb.append(accent);
-        }
-        sb.append(String.valueOf(ch).repeat(len));
-        if (!ls.label().isEmpty()) {
-            sb.append(' ').append(ls.label());
-        }
-        if (ansi) {
-            sb.append(ANSI_RESET);
-        }
+        String underline =
+                ls.label().isEmpty()
+                        ? String.valueOf(ch).repeat(len)
+                        : String.valueOf(ch).repeat(len) + " " + ls.label();
+        appendStyled(sb, ansi, accent, underline);
     }
 
     private static void appendGutterBar(StringBuilder sb, boolean ansi) {
+        appendStyled(sb, ansi, ANSI_BOLD_BLUE, " |");
+    }
+
+    private static void appendStyled(StringBuilder sb, boolean ansi, String color, String text) {
         if (ansi) {
-            sb.append(ANSI_BOLD_BLUE);
-        }
-        sb.append(" |");
-        if (ansi) {
-            sb.append(ANSI_RESET);
+            sb.append(color).append(text).append(ANSI_RESET);
+        } else {
+            sb.append(text);
         }
     }
 

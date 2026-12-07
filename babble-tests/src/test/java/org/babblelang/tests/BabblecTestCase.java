@@ -165,7 +165,7 @@ public class BabblecTestCase {
         Assertions.assertEquals(1, run.status());
         Assertions.assertEquals("started" + System.lineSeparator(), run.out());
         Assertions.assertTrue(
-                run.err().contains("error[E0604]: Type error: expected int, got null")
+                run.err().contains("error[E0602]: Type error: expected int, got null")
                         && run.err().contains("--> lib/broken.ba:2")
                         && run.err().contains("at y (lib/broken.ba:2)")
                         && run.err().contains("at <module> (main.ba:2)"),
@@ -292,7 +292,7 @@ public class BabblecTestCase {
         Run run = runWithBabble("app.jar", "c");
         Assertions.assertEquals(1, run.status());
         Assertions.assertTrue(
-                run.err().contains("error[E0604]: Type error: expected int, got null")
+                run.err().contains("error[E0602]: Type error: expected int, got null")
                         && run.err().contains("--> lib/c.ba:5"),
                 run.err());
 

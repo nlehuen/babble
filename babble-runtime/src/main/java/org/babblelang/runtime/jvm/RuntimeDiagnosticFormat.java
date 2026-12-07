@@ -61,10 +61,10 @@ public final class RuntimeDiagnosticFormat {
         if (t instanceof BabbleException be) {
             String msg = be.getMessage();
             if (msg != null) {
-                if (msg.contains("Division by zero") || msg.contains("/ by zero")) {
+                if (msg.contains("Division by zero")) {
                     return CODE_DIV_BY_ZERO;
                 }
-                if (msg.startsWith("Assertion failed") || msg.equals("Assertion failed")) {
+                if (msg.startsWith("Assertion failed")) {
                     return CODE_ASSERT_FAILED;
                 }
                 if (msg.contains("Cannot import ") || msg.startsWith("Use import(")) {
@@ -73,26 +73,22 @@ public final class RuntimeDiagnosticFormat {
                 if (msg.startsWith("Name used before definition:")) {
                     return "E0105";
                 }
-                if (msg.startsWith("Null ")
-                        || msg.startsWith("Not a scope:")
-                        || msg.contains("null value")
-                        || msg.contains("Unexpected null")
-                        || msg.contains("Cannot unwrap null")
-                        || msg.contains("on null")
-                        || msg.endsWith(", got null")) {
+                if (containsAny(
+                        msg,
+                        ", got null",
+                        "Not a scope:",
+                        "null value",
+                        "Unexpected null",
+                        "on null")) {
                     return CODE_NULL_DEREF;
                 }
                 if (msg.startsWith("Type error:") || msg.contains("Cannot cast")) {
                     return CODE_CAST_FAILED;
                 }
-                if (msg.contains("Index out of bounds")
-                        || msg.contains("out of bounds")
-                        || msg.contains("Negative array size")) {
+                if (containsAny(msg, "out of bounds", "Negative array size")) {
                     return CODE_INDEX_BOUNDS;
                 }
-                if (msg.contains("step cannot be 0")
-                        || msg.contains("Range step")
-                        || msg.contains("Not a number")) {
+                if (containsAny(msg, "step cannot be 0", "Range step", "Not a number")) {
                     return CODE_ARITHMETIC_RANGE;
                 }
             }
@@ -175,34 +171,16 @@ public final class RuntimeDiagnosticFormat {
             boolean ansiColor,
             boolean showInlinedTag) {
         StringBuilder sb = new StringBuilder();
-        if (ansiColor) {
-            sb.append(ANSI_BOLD_RED);
-        }
-        sb.append("error");
-        if (code != null && !code.isEmpty()) {
-            sb.append('[').append(code).append(']');
-        }
-        if (ansiColor) {
-            sb.append(ANSI_RESET).append(ANSI_BOLD);
-        }
-        sb.append(": ").append(message);
-        if (ansiColor) {
-            sb.append(ANSI_RESET);
-        }
+        String header = code != null && !code.isEmpty() ? "error[" + code + "]" : "error";
+        appendStyled(sb, ansiColor, ANSI_BOLD_RED, header);
+        appendStyled(sb, ansiColor, ANSI_BOLD, ": " + message);
 
         if (span != null && span.hasLocation() && span.sourceName() != null) {
             int lineNum = span.line();
             int gutter = Math.max(2, Integer.toString(lineNum).length());
             String pad = " ".repeat(gutter);
-            sb.append('\n');
-            sb.append(pad);
-            if (ansiColor) {
-                sb.append(ANSI_BOLD_BLUE);
-            }
-            sb.append("--> ");
-            if (ansiColor) {
-                sb.append(ANSI_RESET);
-            }
+            sb.append('\n').append(pad);
+            appendStyled(sb, ansiColor, ANSI_BOLD_BLUE, "--> ");
             sb.append(span.sourceName()).append(':').append(lineNum);
             if (span.hasColumn()) {
                 sb.append(':').append(span.column());
@@ -214,13 +192,11 @@ public final class RuntimeDiagnosticFormat {
                 sb.append('\n').append(pad);
                 appendGutterBar(sb, ansiColor);
                 sb.append('\n');
-                if (ansiColor) {
-                    sb.append(ANSI_BOLD_BLUE);
-                }
-                sb.append(String.format("%" + gutter + "d", lineNum)).append(" | ");
-                if (ansiColor) {
-                    sb.append(ANSI_RESET);
-                }
+                appendStyled(
+                        sb,
+                        ansiColor,
+                        ANSI_BOLD_BLUE,
+                        String.format("%" + gutter + "d | ", lineNum));
                 sb.append(expanded);
                 sb.append('\n').append(pad);
                 appendGutterBar(sb, ansiColor);
@@ -243,16 +219,11 @@ public final class RuntimeDiagnosticFormat {
                     caretLen = Math.max(1, trimmedLen - firstNonWs);
                 }
                 sb.append(" ".repeat(startDisp));
-                if (ansiColor) {
-                    sb.append(ANSI_BOLD_RED);
-                }
-                sb.append("^".repeat(caretLen));
-                if (label != null && !label.isEmpty()) {
-                    sb.append(' ').append(label);
-                }
-                if (ansiColor) {
-                    sb.append(ANSI_RESET);
-                }
+                String carets =
+                        label != null && !label.isEmpty()
+                                ? "^".repeat(caretLen) + " " + label
+                                : "^".repeat(caretLen);
+                appendStyled(sb, ansiColor, ANSI_BOLD_RED, carets);
             }
         }
 
@@ -300,13 +271,25 @@ public final class RuntimeDiagnosticFormat {
     }
 
     private static void appendGutterBar(StringBuilder sb, boolean ansiColor) {
+        appendStyled(sb, ansiColor, ANSI_BOLD_BLUE, " |");
+    }
+
+    private static void appendStyled(
+            StringBuilder sb, boolean ansiColor, String color, String text) {
         if (ansiColor) {
-            sb.append(ANSI_BOLD_BLUE);
+            sb.append(color).append(text).append(ANSI_RESET);
+        } else {
+            sb.append(text);
         }
-        sb.append(" |");
-        if (ansiColor) {
-            sb.append(ANSI_RESET);
+    }
+
+    private static boolean containsAny(String s, String... needles) {
+        for (String n : needles) {
+            if (s.contains(n)) {
+                return true;
+            }
         }
+        return false;
     }
 
     private static String extractLine(String sourceText, int lineNum) {

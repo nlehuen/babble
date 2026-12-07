@@ -558,11 +558,18 @@ public class FormatterTestCase {
                             mod.getValue(), relative + " module " + mod.getKey(), failures);
                 }
                 for (BatestFile.BatestCase testCase : parsed.cases()) {
-                    if (testCase.expectedError() != null
-                            && (testCase.expectedError().text().startsWith("Syntax error")
-                                    || testCase.expectedError()
-                                            .text()
-                                            .startsWith("Lexical error"))) {
+                    if ((testCase.expectedError() != null
+                                    && (testCase.expectedError().text().startsWith("Syntax error")
+                                            || testCase.expectedError()
+                                                    .text()
+                                                    .startsWith("Lexical error")))
+                            || (testCase.expectedDiagnostic() != null
+                                    && (testCase.expectedDiagnostic()
+                                                    .expected()
+                                                    .startsWith("error[E00")
+                                            || testCase.expectedDiagnostic()
+                                                    .expected()
+                                                    .startsWith("error\\[E00")))) {
                         continue;
                     }
                     for (var mod : testCase.caseModules().entrySet()) {

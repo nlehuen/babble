@@ -53,16 +53,28 @@ public final class BabbleStackTrace {
         return className.startsWith("babble.") || className.startsWith("org.babblelang.generated.");
     }
 
+    private static final String[] FILTERED_PREFIXES = {
+        "org.babblelang.runtime.", "java.lang.invoke.", "jdk.internal.", "sun.reflect."
+    };
+
+    private static final String[] HOST_BOUNDARY_PREFIXES = {
+        "org.babblelang.engine.",
+        "org.babblelang.backend.",
+        "org.babblelang.compiler.",
+        "org.babblelang.batest.",
+        "org.babblelang.crib."
+    };
+
+    private static final String[] HOST_BOUNDARY_EXACT = {
+        "org.babblelang.Main", "org.babblelang.Repl", "org.babblelang.runtime.jvm.Launcher"
+    };
+
     /** Returns whether {@code className} belongs to Babble's runtime or JDK reflection plumbing. */
     public static boolean isFilteredFrame(String className) {
         if (className == null || className.isEmpty()) {
             return true;
         }
-        return className.equals("babble.$Implicits")
-                || className.startsWith("org.babblelang.runtime.")
-                || className.startsWith("java.lang.invoke.")
-                || className.startsWith("jdk.internal.")
-                || className.startsWith("sun.reflect.");
+        return className.equals("babble.$Implicits") || startsWithAny(className, FILTERED_PREFIXES);
     }
 
     private static boolean isInternalOperatorHelper(String className, String methodName) {
@@ -75,14 +87,24 @@ public final class BabbleStackTrace {
         if (className == null) {
             return false;
         }
-        return className.startsWith("org.babblelang.engine.")
-                || className.startsWith("org.babblelang.backend.")
-                || className.startsWith("org.babblelang.compiler.")
-                || className.startsWith("org.babblelang.batest.")
-                || className.startsWith("org.babblelang.crib.")
-                || className.equals("org.babblelang.Main")
-                || className.equals("org.babblelang.Repl")
-                || className.equals("org.babblelang.runtime.jvm.Launcher");
+        if (startsWithAny(className, HOST_BOUNDARY_PREFIXES)) {
+            return true;
+        }
+        for (String exact : HOST_BOUNDARY_EXACT) {
+            if (exact.equals(className)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean startsWithAny(String s, String[] prefixes) {
+        for (String p : prefixes) {
+            if (s.startsWith(p)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -119,7 +141,7 @@ public final class BabbleStackTrace {
             String method = el.getMethodName();
             int line = el.getLineNumber();
             if (isBabbleClass(cls)) {
-                if (line < 0 || isBridgePrologue(method, line)) {
+                if (line < 0 || isBridgePrologue(method)) {
                     continue;
                 }
                 String internal = cls.replace('.', '/');
@@ -159,7 +181,7 @@ public final class BabbleStackTrace {
             for (StackTraceElement el : throwable.getStackTrace()) {
                 String cls = el.getClassName();
                 int line = el.getLineNumber();
-                if (!isBabbleClass(cls) || line < 0 || isBridgePrologue(el.getMethodName(), line)) {
+                if (!isBabbleClass(cls) || line < 0 || isBridgePrologue(el.getMethodName())) {
                     continue;
                 }
                 String internal = cls.replace('.', '/');
@@ -187,10 +209,7 @@ public final class BabbleStackTrace {
                 : SourceSpan.UNKNOWN;
     }
 
-    private static boolean isBridgePrologue(String method, int line) {
-        if (line < 0) {
-            return true;
-        }
+    private static boolean isBridgePrologue(String method) {
         return "$call".equals(method) || method.startsWith("bridge$");
     }
 
@@ -230,6 +249,12 @@ public final class BabbleStackTrace {
             return typeName + "." + stripMethodSuffix(methodName);
         }
 
+        int fnMarker = methodName.indexOf("$fn$");
+        if (fnMarker > 0) {
+            // <enclosing>$fn$<id>[$spec] -> <enclosing>.<fn>
+            String enclosing = methodName.substring(0, fnMarker);
+            return enclosing + ".<fn>";
+        }
         if ("run".equals(methodName) || methodName.startsWith("run$")) {
             return "<module>";
         }
@@ -251,12 +276,6 @@ public final class BabbleStackTrace {
                 return rest.substring(dollar + 1);
             }
             return formatAnonymousFn(moduleName, line);
-        }
-        int fnMarker = methodName.indexOf("$fn$");
-        if (fnMarker > 0) {
-            // <enclosing>$fn$<id>[$spec] -> <enclosing>.<fn>
-            String enclosing = methodName.substring(0, fnMarker);
-            return enclosing + ".<fn>";
         }
         return stripMethodSuffix(methodName);
     }
@@ -293,8 +312,7 @@ public final class BabbleStackTrace {
             return false;
         }
         for (int i = from; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c < '0' || c > '9') {
+            if (!Character.isDigit(s.charAt(i))) {
                 return false;
             }
         }
@@ -306,9 +324,6 @@ public final class BabbleStackTrace {
      * {@code babble.core.vec3$ba$C0$Vec3} -> {@code Vec3}), or {@code null} for script classes.
      */
     static String extractBabbleTypeName(String className) {
-        if (className == null) {
-            return null;
-        }
         int search = 0;
         while (search < className.length()) {
             int idx = className.indexOf('$', search);

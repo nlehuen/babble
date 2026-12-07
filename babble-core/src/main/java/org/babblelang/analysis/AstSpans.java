@@ -29,9 +29,6 @@ public final class AstSpans {
 
     /** Builds a {@link SourceSpan} covering a single {@link Token}. */
     public static SourceSpan of(String sourceName, Token token) {
-        if (token == null) {
-            return SourceSpan.UNKNOWN;
-        }
         return of(sourceName, token, token);
     }
 
@@ -42,9 +39,6 @@ public final class AstSpans {
 
     /** Builds a {@link SourceSpan} from {@code start} through {@code stop} (inclusive). */
     public static SourceSpan of(String sourceName, Token start, Token stop) {
-        if (start == null) {
-            return SourceSpan.UNKNOWN;
-        }
         Token end = stop != null ? stop : start;
         int startLine = start.getLine();
         int startCol = start.getCharPositionInLine() + 1;

@@ -38,6 +38,17 @@ final class InlineMetaRewriter {
         if (calleeFn.memberName() != null && !calleeFn.memberName().isEmpty()) {
             return calleeFn.memberName();
         }
+        String jvm = calleeFn.jvmMethodName();
+        if (jvm != null) {
+            int fnMarker = jvm.indexOf("$fn$");
+            if (fnMarker > 0) {
+                return jvm.substring(0, fnMarker) + ".<fn>";
+            }
+        }
+        String mod = calleeModuleOf(calleeFn, currentModule);
+        if (mod != null && !mod.isEmpty() && calleeFn.line() > 0) {
+            return "<fn at " + mod + ":" + calleeFn.line() + ">";
+        }
         return "<fn>";
     }
 
