@@ -1162,6 +1162,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      * A lexer that fails on the first character it doesn't recognise or invalid multiline string.
      */
     static BabbleLexer lexer(CharStream input) {
+        SyntaxDiagnostics.checkUnicodeDirectionality(input);
         BabbleLexer lexer =
                 new BabbleLexer(input) {
                     @Override

@@ -144,3 +144,93 @@ m.size()
 def m = map(entry("a", 1), entry("b", 2))
 m.size()
 ```
+
+## W0008: Suspicious integer literal suffix or negative zero
+
+A `long` literal uses a lowercase `l` suffix (which is visually indistinguishable from the digit `1`), or an integer literal is written as `-0` / `-0L` (integers have no distinct negative zero; only floating-point `-0.0` does).
+
+### Warning example
+
+```babble warn=W0008
+def n = 100l
+n
+```
+
+### Fixed example
+
+```babble ok
+def n = 100L
+n
+```
+
+## W0009: Floating-point literal loses precision
+
+A `float` or `double` literal contains more significant decimal digits than IEEE-754 binary floating point can distinguish, so its trailing digits are silently lost at compile time.
+
+### Warning example
+
+```babble warn=W0009
+def x = 16777217.0f
+x
+```
+
+### Fixed example
+
+```babble ok
+def x = 16777217.0
+x
+```
+
+## W0010: int expression widened to long may overflow
+
+A non-constant 32-bit `int` expression using `+`, `-`, `*`, or `<<` is implicitly widened to `long`. Because the operation runs in 32-bit `int` arithmetic first, it can overflow and wrap before widening. Convert an operand to `long` first (for 64-bit math) or wrap the expression in `long(...)` if 32-bit wrap-around is intended.
+
+### Warning example
+
+```babble warn=W0010
+def millis = fn (seconds: int): long -> ( seconds * 1000 )
+millis(10)
+```
+
+### Fixed example
+
+```babble ok
+def millis = fn (seconds: int): long -> ( long(seconds) * 1000L )
+millis(10)
+```
+
+## W0011: Suspicious bitwise mask or XOR power expression
+
+A bitwise expression computes `x & 0` (always `0`), tests an impossible bitmask `(x & m1) == m2` where `(m1 & m2) != m2`, or writes `2 ^ k` / `10 ^ k` where `^` is bitwise XOR rather than exponentiation.
+
+### Warning example
+
+```babble warn=W0011
+def kb = 2 ^ 10
+kb
+```
+
+### Fixed example
+
+```babble ok
+def kb = 1 << 10
+kb
+```
+
+## W0012: Ambiguous unparenthesized operator precedence
+
+An expression mixes distinct logical/bitwise operators (`&`, `^`, `|`, `and`, `or`) or mixes shift operators (`<<`, `>>`, `>>>`) directly with arithmetic operators (`+`, `-`, `*`, `/`, `//`, `mod`) without explicit parentheses.
+
+### Warning example
+
+```babble warn=W0012
+def check = fn (a: bool, b: bool, c: bool): bool -> ( a and b or c )
+check(true, false, true)
+```
+
+### Fixed example
+
+```babble ok
+def check = fn (a: bool, b: bool, c: bool): bool -> ( (a and b) or c )
+check(true, false, true)
+```

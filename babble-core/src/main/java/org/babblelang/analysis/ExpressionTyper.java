@@ -1188,7 +1188,7 @@ final class ExpressionTyper {
     }
 
     private Type visitBooleanOp(BabbleParser.BooleanOpContext ctx) {
-        checker.synth(ctx.left);
+        Type leftType = checker.synth(ctx.left);
         TypeEnv saved = checker.walk.env;
         TypeEnv.Refinement leftRef = checker.narrowing.extractRefinement(ctx.left);
         Map<ParserRuleContext, Type> rightGuard =
@@ -1203,6 +1203,8 @@ final class ExpressionTyper {
             checker.walk.env =
                     TypeEnv.joinBranches(saved, checker.walk.env, saved, checker.algebra);
         }
+        NumericAndBitwiseBugChecker.checkOperatorPrecedence(
+                checker, ctx.op.getType(), ctx, ctx.left, ctx.right, leftType);
         return Type.BOOL;
     }
 
@@ -1517,6 +1519,9 @@ final class ExpressionTyper {
 
     private Type checkIntLiteral(
             ParserRuleContext ctx, String digits, boolean negated, Type expected) {
+        if (negated && NumericAndBitwiseBugChecker.isAllZeroDigits(digits)) {
+            NumericAndBitwiseBugChecker.checkNegativeZeroInt(checker, ctx, false);
+        }
         String full = negated ? "-" + digits : digits;
         Type target = contextualNumericTarget(expected);
         if (target == Type.BYTE) {
@@ -1556,11 +1561,17 @@ final class ExpressionTyper {
 
     private Type checkLongLiteral(ParserRuleContext ctx, String raw, boolean negated) {
         String digits = raw.substring(0, raw.length() - 1);
+        if (raw.endsWith("l")) {
+            NumericAndBitwiseBugChecker.checkLowercaseLongSuffix(checker, ctx, digits, negated);
+        }
         String full = negated ? "-" + digits : digits;
         try {
             long val = Long.parseLong(full);
             if (negated) {
                 checker.walk.resolvedLiterals.put(ctx, val);
+                if (val == 0L) {
+                    NumericAndBitwiseBugChecker.checkNegativeZeroInt(checker, ctx, true);
+                }
             }
         } catch (NumberFormatException e) {
             checker.warn("Out of long range: " + (negated ? "-" : "") + raw, ctx);
@@ -1574,8 +1585,11 @@ final class ExpressionTyper {
         float val = Float.parseFloat(full);
         if (Float.isInfinite(val)) {
             checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
-        } else if (negated) {
-            checker.walk.resolvedLiterals.put(ctx, val);
+        } else {
+            if (negated) {
+                checker.walk.resolvedLiterals.put(ctx, val);
+            }
+            NumericAndBitwiseBugChecker.checkFloatPrecision(checker, ctx, full, val, true);
         }
         return Type.FLOAT;
     }
@@ -1591,14 +1605,19 @@ final class ExpressionTyper {
                 checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
             } else {
                 checker.walk.resolvedLiterals.put(ctx, fv);
+                NumericAndBitwiseBugChecker.checkFloatPrecision(checker, ctx, full, fv, false);
             }
             return Type.FLOAT;
         }
         double dv = Double.parseDouble(full);
         if (Double.isInfinite(dv)) {
             checker.warn("Out of double range: " + (negated ? "-" : "") + raw, ctx);
-        } else if (negated) {
-            checker.walk.resolvedLiterals.put(ctx, dv);
+        } else {
+            if (negated) {
+                checker.walk.resolvedLiterals.put(ctx, dv);
+            }
+            NumericAndBitwiseBugChecker.checkDoublePrecision(
+                    checker, ctx, full, dv, explicitDouble);
         }
         return Type.DOUBLE;
     }

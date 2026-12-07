@@ -623,6 +623,7 @@ final class CallableTyper {
         int targetRank = checker.algebra.wideningRank(actual, target);
         if (site != null && targetRank >= 0) {
             checker.walk.widened.merge(site, targetRank, Math::max);
+            NumericAndBitwiseBugChecker.checkIntToLongWidening(checker, site, actual, target);
         }
         if (site != null && actual instanceof Type.Overloaded ov && target != null) {
             Type targetBase = Type.withoutNull(target);

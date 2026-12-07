@@ -440,3 +440,39 @@ def math = import("std/math")
 def check = fn (x: double): bool -> ( math.isNaN(x) )
 check(1.0)
 ```
+
+## E0237: Shift distance out of range
+
+Bitwise shift operators (`<<`, `>>`, `>>>`) mask their shift distance to `0..31` for 32-bit `int` (and promoted `byte`/`short`) operands and `0..63` for 64-bit `long` operands. A constant shift distance outside that range silently wraps (for example, `1 << 32` evaluates to `1`, not `4294967296`).
+
+### Failing example
+
+```babble fail=E0237
+def mask = 1 << 32
+mask
+```
+
+### Fixed example
+
+```babble ok
+def mask = 1L << 32
+mask
+```
+
+## E0238: Out-of-range comparison or constant integer overflow
+
+Either a narrow integral value (`byte`, `short`, `int`) was compared against a constant outside its representable signed range (for example, `(b: byte) == 255`, which is always `false` because `byte` ranges over `-128..127`), or a compile-time constant integer arithmetic expression (`+`, `-`, `*`) overflowed its 32-bit `int` or 64-bit `long` type.
+
+### Failing example
+
+```babble fail=E0238
+def isAllOnes = fn (b: byte): bool -> ( b == 255 )
+isAllOnes(byte(-1))
+```
+
+### Fixed example
+
+```babble ok
+def isAllOnes = fn (b: byte): bool -> ( (int(b) & 255) == 255 )
+isAllOnes(byte(-1))
+```

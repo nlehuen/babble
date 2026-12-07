@@ -25,6 +25,8 @@ final class OperatorTypes {
     }
 
     Type binaryOp(BabbleParser.BinaryOpContext ctx, Type left, Type right) {
+        NumericAndBitwiseBugChecker.checkOperatorPrecedence(
+                checker, ctx.op.getType(), ctx, ctx.left, ctx.right, left);
         return binaryOp(
                 ctx.op.getType(),
                 ctx.op.getText(),
@@ -38,6 +40,8 @@ final class OperatorTypes {
     }
 
     Type bitOrOp(BabbleParser.BitOrOpContext ctx, Type left, Type right) {
+        NumericAndBitwiseBugChecker.checkOperatorPrecedence(
+                checker, BabbleLexer.PIPE, ctx, ctx.left, ctx.right, left);
         return binaryOp(
                 ctx.op.getType(),
                 ctx.op.getText(),
@@ -137,7 +141,9 @@ final class OperatorTypes {
                 if (!numbers || TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
                     return Type.ERROR;
                 }
-                return arithmeticResult(left, right);
+                Type arithRes = arithmeticResult(left, right);
+                NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, arithRes);
+                return arithRes;
             case BabbleLexer.MOD:
             case BabbleLexer.FLOOR_DIV:
                 if (left == Type.ERROR) {
@@ -165,7 +171,9 @@ final class OperatorTypes {
                                     + " by zero: always throws java.lang.ArithmeticException",
                             ctx);
                 }
-                return integralDivisionResult(left, right);
+                Type divRes = integralDivisionResult(left, right);
+                NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, divRes);
+                return divRes;
             case BabbleLexer.AMP:
             case BabbleLexer.PIPE:
             case BabbleLexer.CARET:
@@ -193,7 +201,11 @@ final class OperatorTypes {
                 if (!bitInts || TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
                     return Type.ERROR;
                 }
-                return integralDivisionResult(left, right);
+                NumericAndBitwiseBugChecker.checkBitwiseAndXor(
+                        checker, op, ctx, leftAt, left, rightAt, right);
+                Type bitRes = integralDivisionResult(left, right);
+                NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, bitRes);
+                return bitRes;
             case BabbleLexer.SHL:
             case BabbleLexer.SHR:
             case BabbleLexer.USHR:
@@ -215,7 +227,11 @@ final class OperatorTypes {
                         || TypeChecker.isUnresolved(right)) {
                     return Type.ERROR;
                 }
-                return integralUnaryResult(left);
+                NumericAndBitwiseBugChecker.checkShift(
+                        checker, ctx, operator, left, rightAt, right);
+                Type shiftRes = integralUnaryResult(left);
+                NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, shiftRes);
+                return shiftRes;
             default:
                 if (!comparable(left, right, checker.algebra)) {
                     if (left instanceof Type.Instance li
@@ -231,6 +247,9 @@ final class OperatorTypes {
                     } else {
                         checker.warn("Not comparable: " + leftText + " and " + rightText, ctx);
                     }
+                } else {
+                    NumericAndBitwiseBugChecker.checkRelational(
+                            checker, op, operator, ctx, leftAt, left, rightAt, right);
                 }
                 return Type.BOOL;
         }

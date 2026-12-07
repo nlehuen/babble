@@ -92,7 +92,10 @@ final class EqualityAndTestChecks {
                             .primaryLabel(
                                     "disjoint types '" + leftDisp + "' and '" + rightDisp + "'")
                             .build());
+            return;
         }
+        NumericAndBitwiseBugChecker.checkEqualityRangeAndBitmask(
+                checker, operator, ctx, leftAt, left, rightAt, right);
     }
 
     private static void reportImpossibleNull(
