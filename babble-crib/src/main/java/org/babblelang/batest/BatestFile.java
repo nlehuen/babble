@@ -219,6 +219,70 @@ public record BatestFile(
         }
     }
 
+    /**
+     * A {@code ```diagnostic} golden block ({@code BIP062-D15}), rendered with {@code format=rich},
+     * {@code color=never}, and {@code showExplainHint=false}.
+     */
+    public record DiagnosticExpectation(
+            String expected, boolean regex, int headerLine, int bodyStartLine, int bodyEndLine) {
+        public DiagnosticExpectation {
+            expected = expected != null ? expected : "";
+        }
+
+        public boolean matches(String actual) {
+            String value = actual != null ? actual : "";
+            if (!regex) {
+                return expected.equals(value);
+            }
+            return Pattern.compile(expected, Pattern.MULTILINE | Pattern.DOTALL)
+                    .matcher(value)
+                    .matches();
+        }
+
+        public boolean expectsWarningOnly() {
+            return expected.startsWith("warning[");
+        }
+    }
+
+    /**
+     * A {@code ```stacktrace} golden block ({@code BIP062-D15}). When {@code optLevels} is empty,
+     * compares logical frames (stripping {@code [inlined]}) across all modes; when non-empty (e.g.
+     * {@code # stacktrace -O1}), compares exact frames including {@code [inlined]} markers at those
+     * compiled optimization levels.
+     */
+    public record StacktraceExpectation(
+            Set<Integer> optLevels,
+            String expected,
+            int headerLine,
+            int bodyStartLine,
+            int bodyEndLine) {
+        public StacktraceExpectation {
+            optLevels = optLevels != null ? Set.copyOf(optLevels) : Set.of();
+            expected = expected != null ? expected : "";
+        }
+
+        public boolean isExactInlined() {
+            return !optLevels.isEmpty();
+        }
+
+        public boolean appliesTo(int optLevel, boolean compiledMode) {
+            return optLevels.isEmpty() || (compiledMode && optLevels.contains(optLevel));
+        }
+
+        public String describe() {
+            if (optLevels.isEmpty()) {
+                return "stacktrace";
+            }
+            StringBuilder sb = new StringBuilder("stacktrace ");
+            List<Integer> sorted = optLevels.stream().sorted().toList();
+            for (int i = 0; i < sorted.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append("-O").append(sorted.get(i));
+            }
+            return sb.toString();
+        }
+    }
+
     /** A single test case inside a {@code .batest} or {@code .batest.md} file. */
     public record BatestCase(
             int index,
@@ -235,7 +299,9 @@ public record BatestFile(
             List<IrExpectation> irExpectations,
             BackendExpectations jvmOnly,
             BackendExpectations wasmOnly,
-            List<Equivalence> equivalences) {
+            List<Equivalence> equivalences,
+            DiagnosticExpectation expectedDiagnostic,
+            List<StacktraceExpectation> stacktraceExpectations) {
         /**
          * Legacy v1 marker for regex lines (retired in v2 in favor of the {@code regex} block
          * flag).
@@ -254,6 +320,47 @@ public record BatestFile(
             jvmOnly = jvmOnly != null ? jvmOnly : BackendExpectations.NONE;
             wasmOnly = wasmOnly != null ? wasmOnly : BackendExpectations.NONE;
             equivalences = equivalences != null ? List.copyOf(equivalences) : List.of();
+            stacktraceExpectations =
+                    stacktraceExpectations != null
+                            ? List.copyOf(stacktraceExpectations)
+                            : List.of();
+        }
+
+        /** Backward-compatible 15-argument constructor without diagnostic/stacktrace goldens. */
+        public BatestCase(
+                int index,
+                int line,
+                String name,
+                Format format,
+                List<String> inputs,
+                boolean session,
+                Map<String, String> caseModules,
+                String expected,
+                TextExpectation expectedStdout,
+                TextExpectation expectedStderr,
+                TextExpectation expectedError,
+                List<IrExpectation> irExpectations,
+                BackendExpectations jvmOnly,
+                BackendExpectations wasmOnly,
+                List<Equivalence> equivalences) {
+            this(
+                    index,
+                    line,
+                    name,
+                    format,
+                    inputs,
+                    session,
+                    caseModules,
+                    expected,
+                    expectedStdout,
+                    expectedStderr,
+                    expectedError,
+                    irExpectations,
+                    jvmOnly,
+                    wasmOnly,
+                    equivalences,
+                    null,
+                    List.of());
         }
 
         /** A case without backend-scoped outcome blocks. */
@@ -336,7 +443,9 @@ public record BatestFile(
                     irExpectations,
                     null,
                     null,
-                    equivalences);
+                    equivalences,
+                    expectedDiagnostic,
+                    stacktraceExpectations);
         }
 
         /** Legacy v1 5-argument constructor. */

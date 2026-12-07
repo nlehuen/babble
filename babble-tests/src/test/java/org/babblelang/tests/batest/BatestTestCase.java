@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.babblelang.batest.BatestBlockParsers;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
@@ -141,7 +142,7 @@ public class BatestTestCase {
 
     @AfterAll
     static void flushIrUpdatesIfEnabled() throws IOException {
-        if (BatestIrUpdater.isEnabled() && IR_UPDATER.hasUpdates()) {
+        if (BatestIrUpdater.isAnyUpdateEnabled() && IR_UPDATER.hasUpdates()) {
             String summary = IR_UPDATER.flushAll();
             Assertions.fail(summary);
         }
@@ -244,6 +245,40 @@ public class BatestTestCase {
             if (!equivalenceErrors.isEmpty()) {
                 String joined = String.join("\n", equivalenceErrors);
                 irError = irError == null ? joined : irError + "\n" + joined;
+            }
+        }
+
+        if (!forcePortable
+                && behavioralPassed
+                && (testCase.expectedDiagnostic() != null
+                        || !testCase.stacktraceExpectations().isEmpty())) {
+            List<BatestBlockParsers.GoldenMismatch> goldMismatches =
+                    BatestBlockParsers.checkDiagnosticsAndStacktraces(
+                            testCase,
+                            outcome,
+                            runResult.activeOptLevel(),
+                            runResult.compiledMode());
+            if (!goldMismatches.isEmpty()) {
+                List<String> unblessed = new ArrayList<>();
+                for (BatestBlockParsers.GoldenMismatch m : goldMismatches) {
+                    boolean canBless =
+                            m.exact()
+                                    && ((m.isDiagnostic()
+                                                    && BatestIrUpdater.isUpdateDiagnosticsEnabled())
+                                            || (!m.isDiagnostic()
+                                                    && BatestIrUpdater
+                                                            .isUpdateStacktracesEnabled()));
+                    if (canBless) {
+                        IR_UPDATER.recordSpan(
+                                filePath, m.bodyStartLine(), m.bodyEndLine(), m.actual());
+                    } else {
+                        unblessed.add(m.message());
+                    }
+                }
+                if (!unblessed.isEmpty()) {
+                    String joined = String.join("\n", unblessed);
+                    irError = irError == null ? joined : irError + "\n" + joined;
+                }
             }
         }
 

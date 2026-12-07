@@ -22,6 +22,8 @@ import org.babblelang.batest.BatestFile;
  */
 final class BatestIrUpdater {
     static final String PROPERTY = "batest.updateIr";
+    static final String UPDATE_DIAGNOSTICS_PROPERTY = "batest.updateDiagnostics";
+    static final String UPDATE_STACKTRACES_PROPERTY = "batest.updateStacktraces";
 
     private record Replacement(int bodyStartLine, int bodyEndLine, String newBody) {}
 
@@ -29,6 +31,26 @@ final class BatestIrUpdater {
 
     static boolean isEnabled() {
         return Boolean.getBoolean(PROPERTY);
+    }
+
+    static boolean isUpdateDiagnosticsEnabled() {
+        return Boolean.getBoolean(UPDATE_DIAGNOSTICS_PROPERTY);
+    }
+
+    static boolean isUpdateStacktracesEnabled() {
+        return Boolean.getBoolean(UPDATE_STACKTRACES_PROPERTY);
+    }
+
+    static boolean isAnyUpdateEnabled() {
+        return isEnabled() || isUpdateDiagnosticsEnabled() || isUpdateStacktracesEnabled();
+    }
+
+    void recordSpan(Path filePath, int bodyStartLine, int bodyEndLine, String newBody) {
+        if (newBody == null || bodyStartLine <= 0 || bodyEndLine < bodyStartLine) {
+            return;
+        }
+        pending.computeIfAbsent(filePath, k -> new CopyOnWriteArrayList<>())
+                .add(new Replacement(bodyStartLine, bodyEndLine, newBody));
     }
 
     void record(Path filePath, BatestFile.IrExpectation expectation, String actualCanonical) {

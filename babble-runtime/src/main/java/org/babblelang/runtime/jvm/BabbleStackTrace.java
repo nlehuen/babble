@@ -65,6 +65,11 @@ public final class BabbleStackTrace {
                 || className.startsWith("sun.reflect.");
     }
 
+    private static boolean isInternalOperatorHelper(String className, String methodName) {
+        return "java.lang.Math".equals(className)
+                && ("floorDiv".equals(methodName) || "floorMod".equals(methodName));
+    }
+
     /** Returns whether {@code className} is a Babble host/engine/launcher boundary frame. */
     public static boolean isHostBoundaryFrame(String className) {
         if (className == null) {
@@ -129,7 +134,9 @@ public final class BabbleStackTrace {
                 String module = resolveModuleName(cls, el.getFileName(), classToSourceName);
                 String symbol = demangleSymbol(cls, method, module, line);
                 frames.add(new BabbleFrame(module, symbol, line, false));
-            } else if (!isFilteredFrame(cls) && !isHostBoundaryFrame(cls)) {
+            } else if (!isFilteredFrame(cls)
+                    && !isHostBoundaryFrame(cls)
+                    && !isInternalOperatorHelper(cls, method)) {
                 // Genuine Java interop frame called from Babble code (e.g. ArrayList.get).
                 String file = el.getFileName() != null ? el.getFileName() : cls;
                 frames.add(new BabbleFrame(file, cls + "." + method, Math.max(0, line), false));

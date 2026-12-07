@@ -11,12 +11,19 @@ import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
 import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.common.BabbleFrame;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.common.TestOnly;
 import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.diagnostics.Diagnostic;
+import org.babblelang.diagnostics.DiagnosticRenderer;
+import org.babblelang.diagnostics.SourceLookup;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.ClassPathModuleSource;
+import org.babblelang.engine.DiagnosticScriptException;
+import org.babblelang.engine.EngineDiagnostics;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.engine.ModuleSource;
 import org.babblelang.engine.StdModuleSource;
@@ -63,11 +70,30 @@ public final class BatestRunner {
     }
 
     public record CaseOutcome(
-            Kind kind, String text, String stdout, String stderr, String error, Throwable crash) {
+            Kind kind,
+            String text,
+            String stdout,
+            String stderr,
+            String error,
+            Throwable crash,
+            String renderedDiagnostic,
+            List<BabbleFrame> frames) {
         public CaseOutcome {
             text = text != null ? text : "";
             stdout = stdout != null ? stdout : "";
             stderr = stderr != null ? stderr : "";
+            renderedDiagnostic = renderedDiagnostic != null ? renderedDiagnostic : "";
+            frames = frames != null ? List.copyOf(frames) : List.of();
+        }
+
+        public CaseOutcome(
+                Kind kind,
+                String text,
+                String stdout,
+                String stderr,
+                String error,
+                Throwable crash) {
+            this(kind, text, stdout, stderr, error, crash, "", List.of());
         }
     }
 
@@ -245,6 +271,22 @@ public final class BatestRunner {
         context.setWriter(out);
         context.setErrorWriter(err);
 
+        String source =
+                testCase.session()
+                        ? String.join("\n", testCase.inputs())
+                        : (file.preamble().isEmpty()
+                                ? testCase.code()
+                                : file.preamble() + "\n" + testCase.code());
+        Map<String, String> sourceTexts = new LinkedHashMap<>(effectiveModules);
+        sourceTexts.put("<input>", source);
+        SourceLookup lookup =
+                SourceLookup.ofMap(sourceTexts)
+                        .orElse(EngineDiagnostics.standardLibrarySourceLookup());
+        List<Diagnostic> capturedDiags = new ArrayList<>();
+        context.setAttribute(EngineDiagnostics.SOURCE_LOOKUP, lookup, ScriptContext.ENGINE_SCOPE);
+        context.setAttribute(
+                EngineDiagnostics.DIAGNOSTIC_CAPTURE, capturedDiags, ScriptContext.ENGINE_SCOPE);
+
         try {
             if (testCase.session()) {
                 BabbleSession session = engine.newSession(context);
@@ -256,15 +298,16 @@ public final class BatestRunner {
                     session.eval(input);
                 }
             } else {
-                String source =
-                        file.preamble().isEmpty()
-                                ? testCase.code()
-                                : file.preamble() + "\n" + testCase.code();
                 engine.eval(source, context);
             }
             List<String> warnings = extractNormalizedWarnings(err.toString());
             String normOut = normalizeStdout(out.toString());
             String normErr = String.join("\n", warnings);
+            String renderedDiag =
+                    capturedDiags.isEmpty()
+                            ? ""
+                            : DiagnosticRenderer.renderAll(
+                                    capturedDiags, lookup, DiagnosticRenderer.Options.RICH_PLAIN);
             CaseOutcome outcome =
                     new CaseOutcome(
                             Kind.OK,
@@ -272,13 +315,32 @@ public final class BatestRunner {
                             normOut,
                             normErr,
                             null,
-                            null);
+                            null,
+                            renderedDiag,
+                            List.of());
             return new RunResult(outcome, capturedIr, activeOpt, isCompile);
         } catch (org.babblelang.engine.ExecutionInterruptedError interrupted) {
             throw interrupted;
         } catch (Throwable t) {
             List<String> warnings = extractNormalizedWarnings(err.toString());
-            CaseOutcome outcome = classifyFailure(t, warnings, out.toString());
+            CaseOutcome base = classifyFailure(t, warnings, out.toString());
+            List<Diagnostic> diags = extractDiagnostics(t, capturedDiags);
+            List<BabbleFrame> frames = extractFrames(t);
+            String renderedDiag =
+                    diags.isEmpty()
+                            ? ""
+                            : DiagnosticRenderer.renderAll(
+                                    diags, lookup, DiagnosticRenderer.Options.RICH_PLAIN);
+            CaseOutcome outcome =
+                    new CaseOutcome(
+                            base.kind(),
+                            base.text(),
+                            base.stdout(),
+                            base.stderr(),
+                            base.error(),
+                            base.crash(),
+                            renderedDiag,
+                            frames);
             return new RunResult(outcome, capturedIr, activeOpt, isCompile);
         }
     }
@@ -325,12 +387,24 @@ public final class BatestRunner {
         }
         // Independent stdout, stderr, and error/Kind checks (BIP029-D3, BIP029-D4).
         List<String> failures = new ArrayList<>();
-        if (testCase.expectedError() == null) {
+        boolean expectsErrorViaDiagOrTrace =
+                testCase.expectedError() == null
+                        && ((testCase.expectedDiagnostic() != null
+                                        && !testCase.expectedDiagnostic().expectsWarningOnly())
+                                || !testCase.stacktraceExpectations().isEmpty());
+        if (testCase.expectedError() == null && !expectsErrorViaDiagOrTrace) {
             if (outcome.kind() != Kind.OK) {
                 failures.add(
                         "expected success (no error block) but failed with error: <"
                                 + outcome.error()
                                 + ">");
+            }
+        } else if (expectsErrorViaDiagOrTrace) {
+            if (outcome.kind() != Kind.USER_ERROR) {
+                failures.add(
+                        "expected error (diagnostic/stacktrace block) but succeeded (stdout: <"
+                                + outcome.stdout()
+                                + ">)");
             }
         } else {
             if (outcome.kind() != Kind.USER_ERROR) {
@@ -481,6 +555,28 @@ public final class BatestRunner {
         public void onSnapshot(IrSnapshot snapshot) {
             sink.add(snapshot);
         }
+    }
+
+    private static List<Diagnostic> extractDiagnostics(Throwable t, List<Diagnostic> captured) {
+        if (t instanceof DiagnosticScriptException dse && !dse.diagnostics().isEmpty()) {
+            return dse.diagnostics();
+        }
+        if (captured != null && !captured.isEmpty()) {
+            return captured;
+        }
+        if (t instanceof BabbleException || t instanceof ScriptException) {
+            Throwable root =
+                    t instanceof ScriptException && t.getCause() != null ? t.getCause() : t;
+            return List.of(EngineDiagnostics.runtimeDiagnostic(root, SourceSpan.UNKNOWN));
+        }
+        return List.of();
+    }
+
+    private static List<BabbleFrame> extractFrames(Throwable t) {
+        if (t instanceof DiagnosticScriptException dse) {
+            return dse.frames();
+        }
+        return List.of();
     }
 
     private static <T extends Throwable> T findCause(Throwable t, Class<T> type) {

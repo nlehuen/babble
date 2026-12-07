@@ -295,7 +295,7 @@ public final class BatestV2Parser {
     private static String commentTokenFor(String kind) {
         return switch (kind) {
             case "babble", "hir", "wat" -> ";;";
-            case "stdout", "stderr", "error" -> "#";
+            case "stdout", "stderr", "error", "diagnostic", "stacktrace" -> "#";
             default -> null;
         };
     }
@@ -403,6 +403,46 @@ public final class BatestV2Parser {
             }
             case "stdout", "stderr", "error" ->
                     addOutcomeBlock(c, kind, tokens, rawBody, sourceName, headerLine, optionsLine);
+            case "diagnostic" -> {
+                if (c.expectedDiagnostic != null) {
+                    throw new IllegalArgumentException(
+                            sourceName
+                                    + ":"
+                                    + headerLine
+                                    + ": duplicate 'diagnostic' block in case");
+                }
+                c.expectedDiagnostic =
+                        BatestBlockParsers.parseDiagnosticBlock(
+                                tokens,
+                                rawBody,
+                                sourceName,
+                                headerLine,
+                                optionsLine,
+                                bodyStartLine,
+                                closeLine);
+            }
+            case "stacktrace" -> {
+                BatestFile.StacktraceExpectation st =
+                        BatestBlockParsers.parseStacktraceBlock(
+                                tokens,
+                                rawBody,
+                                sourceName,
+                                headerLine,
+                                optionsLine,
+                                bodyStartLine,
+                                closeLine);
+                String key = st.describe();
+                if (!c.seenStacktraceKeys.add(key)) {
+                    throw new IllegalArgumentException(
+                            sourceName
+                                    + ":"
+                                    + headerLine
+                                    + ": duplicate '"
+                                    + key
+                                    + "' block in case");
+                }
+                c.stacktraceExpectations.add(st);
+            }
             case "hir", "wat" -> {
                 IrTier tier = IrTier.parse(kind);
                 BatestFile.IrExpectation ir =
@@ -984,6 +1024,9 @@ public final class BatestV2Parser {
         final List<BatestFile.IrExpectation> irExpectations = new ArrayList<>();
         final Set<String> seenIrKeys = new HashSet<>();
         final List<BatestFile.Equivalence> equivalences = new ArrayList<>();
+        BatestFile.DiagnosticExpectation expectedDiagnostic;
+        final List<BatestFile.StacktraceExpectation> stacktraceExpectations = new ArrayList<>();
+        final Set<String> seenStacktraceKeys = new HashSet<>();
         boolean session;
         boolean allowLarge;
 
@@ -1018,7 +1061,12 @@ public final class BatestV2Parser {
                     unscoped[1] != null ? unscoped[1] : BatestFile.TextExpectation.EMPTY;
             BatestFile.TextExpectation expectedError = unscoped[2];
             boolean expectsAnyError =
-                    expectedError != null || jvmOnly[2] != null || wasmOnly[2] != null;
+                    expectedError != null
+                            || jvmOnly[2] != null
+                            || wasmOnly[2] != null
+                            || (expectedDiagnostic != null
+                                    && !expectedDiagnostic.expectsWarningOnly())
+                            || !stacktraceExpectations.isEmpty();
             if (inputs.isEmpty()) {
                 throw new IllegalArgumentException(
                         sourceName
@@ -1109,7 +1157,9 @@ public final class BatestV2Parser {
                     irExpectations,
                     scoped(jvmOnly),
                     scoped(wasmOnly),
-                    equivalences);
+                    equivalences,
+                    expectedDiagnostic,
+                    stacktraceExpectations);
         }
 
         private static String summarizeExpected(
