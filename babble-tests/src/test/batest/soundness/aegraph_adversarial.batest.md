@@ -323,3 +323,16 @@ def mutInExpr = fn (v: int): int -> (
 )
 assert(mutInExpr(1) == 100 and mutInExpr(10) == 109)
 ```
+
+## Compound field assignment returns updated field value rather than RHS delta at `-O2`
+
+```babble
+def Counter = class (var n: int) (
+    def step = fn mut (k: int): int -> (
+        this.n += k
+        def res = (this.n += 1)
+        res + res
+    )
+)
+assert(Counter(10).step(3) == 28)
+```

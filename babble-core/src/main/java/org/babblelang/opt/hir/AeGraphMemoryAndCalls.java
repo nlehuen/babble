@@ -41,10 +41,13 @@ final class AeGraphMemoryAndCalls {
         boolean hasKnownField =
                 (a.classId() >= 0 && a.memberIndex() >= 0)
                         || (a.externalClassJvmName() != null && a.memberName() != null);
-        if (a.operator() == null
-                && hasKnownField
-                && AeGraphBuilder.isNoOpWidening(
-                        val.expr().meta().kind(), a.meta().wideningRank())) {
+        boolean sameValue =
+                a.operator() == null
+                        && AeGraphBuilder.isNoOpWidening(
+                                val.expr().meta().kind(), a.meta().wideningRank())
+                        && val.expr().meta().kind() == cur.meta().kind()
+                        && val.expr().meta().wideningRank() < 0;
+        if (sameValue && hasKnownField) {
             IrEffect.AliasClass alias = b.fx.aliasOf(cur.receiver());
             int ep = state.effectiveMemEpochFor(alias);
             String sym =
@@ -62,7 +65,9 @@ final class AeGraphMemoryAndCalls {
                         boxedId);
             }
         }
-        return b.pinStatementResult(cur, val.valId(), state);
+        return sameValue
+                ? b.pinStatementResult(cur, val.valId(), state)
+                : b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     AeGraphBuilder.Res visitJavaFieldAssign(HirExpr.JavaFieldAssign a, AeGraphState state) {
@@ -87,9 +92,13 @@ final class AeGraphMemoryAndCalls {
         IrEffect eff = b.fx.shallowEffectOf(cur);
         state.applyMemoryBarrier(eff);
         b.currentStmtHasPriorEffect = true;
-        if (a.operator() == null
-                && AeGraphBuilder.isNoOpWidening(
-                        val.expr().meta().kind(), a.meta().wideningRank())) {
+        boolean sameValue =
+                a.operator() == null
+                        && AeGraphBuilder.isNoOpWidening(
+                                val.expr().meta().kind(), a.meta().wideningRank())
+                        && val.expr().meta().kind() == cur.meta().kind()
+                        && val.expr().meta().wideningRank() < 0;
+        if (sameValue) {
             IrEffect.AliasClass alias =
                     a.target().isStatic()
                             ? IrEffect.AliasClass.SHARED
@@ -104,7 +113,9 @@ final class AeGraphMemoryAndCalls {
                                     ENode.Op.JAVA_FIELD_GET, sym, ep, storedKind, recv.valId());
             state.graph.bindGvn(key, val.valId());
         }
-        return b.pinStatementResult(cur, val.valId(), state);
+        return sameValue
+                ? b.pinStatementResult(cur, val.valId(), state)
+                : b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
     }
 
     AeGraphBuilder.Res visitThisFieldGet(HirExpr.ThisFieldGet g, AeGraphState state) {
