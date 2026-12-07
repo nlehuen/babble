@@ -12,21 +12,30 @@ if ! command -v lake >/dev/null 2>&1; then
     fi
 fi
 
-# 1. Static check: forbid sorry, admit, or custom axiom declarations.
-if grep -rnE '\b(sorry|admit)\b|^\s*axiom\b' BabbleFormal BabbleFormal.lean; then
-    echo "error: forbidden sorry/admit/axiom found in formal/" >&2
+# 1. Static check: forbid sorry, admit, native_decide, or custom axiom/unsafe declarations.
+if grep -rnE '\b(sorry|admit|native_decide)\b|^\s*(axiom|unsafe)\b' BabbleFormal BabbleFormal.lean; then
+    echo "error: forbidden sorry/admit/native_decide/axiom/unsafe token found in formal/" >&2
     exit 1
 fi
 
 # 2. Build all Lean 4 proofs with zero errors.
 lake build
 
-# 3. Mechanical axiom audit: only standard Lean kernel axioms permitted.
-AUDIT_OUT="$(lake env lean BabbleFormal/Audit.lean 2>&1)"
+# 3. Mechanical kernel axiom audit: inspect every constant in BabbleFormal + #print axioms.
+if ! AUDIT_OUT="$(lake env lean BabbleFormal/Audit.lean 2>&1)"; then
+    echo "$AUDIT_OUT" >&2
+    echo "error: Lean kernel audit failed" >&2
+    exit 1
+fi
 echo "$AUDIT_OUT"
 
-if echo "$AUDIT_OUT" | grep -qE 'sorryAx|error:'; then
-    echo "error: axiom audit failed (sorryAx or Lean error detected)" >&2
+if echo "$AUDIT_OUT" | grep -qE 'sorryAx|ofReduceBool|trustCompiler|error:'; then
+    echo "error: axiom audit failed (forbidden kernel axiom or Lean error detected)" >&2
+    exit 1
+fi
+
+if ! echo "$AUDIT_OUT" | grep -q 'KERNEL_AXIOM_AUDIT_OK:'; then
+    echo "error: exhaustive kernel environment audit did not complete" >&2
     exit 1
 fi
 
