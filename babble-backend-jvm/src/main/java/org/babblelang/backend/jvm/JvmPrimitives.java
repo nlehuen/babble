@@ -54,6 +54,7 @@ final class JvmPrimitives {
     static final String BABBLE_CLASS = RUNTIME + "BabbleClass";
     static final String BABBLE_INTERFACE = RUNTIME + "BabbleInterface";
     static final String BABBLE_OBJECTS = RUNTIME + "BabbleObjects";
+    static final String BABBLE_COMPILED_OBJECT = RUNTIME + "BabbleCompiledObject";
     static final String CLASS_BODY = RUNTIME + "ClassBody";
     static final String CLASSES = RUNTIME + "Classes";
     static final String INSTANCE_FACTORY = RUNTIME + "InstanceFactory";

@@ -55,7 +55,11 @@ final class ClassGen {
         this.cls = cls;
         this.name = cls.jvmName();
         this.shape = cls.shape();
-        this.implementedInterfaces = cls.implementedJvmInterfaces().toArray(new String[0]);
+        List<String> implIfaces = cls.implementedJvmInterfaces();
+        java.util.Set<String> ifaceSet = new java.util.LinkedHashSet<>(implIfaces.size() + 1);
+        ifaceSet.add(BABBLE_COMPILED_OBJECT);
+        ifaceSet.addAll(implIfaces);
+        this.implementedInterfaces = ifaceSet.toArray(new String[0]);
         this.javaInterfaces = cls.javaInterfaces();
         this.writer =
                 new ScriptClassWriter(
@@ -492,6 +496,7 @@ final class ClassGen {
             lookupMv.visitMaxs(0, 0);
             lookupMv.visitEnd();
         }
+        emitCompiledObjectFieldGetters(writer, name);
         memberTable("$babble$field", "(I)Ljava/lang/Object;", false);
         memberTable("$babble$setField", "(ILjava/lang/Object;)V", true);
         emitMethodAccessors();
@@ -1562,6 +1567,41 @@ final class ClassGen {
         m.visitInsn(IRETURN);
         m.visitMaxs(0, 0);
         m.visitEnd();
+    }
+
+    static void emitCompiledObjectFieldGetters(ClassWriter writer, String className) {
+        emitFieldGetter(
+                writer,
+                className,
+                "$babble$class",
+                "()L" + BABBLE_CLASS + ";",
+                "$babble$class",
+                "L" + BABBLE_CLASS + ";");
+        emitFieldGetter(
+                writer,
+                className,
+                "$babble$rt",
+                "()L" + SCRIPT_RUNTIME + ";",
+                "$babble$rt",
+                "L" + SCRIPT_RUNTIME + ";");
+    }
+
+    private static void emitFieldGetter(
+            ClassWriter writer,
+            String className,
+            String methodName,
+            String methodDesc,
+            String fieldName,
+            String fieldDesc) {
+        MethodVisitor mv =
+                writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, methodName, methodDesc, null, null);
+        markGenerated(mv);
+        mv.visitCode();
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitFieldInsn(GETFIELD, className, fieldName, fieldDesc);
+        mv.visitInsn(ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
     }
 
     /**

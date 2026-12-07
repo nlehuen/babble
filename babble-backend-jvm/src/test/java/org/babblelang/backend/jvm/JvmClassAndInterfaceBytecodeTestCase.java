@@ -175,11 +175,12 @@ public class JvmClassAndInterfaceBytecodeTestCase {
             Assertions.assertFalse(inst instanceof HasMembers);
         }
 
-        Assertions.assertEquals(0, plain.getClass().getInterfaces().length);
-        Assertions.assertEquals(0, rec.getClass().getInterfaces().length);
-        Assertions.assertEquals(0, obj.getClass().getInterfaces().length);
-        Assertions.assertEquals(1, withIface.getClass().getInterfaces().length);
-        Assertions.assertTrue(withIface.getClass().getInterfaces()[0].isInterface());
+        Assertions.assertEquals(0, userInterfaces(plain).length);
+        Assertions.assertEquals(0, userInterfaces(rec).length);
+        Assertions.assertEquals(0, userInterfaces(obj).length);
+        Class<?>[] withIfaceIfaces = userInterfaces(withIface);
+        Assertions.assertEquals(1, withIfaceIfaces.length);
+        Assertions.assertTrue(withIfaceIfaces[0].isInterface());
     }
 
     @Test
@@ -392,9 +393,9 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                         c
                         """);
         Assertions.assertNotNull(customInstance);
-        Assertions.assertEquals(1, customInstance.getClass().getInterfaces().length);
-        Assertions.assertTrue(
-                customInstance.getClass().getInterfaces()[0].getName().contains("$I0$Named"));
+        Class<?>[] customIfaces = userInterfaces(customInstance);
+        Assertions.assertEquals(1, customIfaces.length);
+        Assertions.assertTrue(customIfaces[0].getName().contains("$I0$Named"));
 
         BabbleSession session = compilingEngine().newSession();
         session.eval("def Counter = interface ( def next: fn (): int )");
@@ -403,8 +404,9 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                         "def Step = class (n: int) implements Counter ( def next = fn (): int -> ( n + 1 ) ); Step(4)");
         Object res = session.eval("def read = fn (c: Counter): int -> ( c.next() ); read(Step(9))");
         Assertions.assertEquals(10, res);
-        Assertions.assertEquals(1, c1.getClass().getInterfaces().length);
-        Assertions.assertTrue(c1.getClass().getInterfaces()[0].getName().contains("$I0$Counter"));
+        Class<?>[] c1Ifaces = userInterfaces(c1);
+        Assertions.assertEquals(1, c1Ifaces.length);
+        Assertions.assertTrue(c1Ifaces[0].getName().contains("$I0$Counter"));
     }
 
     @Test
@@ -576,5 +578,11 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         Assertions.assertFalse(
                 scriptInsns.staticCalls().contains("org/babblelang/runtime/jvm/Members.notAScope"),
                 scriptInsns.staticCalls().toString());
+    }
+
+    private static Class<?>[] userInterfaces(Object instance) {
+        return java.util.Arrays.stream(instance.getClass().getInterfaces())
+                .filter(i -> i != org.babblelang.runtime.jvm.BabbleCompiledObject.class)
+                .toArray(Class<?>[]::new);
     }
 }

@@ -100,6 +100,21 @@ public final class NominalRefTypes {
         return cur;
     }
 
+    public static String encodeArrayComponentDescriptor(Type elem) {
+        if (elem == null) {
+            return OBJECT_DESC;
+        }
+        Type unwrapped = unwrapAliasesOnly(elem);
+        if (unwrapped instanceof Type.Simple s && Type.isPrimitiveScalar(s)) {
+            return OBJECT_DESC;
+        }
+        if (Type.containsNull(unwrapped)
+                || unwrapAliasesAndNull(unwrapped) instanceof Type.TypeVar) {
+            return OBJECT_DESC;
+        }
+        return encodeRefDescriptor(unwrapped);
+    }
+
     public static String encodeParamOrReturn(Type type, PrimitiveKind kind) {
         if (kind != null && kind.isPrimitive()) {
             return primitiveDesc(kind);

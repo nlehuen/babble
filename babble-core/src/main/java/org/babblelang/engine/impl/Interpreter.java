@@ -1913,32 +1913,7 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
     }
 
     private Object adaptSpread(Object value, LoweringTargets.SpreadAdapt adapt) {
-        LoweringTargets.JavaSamTarget sam = adapt.elementSamTarget();
-        Class<?> samCls = sam != null ? sam.samInterface() : null;
-        Class<?>[] markers = sam != null ? sam.markers() : null;
-        return switch (adapt.kind()) {
-            case NONE, AS_IS -> value;
-            case TO_ITERABLE ->
-                    samCls != null
-                            ? org.babblelang.runtime.jvm.Spreads.asIterable(
-                                    value, samCls, markers, runtime)
-                            : org.babblelang.runtime.jvm.Spreads.asIterable(value);
-            // A borrowed list spread never adapts its elements (CallSolver), so it can share them.
-            case TO_LIST_BORROWED -> org.babblelang.runtime.jvm.Spreads.asList(value, true);
-            case TO_LIST_COPY ->
-                    samCls != null
-                            ? org.babblelang.runtime.jvm.Spreads.asList(
-                                    value, false, samCls, markers, runtime)
-                            : org.babblelang.runtime.jvm.Spreads.asList(value, false);
-            case TO_ARRAY ->
-                    samCls != null
-                            ? org.babblelang.runtime.jvm.Spreads.asArray(
-                                    value, adapt.arrayComponentType(), samCls, markers, runtime)
-                            : org.babblelang.runtime.jvm.Spreads.asArray(
-                                    value, adapt.arrayComponentType(), runtime);
-            // A SAM spread always has its SAM target (SpreadAdapt.toSam).
-            case TO_SAM -> Faces.toJavaSam(value, samCls, markers, runtime);
-        };
+        return InterpreterSpreadSupport.adaptSpread(value, adapt, scopes, runtime);
     }
 
     private CachedCallSite cachedCallSite(BabbleParser.CallContext ctx) {

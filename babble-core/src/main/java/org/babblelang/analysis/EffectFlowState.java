@@ -157,6 +157,7 @@ final class EffectFlowState {
     static final class ActiveForLoop {
         ValueRef iterableRef;
         boolean mutated;
+        boolean listMutated;
 
         ActiveForLoop(ValueRef iterableRef) {
             this.iterableRef = iterableRef;

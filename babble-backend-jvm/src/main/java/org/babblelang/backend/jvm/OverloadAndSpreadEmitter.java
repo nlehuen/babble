@@ -126,8 +126,24 @@ final class OverloadAndSpreadEmitter {
                         adapt.arrayComponentType() != null
                                 ? adapt.arrayComponentType()
                                 : Object.class;
+                String nomCompDesc = adapt.arrayComponentNominalDesc();
+                String resolvedNomCompDesc =
+                        (nomCompDesc != null
+                                        && !org.babblelang.analysis.model.NominalRefTypes
+                                                .OBJECT_DESC
+                                                .equals(nomCompDesc))
+                                ? emitter.nominalTypes.resolveDescriptor(nomCompDesc)
+                                : null;
+                if (org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC.equals(
+                        resolvedNomCompDesc)) {
+                    resolvedNomCompDesc = null;
+                }
                 if (elemSam == null) {
-                    emitPushClassConstant(mv, comp);
+                    if (resolvedNomCompDesc != null) {
+                        mv.visitLdcInsn(Type.getType(resolvedNomCompDesc));
+                    } else {
+                        emitPushClassConstant(mv, comp);
+                    }
                     mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,

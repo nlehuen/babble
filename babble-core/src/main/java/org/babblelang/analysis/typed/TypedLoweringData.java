@@ -91,6 +91,7 @@ public final class TypedLoweringData {
     private final Map<Integer, LoweringTargets.RangeTarget> rangeTargets = new HashMap<>();
     private final Map<Integer, TypedExpr.TypedCountedRange> countedRangeSources = new HashMap<>();
     private final Map<Integer, LoweringTargets.ForLoopTarget> forLoopTargets = new HashMap<>();
+    private final Set<Integer> indexedListFors = new HashSet<>();
     private final Map<Integer, LoweringTargets.ThrowTarget> throwTargets = new HashMap<>();
     private final Map<Integer, LoweringTargets.DefTarget> defTargets = new HashMap<>();
     private final Map<Integer, LoweringTargets.JavaCallTarget> javaCallTargets = new HashMap<>();
@@ -335,6 +336,14 @@ public final class TypedLoweringData {
 
     public LoweringTargets.ForLoopTarget forLoopTarget(int nodeId) {
         return forLoopTargets.get(nodeId);
+    }
+
+    public void markIndexedListFor(int nodeId) {
+        indexedListFors.add(nodeId);
+    }
+
+    public boolean isIndexedListFor(int nodeId) {
+        return indexedListFors.contains(nodeId);
     }
 
     public void setThrowTarget(int nodeId, LoweringTargets.ThrowTarget target) {

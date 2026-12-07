@@ -607,14 +607,24 @@ final class LoweringAnalyzer {
             sink.onForLoopTarget(forExpr.astOrigin(), target);
             return;
         }
+        boolean indexedList =
+                info.kind() == LoweringTargets.ForKind.JAVA_ITERABLE
+                        && lowering.isIndexedListFor(forExpr.nodeId());
         String elemCheck = null;
-        if (info.kind() == LoweringTargets.ForKind.JAVA_ITERABLE
-                || info.kind() == LoweringTargets.ForKind.JAVA_ITERATOR
-                || info.kind() == LoweringTargets.ForKind.BABBLE_TO_JAVA_ITERABLE
-                || info.kind() == LoweringTargets.ForKind.DYNAMIC_UNION
-                || (info.kind() == LoweringTargets.ForKind.ARRAY
-                        && info.arrayClass() != null
-                        && !info.arrayClass().getComponentType().isPrimitive())) {
+        boolean pureBabbleListLiteral =
+                indexedList
+                        && DispatchTargetDeriver.unwrapSingleExprBlock(forExpr.iterable())
+                                instanceof TypedExpr.CollectionNew cn
+                        && cn.spec() == org.babblelang.analysis.model.CoreCollectionSpec.LIST
+                        && cn.args().stream().noneMatch(TypedExpr.CallArg::isSpread);
+        if (!pureBabbleListLiteral
+                && (info.kind() == LoweringTargets.ForKind.JAVA_ITERABLE
+                        || info.kind() == LoweringTargets.ForKind.JAVA_ITERATOR
+                        || info.kind() == LoweringTargets.ForKind.BABBLE_TO_JAVA_ITERABLE
+                        || info.kind() == LoweringTargets.ForKind.DYNAMIC_UNION
+                        || (info.kind() == LoweringTargets.ForKind.ARRAY
+                                && info.arrayClass() != null
+                                && !info.arrayClass().getComponentType().isPrimitive()))) {
             Type rawElem = info.elemType();
             if (rawElem != null && rawElem != Type.NULLABLE_ANY && rawElem != Type.ERROR) {
                 elemCheck = descriptor(rawElem);
@@ -647,7 +657,8 @@ final class LoweringAnalyzer {
                         hasNextSig,
                         hasNextIface,
                         nextSig,
-                        nextIface);
+                        nextIface,
+                        indexedList);
         lowering.setForLoopTarget(forExpr.nodeId(), target);
         sink.onForLoopTarget(forExpr.astOrigin(), target);
     }

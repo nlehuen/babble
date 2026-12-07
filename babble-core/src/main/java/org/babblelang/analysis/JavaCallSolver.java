@@ -1166,14 +1166,43 @@ final class JavaCallSolver {
             }
             boolean needsSamAdapt =
                     elemSam != null && TypeAlgebra.mayContainBabbleCallable(sourceElem);
+            String compNominalDesc =
+                    !needsSamAdapt && baseParam instanceof Type.Array dstArr
+                            ? org.babblelang.analysis.model.NominalRefTypes
+                                    .encodeArrayComponentDescriptor(dstArr.element())
+                            : null;
+            Class<?> comp = rawParam.getComponentType();
+            if (!needsSamAdapt && baseParam instanceof Type.Array dstArr) {
+                Class<?> dstCls = JavaTypeBridge.checkedArrayClass(dstArr);
+                if (dstCls != null && rawParam.isAssignableFrom(dstCls)) {
+                    comp = dstCls.getComponentType();
+                }
+            }
             if (!needsSamAdapt && sourceType instanceof Type.Array srcArr) {
                 Class<?> srcCls = JavaTypeBridge.checkedArrayClass(srcArr);
-                if (srcCls != null && rawParam.isAssignableFrom(srcCls)) {
+                boolean compatibleRaw = srcCls != null && rawParam.isAssignableFrom(srcCls);
+                boolean compatibleSolved = true;
+                if (baseParam instanceof Type.Array dstArr) {
+                    Class<?> dstCls = JavaTypeBridge.checkedArrayClass(dstArr);
+                    compatibleSolved =
+                            dstCls != null
+                                    && srcCls != null
+                                    && dstCls.isAssignableFrom(srcCls)
+                                    && (compNominalDesc == null
+                                            || compNominalDesc.equals(
+                                                    org.babblelang.analysis.model.NominalRefTypes
+                                                            .OBJECT_DESC)
+                                            || compNominalDesc.equals(
+                                                    org.babblelang.analysis.model.NominalRefTypes
+                                                            .encodeArrayComponentDescriptor(
+                                                                    srcArr.element())));
+                }
+                if (compatibleRaw && compatibleSolved) {
                     return LoweringTargets.SpreadAdapt.AS_IS;
                 }
             }
             return LoweringTargets.SpreadAdapt.toArray(
-                    rawParam.getComponentType(), needsSamAdapt ? elemSam : null);
+                    comp, needsSamAdapt ? elemSam : null, compNominalDesc);
         }
         return solver.classifySpread(sourceType, paramType, borrow, mut, borrow && !mut);
     }

@@ -608,9 +608,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             Object siteKey,
             boolean shallow,
             boolean writesRef) {
-        boolean isErr = targetExpr != null && effectiveType(targetExpr) == Type.ERROR;
+        Type targetType = targetExpr != null ? effectiveType(targetExpr) : null;
+        boolean isErr = targetType == Type.ERROR;
         EffectEscapeRules.recordTargetMutation(
-                state, target, isErr, reason, siteKey, shallow, writesRef, this);
+                state, target, isErr, reason, siteKey, shallow, writesRef, targetType, this);
     }
 
     void markStoredIntoField(

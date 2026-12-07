@@ -210,13 +210,14 @@ final class HirEmitter {
             if (!cls.hasCompiledClass()) {
                 continue;
             }
-            List<String> parents = new ArrayList<>(2 + cls.implementedJvmInterfaces().size());
+            List<String> parents = new ArrayList<>(3 + cls.implementedJvmInterfaces().size());
             if (cls.isEnum()) {
                 parents.add("java/lang/Enum");
                 parents.add(RUNTIME + "BabbleEnumConstant");
             } else {
                 parents.add(OBJECT);
             }
+            parents.add(BABBLE_COMPILED_OBJECT);
             parents.addAll(cls.implementedJvmInterfaces());
             generatedClassParents.put(cls.jvmName(), List.copyOf(parents));
             ClassGen gen = new ClassGen(this, cls, fbipReusedClassIds.contains(cls.id()));

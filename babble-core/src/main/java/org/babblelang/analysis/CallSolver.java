@@ -937,7 +937,11 @@ final class CallSolver {
                     false)) {
                 Class<?> arrCls = JavaTypeBridge.checkedArrayClass(arr);
                 Class<?> comp = arrCls != null ? arrCls.getComponentType() : Object.class;
-                return LoweringTargets.SpreadAdapt.toArray(comp, needsSamAdapt ? elemSam : null);
+                String compNominalDesc =
+                        org.babblelang.analysis.model.NominalRefTypes
+                                .encodeArrayComponentDescriptor(arr.element());
+                return LoweringTargets.SpreadAdapt.toArray(
+                        comp, needsSamAdapt ? elemSam : null, compNominalDesc);
             }
             return null;
         }

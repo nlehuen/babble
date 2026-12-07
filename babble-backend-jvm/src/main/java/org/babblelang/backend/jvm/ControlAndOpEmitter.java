@@ -811,9 +811,114 @@ final class ControlAndOpEmitter {
         }
     }
 
+    private String resolveFastCheckJvm(String descriptor, boolean[] nullableOut) {
+        String direct = resolveSingleFastCheckJvm(descriptor);
+        if (direct != null) {
+            return direct;
+        }
+        if (descriptor != null && descriptor.startsWith("union|")) {
+            int lastPipe = descriptor.lastIndexOf('|');
+            if (lastPipe <= "union|".length()) {
+                return null;
+            }
+            String payload = descriptor.substring(lastPipe + 1);
+            int comma = payload.indexOf(',');
+            if (comma <= 0 || payload.indexOf(',', comma + 1) >= 0) {
+                return null;
+            }
+            String arm0 =
+                    org.babblelang.common.OverloadAltMeta.decodeComponent(
+                            payload.substring(0, comma));
+            String arm1 =
+                    org.babblelang.common.OverloadAltMeta.decodeComponent(
+                            payload.substring(comma + 1));
+            String nonNullArm;
+            if ("null|null|".equals(arm0)) {
+                nonNullArm = arm1;
+            } else if ("null|null|".equals(arm1)) {
+                nonNullArm = arm0;
+            } else {
+                return null;
+            }
+            String inner = resolveSingleFastCheckJvm(nonNullArm);
+            if (inner != null) {
+                nullableOut[0] = true;
+                return inner;
+            }
+        }
+        return null;
+    }
+
+    private String resolveSingleFastCheckJvm(String descriptor) {
+        if (descriptor == null) {
+            return null;
+        }
+        switch (descriptor) {
+            case "int|int|" -> {
+                return "java/lang/Integer";
+            }
+            case "long|long|" -> {
+                return "java/lang/Long";
+            }
+            case "double|double|" -> {
+                return "java/lang/Double";
+            }
+            case "float|float|" -> {
+                return "java/lang/Float";
+            }
+            case "byte|byte|" -> {
+                return "java/lang/Byte";
+            }
+            case "short|short|" -> {
+                return "java/lang/Short";
+            }
+            case "bool|bool|" -> {
+                return "java/lang/Boolean";
+            }
+            case "char|char|" -> {
+                return "java/lang/Character";
+            }
+            case "string|string|" -> {
+                return STRING;
+            }
+            default -> {}
+        }
+        if (descriptor.startsWith("babble|")) {
+            int lastPipe = descriptor.lastIndexOf('|');
+            if (lastPipe > "babble|".length()) {
+                String typeId = descriptor.substring(lastPipe + 1);
+                String jvm = emitter.allClassJvmNames.get(typeId);
+                return jvm != null ? jvm : emitter.allInterfaceJvmNames.get(typeId);
+            }
+        }
+        return null;
+    }
+
     void checkType(String descriptor) {
         MethodEmitContext c = ctx();
         MethodVisitor mv = c.mv;
+        boolean[] nullable = {false};
+        String fastJvm = resolveFastCheckJvm(descriptor, nullable);
+        if (fastJvm != null) {
+            Label ok = new Label();
+            if (nullable[0]) {
+                mv.visitInsn(DUP);
+                mv.visitJumpInsn(IFNULL, ok);
+            }
+            mv.visitInsn(DUP);
+            mv.visitTypeInsn(INSTANCEOF, fastJvm);
+            mv.visitJumpInsn(IFNE, ok);
+            emitter.constantPool.emitType(mv, descriptor);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    TYPES,
+                    "check",
+                    "(Ljava/lang/Object;L" + TYPES_TYPE + ";)Ljava/lang/Object;",
+                    false);
+            mv.visitLabel(ok);
+            c.stackKind = PrimitiveKind.NONE;
+            return;
+        }
         emitter.constantPool.emitType(mv, descriptor);
         mv.visitMethodInsn(
                 INVOKESTATIC,

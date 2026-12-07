@@ -102,6 +102,13 @@ assert(firstStr((array of string?).of(null, "k")) == null)
 assert(firstX((array of Vec).of(Vec(5.0, 6.0))) == 5.0)
 ```
 
+## Spread list into nominal array parameter
+
+```babble
+def firstVecX = fn (a: array of Vec): double -> (a.get(0).x)
+assert(firstVecX(...list(Vec(5.0, 6.0))) == 5.0)
+```
+
 ## Enum and nested matrix array descriptors
 
 ```babble

@@ -218,7 +218,8 @@ final class EffectEscapeRules {
             Object atKey,
             boolean shallow,
             EffectDiagnosticPort port) {
-        recordTargetMutation(state, target, targetIsErrorType, reason, atKey, shallow, false, port);
+        recordTargetMutation(
+                state, target, targetIsErrorType, reason, atKey, shallow, false, null, port);
     }
 
     static void recordTargetMutation(
@@ -230,6 +231,20 @@ final class EffectEscapeRules {
             boolean shallow,
             boolean writesRef,
             EffectDiagnosticPort port) {
+        recordTargetMutation(
+                state, target, targetIsErrorType, reason, atKey, shallow, writesRef, null, port);
+    }
+
+    static void recordTargetMutation(
+            EffectFlowState state,
+            ValueRef target,
+            boolean targetIsErrorType,
+            String reason,
+            Object atKey,
+            boolean shallow,
+            boolean writesRef,
+            Type targetType,
+            EffectDiagnosticPort port) {
         state.accum.stmtHasSideEffect = true;
         if (targetIsErrorType || target == null || target.moved()) {
             return;
@@ -240,9 +255,13 @@ final class EffectEscapeRules {
         port.checkCaseTargetMutation(target, reason, atKey, shallow);
         if (!state.flow.activeForIterables.isEmpty()) {
             boolean reported = false;
+            boolean mayMutList = mayMutateArrayList(targetType, shallow);
             for (EffectFlowState.ActiveForLoop loop : state.flow.activeForIterables) {
                 if (state.flow.heap.mayAlias(loop.iterableRef, target)) {
                     loop.mutated = true;
+                    if (mayMutList) {
+                        loop.listMutated = true;
+                    }
                 }
                 if (!reported
                         && state.config.constrainedPureOrHermetic()
@@ -942,5 +961,23 @@ final class EffectEscapeRules {
     static boolean isPositiveIntegerConstant(org.babblelang.analysis.typed.TypedExpr expr) {
         Long v = tryEvalIntegerConstant(expr);
         return v != null && v > 0L;
+    }
+
+    static boolean mayMutateArrayList(Type targetType, boolean shallow) {
+        if (!shallow || targetType == null) {
+            return true;
+        }
+        Type u = Type.withoutNull(targetType);
+        if (u instanceof Type.Instance || u instanceof Type.Array) {
+            return false;
+        }
+        if (u instanceof Type.JavaInstance ji) {
+            Class<?> c = ji.type();
+            if (!c.isInterface()) {
+                return c.isAssignableFrom(java.util.ArrayList.class)
+                        || java.util.ArrayList.class.isAssignableFrom(c);
+            }
+        }
+        return true;
     }
 }
