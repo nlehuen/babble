@@ -141,9 +141,10 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
         InterpreterState st = CURRENT.get();
         ParserRuleContext call = st.last;
         try {
-            return widen(expression, evaluateIn(scope, expression));
-        } finally {
+            Object value = widen(expression, evaluateIn(scope, expression));
             st.last = call;
+            return value;
+        } finally {
             popState(prev);
         }
     }

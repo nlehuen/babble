@@ -332,3 +332,72 @@ acceptSync(u)
 ```error
 Type error: type argument int | list(int) does not satisfy bound Sync
 ```
+
+## Threadsafe closure cannot capture mutable var
+
+```babble
+var counter = 0
+counter += 1
+def f = fn threadsafe (): int -> (counter)
+f()
+```
+
+```error
+Function f declared threadsafe violates threadsafe guarantee
+```
+
+## Threadsafe closure cannot capture non-threadsafe callable
+
+```babble
+def xs = list(1)
+def dirty = fn io (): int -> (xs.add(2); xs.size())
+def f = fn io threadsafe (): int -> (dirty())
+f()
+```
+
+```error
+Function f declared threadsafe violates threadsafe guarantee
+```
+
+## Threadsafe closure cannot capture non-threadsafe overload
+
+```babble
+def xs = list(1)
+def ov = overload (
+    fn (x: int): int -> (x),
+    fn io (s: string): int -> (xs.add(s.length()); xs.size())
+)
+def f = fn io threadsafe (): int -> (ov(1))
+f()
+```
+
+```error
+Function f declared threadsafe violates threadsafe guarantee
+```
+
+## Parallel branch cannot capture non-threadsafe overload
+
+```babble
+def xs = list(1)
+def ov = overload (
+    fn (x: int): int -> (x),
+    fn io (s: string): int -> (xs.add(s.length()); xs.size())
+)
+parallel (def a = ov(1); def b = 2) then (a + b)
+```
+
+```error
+Parallel branch must be threadsafe: captures non-threadsafe callable 'ov'
+```
+
+## Parallel branch cannot capture mutable var
+
+```babble
+var n = 1
+n += 1
+parallel (def a = n; def b = 2) then (a + b)
+```
+
+```error
+Parallel branch must be threadsafe: captures mutable variable 'n'
+```
