@@ -189,7 +189,19 @@ public enum DiagnosticCode {
     W0012(
             Severity.WARNING,
             DiagnosticCategory.PARSE,
-            "Ambiguous unparenthesized operator precedence");
+            "Ambiguous unparenthesized operator precedence"),
+    W0013(
+            Severity.WARNING,
+            DiagnosticCategory.TYPE,
+            "Self-comparison, identical binary operands, or self-assignment"),
+    W0014(
+            Severity.WARNING,
+            DiagnosticCategory.MATCH,
+            "Identical if/else branches or duplicate match arm bodies"),
+    W0015(
+            Severity.WARNING,
+            DiagnosticCategory.EFFECT,
+            "Unreachable statement, abrupt throw in finally, or empty catch");
 
     private static final Map<String, DiagnosticCode> BY_CODE = new HashMap<>();
 

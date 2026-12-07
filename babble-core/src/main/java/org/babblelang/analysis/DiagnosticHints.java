@@ -330,6 +330,21 @@ public final class DiagnosticHints {
             if (message.startsWith("Add explicit parentheses")) {
                 return DiagnosticCode.W0012;
             }
+            if (startsWithAny(
+                    message, "Self-comparison ", "Identical operands ", "Self-assignment ")) {
+                return DiagnosticCode.W0013;
+            }
+            if (startsWithAny(
+                    message, "Duplicate if/else branches:", "Duplicate adjacent match arms:")) {
+                return DiagnosticCode.W0014;
+            }
+            if (startsWithAny(
+                    message,
+                    "Unreachable statement",
+                    "Throwing an exception from a 'finally'",
+                    "Empty 'catch' block")) {
+                return DiagnosticCode.W0015;
+            }
             return DiagnosticCode.W0001;
         }
         if (message.contains("bidirectional Unicode control character")) {

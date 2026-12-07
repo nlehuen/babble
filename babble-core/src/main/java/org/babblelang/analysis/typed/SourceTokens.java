@@ -92,4 +92,33 @@ public final class SourceTokens {
         }
         return sb.toString();
     }
+
+    /**
+     * Whether the raw source slice covered by {@code span} contains a {@code ;;} line or block
+     * comment ({@code BIP066-P3} {@code EmptyCatch}).
+     */
+    public boolean containsComment(SourceSpan span) {
+        if (span == null || !span.hasOffsets() || source.isEmpty()) {
+            return false;
+        }
+        int startCp = span.startIndex();
+        int endCpExcl = span.stopIndex() + 1;
+        int startChar;
+        int endChar;
+        if (cpToChar != null) {
+            if (startCp < 0 || endCpExcl >= cpToChar.length) {
+                return false;
+            }
+            startChar = cpToChar[startCp];
+            endChar = cpToChar[endCpExcl];
+        } else {
+            if (startCp < 0 || endCpExcl > source.length()) {
+                return false;
+            }
+            startChar = startCp;
+            endChar = endCpExcl;
+        }
+        return source.indexOf(";;", startChar) >= startChar
+                && source.indexOf(";;", startChar) < endChar;
+    }
 }
