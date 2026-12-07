@@ -234,3 +234,72 @@ check(true, false, true)
 def check = fn (a: bool, b: bool, c: bool): bool -> ( (a and b) or c )
 check(true, false, true)
 ```
+
+## W0013: Self-comparison, identical binary operands, or self-assignment
+
+A binary operator (`==`, `!=`, `<`, `<=`, `>`, `>=`, `-`, `/`, `//`, `mod`, `&`, `|`, `^`, `and`, `or`) is applied to two structurally identical pure expressions (usually a copy-paste typo for a second variable), or a variable/field is assigned to itself (`x = x`, `this.f = this.f`). On `float`/`double`, `x - x` and `(x - x) / (x - x)` are exempted for IEEE-754 `NaN` propagation, while `x != x` / `x == x` should be written `std/math.isNaN(x)`.
+
+### Warning example
+
+```babble warn=W0013
+def sameX = fn (x: int, y: int): bool -> ( x == x and y > 0 )
+sameX(1, 2)
+```
+
+### Fixed example
+
+```babble ok
+def sameX = fn (x: int, y: int): bool -> ( x == y )
+sameX(1, 2)
+```
+
+## W0014: Identical if/else branches or duplicate match arm bodies
+
+An `if` / `else` expression executes identical code in both branches, or two adjacent unguarded `match` arms without bindings have identical bodies and can be combined with an `|` OR-pattern.
+
+### Warning example
+
+```babble warn=W0014
+def pick = fn (flag: bool, x: int): int -> (
+    if flag then ( x + 1 ) else ( x + 1 )
+)
+pick(true, 3)
+```
+
+### Fixed example
+
+```babble ok
+def pick = fn (flag: bool, x: int): int -> (
+    if flag then ( x + 1 ) else ( x - 1 )
+)
+pick(true, 3)
+```
+
+## W0015: Unreachable statement, abrupt throw in finally, or empty catch
+
+A statement follows an unconditionally diverging expression (`return`, `throw`, `break`, `continue`), a `finally` block throws an uncaught exception (silently discarding any exception from the `try` block), or a `catch` block is completely empty without an explanatory `;;` comment or `discard(e)`.
+
+### Warning example
+
+```babble warn=W0015
+def parseOrNull = fn (s: string): int? -> (
+    try (
+        int(s)
+    ) catch e then ()
+)
+parseOrNull("bad")
+```
+
+### Fixed example
+
+```babble ok
+def parseOrNull = fn (s: string): int? -> (
+    try (
+        int(s)
+    ) catch e then (
+        ;; invalid integer input falls back to null
+        null
+    )
+)
+parseOrNull("bad")
+```
