@@ -35,7 +35,7 @@ public final class EnumRuntime {
         for (int i = 0; i < values.length; i++) {
             Object v = values[i];
             for (int j = 0; j < i; j++) {
-                if (Operators.equal(values[j], v)) {
+                if (Operators.structuralEqual(values[j], v)) {
                     throw new BabbleException("Duplicate enum value: " + ErrorFormat.format(v));
                 }
             }

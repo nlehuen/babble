@@ -262,7 +262,9 @@ public final class AeGraph implements EGraphView {
         ENode node = ENode.opaque(sym, kind);
         EClassEntry entry = allocateEntry(node, droppable);
         entry.nonNull = nonNull;
-        entry.reflexiveEq = reflexiveEq || node.isReflexiveEq();
+        entry.reflexiveEq =
+                (reflexiveEq && kind != PrimitiveKind.FLOAT && kind != PrimitiveKind.DOUBLE)
+                        || node.isReflexiveEq();
         entry.baseBounds = bounds;
         entry.frozen = true;
         return entry.id;

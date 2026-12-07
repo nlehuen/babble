@@ -547,13 +547,27 @@ public final class AlgebraicRules {
                 if (inner.op() == ENode.Op.NOT && inner.kind() == PrimitiveKind.BOOL) {
                     out.union(id, inner.child(0));
                 } else if (RuleSupport.isComparisonOp(inner.op())) {
-                    out.addAndUnion(
-                            id,
-                            ENode.binary(
-                                    RuleSupport.negateComparison(inner.op()),
-                                    PrimitiveKind.BOOL,
-                                    inner.child(0),
-                                    inner.child(1)));
+                    PrimitiveKind lk = RuleSupport.inferClassKind(g, inner.child(0));
+                    PrimitiveKind rk = RuleSupport.inferClassKind(g, inner.child(1));
+                    boolean eqNeq = inner.op() == ENode.Op.EQ || inner.op() == ENode.Op.NEQ;
+                    boolean exactOrdered =
+                            lk != null
+                                    && rk != null
+                                    && lk.isPrimitive()
+                                    && lk != PrimitiveKind.FLOAT
+                                    && lk != PrimitiveKind.DOUBLE
+                                    && rk.isPrimitive()
+                                    && rk != PrimitiveKind.FLOAT
+                                    && rk != PrimitiveKind.DOUBLE;
+                    if (eqNeq || exactOrdered) {
+                        out.addAndUnion(
+                                id,
+                                ENode.binary(
+                                        RuleSupport.negateComparison(inner.op()),
+                                        PrimitiveKind.BOOL,
+                                        inner.child(0),
+                                        inner.child(1)));
+                    }
                 }
             }
             return;
@@ -757,9 +771,12 @@ public final class AlgebraicRules {
                     continue;
                 }
                 boolean typeOk =
-                        isEq
-                                ? (ka.isPrimitive() || (g.isReflexiveEq(a) && g.isReflexiveEq(b)))
-                                : (ka.isNumeric() || ka == PrimitiveKind.CHAR);
+                        ka != PrimitiveKind.FLOAT
+                                && ka != PrimitiveKind.DOUBLE
+                                && (isEq
+                                        ? (ka.isPrimitive()
+                                                || (g.isReflexiveEq(a) && g.isReflexiveEq(b)))
+                                        : (ka.isNumeric() || ka == PrimitiveKind.CHAR));
                 if (typeOk) {
                     out.addAndUnion(id, ENode.binary(n.op(), PrimitiveKind.BOOL, a, b));
                 }

@@ -636,13 +636,14 @@ final class AeGraphBuilder {
         if (op.operandValId() >= 0) {
             state.graph.markNonNull(op.operandValId());
         }
+        PrimitiveKind ck = cur.meta().kind();
         int id =
                 state.graph.addOpaque(
                         null,
-                        cur.meta().kind(),
+                        ck,
                         false,
                         true,
-                        cur.meta().kind().isPrimitive(),
+                        ck.isPrimitive() && ck != PrimitiveKind.FLOAT && ck != PrimitiveKind.DOUBLE,
                         null);
         putSubExpr(id, cur, 2, false);
         return Res.impureSameVal(cur, id);
@@ -844,13 +845,16 @@ final class AeGraphBuilder {
     Res freshOpaqueRes(HirExpr expr, PrimitiveKind kind, boolean droppable, AeGraphState state) {
         boolean isStr = expr != null && expr.meta().stringType();
         boolean nonNull = kind.isPrimitive() || (expr != null && expr.meta().nonNull());
+        boolean exactRefl =
+                (kind.isPrimitive() && kind != PrimitiveKind.FLOAT && kind != PrimitiveKind.DOUBLE)
+                        || isStr;
         int id =
                 state.graph.addOpaque(
                         null,
                         kind,
                         droppable,
                         nonNull,
-                        kind.isPrimitive() || isStr,
+                        exactRefl,
                         expr != null ? expr.meta().bounds() : null);
         if (expr != null) {
             putSubExpr(id, expr, 1, droppable);
@@ -859,13 +863,17 @@ final class AeGraphBuilder {
     }
 
     Res pinNonDroppable(HirExpr expr, int valId, AeGraphState state) {
+        PrimitiveKind pk = expr.meta().kind();
+        boolean exactRefl =
+                (pk.isPrimitive() && pk != PrimitiveKind.FLOAT && pk != PrimitiveKind.DOUBLE)
+                        || expr.meta().stringType();
         int pinnedId =
                 state.graph.addOpaque(
                         null,
-                        expr.meta().kind(),
+                        pk,
                         false,
-                        expr.meta().kind().isPrimitive() || expr.meta().nonNull(),
-                        expr.meta().kind().isPrimitive() || expr.meta().stringType(),
+                        pk.isPrimitive() || expr.meta().nonNull(),
+                        exactRefl,
                         expr.meta().bounds());
         putSubExpr(pinnedId, expr, 1, false);
         return new Res(expr, valId, pinnedId, false, 1, pinnedId);

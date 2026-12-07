@@ -65,11 +65,12 @@ public final class MatchSupport {
         if (scrutinee == null || rhs == null) {
             return false;
         }
+        int cmp = Operators.totalCompare(scrutinee, rhs, MATCH_OP_SITE);
         return switch (op) {
-            case OP_LT -> Boolean.TRUE.equals(Operators.lt(scrutinee, rhs, MATCH_OP_SITE));
-            case OP_LTE -> Boolean.TRUE.equals(Operators.le(scrutinee, rhs, MATCH_OP_SITE));
-            case OP_GT -> Boolean.TRUE.equals(Operators.gt(scrutinee, rhs, MATCH_OP_SITE));
-            case OP_GTE -> Boolean.TRUE.equals(Operators.ge(scrutinee, rhs, MATCH_OP_SITE));
+            case OP_LT -> cmp < 0;
+            case OP_LTE -> cmp <= 0;
+            case OP_GT -> cmp > 0;
+            case OP_GTE -> cmp >= 0;
             default -> throw new IllegalArgumentException("Unknown relational op: " + op);
         };
     }

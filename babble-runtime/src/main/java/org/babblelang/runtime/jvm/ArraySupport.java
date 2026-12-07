@@ -250,21 +250,21 @@ public final class ArraySupport {
         if (raw instanceof int[] a) {
             if (!(value instanceof Number)) return false;
             for (int e : a) {
-                if (Operators.equal(e, value)) return true;
+                if (Operators.structuralEqual(e, value)) return true;
             }
             return false;
         }
         if (raw instanceof double[] a) {
             if (!(value instanceof Number)) return false;
             for (double e : a) {
-                if (Operators.equal(e, value)) return true;
+                if (Operators.structuralEqual(e, value)) return true;
             }
             return false;
         }
         if (raw instanceof long[] a) {
             if (!(value instanceof Number)) return false;
             for (long e : a) {
-                if (Operators.equal(e, value)) return true;
+                if (Operators.structuralEqual(e, value)) return true;
             }
             return false;
         }
@@ -279,21 +279,21 @@ public final class ArraySupport {
         if (raw instanceof byte[] a) {
             if (!(value instanceof Number)) return false;
             for (byte e : a) {
-                if (Operators.equal(e, value)) return true;
+                if (Operators.structuralEqual(e, value)) return true;
             }
             return false;
         }
         if (raw instanceof short[] a) {
             if (!(value instanceof Number)) return false;
             for (short e : a) {
-                if (Operators.equal(e, value)) return true;
+                if (Operators.structuralEqual(e, value)) return true;
             }
             return false;
         }
         if (raw instanceof float[] a) {
             if (!(value instanceof Number)) return false;
             for (float e : a) {
-                if (Operators.equal(e, value)) return true;
+                if (Operators.structuralEqual(e, value)) return true;
             }
             return false;
         }
@@ -307,7 +307,7 @@ public final class ArraySupport {
         }
         Object[] oa = (Object[]) raw;
         for (Object e : oa) {
-            if (Operators.equal(Values.fromJava(e), value)) return true;
+            if (Operators.structuralEqual(Values.fromJava(e), value)) return true;
         }
         return false;
     }

@@ -257,38 +257,72 @@ public final class ENodeConstFolder {
             }
             return null;
         }
-        int cmp;
+        boolean res;
         if (c0.kind() == PrimitiveKind.CHAR
                 && c1.kind() == PrimitiveKind.CHAR
                 && c0.literal() instanceof Character ch0
                 && c1.literal() instanceof Character ch1) {
-            cmp = Character.compare(ch0, ch1);
+            int cmp = Character.compare(ch0, ch1);
+            res = compareResult(op, cmp);
         } else if (c0.literal() instanceof Number n0 && c1.literal() instanceof Number n1) {
             PrimitiveKind common = PrimitiveKind.comparisonKind(c0.kind(), c1.kind());
-            cmp =
-                    switch (common) {
-                        case BYTE, SHORT, INT -> Integer.compare(n0.intValue(), n1.intValue());
-                        case LONG -> Long.compare(n0.longValue(), n1.longValue());
-                        case FLOAT -> Float.compare(n0.floatValue(), n1.floatValue());
-                        case DOUBLE -> Double.compare(n0.doubleValue(), n1.doubleValue());
-                        default -> Integer.MIN_VALUE;
-                    };
-            if (cmp == Integer.MIN_VALUE) {
-                return null;
+            if (common == PrimitiveKind.FLOAT) {
+                float f0 = n0.floatValue();
+                float f1 = n1.floatValue();
+                res =
+                        switch (op) {
+                            case LT -> f0 < f1;
+                            case LTE -> f0 <= f1;
+                            case EQ -> f0 == f1;
+                            case NEQ -> f0 != f1;
+                            case GTE -> f0 >= f1;
+                            case GT -> f0 > f1;
+                            default -> throw new IllegalStateException();
+                        };
+            } else if (common == PrimitiveKind.DOUBLE) {
+                double d0 = n0.doubleValue();
+                double d1 = n1.doubleValue();
+                res =
+                        switch (op) {
+                            case LT -> d0 < d1;
+                            case LTE -> d0 <= d1;
+                            case EQ -> d0 == d1;
+                            case NEQ -> d0 != d1;
+                            case GTE -> d0 >= d1;
+                            case GT -> d0 > d1;
+                            default -> throw new IllegalStateException();
+                        };
+            } else {
+                int cmp =
+                        switch (common) {
+                            case BYTE, SHORT, INT -> Integer.compare(n0.intValue(), n1.intValue());
+                            case LONG -> Long.compare(n0.longValue(), n1.longValue());
+                            default -> Integer.MIN_VALUE;
+                        };
+                if (cmp == Integer.MIN_VALUE
+                        && common != PrimitiveKind.BYTE
+                        && common != PrimitiveKind.SHORT
+                        && common != PrimitiveKind.INT
+                        && common != PrimitiveKind.LONG) {
+                    return null;
+                }
+                res = compareResult(op, cmp);
             }
         } else {
             return null;
         }
-        boolean res =
-                switch (op) {
-                    case LT -> cmp < 0;
-                    case LTE -> cmp <= 0;
-                    case EQ -> cmp == 0;
-                    case NEQ -> cmp != 0;
-                    case GTE -> cmp >= 0;
-                    case GT -> cmp > 0;
-                    default -> throw new IllegalStateException();
-                };
         return ENode.constVal(res, PrimitiveKind.BOOL);
+    }
+
+    private static boolean compareResult(ENode.Op op, int cmp) {
+        return switch (op) {
+            case LT -> cmp < 0;
+            case LTE -> cmp <= 0;
+            case EQ -> cmp == 0;
+            case NEQ -> cmp != 0;
+            case GTE -> cmp >= 0;
+            case GT -> cmp > 0;
+            default -> throw new IllegalStateException();
+        };
     }
 }

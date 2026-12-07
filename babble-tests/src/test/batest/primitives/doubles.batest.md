@@ -33,32 +33,35 @@ def a = .5
 Syntax error: unexpected '.'
 ```
 
-## Operators.compareNumbers uses Double.compare (-0.0 < +0.0)
+## IEEE-754 signed zero equality and reciprocal sign distinction (-0.0 == +0.0)
 
 ```babble
 def nz = rtD(-0.0)
 def pz = rtD(0.0)
 def inf = rtD(1.0) / pz
 def ninf = rtD(-1.0) / pz
-assert(not (nz == pz))
-assert(nz < pz)
+assert(nz == pz)
+assert(not (nz < pz))
 assert(not (pz < nz))
+assert(nz <= pz and pz <= nz)
+assert(not same(nz, pz))
 assert(string(rtD(1.0) / nz) == "-Infinity")
 assert(string(inf) == "Infinity")
 assert(string(ninf) == "-Infinity")
 ```
 
-## Operators.compareNumbers uses Double.compare (NaN == NaN, NaN > everything)
+## IEEE-754 NaN scalar comparison semantics (all ordered/eq false, != true, same(nan, nan) true)
 
 ```babble
 def nan = rtD(0.0) / rtD(0.0)
 assert(java.lang.Double.isNaN(nan))
-assert(nan == nan)
-assert(not (nan != nan))
+assert(not (nan == nan))
+assert(nan != nan)
+assert(same(nan, nan))
 assert(not (nan < 1.0))
-assert(nan > 1.0)
+assert(not (nan > 1.0))
 assert(not (nan <= 1.0))
-assert(nan >= 1.0)
+assert(not (nan >= 1.0))
 ```
 
 ## Mixed int and double arithmetic always promotes to double

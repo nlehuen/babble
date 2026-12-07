@@ -1305,11 +1305,11 @@ public final class WasmFuncEmitter {
             } else if (common == PrimitiveKind.FLOAT) {
                 emitAs(b.left(), PrimitiveKind.FLOAT);
                 emitAs(b.right(), PrimitiveKind.FLOAT);
-                c.call(rt.fnF32Compare).i32Const(0).op(i32CmpOp(b.op()));
+                c.op(f32CmpOp(b.op()));
             } else {
                 emitAs(b.left(), PrimitiveKind.DOUBLE);
                 emitAs(b.right(), PrimitiveKind.DOUBLE);
-                c.call(rt.fnF64Compare).i32Const(0).op(i32CmpOp(b.op()));
+                c.op(f64CmpOp(b.op()));
             }
             ctx.stackKind = PrimitiveKind.BOOL;
             return;
@@ -1336,17 +1336,27 @@ public final class WasmFuncEmitter {
                 return;
             }
         }
-        // Boxed comparison
+
+        // Boxed scalar comparison (IEEE-754 on numbers, structural for non-numbers)
         emitBoxed(b.left());
         emitBoxed(b.right());
         if (b.op() == HirExpr.BinaryOp.EQ) {
-            c.call(rt.fnEquals);
+            c.call(rt.fnIeeeEq);
         } else if (b.op() == HirExpr.BinaryOp.NEQ) {
-            c.call(rt.fnEquals).op(WasmInstr.SimpleOp.I32_EQZ);
+            c.call(rt.fnIeeeEq).op(WasmInstr.SimpleOp.I32_EQZ);
         } else {
+            int relCode =
+                    switch (b.op()) {
+                        case LT -> 0;
+                        case LTE -> 1;
+                        case GT -> 2;
+                        case GTE -> 3;
+                        default -> throw new IllegalStateException();
+                    };
+            c.i32Const(relCode);
             rt.emitStringLit(c, b.leftText() != null ? b.leftText() : "");
             rt.emitStringLit(c, b.rightText() != null ? b.rightText() : "");
-            c.i32Const(b.meta().line()).call(rt.fnCompare).i32Const(0).op(i32CmpOp(b.op()));
+            c.i32Const(b.meta().line()).call(rt.fnIeeeRel);
         }
         ctx.stackKind = PrimitiveKind.BOOL;
     }
@@ -1371,6 +1381,30 @@ public final class WasmFuncEmitter {
             case NEQ -> WasmInstr.SimpleOp.I64_NE;
             case GTE -> WasmInstr.SimpleOp.I64_GE_S;
             case GT -> WasmInstr.SimpleOp.I64_GT_S;
+            default -> throw new IllegalStateException();
+        };
+    }
+
+    private static WasmInstr.SimpleOp f32CmpOp(HirExpr.BinaryOp op) {
+        return switch (op) {
+            case LT -> WasmInstr.SimpleOp.F32_LT;
+            case LTE -> WasmInstr.SimpleOp.F32_LE;
+            case EQ -> WasmInstr.SimpleOp.F32_EQ;
+            case NEQ -> WasmInstr.SimpleOp.F32_NE;
+            case GTE -> WasmInstr.SimpleOp.F32_GE;
+            case GT -> WasmInstr.SimpleOp.F32_GT;
+            default -> throw new IllegalStateException();
+        };
+    }
+
+    private static WasmInstr.SimpleOp f64CmpOp(HirExpr.BinaryOp op) {
+        return switch (op) {
+            case LT -> WasmInstr.SimpleOp.F64_LT;
+            case LTE -> WasmInstr.SimpleOp.F64_LE;
+            case EQ -> WasmInstr.SimpleOp.F64_EQ;
+            case NEQ -> WasmInstr.SimpleOp.F64_NE;
+            case GTE -> WasmInstr.SimpleOp.F64_GE;
+            case GT -> WasmInstr.SimpleOp.F64_GT;
             default -> throw new IllegalStateException();
         };
     }

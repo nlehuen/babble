@@ -526,7 +526,8 @@ final class EnumChecker {
             }
             if (!candidate.hasConstNull()
                     && !prev.hasConstNull()
-                    && Operators.equal(prev.constScalarValue(), candidate.constScalarValue())) {
+                    && Operators.structuralEqual(
+                            prev.constScalarValue(), candidate.constScalarValue())) {
                 return prev;
             }
         }

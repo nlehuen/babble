@@ -286,15 +286,14 @@ public final class ENode {
     }
 
     /**
-     * True when {@code ==} / {@code !=} on this node's type is guaranteed reflexive: all 8 Babble
-     * primitive kinds (Babble's {@code ==}/{@code !=} uses {@code Float.compare}/{@code
-     * Double.compare} total order, so {@code NaN == NaN} is {@code true} and {@code NaN != NaN} is
-     * {@code false}) and guaranteed {@code string} nodes ({@link Op#STR_ADD} or {@code String}
-     * constants). Excludes arbitrary {@code any}/{@code Object} references whose {@code equals} may
-     * throw or violate reflexivity.
+     * True when {@code ==} / {@code !=} on this node's type is guaranteed reflexive:
+     * integer/bool/char primitive kinds (excluding {@code FLOAT} and {@code DOUBLE} where IEEE-754
+     * {@code NaN == NaN} is {@code false}, {@code BIP061-I5}) and guaranteed {@code string} nodes
+     * ({@link Op#STR_ADD} or {@code String} constants). Excludes arbitrary {@code any}/{@code
+     * Object} references whose {@code equals} may throw or violate reflexivity.
      */
     public boolean isReflexiveEq() {
-        return kind.isPrimitive()
+        return (kind.isPrimitive() && !isFloating())
                 || op == Op.STR_ADD
                 || op == Op.ENUM_CONST
                 || (op == Op.CONST && literal instanceof String);
