@@ -35,6 +35,20 @@ final class EnumInterpreter {
         if (cached != null) {
             return cached;
         }
+        synchronized (shape) {
+            cached = enumCache.get(shape.id());
+            if (cached != null) {
+                return cached;
+            }
+            return createAndCacheEnum(interp, ctx, shape, enumCache);
+        }
+    }
+
+    private static BabbleClass createAndCacheEnum(
+            Interpreter interp,
+            BabbleParser.EnumExpressionContext ctx,
+            ClassShape shape,
+            Map<String, BabbleClass> enumCache) {
         Object[] declaredIfaces = interp.types(ctx.typeList());
         Object[] interfaces = new Object[declaredIfaces.length + 1];
         System.arraycopy(declaredIfaces, 0, interfaces, 0, declaredIfaces.length);

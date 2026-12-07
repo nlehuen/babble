@@ -258,6 +258,9 @@ public final class BabbleStackTrace {
         if ("run".equals(methodName) || methodName.startsWith("run$")) {
             return "<module>";
         }
+        if (methodName.startsWith("par$")) {
+            return "<parallel>";
+        }
         if (methodName.startsWith("cls$")) {
             // cls$<idx>$<ClassName>[$<ctorIdx>]
             int second = methodName.indexOf('$', 4);

@@ -4,12 +4,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * Platform execution SPI ({@code BIP018}, {@code BIP043-D8}) for structured parallelism and
@@ -32,8 +36,8 @@ public interface PlatformRuntime {
     /**
      * Runs {@code branches} concurrently with structured lifetime and fail-fast cancellation
      * ({@code BIP043-D6}). Every branch completes before this method returns or throws; on failure,
-     * the first-observed throwable is rethrown directly with any sibling failures attached as
-     * suppressed exceptions.
+     * the first-observed throwable is rethrown unchanged (preserving checked exception types) with
+     * any sibling failures attached as suppressed exceptions.
      */
     Object[] forkJoin(Callable<Object>[] branches);
 
@@ -48,6 +52,20 @@ public interface PlatformRuntime {
     /** Returns the active {@link PlatformRuntime} provider. */
     static PlatformRuntime current() {
         return Holder.INSTANCE;
+    }
+
+    /**
+     * Registers the engine's interruption error factory (e.g. {@code ExecutionInterruptedError}).
+     */
+    static void setInterruptErrorFactory(Supplier<Error> factory) {
+        if (factory != null) {
+            Holder.interruptErrorFactory = factory;
+        }
+    }
+
+    /** Creates the configured interruption error when a parallel wait is interrupted. */
+    static Error interruptedError() {
+        return Holder.interruptErrorFactory.get();
     }
 
     /** Computes the adaptive chunk size for {@code count} items across {@code workers} workers. */
@@ -74,6 +92,8 @@ public interface PlatformRuntime {
     /** ServiceLoader holder (initialized once, thread-safe by JVM class initialization). */
     final class Holder {
         static final PlatformRuntime INSTANCE = load();
+        static volatile Supplier<Error> interruptErrorFactory =
+                () -> new Error("Execution interrupted");
 
         private Holder() {}
 
@@ -94,6 +114,13 @@ public interface PlatformRuntime {
             BabblePool(int parallelism) {
                 super(parallelism);
             }
+        }
+
+        private static final class TaskHandle {
+            final AtomicBoolean started = new AtomicBoolean(false);
+            final AtomicReference<Thread> runner = new AtomicReference<>();
+            final CountDownLatch done = new CountDownLatch(1);
+            Future<?> future;
         }
 
         private Jdk21PlatformRuntime() {}
@@ -126,41 +153,51 @@ public interface PlatformRuntime {
             List<Throwable> extraErrors = new ArrayList<>();
 
             if (inManagedPool()) {
-                List<ForkJoinTask<?>> tasks = new ArrayList<>(n - 1);
+                List<TaskHandle> handles = new ArrayList<>(n - 1);
                 for (int i = 1; i < n; i++) {
                     final int idx = i;
-                    tasks.add(
-                            ForkJoinTask.adapt(() ->
-                                            runBranch(
-                                                    branches[idx],
-                                                    idx,
-                                                    results,
+                    TaskHandle handle = new TaskHandle();
+                    handle.future =
+                            ForkJoinTask.adapt(
+                                            wrapTracked(
+                                                    handle,
                                                     cancelled,
-                                                    firstError,
-                                                    extraErrors))
-                                    .fork());
+                                                    () ->
+                                                            runBranch(
+                                                                    branches[idx],
+                                                                    idx,
+                                                                    results,
+                                                                    cancelled,
+                                                                    firstError,
+                                                                    extraErrors)))
+                                    .fork();
+                    handles.add(handle);
                 }
                 runBranch(branches[0], 0, results, cancelled, firstError, extraErrors);
-                for (int i = tasks.size() - 1; i >= 0; i--) {
-                    tasks.get(i).join();
-                }
+                awaitTasks(handles, cancelled, firstError, extraErrors);
             } else {
                 ForkJoinPool pool = ForkJoinPool.commonPool();
-                List<Future<?>> futures = new ArrayList<>(n - 1);
+                List<TaskHandle> handles = new ArrayList<>(n - 1);
                 for (int i = 1; i < n; i++) {
                     final int idx = i;
-                    futures.add(
-                            pool.submit(() ->
-                                    runBranch(
-                                            branches[idx],
-                                            idx,
-                                            results,
+                    TaskHandle handle = new TaskHandle();
+                    handle.future =
+                            pool.submit(
+                                    wrapTracked(
+                                            handle,
                                             cancelled,
-                                            firstError,
-                                            extraErrors)));
+                                            () ->
+                                                    runBranch(
+                                                            branches[idx],
+                                                            idx,
+                                                            results,
+                                                            cancelled,
+                                                            firstError,
+                                                            extraErrors)));
+                    handles.add(handle);
                 }
                 runBranch(branches[0], 0, results, cancelled, firstError, extraErrors);
-                awaitFutures(futures, cancelled, firstError, extraErrors);
+                awaitTasks(handles, cancelled, firstError, extraErrors);
             }
 
             Throwable err = firstError.get();
@@ -228,14 +265,15 @@ public interface PlatformRuntime {
                     submitWorkers(pool, workers, workerLoop, cancelled, firstError, extraErrors);
                 }
             } else if (inManagedPool()) {
-                List<ForkJoinTask<?>> tasks = new ArrayList<>(workers - 1);
+                List<TaskHandle> handles = new ArrayList<>(workers - 1);
                 for (int w = 1; w < workers; w++) {
-                    tasks.add(ForkJoinTask.adapt(workerLoop).fork());
+                    TaskHandle handle = new TaskHandle();
+                    handle.future =
+                            ForkJoinTask.adapt(wrapTracked(handle, cancelled, workerLoop)).fork();
+                    handles.add(handle);
                 }
                 workerLoop.run();
-                for (int i = tasks.size() - 1; i >= 0; i--) {
-                    tasks.get(i).join();
-                }
+                awaitTasks(handles, cancelled, firstError, extraErrors);
             } else {
                 submitWorkers(
                         ForkJoinPool.commonPool(),
@@ -260,29 +298,89 @@ public interface PlatformRuntime {
                 AtomicBoolean cancelled,
                 AtomicReference<Throwable> firstError,
                 List<Throwable> extraErrors) {
-            List<Future<?>> futures = new ArrayList<>(workers - 1);
+            List<TaskHandle> handles = new ArrayList<>(workers - 1);
             for (int w = 1; w < workers; w++) {
-                futures.add(pool.submit(workerLoop));
+                TaskHandle handle = new TaskHandle();
+                handle.future = pool.submit(wrapTracked(handle, cancelled, workerLoop));
+                handles.add(handle);
             }
             workerLoop.run();
-            awaitFutures(futures, cancelled, firstError, extraErrors);
+            awaitTasks(handles, cancelled, firstError, extraErrors);
         }
 
-        private static void awaitFutures(
-                List<Future<?>> futures,
+        private static Runnable wrapTracked(
+                TaskHandle handle, AtomicBoolean cancelled, Runnable body) {
+            return () -> {
+                if (!handle.started.compareAndSet(false, true)) {
+                    return;
+                }
+                handle.runner.set(Thread.currentThread());
+                try {
+                    if (!cancelled.get()) {
+                        body.run();
+                    }
+                } finally {
+                    handle.runner.set(null);
+                    Thread.interrupted();
+                    handle.done.countDown();
+                }
+            };
+        }
+
+        private static void cancelAll(List<TaskHandle> handles, AtomicBoolean cancelled) {
+            cancelled.set(true);
+            for (TaskHandle h : handles) {
+                if (h.started.compareAndSet(false, true)) {
+                    h.done.countDown();
+                    h.future.cancel(false);
+                } else {
+                    Thread t = h.runner.get();
+                    if (t != null) {
+                        t.interrupt();
+                    }
+                    h.future.cancel(true);
+                }
+            }
+        }
+
+        private static void awaitTasks(
+                List<TaskHandle> handles,
                 AtomicBoolean cancelled,
                 AtomicReference<Throwable> firstError,
                 List<Throwable> extraErrors) {
-            for (Future<?> f : futures) {
-                try {
-                    f.get();
-                } catch (Throwable t) {
-                    Throwable cause =
-                            t instanceof java.util.concurrent.ExecutionException ee
-                                    ? ee.getCause()
-                                    : t;
-                    recordError(cause, cancelled, firstError, extraErrors);
+            boolean interrupted = Thread.interrupted();
+            if (interrupted) {
+                cancelAll(handles, cancelled);
+            }
+            for (int i = handles.size() - 1; i >= 0; i--) {
+                TaskHandle h = handles.get(i);
+                while (true) {
+                    try {
+                        h.future.get();
+                        break;
+                    } catch (InterruptedException ie) {
+                        interrupted = true;
+                        cancelAll(handles, cancelled);
+                    } catch (CancellationException ce) {
+                        break;
+                    } catch (ExecutionException ee) {
+                        recordError(ee.getCause(), cancelled, firstError, extraErrors);
+                        break;
+                    }
                 }
+                while (true) {
+                    try {
+                        h.done.await();
+                        break;
+                    } catch (InterruptedException ie) {
+                        interrupted = true;
+                        cancelAll(handles, cancelled);
+                    }
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+                throw PlatformRuntime.interruptedError();
             }
         }
 
@@ -309,14 +407,9 @@ public interface PlatformRuntime {
             }
         }
 
-        static RuntimeException rethrow(Throwable t) {
-            if (t instanceof RuntimeException re) {
-                return re;
-            }
-            if (t instanceof Error e) {
-                throw e;
-            }
-            return new RuntimeException(t);
+        @SuppressWarnings("unchecked")
+        static <E extends Throwable> RuntimeException rethrow(Throwable t) throws E {
+            throw (E) t;
         }
     }
 }

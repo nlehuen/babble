@@ -254,18 +254,19 @@ public class ParallelRuntimeAndInterpreterTestCase {
         Assertions.assertTrue("err-a".equals(err.getMessage()) || "err-b".equals(err.getMessage()));
         Assertions.assertEquals(1, err.getSuppressed().length);
 
-        RuntimeException checkedWrap =
+        java.io.IOException checkedDirect =
                 Assertions.assertThrows(
-                        RuntimeException.class,
+                        java.io.IOException.class,
                         () ->
                                 PlatformRuntime.current()
                                         .forkJoin(
                                                 new Callable[] {
                                                     () -> {
-                                                        throw new Exception("checked-boom");
+                                                        throw new java.io.IOException(
+                                                                "checked-boom");
                                                     }
                                                 }));
-        Assertions.assertEquals("checked-boom", checkedWrap.getCause().getMessage());
+        Assertions.assertEquals("checked-boom", checkedDirect.getMessage());
 
         AssertionError propagated =
                 Assertions.assertThrows(
@@ -444,5 +445,301 @@ public class ParallelRuntimeAndInterpreterTestCase {
         Assertions.assertEquals(
                 java.util.List.of(3L, 2L, 1L),
                 org.babblelang.runtime.jvm.ParallelSupport.mapLongRangeObj(revLong, i -> i, 2, 1));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void
+            platformRuntimeInterruptCancelsAndJoinsRunningBranchesWithExecutionInterruptedError()
+                    throws Exception {
+        // 1. Interrupting a Babble `parallel` expression with a spinning branch in INTERPRET mode
+        //    must stop the worker, preserve the interrupt flag, and throw
+        //    ExecutionInterruptedError.
+        String source =
+                """
+                def spin = fn (): int -> (
+                    var i = 0
+                    forever (while true then (i += 1))
+                    i
+                )
+                parallel (
+                    def a = 1
+                    def b = spin()
+                )
+                """;
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine)
+                        new org.babblelang.engine.BabbleScriptEngineFactory().getScriptEngine();
+        engine.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.INTERPRET);
+        javax.script.CompiledScript compiled = engine.compile(source);
+        java.util.concurrent.atomic.AtomicReference<Throwable> thrown =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicBoolean interruptPreserved = new AtomicBoolean(false);
+        Thread runner =
+                new Thread(() -> {
+                    try {
+                        compiled.eval();
+                    } catch (Throwable t) {
+                        thrown.set(t);
+                        interruptPreserved.set(Thread.currentThread().isInterrupted());
+                        Thread.interrupted();
+                    }
+                });
+        runner.start();
+        Thread.sleep(60);
+        runner.interrupt();
+        runner.join(5_000);
+        Assertions.assertFalse(runner.isAlive(), "Interrupted parallel runner must exit promptly");
+        Assertions.assertInstanceOf(
+                org.babblelang.engine.ExecutionInterruptedError.class,
+                thrown.get(),
+                "Expected ExecutionInterruptedError, got: " + thrown.get());
+        Assertions.assertTrue(
+                interruptPreserved.get(), "Caller thread interrupt flag must be preserved");
+
+        // 2. Direct PlatformRuntime.forkJoin interruption: verify structured lifetime (worker exits
+        //    before forkJoin throws) and unstarted-task cancellation in cancelAll.
+        CountDownLatch workerStarted = new CountDownLatch(1);
+        AtomicInteger activeWorkers = new AtomicInteger(0);
+        java.util.concurrent.atomic.AtomicReference<Throwable> fjErr =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicBoolean fjInterrupted = new AtomicBoolean(false);
+        Thread fjRunner =
+                new Thread(() -> {
+                    try {
+                        PlatformRuntime.current()
+                                .forkJoin(
+                                        new Callable[] {
+                                            () -> {
+                                                workerStarted.await();
+                                                return 1;
+                                            },
+                                            () -> {
+                                                activeWorkers.incrementAndGet();
+                                                try {
+                                                    workerStarted.countDown();
+                                                    Thread.sleep(30_000);
+                                                    return 2;
+                                                } finally {
+                                                    activeWorkers.decrementAndGet();
+                                                }
+                                            }
+                                        });
+                    } catch (Throwable t) {
+                        fjErr.set(t);
+                        fjInterrupted.set(Thread.currentThread().isInterrupted());
+                        Thread.interrupted();
+                    }
+                });
+        fjRunner.start();
+        Assertions.assertTrue(
+                workerStarted.await(5, java.util.concurrent.TimeUnit.SECONDS),
+                "Worker branch did not start");
+        Thread.sleep(30);
+        fjRunner.interrupt();
+        fjRunner.join(5_000);
+        Assertions.assertFalse(fjRunner.isAlive(), "Interrupted forkJoin thread must exit");
+        Assertions.assertInstanceOf(
+                org.babblelang.engine.ExecutionInterruptedError.class, fjErr.get());
+        Assertions.assertTrue(fjInterrupted.get());
+        Assertions.assertEquals(
+                0, activeWorkers.get(), "Structured lifetime: worker must exit before throw");
+
+        // 3. Pre-interrupted thread entering parallelFor cancels queued workers immediately.
+        java.util.concurrent.atomic.AtomicReference<Throwable> preErr =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicBoolean preInterrupted = new AtomicBoolean(false);
+        Thread preRunner =
+                new Thread(() -> {
+                    Thread.currentThread().interrupt();
+                    try {
+                        PlatformRuntime.current().parallelFor(100, 2, 1, (lo, hi) -> {});
+                    } catch (Throwable t) {
+                        preErr.set(t);
+                        preInterrupted.set(Thread.currentThread().isInterrupted());
+                        Thread.interrupted();
+                    }
+                });
+        preRunner.start();
+        preRunner.join(5_000);
+        Assertions.assertInstanceOf(
+                org.babblelang.engine.ExecutionInterruptedError.class, preErr.get());
+        Assertions.assertTrue(preInterrupted.get());
+    }
+
+    @Test
+    public void parallelSupportRejectsOverflowingIntAndLongRanges() {
+        int neg = -2_000_000_000;
+        int pos = 2_000_000_000;
+        Assertions.assertThrows(
+                BabbleException.class,
+                () -> org.babblelang.runtime.jvm.ParallelSupport.mapRange(neg, pos, i -> i, 0, 0));
+        Assertions.assertThrows(
+                BabbleException.class,
+                () ->
+                        org.babblelang.runtime.jvm.ParallelSupport.filterRange(
+                                neg, pos, i -> true, 0, 0));
+        Assertions.assertThrows(
+                BabbleException.class,
+                () ->
+                        org.babblelang.runtime.jvm.ParallelSupport.reduceRange(
+                                neg, pos, 0, i -> i, Integer::sum, 0, 0));
+        Assertions.assertThrows(
+                BabbleException.class,
+                () ->
+                        org.babblelang.runtime.jvm.ParallelSupport.reduceRangeDirect(
+                                neg, pos, 0, Integer::sum, 0, 0));
+        Assertions.assertThrows(
+                BabbleException.class,
+                () ->
+                        org.babblelang.runtime.jvm.ParallelSupport.forEachRange(
+                                neg, pos, i -> {}, 0, 0));
+
+        // Long subtraction overflow (Long.MIN_VALUE ..< 10L wraps to negative in raw subtraction).
+        BabbleException longOverflow =
+                Assertions.assertThrows(
+                        BabbleException.class,
+                        () ->
+                                org.babblelang.runtime.jvm.ParallelSupport.mapLongRange(
+                                        Long.MIN_VALUE, 10L, i -> i, 0, 0));
+        Assertions.assertTrue(longOverflow.getMessage().contains("Parallel range too large"));
+    }
+
+    @Test
+    public void interpreterConcurrentNamedArgsAndLocalEnumCreationAreRaceFree() throws Exception {
+        for (int iter = 0; iter < 5; iter++) {
+            String source =
+                    """
+                    def sub = fn (x: int, y: int): int -> (x - y)
+                    def makeColor = fn (n: int): int -> (
+                        def Color = enum ( def Red; def Green; def Blue )
+                        def c = if n mod 3 == 0 then (Color.Red) else if n mod 3 == 1 then (Color.Green) else (Color.Blue)
+                        def m = match c
+                            case Color.Red then (10)
+                            case Color.Green then (20)
+                            case Color.Blue then (30)
+                        if c == Color.Red then (m + 1) else (m)
+                    )
+                    def par = import("std/parallel")
+                    def named = par.map(0..<64, fn (i: int): int -> (sub(y: i, x: 100)))
+                    def colors = par.map(0..<64, fn (i: int): int -> (makeColor(i)))
+                    list(named.get(0), named.get(63), colors.get(0), colors.get(1), colors.get(2))
+                    """;
+            BabbleScriptEngine engine =
+                    (BabbleScriptEngine)
+                            new org.babblelang.engine.BabbleScriptEngineFactory().getScriptEngine();
+            engine.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.INTERPRET);
+            Object result = engine.eval(source);
+            Assertions.assertEquals(java.util.List.of(100, 37, 11, 20, 30), result);
+        }
+    }
+
+    @Test
+    public void interpreterParallelFailureReportsBranchLineNotParallelKeyword() throws Exception {
+        String source =
+                """
+                def zero = 0
+                parallel (
+                    def a = 1
+                    def b = 1 // zero
+                )
+                """;
+        for (BabbleScriptEngine.Mode mode :
+                new BabbleScriptEngine.Mode[] {
+                    BabbleScriptEngine.Mode.INTERPRET, BabbleScriptEngine.Mode.COMPILE
+                }) {
+            BabbleScriptEngine engine =
+                    (BabbleScriptEngine)
+                            new org.babblelang.engine.BabbleScriptEngineFactory().getScriptEngine();
+            engine.put(BabbleScriptEngine.MODE, mode);
+            org.babblelang.engine.DiagnosticScriptException ex =
+                    Assertions.assertThrows(
+                            org.babblelang.engine.DiagnosticScriptException.class,
+                            () -> engine.eval(source));
+            Assertions.assertEquals(
+                    4,
+                    ex.getLineNumber(),
+                    "Failing line in "
+                            + mode
+                            + " should be line 4 (branch expression), frames="
+                            + ex.frames());
+            Assertions.assertTrue(
+                    ex.frames().stream()
+                            .anyMatch(f -> "<parallel>".equals(f.symbolName()) && f.line() == 4),
+                    "Expected <parallel> frame at line 4 in " + mode + ", got: " + ex.frames());
+        }
+
+        // Branch 0 failure also reports exact branch line.
+        String branch0Source =
+                """
+                def zero = 0
+                parallel (
+                    def a = 1 // zero
+                    def b = 2
+                )
+                """;
+        BabbleScriptEngine interp =
+                (BabbleScriptEngine)
+                        new org.babblelang.engine.BabbleScriptEngineFactory().getScriptEngine();
+        interp.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.INTERPRET);
+        org.babblelang.engine.DiagnosticScriptException b0 =
+                Assertions.assertThrows(
+                        org.babblelang.engine.DiagnosticScriptException.class,
+                        () -> interp.eval(branch0Source));
+        Assertions.assertEquals(3, b0.getLineNumber(), "Branch 0 failing line: " + b0.frames());
+    }
+
+    private static final class ExternalMutationFixtures {
+        static final int[] BUF = new int[1];
+        static final Box BOX = new Box();
+
+        static final class Box {
+            int x;
+        }
+
+        @SuppressWarnings("unused")
+        static void putArray(int v) {
+            BUF[0] = v;
+        }
+
+        @SuppressWarnings("unused")
+        static void putField(int v) {
+            BOX.x = v;
+        }
+
+        @SuppressWarnings("unused")
+        static int pureAdd(int a, int b) {
+            return a + b;
+        }
+    }
+
+    @Test
+    public void bytecodeEffectAnalyzerRejectsExternalArrayStoreFromThreadsafe() throws Exception {
+        java.lang.reflect.Method putArray =
+                ExternalMutationFixtures.class.getDeclaredMethod("putArray", int.class);
+        java.lang.reflect.Method putField =
+                ExternalMutationFixtures.class.getDeclaredMethod("putField", int.class);
+        java.lang.reflect.Method pureAdd =
+                ExternalMutationFixtures.class.getDeclaredMethod("pureAdd", int.class, int.class);
+
+        org.babblelang.analysis.BytecodeEffectAnalyzer.Result arrayRes =
+                org.babblelang.analysis.BytecodeEffectAnalyzer.analyze(putArray);
+        Assertions.assertFalse(
+                arrayRes.effects().isThreadsafe(),
+                "Method writing to static final int[] must not be inferred THREADSAFE");
+        Assertions.assertFalse(arrayRes.effects().isHermetic());
+
+        org.babblelang.analysis.BytecodeEffectAnalyzer.Result fieldRes =
+                org.babblelang.analysis.BytecodeEffectAnalyzer.analyze(putField);
+        Assertions.assertFalse(
+                fieldRes.effects().isThreadsafe(),
+                "Method writing to field of static final Box must not be inferred THREADSAFE");
+        Assertions.assertFalse(fieldRes.effects().isHermetic());
+
+        org.babblelang.analysis.BytecodeEffectAnalyzer.Result pureRes =
+                org.babblelang.analysis.BytecodeEffectAnalyzer.analyze(pureAdd);
+        Assertions.assertTrue(
+                pureRes.effects().isThreadsafe(),
+                "Pure arithmetic method should be inferred THREADSAFE");
     }
 }
