@@ -213,3 +213,87 @@ def res = parallel (
 ) then (x)
 assert(res == 42)
 ```
+
+## Parallel inside class method and init constructor
+
+```babble
+def Calc = record (base: int) (
+    def total: int
+    init (
+        this.total = parallel (
+            def a = this.base + 10
+            def b = this.base * 2
+        ) then (def c = a + b; c)
+    )
+    def compute = fn (k: int): int -> (
+        parallel (def x = this.base + k; def y = this.total) then (x + y)
+    )
+)
+assert(Calc(5).compute(3) == 33)
+```
+
+## Parallel inside closure capturing outer locals and recursive self
+
+```babble
+def make = fn (n: int) -> (
+    def f = fn (k: int): int -> (
+        if k <= 0 then (n) else (
+            parallel (
+                def a = recurse(k - 1)
+                def b = n + k
+            ) then (a + b)
+        )
+    )
+    f
+)
+assert(make(10)(2) == 33)
+```
+
+## Parallel branches containing for, try, match, nested closure, and widening
+
+```babble
+def k = 3
+def res = parallel (
+    def a: double = (var s = 0; for i in 0..<k then (s += i); s)
+    def b = try (if k < 0 then (throw exception("neg")) else (match k case 1 then (1) else (k + 10))) catch ex: exception then (0) finally (var z = 0; z += 1)
+    def c = (def g = fn (): int -> (k * 2); g())
+) then (a + double(b + c))
+assert(res == 22.0)
+```
+
+## Parallel join capturing branch result in closure and bare-only join
+
+```babble
+def mk = parallel (def a = 7; def b = 8) then (fn (): int -> (a + b))
+assert(mk() == 15)
+def noop = fn io threadsafe (): null -> (null)
+assert(parallel (noop(); noop()) then (99) == 99)
+```
+
+## Parallel inside closure capturing outer binding in nested lambda
+
+```babble
+def run = fn (x: int): int -> (
+    def y = x + 1
+    def inner = fn (): int -> (
+        parallel (
+            def a = (def g = fn (): int -> (x + y); g())
+            def b = parallel (def p = x; def q = y) then (p * q)
+        ) then (a + b)
+    )
+    inner()
+)
+assert(run(4) == 29)
+```
+
+## Parallel inside object body and branch with match binding
+
+```babble
+def Obj = object (
+    def total = parallel (
+        def a = match 7 case def v if v > 5 then (v * 2) else (0)
+        def b = (def s = "hi"; s.length())
+    ) then (a + b)
+)
+assert(Obj.total == 16)
+```
