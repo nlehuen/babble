@@ -360,13 +360,42 @@ public class ZstdJavaFacadeAndCliTestCase {
         assertEquals(0, dictDec.exitCode, dictDec.stderr);
         assertArrayEquals(sample, dictDec.stdout);
 
-        // 6. CLI argument validation & I/O error paths
+        // 6. Long flag aliases (-h, --check, --force, --decompress, --stdout, --test)
+        CliResult shortHelp = runCli(cliJar, null, "-h");
+        assertEquals(0, shortHelp.exitCode, shortHelp.stderr);
+        assertTrue(shortHelp.stdoutText().contains("Usage: babble-zstd"));
+
+        Path longZst = tmp.resolve("long_flags.bin.zst");
+        CliResult longComp =
+                runCli(
+                        cliJar,
+                        null,
+                        "--force",
+                        "--check",
+                        "-o",
+                        longZst.toString(),
+                        inFile.toString());
+        assertEquals(0, longComp.exitCode, longComp.stderr);
+
+        CliResult longTest = runCli(cliJar, null, "--test", "--stdout", longZst.toString());
+        assertEquals(0, longTest.exitCode, longTest.stderr);
+
+        CliResult longDec = runCli(cliJar, null, "--decompress", "--stdout", longZst.toString());
+        assertEquals(0, longDec.exitCode, longDec.stderr);
+        assertArrayEquals(sample, longDec.stdout);
+
+        // 7. CLI argument validation, edge filenames, empty-stdin inspect, & I/O error paths
         assertEquals(1, runCli(cliJar, null, "-l").exitCode);
         assertEquals(1, runCli(cliJar, null, "-D").exitCode);
         assertEquals(1, runCli(cliJar, null, "-o").exitCode);
         assertEquals(1, runCli(cliJar, null, "--bogus-option").exitCode);
+        assertEquals(1, runCli(cliJar, null, "-a").exitCode);
         assertEquals(1, runCli(cliJar, null, "-l", "notanint").exitCode);
         assertEquals(1, runCli(cliJar, null, "-l", "").exitCode);
+        assertEquals(1, runCli(cliJar, new byte[0], "--inspect").exitCode);
+        Path shortDotZst = tmp.resolve(".zst");
+        Files.copy(zstFile, shortDotZst);
+        assertEquals(1, runCli(cliJar, null, "-d", shortDotZst.toString()).exitCode);
         CliResult missingFile = runCli(cliJar, null, tmp.resolve("does_not_exist.bin").toString());
         assertEquals(1, missingFile.exitCode);
         assertTrue(missingFile.stderr.contains("I/O Error"));

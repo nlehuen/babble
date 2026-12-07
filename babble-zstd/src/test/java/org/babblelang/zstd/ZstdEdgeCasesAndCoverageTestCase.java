@@ -30,36 +30,78 @@ public class ZstdEdgeCasesAndCoverageTestCase {
 
     @Test
     public void largeInputExercisesSlidingWindowCompactionAcrossStrategies() {
-        // 900 KiB exceeds windowSize + 2 * MAX_BLOCK_SIZE (768 KiB) at low/mid levels,
-        // exercising MatchFinder.compactHistory() across FAST, DFAST (longHashTable),
-        // and GREEDY/LAZY (chainTable).
-        byte[] large = new byte[900_000];
-        Random rng = new Random(0x51A1DE);
-        byte[] phrase =
-                "sliding-window-compaction-phrase-0123456789-abcdef\n"
-                        .getBytes(StandardCharsets.UTF_8);
-        int pos = 0;
-        while (pos < large.length) {
-            if ((pos / 64) % 5 == 0) {
-                int len = Math.min(phrase.length, large.length - pos);
-                System.arraycopy(phrase, 0, large, pos, len);
-                pos += len;
-            } else {
-                large[pos++] = (byte) ('a' + rng.nextInt(12));
-            }
-        }
+        // Exceed doubled histBuf capacities to actually trigger MatchFinder.compactHistory():
+        // - Level 1 (FAST, wLog=19, 512 KiB): histBuf doubles to 1 MiB -> 1.2 MiB triggers shift
+        // - Level 3 (DFAST, wLog=20, 1 MiB): histBuf doubles to 2 MiB -> 2.25 MiB shifts longHash
+        // - Level 5 (GREEDY, wLog=21, 2 MiB): histBuf doubles to 4 MiB -> 4.35 MiB shifts chain
+        byte[] fastData = buildStructuredPayload(1_200_000, 0x51A1DE);
+        byte[] dfastData = buildStructuredPayload(2_250_000, 0x51A1DF);
+        byte[] greedyData = buildStructuredPayload(4_350_000, 0x51A1E0);
 
-        for (int level : new int[] {1, 3, 6, 12}) {
-            byte[] compressed = BabbleZstd.compress(large, level, true, null);
+        int[] levels = {1, 3, 5};
+        byte[][] payloads = {fastData, dfastData, greedyData};
+        for (int i = 0; i < levels.length; i++) {
+            int level = levels[i];
+            byte[] src = payloads[i];
+            byte[] compressed = BabbleZstd.compress(src, level, true, null);
             assertArrayEquals(
-                    large,
-                    Zstd.decompress(compressed, large.length),
+                    src,
+                    Zstd.decompress(compressed, src.length),
                     "libzstd decode mismatch after history compaction at level " + level);
             assertArrayEquals(
-                    large,
+                    src,
                     BabbleZstd.decompress(compressed),
                     "BabbleZstd decode mismatch after history compaction at level " + level);
         }
+
+        // Large raw dictionary seeding:
+        // - > 64 KiB at level 1 (FAST) hits step = 2 in MatchFinder.seedDictionary (lz77.ba:383)
+        // - > windowSize (600 KiB > 512 KiB at level 1) hits dLen > maxSeed truncation
+        // (lz77.ba:374)
+        byte[] hugeDictBytes = buildStructuredPayload(600_000, 0xD1C700);
+        ZstdDictionary hugeDict = BabbleZstd.rawDictionary(hugeDictBytes);
+        byte[] sample = buildStructuredPayload(32_000, 0xD1C701);
+        byte[] compWithHugeDict = BabbleZstd.compress(sample, 1, true, hugeDict);
+        assertArrayEquals(sample, BabbleZstd.decompress(compWithHugeDict, hugeDict));
+
+        // Level 19 (LAZY2) + RingWindow shrink when reusing decoder from large frame to tiny frame
+        byte[] lazy2Data = buildStructuredPayload(20_000, 0x1A2919);
+        byte[] compLazy2 = BabbleZstd.compress(lazy2Data, 19, true, null);
+        assertArrayEquals(lazy2Data, Zstd.decompress(compLazy2, lazy2Data.length));
+        ZstdDecoder reusable = BabbleZstd.newDecoder();
+        reusable.feed(BabbleZstd.compress(fastData, 1, false, null));
+        reusable.finish();
+        reusable.reset();
+        byte[] tiny = "tiny window reset!".getBytes(StandardCharsets.UTF_8);
+        byte[] tinyComp = BabbleZstd.compress(tiny, 1, false, null);
+        ByteArrayOutputStream tinyOut = new ByteArrayOutputStream();
+        tinyOut.writeBytes(reusable.feed(tinyComp));
+        tinyOut.writeBytes(reusable.finish());
+        assertArrayEquals(tiny, tinyOut.toByteArray());
+    }
+
+    private static byte[] buildStructuredPayload(int size, long seed) {
+        byte[] out = new byte[size];
+        Random rng = new Random(seed);
+        byte[] phrase =
+                "sliding-window-compaction-phrase-0123456789-abcdefghijklmnop\n"
+                        .getBytes(StandardCharsets.UTF_8);
+        int pos = 0;
+        int blockIdx = 0;
+        while (pos < size) {
+            if ((blockIdx & 7) != 0) {
+                int len = Math.min(phrase.length, size - pos);
+                System.arraycopy(phrase, 0, out, pos, len);
+                pos += len;
+            } else {
+                int run = Math.min(16, size - pos);
+                for (int k = 0; k < run; k++) {
+                    out[pos++] = (byte) ('a' + rng.nextInt(10));
+                }
+            }
+            blockIdx++;
+        }
+        return out;
     }
 
     @Test
