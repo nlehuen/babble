@@ -69,7 +69,7 @@ All **52 implemented optimizations** across **9 enclosures**. Each ID links to t
 | [**Z2.1**](#Z2.1)   | [Integer Arithmetic Identities & Annihilators](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.1)                                | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirEGraphSimplifyPass`                                             | Integral `int`/`long` (never IEEE-754 float)                                     | `BIP014`, `BIP027`                     |
 | [**Z2.2**](#Z2.2)   | [Floored Division & Modulo Algebraic Laws](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.2)                                    | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirEGraphSimplifyPass`                                             | Integral `//`/`mod`; overflow guard for `(x*c)//c`                               | `BIP031`                               |
 | [**Z2.3**](#Z2.3)   | [Integer & String Associative / Commutative Reassociation](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.3)                    | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` (`AeGraph`)                                                           | Pure `nothrow @TERMINATING` `int`/`long`/`string`                                | `BIP014`, `BIP027`, `BIP057`           |
-| [**Z2.4**](#Z2.4)   | [Boolean Negation, Comparison Flipping & Reflexive Equality](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.4)                  | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirEGraphSimplifyPass`                                             | `bool`, primitive, or guaranteed `string`                                        | `BIP014`, `BIP027`, `BIP057`           |
+| [**Z2.4**](#Z2.4)   | [Boolean Negation, Comparison Flipping & Reflexive Equality](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.4)                  | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirEGraphSimplifyPass`                                             | `bool`, exact-ordered primitive, or guaranteed `string`                          | `BIP014`, `BIP027`, `BIP057`, `BIP061` |
 | [**Z2.5**](#Z2.5)   | [`idempotent` Call Collapsing](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.5)                                                | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirAeGraphPass`                                                    | Unary `pure nothrow idempotent`                                                  | `BIP007`, `BIP014`, `BIP039`, `BIP057` |
 | [**Z2.6**](#Z2.6)   | [`injective` & `monotone` Comparison Cancellation](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.6)                            | `-O1`+                      | JVM, Wasm         | `AlgebraicRules` / `HirAeGraphPass` / `HirEnumOpt`                                     | Unary `pure nothrow injective` (+ `monotone` for `<`..`>=`), `enum` `ValueOrder` | `BIP042`, `BIP056`, `BIP057`           |
 | [**Z2.7**](#Z2.7)   | [Redundant Conversion, Widening, Cast & Box/Unbox Elimination](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.7)                | `-O1`+                      | JVM, Wasm         | `HirConstFolder` / `ConversionRules` (`AeGraph`)                                       | Exact static primitive / boxed origins                                           | `BIP039`, `BIP057`                     |
@@ -303,11 +303,11 @@ Uses E-graph equality saturation to reassociate and commute integer `+` and `*` 
 
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`AlgebraicRules.java`](../../../babble-core/src/main/java/org/babblelang/ir/egraph/AlgebraicRules.java), [`HirEGraphSimplifyPass.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/HirEGraphSimplifyPass.java)*
 
-Eliminates double boolean negation (`not (not b) -> b`), pushes `not` into all six comparisons (`not (a < b) -> a >= b`), removes comparisons against boolean literals (`b == true -> b`, `b == false -> not b`), and folds reflexive equality (`x == x -> true`, `x != x -> false`) on all 8 primitives and guaranteed `string`s.
+Eliminates double boolean negation (`not (not b) -> b`), pushes `not` into all six comparisons (`not (a < b) -> a >= b`) on exact-ordered types, removes comparisons against boolean literals (`b == true -> b`, `b == false -> not b`), and folds reflexive equality (`x == x -> true`, `x != x -> false`) on exact-ordered primitives (`byte`, `short`, `int`, `long`, `bool`, `char`) and guaranteed `string`s.
 
 **Before / After:** [`zoo/algebraic_simplification.batest.md` § Z2.4](../../../babble-tests/src/test/batest/zoo/algebraic_simplification.batest.md#Z2.4)
 
-> *Soundness boundary:* Reflexive equality holds even for `float`/`double` because Babble `==` uses `Float.compare`/`Double.compare` (`NaN == NaN` is `true` in Babble), but is **never** applied to arbitrary `any`/object references whose `equals` may be custom or impure.
+> *Soundness boundary:* Never folds reflexive equality (`x == x -> true`) or ordered negation (`not (a < b) -> a >= b`) for `float`/`double` because scalar FP operators follow IEEE-754 semantics (`BIP061-I5`: `NaN == NaN` is `false` and `!(NaN < b)` is `true` while `NaN >= b` is `false`), and never folds arbitrary `any`/object references whose `equals` may be custom or impure.
 
 ---
 
@@ -494,7 +494,7 @@ When a `try` body is statically proven pure, `nothrow`, and `@TERMINATING`, no e
 
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`InlinePass.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/InlinePass.java)*
 
-Inlines small (`<= 35` HIR nodes by default, tunable via `-Dbabble.inlineNodes`), non-recursive, capture-free, non-`io` free functions and compiled `record`/class methods, substituting constant or non-reassigned local arguments directly and alpha-renaming locals.
+Inlines small (`<= 35` HIR nodes by default, tunable via `-Dbabble.inlineNodes`), non-recursive, capture-free, non-`io` free functions and compiled `record`/class methods, substituting constants, read-only locals, single-use immutable fields, or single-use pure arguments directly without emitting dead parameter-copy locals (`BIP061-I2`, keeping hot methods below HotSpot C2's 325-byte `FreqInlineSize` cliff) and alpha-renaming remaining locals.
 
 **Before / After:** [`zoo/inlining.batest.md` § Z5.1](../../../babble-tests/src/test/batest/zoo/inlining.batest.md#Z5.1)
 
@@ -508,7 +508,7 @@ Inlines small (`<= 35` HIR nodes by default, tunable via `-Dbabble.inlineNodes`)
 
 *Level: `babblec -O1`, `-O2` | Targets: JVM AOT | Pass: [`InlinePass.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/InlinePass.java)*
 
-During ahead-of-time `babblec` compilation, exports self-contained small (`<= 25` HIR nodes) pure, `nothrow`, `@TERMINATING` functions and `fastRecord` methods across module boundaries so imported math libraries inline cleanly into callers.
+During ahead-of-time `babblec` compilation, `CrossModuleInlineExporter` exports self-contained small (`<= 35` HIR nodes) pure, `nothrow`, `@TERMINATING` functions and `fastRecord` methods (including detached external `RecordNew` constructors such as `Ray.at` and `AABB.intersect`), plus tiny (`<= 15` nodes) `final`-class receiver-local `mut` `nothrow` `@TERMINATING` methods (`BIP061-I4`, e.g., `std/sys.Lcg32`), across module boundaries so imported math and geometry libraries inline cleanly into callers.
 
 **Before / After:** [`zoo/inlining.batest.md` § Z5.2](../../../babble-tests/src/test/batest/zoo/inlining.batest.md#Z5.2) (and its [After](../../../babble-tests/src/test/batest/zoo/inlining.batest.md#Z5.2-After))
 
@@ -566,7 +566,7 @@ When `match` destructures an immediate `RecordNew` or a scalarized local `record
 
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`ScalarReplacePass.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/ScalarReplacePass.java)*
 
-Replaces non-escaping local `record` variables — including loop-carried `var`s reassigned to fresh `record`s, copies, and `if` joins — with separate unboxed scalar locals for each field, eliminating all heap allocation inside hot loops!
+Replaces non-escaping local `record` variables — including type-annotated `def`/`var` bindings (unlocked by retiring stale `checkedType` metadata in `LoweringAnalyzer`, `BIP061-I1`), loop-carried `var`s reassigned to fresh `record`s, copies, `if` joins, and intermediate `RecordNew`s whose `classRef` can be transitively forwarded to a dominating root (`BIP061-I1`) — with separate unboxed scalar locals for each field, eliminating all heap allocation inside hot loops!
 
 **Before / After:** [`zoo/records_and_ownership.batest.md` § Z6.3](../../../babble-tests/src/test/batest/zoo/records_and_ownership.batest.md#Z6.3) (and its [After](../../../babble-tests/src/test/batest/zoo/records_and_ownership.batest.md#Z6.3-After))
 
@@ -580,7 +580,7 @@ Replaces non-escaping local `record` variables — including loop-carried `var`s
 
 *Level: `-O1`, `-O2` | Targets: JVM, Wasm | Pass: [`UnboxedBorrowSpecializer.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/UnboxedBorrowSpecializer.java)*
 
-For non-inlined, capture-free functions taking `borrowed` `record` parameters accessed solely via field reads, synthesizes a companion `$unboxed` function accepting the record's fields as flat scalar parameters and rewrites qualifying call sites so callers never allocate a temporary `record` just to pass it!
+For non-inlined, capture-free functions taking `borrowed` `record` parameters accessed solely via field reads, `UnboxedBorrowSpecializer` synthesizes a companion `$unboxed` function accepting the record's fields as flat scalar parameters and rewrites qualifying call sites so callers never allocate a temporary `record` just to pass it. In addition, `InterfaceUnboxSpecializer` (`BIP061-I7`) automatically synthesizes `$u0` unboxed-record interface default bridges and implementor methods (JVM `bm$<m>$u0` / `m$<m>$u0$spec` and WebAssembly 3.0 flat itable entries) for plain primitive-only `record` parameters (`<= 6` fields, no `borrow` keyword required), eliminating cross-interface record allocations such as `Sdf.distance(Vec3)`!
 
 **Before / After:** [`zoo/records_and_ownership.batest.md` § Z6.4](../../../babble-tests/src/test/batest/zoo/records_and_ownership.batest.md#Z6.4) (and its [After](../../../babble-tests/src/test/batest/zoo/records_and_ownership.batest.md#Z6.4-After))
 
@@ -762,7 +762,7 @@ Unlike Enclosures 1–8 (which rewrite HIR trees), the exhibits below happen dur
 
 *Level: `-O0`, `-O1`, `-O2` | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../../babble-core/src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`HirEmitter.java`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/HirEmitter.java), [`WasmFuncEmitter.java`](../../../babble-backend-wasm/src/main/java/org/babblelang/backend/wasm/WasmFuncEmitter.java)*
 
-Every non-nullable core scalar (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`) stays strictly unboxed across locals, fields, `array of T`, closure cells (`IntCell`..`CharCell`), arithmetic, comparisons, and direct calls via specialized `$spec` entry points.
+Every non-nullable core scalar (`byte`, `short`, `int`, `long`, `float`, `double`, `bool`, `char`) stays strictly unboxed across locals, fields, `array of T`, closure cells (`IntCell`..`CharCell`), arithmetic, single-instruction IEEE-754 floating-point comparisons (`dcmpl`/`dcmpg` on JVM and `f64.*`/`f32.*` on Wasm 3.0, `BIP061-I5`), and direct calls via specialized `$spec` entry points. On JVM (`BIP061-I3`), compiled fields, `$spec` parameters/returns, and `bm$` interface bridges carry nominal JVM descriptors (`L<JvmName>;`, `Ljava/lang/String;`, `[D`, …) so fixed-arity all-reference callables also get binder-free `$spec` entry points without redundant `checkcast`s.
 
 **Before / After:** [`zoo/representation_and_backends.batest.md` § Z9.1](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.1)
 
@@ -776,8 +776,8 @@ Every non-nullable core scalar (`byte`, `short`, `int`, `long`, `float`, `double
 
 *Level: `-O0`+ (counted loops), `-O1`+ (`.contains`/accessors) | Targets: JVM, Wasm | Component: [`HirBuilder.java`](../../../babble-core/src/main/java/org/babblelang/ir/hir/HirBuilder.java), [`LoopEmitter.java`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/LoopEmitter.java), [`HirConstFolder.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/HirConstFolder.java)*
 
-Two cooperative range optimizations eliminate `Range` and `Iterator` objects completely:
-1. `for i in lo..hi` / `lo..<hi` (including `.step(k)` and `.reversed()`) lowers directly to an unboxed primitive counter loop.
+Two cooperative range optimizations eliminate `Range` and `Iterator` objects completely, complemented by indexed list iteration (`BIP061-I6`):
+1. `for i in lo..hi` / `lo..<hi` (including `.step(k)` and `.reversed()`) lowers directly to an unboxed primitive counter loop, and `for x in xs` over a non-mutated statically typed `list of T` lowers to an indexed `0..<xs.size()` loop without allocating an `ArrayList$Itr`.
 2. At `-O1`+, `(lo..hi).contains(x)` (including `.reversed()` and constant `.step(k)`), `.start()`, `.end()`, `.inclusive()`, and `.isEmpty()` deforest into inline scalar comparisons!
 
 **Before / After:** [`zoo/representation_and_backends.batest.md` § Z9.2](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.2) (and its [After](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.2-After))
@@ -841,7 +841,7 @@ Immutability of `def` (`BIP034`) and definite single assignment in `init` (`BIP0
 *Level: `-O0`+ (`-O1`+ for `NameCache`) | Targets: JVM, Wasm | Component: [`CallEmitter.java`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/CallEmitter.java), [`MatchEmitter.java`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/MatchEmitter.java), [`WasmMemberEmitter.java`](../../../babble-backend-wasm/src/main/java/org/babblelang/backend/wasm/WasmMemberEmitter.java), [`Bootstrap.java`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/Bootstrap.java)*
 
 Replaces dynamic lookup with the tightest dispatch mechanism the static types allow:
-- **Direct calls & fields:** statically typed Babble functions, class/record fields & methods, Babble/Java interfaces, arrays, and module exports emit direct field/call ops (and `fastRecord`s omit per-instance method fields and use a direct `$new` factory).
+- **Direct calls, fields & compiled object hooks:** statically typed Babble functions, class/record fields & methods (honoring `definitelyDefined` to skip `Classes.member` and `ExprMeta.nonNull` to skip `Receivers.requireScope`, hoisting non-captured immutable `class` methods to `static final` constants, and omitting dead `closure()`/`recurseTarget` prologues per `BIP061-I2`), Babble/Java interfaces, arrays, and module exports emit direct field/call ops (`fastRecord` `$new` factories enable `cacheNameReads` in default values and reuse capture-free `BabbleClass` loads per `BIP061-I4`); compiled JVM classes implement `BabbleCompiledObject` directly for `invokeinterface` metadata access and direct `instanceof` checks in `Types.check` (`BIP061-I6`).
 - **`match` jump tables:** contiguous runs of `>= 3` integer, `char`, enum, or string constant cases compile to $O(1)$ jump tables (`TABLESWITCH` / `LOOKUPSWITCH` / hash-switch on JVM; `br_table` on Wasm 3.0) rather than linear `if`/`else` chains.
 - **Closed-world single-implementer devirtualization (Wasm 3.0):** when an interface has exactly one implementing class across the linked program, `shape.area()` lowers directly to a static call to that class's method!
 - **Proxy-free Java SAMs & 4-entry inline caches (JVM):** Java functional interfaces use cached `LambdaMetafactory` adapters instead of `Proxy`, and remaining dynamic sites use 4-entry polymorphic inline caches (`CallCache`/`SelectCache`/`NameCache`) with `MethodHandles.constant` folding for final exports and static `def`s.
