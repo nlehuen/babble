@@ -1026,7 +1026,7 @@ final class CallSolver {
             Type inferredParam = checker.slots.inferredType(SlotInference.PARAMS, decl);
             boolean substitutedClassTypeVar =
                     inferredParam != null
-                            && inferredParam.hasTypeVar()
+                            && Type.hasTypeVar(inferredParam)
                             && !expectedParam.equals(inferredParam);
             if (substitutedClassTypeVar) {
                 if (borrowReadOnly) {
@@ -1124,7 +1124,8 @@ final class CallSolver {
                 resultType = checker.algebra.substitute(resultType, env);
             }
             Set<Type.TypeVar> ownVars = Set.copyOf(function.typeParameters());
-            if (resultType.anyMatch(t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
+            if (Type.anyMatch(
+                    resultType, t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
                 checker.warn(
                         "Missing type: cannot infer type arguments for "
                                 + receiverText
@@ -1529,7 +1530,7 @@ final class CallSolver {
             }
             if (pat instanceof Type.Function fn
                     && Type.withoutNull(fn.result()).equals(tv)
-                    && fn.parameters().stream().noneMatch(p -> p.type().anyMatch(tv::equals))
+                    && fn.parameters().stream().noneMatch(p -> Type.anyMatch(p.type(), tv::equals))
                     && i < argExprs.size()) {
                 BabbleParser.FunctionLiteralContext lit =
                         CallableTyper.unwrapFunctionLiteral(argExprs.get(i));
@@ -1537,7 +1538,7 @@ final class CallSolver {
                     continue;
                 }
             }
-            if (pat.anyMatch(tv::equals)) {
+            if (Type.anyMatch(pat, tv::equals)) {
                 return false;
             }
         }
@@ -1660,7 +1661,7 @@ final class CallSolver {
     private boolean paramInputHasSyntheticTypeVar(Type expectedBase) {
         if (expectedBase instanceof Type.Function fn) {
             for (Type.Parameter p : fn.parameters()) {
-                if (p.type() != null && p.type().hasSyntheticTypeVar()) {
+                if (p.type() != null && Type.hasSyntheticTypeVar(p.type())) {
                     return true;
                 }
             }
@@ -1674,7 +1675,7 @@ final class CallSolver {
                 return paramInputHasSyntheticTypeVar(sam);
             }
         }
-        return expectedBase != null && expectedBase.hasSyntheticTypeVar();
+        return expectedBase != null && Type.hasSyntheticTypeVar(expectedBase);
     }
 
     private void synthAll(List<BabbleParser.CallParameterContext> args) {

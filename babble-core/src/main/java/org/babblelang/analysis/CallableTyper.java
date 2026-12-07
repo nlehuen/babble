@@ -310,7 +310,7 @@ final class CallableTyper {
                     Type paramType = expectedParamTypes.get(i);
                     if (paramType != null
                             && paramType != Type.ERROR
-                            && !paramType.hasSyntheticTypeVar()) {
+                            && !Type.hasSyntheticTypeVar(paramType)) {
                         checker.walk.declarationTypes.put(param, paramType);
                         appliedAny = true;
                     }
@@ -321,7 +321,7 @@ final class CallableTyper {
                 && expectedResult != null
                 && expectedResult != Type.NULL
                 && !TypeChecker.isUnresolved(expectedResult)
-                && !expectedResult.hasSyntheticTypeVar()) {
+                && !Type.hasSyntheticTypeVar(expectedResult)) {
             checker.walk.contextualReturnTypes.putIfAbsent(literal, expectedResult);
             appliedAny = true;
         }
@@ -411,8 +411,11 @@ final class CallableTyper {
 
     /** Whether {@code type} contains a function type {@code literal}'s own signature built. */
     private boolean mentionsOwnSignature(Type type, BabbleParser.FunctionLiteralContext literal) {
-        return type.anyMatch(t ->
-                t instanceof Type.Function fn && checker.walk.functionLiterals.get(fn) == literal);
+        return Type.anyMatch(
+                type,
+                t ->
+                        t instanceof Type.Function fn
+                                && checker.walk.functionLiterals.get(fn) == literal);
     }
 
     private Type computeBodyResult(
@@ -1133,14 +1136,17 @@ final class CallableTyper {
 
     private static boolean containsUnresolved(Type type) {
         return type == null
-                || type.anyMatch(t ->
-                        TypeChecker.isUnresolved(t)
-                                || (t instanceof Type.TypeVar tv && tv.owner() == null));
+                || Type.anyMatch(
+                        type,
+                        t ->
+                                TypeChecker.isUnresolved(t)
+                                        || (t instanceof Type.TypeVar tv && tv.owner() == null));
     }
 
     private boolean hasForeignTypeVar(Type type, ParserRuleContext decl) {
         return type != null
-                && type.anyMatch(t -> t instanceof Type.TypeVar tv && !isTypeVarInScope(tv, decl));
+                && Type.anyMatch(
+                        type, t -> t instanceof Type.TypeVar tv && !isTypeVarInScope(tv, decl));
     }
 
     private boolean isTypeVarInScope(Type.TypeVar tv, ParserRuleContext decl) {

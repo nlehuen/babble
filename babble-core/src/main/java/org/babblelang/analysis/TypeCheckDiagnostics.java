@@ -91,18 +91,19 @@ final class TypeCheckDiagnostics {
             }
         }
         if (tree instanceof BabbleParser.CallContext call
-                && checker.walk.types.get(call.nonOrExpr()) instanceof Type.Function fn
-                && checker.walk.functionLiterals.get(fn)
-                        instanceof BabbleParser.FunctionLiteralContext lit) {
-            for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
-                String note =
-                        wideningNote(
-                                param.ident().getText(),
-                                checker.slots.widening(SlotInference.PARAMS, param),
-                                null,
-                                diagnosticLine);
-                if (note != null) {
-                    return note;
+                && checker.walk.types.get(call.nonOrExpr()) instanceof Type.Function fn) {
+            BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
+            if (lit != null) {
+                for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
+                    String note =
+                            wideningNote(
+                                    param.ident().getText(),
+                                    checker.slots.widening(SlotInference.PARAMS, param),
+                                    null,
+                                    diagnosticLine);
+                    if (note != null) {
+                        return note;
+                    }
                 }
             }
         }
@@ -416,7 +417,7 @@ final class TypeCheckDiagnostics {
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
-        if (target.hasTypeVar()) {
+        if (Type.hasTypeVar(target)) {
             warn("Cannot test type parameter with 'is': " + target, ctx.right);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;

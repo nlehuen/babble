@@ -612,7 +612,7 @@ final class MemberTypes {
                 && !receiverInstance.descriptor().typeParameters.isEmpty()
                 && !own) {
             Type closed = checker.memberType(ownerNode, member);
-            if (closed != Type.ERROR && closed.hasTypeVar()) {
+            if (closed != Type.ERROR && Type.hasTypeVar(closed)) {
                 return checker.algebra.substitute(closed, env);
             }
         }
@@ -1007,7 +1007,7 @@ final class MemberTypes {
                 if (p.rest() && jm.isVarArgs()) {
                     expectedParam = new Type.Array(expectedParam);
                 }
-                if (TypeChecker.isUnresolved(expectedParam) || expectedParam.hasTypeVar()) {
+                if (TypeChecker.isUnresolved(expectedParam) || Type.hasTypeVar(expectedParam)) {
                     continue;
                 }
                 boolean borrowOk = p.borrow() && !p.mut();
@@ -1041,7 +1041,7 @@ final class MemberTypes {
                             && !javaRetType.equals(Type.NULLABLE_ANY);
             if (javaRetType != null
                     && !TypeChecker.isUnresolved(implFn.result())
-                    && !implFn.result().hasTypeVar()
+                    && !Type.hasTypeVar(implFn.result())
                     && !TypeChecker.isUnresolved(javaRetType)
                     && (erasedObjectReturn
                             || (implFn.result() != Type.ANY

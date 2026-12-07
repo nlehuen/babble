@@ -291,7 +291,7 @@ final class JavaCallSolver {
             if (p.rest() && sam.isVarArgs()) {
                 expectedParam = new Type.Array(expectedParam);
             }
-            if (TypeChecker.isUnresolved(expectedParam) || expectedParam.hasTypeVar()) {
+            if (TypeChecker.isUnresolved(expectedParam) || Type.hasTypeVar(expectedParam)) {
                 continue;
             }
             boolean borrowOk = p.borrow() && !p.mut();
@@ -319,7 +319,7 @@ final class JavaCallSolver {
         }
         if (javaRetType != null
                 && !TypeChecker.isUnresolved(implFn.result())
-                && !implFn.result().hasTypeVar()
+                && !Type.hasTypeVar(implFn.result())
                 && !TypeChecker.isUnresolved(javaRetType)) {
             Type res = implFn.result();
             // `any` / `any?` returns are only checked at runtime by `JavaTypes.convertResult`
@@ -1080,7 +1080,7 @@ final class JavaCallSolver {
         Map<TypeVariable<?>, Type> patternEnv = new HashMap<>(receiverEnv);
         patternEnv.putAll(tvToSyn);
         Type paramPat = JavaTypeBridge.javaExecutableParamType(candidate, index, patternEnv);
-        if (!paramPat.anyMatch(t -> t instanceof Type.TypeVar tv && tv.owner() == null)) {
+        if (!Type.anyMatch(paramPat, t -> t instanceof Type.TypeVar tv && tv.owner() == null)) {
             java.lang.reflect.Type genericParam = candidate.getGenericParameterTypes()[index];
             return classifyJavaSpread(actual, paramPat, rawParam, genericParam, borrow, mut)
                     != null;

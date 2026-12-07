@@ -683,16 +683,18 @@ final class TypeChecker {
 
     /** A type without effects and parameter modifiers: what the effects are inferred from. */
     private static Type shape(Type t) {
-        return t.mapTypes(x -> {
-            if (x instanceof Type.Function f) {
-                List<Type.Parameter> ps = new ArrayList<>();
-                for (Type.Parameter q : f.parameters()) {
-                    ps.add(new Type.Parameter(q.name(), shape(q.type()), q.optional()));
-                }
-                return new Type.Function(f.typeParameters(), ps, shape(f.result()));
-            }
-            return null;
-        });
+        return Type.mapTypes(
+                t,
+                x -> {
+                    if (x instanceof Type.Function f) {
+                        List<Type.Parameter> ps = new ArrayList<>();
+                        for (Type.Parameter q : f.parameters()) {
+                            ps.add(new Type.Parameter(q.name(), shape(q.type()), q.optional()));
+                        }
+                        return new Type.Function(f.typeParameters(), ps, shape(f.result()));
+                    }
+                    return null;
+                });
     }
 
     /** {@code babble.verify}: also check the type checker's own invariants. */
@@ -717,7 +719,7 @@ final class TypeChecker {
         }
         for (Map.Entry<ParserRuleContext, Type> e : walk.types.entrySet()) {
             ParserRuleContext ctx = e.getKey();
-            if (e.getValue().anyMatch(t -> t == Type.ERROR)
+            if (Type.anyMatch(e.getValue(), t -> t == Type.ERROR)
                     && inFile(ctx)
                     && !(ctx instanceof BabbleParser.SuperExpressionContext)) {
                 throw new IllegalStateException(

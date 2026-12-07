@@ -587,12 +587,14 @@ public class JavaClassDemo {
 
     public static <T extends Runnable & java.io.Serializable> boolean runSerializable(T r) {
         r.run();
-        return r instanceof Runnable && r instanceof java.io.Serializable && !isProxy(r);
+        Object obj = r;
+        return obj instanceof Runnable && obj instanceof java.io.Serializable && !isProxy(r);
     }
 
     public static <T extends java.io.Serializable & Runnable> boolean runSerializableSwapped(T r) {
         r.run();
-        return r instanceof Runnable && r instanceof java.io.Serializable && !isProxy(r);
+        Object obj = r;
+        return obj instanceof Runnable && obj instanceof java.io.Serializable && !isProxy(r);
     }
 
     public static <T extends Comparable<? super T>> T maxPair(T a, T b) {

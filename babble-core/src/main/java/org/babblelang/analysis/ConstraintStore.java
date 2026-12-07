@@ -59,7 +59,7 @@ final class ConstraintStore {
 
     /** Whether {@code type} mentions a variable this store solves. */
     boolean mentionsSolving(Type type) {
-        return type.anyMatch(this::isSolving);
+        return Type.anyMatch(type, this::isSolving);
     }
 
     /** The current snapshot, for {@link TypeAlgebra}'s choice combinator only. */

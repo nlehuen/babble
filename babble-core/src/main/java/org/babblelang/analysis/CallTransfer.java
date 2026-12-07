@@ -1487,8 +1487,7 @@ final class CallTransfer {
             }
             CallArg arg = args.get(i);
             if (!arg.effectiveRef().isEmpty() && !port.isDeeplyImmutable(arg.type())) {
-                if (!resultDiscarded
-                        && arg.effectiveRef().sourceBinding() != null
+                if (arg.effectiveRef().sourceBinding() != null
                         && state.flow.heap.isOwnedShell(arg.effectiveRef())) {
                     EffectEscapeRules.demoteToShared(state, arg.effectiveRef());
                 }

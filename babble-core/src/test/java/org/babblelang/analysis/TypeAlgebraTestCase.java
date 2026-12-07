@@ -52,11 +52,11 @@ public class TypeAlgebraTestCase {
         Type.TypeVar tv = new Type.TypeVar(id, "T", 0);
         Type fn = new Type.Function(List.of(new Type.Parameter("x", tv, false)), Type.nullable(tv));
 
-        Assertions.assertTrue(fn.anyMatch(t -> t.equals(tv)));
-        Assertions.assertFalse(fn.anyMatch(t -> t == Type.DOUBLE));
-        Assertions.assertSame(fn, fn.mapTypes(t -> null));
+        Assertions.assertTrue(Type.anyMatch(fn, t -> t.equals(tv)));
+        Assertions.assertFalse(Type.anyMatch(fn, t -> t == Type.DOUBLE));
+        Assertions.assertSame(fn, Type.mapTypes(fn, t -> null));
 
-        Type mapped = fn.mapTypes(t -> t.equals(tv) ? Type.INT : null);
+        Type mapped = Type.mapTypes(fn, t -> t.equals(tv) ? Type.INT : null);
         Assertions.assertEquals(
                 new Type.Function(
                         List.of(new Type.Parameter("x", Type.INT, false)), Type.nullable(Type.INT)),

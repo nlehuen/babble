@@ -1961,7 +1961,7 @@ public class BatestCoverageReporterTestCase {
         StringBuilder interp = new StringBuilder();
         StringBuilder comp = new StringBuilder();
         for (int i = 1; i <= 12; i++) {
-            String file = String.format("dir/file_%02d.batest.md", i);
+            String file = String.format(java.util.Locale.ROOT, "dir/file_%02d.batest.md", i);
             double msInterp = i * 100.0;
             double msComp = i * 250.0;
             interp.append("{\"file\":\"")

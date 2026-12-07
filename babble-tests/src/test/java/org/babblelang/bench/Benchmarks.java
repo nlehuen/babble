@@ -477,13 +477,13 @@ public final class Benchmarks {
     }
 
     private static String millis(double ms) {
-        return Double.isNaN(ms) ? "-" : String.format("%.2f", ms);
+        return Double.isNaN(ms) ? "-" : String.format(java.util.Locale.ROOT, "%.2f", ms);
     }
 
     private static String ratio(double base, double opt2) {
         return Double.isNaN(base) || Double.isNaN(opt2)
                 ? "-"
-                : String.format("%.2fx", base / Math.max(opt2, 1e-6));
+                : String.format(java.util.Locale.ROOT, "%.2fx", base / Math.max(opt2, 1e-6));
     }
 
     private static volatile Object blackhole;

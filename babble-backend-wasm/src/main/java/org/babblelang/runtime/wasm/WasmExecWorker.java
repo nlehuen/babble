@@ -137,6 +137,9 @@ public final class WasmExecWorker implements Closeable {
                     p.destroyForcibly();
                 }
             } catch (Exception e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
                 nodeAvailable = false;
             }
             return nodeAvailable;
@@ -164,6 +167,9 @@ public final class WasmExecWorker implements Closeable {
                     p.destroyForcibly();
                 }
             } catch (Exception ignored) {
+                if (ignored instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
                 supportsExnrefFlag = false;
             }
             nodeBaseCmd =

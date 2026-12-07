@@ -1652,7 +1652,7 @@ final class InitEffectAnalyzer {
             return;
         }
         TypedExpr u = CoreEffectAnalyzer.unwrapParens(raw);
-        if (u instanceof TypedExpr.UnaryOp uo && "not".equals(uo.op())) {
+        if (u instanceof TypedExpr.UnaryOp uo && uo.op() == TypedExpr.UnaryKind.NOT) {
             applyErasedNarrowCapsInto(w, uo.operand(), !negated);
             return;
         }

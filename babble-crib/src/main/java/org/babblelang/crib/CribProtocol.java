@@ -798,7 +798,12 @@ public final class CribProtocol {
             for (Map.Entry<String, ModeVerdict> e : c.modes().entrySet()) {
                 ModeVerdict m = e.getValue();
                 sb.append(
-                        String.format("  %-9s: %s (%dms)", e.getKey(), m.status(), m.elapsedMs()));
+                        String.format(
+                                java.util.Locale.ROOT,
+                                "  %-9s: %s (%dms)",
+                                e.getKey(),
+                                m.status(),
+                                m.elapsedMs()));
                 if (m.behavioralError() != null && !m.behavioralError().isEmpty()) {
                     sb.append(" — ").append(m.behavioralError().replace('\n', ' '));
                 } else if (!m.irErrors().isEmpty()) {

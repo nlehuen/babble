@@ -122,7 +122,7 @@ abstract class AbstractBabbleMojo extends AbstractMojo {
                     DiagnosticFormat.parseOrDefault(errorFormat, DiagnosticFormat.RICH);
             boolean ansi =
                     ColorMode.parseOrDefault(color, ColorMode.AUTO)
-                            .useColor(System.console() != null);
+                            .useColor(org.babblelang.runtime.jvm.Launcher.isTerminal());
             SourceLookup lookup = buildSourceLookup(sourceRoot);
             DiagnosticRenderer.Options opts =
                     new DiagnosticRenderer.Options(fmt, ansi, fmt == DiagnosticFormat.RICH, true);

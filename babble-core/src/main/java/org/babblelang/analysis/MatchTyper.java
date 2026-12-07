@@ -942,7 +942,7 @@ final class MatchTyper {
         if (target == Type.ERROR) {
             return false;
         }
-        if (target.hasTypeVar()) {
+        if (Type.hasTypeVar(target)) {
             checker.warn("Cannot test type parameter with 'is': " + target, at);
             return false;
         }

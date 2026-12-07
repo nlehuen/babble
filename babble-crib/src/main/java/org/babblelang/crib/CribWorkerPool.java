@@ -951,7 +951,7 @@ public final class CribWorkerPool implements Closeable {
         }
         respawning.incrementAndGet();
         try {
-            respawnExec.submit(() -> {
+            respawnExec.execute(() -> {
                 long backoff = RESPAWN_BACKOFF_MIN_MS;
                 try {
                     while (!closed.get()) {

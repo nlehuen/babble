@@ -684,6 +684,41 @@ println(xs.get(1).length())
 Cannot call mut method add on const borrowed value
 ```
 
+## Negated raw `is list` narrowing in else branch must downgrade mutability
+
+```babble
+def xs: mut shared list of string = list of string ("hello")
+def a: mut shared any = xs
+if not (a is list) then (()) else (a.add(42))
+println(xs.get(1).length())
+```
+
+```error
+Cannot call mut method add on const borrowed value
+```
+
+## Double-negated raw `is list` narrowing must downgrade mutability
+
+```babble
+def xs: mut shared list of string = list of string ("hello")
+def a: mut shared any = xs
+if not (not (a is list)) then (a.add(42))
+println(xs.get(1).length())
+```
+
+```error
+Cannot call mut method add on const borrowed value
+```
+
+## Negated raw `is list` narrowing still allows const reads in else branch
+
+```babble
+def xs: mut shared list of string = list of string ("hello")
+def a: mut shared any = xs
+def n = if not (a is list) then (0) else (a.size())
+assert(n == 1)
+```
+
 ## Raw `as GBox` cast must downgrade mutability to prevent generic class pollution
 
 ```babble

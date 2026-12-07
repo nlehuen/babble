@@ -1394,7 +1394,7 @@ final class CribDebugSession implements Closeable {
                 int low = s32(code, base + 4);
                 int high = s32(code, base + 8);
                 for (int k = low; k <= high; k++) {
-                    long target = pc + s32(code, base + 12 + 4 * (k - low));
+                    long target = (long) pc + s32(code, base + 12 + 4 * (k - low));
                     arms.merge(target, "case " + k, (a, b) -> a + ", " + b);
                 }
                 return arms;
@@ -1405,7 +1405,7 @@ final class CribDebugSession implements Closeable {
                 int pairs = s32(code, base + 4);
                 for (int i = 0; i < pairs; i++) {
                     int key = s32(code, base + 8 + 8 * i);
-                    long target = pc + s32(code, base + 12 + 8 * i);
+                    long target = (long) pc + s32(code, base + 12 + 8 * i);
                     arms.merge(target, "case " + key, (a, b) -> a + ", " + b);
                 }
                 return arms;

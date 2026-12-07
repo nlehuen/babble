@@ -197,7 +197,7 @@ final class SlotInference {
             return false;
         }
         for (Type member : Type.membersOf(next)) {
-            if (!member.equals(previous) && member.anyMatch(t -> t.equals(previous))) {
+            if (!member.equals(previous) && Type.anyMatch(member, t -> t.equals(previous))) {
                 return true;
             }
         }
