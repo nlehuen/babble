@@ -482,7 +482,8 @@ final class InlineSubstHelper {
                                 g.fieldKind(),
                                 g.immutableField(),
                                 g.definitelyDefined(),
-                                g.meta());
+                                g.meta(),
+                                g.fieldNominalDescriptor());
                     }
                     if (receiverCls != null
                             && g.classId() == receiverCls.id()
@@ -509,7 +510,8 @@ final class InlineSubstHelper {
                                 fk,
                                 isImm,
                                 isDef,
-                                g.meta());
+                                g.meta(),
+                                receiverCls.memberNominalDescriptor(g.memberIndex()));
                     }
                 }
                 yield nr == g.receiver()
@@ -524,7 +526,8 @@ final class InlineSubstHelper {
                                 g.fieldKind(),
                                 g.immutableField(),
                                 g.definitelyDefined(),
-                                g.meta());
+                                g.meta(),
+                                g.fieldNominalDescriptor());
             }
             case HirExpr.VarRead v -> {
                 HirExpr subst = substExprs.get(v.var().id());

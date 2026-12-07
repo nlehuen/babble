@@ -123,7 +123,8 @@ public final class HirTreeRewrite {
                                 rd.fieldKinds(),
                                 rd.javaAccessors(),
                                 fps,
-                                rd.line());
+                                rd.line(),
+                                rd.fieldNominalDescriptors());
             }
             case HirPattern.SequenceDestructure sd -> {
                 List<HirPattern> eps = null;
@@ -264,7 +265,8 @@ public final class HirTreeRewrite {
                                 g.fieldKind(),
                                 g.immutableField(),
                                 g.definitelyDefined(),
-                                g.meta());
+                                g.meta(),
+                                g.fieldNominalDescriptor());
             }
             case HirExpr.JavaFieldGet g -> {
                 HirExpr nr = fn.apply(g.receiver());
@@ -757,7 +759,8 @@ public final class HirTreeRewrite {
                                 r.optionalParamBits(),
                                 na,
                                 r.binding(),
-                                r.meta());
+                                r.meta(),
+                                r.paramNominalDescriptors());
             }
             case HirExpr.RecordReuse r -> {
                 HirExpr nt = fn.apply(r.target());
@@ -898,7 +901,8 @@ public final class HirTreeRewrite {
                             g.fieldKind(),
                             g.immutableField(),
                             g.definitelyDefined(),
-                            meta);
+                            meta,
+                            g.fieldNominalDescriptor());
             case HirExpr.JavaFieldGet g ->
                     new HirExpr.JavaFieldGet(
                             g.receiver(),
@@ -1151,7 +1155,8 @@ public final class HirTreeRewrite {
                             r.optionalParamBits(),
                             r.args(),
                             r.binding(),
-                            meta);
+                            meta,
+                            r.paramNominalDescriptors());
             case HirExpr.RecordReuse r ->
                     new HirExpr.RecordReuse(
                             r.target(),

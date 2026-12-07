@@ -28,7 +28,8 @@ public record HirFunction(
         EffectSet effects,
         List<HirExpr> body,
         int line,
-        String sourceModule) {
+        String sourceModule,
+        String returnNominalDescriptor) {
     public static final int MAX_SPREAD = 8;
 
     public HirFunction(
@@ -71,7 +72,8 @@ public record HirFunction(
                 effects,
                 body,
                 line,
-                null);
+                null,
+                org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(returnKind));
     }
 
     public HirFunction(
@@ -123,6 +125,10 @@ public record HirFunction(
         returnKind = returnKind != null ? returnKind : PrimitiveKind.NONE;
         effects = effects != null ? effects : EffectSet.EMPTY;
         body = List.copyOf(body);
+        returnNominalDescriptor =
+                returnNominalDescriptor != null
+                        ? returnNominalDescriptor
+                        : org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(returnKind);
     }
 
     public boolean isCompiledClassMethod() {
@@ -183,15 +189,11 @@ public record HirFunction(
         if (opt > 32 || (opt > 0 && params.size() > 32)) {
             return false;
         }
-        boolean hasPrimitive = returnKind.isPrimitive();
         int slots = 3 + (opt > 0 ? 1 : 0);
         for (HirParam param : params) {
-            if (param.kind().isPrimitive()) {
-                hasPrimitive = true;
-            }
             slots += param.kind().slots();
         }
-        return hasPrimitive && slots <= 250;
+        return slots <= 250;
     }
 
     public HirFunction withBody(List<HirExpr> newBody) {
@@ -215,7 +217,8 @@ public record HirFunction(
                 effects,
                 newBody,
                 line,
-                sourceModule);
+                sourceModule,
+                returnNominalDescriptor);
     }
 
     public HirFunction withSourceIdentity(String newName, String newSourceModule) {
@@ -239,7 +242,8 @@ public record HirFunction(
                 effects,
                 body,
                 line,
-                newSourceModule);
+                newSourceModule,
+                returnNominalDescriptor);
     }
 
     public HirFunction withBodyAndDeclaredVars(
@@ -264,7 +268,8 @@ public record HirFunction(
                 effects,
                 newBody,
                 line,
-                sourceModule);
+                sourceModule,
+                returnNominalDescriptor);
     }
 
     public HirFunction withParamsAndBody(List<HirParam> newParams, List<HirExpr> newBody) {
@@ -293,6 +298,7 @@ public record HirFunction(
                 effects,
                 newBody,
                 line,
-                sourceModule);
+                sourceModule,
+                returnNominalDescriptor);
     }
 }

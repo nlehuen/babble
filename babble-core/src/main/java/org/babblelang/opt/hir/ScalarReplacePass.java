@@ -1042,7 +1042,8 @@ public final class ScalarReplacePass implements HirPass {
                         r.optionalParamBits(),
                         newArgs,
                         r.binding(),
-                        r.meta());
+                        r.meta(),
+                        r.paramNominalDescriptors());
             }
         }
         if (expr instanceof HirExpr.Match m

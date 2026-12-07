@@ -178,7 +178,22 @@ public final class LoweringTargets {
             PrimitiveKind[] parameterKinds,
             PrimitiveKind returnKind,
             int optionalParamBits,
-            int restIndex) {
+            int restIndex,
+            String[] parameterJvmDescriptors,
+            String returnJvmDescriptor) {
+        public FunctionSignature {
+            parameterKinds = parameterKinds != null ? parameterKinds : new PrimitiveKind[0];
+            returnKind = returnKind != null ? returnKind : PrimitiveKind.NONE;
+            parameterJvmDescriptors =
+                    parameterJvmDescriptors != null
+                            ? parameterJvmDescriptors
+                            : NominalRefTypes.defaultRefDescs(parameterKinds);
+            returnJvmDescriptor =
+                    returnJvmDescriptor != null
+                            ? returnJvmDescriptor
+                            : NominalRefTypes.primitiveDesc(returnKind);
+        }
+
         public FunctionSignature(PrimitiveKind[] parameterKinds, PrimitiveKind returnKind) {
             this(parameterKinds, returnKind, 0, -1);
         }
@@ -186,6 +201,32 @@ public final class LoweringTargets {
         public FunctionSignature(
                 PrimitiveKind[] parameterKinds, PrimitiveKind returnKind, int optionalParamBits) {
             this(parameterKinds, returnKind, optionalParamBits, -1);
+        }
+
+        public FunctionSignature(
+                PrimitiveKind[] parameterKinds,
+                PrimitiveKind returnKind,
+                int optionalParamBits,
+                int restIndex) {
+            this(
+                    parameterKinds,
+                    returnKind,
+                    optionalParamBits,
+                    restIndex,
+                    NominalRefTypes.defaultRefDescs(parameterKinds),
+                    NominalRefTypes.primitiveDesc(returnKind));
+        }
+
+        public String parameterJvmDescriptor(int index) {
+            if (parameterJvmDescriptors != null
+                    && index >= 0
+                    && index < parameterJvmDescriptors.length
+                    && parameterJvmDescriptors[index] != null) {
+                return parameterJvmDescriptors[index];
+            }
+            return index >= 0 && index < parameterKinds.length
+                    ? NominalRefTypes.primitiveDesc(parameterKinds[index])
+                    : NominalRefTypes.OBJECT_DESC;
         }
 
         public int optionalCount() {
@@ -212,15 +253,11 @@ public final class LoweringTargets {
             if (opt > 32 || (opt > 0 && parameterKinds.length > 32)) {
                 return false;
             }
-            boolean hasPrimitive = returnKind.isPrimitive();
             int slots = 3 + (opt > 0 ? 1 : 0);
             for (PrimitiveKind pk : parameterKinds) {
-                if (pk.isPrimitive()) {
-                    hasPrimitive = true;
-                }
                 slots += pk.slots();
             }
-            return hasPrimitive && slots <= 250;
+            return slots <= 250;
         }
     }
 
@@ -601,7 +638,29 @@ public final class LoweringTargets {
             int[] babbleMemberIndices,
             PrimitiveKind[] fieldKinds,
             java.lang.reflect.Method[] javaAccessors,
-            PatternTypeTarget typeTest) {
+            PatternTypeTarget typeTest,
+            String[] fieldNominalDescriptors) {
+        public RecordDestructureTarget(
+                boolean isJavaRecord,
+                String babbleTypeId,
+                Class<?> javaRecordClass,
+                String[] fieldNames,
+                int[] babbleMemberIndices,
+                PrimitiveKind[] fieldKinds,
+                java.lang.reflect.Method[] javaAccessors,
+                PatternTypeTarget typeTest) {
+            this(
+                    isJavaRecord,
+                    babbleTypeId,
+                    javaRecordClass,
+                    fieldNames,
+                    babbleMemberIndices,
+                    fieldKinds,
+                    javaAccessors,
+                    typeTest,
+                    NominalRefTypes.defaultRefDescs(fieldKinds));
+        }
+
         public RecordDestructureTarget {
             fieldNames = fieldNames != null ? fieldNames.clone() : new String[0];
             babbleMemberIndices =
@@ -609,6 +668,10 @@ public final class LoweringTargets {
             fieldKinds = fieldKinds != null ? fieldKinds.clone() : new PrimitiveKind[0];
             javaAccessors =
                     javaAccessors != null ? javaAccessors.clone() : new java.lang.reflect.Method[0];
+            fieldNominalDescriptors =
+                    fieldNominalDescriptors != null
+                            ? fieldNominalDescriptors.clone()
+                            : NominalRefTypes.defaultRefDescs(fieldKinds);
         }
     }
 
@@ -703,9 +766,31 @@ public final class LoweringTargets {
             int memberIndex,
             PrimitiveKind fieldKind,
             boolean immutableField,
-            boolean definitelyDefined) {
+            boolean definitelyDefined,
+            String fieldJvmDescriptor) {
         public ClassFieldTarget {
             fieldKind = fieldKind != null ? fieldKind : PrimitiveKind.NONE;
+            fieldJvmDescriptor =
+                    fieldJvmDescriptor != null
+                            ? fieldJvmDescriptor
+                            : NominalRefTypes.primitiveDesc(fieldKind);
+        }
+
+        public ClassFieldTarget(
+                String classTypeId,
+                String memberName,
+                int memberIndex,
+                PrimitiveKind fieldKind,
+                boolean immutableField,
+                boolean definitelyDefined) {
+            this(
+                    classTypeId,
+                    memberName,
+                    memberIndex,
+                    fieldKind,
+                    immutableField,
+                    definitelyDefined,
+                    NominalRefTypes.primitiveDesc(fieldKind));
         }
     }
 
@@ -718,9 +803,29 @@ public final class LoweringTargets {
             int ctorIndex,
             PrimitiveKind[] paramKinds,
             int optionalParamBits,
-            boolean plainRecord) {
+            boolean plainRecord,
+            String[] paramJvmDescriptors) {
         public RecordNewTarget {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
+            paramJvmDescriptors =
+                    paramJvmDescriptors != null
+                            ? paramJvmDescriptors.clone()
+                            : NominalRefTypes.defaultRefDescs(paramKinds);
+        }
+
+        public RecordNewTarget(
+                String classTypeId,
+                int ctorIndex,
+                PrimitiveKind[] paramKinds,
+                int optionalParamBits,
+                boolean plainRecord) {
+            this(
+                    classTypeId,
+                    ctorIndex,
+                    paramKinds,
+                    optionalParamBits,
+                    plainRecord,
+                    NominalRefTypes.defaultRefDescs(paramKinds));
         }
 
         public RecordNewTarget(String classTypeId, PrimitiveKind[] paramKinds) {

@@ -39,6 +39,7 @@ final class ClassGen {
     final List<HirVar> hiddenVars = new ArrayList<>();
     final java.util.Set<Integer> hiddenVarIds = new java.util.HashSet<>();
     final PrimitiveKind[] memberKinds;
+    final String[] fieldDescriptors;
     final int[] primDefBits;
     final int primDefCount;
     final int[] finalHeaderMemberIndices;
@@ -111,6 +112,17 @@ final class ClassGen {
         }
         this.primDefBits = adjPrimBits;
         this.primDefCount = bitCursor;
+        this.fieldDescriptors = new String[shape.memberCount()];
+        for (int i = 0; i < shape.memberCount(); i++) {
+            PrimitiveKind mk = i < memberKinds.length ? memberKinds[i] : PrimitiveKind.NONE;
+            if (shape.isMethod(i) || cls.isObject() || cls.isEnum()) {
+                this.fieldDescriptors[i] = jvmDescriptor(mk);
+            } else {
+                this.fieldDescriptors[i] =
+                        emitter.nominalTypes.resolveParamOrReturnDesc(
+                                mk, cls.memberNominalDescriptor(i));
+            }
+        }
 
         if (canDirectInit) {
             int nCtors = cls.constructors().size();
@@ -129,7 +141,9 @@ final class ClassGen {
                                 .append(SCRIPT_RUNTIME)
                                 .append(';');
                 for (HirParam p : ctor.params()) {
-                    d.append(jvmDescriptor(p.kind()));
+                    d.append(
+                            emitter.nominalTypes.resolveParamOrReturnDesc(
+                                    p.kind(), p.nominalDescriptor()));
                 }
                 String cand = d.toString() + ")V";
                 int tags = 0;
@@ -152,9 +166,25 @@ final class ClassGen {
                         .append(SCRIPT_RUNTIME)
                         .append(';');
         for (int idx : finalHeaderMemberIndices) {
-            initDesc.append(jvmDescriptor(memberKinds[idx]));
+            initDesc.append(fieldDescriptors[idx]);
         }
         this.initDescriptor = initDesc.append(")V").toString();
+    }
+
+    String fieldDescriptor(int memberIndex) {
+        if (fieldDescriptors != null && memberIndex >= 0 && memberIndex < fieldDescriptors.length) {
+            return fieldDescriptors[memberIndex];
+        }
+        return memberIndex >= 0 && memberIndex < memberKinds.length
+                ? jvmDescriptor(memberKinds[memberIndex])
+                : "Ljava/lang/Object;";
+    }
+
+    boolean hasNominalFieldDescriptor(int memberIndex) {
+        return memberIndex >= 0
+                && memberIndex < memberKinds.length
+                && !memberKinds[memberIndex].isPrimitive()
+                && JvmNominalTypes.isNominalRefDescriptor(fieldDescriptor(memberIndex));
     }
 
     boolean hasFinalHeaderFields() {
@@ -389,8 +419,7 @@ final class ClassGen {
                 continue;
             }
             int access = isFinalField(i) ? (ACC_PUBLIC | ACC_FINAL) : ACC_PUBLIC;
-            writer.visitField(access, shape.member(i), jvmDescriptor(memberKinds[i]), null, null)
-                    .visitEnd();
+            writer.visitField(access, shape.member(i), fieldDescriptor(i), null, null).visitEnd();
         }
         for (HirVar variable : hiddenVars) {
             String desc =
@@ -422,11 +451,14 @@ final class ClassGen {
                 PrimitiveKind mk = memberKinds[idx];
                 init.visitVarInsn(ALOAD, 0);
                 loadKindOn(init, mk, paramSlot);
-                init.visitFieldInsn(PUTFIELD, name, shape.member(idx), jvmDescriptor(mk));
+                init.visitFieldInsn(PUTFIELD, name, shape.member(idx), fieldDescriptors[idx]);
                 paramSlot += mk.slots();
             }
             for (int i = 0; i < shape.memberCount(); i++) {
-                if (!isFinalField(i) && !memberKinds[i].isPrimitive() && !isStaticMethodMember(i)) {
+                if (!isFinalField(i)
+                        && !memberKinds[i].isPrimitive()
+                        && !isStaticMethodMember(i)
+                        && !hasNominalFieldDescriptor(i)) {
                     init.visitVarInsn(ALOAD, 0);
                     init.visitFieldInsn(
                             GETSTATIC,
@@ -515,7 +547,7 @@ final class ClassGen {
         }
         boolean hasOptMask = cls.optionalParamBits(ctorIndex) != 0;
         String factoryName = fastRecordFactoryName(ctorIndex);
-        String desc = fastRecordFactoryDescriptor(name, pKinds, hasOptMask);
+        String desc = emitter.nominalTypes.fastRecordFactoryDescriptor(name, params, hasOptMask);
         if (!hasOptMask) {
             MethodVisitor m =
                     writer.visitMethod(
@@ -548,6 +580,16 @@ final class ClassGen {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
         ctx.selfLocal = 0;
+        String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
+        for (int i = 0; i < params.size(); i++) {
+            HirParam p = params.get(i);
+            if (!p.kind().isPrimitive() && !p.mutable()) {
+                String internal = JvmNominalTypes.internalNameOfDescriptor(paramDescs[i]);
+                if (internal != null) {
+                    ctx.persistentSlotRefNames.put(paramSlots[i], internal);
+                }
+            }
+        }
         mv.visitVarInsn(ALOAD, 0);
         mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
         mv.visitVarInsn(ASTORE, nsSlot);
@@ -555,7 +597,7 @@ final class ClassGen {
         for (int i = 0; i < params.size(); i++) {
             HirParam p = params.get(i);
             if (p.defaultValue() != null) {
-                emitDefaultArgCheck(mv, ctx, p, paramSlots[i], maskSlot, optBit++);
+                emitDefaultArgCheck(mv, ctx, p, paramSlots[i], paramDescs[i], maskSlot, optBit++);
             }
         }
         if (plain) {
@@ -581,7 +623,7 @@ final class ClassGen {
         int maskSlot = hasOptMask ? nextSlot++ : -1;
         int nsSlot = nextSlot;
         String factoryName = fastRecordFactoryName(k);
-        String desc = fastRecordFactoryDescriptor(name, pKinds, hasOptMask);
+        String desc = emitter.nominalTypes.fastRecordFactoryDescriptor(name, params, hasOptMask);
         // Always non-synthetic: holds user preDelegateBody, delegateArgs, and any defaults.
         emitter.beginMethod(
                 writer,
@@ -596,6 +638,16 @@ final class ClassGen {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
         ctx.selfLocal = 0;
+        String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
+        for (int i = 0; i < params.size(); i++) {
+            HirParam p = params.get(i);
+            if (!p.kind().isPrimitive() && !p.mutable()) {
+                String internal = JvmNominalTypes.internalNameOfDescriptor(paramDescs[i]);
+                if (internal != null) {
+                    ctx.persistentSlotRefNames.put(paramSlots[i], internal);
+                }
+            }
+        }
         mv.visitVarInsn(ALOAD, 0);
         mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
         mv.visitVarInsn(ASTORE, nsSlot);
@@ -614,7 +666,7 @@ final class ClassGen {
         for (int i = 0; i < params.size(); i++) {
             HirParam p = params.get(i);
             if (hasOptMask && p.defaultValue() != null) {
-                emitDefaultArgCheck(mv, ctx, p, paramSlots[i], maskSlot, optBit++);
+                emitDefaultArgCheck(mv, ctx, p, paramSlots[i], paramDescs[i], maskSlot, optBit++);
             }
         }
 
@@ -636,7 +688,10 @@ final class ClassGen {
         mv.visitVarInsn(ALOAD, 0);
         mv.visitVarInsn(ALOAD, 1);
         emitter.calls.emitBoundTypedArgs(
-                CallEmitter.callArgExprs(ctor.delegateArgs()), ctor.delegateBinding(), targetKinds);
+                CallEmitter.callArgExprs(ctor.delegateArgs()),
+                ctor.delegateBinding(),
+                targetKinds,
+                emitter.nominalTypes.resolvedParamDescs(targetParams));
         if (targetHasOptMask) {
             ConstantPool.pushInt(
                     mv,
@@ -649,7 +704,8 @@ final class ClassGen {
                 INVOKESTATIC,
                 name,
                 fastRecordFactoryName(targetIdx),
-                fastRecordFactoryDescriptor(name, targetKinds, targetHasOptMask),
+                emitter.nominalTypes.fastRecordFactoryDescriptor(
+                        name, targetParams, targetHasOptMask),
                 false);
         // FieldInitAnalysis forbids post-delegation statements on record delegating init.
         mv.visitInsn(ARETURN);
@@ -661,6 +717,7 @@ final class ClassGen {
             MethodEmitContext ctx,
             HirParam p,
             int paramSlot,
+            String resolvedParamDesc,
             int maskSlot,
             int optBit) {
         ctx.line(p.line());
@@ -672,6 +729,9 @@ final class ClassGen {
         emitter.emitAs(p.defaultValue(), p.kind());
         if (p.kind() == PrimitiveKind.NONE && p.wideningRank() >= 0) {
             emitWidenBoxed(mv, p.wideningRank());
+        }
+        if (p.kind() == PrimitiveKind.NONE) {
+            emitter.ensureRefDescriptor(resolvedParamDesc);
         }
         storeKindOn(mv, p.kind(), paramSlot);
         mv.visitLabel(haveValue);
@@ -711,6 +771,12 @@ final class ClassGen {
                     } else if (!p.kind().isPrimitive() && mk.isPrimitive()) {
                         unboxOn(m, mk);
                     }
+                } else if (mk == PrimitiveKind.NONE) {
+                    String fromDesc =
+                            emitter.nominalTypes.resolveParamOrReturnDesc(
+                                    p.kind(), p.nominalDescriptor());
+                    JvmNominalTypes.emitAdaptKindAndRef(
+                            m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
                 }
             }
             m.visitMethodInsn(INVOKESPECIAL, name, "<init>", initDescriptor, false);
@@ -728,8 +794,15 @@ final class ClassGen {
                     } else if (!p.kind().isPrimitive() && mk.isPrimitive()) {
                         unboxOn(m, mk);
                     }
+                } else if (mk == PrimitiveKind.NONE) {
+                    String fromDesc =
+                            emitter.nominalTypes.resolveParamOrReturnDesc(
+                                    p.kind(), p.nominalDescriptor());
+                    JvmNominalTypes.emitAdaptKindAndRef(
+                            m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
                 }
-                m.visitFieldInsn(PUTFIELD, name, shape.member(memberIdx), jvmDescriptor(mk));
+                m.visitFieldInsn(
+                        PUTFIELD, name, shape.member(memberIdx), fieldDescriptor(memberIdx));
             }
         }
         // The methods are per-class constants (isStaticMethodMember): nothing to store.
@@ -805,8 +878,15 @@ final class ClassGen {
                         List<HirParam> params = fn.params();
                         for (int i = 0; i < ifaceCount; i++) {
                             HirParam param = params.get(i);
-                            emitAdaptBridgeArg(
-                                    m, sig, paramSlots, i, param.kind(), param.wideningRank());
+                            emitter.nominalTypes.emitAdaptBridgeArgAndRef(
+                                    m,
+                                    sig,
+                                    paramSlots,
+                                    i,
+                                    param.kind(),
+                                    param.nominalDescriptor(),
+                                    param.wideningRank(),
+                                    writer);
                         }
                         for (int i = ifaceCount; i < fnCount; i++) {
                             emitDefaultValueOn(m, params.get(i).kind());
@@ -816,9 +896,15 @@ final class ClassGen {
                                 INVOKEVIRTUAL,
                                 name,
                                 jvmMethod + "$spec",
-                                methodSpecDescriptor(fn),
+                                emitter.nominalTypes.methodSpecDescriptor(fn),
                                 false);
-                        emitAdaptKind(m, fn.returnKind(), sig.returnKind());
+                        JvmNominalTypes.emitAdaptKindAndRef(
+                                m,
+                                fn.returnKind(),
+                                emitter.nominalTypes.resolvedReturnDesc(fn),
+                                sig.returnKind(),
+                                emitter.nominalTypes.resolvedReturnDesc(sig),
+                                writer);
                         m.visitInsn(returnInsn(sig.returnKind()));
                     } else if (fn.isSpread()
                             && fn.effectiveRestIndex() == sig.restIndex()
@@ -832,7 +918,13 @@ final class ClassGen {
                         }
                         m.visitMethodInsn(
                                 INVOKEVIRTUAL, name, jvmMethod, methodDirectDescriptor(fn), false);
-                        emitAdaptKind(m, PrimitiveKind.NONE, sig.returnKind());
+                        JvmNominalTypes.emitAdaptKindAndRef(
+                                m,
+                                PrimitiveKind.NONE,
+                                "Ljava/lang/Object;",
+                                sig.returnKind(),
+                                emitter.nominalTypes.resolvedReturnDesc(sig),
+                                writer);
                         m.visitInsn(returnInsn(sig.returnKind()));
                     } else {
                         packBridgeArgsArray(m, sig, paramSlots);
@@ -859,7 +951,13 @@ final class ClassGen {
                                 jvmMethod + (fn.isSpread() ? "$call" : ""),
                                 METHOD_DESCRIPTOR,
                                 false);
-                        emitAdaptKind(m, PrimitiveKind.NONE, sig.returnKind());
+                        JvmNominalTypes.emitAdaptKindAndRef(
+                                m,
+                                PrimitiveKind.NONE,
+                                "Ljava/lang/Object;",
+                                sig.returnKind(),
+                                emitter.nominalTypes.resolvedReturnDesc(sig),
+                                writer);
                         m.visitInsn(returnInsn(sig.returnKind()));
                     }
                 } else {
@@ -949,7 +1047,13 @@ final class ClassGen {
                         + CALL_SITE
                         + ";)Ljava/lang/Object;",
                 true);
-        emitAdaptKind(m, PrimitiveKind.NONE, sig.returnKind());
+        JvmNominalTypes.emitAdaptKindAndRef(
+                m,
+                PrimitiveKind.NONE,
+                "Ljava/lang/Object;",
+                sig.returnKind(),
+                emitter.nominalTypes.resolvedReturnDesc(sig),
+                writer);
         m.visitInsn(returnInsn(sig.returnKind()));
     }
 
@@ -1184,6 +1288,12 @@ final class ClassGen {
                                 param.kind(),
                                 param.wideningRank(),
                                 param.checkedType());
+                        if (!param.kind().isPrimitive()) {
+                            JvmNominalTypes.emitCastFromObjectIfNominal(
+                                    m,
+                                    emitter.nominalTypes.resolveParamOrReturnDesc(
+                                            param.kind(), param.nominalDescriptor()));
+                        }
                     }
                     for (int i = paramTypes.length; i < fnCount; i++) {
                         emitDefaultValueOn(m, params.get(i).kind());
@@ -1198,7 +1308,7 @@ final class ClassGen {
                             INVOKEVIRTUAL,
                             name,
                             jvmMethod + "$spec",
-                            methodSpecDescriptor(fn),
+                            emitter.nominalTypes.methodSpecDescriptor(fn),
                             false);
                     emitReturnToJava(m, fn.returnKind(), retType, descText, rtSlot);
                 } else if (fn.isSpread()
@@ -1291,6 +1401,13 @@ final class ClassGen {
                             ancSig.parameterKinds()[i],
                             -1,
                             provFn.params().get(i).checkedType());
+                    if (!ancSig.parameterKinds()[i].isPrimitive()) {
+                        JvmNominalTypes.emitCastFromObjectIfNominal(
+                                m,
+                                emitter.nominalTypes.resolveParamOrReturnDesc(
+                                        ancSig.parameterKinds()[i],
+                                        ancSig.parameterJvmDescriptor(i)));
+                    }
                 }
                 if (ancSig.hasOptionalMask()) {
                     m.visitInsn(ICONST_0);
@@ -1497,7 +1614,7 @@ final class ClassGen {
                     continue;
                 }
                 PrimitiveKind mk = memberKinds[i];
-                String desc = jvmDescriptor(mk);
+                String desc = fieldDescriptor(i);
                 if (set) {
                     m.visitVarInsn(ALOAD, 0);
                     m.visitVarInsn(ALOAD, 2);
@@ -1550,7 +1667,7 @@ final class ClassGen {
                                     "()C",
                                     false);
                         }
-                        case NONE -> {}
+                        case NONE -> JvmNominalTypes.emitCastFromObjectIfNominal(m, desc);
                     }
                     m.visitFieldInsn(PUTFIELD, name, shape.member(i), desc);
                     emitMarkDefined(m, 0, i);
@@ -1667,7 +1784,7 @@ final class ClassGen {
             }
             String member = shape.member(i);
             PrimitiveKind mk = memberKinds[i];
-            String desc = jvmDescriptor(mk);
+            String desc = fieldDescriptor(i);
             m.visitVarInsn(ALOAD, 0);
             m.visitFieldInsn(GETFIELD, name, member, desc);
             m.visitVarInsn(ALOAD, 2);
@@ -1730,7 +1847,7 @@ final class ClassGen {
             }
             PrimitiveKind mk = memberKinds[i];
             m.visitVarInsn(ALOAD, 0);
-            m.visitFieldInsn(GETFIELD, name, shape.member(i), jvmDescriptor(mk));
+            m.visitFieldInsn(GETFIELD, name, shape.member(i), fieldDescriptor(i));
             switch (mk) {
                 case BYTE, SHORT, INT -> {
                     m.visitInsn(I2L);

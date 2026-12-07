@@ -94,7 +94,8 @@ final class HirCallLowerer {
                         recordNew.optionalParamBits(),
                         lowerPositionalArgs(args, spreadAdapts),
                         binding,
-                        meta.withUnique(true));
+                        meta.withUnique(true),
+                        recordNew.paramJvmDescriptors());
             }
         }
 
@@ -1201,16 +1202,12 @@ final class HirCallLowerer {
         if (opt > 32 || (opt > 0 && fnParams.size() > 32)) {
             return false;
         }
-        boolean hasPrimitive = builder.lowering.callableReturnKind(fn.id()).isPrimitive();
         int slots = 3 + (opt > 0 ? 1 : 0);
         for (TypedParam p : fnParams) {
             PrimitiveKind kind = builder.lowering.bindingKind(p.binding());
-            if (kind.isPrimitive()) {
-                hasPrimitive = true;
-            }
             slots += kind.slots();
         }
-        return hasPrimitive && slots <= 250;
+        return slots <= 250;
     }
 
     private static int methodCallableIdOf(TypedTypeDecl clsDecl, String member) {

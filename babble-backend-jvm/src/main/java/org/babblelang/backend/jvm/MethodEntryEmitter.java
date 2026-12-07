@@ -177,7 +177,7 @@ final class MethodEntryEmitter {
                         emitter.className,
                         method,
                         direct,
-                        functionSpecDescriptor(fn),
+                        emitter.nominalTypes.functionSpecDescriptor(fn),
                         INVOKESTATIC,
                         fn);
                 generateFunctionSpec(fn, method);
@@ -300,8 +300,13 @@ final class MethodEntryEmitter {
         mv.visitVarInsn(ALOAD, 0);
         mv.visitVarInsn(ALOAD, 1);
         mv.visitVarInsn(ALOAD, FN_RT);
+        String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
         for (int i = 0; i < count; i++) {
-            loadKindOn(mv, params.get(i).kind(), argSlots[i]);
+            PrimitiveKind pk = params.get(i).kind();
+            loadKindOn(mv, pk, argSlots[i]);
+            if (!pk.isPrimitive()) {
+                JvmNominalTypes.emitCastFromObjectIfNominal(mv, paramDescs[i]);
+            }
         }
         if (maskSlot >= 0) {
             mv.visitVarInsn(ILOAD, maskSlot);
@@ -327,12 +332,13 @@ final class MethodEntryEmitter {
                 fn.id(),
                 ACC_PUBLIC | ACC_STATIC,
                 method + "$spec",
-                functionSpecDescriptor(fn),
+                emitter.nominalTypes.functionSpecDescriptor(fn),
                 nsSlot + 1,
                 FN_RT,
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
+        emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
         emitter.frameVars.loadCapturedCells(COMPILED_FUNCTION);
         functionBodySpec(fn, COMPILED_FUNCTION, paramSlots, maskSlot);
     }
@@ -472,7 +478,7 @@ final class MethodEntryEmitter {
                                                 H_INVOKEVIRTUAL,
                                                 gen.name,
                                                 method + "$spec",
-                                                methodSpecDescriptor(fn),
+                                                emitter.nominalTypes.methodSpecDescriptor(fn),
                                                 false));
                             } else if (restIndex >= 0 || paramChecks != null) {
                                 m.visitInsn(ACONST_NULL);
@@ -576,7 +582,7 @@ final class MethodEntryEmitter {
                         gen.name,
                         method,
                         direct,
-                        methodSpecDescriptor(fn),
+                        emitter.nominalTypes.methodSpecDescriptor(fn),
                         INVOKEVIRTUAL,
                         fn);
                 generateMethodSpec(fn, gen, method);
@@ -608,6 +614,7 @@ final class MethodEntryEmitter {
         emitter.ctx.selfLocal = 1;
         emitter.ctx.thizLocal = 0;
         emitter.ctx.methodClass = gen;
+        emitter.ctx.persistentSlotRefNames.put(0, gen.name);
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
         functionBody(fn, paramNames, COMPILED_METHOD);
     }
@@ -626,15 +633,17 @@ final class MethodEntryEmitter {
                 fn.id(),
                 ACC_PUBLIC,
                 method + "$spec",
-                methodSpecDescriptor(fn),
+                emitter.nominalTypes.methodSpecDescriptor(fn),
                 nsSlot + 1,
                 FN_RT,
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
+        emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
         emitter.ctx.selfLocal = 1;
         emitter.ctx.thizLocal = 0;
         emitter.ctx.methodClass = gen;
+        emitter.ctx.persistentSlotRefNames.put(0, gen.name);
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
         functionBodySpec(fn, COMPILED_METHOD, paramSlots, maskSlot);
     }
@@ -948,6 +957,7 @@ final class MethodEntryEmitter {
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies && !fn.namespaceScope();
         MethodVisitor mv = ctx.mv;
         List<HirParam> params = fn.params();
+        String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
         // Bind non-cell, non-captured parameters directly to their incoming JVM parameter slots
         // before declaring frame locals (avoids redundant prologue copy slots).
         boolean[] directParamSlot = new boolean[params.size()];
@@ -967,6 +977,15 @@ final class MethodEntryEmitter {
             }
         }
         ctx.beginTailLoop(paramSlots, maskSlot);
+        for (int i = 0; i < params.size(); i++) {
+            HirParam param = params.get(i);
+            if (!param.mutable() && !param.kind().isPrimitive() && param.samTarget() == null) {
+                String internal = JvmNominalTypes.internalNameOfDescriptor(paramDescs[i]);
+                if (internal != null) {
+                    ctx.persistentSlotRefNames.put(paramSlots[i], internal);
+                }
+            }
+        }
         initFrameLocals(fn, selfType);
         int optBit = 0;
         for (int i = 0; i < params.size(); i++) {
@@ -982,6 +1001,9 @@ final class MethodEntryEmitter {
                 emitter.emitAs(param.defaultValue(), pk);
                 if (pk == PrimitiveKind.NONE && param.wideningRank() >= 0) {
                     emitWidenBoxed(mv, param.wideningRank());
+                }
+                if (!pk.isPrimitive()) {
+                    emitter.ensureRefDescriptor(paramDescs[i]);
                 }
                 storeKindOn(mv, pk, paramSlots[i]);
                 mv.visitLabel(haveValue);
@@ -1024,6 +1046,9 @@ final class MethodEntryEmitter {
         emitter.statements(fn.body());
         emitter.widenStackRank(fn.bodyWideningRank());
         emitter.convertStack(ctx.stackKind, ctx.methodReturnKind);
+        if (!ctx.methodReturnKind.isPrimitive()) {
+            emitter.ensureRefDescriptor(ctx.methodReturnRefDesc);
+        }
         mv.visitInsn(returnInsn(ctx.methodReturnKind));
         ctx.finish();
     }
@@ -1131,10 +1156,14 @@ final class MethodEntryEmitter {
         mv.visitVarInsn(ALOAD, binder);
         mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "rejectLeftovers", "()V", false);
 
+        String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
         mv.visitVarInsn(ALOAD, SELF);
         mv.visitVarInsn(ALOAD, FN_RT);
         for (int i = 0; i < count; i++) {
             loadKindOn(mv, pKinds[i], argSlots[i]);
+            if (!pKinds[i].isPrimitive()) {
+                JvmNominalTypes.emitCastFromObjectIfNominal(mv, paramDescs[i]);
+            }
         }
         if (maskSlot >= 0) {
             mv.visitVarInsn(ILOAD, maskSlot);
@@ -1143,7 +1172,7 @@ final class MethodEntryEmitter {
                 INVOKESTATIC,
                 gen.name,
                 ClassGen.fastRecordFactoryName(ctor.index()),
-                fastRecordFactoryDescriptor(gen.name, pKinds, hasOptMask),
+                emitter.nominalTypes.fastRecordFactoryDescriptor(gen.name, params, hasOptMask),
                 false);
         mv.visitInsn(ARETURN);
         mv.visitMaxs(0, 0);
@@ -1189,12 +1218,17 @@ final class MethodEntryEmitter {
                 null,
                 boundSlots);
 
+        String[] directParamDescs = emitter.nominalTypes.resolvedParamDescs(ctor.params());
         mv.visitTypeInsn(NEW, gen.name);
         mv.visitInsn(DUP);
         mv.visitVarInsn(ALOAD, SELF);
         mv.visitVarInsn(ALOAD, FN_RT);
         for (int i = 0; i < ctor.params().size(); i++) {
-            loadKindOn(mv, ctor.params().get(i).kind(), boundSlots[i]);
+            PrimitiveKind pk = ctor.params().get(i).kind();
+            loadKindOn(mv, pk, boundSlots[i]);
+            if (!pk.isPrimitive()) {
+                JvmNominalTypes.emitCastFromObjectIfNominal(mv, directParamDescs[i]);
+            }
         }
         for (int t = 0; t < gen.rootInitTagCount(ctor.index()); t++) {
             mv.visitInsn(ICONST_0);
@@ -1237,6 +1271,17 @@ final class MethodEntryEmitter {
         ctx.typedThisLocal = 0;
         ctx.constructorClass = gen;
         ctx.methodClass = null;
+        String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(ctor.params());
+        ctx.persistentSlotRefNames.put(0, gen.name);
+        for (int i = 0; i < ctor.params().size(); i++) {
+            HirParam param = ctor.params().get(i);
+            if (!param.mutable() && !param.kind().isPrimitive() && param.samTarget() == null) {
+                String internal = JvmNominalTypes.internalNameOfDescriptor(paramDescs[i]);
+                if (internal != null) {
+                    ctx.persistentSlotRefNames.put(paramSlots[i], internal);
+                }
+            }
+        }
 
         mv.visitVarInsn(ALOAD, 0);
         mv.visitMethodInsn(INVOKESPECIAL, OBJECT, "<init>", "()V", false);
@@ -1249,7 +1294,8 @@ final class MethodEntryEmitter {
         for (int i = 0; i < gen.shape.memberCount(); i++) {
             if (!gen.isFinalField(i)
                     && !gen.memberKinds[i].isPrimitive()
-                    && !gen.isStaticMethodMember(i)) {
+                    && !gen.isStaticMethodMember(i)
+                    && !gen.hasNominalFieldDescriptor(i)) {
                 mv.visitVarInsn(ALOAD, 0);
                 mv.visitFieldInsn(
                         GETSTATIC,
@@ -1310,11 +1356,15 @@ final class MethodEntryEmitter {
             int member = param.memberIndex();
             if (member >= 0) {
                 PrimitiveKind mk = gen.memberKinds[member];
+                String fDesc = gen.fieldDescriptor(member);
                 mv.visitVarInsn(ALOAD, 0);
                 loadKindOn(mv, param.kind(), paramSlots[i]);
                 ctx.stackKind = param.kind();
                 emitter.convertStack(param.kind(), mk);
-                mv.visitFieldInsn(PUTFIELD, gen.name, gen.shape.member(member), jvmDescriptor(mk));
+                if (!mk.isPrimitive()) {
+                    emitter.ensureRefDescriptor(fDesc);
+                }
+                mv.visitFieldInsn(PUTFIELD, gen.name, gen.shape.member(member), fDesc);
                 ctx.stackKind = PrimitiveKind.NONE;
             } else if (param.var() != null) {
                 HirVar variable = param.var();
@@ -1506,6 +1556,7 @@ final class MethodEntryEmitter {
             mv.visitVarInsn(ALOAD, INSTANCE);
             mv.visitTypeInsn(CHECKCAST, gen.name);
             mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
+            ctx.persistentSlotRefNames.put(ctx.typedThisLocal, gen.name);
         } else {
             ctx.typedThisLocal = -1;
         }
@@ -1543,10 +1594,15 @@ final class MethodEntryEmitter {
             mv.visitVarInsn(ALOAD, SELF);
             mv.visitVarInsn(ALOAD, FN_RT);
             for (int memberIdx : gen.finalHeaderMemberIndices) {
-                loadKindOn(mv, gen.memberKinds[memberIdx], deferredMembers.get(memberIdx));
+                PrimitiveKind mk = gen.memberKinds[memberIdx];
+                loadKindOn(mv, mk, deferredMembers.get(memberIdx));
+                if (!mk.isPrimitive()) {
+                    JvmNominalTypes.emitCastFromObjectIfNominal(mv, gen.fieldDescriptor(memberIdx));
+                }
             }
             mv.visitMethodInsn(INVOKESPECIAL, gen.name, "<init>", gen.initDescriptor, false);
             mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
+            ctx.persistentSlotRefNames.put(ctx.typedThisLocal, gen.name);
             for (HirVar variable : allDeclared) {
                 if (variable.kind() == VariableKind.THIS && variable.used()) {
                     mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
@@ -1559,10 +1615,13 @@ final class MethodEntryEmitter {
                 int memberIdx = entry.getKey();
                 if (!gen.isFinalField(memberIdx)) {
                     PrimitiveKind mk = gen.memberKinds[memberIdx];
+                    String fDesc = gen.fieldDescriptor(memberIdx);
                     mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
                     loadKindOn(mv, mk, entry.getValue());
-                    mv.visitFieldInsn(
-                            PUTFIELD, gen.name, shape.member(memberIdx), jvmDescriptor(mk));
+                    if (!mk.isPrimitive()) {
+                        JvmNominalTypes.emitCastFromObjectIfNominal(mv, fDesc);
+                    }
+                    mv.visitFieldInsn(PUTFIELD, gen.name, shape.member(memberIdx), fDesc);
                 }
             }
         }
@@ -1744,15 +1803,16 @@ final class MethodEntryEmitter {
                     deferredMembers.put(member, mSlot);
                     ctx.stackKind = PrimitiveKind.NONE;
                 } else {
+                    String fDesc = ctx.constructorClass.fieldDescriptor(member);
                     mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
                     mv.visitVarInsn(ALOAD, value);
                     ctx.stackKind = PrimitiveKind.NONE;
                     emitter.convertStack(PrimitiveKind.NONE, mk);
+                    if (!mk.isPrimitive()) {
+                        emitter.ensureRefDescriptor(fDesc);
+                    }
                     mv.visitFieldInsn(
-                            PUTFIELD,
-                            ctx.constructorClass.name,
-                            shape.member(member),
-                            jvmDescriptor(mk));
+                            PUTFIELD, ctx.constructorClass.name, shape.member(member), fDesc);
                     ctx.stackKind = PrimitiveKind.NONE;
                 }
             } else if (param.var() != null) {

@@ -364,10 +364,15 @@ final class MatchEmitter {
                 for (int i = 0; i < rd.fieldPatterns().size(); i++) {
                     String fn = rd.fieldNames().get(i);
                     PrimitiveKind fk = rd.fieldKinds().get(i);
+                    String fDesc =
+                            gen != null
+                                    ? gen.fieldDescriptor(gen.shape.memberIndex(fn))
+                                    : emitter.nominalTypes.resolveDescriptor(
+                                            rd.fieldNominalDescriptor(i, fk));
                     int fSlot = c.newLocal(fk);
                     mv.visitVarInsn(ALOAD, recSlot);
                     c.line(ln);
-                    mv.visitFieldInsn(GETFIELD, jvmName, fn, jvmDescriptor(fk));
+                    mv.visitFieldInsn(GETFIELD, jvmName, fn, fDesc);
                     storeKindOn(mv, fk, fSlot);
                     emitPatternTest(rd.fieldPatterns().get(i), fSlot, fk, failLabel);
                 }

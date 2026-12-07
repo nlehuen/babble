@@ -647,7 +647,7 @@ public final class Bootstrap {
             int k = callType.parameterCount() - 3;
             boolean hasMask = optionalParamBits != 0;
             int n = specType.parameterCount() - 3 - (hasMask ? 1 : 0);
-            if (k > n || specType.returnType() != callType.returnType()) {
+            if (k > n || !typesCompatible(specType.returnType(), callType.returnType())) {
                 return null;
             }
             if (!hasMask) {
@@ -661,7 +661,8 @@ public final class Bootstrap {
                     if ((optionalParamBits & (1 << i)) == 0) {
                         return null;
                     }
-                } else if (specType.parameterType(3 + i) != callType.parameterType(3 + i)) {
+                } else if (!typesCompatible(
+                        specType.parameterType(3 + i), callType.parameterType(3 + i))) {
                     return null;
                 }
             }
@@ -697,13 +698,19 @@ public final class Bootstrap {
                         Class<?> expectedType = specType.parameterType(3 + i);
                         Class<?> incomingType = callType.parameterType(3 + i);
                         if (expectedType != incomingType) {
-                            h = MethodHandles.insertArguments(h, 3 + i, defaultValue(expectedType));
+                            h =
+                                    MethodHandles.insertArguments(
+                                            h, 3 + i, new Object[] {defaultValue(expectedType)});
                             h = MethodHandles.dropArguments(h, 3 + i, incomingType);
                         }
                     }
                 }
             }
             return h;
+        }
+
+        private static boolean typesCompatible(Class<?> a, Class<?> b) {
+            return a == b || (!a.isPrimitive() && !b.isPrimitive());
         }
 
         private static Object defaultValue(Class<?> type) {

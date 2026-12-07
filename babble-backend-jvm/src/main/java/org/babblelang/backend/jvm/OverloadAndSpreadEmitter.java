@@ -419,6 +419,7 @@ final class OverloadAndSpreadEmitter {
                 mv.visitVarInsn(ALOAD, mc.rtLocal);
                 if (fn.hasSpec()) {
                     PrimitiveKind[] paramKinds = CallEmitter.paramKindsOf(fn);
+                    String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
                     for (int p = 0; p < count; p++) {
                         if (binding != null && p == binding.restParam()) {
                             calls.emitPackedRestFromTemps(
@@ -432,6 +433,8 @@ final class OverloadAndSpreadEmitter {
                                 }
                                 if (paramKinds[p].isPrimitive()) {
                                     unboxOn(mv, paramKinds[p]);
+                                } else {
+                                    emitter.ensureRefDescriptor(paramDescs[p]);
                                 }
                             } else {
                                 emitDefaultValueOn(mv, paramKinds[p]);
@@ -450,7 +453,7 @@ final class OverloadAndSpreadEmitter {
                             INVOKESTATIC,
                             emitter.className,
                             fn.jvmMethodName() + "$spec",
-                            functionSpecDescriptor(fn),
+                            emitter.nominalTypes.functionSpecDescriptor(fn),
                             false);
                     emitter.convertStack(fn.returnKind(), joinKind);
                 } else {

@@ -666,8 +666,9 @@ public class JacocoCoverageAccuracyTestCase {
                 "Record Point boilerplate methods must all be excluded by JaCoCo, found: "
                         + pointCls.getMethods().stream().map(IMethodCoverage::getName).toList());
 
-        // Counter class: ONLY <init> (runs class body) and user method add$spec should appear
-        // (no equals/toString/$call/boxed forwarder/interface bridges)
+        // Counter class: ONLY user method add$spec should appear (BIP061-I2 hoists add to a
+        // static final METHOD constant so <init> has zero user body statements and is synthetic,
+        // along with equals/toString/$call/boxed forwarder/interface bridges)
         IClassCoverage counterCls =
                 classes.stream()
                         .filter(c -> c.getName().endsWith("$Counter"))
@@ -676,9 +677,9 @@ public class JacocoCoverageAccuracyTestCase {
         List<String> counterMethods =
                 counterCls.getMethods().stream().map(IMethodCoverage::getName).sorted().toList();
         Assertions.assertEquals(
-                List.of("<init>", "m$add$spec"),
+                List.of("m$add$spec"),
                 counterMethods,
-                "Counter should expose only <init> and user method m$add$spec to JaCoCo");
+                "Counter should expose only user method m$add$spec to JaCoCo");
         assertLineStatus(sf, 9, ICounter.FULLY_COVERED);
         assertLineStatus(sf, 10, ICounter.FULLY_COVERED);
 

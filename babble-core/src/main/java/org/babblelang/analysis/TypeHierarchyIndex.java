@@ -174,6 +174,11 @@ final class TypeHierarchyIndex {
             }
             TypeDescriptor node = decl.typeDescriptor();
             boolean allDefFinalSafe = tree.lowering().isAllDefFieldsFinalSafe(decl.id());
+            boolean canFinalHeaderInit =
+                    !decl.isObject()
+                            && !decl.isEnum()
+                            && decl.isStaticTopLevel()
+                            && !anyDefaultReferencesThis(decl);
             for (TypedFieldDecl field : decl.fields()) {
                 if (!field.isMethod()) {
                     PrimitiveKind fk =
@@ -186,6 +191,12 @@ final class TypeHierarchyIndex {
                     node.memberKinds.put(field.name(), fk);
                     if (field.isParamField() || (!field.isVar() && allDefFinalSafe)) {
                         node.definiteFields.add(field.name());
+                        if (canFinalHeaderInit && !field.isVar()) {
+                            node.memberNominalDescriptors.put(
+                                    field.name(),
+                                    org.babblelang.analysis.model.NominalRefTypes
+                                            .encodeParamOrReturn(field.type(), fk));
+                        }
                     }
                 } else if (!field.isOverload() && field.methodCallableId() > 0) {
                     TypedCallable mc = tree.callable(field.methodCallableId());
@@ -305,6 +316,7 @@ final class TypeHierarchyIndex {
             return null;
         }
         PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
+        String[] paramDescs = new String[params.size()];
         int optBits = 0;
         int slots = 3; // this, BabbleClass, ScriptRuntime
         boolean anyCapturedParam = false;
@@ -330,6 +342,8 @@ final class TypeHierarchyIndex {
                 pk = PrimitiveKind.of(p.type());
             }
             paramKinds[i] = pk;
+            paramDescs[i] =
+                    org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(p.type(), pk);
             slots += pk.slots();
         }
         // Fast record constructors bind parameter vars directly to JVM parameter slots (no cell).
@@ -339,7 +353,8 @@ final class TypeHierarchyIndex {
         if (slots > 200) {
             return null;
         }
-        return new TypeDescriptor.FastCtor(init.ctorIndex(), paramKinds, optBits, isPlain);
+        return new TypeDescriptor.FastCtor(
+                init.ctorIndex(), paramKinds, optBits, isPlain, paramDescs);
     }
 
     private boolean hasMutableCapturedParam(List<TypedParam> params) {
@@ -683,6 +698,7 @@ final class TypeHierarchyIndex {
             return null;
         }
         PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
+        String[] paramDescs = new String[params.size()];
         int slots = 2;
         int optionalParamBits = 0;
         for (int i = 0; i < params.size(); i++) {
@@ -693,6 +709,11 @@ final class TypeHierarchyIndex {
                             ? PrimitiveKind.NONE
                             : PrimitiveKind.of(pt);
             paramKinds[i] = pk;
+            paramDescs[i] =
+                    (p.rest() || pt instanceof Type.TypeVar)
+                            ? org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC
+                            : org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(
+                                    pt, pk);
             slots += pk.slots();
             if (p.optional()) {
                 if (i >= 32) {
@@ -709,7 +730,11 @@ final class TypeHierarchyIndex {
         }
         Type rt = fn.result();
         PrimitiveKind rk = rt instanceof Type.TypeVar ? PrimitiveKind.NONE : PrimitiveKind.of(rt);
+        String retDesc =
+                rt instanceof Type.TypeVar
+                        ? org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC
+                        : org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(rt, rk);
         return new LoweringTargets.FunctionSignature(
-                paramKinds, rk, optionalParamBits, fn.restIndex());
+                paramKinds, rk, optionalParamBits, fn.restIndex(), paramDescs, retDesc);
     }
 }

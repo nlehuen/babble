@@ -253,7 +253,8 @@ final class HirMatchLowerer {
                     Arrays.asList(rd.fieldKinds()),
                     Arrays.asList(rd.javaAccessors()),
                     subPats,
-                    line);
+                    line,
+                    Arrays.asList(rd.fieldNominalDescriptors()));
         }
         return lowerTypeTest(builder.lowering.patternTypeTarget(pat.patternId()), line);
     }

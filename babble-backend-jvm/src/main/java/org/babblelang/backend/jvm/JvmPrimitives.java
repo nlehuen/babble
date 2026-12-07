@@ -192,40 +192,6 @@ final class JvmPrimitives {
                 + ")Ljava/lang/Object;";
     }
 
-    static String functionSpecDescriptor(HirFunction fn) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("(L")
-                .append(COMPILED_FUNCTION)
-                .append(";Ljava/lang/Object;L")
-                .append(SCRIPT_RUNTIME)
-                .append(';');
-        for (HirParam param : fn.params()) {
-            sb.append(jvmDescriptor(param.kind()));
-        }
-        if (fn.hasOptionalMask()) {
-            sb.append('I');
-        }
-        sb.append(')').append(jvmDescriptor(fn.returnKind()));
-        return sb.toString();
-    }
-
-    static String functionSpecDescriptor(LoweringTargets.FunctionSignature sig) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("(L")
-                .append(COMPILED_FUNCTION)
-                .append(";Ljava/lang/Object;L")
-                .append(SCRIPT_RUNTIME)
-                .append(';');
-        for (PrimitiveKind pk : sig.parameterKinds()) {
-            sb.append(jvmDescriptor(pk));
-        }
-        if (sig.hasOptionalMask()) {
-            sb.append('I');
-        }
-        sb.append(')').append(jvmDescriptor(sig.returnKind()));
-        return sb.toString();
-    }
-
     static String functionDirectDescriptor(LoweringTargets.FunctionSignature sig) {
         return "(L"
                 + COMPILED_FUNCTION
@@ -250,32 +216,6 @@ final class JvmPrimitives {
                 + ")Ljava/lang/Object;";
     }
 
-    static String methodSpecDescriptor(HirFunction fn) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("(L").append(COMPILED_METHOD).append(";L").append(SCRIPT_RUNTIME).append(';');
-        for (HirParam param : fn.params()) {
-            sb.append(jvmDescriptor(param.kind()));
-        }
-        if (fn.hasOptionalMask()) {
-            sb.append('I');
-        }
-        sb.append(')').append(jvmDescriptor(fn.returnKind()));
-        return sb.toString();
-    }
-
-    static String methodSpecDescriptor(LoweringTargets.FunctionSignature sig) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("(L").append(COMPILED_METHOD).append(";L").append(SCRIPT_RUNTIME).append(';');
-        for (PrimitiveKind pk : sig.parameterKinds()) {
-            sb.append(jvmDescriptor(pk));
-        }
-        if (sig.hasOptionalMask()) {
-            sb.append('I');
-        }
-        sb.append(')').append(jvmDescriptor(sig.returnKind()));
-        return sb.toString();
-    }
-
     static String methodDirectDescriptor(LoweringTargets.FunctionSignature sig) {
         StringBuilder sb = new StringBuilder();
         sb.append("(L")
@@ -289,20 +229,6 @@ final class JvmPrimitives {
             sb.append("Ljava/lang/Object;");
         }
         sb.append(")Ljava/lang/Object;");
-        return sb.toString();
-    }
-
-    static String fastRecordFactoryDescriptor(
-            String jvmClassName, PrimitiveKind[] paramKinds, boolean hasOptionalMask) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("(L").append(BABBLE_CLASS).append(";L").append(SCRIPT_RUNTIME).append(';');
-        for (PrimitiveKind pk : paramKinds) {
-            sb.append(jvmDescriptor(pk));
-        }
-        if (hasOptionalMask) {
-            sb.append('I');
-        }
-        sb.append(")L").append(jvmClassName).append(';');
         return sb.toString();
     }
 
@@ -633,18 +559,6 @@ final class JvmPrimitives {
 
     static String bridgeMethodName(String member) {
         return "bm$" + member;
-    }
-
-    static String bridgeDescriptor(LoweringTargets.FunctionSignature sig) {
-        StringBuilder sb = new StringBuilder("(L").append(SCRIPT_RUNTIME).append(';');
-        for (PrimitiveKind pk : sig.parameterKinds()) {
-            sb.append(jvmDescriptor(pk));
-        }
-        if (sig.hasOptionalMask()) {
-            sb.append('I');
-        }
-        sb.append(')').append(jvmDescriptor(sig.returnKind()));
-        return sb.toString();
     }
 
     static int[] bridgeParamSlots(LoweringTargets.FunctionSignature sig) {

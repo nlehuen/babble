@@ -85,7 +85,7 @@ final class InterfaceGen {
             if (spec.callable() && spec.declaredSignature() != null) {
                 LoweringTargets.FunctionSignature sig = spec.declaredSignature();
                 String mName = bridgeMethodName(spec.name());
-                String desc = bridgeDescriptor(sig);
+                String desc = emitter.nominalTypes.bridgeDescriptor(sig);
                 emitted.add(mName + desc);
                 if (!spec.hasDefault()) {
                     writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
@@ -109,7 +109,7 @@ final class InterfaceGen {
                 for (int k = 0; k < sigs.size(); k++) {
                     LoweringTargets.FunctionSignature sig = sigs.get(k);
                     String mName = bridgeMethodName(spec.name() + "$" + k);
-                    String desc = bridgeDescriptor(sig);
+                    String desc = emitter.nominalTypes.bridgeDescriptor(sig);
                     emitted.add(mName + desc);
                     if (!spec.hasDefault()) {
                         writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
@@ -193,13 +193,15 @@ final class InterfaceGen {
                         m.visitVarInsn(ALOAD, 0);
                         m.visitVarInsn(ALOAD, 1);
                         for (int i = 0; i < anc.signature().parameterKinds().length; i++) {
-                            emitAdaptBridgeArg(
+                            emitter.nominalTypes.emitAdaptBridgeArgAndRef(
                                     m,
                                     anc.signature(),
                                     paramSlots,
                                     i,
                                     ownSig.parameterKinds()[i],
-                                    -1);
+                                    ownSig.parameterJvmDescriptor(i),
+                                    -1,
+                                    writer);
                         }
                         if (ownSig.hasOptionalMask()) {
                             if (anc.signature().hasOptionalMask()) {
@@ -212,9 +214,15 @@ final class InterfaceGen {
                                 INVOKEINTERFACE,
                                 name,
                                 bridgeMethodName(anc.memberName()),
-                                bridgeDescriptor(ownSig),
+                                emitter.nominalTypes.bridgeDescriptor(ownSig),
                                 true);
-                        emitAdaptKind(m, ownSig.returnKind(), anc.signature().returnKind());
+                        JvmNominalTypes.emitAdaptKindAndRef(
+                                m,
+                                ownSig.returnKind(),
+                                emitter.nominalTypes.resolvedReturnDesc(ownSig),
+                                anc.signature().returnKind(),
+                                emitter.nominalTypes.resolvedReturnDesc(anc.signature()),
+                                writer);
                         m.visitInsn(returnInsn(anc.signature().returnKind()));
                     } else {
                         emitOwnDefaultInvoke(
@@ -248,7 +256,8 @@ final class InterfaceGen {
                         && anc.overloadIndex() < def.providerSpec().overloadSignatures().size()) {
                     provSig = def.providerSpec().overloadSignatures().get(anc.overloadIndex());
                 }
-                String provDesc = provSig != null ? bridgeDescriptor(provSig) : null;
+                String provDesc =
+                        provSig != null ? emitter.nominalTypes.bridgeDescriptor(provSig) : null;
                 int parentsWithSig =
                         emitter.bridges.countDirectParentsWithMethod(
                                 hierarchy, anc.bridgeKey(), anc.descriptor());
@@ -323,7 +332,15 @@ final class InterfaceGen {
             m.visitVarInsn(ALOAD, 1);
             for (int i = 0; i < ifaceCount; i++) {
                 HirParam param = params.get(i);
-                emitAdaptBridgeArg(m, sig, paramSlots, i, param.kind(), param.wideningRank());
+                emitter.nominalTypes.emitAdaptBridgeArgAndRef(
+                        m,
+                        sig,
+                        paramSlots,
+                        i,
+                        param.kind(),
+                        param.nominalDescriptor(),
+                        param.wideningRank(),
+                        writer);
             }
             for (int i = ifaceCount; i < fnCount; i++) {
                 emitDefaultValueOn(m, params.get(i).kind());
@@ -333,9 +350,15 @@ final class InterfaceGen {
                     INVOKESTATIC,
                     emitter.className,
                     fn.jvmMethodName() + "$spec",
-                    functionSpecDescriptor(fn),
+                    emitter.nominalTypes.functionSpecDescriptor(fn),
                     false);
-            emitAdaptKind(m, fn.returnKind(), sig.returnKind());
+            JvmNominalTypes.emitAdaptKindAndRef(
+                    m,
+                    fn.returnKind(),
+                    emitter.nominalTypes.resolvedReturnDesc(fn),
+                    sig.returnKind(),
+                    emitter.nominalTypes.resolvedReturnDesc(sig),
+                    writer);
             m.visitInsn(returnInsn(sig.returnKind()));
             return;
         }
@@ -356,7 +379,13 @@ final class InterfaceGen {
                     fn.jvmMethodName(),
                     functionDirectDescriptor(fn),
                     false);
-            emitAdaptKind(m, PrimitiveKind.NONE, sig.returnKind());
+            JvmNominalTypes.emitAdaptKindAndRef(
+                    m,
+                    PrimitiveKind.NONE,
+                    "Ljava/lang/Object;",
+                    sig.returnKind(),
+                    emitter.nominalTypes.resolvedReturnDesc(sig),
+                    writer);
             m.visitInsn(returnInsn(sig.returnKind()));
             return;
         }
@@ -376,7 +405,13 @@ final class InterfaceGen {
                         + CALL_SITE
                         + ";)Ljava/lang/Object;",
                 false);
-        emitAdaptKind(m, PrimitiveKind.NONE, sig.returnKind());
+        JvmNominalTypes.emitAdaptKindAndRef(
+                m,
+                PrimitiveKind.NONE,
+                "Ljava/lang/Object;",
+                sig.returnKind(),
+                emitter.nominalTypes.resolvedReturnDesc(sig),
+                writer);
         m.visitInsn(returnInsn(sig.returnKind()));
     }
 }

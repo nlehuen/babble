@@ -351,7 +351,8 @@ final class CrossModuleInlineExporter {
                     fk,
                     !cls.shape().isMutable(g.memberIndex()),
                     true,
-                    g.meta());
+                    g.meta(),
+                    cls.memberNominalDescriptor(g.memberIndex()));
         }
         if (cur instanceof HirExpr.RecordNew r && r.classId() == cls.id()) {
             HirExpr thisRef =
@@ -369,7 +370,8 @@ final class CrossModuleInlineExporter {
                     r.optionalParamBits(),
                     r.args(),
                     r.binding(),
-                    r.meta());
+                    r.meta(),
+                    r.paramNominalDescriptors());
         }
         return cur;
     }
@@ -401,7 +403,8 @@ final class CrossModuleInlineExporter {
                         fk,
                         true,
                         true,
-                        g.meta());
+                        g.meta(),
+                        fastCls.memberNominalDescriptor(g.memberIndex()));
             }
             if (cur instanceof HirExpr.RecordNew r && r.classId() == fastCls.id()) {
                 HirExpr thisRef =
@@ -419,7 +422,8 @@ final class CrossModuleInlineExporter {
                         r.optionalParamBits(),
                         r.args(),
                         r.binding(),
-                        r.meta());
+                        r.meta(),
+                        r.paramNominalDescriptors());
             }
         }
         return cur;

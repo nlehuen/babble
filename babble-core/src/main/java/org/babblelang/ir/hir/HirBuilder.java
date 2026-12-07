@@ -1163,7 +1163,8 @@ public final class HirBuilder {
                         classField.fieldKind(),
                         classField.immutableField(),
                         classField.definitelyDefined(),
-                        metaOf(fr));
+                        metaOf(fr),
+                        classField.fieldJvmDescriptor());
             }
             String extJvm = allClassJvmNames.get(classField.classTypeId());
             if (extJvm != null && classField.definitelyDefined()) {
@@ -1177,7 +1178,8 @@ public final class HirBuilder {
                         classField.fieldKind(),
                         classField.immutableField(),
                         true,
-                        metaOf(fr));
+                        metaOf(fr),
+                        classField.fieldJvmDescriptor());
             }
         }
         HirExpr.DynamicSelect ds =
@@ -1198,6 +1200,7 @@ public final class HirBuilder {
         int fieldIdx = compiledFieldIndex(thisRef, name);
         boolean immutableField = false;
         boolean defDefined = false;
+        String nominalDesc = org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC;
         if (clsId >= 0 && fieldIdx >= 0) {
             TypedTypeDecl clsDecl = compiledClassDeclAt(thisRef);
             ClassShape shape = clsDecl != null ? lowering.shape(clsDecl.id()) : null;
@@ -1208,6 +1211,12 @@ public final class HirBuilder {
                                 || (immutableField
                                         && thisRef.insideMethod()
                                         && lowering.isAllDefFieldsFinalSafe(clsDecl.id()));
+            }
+            if (clsDecl != null && clsDecl.typeDescriptor() != null) {
+                String nom = clsDecl.typeDescriptor().memberNominalDescriptors.get(name);
+                if (nom != null) {
+                    nominalDesc = nom;
+                }
             }
         }
         return new HirExpr.ThisFieldGet(
@@ -1220,7 +1229,8 @@ public final class HirBuilder {
                 PrimitiveKind.NONE,
                 immutableField,
                 defDefined,
-                metaOf(expr));
+                metaOf(expr),
+                nominalDesc);
     }
 
     private HirExpr lowerVarAssign(TypedExpr.Assign assign) {

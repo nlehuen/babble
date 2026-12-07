@@ -50,6 +50,9 @@ final class ScriptClassWriter extends ClassWriter {
         if (type1.equals(type2)) {
             return type1;
         }
+        if (type1.startsWith("[") || type2.startsWith("[")) {
+            return commonArraySuperClass(type1, type2);
+        }
         if (!exists(type1) || !exists(type2)) {
             return OBJECT;
         }
@@ -76,6 +79,56 @@ final class ScriptClassWriter extends ClassWriter {
             cur = superclassOf(cur);
         }
         return OBJECT;
+    }
+
+    private String commonArraySuperClass(String a, String b) {
+        if (!a.startsWith("[") || !b.startsWith("[")) {
+            return OBJECT;
+        }
+        String ea = a.substring(1);
+        String eb = b.substring(1);
+        String ia = arrayElemInternalName(ea);
+        String ib = arrayElemInternalName(eb);
+        if (ia == null || ib == null) {
+            return OBJECT;
+        }
+        String common = getCommonSuperClass(ia, ib);
+        return "[" + (common.startsWith("[") ? common : "L" + common + ";");
+    }
+
+    private static String arrayElemInternalName(String desc) {
+        if (desc.startsWith("[")) {
+            return desc;
+        }
+        if (desc.startsWith("L") && desc.endsWith(";")) {
+            return desc.substring(1, desc.length() - 1);
+        }
+        return null;
+    }
+
+    boolean isJvmAssignable(String superInternal, String subInternal) {
+        if (superInternal == null || subInternal == null) {
+            return false;
+        }
+        if (superInternal.equals(subInternal) || OBJECT.equals(superInternal)) {
+            return true;
+        }
+        if (subInternal.startsWith("[")) {
+            if (!superInternal.startsWith("[")) {
+                return "java/lang/Cloneable".equals(superInternal)
+                        || "java/io/Serializable".equals(superInternal);
+            }
+            String supElem = arrayElemInternalName(superInternal.substring(1));
+            String subElem = arrayElemInternalName(subInternal.substring(1));
+            if (supElem == null || subElem == null) {
+                return superInternal.equals(subInternal);
+            }
+            return isJvmAssignable(supElem, subElem);
+        }
+        if (superInternal.startsWith("[")) {
+            return false;
+        }
+        return isAssignable(superInternal, subInternal);
     }
 
     private boolean isGenerated(String internalName) {

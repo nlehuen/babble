@@ -291,10 +291,41 @@ public sealed interface HirExpr
             PrimitiveKind fieldKind,
             boolean immutableField,
             boolean definitelyDefined,
-            ExprMeta meta)
+            ExprMeta meta,
+            String fieldNominalDescriptor)
             implements HirExpr {
         public ThisFieldGet {
             fieldKind = fieldKind != null ? fieldKind : PrimitiveKind.NONE;
+            fieldNominalDescriptor =
+                    fieldNominalDescriptor != null
+                            ? fieldNominalDescriptor
+                            : org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(
+                                    fieldKind);
+        }
+
+        public ThisFieldGet(
+                HirExpr receiver,
+                String receiverText,
+                int classId,
+                String externalClassJvmName,
+                int memberIndex,
+                String memberName,
+                PrimitiveKind fieldKind,
+                boolean immutableField,
+                boolean definitelyDefined,
+                ExprMeta meta) {
+            this(
+                    receiver,
+                    receiverText,
+                    classId,
+                    externalClassJvmName,
+                    memberIndex,
+                    memberName,
+                    fieldKind,
+                    immutableField,
+                    definitelyDefined,
+                    meta,
+                    org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(fieldKind));
         }
     }
 
@@ -1101,11 +1132,58 @@ public sealed interface HirExpr
             int optionalParamBits,
             List<HirExpr> args,
             LoweringTargets.ArgumentBinding binding,
-            ExprMeta meta)
+            ExprMeta meta,
+            String[] paramNominalDescriptors)
             implements HirExpr {
         public RecordNew {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
             args = List.copyOf(args);
+            paramNominalDescriptors =
+                    paramNominalDescriptors != null
+                            ? paramNominalDescriptors.clone()
+                            : org.babblelang.analysis.model.NominalRefTypes.defaultRefDescs(
+                                    paramKinds);
+        }
+
+        public RecordNew(
+                int classId,
+                String classTypeId,
+                String classJvmName,
+                int ctorIndex,
+                boolean plainRecord,
+                HirExpr classRef,
+                boolean classRefIsInstance,
+                PrimitiveKind[] paramKinds,
+                int optionalParamBits,
+                List<HirExpr> args,
+                LoweringTargets.ArgumentBinding binding,
+                ExprMeta meta) {
+            this(
+                    classId,
+                    classTypeId,
+                    classJvmName,
+                    ctorIndex,
+                    plainRecord,
+                    classRef,
+                    classRefIsInstance,
+                    paramKinds,
+                    optionalParamBits,
+                    args,
+                    binding,
+                    meta,
+                    org.babblelang.analysis.model.NominalRefTypes.defaultRefDescs(paramKinds));
+        }
+
+        public String paramNominalDescriptor(int index) {
+            if (paramNominalDescriptors != null
+                    && index >= 0
+                    && index < paramNominalDescriptors.length
+                    && paramNominalDescriptors[index] != null) {
+                return paramNominalDescriptors[index];
+            }
+            return index >= 0 && index < paramKinds.length
+                    ? org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(paramKinds[index])
+                    : org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC;
         }
 
         public boolean hasOptionalMask() {
