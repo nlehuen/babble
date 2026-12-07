@@ -35,7 +35,61 @@ public record HirClass(
         int fastConstructorMask,
         HirEnumInfo enumInfo,
         int line,
-        String[] memberNominalDescriptors) {
+        String[] memberNominalDescriptors,
+        Map<String, Integer> unboxedMethodFunctionIds) {
+    public HirClass(
+            int id,
+            boolean isObject,
+            ClassShape shape,
+            String jvmName,
+            List<String> implementedJvmInterfaces,
+            List<Class<?>> javaInterfaces,
+            List<HirVar> declaredVars,
+            List<HirVar> capturedVars,
+            List<HirParam> params,
+            PrimitiveKind[] memberKinds,
+            int[] primDefBits,
+            int primDefCount,
+            Map<String, Integer> methodFunctionIds,
+            Map<String, List<Integer>> overloadMethodFunctionIds,
+            List<HirTypeRef> implementedTypes,
+            List<HirExpr> body,
+            List<HirConstructor> constructors,
+            boolean allDefFieldsFinalSafe,
+            HirStaticBlock staticBlock,
+            boolean fastRecord,
+            int fastConstructorMask,
+            HirEnumInfo enumInfo,
+            int line,
+            String[] memberNominalDescriptors) {
+        this(
+                id,
+                isObject,
+                shape,
+                jvmName,
+                implementedJvmInterfaces,
+                javaInterfaces,
+                declaredVars,
+                capturedVars,
+                params,
+                memberKinds,
+                primDefBits,
+                primDefCount,
+                methodFunctionIds,
+                overloadMethodFunctionIds,
+                implementedTypes,
+                body,
+                constructors,
+                allDefFieldsFinalSafe,
+                staticBlock,
+                fastRecord,
+                fastConstructorMask,
+                enumInfo,
+                line,
+                memberNominalDescriptors,
+                Map.of());
+    }
+
     public HirClass(
             int id,
             boolean isObject,
@@ -84,7 +138,8 @@ public record HirClass(
                 fastConstructorMask,
                 enumInfo,
                 line,
-                org.babblelang.analysis.model.NominalRefTypes.defaultRefDescs(memberKinds));
+                org.babblelang.analysis.model.NominalRefTypes.defaultRefDescs(memberKinds),
+                Map.of());
     }
 
     public HirClass(
@@ -158,6 +213,10 @@ public record HirClass(
                         ? memberNominalDescriptors.clone()
                         : org.babblelang.analysis.model.NominalRefTypes.defaultRefDescs(
                                 memberKinds);
+        unboxedMethodFunctionIds =
+                unboxedMethodFunctionIds != null && !unboxedMethodFunctionIds.isEmpty()
+                        ? Collections.unmodifiableMap(new LinkedHashMap<>(unboxedMethodFunctionIds))
+                        : Map.of();
     }
 
     /** Target-neutral nominal JVM descriptor for member {@code index}. */
@@ -263,7 +322,8 @@ public record HirClass(
                 fastConstructorMask,
                 enumInfo,
                 line,
-                memberNominalDescriptors);
+                memberNominalDescriptors,
+                unboxedMethodFunctionIds);
     }
 
     public HirClass withEnumInfo(HirEnumInfo newEnumInfo) {
@@ -291,6 +351,36 @@ public record HirClass(
                 fastConstructorMask,
                 newEnumInfo,
                 line,
-                memberNominalDescriptors);
+                memberNominalDescriptors,
+                unboxedMethodFunctionIds);
+    }
+
+    public HirClass withUnboxedMethodFunctionIds(Map<String, Integer> newUnboxed) {
+        return new HirClass(
+                id,
+                isObject,
+                shape,
+                jvmName,
+                implementedJvmInterfaces,
+                javaInterfaces,
+                declaredVars,
+                capturedVars,
+                params,
+                memberKinds,
+                primDefBits,
+                primDefCount,
+                methodFunctionIds,
+                overloadMethodFunctionIds,
+                implementedTypes,
+                body,
+                constructors,
+                allDefFieldsFinalSafe,
+                staticBlock,
+                fastRecord,
+                fastConstructorMask,
+                enumInfo,
+                line,
+                memberNominalDescriptors,
+                newUnboxed);
     }
 }

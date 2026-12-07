@@ -770,9 +770,21 @@ public final class WasmMemberEmitter {
         // lookup!)
         if (ii.implementers.size() == 1) {
             WasmObjectSystem.ClassInfo onlyImpl = ii.implementers.get(0);
-            WasmProgramLinker.FuncInfo mfi =
-                    objects.findClassOrDefaultImpl(
-                            onlyImpl, ii, slot.memberName(), slot.overloadAltIndex(), slot.sig());
+            WasmProgramLinker.FuncInfo mfi = null;
+            if (slot.unboxedCompanion() != null) {
+                Integer unbId = onlyImpl.hir.unboxedMethodFunctionIds().get(slot.memberName());
+                if (unbId != null) {
+                    mfi = onlyImpl.modInfo.functions.get(unbId);
+                }
+            } else {
+                mfi =
+                        objects.findClassOrDefaultImpl(
+                                onlyImpl,
+                                ii,
+                                slot.memberName(),
+                                slot.overloadAltIndex(),
+                                slot.sig());
+            }
             if (mfi != null
                     && mfi.hir.packRestIndex() < 0
                     && mfi.hir.effectiveRestIndex() == slot.sig().restIndex()) {

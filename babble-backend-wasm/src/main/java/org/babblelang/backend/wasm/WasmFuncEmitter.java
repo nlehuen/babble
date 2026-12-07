@@ -298,10 +298,20 @@ public final class WasmFuncEmitter {
             // 0. A method reached before its def ran in the constructor fails as on the JVM,
             // whichever dispatch reached it (interface, dynamic, bound value; BIP032 round 18).
             if (fi.ownerClass != null && fi.ownerClass.mdefFieldIdx >= 0 && thisLocal >= 0) {
-                int memberIdx =
-                        hf.memberName() != null
-                                ? fi.ownerClass.shape.memberIndex(hf.memberName())
-                                : -1;
+                String rawMember = hf.memberName();
+                if (rawMember != null
+                        && rawMember.endsWith(
+                                org.babblelang.analysis.model.LoweringTargets.UnboxedCompanionSpec
+                                        .SUFFIX)) {
+                    rawMember =
+                            rawMember.substring(
+                                    0,
+                                    rawMember.length()
+                                            - org.babblelang.analysis.model.LoweringTargets
+                                                    .UnboxedCompanionSpec.SUFFIX
+                                                    .length());
+                }
+                int memberIdx = rawMember != null ? fi.ownerClass.shape.memberIndex(rawMember) : -1;
                 if (memberIdx >= 0) {
                     WasmConstructorEmitter.emitMethodTdzCheck(
                             rt, c, fi.ownerClass, thisLocal, memberIdx, hf.line());

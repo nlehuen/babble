@@ -971,6 +971,7 @@ final class HirEmitter {
                             + BABBLE_CLASS
                             + ";",
                     false);
+            bindCompiledClassStatic(gen);
             emitStaticBlock(cls.staticBlock());
         } else {
             if (gen != null) {
@@ -1000,9 +1001,30 @@ final class HirEmitter {
                             + BABBLE_CLASS
                             + ";",
                     false);
+            bindCompiledClassStatic(gen);
             emitStaticBlock(cls.staticBlock());
         }
         ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void bindCompiledClassStatic(ClassGen gen) {
+        if (gen == null) {
+            return;
+        }
+        MethodVisitor mv = ctx.mv;
+        mv.visitInsn(DUP);
+        mv.visitFieldInsn(PUTSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.visitInsn(DUP);
+        mv.visitVarInsn(ALOAD, ctx.rtLocal);
+        mv.visitInsn(SWAP);
+        mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(gen.name));
+        mv.visitInsn(SWAP);
+        mv.visitMethodInsn(
+                INVOKESTATIC,
+                SCRIPT_RUNTIME,
+                "registerCompiledClass",
+                "(L" + SCRIPT_RUNTIME + ";Ljava/lang/Class;L" + BABBLE_CLASS + ";)V",
+                false);
     }
 
     private void emitEnumClassExpr(HirExpr.ClassExpr expr, HirClass cls, ClassGen gen) {

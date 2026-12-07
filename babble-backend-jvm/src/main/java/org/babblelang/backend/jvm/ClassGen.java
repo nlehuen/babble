@@ -418,6 +418,15 @@ final class ClassGen {
                         null,
                         null)
                 .visitEnd();
+        if (!cls.isObject()) {
+            writer.visitField(
+                            ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
+                            "$babble$class$static",
+                            "L" + BABBLE_CLASS + ";",
+                            null,
+                            null)
+                    .visitEnd();
+        }
         for (int i = 0; i < shape.memberCount(); i++) {
             if (isStaticMethodMember(i)) {
                 continue;
@@ -496,18 +505,7 @@ final class ClassGen {
             lookupMv.visitMaxs(0, 0);
             lookupMv.visitEnd();
         }
-        emitCompiledObjectFieldGetters(writer, name);
-        memberTable("$babble$field", "(I)Ljava/lang/Object;", false);
-        memberTable("$babble$setField", "(ILjava/lang/Object;)V", true);
-        emitMethodAccessors();
-        if (primDefCount > 0) {
-            isMemberDefinedMethod();
-        }
-        emitEqualsMethod();
-        if (shape.isValue()) {
-            emitRecordHashCode();
-        }
-        emitToStringMethod();
+        ClassRuntimeHooksGen.emitAll(this);
     }
 
     static String fastRecordFactoryName(int ctorIndex) {
@@ -991,6 +989,97 @@ final class ClassGen {
             }
             m.visitMaxs(0, 0);
             m.visitEnd();
+        }
+        Map<String, BridgeHelpers.AncestorUnboxedMethod> unboxedAncestors =
+                emitter.bridges.collectAncestorUnboxedMethods(hierarchy);
+        for (BridgeHelpers.AncestorUnboxedMethod uAnc : unboxedAncestors.values()) {
+            LoweringTargets.FunctionSignature uSig = uAnc.companion().unboxedSignature();
+            Integer unbFnId = cls.unboxedMethodFunctionIds().get(uAnc.memberName());
+            HirFunction unbFn = unbFnId != null ? emitter.module.function(unbFnId) : null;
+            if (unbFn != null
+                    && unbFn.hasSpec()
+                    && !unbFn.hasOptionalMask()
+                    && !cls.overloadMethodFunctionIds().containsKey(uAnc.memberName())
+                    && unbFn.params().size() == uSig.parameterKinds().length) {
+                emitter.entries.scheduleUnboxedMethodSpec(unbFn, this);
+                MethodVisitor m =
+                        writer.visitMethod(
+                                ACC_PUBLIC | ACC_SYNTHETIC,
+                                bridgeMethodName(uAnc.bridgeKey()),
+                                uAnc.descriptor(),
+                                null,
+                                null);
+                m.visitCode();
+                int[] paramSlots = bridgeParamSlots(uSig);
+                int count = uSig.parameterKinds().length;
+                int ownIdx = shape.memberIndex(uAnc.memberName());
+                m.visitVarInsn(ALOAD, 0);
+                if (ownIdx >= 0 && !isStaticMethodMember(ownIdx)) {
+                    m.visitInsn(DUP);
+                    m.visitFieldInsn(GETFIELD, name, uAnc.memberName(), "Ljava/lang/Object;");
+                    m.visitLdcInsn(uAnc.memberName());
+                    m.visitMethodInsn(
+                            INVOKESTATIC,
+                            CLASSES,
+                            "member",
+                            "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
+                            false);
+                    m.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
+                } else {
+                    m.visitInsn(ACONST_NULL);
+                }
+                m.visitVarInsn(ALOAD, 1);
+                List<HirParam> params = unbFn.params();
+                for (int i = 0; i < count; i++) {
+                    HirParam param = params.get(i);
+                    emitter.nominalTypes.emitAdaptBridgeArgAndRef(
+                            m,
+                            uSig,
+                            paramSlots,
+                            i,
+                            param.kind(),
+                            param.nominalDescriptor(),
+                            param.wideningRank(),
+                            writer);
+                }
+                m.visitMethodInsn(
+                        INVOKEVIRTUAL,
+                        name,
+                        unbFn.jvmMethodName() + "$spec",
+                        emitter.nominalTypes.methodSpecDescriptor(unbFn),
+                        false);
+                JvmNominalTypes.emitAdaptKindAndRef(
+                        m,
+                        unbFn.returnKind(),
+                        emitter.nominalTypes.resolvedReturnDesc(unbFn),
+                        uSig.returnKind(),
+                        emitter.nominalTypes.resolvedReturnDesc(uSig),
+                        writer);
+                m.visitInsn(returnInsn(uSig.returnKind()));
+                m.visitMaxs(0, 0);
+                m.visitEnd();
+            } else if (emitter.bridges.countDirectParentsWithUnboxedMethod(
+                            hierarchy, uAnc.memberName(), uAnc.descriptor())
+                    >= 2) {
+                MethodVisitor m =
+                        writer.visitMethod(
+                                ACC_PUBLIC | ACC_SYNTHETIC,
+                                bridgeMethodName(uAnc.bridgeKey()),
+                                uAnc.descriptor(),
+                                null,
+                                null);
+                m.visitCode();
+                emitter.bridges.emitUnboxedToBoxedForwarderBody(
+                        m,
+                        writer,
+                        name,
+                        false,
+                        uAnc.memberName(),
+                        uAnc.boxedSignature(),
+                        uAnc.companion());
+                m.visitMaxs(0, 0);
+                m.visitEnd();
+            }
         }
         if (!javaInterfaces.isEmpty()) {
             emitJavaInterfaceBridges(hierarchy, ancestors);
@@ -1528,417 +1617,15 @@ final class ClassGen {
         m.visitLabel(ok);
     }
 
-    private void isMemberDefinedMethod() {
-        MethodVisitor m =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_SYNTHETIC, "$babble$isDefined", "(I)Z", null, null);
-        m.visitCode();
-        Label fallback = new Label();
-        if (shape.memberCount() > 0) {
-            Label[] cases = new Label[shape.memberCount()];
-            for (int i = 0; i < cases.length; i++) {
-                cases[i] = new Label();
-            }
-            m.visitVarInsn(ILOAD, 1);
-            m.visitTableSwitchInsn(0, cases.length - 1, fallback, cases);
-            for (int i = 0; i < cases.length; i++) {
-                m.visitLabel(cases[i]);
-                int bit = primDefBits[i];
-                if (bit >= 0) {
-                    Label undef = new Label();
-                    m.visitVarInsn(ALOAD, 0);
-                    m.visitFieldInsn(GETFIELD, name, "$defined$" + (bit / 32), "I");
-                    ConstantPool.pushInt(m, 1 << (bit % 32));
-                    m.visitInsn(IAND);
-                    m.visitJumpInsn(IFEQ, undef);
-                    m.visitInsn(ICONST_1);
-                    m.visitInsn(IRETURN);
-                    m.visitLabel(undef);
-                    m.visitInsn(ICONST_0);
-                    m.visitInsn(IRETURN);
-                } else {
-                    m.visitInsn(ICONST_1);
-                    m.visitInsn(IRETURN);
-                }
-            }
-        }
-        m.visitLabel(fallback);
-        m.visitInsn(ICONST_1);
-        m.visitInsn(IRETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
-    }
-
     static void emitCompiledObjectFieldGetters(ClassWriter writer, String className) {
-        emitFieldGetter(
-                writer,
-                className,
-                "$babble$class",
-                "()L" + BABBLE_CLASS + ";",
-                "$babble$class",
-                "L" + BABBLE_CLASS + ";");
-        emitFieldGetter(
-                writer,
-                className,
-                "$babble$rt",
-                "()L" + SCRIPT_RUNTIME + ";",
-                "$babble$rt",
-                "L" + SCRIPT_RUNTIME + ";");
+        ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(writer, className);
     }
 
-    private static void emitFieldGetter(
-            ClassWriter writer,
-            String className,
-            String methodName,
-            String methodDesc,
-            String fieldName,
-            String fieldDesc) {
-        MethodVisitor mv =
-                writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, methodName, methodDesc, null, null);
-        markGenerated(mv);
-        mv.visitCode();
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitFieldInsn(GETFIELD, className, fieldName, fieldDesc);
-        mv.visitInsn(ARETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
-    }
-
-    /**
-     * {@code $m$<name>()}, for each method member: its value, the per-class constant or the
-     * instance's field. Other modules call methods through it, so that they do not depend on which
-     * of the two the class keeps.
-     */
     void emitMethodAccessors() {
-        for (int i = 0; i < shape.memberCount(); i++) {
-            if (!shape.isMethod(i)) {
-                continue;
-            }
-            MethodVisitor m =
-                    writer.visitMethod(
-                            ACC_PUBLIC | ACC_SYNTHETIC,
-                            methodAccessor(shape.member(i)),
-                            "()Ljava/lang/Object;",
-                            null,
-                            null);
-            m.visitCode();
-            m.visitVarInsn(ALOAD, 0);
-            loadMethodMember(m, i);
-            m.visitInsn(ARETURN);
-            m.visitMaxs(0, 0);
-            m.visitEnd();
-        }
-    }
-
-    private void memberTable(String method, String descriptor, boolean set) {
-        MethodVisitor m =
-                writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, method, descriptor, null, null);
-        m.visitCode();
-        Label fallback = new Label();
-        if (shape.memberCount() > 0) {
-            Label[] cases = new Label[shape.memberCount()];
-            for (int i = 0; i < cases.length; i++) {
-                cases[i] =
-                        (set && (isFinalField(i) || isStaticMethodMember(i)))
-                                ? fallback
-                                : new Label();
-            }
-            m.visitVarInsn(ILOAD, 1);
-            m.visitTableSwitchInsn(0, cases.length - 1, fallback, cases);
-            for (int i = 0; i < cases.length; i++) {
-                if (set && (isFinalField(i) || isStaticMethodMember(i))) {
-                    continue;
-                }
-                m.visitLabel(cases[i]);
-                if (!set && isStaticMethodMember(i)) {
-                    loadStaticMethodMember(m, i);
-                    m.visitInsn(ARETURN);
-                    continue;
-                }
-                PrimitiveKind mk = memberKinds[i];
-                String desc = fieldDescriptor(i);
-                if (set) {
-                    m.visitVarInsn(ALOAD, 0);
-                    m.visitVarInsn(ALOAD, 2);
-                    switch (mk) {
-                        case BYTE -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "byteValue", "()B", false);
-                        }
-                        case SHORT -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "shortValue", "()S", false);
-                        }
-                        case INT -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Integer");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false);
-                        }
-                        case LONG -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "longValue", "()J", false);
-                        }
-                        case FLOAT -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "floatValue", "()F", false);
-                        }
-                        case DOUBLE -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Number");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL, "java/lang/Number", "doubleValue", "()D", false);
-                        }
-                        case BOOL -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Boolean");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL,
-                                    "java/lang/Boolean",
-                                    "booleanValue",
-                                    "()Z",
-                                    false);
-                        }
-                        case CHAR -> {
-                            m.visitTypeInsn(CHECKCAST, "java/lang/Character");
-                            m.visitMethodInsn(
-                                    INVOKEVIRTUAL,
-                                    "java/lang/Character",
-                                    "charValue",
-                                    "()C",
-                                    false);
-                        }
-                        case NONE -> JvmNominalTypes.emitCastFromObjectIfNominal(m, desc);
-                    }
-                    m.visitFieldInsn(PUTFIELD, name, shape.member(i), desc);
-                    emitMarkDefined(m, 0, i);
-                    m.visitInsn(RETURN);
-                } else {
-                    if (primDefBits[i] >= 0) {
-                        Label undef = new Label();
-                        m.visitVarInsn(ALOAD, 0);
-                        m.visitFieldInsn(GETFIELD, name, "$defined$" + (primDefBits[i] / 32), "I");
-                        ConstantPool.pushInt(m, 1 << (primDefBits[i] % 32));
-                        m.visitInsn(IAND);
-                        m.visitJumpInsn(IFEQ, undef);
-                        m.visitVarInsn(ALOAD, 0);
-                        m.visitFieldInsn(GETFIELD, name, shape.member(i), desc);
-                        boxOn(m, mk);
-                        m.visitInsn(ARETURN);
-                        m.visitLabel(undef);
-                        m.visitFieldInsn(
-                                GETSTATIC,
-                                RUNTIME + "Undefined",
-                                "UNDEFINED",
-                                "L" + RUNTIME + "Undefined;");
-                        m.visitInsn(ARETURN);
-                    } else {
-                        m.visitVarInsn(ALOAD, 0);
-                        m.visitFieldInsn(GETFIELD, name, shape.member(i), desc);
-                        boxOn(m, mk);
-                        m.visitInsn(ARETURN);
-                    }
-                }
-            }
-        }
-        m.visitLabel(fallback);
-        if (set) {
-            m.visitInsn(RETURN);
-        } else {
-            m.visitInsn(ACONST_NULL);
-            m.visitInsn(ARETURN);
-        }
-        m.visitMaxs(0, 0);
-        m.visitEnd();
-    }
-
-    private void emitEqualsMethod() {
-        MethodVisitor m =
-                writer.visitMethod(ACC_PUBLIC, "equals", "(Ljava/lang/Object;)Z", null, null);
-        markGenerated(m);
-        m.visitCode();
-        m.visitVarInsn(ALOAD, 1);
-        m.visitMethodInsn(
-                INVOKESTATIC,
-                RUNTIME + "Values",
-                "fromJava",
-                "(Ljava/lang/Object;)Ljava/lang/Object;",
-                false);
-        m.visitVarInsn(ASTORE, 1);
-        if (!shape.isValue()) {
-            Label same = new Label();
-            m.visitVarInsn(ALOAD, 0);
-            m.visitVarInsn(ALOAD, 1);
-            m.visitJumpInsn(IF_ACMPEQ, same);
-            m.visitInsn(ICONST_0);
-            m.visitInsn(IRETURN);
-            m.visitLabel(same);
-            m.visitInsn(ICONST_1);
-            m.visitInsn(IRETURN);
-            m.visitMaxs(0, 0);
-            m.visitEnd();
-            return;
-        }
-        Label notSelf = new Label();
-        m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
-        m.visitJumpInsn(IF_ACMPNE, notSelf);
-        m.visitInsn(ICONST_1);
-        m.visitInsn(IRETURN);
-        m.visitLabel(notSelf);
-
-        Label falseLabel = new Label();
-        m.visitVarInsn(ALOAD, 1);
-        m.visitTypeInsn(INSTANCEOF, name);
-        m.visitJumpInsn(IFEQ, falseLabel);
-        m.visitVarInsn(ALOAD, 1);
-        m.visitTypeInsn(CHECKCAST, name);
-        m.visitVarInsn(ASTORE, 2);
-
-        m.visitVarInsn(ALOAD, 0);
-        m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-        m.visitVarInsn(ALOAD, 2);
-        m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-        m.visitJumpInsn(IF_ACMPNE, falseLabel);
-
-        for (int i = 0; i < shape.memberCount(); i++) {
-            if (shape.isMethod(i)) {
-                continue;
-            }
-            if (primDefBits[i] >= 0) {
-                m.visitVarInsn(ALOAD, 0);
-                ConstantPool.pushInt(m, i);
-                m.visitMethodInsn(
-                        INVOKEVIRTUAL, name, "$babble$field", "(I)Ljava/lang/Object;", false);
-                m.visitVarInsn(ALOAD, 2);
-                ConstantPool.pushInt(m, i);
-                m.visitMethodInsn(
-                        INVOKEVIRTUAL, name, "$babble$field", "(I)Ljava/lang/Object;", false);
-                m.visitMethodInsn(
-                        INVOKESTATIC,
-                        RUNTIME + "Operators",
-                        "structuralEqual",
-                        "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                        false);
-                m.visitJumpInsn(IFEQ, falseLabel);
-                continue;
-            }
-            String member = shape.member(i);
-            PrimitiveKind mk = memberKinds[i];
-            String desc = fieldDescriptor(i);
-            m.visitVarInsn(ALOAD, 0);
-            m.visitFieldInsn(GETFIELD, name, member, desc);
-            m.visitVarInsn(ALOAD, 2);
-            m.visitFieldInsn(GETFIELD, name, member, desc);
-            switch (mk) {
-                case BYTE, SHORT, INT, BOOL, CHAR -> m.visitJumpInsn(IF_ICMPNE, falseLabel);
-                case LONG -> {
-                    m.visitInsn(LCMP);
-                    m.visitJumpInsn(IFNE, falseLabel);
-                }
-                case FLOAT -> {
-                    m.visitMethodInsn(INVOKESTATIC, "java/lang/Float", "compare", "(FF)I", false);
-                    m.visitJumpInsn(IFNE, falseLabel);
-                }
-                case DOUBLE -> {
-                    m.visitMethodInsn(INVOKESTATIC, "java/lang/Double", "compare", "(DD)I", false);
-                    m.visitJumpInsn(IFNE, falseLabel);
-                }
-                case NONE -> {
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            RUNTIME + "Operators",
-                            "structuralEqual",
-                            "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                            false);
-                    m.visitJumpInsn(IFEQ, falseLabel);
-                }
-            }
-        }
-        m.visitInsn(ICONST_1);
-        m.visitInsn(IRETURN);
-
-        m.visitLabel(falseLabel);
-        m.visitInsn(ICONST_0);
-        m.visitInsn(IRETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
-    }
-
-    private void emitRecordHashCode() {
-        MethodVisitor m = writer.visitMethod(ACC_PUBLIC, "hashCode", "()I", null, null);
-        markGenerated(m);
-        m.visitCode();
-        m.visitInsn(ICONST_1);
-        for (int i = 0; i < shape.memberCount(); i++) {
-            if (shape.isMethod(i)) {
-                continue;
-            }
-            ConstantPool.pushInt(m, 31);
-            m.visitInsn(IMUL);
-            if (primDefBits[i] >= 0) {
-                m.visitVarInsn(ALOAD, 0);
-                ConstantPool.pushInt(m, i);
-                m.visitMethodInsn(
-                        INVOKEVIRTUAL, name, "$babble$field", "(I)Ljava/lang/Object;", false);
-                m.visitMethodInsn(
-                        INVOKESTATIC, RUNTIME + "Values", "hash", "(Ljava/lang/Object;)I", false);
-                m.visitInsn(IADD);
-                continue;
-            }
-            PrimitiveKind mk = memberKinds[i];
-            m.visitVarInsn(ALOAD, 0);
-            m.visitFieldInsn(GETFIELD, name, shape.member(i), fieldDescriptor(i));
-            switch (mk) {
-                case BYTE, SHORT, INT -> {
-                    m.visitInsn(I2L);
-                    m.visitMethodInsn(INVOKESTATIC, "java/lang/Long", "hashCode", "(J)I", false);
-                }
-                case LONG ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC, "java/lang/Long", "hashCode", "(J)I", false);
-                case BOOL ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC, "java/lang/Boolean", "hashCode", "(Z)I", false);
-                case CHAR ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC, "java/lang/Character", "hashCode", "(C)I", false);
-                case FLOAT -> {
-                    m.visitInsn(F2D);
-                    m.visitMethodInsn(INVOKESTATIC, RUNTIME + "Values", "hash", "(D)I", false);
-                }
-                case DOUBLE ->
-                        m.visitMethodInsn(INVOKESTATIC, RUNTIME + "Values", "hash", "(D)I", false);
-                case NONE ->
-                        m.visitMethodInsn(
-                                INVOKESTATIC,
-                                RUNTIME + "Values",
-                                "hash",
-                                "(Ljava/lang/Object;)I",
-                                false);
-            }
-            m.visitInsn(IADD);
-        }
-        m.visitInsn(IRETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        ClassRuntimeHooksGen.emitMethodAccessors(this);
     }
 
     void emitToStringMethod() {
-        MethodVisitor m =
-                writer.visitMethod(ACC_PUBLIC, "toString", "()Ljava/lang/String;", null, null);
-        markGenerated(m);
-        m.visitCode();
-        m.visitVarInsn(ALOAD, 0);
-        m.visitMethodInsn(
-                INVOKESTATIC,
-                BABBLE_OBJECTS,
-                "toString",
-                "(Ljava/lang/Object;)Ljava/lang/String;",
-                false);
-        m.visitInsn(ARETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
+        ClassRuntimeHooksGen.emitToStringMethod(writer, name);
     }
 }

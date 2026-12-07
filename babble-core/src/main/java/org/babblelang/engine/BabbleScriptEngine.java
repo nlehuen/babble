@@ -502,8 +502,22 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         /** The modules loaded so far, by key. */
         private final Map<String, Module> loaded = new HashMap<>();
 
+        private final Map<Class<?>, org.babblelang.runtime.jvm.BabbleClass> compiledClassInstances =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
         EvalModules(ScriptContext context) {
             this.context = context;
+        }
+
+        @Override
+        public void registerCompiledClass(
+                Class<?> jvmClass, org.babblelang.runtime.jvm.BabbleClass bc) {
+            compiledClassInstances.put(jvmClass, bc);
+        }
+
+        @Override
+        public org.babblelang.runtime.jvm.BabbleClass compiledClass(Class<?> jvmClass) {
+            return compiledClassInstances.get(jvmClass);
         }
 
         /**

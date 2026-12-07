@@ -245,6 +245,211 @@ final class BridgeHelpers {
         return result;
     }
 
+    record AncestorUnboxedMethod(
+            String memberName,
+            String bridgeKey,
+            String descriptor,
+            LoweringTargets.FunctionSignature boxedSignature,
+            LoweringTargets.UnboxedCompanionSpec companion) {}
+
+    boolean canResolveUnboxedRecords(LoweringTargets.UnboxedCompanionSpec comp) {
+        if (comp == null) {
+            return false;
+        }
+        for (LoweringTargets.UnboxParamLayout up : comp.paramLayouts()) {
+            if (up != null && !emitter.allClassJvmNames.containsKey(up.recordTypeId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    Map<String, AncestorUnboxedMethod> collectAncestorUnboxedMethods(
+            LoweringTargets.TypeHierarchyInfo hierarchy) {
+        Map<String, AncestorUnboxedMethod> result = new LinkedHashMap<>();
+        if (hierarchy == null) {
+            return result;
+        }
+        for (String ancId : hierarchy.allBabbleInterfaceIds()) {
+            if (!allInterfaceJvmNames.containsKey(ancId)) {
+                continue;
+            }
+            LoweringTargets.TypeHierarchyInfo ancInfo = module.typeHierarchy(ancId);
+            if (ancInfo == null) {
+                continue;
+            }
+            for (LoweringTargets.MemberSpec ancSpec : ancInfo.interfaceMembers().values()) {
+                LoweringTargets.UnboxedCompanionSpec comp = ancSpec.unboxedCompanion();
+                if (ancSpec.callable()
+                        && ancSpec.declaredSignature() != null
+                        && canResolveUnboxedRecords(comp)) {
+                    String bKey = ancSpec.name() + LoweringTargets.UnboxedCompanionSpec.SUFFIX;
+                    String desc = emitter.nominalTypes.bridgeDescriptor(comp.unboxedSignature());
+                    result.putIfAbsent(
+                            bKey + "\0" + desc,
+                            new AncestorUnboxedMethod(
+                                    ancSpec.name(), bKey, desc, ancSpec.declaredSignature(), comp));
+                }
+            }
+        }
+        return result;
+    }
+
+    private boolean specHasUnboxedMethod(
+            LoweringTargets.MemberSpec spec, String memberName, String descriptor) {
+        if (spec == null
+                || !spec.name().equals(memberName)
+                || !spec.callable()
+                || spec.unboxedCompanion() == null) {
+            return false;
+        }
+        return canResolveUnboxedRecords(spec.unboxedCompanion())
+                && emitter.nominalTypes
+                        .bridgeDescriptor(spec.unboxedCompanion().unboxedSignature())
+                        .equals(descriptor);
+    }
+
+    private boolean interfaceHasUnboxedMethod(
+            String ifaceId, String memberName, String descriptor) {
+        if (ifaceId == null || !allInterfaceJvmNames.containsKey(ifaceId)) {
+            return false;
+        }
+        LoweringTargets.TypeHierarchyInfo info = module.typeHierarchy(ifaceId);
+        if (info == null) {
+            return false;
+        }
+        if (specHasUnboxedMethod(info.interfaceMembers().get(memberName), memberName, descriptor)) {
+            return true;
+        }
+        for (String ancId : info.allBabbleInterfaceIds()) {
+            if (!allInterfaceJvmNames.containsKey(ancId)) {
+                continue;
+            }
+            LoweringTargets.TypeHierarchyInfo ancInfo = module.typeHierarchy(ancId);
+            if (ancInfo != null
+                    && specHasUnboxedMethod(
+                            ancInfo.interfaceMembers().get(memberName), memberName, descriptor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    int countDirectParentsWithUnboxedMethod(
+            LoweringTargets.TypeHierarchyInfo hierarchy, String memberName, String descriptor) {
+        if (hierarchy == null) {
+            return 0;
+        }
+        int count = 0;
+        for (LoweringTargets.ParentRef parent : hierarchy.directParents()) {
+            if (parent.babbleTypeId() != null
+                    && interfaceHasUnboxedMethod(parent.babbleTypeId(), memberName, descriptor)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    boolean emitUnboxedToBoxedForwarderBody(
+            MethodVisitor m,
+            ClassWriter writer,
+            String ownerInternalName,
+            boolean ownerIsInterface,
+            String memberName,
+            LoweringTargets.FunctionSignature boxedSig,
+            LoweringTargets.UnboxedCompanionSpec comp) {
+        if (!canResolveUnboxedRecords(comp)) {
+            return false;
+        }
+        LoweringTargets.FunctionSignature uSig = comp.unboxedSignature();
+        int[] flatSlots = JvmPrimitives.bridgeParamSlots(uSig);
+        m.visitVarInsn(ALOAD, 0);
+        m.visitVarInsn(ALOAD, 1);
+
+        int flatIdx = 0;
+        LoweringTargets.UnboxParamLayout[] layouts = comp.paramLayouts();
+        for (int i = 0; i < layouts.length; i++) {
+            LoweringTargets.UnboxParamLayout up = layouts[i];
+            if (up == null) {
+                PrimitiveKind uk = uSig.parameterKinds()[flatIdx];
+                JvmPrimitives.loadKindOn(m, uk, flatSlots[flatIdx]);
+                String fromDesc =
+                        emitter.nominalTypes.resolveParamOrReturnDesc(
+                                uk, uSig.parameterJvmDescriptor(flatIdx));
+                String toDesc =
+                        emitter.nominalTypes.resolveParamOrReturnDesc(
+                                boxedSig.parameterKinds()[i], boxedSig.parameterJvmDescriptor(i));
+                JvmNominalTypes.emitAdaptKindAndRef(
+                        m, uk, fromDesc, boxedSig.parameterKinds()[i], toDesc, writer);
+                flatIdx++;
+            } else {
+                String recJvm = emitter.allClassJvmNames.get(up.recordTypeId());
+                m.visitVarInsn(ALOAD, 1);
+                m.visitLdcInsn(org.objectweb.asm.Type.getObjectType(recJvm));
+                m.visitFieldInsn(
+                        GETSTATIC,
+                        recJvm,
+                        "$babble$class$static",
+                        "L" + JvmPrimitives.BABBLE_CLASS + ";");
+                m.visitMethodInsn(
+                        INVOKESTATIC,
+                        JvmPrimitives.SCRIPT_RUNTIME,
+                        "compiledClass",
+                        "(L"
+                                + JvmPrimitives.SCRIPT_RUNTIME
+                                + ";Ljava/lang/Class;L"
+                                + JvmPrimitives.BABBLE_CLASS
+                                + ";)L"
+                                + JvmPrimitives.BABBLE_CLASS
+                                + ";",
+                        false);
+                m.visitVarInsn(ALOAD, 1);
+                StringBuilder newDesc =
+                        new StringBuilder("(L")
+                                .append(JvmPrimitives.BABBLE_CLASS)
+                                .append(";L")
+                                .append(JvmPrimitives.SCRIPT_RUNTIME)
+                                .append(';');
+                for (int f = 0; f < up.fieldCount(); f++) {
+                    PrimitiveKind fk = up.fieldKinds()[f];
+                    JvmPrimitives.loadKindOn(m, fk, flatSlots[flatIdx++]);
+                    newDesc.append(JvmPrimitives.jvmDescriptor(fk));
+                }
+                if (up.hasCtorOptionalMask()) {
+                    m.visitInsn(ICONST_0);
+                    newDesc.append('I');
+                }
+                newDesc.append(")L").append(recJvm).append(';');
+                m.visitMethodInsn(INVOKESTATIC, recJvm, "$new", newDesc.toString(), false);
+                String toDesc =
+                        emitter.nominalTypes.resolveParamOrReturnDesc(
+                                boxedSig.parameterKinds()[i], boxedSig.parameterJvmDescriptor(i));
+                JvmNominalTypes.emitAdaptKindAndRef(
+                        m,
+                        PrimitiveKind.NONE,
+                        "L" + recJvm + ";",
+                        boxedSig.parameterKinds()[i],
+                        toDesc,
+                        writer);
+            }
+        }
+        m.visitMethodInsn(
+                ownerIsInterface ? INVOKEINTERFACE : INVOKEVIRTUAL,
+                ownerInternalName,
+                JvmPrimitives.bridgeMethodName(memberName),
+                emitter.nominalTypes.bridgeDescriptor(boxedSig),
+                ownerIsInterface);
+        JvmNominalTypes.emitAdaptKindAndRef(
+                m,
+                boxedSig.returnKind(),
+                emitter.nominalTypes.resolvedReturnDesc(boxedSig),
+                uSig.returnKind(),
+                emitter.nominalTypes.resolvedReturnDesc(uSig),
+                writer);
+        m.visitInsn(JvmPrimitives.returnInsn(uSig.returnKind()));
+        return true;
+    }
+
     void emitInheritedDefaultInvoke(
             MethodVisitor m,
             InheritedDefault def,

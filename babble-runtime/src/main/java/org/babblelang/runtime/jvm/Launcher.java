@@ -423,6 +423,8 @@ public final class Launcher {
         /** The script classes of the modules compiled while running, mapped to display names. */
         final Map<String, String> compiledClasses = new ConcurrentHashMap<>();
 
+        private final Map<Class<?>, BabbleClass> compiledClassInstances = new ConcurrentHashMap<>();
+
         private ModuleCompiler compiler;
         private boolean compilerLookedUp;
 
@@ -430,6 +432,16 @@ public final class Launcher {
             for (ProgramIndex.Entry entry : index.modules().values()) {
                 keysByName.put(entry.displayName(), entry.key());
             }
+        }
+
+        @Override
+        public void registerCompiledClass(Class<?> jvmClass, BabbleClass bc) {
+            compiledClassInstances.put(jvmClass, bc);
+        }
+
+        @Override
+        public BabbleClass compiledClass(Class<?> jvmClass) {
+            return compiledClassInstances.get(jvmClass);
         }
 
         @Override

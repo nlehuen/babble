@@ -26,6 +26,7 @@ import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.common.ClassShape;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
@@ -659,8 +660,10 @@ final class TypeHierarchyIndex {
     private static LoweringTargets.MemberSpec buildMemberSpec(
             String name, boolean hasDefault, boolean required, Type mt) {
         if (mt instanceof Type.Function fn) {
+            LoweringTargets.FunctionSignature sig = uninstantiatedSignature(fn);
+            LoweringTargets.UnboxedCompanionSpec companion = buildUnboxedCompanionSpec(fn, sig);
             return new LoweringTargets.MemberSpec(
-                    name, hasDefault, required, true, uninstantiatedSignature(fn));
+                    name, hasDefault, required, true, sig, List.of(), List.of(), companion);
         }
         if (mt instanceof Type.Overloaded ov) {
             List<LoweringTargets.FunctionSignature> sigs =
@@ -678,6 +681,108 @@ final class TypeHierarchyIndex {
                     name, hasDefault, required, false, null, List.copyOf(sigs), List.copyOf(keys));
         }
         return new LoweringTargets.MemberSpec(name, hasDefault, required, false, null);
+    }
+
+    private static LoweringTargets.UnboxedCompanionSpec buildUnboxedCompanionSpec(
+            Type.Function fn, LoweringTargets.FunctionSignature sig) {
+        if (fn == null
+                || sig == null
+                || sig.hasOptionalMask()
+                || sig.restIndex() >= 0
+                || !fn.typeParameters().isEmpty()
+                || fn.parameters().isEmpty()) {
+            return null;
+        }
+        List<Type.Parameter> params = fn.parameters();
+        LoweringTargets.UnboxParamLayout[] layouts =
+                new LoweringTargets.UnboxParamLayout[params.size()];
+        boolean anyUnboxed = false;
+        int flatCount = 0;
+        for (int i = 0; i < params.size(); i++) {
+            LoweringTargets.UnboxParamLayout layout = unboxLayoutForParam(params.get(i));
+            layouts[i] = layout;
+            if (layout != null) {
+                anyUnboxed = true;
+                flatCount += layout.fieldCount();
+            } else {
+                flatCount++;
+            }
+        }
+        if (!anyUnboxed || flatCount > 16) {
+            return null;
+        }
+        PrimitiveKind[] flatKinds = new PrimitiveKind[flatCount];
+        String[] flatDescs = new String[flatCount];
+        int slots = 2; // this, ScriptRuntime
+        int cursor = 0;
+        for (int i = 0; i < params.size(); i++) {
+            LoweringTargets.UnboxParamLayout layout = layouts[i];
+            if (layout != null) {
+                for (int f = 0; f < layout.fieldCount(); f++) {
+                    PrimitiveKind fk = layout.fieldKinds()[f];
+                    flatKinds[cursor] = fk;
+                    flatDescs[cursor] =
+                            org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(fk);
+                    slots += fk.slots();
+                    cursor++;
+                }
+            } else {
+                PrimitiveKind pk = sig.parameterKinds()[i];
+                flatKinds[cursor] = pk;
+                flatDescs[cursor] = sig.parameterJvmDescriptor(i);
+                slots += pk.slots();
+                cursor++;
+            }
+        }
+        if (slots > 200) {
+            return null;
+        }
+        LoweringTargets.FunctionSignature flatSig =
+                new LoweringTargets.FunctionSignature(
+                        flatKinds, sig.returnKind(), 0, -1, flatDescs, sig.returnJvmDescriptor());
+        return new LoweringTargets.UnboxedCompanionSpec(layouts, flatSig);
+    }
+
+    private static LoweringTargets.UnboxParamLayout unboxLayoutForParam(Type.Parameter param) {
+        if (param.optional() || param.rest()) {
+            return null;
+        }
+        Type pt = param.type();
+        if (pt == null || Type.containsNull(pt) || !(pt instanceof Type.Instance inst)) {
+            return null;
+        }
+        if (!inst.typeArguments().isEmpty()) {
+            return null;
+        }
+        TypeDescriptor rec = inst.descriptor();
+        if (rec == null
+                || rec.kind != ClassShape.Kind.VALUE_CLASS
+                || !rec.staticTopLevel
+                || !rec.fastRecord
+                || rec.fastCtors.isEmpty()) {
+            return null;
+        }
+        TypeDescriptor.FastCtor fc = rec.fastCtors.get(0);
+        if (fc == null || !fc.plain()) {
+            return null;
+        }
+        int n = fc.paramKinds().length;
+        if (n < 1 || n > 6 || rec.parameters.size() != n || rec.parameterMembers.size() != n) {
+            return null;
+        }
+        PrimitiveKind[] fieldKinds = fc.paramKinds();
+        for (int f = 0; f < n; f++) {
+            if (fieldKinds[f] == null || !fieldKinds[f].isPrimitive()) {
+                return null;
+            }
+        }
+        String[] fieldNames = rec.parameters.toArray(new String[0]);
+        int[] memberIndices = new int[n];
+        for (int f = 0; f < n; f++) {
+            memberIndices[f] = rec.parameterMembers.get(f);
+        }
+        return new LoweringTargets.UnboxParamLayout(
+                rec.id, fieldKinds, fieldNames, memberIndices, fc.optionalBits() != 0);
     }
 
     private static void collectJavaInterfaces(Class<?> javaIface, Set<Class<?>> out) {

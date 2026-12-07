@@ -454,6 +454,32 @@ public final class LoweringTargets {
 
     public record ParentRef(String babbleTypeId, Class<?> javaClass) {}
 
+    public record UnboxParamLayout(
+            String recordTypeId,
+            PrimitiveKind[] fieldKinds,
+            String[] fieldNames,
+            int[] memberIndices,
+            boolean hasCtorOptionalMask) {
+        public UnboxParamLayout {
+            fieldKinds = fieldKinds != null ? fieldKinds.clone() : new PrimitiveKind[0];
+            fieldNames = fieldNames != null ? fieldNames.clone() : new String[0];
+            memberIndices = memberIndices != null ? memberIndices.clone() : new int[0];
+        }
+
+        public int fieldCount() {
+            return fieldKinds.length;
+        }
+    }
+
+    public record UnboxedCompanionSpec(
+            UnboxParamLayout[] paramLayouts, FunctionSignature unboxedSignature) {
+        public static final String SUFFIX = "$u0";
+
+        public UnboxedCompanionSpec {
+            paramLayouts = paramLayouts != null ? paramLayouts.clone() : new UnboxParamLayout[0];
+        }
+    }
+
     public record MemberSpec(
             String name,
             boolean hasDefault,
@@ -461,14 +487,42 @@ public final class LoweringTargets {
             boolean callable,
             FunctionSignature declaredSignature,
             List<FunctionSignature> overloadSignatures,
-            List<String> overloadSignatureKeys) {
+            List<String> overloadSignatureKeys,
+            UnboxedCompanionSpec unboxedCompanion) {
         public MemberSpec(
                 String name,
                 boolean hasDefault,
                 boolean required,
                 boolean callable,
                 FunctionSignature declaredSignature) {
-            this(name, hasDefault, required, callable, declaredSignature, List.of(), List.of());
+            this(
+                    name,
+                    hasDefault,
+                    required,
+                    callable,
+                    declaredSignature,
+                    List.of(),
+                    List.of(),
+                    null);
+        }
+
+        public MemberSpec(
+                String name,
+                boolean hasDefault,
+                boolean required,
+                boolean callable,
+                FunctionSignature declaredSignature,
+                List<FunctionSignature> overloadSignatures,
+                List<String> overloadSignatureKeys) {
+            this(
+                    name,
+                    hasDefault,
+                    required,
+                    callable,
+                    declaredSignature,
+                    overloadSignatures,
+                    overloadSignatureKeys,
+                    null);
         }
 
         public boolean isOverloaded() {
