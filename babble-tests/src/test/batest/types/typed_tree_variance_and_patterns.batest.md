@@ -787,9 +787,9 @@ println(match x case def a: array(def h) then (1) else (0))
 
 ```babble
 def f = fn (x: any, fx: shared any, u: array of int | array of string): int -> (
-    def a = match x case is array(def h) then (1) else (0)
-    def b = match fx case is array(def h) then (2) else (0)
-    def c = match u case def w: array(def h) then (3) else (0)
+    def a = match x case is array(def _) then (1) else (0)
+    def b = match fx case is array(def _) then (2) else (0)
+    def c = match u case def _: array(def _) then (3) else (0)
     a + b + c
 )
 def ai = (array of int)(1)
@@ -888,7 +888,7 @@ println(match list(1) case is list("bad") then (1) else (0))
 def f = fn (u: list of int | string, fl: shared list of int, fa: shared any): int -> (
     def a = match u case is list(...def rest) then (rest.size()) case def s: string then (s.length())
     def b = match fl case is list(def h) then (h) else (0)
-    def c = match fa case is list(def h) then (1) else (0)
+    def c = match fa case is list(def _) then (1) else (0)
     a + b + c
 )
 println(f(list(1, 2), freeze(list(10)), freeze(list(5))))

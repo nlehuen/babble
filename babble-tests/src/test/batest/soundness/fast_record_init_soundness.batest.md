@@ -40,7 +40,7 @@ def ck = fn (tag: string, v: int): int -> ( assert(v > 0, tag); v )
 def R = record (a: int, b: int, c: int = ck("tdef", 0)) (
     def d: int = ck("body", this.a)
     init ( ck("pinit", this.a - 1) )
-    init (x: string, y: int = ck("ddef", 0)) -> (
+    init (_: string, y: int = ck("ddef", 0)) -> (
         def pre = ck("pre", y)
         this(ck("darg", pre), pre)
     )
@@ -108,7 +108,7 @@ body
 ```babble
 def R = record (a: double, b: int = (def t = 4; t + 1), ..., kw: double? = 2) (
     def s: double = ( def k = this.kw; this.a + this.b + (if k != null then ( k ) else ( 0.0 )) )
-    init (m: string, x: int, y: double? = 3) -> ( def f = fn () -> ( x + 10 ); this(kw: y, a: f()) )
+    init (_: string, x: int, y: double? = 3) -> ( def f = fn () -> ( x + 10 ); this(kw: y, a: f()) )
 )
 def c = R
 println("" + c("a", 2).s + "|" + c("a", 2, 4).s + "|" + c(1.5, kw: 5).s + "|" + R(3.0, 6).s)
@@ -123,7 +123,7 @@ println("" + c("a", 2).s + "|" + c("a", 2, 4).s + "|" + c(1.5, kw: 5).s + "|" + 
 ```babble
 def R = record (a: int, b: int) (
     def s: int = this.a + this.b
-    init (tag: string, xs: int...) -> ( var acc = 0; for v in xs then ( acc += v ); this(acc, 1) )
+    init (_: string, xs: int...) -> ( var acc = 0; for v in xs then ( acc += v ); this(acc, 1) )
     init (xs: list of int) -> ( this("s", xs.get(0), xs.get(1)) )
 )
 println("" + R(2, 3).s + "|" + R("k", 4, 5).s + "|" + R(list(6, 7)).s)

@@ -10,7 +10,7 @@ def sumQuot = fn (n: int, x: int): int -> (
         5 * n
     ) else (
         var s = 0
-        for i in 0..<n then (
+        for _ in 0..<n then (
             s += 100 // (x - 1)
         )
         s
@@ -29,7 +29,7 @@ fn sumQuot (n:int, x:int) -> int {pure unique}
     (block (*:int 5:int var(n)))
     (block
       (def s 0:int)
-      (for-range i ..< 0:int var(n)
+      (for-range _ ..< 0:int var(n)
         (block
           (set s += (//:int 100:int (-:int var(x) 1:int)))))
       var(s)))
@@ -42,7 +42,7 @@ fn sumQuot (n:int, x:int) -> int {pure unique}
     (*:int var(n) 5:int)
     (block
       (def s 0:int)
-      (for-range i ..< 0:int var(n)
+      (for-range _ ..< 0:int var(n)
         (block
           (set s += (//:int 100:int (-:int var(x) 1:int)))))
       var(s)))
@@ -57,7 +57,7 @@ fn sumQuot (n:int, x:int) -> int {pure unique}
       (def s 0:int)
       (block
         (def $licm0 (//:int 100:int (-:int var(x) 1:int)))
-        (for-range i ..< 0:int var(n)
+        (for-range _ ..< 0:int var(n)
           (block
             (set s += var($licm0)))))
       var(s)))
@@ -68,7 +68,7 @@ fn sumQuot (n:int, x:int) -> int {pure unique}
 ```babble
 def guardedLoop = fn (n: int, d: int): int -> (
     var s = 0
-    for i in 0..<n then (
+    for _ in 0..<n then (
         if d != 0 then (
             s += 100 // d
         )
@@ -83,7 +83,7 @@ assert(guardedLoop(5, 4) == 125)
 ;; hir -O0 fn=guardedLoop
 fn guardedLoop (n:int, d:int) -> int {pure unique}
   (def s 0:int)
-  (for-range i ..< 0:int var(n)
+  (for-range _ ..< 0:int var(n)
     (block
       (if (<>:bool var(d) 0:int) (box (block (set s += (//:int 100:int var(d))))))))
   var(s)
@@ -93,7 +93,7 @@ fn guardedLoop (n:int, d:int) -> int {pure unique}
 ;; hir -O1 fn=guardedLoop
 fn guardedLoop (n:int, d:int) -> int {pure unique}
   (def s 0:int)
-  (for-range i ..< 0:int var(n)
+  (for-range _ ..< 0:int var(n)
     (block
       (if (<>:bool var(d) 0:int) (box (set s += (//:int 100:int var(d)))))))
   var(s)
@@ -103,7 +103,7 @@ fn guardedLoop (n:int, d:int) -> int {pure unique}
 ;; hir -O2 fn=guardedLoop
 fn guardedLoop (n:int, d:int) -> int {pure unique}
   (def s 0:int)
-  (for-range i ..< 0:int var(n)
+  (for-range _ ..< 0:int var(n)
     (block
       (if (<>:bool var(d) 0:int) (box (set s += (//:int 100:int var(d)))))))
   var(s)
@@ -728,6 +728,11 @@ def checkNonNeg = fn (s: string, xs: array of int, x: int): bool -> (
     a and b and c
 )
 assert(checkNonNeg("abc", (array of int).of(1, 2), -5))
+```
+
+```stderr
+Warning: Redundant size comparison: s.length() is always >= 0
+Warning: Redundant size comparison: xs.size() is always >= 0
 ```
 
 ```hir

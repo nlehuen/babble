@@ -74,6 +74,10 @@ assert(not (d is Named))
 assert((i as string?) == null)
 ```
 
+```stderr
+Warning: Impossible type test: Disk? can never be Named
+```
+
 ## `as T` rejects null at runtime
 
 ```babble

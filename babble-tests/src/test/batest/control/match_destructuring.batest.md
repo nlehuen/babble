@@ -8,7 +8,7 @@ def Point = record (x: int, y: int) ()
 def Rect = record (origin: Point, w: int, h: int) ()
 def Box of T = record (value: T) ()
 def Pair of (A, B) = record (first: A, second: B) ()
-def Tag = class (id: int) ()
+def Tag = class (_: int) ()
 ```
 
 ## Positional record destructuring and wildcard
@@ -45,7 +45,7 @@ assert(f(Rect(Point(7, 8), 9, 10)) == "7:9")
 def f = fn (v: Point | int): string -> (
     match v
     case def p: Point(def x, def y) if x > y then ("" + p.x + ">" + y)
-    case def p: Point(def x, def y) then ("" + p.y + ">=" + x)
+    case def p: Point(def x, def _) then ("" + p.y + ">=" + x)
     case def n: int then ("n:" + n)
 )
 assert(f(Point(5, 2)) == "5>2" and f(Point(1, 4)) == "4>=1" and f(9) == "n:9")
@@ -97,7 +97,7 @@ assert(f(list(0, 9, 8)) == "z:9" and f(list(1, 2, 3, 4)) == "1+3")
 ```babble
 def xs = list(10, 20, 30)
 def tail = match xs
-case is list(def h, ...def t) then (
+case is list(def _, ...def t) then (
     t.add(99)
     t
 )
@@ -142,7 +142,7 @@ assert(inspect(list(99)) == "l:99" and inspect(123) == "o")
 def g = fn (v: array of int): string -> (
     match v
     case is array of int(0, def b) then ("z:" + b)
-    case is array of int(def a, def b) then ("p:" + a)
+    case is array of int(def a, def _) then ("p:" + a)
     else ("o")
 )
 assert(g(array of int.of(0, 5)) == "z:5" and g(array of int.of(1, 5)) == "p:1")
@@ -259,7 +259,7 @@ else (0)
 
 ```babble
 def f = fn (xs: list of int): string -> (
-    match xs case is list(def a, def b, ...) then ( "two+" ) case is list(def a) then ( "one" ) else ( "other" )
+    match xs case is list(def _, def _, ...) then ( "two+" ) case is list(def _) then ( "one" ) else ( "other" )
 )
 println(f(list(1)) + f(list(1, 2, 3)) + f(list()))
 ```
@@ -272,7 +272,7 @@ onetwo+other
 
 ```babble
 def f = fn (xs: array of int): string -> (
-    match xs case is array(def a, def b) then ( "two" ) case is array(def a, ...) then ( "one+" ) else ( "none" )
+    match xs case is array(def _, def _) then ( "two" ) case is array(def _, ...) then ( "one+" ) else ( "none" )
 )
 println(f((array of int).of(1)) + f((array of int).of(1, 2)) + f((array of int).of()))
 ```
@@ -421,7 +421,7 @@ Impossible pattern: int cannot match is array of int
 ```babble
 def hasHead = fn (x: any): int -> (
     match x
-        case is array(def a, ...) then (1)
+        case is array(def _, ...) then (1)
         else (0)
 )
 assert(hasHead((array of int).of(10, 20, 30)) == 1 and hasHead(42) == 0)

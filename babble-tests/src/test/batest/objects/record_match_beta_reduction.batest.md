@@ -18,7 +18,7 @@ def f = fn (a: int, b: double, anyV: any?): double -> (
         case 1 then (1.0)
         case is string then (2.0)
         case is Other(def v) then (double(v))
-        case is tuple(def u, def v) then (4.0)
+        case is tuple(def _, def _) then (4.0)
         case is Pt(def x, def y) then (x + y)
         else (9.0)
 )
@@ -30,7 +30,7 @@ assert(f(2, 3.5, null) == 5.5)
 ```babble
 def f = fn (a: int, b: double, u: any?): double -> (
     def r1 = match (def t = a + 1; Pt(t, b)) case is Pt(def x, _) then (double(x))
-    def r2 = match (if true then (Pt(a, b)) else (u)) case def s: string then (0) case null | 1 then (0) case is Pt then (10) else (2)
+    def r2 = match (if true then (Pt(a, b)) else (u)) case def _: string then (0) case null | 1 then (0) case is Pt then (10) else (2)
     r1 + r2
 )
 assert(f(2, 3.5, null) == 13.0)
@@ -61,7 +61,7 @@ assert(f(3, 1.0, null) == 7)
 
 ```babble
 def f = fn (a: int, b: double): int -> (
-    match Pt(a, b) case is Pt(0, def y) then (0) case is Pt(def x, def y) if x > 0 then (x) else (0)
+    match Pt(a, b) case is Pt(0, def _) then (0) case is Pt(def x, def _) if x > 0 then (x) else (0)
 )
 assert(f(3, 1.0) == 3 and f(0, 1.0) == 0)
 ```

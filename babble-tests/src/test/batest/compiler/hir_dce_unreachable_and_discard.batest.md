@@ -33,6 +33,10 @@ def run = fn io (): int -> (
 assert(run() == 8 and log.toString() == "A")
 ```
 
+```stderr
+Warning: Unreachable statement after diverging control flow
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run () -> int {io}
@@ -72,6 +76,11 @@ def run = fn io (xs: list of int): int -> (
     total
 )
 assert(run(list(-1, 2, 5, 20, 99)) == 7 and log.toString() == "")
+```
+
+```stderr
+Warning: Unreachable statement after diverging control flow
+Warning: Unreachable statement after diverging control flow
 ```
 
 ```hir
@@ -127,6 +136,14 @@ def run = fn (x: int): int -> (
 assert(run(4) == 5)
 ```
 
+```stderr
+Warning: Unused local variable 'd1'
+Warning: Unused function 'd2'
+Warning: Unused local variable 'd3'
+Warning: Unused local variable 'd4'
+Warning: Unused local variable 'd5'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (x:int) -> int {pure unique}
@@ -164,6 +181,11 @@ def run = fn (xs: list of int, p: int): int -> (
   xs.size()
 )
 assert(run(list(1, 2, 3), 4) == 3)
+```
+
+```stderr
+Warning: Unused local variable 'deadSum'
+Warning: Unused local variable 'deadBlk'
 ```
 
 ```hir
@@ -216,6 +238,11 @@ def run = fn (b: mut Box, xs: list of int): int -> (
 assert(run(Box(0), list(1, 2)) == 1)
 ```
 
+```stderr
+Warning: Unused local variable 'd1'
+Warning: Unused local variable 'd2'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (b:obj, xs:obj) -> int {unique}
@@ -265,6 +292,13 @@ def ClsDef = class (def x: int = (def d = 1; 2 + 3)) ()
 assert(fnDef() == 10 and ClsDef().x == 5)
 ```
 
+```stderr
+Warning: Unused local variable 'd'
+Warning: Unused local variable 'e'
+Warning: Unused local variable 'unused'
+Warning: Unused local variable 'd'
+```
+
 ```hir
 ;; hir -O0 fn=fnDef
 fn fnDef (a:int=(block
@@ -297,6 +331,10 @@ def afterThrow = fn io (b: bool): int -> (
     1
 )
 assert(afterThrow(false) == 1 and (try (afterThrow(true)) catch: exception then (9)) == 9 and log.toString() == "")
+```
+
+```stderr
+Warning: Unreachable statement after diverging control flow
 ```
 
 ```hir

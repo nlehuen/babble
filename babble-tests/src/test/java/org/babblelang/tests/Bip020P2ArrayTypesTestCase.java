@@ -143,7 +143,7 @@ public class Bip020P2ArrayTypesTestCase {
                 def testAlias = fn (xs: array of Circle, sn: array of (Shape & Named)): int -> (
                     acceptAnyBorrow(sn)
                 )
-                assert(both != null and bothPrim != null)
+                assert(same(both, parts) and same(bothPrim, chars))
                 assert(takeAny(parts) and takeAny(chars))
                 parts.size() + chars.size()
                 """;

@@ -52,6 +52,10 @@ def f = fn (n: int): int -> (
 assert(f(3) == 3)
 ```
 
+```stderr
+Warning: Unused local variable 'unused'
+```
+
 ```hir
 ;; hir -O0 fn=f
 fn f (n:int) -> int {nothrow unique}
@@ -234,6 +238,10 @@ def f = fn (n: int): int -> (
 assert(f(4) == 4)
 ```
 
+```stderr
+Warning: Unused local variable 'r'
+```
+
 ```hir
 ;; hir -O0 fn=f
 fn f (n:int) -> int {nothrow idempotent monotone injective unique}
@@ -272,6 +280,11 @@ def f = fn (n: int): int -> (
     n
 )
 assert(f(4) == 4)
+```
+
+```stderr
+Warning: Unreachable statement after diverging control flow
+Warning: Unused local variable 'r'
 ```
 
 ```hir

@@ -122,7 +122,8 @@ def i1 = java.lang.Integer.valueOf(3)
 def i2 = java.lang.Integer.valueOf(5)
 assert(i1 < i2)
 assert(i1 + i2 == 8)
-assert(not (1 == true))
+def oneAny: any = 1
+assert(not (oneAny == true))
 ```
 
 ## Error: Bad().plus is not callable

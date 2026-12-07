@@ -7,8 +7,8 @@ References: `BIP001` (runtime collections & arrays), `BIP008` (strict typing & c
 def dyn = fn (v: any?): any? -> ( v )
 def ju = import("java.util")
 def _c = java.lang.Class.forName
-def coerceM of T = fn io (x: mut shared any?): T -> ( def l: mut shared ju.List of T = ju.ArrayList(); _c("java.util.List").getMethod("add", _c("java.lang.Object"))!.invoke(l, x); l.get(0) )
-def coerce of T = fn io (x: shared any?): T -> ( coerceM of (list of T)(list(x)).get(0) )
+def coerceM of _T = fn io (x: mut shared any?): _T -> ( def l: mut shared ju.List of _T = ju.ArrayList(); _c("java.util.List").getMethod("add", _c("java.lang.Object"))!.invoke(l, x); l.get(0) )
+def coerce of _T = fn io (x: shared any?): _T -> ( coerceM of (list of _T)(list(x)).get(0) )
 def Box = class (def x: int) ()
 def Key = class (def k: int) implements java.lang.Comparable of Key (
     def compareTo = fn (o: Key): int -> ( this.k - o.k )
@@ -35,7 +35,7 @@ assert(ls.get(0) == 1L and ls.get(1) == 2L)
 def a = (array of int).of(10, 20)
 def toStr = a.toString
 def getCls = a.getClass
-assert(toStr() == "[10, 20]" and getCls() != null)
+assert(toStr() == "[10, 20]" and not same(getCls(), null))
 ```
 
 ## Storing Integer into string array throws ArrayStoreException

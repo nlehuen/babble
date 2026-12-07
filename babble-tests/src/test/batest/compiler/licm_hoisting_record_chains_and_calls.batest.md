@@ -1,16 +1,16 @@
 # LICM Hoisting: Record Chains and Non-Inlineable Calls
 
 References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
-Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
+try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigByte = fn nothrow (x: byte): byte -> (return x; x)
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def bigFloat = fn nothrow (x: float): float -> (return x; x)
-def bigSink = fn nothrow (x: double): double -> (return x; x)
-def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); return s; s)
-def nonPureThrow = fn (x: int): double -> (def q = 10 / x; return double(q); double(q))
+def bigByte = fn nothrow (x: byte): byte -> (try (x) finally ())
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def bigFloat = fn nothrow (x: float): float -> (try (x) finally ())
+def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
+def bigImpl = fn (x: double): double -> (def s = java.lang.Math.sin(x); try (s) finally ())
+def nonPureThrow = fn (x: int): double -> (def q = 10 / x; try (double(q)) finally ())
 ```
 
 ## Record-based LICM: String chain, As, and DIV
@@ -87,6 +87,10 @@ def RV = record (a: byte, i: int, f: bool) (
 assert(RV(byte(2), 3, true).run(2) == 6.0)
 ```
 
+```stderr
+Warning: Add explicit parentheses to clarify precedence between 'and' and 'or'
+```
+
 ```hir
 ;; hir -O0 fn=RV.run
 fn RV.run (n:int) -> double {pure unique}
@@ -141,7 +145,7 @@ fn RV.run (n:int) -> double {pure unique}
 ## Non-inlineable DirectBabbleCall hoisting: implicit return, optional param, and local fn alias
 
 ```babble
-def bigOpt = fn nothrow (x: double?): double -> (def r = if x == null then (0.0) else (1.0); return r; r)
+def bigOpt = fn nothrow (x: double?): double -> (def r = if x == null then (0.0) else (1.0); try (r) finally ())
 def run = fn (d: double, f: bool): double -> (
   var a = 0.0; def loc = bigSink; var k = 0
   while k < 2 then (a += bigImpl(d) + bigSink((-d) + (if f then (1.0) else (2.0))) + bigOpt(if f then (d)) + loc(d); k += 1); a
@@ -192,7 +196,10 @@ fn run (d:double, f:bool) -> double {nothrow unique}
   (def loc name(bigSink))
   (def k 0:int)
   (block
-    (def $licm0 (jcall Math.sin var(d)))
+    (def $licm0
+      (block
+        (def s (jcall Math.sin var(d)))
+        var(s)))
     (while (<:bool var(k) 2:int)
       (block
         (set a += (+:double (+:double (+:double var($licm0) (block
@@ -208,8 +215,8 @@ fn run (d:double, f:bool) -> double {nothrow unique}
 ## Hoisting widened non-inlineable calls passed to multi-arg functions (short/int)
 
 ```babble
-def tS = fn nothrow (m: bool, v: short): int -> (def r = if m then (int(v)) else (0); return r; r)
-def tI = fn nothrow (m: bool, v: int): int -> (def r = if m then (v) else (0); return r; r)
+def tS = fn nothrow (m: bool, v: short): int -> (def r = if m then (int(v)) else (0); try (r) finally ())
+def tI = fn nothrow (m: bool, v: int): int -> (def r = if m then (v) else (0); try (r) finally ())
 def run = fn (b: byte): int -> (
   var a = 0; var mf = true; var k = 0
   while k < 2 then (a += tS(mf, bigByte(b)) + tI(mf, bigByte(b)); mf = not mf; k += 1); a
@@ -277,7 +284,7 @@ fn run (b:byte) -> int {nothrow unique}
 ## Hoisting widened non-inlineable calls passed to multi-arg functions (long) and mixed with mutated long
 
 ```babble
-def tL = fn nothrow (m: bool, v: long): long -> (def r = if m then (v) else (0L); return r; r)
+def tL = fn nothrow (m: bool, v: long): long -> (def r = if m then (v) else (0L); try (r) finally ())
 def run = fn (i: int): long -> (
   var a = 0L; var mf = true; var ml = 1L; var k = 0
   while k < 2 then (a += tL(mf, bigInt(i)) + (ml + bigInt(i)); mf = not mf; ml += 1L; k += 1); a

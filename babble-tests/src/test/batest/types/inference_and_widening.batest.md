@@ -73,6 +73,11 @@ def w2 = pickEarly(true)
 assert(w2 is double and w2 + w2 == 2.0)
 ```
 
+```stderr
+Warning: Redundant type test: double is always double
+Warning: Redundant type test: double is always double
+```
+
 ## Reassignment widening from null to int? and double?
 
 ```babble

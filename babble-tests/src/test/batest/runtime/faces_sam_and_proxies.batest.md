@@ -111,7 +111,7 @@ assert(Demo.invokeVarArgsSink(OvArr(), 4, 5) == 2)
 def C1 = class () implements tests.JavaClassDemo.StringCriterion (
     def test = overload (
         fn (x: any?): bool -> ( false ),
-        fn (s: java.lang.CharSequence): bool -> ( s != null ),
+        fn (s: java.lang.CharSequence): bool -> ( not same(s, null) ),
         fn (s: string): bool -> ( s == "ok" )
     )
 )

@@ -100,6 +100,10 @@ def wrapper = fn (x: int): int -> (
 wrapper(0)
 ```
 
+```stderr
+Warning: Variable 'cleaned' is assigned or updated, but its value is never read
+```
+
 ```error
 boom
 ```

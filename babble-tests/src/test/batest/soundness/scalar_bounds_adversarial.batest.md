@@ -126,6 +126,10 @@ def checkSeq = fn (cs: java.lang.CharSequence): int -> (
 assert(checkSeq(BadSeq()) == 42)
 ```
 
+```stderr
+Warning: Impossible size comparison: cs.length() is never < 0
+```
+
 ## Hole under constant multiplication wraps on INT_MIN and LONG_MIN
 
 ```babble
@@ -142,12 +146,12 @@ assert(mhI(-2147483648) == 1 and mhI(-2147483645) == 10 and mhL(-922337203685477
 ```babble
 def eRet = fn (n: int, d: int): int -> (
     var s = 0
-    for i in 0..<n then (if d == 0 then (return 42); s += 100 // d)
+    for _ in 0..<n then (if d == 0 then (return 42); s += 100 // d)
     s
 )
 def eBrk = fn (n: int, d: int): int -> (
     var s = 0
-    for i in 0..<n then (if d == 0 then (break); s += 100 // d)
+    for _ in 0..<n then (if d == 0 then (break); s += 100 // d)
     s
 )
 assert(eRet(0, 0) == 0 and eRet(5, 0) == 42 and eRet(3, 5) == 60)
@@ -159,7 +163,7 @@ assert(eBrk(0, 0) == 0 and eBrk(5, 0) == 0 and eBrk(3, 5) == 60)
 ```babble
 def throwGuard = fn (n: int, d: int): int -> (
     var s = 0
-    for i in 0..<n then (
+    for _ in 0..<n then (
         if d == 0 then (throw java.lang.RuntimeException("boom"))
         s += 100 // d
     )
@@ -178,7 +182,7 @@ java.lang.RuntimeException: boom
 ```babble
 def logicLoop = fn (n: int, d: int): int -> (
     var s = 0
-    for i in 0..<n then (
+    for _ in 0..<n then (
         if d != 0 and (100 // d) > 0 then (s += 1)
         if d == 0 or (100 // d) > 0 then (s += 10)
     )
@@ -194,7 +198,7 @@ def tryDivCatch = fn (d: int): int -> (
     var r = 0
     try (
         r = 100 // d
-    ) catch e: java.lang.Exception then (
+    ) catch _: java.lang.Exception then (
         r = if d == 0 then (42) else (-1)
     )
     r
@@ -226,6 +230,10 @@ def tryRet = fn (x: int): int -> (
 assert(recNeg(2) < 0 and recNeg(2) == -3 and tryRet(0) < 0)
 ```
 
+```stderr
+Warning: Variable 'side' is assigned or updated, but its value is never read
+```
+
 ## Local aliased array mutation prevents LICM hoisting of proven-in-bounds array read
 
 ```babble
@@ -246,7 +254,7 @@ assert(aliasHoistLocal(1, 3) == 23)
 ```babble
 def extremeStep = fn (): int -> (
     var s = 0
-    for i in (2147483640..2147483647).step(3) then (s += 1)
+    for _ in (2147483640..2147483647).step(3) then (s += 1)
     def c2 = ((-9223372036854775807L - 1L)..5L).step(2L).contains(0L)
     def c3 = ((-9223372036854775807L - 1L)..5L).step(3L).contains(0L)
     s + (if c2 then (10) else (0)) + (if c3 then (100) else (0))
@@ -549,12 +557,17 @@ assert(longMod() == 30L)
 ```babble
 def f = fn (): int -> (
     var x = 0
-    try (def _ = 100 // (x = 42; 0)) catch e: java.lang.Exception then ()
+    try (def _ = 100 // (x = 42; 0)) catch _: java.lang.Exception then ()
     var y = 0
-    try (def _ = 100 mod (y = 7; 0)) catch e: java.lang.Exception then ()
+    try (def _ = 100 mod (y = 7; 0)) catch _: java.lang.Exception then ()
     x + y
 )
 println(f())
+```
+
+```stderr
+Warning: Empty 'catch' block silently swallows exceptions
+Warning: Empty 'catch' block silently swallows exceptions
 ```
 
 ```stdout
@@ -574,7 +587,7 @@ export def staleRangeArr = fn (n: int, i: int): int -> (
     ) else (0)
 )
 try (println("RES:" + staleRangeArr(5, 3)))
-catch e: java.lang.Exception then (println("CAUGHT"))
+catch _: java.lang.Exception then (println("CAUGHT"))
 ```
 
 ```stdout
@@ -589,7 +602,7 @@ export def test = fn (flag: bool): int -> (
     def big = (array of int).of(1, 2, 3, 4, 5)
     if flag then ( a.get((a = big; 3)) ) else ( 0 )
 )
-var f = true
+def f = true
 println(test(f))
 ```
 

@@ -26,11 +26,13 @@ final class DiagnosticSink {
     final NavigableSet<TypeChecker.Diagnostic> diagnostics = new TreeSet<>(ORDER);
     final Set<TypeChecker.Diagnostic> effectDiagnostics = new TreeSet<>(ORDER);
     final Set<TypeChecker.Diagnostic> warnings = new TreeSet<>(ORDER);
+    final Set<TypeChecker.Diagnostic> postTypingWarnings = new TreeSet<>(ORDER);
     final List<TypeChecker.Diagnostic> demoteDiagnostics = new ArrayList<>();
 
     void clearWalkDiagnostics() {
         diagnostics.clear();
         warnings.clear();
+        postTypingWarnings.clear();
     }
 
     void addDiagnostic(int line, int column, String message) {
@@ -62,6 +64,13 @@ final class DiagnosticSink {
     void addWarning(Diagnostic structured) {
         SourceSpan sp = structured.primarySpan();
         warnings.add(
+                new TypeChecker.Diagnostic(
+                        sp.line(), sp.column(), structured.message(), structured));
+    }
+
+    void addPostTypingWarning(Diagnostic structured) {
+        SourceSpan sp = structured.primarySpan();
+        postTypingWarnings.add(
                 new TypeChecker.Diagnostic(
                         sp.line(), sp.column(), structured.message(), structured));
     }
@@ -105,6 +114,38 @@ final class DiagnosticSink {
                                     Severity.ERROR,
                                     sourceName);
             analysis.addStructuredDiagnostic(structured);
+        }
+    }
+
+    void publishPostTypingWarningsTo(ScopeAnalysis analysis) {
+        if (postTypingWarnings.isEmpty()) {
+            return;
+        }
+        boolean hadPriorWarnings = !analysis.warnings().isEmpty();
+        String sourceName = analysis.sourceName();
+        for (TypeChecker.Diagnostic warning : postTypingWarnings) {
+            analysis.warn(warning.message(), warning.line(), warning.column());
+            Diagnostic structured =
+                    warning.structured() != null
+                            ? warning.structured()
+                            : DiagnosticHints.spanDiagnostic(
+                                    warning.message(),
+                                    SourceSpan.point(sourceName, warning.line(), warning.column()),
+                                    Severity.WARNING,
+                                    sourceName);
+            analysis.addStructuredDiagnostic(structured);
+        }
+        if (hadPriorWarnings) {
+            analysis.warnings()
+                    .sort(
+                            Comparator.comparingInt(ScopeAnalysis.Warning::line)
+                                    .thenComparingInt(ScopeAnalysis.Warning::column)
+                                    .thenComparing(ScopeAnalysis.Warning::message));
+            analysis.structuredWarnings()
+                    .sort(
+                            Comparator.comparingInt((Diagnostic d) -> d.primarySpan().line())
+                                    .thenComparingInt(d -> d.primarySpan().column())
+                                    .thenComparing(Diagnostic::message));
         }
     }
 

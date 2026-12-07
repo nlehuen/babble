@@ -94,7 +94,7 @@ def Scan1 = class () (
     def run = fn io (): int -> (
         def ub = java.lang.Character.UnicodeBlock.of('A')
         def p = java.awt.Point(3, 4); p.x = 5
-        def t = try (may(false) + p.x + p.y) catch e then (0) finally (p.y = 6)
+        def t = try (may(false) + p.x + p.y) catch _ then (0) finally (p.y = 6)
         t + (if ub != null then (1) else (0))
     )
 )

@@ -289,7 +289,7 @@ def loopAppend = fn (xs: list of int, ys: mut list of int) -> (
 )
 var g = list(1, 2)
 def getG = fn io (): mut list of int -> (g)
-def threw = try (loopAppend(getG(), getG()); false) catch e: java.util.ConcurrentModificationException then (true)
+def threw = try (loopAppend(getG(), getG()); false) catch _: java.util.ConcurrentModificationException then (true)
 assert(threw)
 ```
 
@@ -302,7 +302,7 @@ def loopPair = fn (p: mut ListPair) -> (
     for x in p.a then (p.b.add(x))
 )
 def xs = list(1, 2)
-def threw = try (loopPair(ListPair(xs, xs)); false) catch e: java.util.ConcurrentModificationException then (true)
+def threw = try (loopPair(ListPair(xs, xs)); false) catch _: java.util.ConcurrentModificationException then (true)
 assert(threw)
 ```
 
@@ -317,7 +317,7 @@ def bad = fn io () -> (
     def ys = leaked!
     for x in xs then (ys.add(x))
 )
-def threw = try (bad(); false) catch e: java.util.ConcurrentModificationException then (true)
+def threw = try (bad(); false) catch _: java.util.ConcurrentModificationException then (true)
 assert(threw)
 ```
 
@@ -342,7 +342,7 @@ def Bag = class () (
     def count = fn (): int -> (this.items.size())
 )
 def fill = fn (bag: mut Bag, b: shared Box): int -> (
-    for i in 0..<3 then (bag.add(b))
+    for _ in 0..<3 then (bag.add(b))
     bag.count()
 )
 assert(fill(Bag(), Box(1)) == 3)

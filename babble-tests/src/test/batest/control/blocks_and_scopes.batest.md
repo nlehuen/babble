@@ -106,7 +106,7 @@ assert(c == 3)
 
 ```babble
 def f: fn (a: int = ..., ..., b: int): int = fn (a: int = 1, ..., b: int): int -> ( a + b )
-def g: fn (xs: int?...): int = fn (xs: int?...): int -> ( var n = 0; for x in xs then ( n += 1 ); n )
+def g: fn (xs: int?...): int = fn (xs: int?...): int -> ( var n = 0; for _ in xs then ( n += 1 ); n )
 assert(f(b: 4) == 5 and g(1, null) == 2)
 ```
 

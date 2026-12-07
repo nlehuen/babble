@@ -322,6 +322,11 @@ def run = fn (k: int): int -> (
 assert(run(0) == 3 and run(1) == 7 and run(2) == 30)
 ```
 
+```stderr
+Warning: Unused catch variable 'e'
+Warning: Unused catch variable 'e'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (k:int) -> int {pure unique}

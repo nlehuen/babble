@@ -225,7 +225,7 @@ def nan = 0.0 / 0.0
 assert(tuple(1.0) < tuple(nan) and tuple(nan).compareTo(tuple(nan)) == 0)
 assert(tuple(nan) == tuple(nan) and same(tuple(nan), tuple(nan)))
 assert(tuple(-0.0) != tuple(0.0) and not same(tuple(-0.0), tuple(0.0)))
-assert(tuple(1) == tuple(1l) and tuple(1) == tuple(1.0) and tuple(1) < tuple(1.5))
+assert(tuple(1) == tuple(1L) and tuple(1) == tuple(1.0) and tuple(1) < tuple(1.5))
 assert(tuple(1, 2) < tuple(1, 2, 0) and tuple() < tuple(0))
 ```
 
@@ -275,5 +275,5 @@ assert(add2(...tuple(bump(3), bump(4))) == 34 and hits == 4)
 def m = func.memo(fn (x: int): int -> (x * x))
 var s = 0
 for i in 0..<5 then (s += m(i))
-assert(s == 30 and (try (tuple(1, 2).get(s); "bad") catch e then ("oob")) == "oob")
+assert(s == 30 and (try (tuple(1, 2).get(s); "bad") catch _ then ("oob")) == "oob")
 ```

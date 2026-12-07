@@ -50,7 +50,7 @@ assert(topD == 7.0 and Box().initD == 2.0 and sh == 22L and neg == -8 and guard(
 def may = fn (f: bool): int -> (if f then (throw exception("e")) else (3))
 def f = fn (k: int): double -> (
     if k < 0 then (return k)
-    def t: double = try (may(false)) catch e then (1)
+    def t: double = try (may(false)) catch _ then (1)
     def m: double = match k case 0 then (1) else (k)
     var s = 0
     for i in byte(0)..short(3) then (s += i)

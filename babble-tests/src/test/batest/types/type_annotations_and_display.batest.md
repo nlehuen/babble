@@ -5,7 +5,7 @@ References: `BIP008` (typing), `BIP012` (`of` syntax), `BIP022` (intersections),
 ```babble
 ;; babble module=arr_mod.ba
 export def ArrAlias of T = type array of T
-export def BoxArr of T = class (items: array of T) ()
+export def BoxArr of T = class (_: array of T) ()
 export def notAType = 42
 ```
 
@@ -255,6 +255,10 @@ def aStrN: any = (array of string?).of("a", null)
 def aAnyN: any = (array of any?).of(1, null)
 assert((a is ArrT of int) and (a is m.ArrAlias of int) and (aIntN is array of int?) and
     (aStrN is array of string?) and (aAnyN is array of any?))
+```
+
+```stderr
+Warning: Redundant type test: array of int is always array of int
 ```
 
 ## Reified nullable Java List and nested nullable string array is checks
@@ -525,7 +529,7 @@ f
 ## TypeDisplay renders nullable rest parameter function result
 
 ```babble
-def f = fn (a: int?...): int -> ( var n = 0; for x in a then ( n += 1 ); n )
+def f = fn (a: int?...): int -> ( var n = 0; for _ in a then ( n += 1 ); n )
 assert(f(1, null) == 2)
 f
 ```
@@ -533,7 +537,7 @@ f
 ## TypeDisplay renders union rest parameter function result
 
 ```babble
-def f = fn (a: (int | string)...): int -> ( var n = 0; for x in a then ( n += 1 ); n )
+def f = fn (a: (int | string)...): int -> ( var n = 0; for _ in a then ( n += 1 ); n )
 assert(f(1, "a") == 2)
 f
 ```
@@ -541,7 +545,7 @@ f
 ## TypeDisplay renders intersection rest parameter function result
 
 ```babble
-def f = fn (a: (IA & IB)...): int -> ( var n = 0; for x in a then ( n += 1 ); n )
+def f = fn (a: (IA & IB)...): int -> ( var n = 0; for _ in a then ( n += 1 ); n )
 assert(f() == 0)
 f
 ```
@@ -549,7 +553,7 @@ f
 ## TypeDisplay renders function rest parameter function result
 
 ```babble
-def f = fn (a: (fn (int): int)...): int -> ( var n = 0; for x in a then ( n += 1 ); n )
+def f = fn (a: (fn (int): int)...): int -> ( var n = 0; for _ in a then ( n += 1 ); n )
 assert(f() == 0)
 f
 ```
@@ -557,7 +561,7 @@ f
 ## TypeDisplay renders shared rest parameter function result
 
 ```babble
-def f = fn (a: (shared IA)...): int -> ( var n = 0; for x in a then ( n += 1 ); n )
+def f = fn (a: (shared IA)...): int -> ( var n = 0; for _ in a then ( n += 1 ); n )
 assert(f() == 0)
 f
 ```

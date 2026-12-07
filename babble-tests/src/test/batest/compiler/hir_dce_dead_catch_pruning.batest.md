@@ -215,6 +215,12 @@ def twoCatches = fn io (s: string): int -> (
 assert(twoCatches("bad") == -1 and log.toString() == "X")
 ```
 
+```stderr
+Warning: Unused local variable 'd1'
+Warning: Unused local variable 'd2'
+Warning: Unused local variable 'df'
+```
+
 ```hir
 ;; hir -O0 fn=twoCatches
 fn twoCatches (s:obj) -> int {io}

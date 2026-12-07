@@ -43,7 +43,7 @@ assert(zeroArg().x == 1.0 and viaList("d", "e", "f") == "def" and fnSlot("p", c:
 ```babble
 def restStr = fn (head: string, tail: string...): string -> (
     var n = 0
-    for s in tail then (n += 1)
+    for _ in tail then (n += 1)
     head + ":" + n
 )
 assert(restStr("h", "x", "y") == "h:2")

@@ -65,7 +65,7 @@ assert(all == t and head == "hi:10")
 
 ```babble
 def t = tuple(1, "x")
-def tail = match t case is tuple(def a, def b, ...def rest) then (rest)
+def tail = match t case is tuple(def _, def _, ...def rest) then (rest)
 def empty: tuple of () = tail
 assert(empty.size() == 0 and empty == tuple())
 ```
@@ -82,6 +82,10 @@ def xor = fn (p: tuple of (bool, bool)): bool -> (
 )
 assert(not xor(tuple(true, true)) and xor(tuple(true, false)))
 assert(xor(tuple(false, true)) and not xor(tuple(false, false)))
+```
+
+```stderr
+Warning: Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')
 ```
 
 ## Non-exhaustive bool pair match reports missing witness

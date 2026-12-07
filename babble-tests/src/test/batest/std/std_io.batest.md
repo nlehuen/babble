@@ -46,7 +46,7 @@ def Res = class () implements Closer (
 def v = io.using(Res(), fn (r: mut Res): int -> (r.value()))
 try (
     io.using(Res(), fn (r: mut Res): int -> (throw exception("boom")))
-) catch e then (null)
+) catch _ then (null)
 print(v, ",", closed)
 ```
 

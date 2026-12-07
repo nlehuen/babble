@@ -384,11 +384,11 @@ export def BitSet = class (initialBits: int = 64) (
 
 export def LruCache of (K, V) = class (cap: int) (
     private def maxCapacity: int = if cap <= 0 then (throw exception("LruCache capacity must be positive")) else (cap)
-    private var keys: mut array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(if cap < 1 then (1) else (cap))
-    private var vals: mut array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(if cap < 1 then (1) else (cap))
-    private var prevOrd: mut array of int = array of int (if cap < 1 then (1) else (cap))
-    private var nextOrd: mut array of int = array of int (if cap < 1 then (1) else (cap))
-    private var alive: mut array of bool = array of bool (if cap < 1 then (1) else (cap))
+    private def keys: mut array of ((colList.Box of K)?) = (array of ((colList.Box of K)?))(if cap < 1 then (1) else (cap))
+    private def vals: mut array of ((colList.Box of V)?) = (array of ((colList.Box of V)?))(if cap < 1 then (1) else (cap))
+    private def prevOrd: mut array of int = array of int (if cap < 1 then (1) else (cap))
+    private def nextOrd: mut array of int = array of int (if cap < 1 then (1) else (cap))
+    private def alive: mut array of bool = array of bool (if cap < 1 then (1) else (cap))
     private var count: int = 0
     private var head: int = -1
     private var tail: int = -1

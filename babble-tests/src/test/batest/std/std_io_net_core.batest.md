@@ -8,7 +8,7 @@ def io = import("std/io")
 def text = import("std/text")
 def throws = fn io (g: fn io (): any?): bool -> (
     var ok = false
-    try (g()) catch e then (ok = true)
+    try (g()) catch _ then (ok = true)
     ok
 )
 ```

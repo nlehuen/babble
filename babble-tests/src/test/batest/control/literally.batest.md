@@ -167,7 +167,7 @@ assert(f() == 23)
 def loop = fn (): int -> (
     var a = 1
     var t = 0
-    for i in 1..3 then (t += a * 10; literally (a = a + 1))
+    for _ in 1..3 then (t += a * 10; literally (a = a + 1))
     if a == 1 then (0) else (t)
 )
 assert(loop() == 60)

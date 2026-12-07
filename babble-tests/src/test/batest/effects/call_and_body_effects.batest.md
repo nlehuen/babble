@@ -335,6 +335,10 @@ def m = import("eff_exports.ba")
 def bad = fn (xs: list of int) -> ( xs.forEach(m.IoCons()) )
 ```
 
+```stderr
+Warning: Variable 'mutCounter' is assigned or updated, but its value is never read
+```
+
 ```error
 Function bad violates pure guarantee (performs I/O or external mutation): mark function as io
 ```
@@ -383,6 +387,10 @@ def f = fn (): int -> (
 )
 ```
 
+```stderr
+Warning: Variable 'mutCounter' is assigned or updated, but its value is never read
+```
+
 ```error
 Cannot assign to an export: x
 ```
@@ -399,6 +407,10 @@ def f = fn (): int -> (
     ) catch then ( 0 )
     a + b
 )
+```
+
+```stderr
+Warning: Variable 'mutCounter' is assigned or updated, but its value is never read
 ```
 
 ```error

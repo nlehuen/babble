@@ -17,7 +17,7 @@ export def Box = class (var n: int) (
     def copyOther = fn (o: Other): Other -> (Other(o.v + this.n))
 ) static (
     private def privS = fn (x: int): int -> (x)
-    private var mutS = 1
+    private def mutS = 1
     def ov = overload (fn (x: int): int -> (x + 1), fn (s: string): int -> (s.length()))
     def pubS = fn volatile (x: int): int -> (this.privS(x) + this.mutS)
 )
@@ -33,7 +33,7 @@ export def fNameAssign = fn io (): int -> (g = 5; g)
 export def fDirectCall = fn (x: int): int -> (locFn(x))
 export def fStaticCall = fn (x: int): int -> (LocCls.s(x))
 export def fEnumConst = fn (): int -> (a.E.A.ordinal + a.E.values().size())
-export def fEnumRange = fn (): int -> (var c = 0; for e in a.E.A..a.E.B then (c += 1); c)
+export def fEnumRange = fn (): int -> (var c = 0; for _ in a.E.A..a.E.B then (c += 1); c)
 export def fArrCreate = fn (): int -> ((array of a.Other).of(a.Other(1)).size())
 ```
 
@@ -42,7 +42,7 @@ export def fArrCreate = fn (): int -> ((array of a.Other).of(a.Other(1)).size())
 def a = import("xm_inline_guards_a.ba")
 export def fMatchPats = fn (v: any, n: int): int -> (
     def p1 = match n case 1..3 then (1) case in list(4, 5) then (2) case < 10 | == 10 then (3) else (0)
-    def p2 = match v case def s: string then (s.length()) case is tuple(def x, def y) then (1) else (0)
+    def p2 = match v case def s: string then (s.length()) case is tuple(def _, def _) then (1) else (0)
     p1 + p2
 )
 export def fMatchEnum = fn (e: a.E): int -> (

@@ -6,32 +6,27 @@ References: BIP042-I3, BIP014-I5, org.babblelang.opt.hir.PipelineRewritePass, or
 ;; babble preamble
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
     def r = x * 10.0 + 5.0
-    return r
-    r
+    try (r) finally ()
 )
 
 def stepMono = fn axiom pure nothrow monotone (x: int): int -> (
     def r = x // 2
-    return r
-    r
+    try (r) finally ()
 )
 
 def combineMax = fn axiom pure nothrow associative (a: int, b: int): int -> (
     def r = if a > b then ( a ) else ( b )
-    return r
-    r
+    try (r) finally ()
 )
 
 def firstNonZero = fn axiom pure nothrow associative (a: int, b: int): int -> (
     def r = if a != 0 then ( a ) else ( b )
-    return r
-    r
+    try (r) finally ()
 )
 
 def combineSub = fn axiom pure nothrow (a: int, b: int): int -> (
     def r = a - b
-    return r
-    r
+    try (r) finally ()
 )
 ```
 

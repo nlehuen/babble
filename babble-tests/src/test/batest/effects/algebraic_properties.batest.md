@@ -507,7 +507,7 @@ def applyZero = fn calling f (f: fn (): int): int -> ( f() )
 def pureWithFrame = fn (n: int): int -> (
     var acc = n
     def step = fn (k: int): int -> ( acc += k; acc )
-    def r1 = step(2)
+    def _ = step(2)
     applyZero(fn (): int -> ( acc += 3; acc ))
 )
 assert(pureWithFrame(10) == 15)

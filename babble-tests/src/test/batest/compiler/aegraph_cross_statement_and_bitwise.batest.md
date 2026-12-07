@@ -216,6 +216,13 @@ def bitLaws = fn (x: int, y: int): int -> (
 assert(bitLaws(11, 29) == 22 + 21 + 21 + 42)
 ```
 
+```stderr
+Warning: Bitwise AND with 0 ('x&0') always evaluates to 0
+Warning: Identical operands on '&' ('x')
+Warning: Identical operands on '|' ('x')
+Warning: Identical operands on '^' ('x')
+```
+
 ```hir
 ;; hir -O0 fn=bitLaws
 fn bitLaws (x:int, y:int) -> int {nothrow unique}
@@ -248,9 +255,11 @@ fn bitLaws (x:int, y:int) -> int {nothrow unique}
 ## Long bitwise identities, shift-zero/masking, and boolean bitwise laws
 
 ```babble
+def shI = fn (v: int, s: int): int -> (v << s)
+def shL = fn (v: long, s: int): long -> (v << s)
 def shiftLaws = fn (x: int, lx: long): long -> (
-    def s1 = (x << 0) + (x >> 0) + (x >>> 0) + (x << 32) + (0 << x) + (0 >> x) + (0 >>> x)
-    def s2 = (lx << 0) + (lx >> 0) + (lx >>> 0) + (lx << 64) + (lx & -1L) + (lx | 0L) + (lx ^ 0L)
+    def s1 = (x << 0) + (x >> 0) + (x >>> 0) + shI(x, 32) + (0 << x) + (0 >> x) + (0 >>> x)
+    def s2 = (lx << 0) + (lx >> 0) + (lx >>> 0) + shL(lx, 64) + (lx & -1L) + (lx | 0L) + (lx ^ 0L)
     long(s1) + s2
 )
 assert(shiftLaws(7, 10L) == 98L)
@@ -259,15 +268,15 @@ assert(shiftLaws(7, 10L) == 98L)
 ```hir
 ;; hir -O0 fn=shiftLaws
 fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
-  (def s1 (+:int (+:int (+:int (+:int (+:int (+:int (<<:int var(x) 0:int) (>>:int var(x) 0:int)) (>>>:int var(x) 0:int)) (<<:int var(x) 32:int)) (<<:int 0:int var(x))) (>>:int 0:int var(x))) (>>>:int 0:int var(x))))
-  (def s2 (+:long (+:long (+:long (+:long (+:long (+:long (<<:long var(lx) 0:int) (>>:long var(lx) 0:int)) (>>>:long var(lx) 0:int)) (<<:long var(lx) 64:int)) (&:long var(lx) -1:long)) (|:long var(lx) 0:long)) (^:long var(lx) 0:long)))
+  (def s1 (+:int (+:int (+:int (+:int (+:int (+:int (<<:int var(x) 0:int) (>>:int var(x) 0:int)) (>>>:int var(x) 0:int)) (call-fn shI var(x) 32:int)) (<<:int 0:int var(x))) (>>:int 0:int var(x))) (>>>:int 0:int var(x))))
+  (def s2 (+:long (+:long (+:long (+:long (+:long (+:long (<<:long var(lx) 0:int) (>>:long var(lx) 0:int)) (>>>:long var(lx) 0:int)) (call-fn shL var(lx) 64:int)) (&:long var(lx) -1:long)) (|:long var(lx) 0:long)) (^:long var(lx) 0:long)))
   (+:long (proven-convert[long] var(s1)) var(s2))
 ```
 
 ```hir
 ;; hir -O1 fn=shiftLaws
 fn shiftLaws (x:int, lx:long) -> long {nothrow unique}
-  (def s1 (+:int var(x) (+:int var(x) (+:int var(x) var(x)))))
+  (def s1 (+:int (+:int var(x) (+:int var(x) var(x))) var(x)))
   (def s2 (+:long (+:long (+:long (+:long (+:long (+:long var(lx) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)) var(lx)))
   (+:long (proven-convert[long] var(s1)) var(s2))
 ```
@@ -287,6 +296,12 @@ def boolBitLaws = fn (p: bool): bool -> (
     (p & true) and (p | false) and (p ^ false) and (p & p) and (p | p) and not (p ^ p) and not (p & false) and (p | true)
 )
 assert(boolBitLaws(true) and not boolBitLaws(false))
+```
+
+```stderr
+Warning: Identical operands on '&' ('p')
+Warning: Identical operands on '|' ('p')
+Warning: Identical operands on '^' ('p')
 ```
 
 ```hir
@@ -474,6 +489,15 @@ def cascadeInt = fn (x: int, p: bool): int -> (
 assert(cascadeInt(9, true) == 7)
 ```
 
+```stderr
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Self-comparison using '==' ('p')
+Warning: Self-comparison using '!=' ('p')
+```
+
 ```hir
 ;; hir -O0 fn=cascadeInt
 fn cascadeInt (x:int, p:bool) -> int {nothrow unique}
@@ -503,6 +527,17 @@ def cascadeLong = fn (y: long): long -> (
         ((y - y) // 3L) + ((y - y) mod 3L)
 )
 assert(cascadeLong(11L) == 11L)
+```
+
+```stderr
+Warning: Identical operands on '-' ('y')
+Warning: Identical operands on '-' ('y')
+Warning: Identical operands on '-' ('y')
+Warning: Identical operands on '-' ('y')
+Warning: Identical operands on '-' ('y')
+Warning: Identical operands on '-' ('y')
+Warning: Identical operands on '-' ('y')
+Warning: Identical operands on '-' ('y')
 ```
 
 ```hir

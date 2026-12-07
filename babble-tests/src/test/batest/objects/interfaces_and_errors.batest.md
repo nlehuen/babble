@@ -30,6 +30,11 @@ assert(mi.sharedTag() == "mod:m3" and pi.code() == 30)
 assert(c is m.MI and c is AliasMI)
 ```
 
+```stderr
+Warning: Redundant type test: C is always MI
+Warning: Redundant type test: C is always MI
+```
+
 ## Local interface combined with a module-exported interface
 
 ```babble
@@ -41,6 +46,10 @@ def C = class (def n: int) implements m.PI, LocalI (
 def c = C(3)
 def li: LocalI = c
 assert(li.ping() == 7 and c.code() == 30 and c is LocalI)
+```
+
+```stderr
+Warning: Redundant type test: C is always LocalI
 ```
 
 ## Java interface implementation, imported Java package, and nested Java Map.Entry resolution
@@ -59,6 +68,10 @@ r.run()
 assert(runner.ran == "run:m3")
 ```
 
+```stderr
+Warning: Redundant type test: Runner is always java.lang.Runnable
+```
+
 ## Babble interface extending a Java interface and calling a Java default via Supers
 
 ```babble
@@ -70,6 +83,11 @@ def SubC = class () implements SubI ()
 def sub = SubC()
 assert(sub is SubI and sub is java.util.function.IntPredicate)
 assert(sub.test(5) and not sub.alt(5))
+```
+
+```stderr
+Warning: Redundant type test: SubC is always SubI
+Warning: Redundant type test: SubC is always java.util.function.IntPredicate
 ```
 
 ## Inherited interface default lookup across two levels (BabbleInterface.findDefault)

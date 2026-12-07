@@ -12,7 +12,6 @@ export def ExtCalc = class (def base: int) (
 ```babble
 ;; babble module=java_fixtures.ba
 def AT = type java.lang.reflect.AnnotatedType
-def AAT = type java.lang.reflect.AnnotatedArrayType
 def Ann = type java.lang.annotation.Annotation
 export def MyAAT = class () implements java.lang.reflect.AnnotatedType, java.lang.reflect.AnnotatedArrayType (
     def getAnnotatedGenericComponentType = fn (): AT -> ( this )

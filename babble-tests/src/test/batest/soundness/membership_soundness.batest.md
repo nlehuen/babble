@@ -131,7 +131,7 @@ assert(viaIn(3, B()) and not viaIn(4, B()) and viaCase(3, B()) and viaAny(4, B()
 
 ```babble
 def xs: list of any = list of any(1, 2, 3)
-def x: any = 1l
+def x: any = 1L
 println(x in xs)
 ```
 

@@ -102,7 +102,7 @@ assert(run() == 6)
 
 ```babble
 ;; babble module=state2.ba
-var count = 0
+def count = 0
 export def getCount = fn volatile (): int -> ( count )
 ```
 

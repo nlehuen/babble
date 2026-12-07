@@ -6,20 +6,17 @@ References: BIP042-I3, BIP014-I5, org.babblelang.opt.hir.PipelineRewritePass, or
 ;; babble preamble
 def encode = fn axiom pure nothrow monotone injective (x: int): double -> (
     def r = x * 10.0 + 5.0
-    return r
-    r
+    try (r) finally ()
 )
 
 def clampPos = fn axiom pure nothrow monotone (x: int): int -> (
     def r = if x < 0 then ( 0 ) else ( x )
-    return r
-    r
+    try (r) finally ()
 )
 
 def slowCheck = fn axiom pure nothrow (x: int): bool -> (
     def r = (x * 7 + 3) mod 5 == 0
-    return r
-    r
+    try (r) finally ()
 )
 ```
 
@@ -599,8 +596,7 @@ fn revPushAndLogic (n:int) -> double {pure unique}
 ```babble
 def sumMax = fn axiom pure nothrow associative (a: int, b: int): int -> (
     def r = if a > b then ( a ) else ( b )
-    return r
-    r
+    try (r) finally ()
 )
 def seqFold = fn (n: int): int -> (
     def tmp = list of int ()

@@ -227,6 +227,10 @@ def g = fn (var x: string | int): int -> (
 assert(f("hello") == 5 and f(1) == 0 and g(99) == 2)
 ```
 
+```stderr
+Warning: Mutable parameter 'x' is never reassigned; remove 'var'
+```
+
 ## Array of a parameterized element type must not be covariant
 
 ```babble
@@ -488,7 +492,7 @@ def C = class () (
     def a: string = (fn (): string -> (this.b))()
     def b: string = "x"
 )
-println(C().a == null)
+println(C().a)
 ```
 
 ```error
@@ -503,7 +507,7 @@ def C = class () (
     def a: string = call(fn (): string -> (this.b))
     def b: string = "x"
 )
-println(C().a == null)
+println(C().a)
 ```
 
 ```error

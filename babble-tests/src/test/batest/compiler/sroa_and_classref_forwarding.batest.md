@@ -229,8 +229,8 @@ fn calc (x:double) -> obj {io}
 
 ```babble
 def bad = fn (raw: any?): Vec3 -> ( raw as Vec3 )
-assert(try ( bad("not-a-vec"); false ) catch e then ( true ))
-assert(try ( bad(Demo.first(list("oops"))); false ) catch e then ( true ))
+assert(try ( bad("not-a-vec"); false ) catch _ then ( true ))
+assert(try ( bad(Demo.first(list("oops"))); false ) catch _ then ( true ))
 ```
 
 ```hir

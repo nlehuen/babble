@@ -24,6 +24,7 @@ export def addOne = fn (x: int): int -> ( x + 1 )
 ;; babble module=reexport.ba
 def base = import("base_iface.ba")
 def secretMod = import("base_iface.ba")
+discard(secretMod)
 def HiddenI = interface ( def f: fn (): int )
 export def Shape = base.Shape
 export def shapes = base
@@ -47,7 +48,7 @@ export def rightShape = interface extends base.Shape (
 
 ```babble
 ;; babble module=cyc_iface_a.ba
-def b = import("cyc_iface_b.ba")
+def _b = import("cyc_iface_b.ba")
 export def Shape = interface ( def area: fn (): double )
 ```
 
@@ -132,6 +133,10 @@ def dr = import("diamond_r.ba")
 def Box = class () implements dr.rightShape ( def area = fn (): double -> ( 4.0 ) )
 def x: re.Shape = Box()
 assert(x is dr.rightShape and x is re.Shape and Box().label() == "r:shape")
+```
+
+```stderr
+Warning: Redundant type test: rightShape is always Shape
 ```
 
 ## Cross-module higher-order effect specialization via calling clause accepts pure callback

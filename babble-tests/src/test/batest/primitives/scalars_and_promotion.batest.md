@@ -243,6 +243,10 @@ def z: char = 'z'
 assert(a < z and a == 'a' and z > a and a <= a and z >= a)
 ```
 
+```stderr
+Warning: Self-comparison using '<=' ('a')
+```
+
 ## char is strictly non-numeric
 
 ```babble

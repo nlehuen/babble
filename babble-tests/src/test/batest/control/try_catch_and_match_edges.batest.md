@@ -20,8 +20,8 @@ def E1 = class () ()
 def E2 = class () ()
 def run = fn (which: int): int -> (
     try (if which == 1 then (throw E1()) else (throw E2()))
-    catch e: E1 then (10)
-    catch e then (20)
+    catch _: E1 then (10)
+    catch _ then (20)
 )
 assert(run(1) == 10 and run(2) == 20)
 ```
@@ -31,7 +31,7 @@ assert(run(1) == 10 and run(2) == 20)
 ```babble
 def may = fn (f: bool, v: int): int -> (if f then (throw exception("e")) else (v))
 def f = fn (x: int?, fl: bool): int -> (
-    def r1 = match x case (try (may(fl, 1)) catch e then (0))..(try (may(fl, 5)) catch e then (2)) then (1) else (0)
+    def r1 = match x case (try (may(fl, 1)) catch _ then (0))..(try (may(fl, 5)) catch _ then (2)) then (1) else (0)
     def r2 = match x case (1..9).step(2) then (2) else (0)
     r1 + r2
 )
@@ -43,7 +43,7 @@ assert(f(3, false) == 3 and f(2, false) == 1)
 ```babble
 def may = fn (f: bool, v: int): int -> (if f then (throw exception("e")) else (v))
 def f = fn (x: int?, fl: bool): int -> (
-    match x case ((try (may(fl, 1)) catch e then (0))..9).step(2) then (1) else (0)
+    match x case ((try (may(fl, 1)) catch _ then (0))..9).step(2) then (1) else (0)
 )
 assert(f(3, false) == 1 and f(2, false) == 0)
 ```
@@ -67,7 +67,7 @@ def Host = class () (
         try (
             def C = class (def v: int) ()
             if fail then (throw exception("boom")) else (C(7).v)
-        ) catch e then (
+        ) catch _ then (
             def D = class (def v: int) ()
             D(9).v
         )

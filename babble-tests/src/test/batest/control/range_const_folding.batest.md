@@ -75,7 +75,7 @@ assert(f(4L))
 ```babble
 def f = fn (x: int, s: int): int -> (
     def a = if (1..10).step(s).contains(x) and (1..10).step(2).step(2).contains(x) then (1) else (0)
-    var bad = false; try ((1..5).step(0).contains(1)) catch e then (bad = true)
+    var bad = false; try ((1..5).step(0).contains(1)) catch _ then (bad = true)
     a + (if bad then (2) else (0))
 )
 assert(f(5, 2) == 3)

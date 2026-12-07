@@ -1,12 +1,12 @@
 # LICM Operand Invariance, Blocks, Casts, and Overloads
 
 References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
-Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
+try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def bigSink = fn nothrow (x: double): double -> (return x; x)
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
 
 ## HirPurity.collectModifiedVars: SelfRecurseCall and nested while inside a while loop
@@ -74,7 +74,7 @@ fn recWhile (n:int) -> int {nothrow unique}
 ## HirLicmPass.checkOperandsInvariant & HirPurity.isDeterministic: Logic, Unary.NOT, Block, and ArrayOp.SIZE
 
 ```babble
-def bigBool = fn nothrow (b: bool): int -> (def r = if b then (1) else (0); return r; r)
+def bigBool = fn nothrow (b: bool): int -> (def r = if b then (1) else (0); try (r) finally ())
 def run = fn (f: bool, i: int, arr: shared array of int): int -> (
   var a = 0; var k = 0
   while k < 2 then (
@@ -127,20 +127,22 @@ fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
 fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
   (def a 0:int)
   (def k 0:int)
-  (while (<:bool var(k) 2:int)
-    (block
-      (set a += (+:int (+:int (+:int (block
-                (def b#1 (and var(f) (>:bool var(i) 0:int)))
-                (def r#1 (if var(b#1) 1:int 0:int))
-                var(r#1)) (block
-                (def b#2 (not var(f)))
-                (def r#2 (if var(b#2) 1:int 0:int))
-                var(r#2))) (block
-              (def x#1 (+:int var(i) 2:int))
-              var(x#1))) (block
-            (def x#2 (array-op SIZE var(arr)))
-            var(x#2))))
-      (set k += 1:int)))
+  (block
+    (def $licm0 (+:int (+:int (block
+            (def b#1 (and var(f) (>:bool var(i) 0:int)))
+            (def r#1 (if var(b#1) 1:int 0:int))
+            var(r#1)) (block
+            (def b#2 (not var(f)))
+            (def r#2 (if var(b#2) 1:int 0:int))
+            var(r#2))) (block
+          (def x#1 (+:int var(i) 2:int))
+          var(x#1))))
+    (while (<:bool var(k) 2:int)
+      (block
+        (set a += (+:int var($licm0) (block
+              (def x#2 (array-op SIZE var(arr)))
+              var(x#2))))
+        (set k += 1:int))))
   var(a)
 ```
 
@@ -220,7 +222,7 @@ fn run (b:byte, raw:obj) -> double {pure unique}
 ```babble
 def C = class (def v: int) (
   def run = fn (n: int): int -> (
-    def loc = fn nothrow (x: int): int -> (return x + 1; x)
+    def loc = fn nothrow (x: int): int -> (try (x + 1) finally ())
     var a = 0; var k = 0
     while k < n then (a += loc(n) + this.v; k += 1); a
   )

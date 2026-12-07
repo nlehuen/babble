@@ -41,6 +41,15 @@ def fn1: fn (int): bool = fCmp1
 assert(fn1(7))
 ```
 
+```stderr
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+```
+
 ## Constant float comparisons in e-graph folding (`!=`, `>=`, `>`)
 
 ```babble
@@ -51,6 +60,15 @@ def fCmp2 = fn (x: int): bool -> (
 )
 def fn2: fn (int): bool = fCmp2
 assert(fn2(7))
+```
+
+```stderr
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
 ```
 
 ## Constant double comparisons in e-graph folding (`<`, `<=`, `==`)
@@ -65,6 +83,15 @@ def fn3: fn (int): bool = dCmp1
 assert(fn3(9))
 ```
 
+```stderr
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+```
+
 ## Constant double comparisons in e-graph folding (`!=`, `>=`, `>`)
 
 ```babble
@@ -75,6 +102,15 @@ def dCmp2 = fn (x: int): bool -> (
 )
 def fn4: fn (int): bool = dCmp2
 assert(fn4(9))
+```
+
+```stderr
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '-' ('x')
 ```
 
 ## Non-negative int and long floor-div and mod with non-power-of-two positive divisor

@@ -149,6 +149,10 @@ java.util.Collections.sort(xs)
 assert(xs.get(0).r == 1 and (xs.get(0) is jl.Comparable) and (xs.get(0) is R))
 ```
 
+```stderr
+Warning: Redundant type test: I is always R
+```
+
 ```hir
 ;; hir -O0,-O1 interface=R
 interface R

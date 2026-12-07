@@ -1,12 +1,12 @@
 # LICM Modified-Variable Collection Across Control Flow and Calls
 
 References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
-Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
+try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def bigSink = fn nothrow (x: double): double -> (return x; x)
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
 
 ## HirPurity.collectModifiedVars: array.set, field/Java writes, and nested for loop
@@ -123,6 +123,10 @@ def run = fn (s: S, o: S?, d: any): int -> (
   while i < 2 then (a += (d as S).m(1) + (if (s is S) and (o?.m(1) != null) then (1) else (0)); i += 1); a
 )
 assert(run(S(5), S(5), S(5)) == 14)
+```
+
+```stderr
+Warning: Redundant type test: S is always S
 ```
 
 ```hir

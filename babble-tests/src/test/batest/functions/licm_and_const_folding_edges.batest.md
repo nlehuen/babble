@@ -68,6 +68,24 @@ def sameLong = fn (x: long): long -> (
 assert(sameInt(5) == 11 and sameLong(7L) == 8L)
 ```
 
+```stderr
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '^' ('x')
+Warning: Identical operands on '&' ('x')
+Warning: Identical operands on '|' ('x')
+Warning: Self-comparison using '==' ('x')
+Warning: Self-comparison using '<=' ('x')
+Warning: Self-comparison using '>=' ('x')
+Warning: Self-comparison using '!=' ('x')
+Warning: Self-comparison using '<' ('x')
+Warning: Self-comparison using '>' ('x')
+Warning: Identical operands on '-' ('x')
+Warning: Identical operands on '^' ('x')
+Warning: Identical operands on '&' ('x')
+Warning: Self-comparison using '==' ('x')
+Warning: Self-comparison using '!=' ('x')
+```
+
 ## Same-leaf char and bool folding
 
 ```babble
@@ -77,6 +95,19 @@ def sameCB = fn (c: char, b: bool): int -> (
     r1 + r2
 )
 assert(sameCB('k', true) == 3 and sameCB('a', false) == 3)
+```
+
+```stderr
+Warning: Self-comparison using '==' ('c')
+Warning: Self-comparison using '<=' ('c')
+Warning: Self-comparison using '>=' ('c')
+Warning: Self-comparison using '<' ('c')
+Warning: Self-comparison using '>' ('c')
+Warning: Self-comparison using '!=' ('c')
+Warning: Self-comparison using '==' ('b')
+Warning: Self-comparison using '!=' ('b')
+Warning: Identical operands on '&' ('b')
+Warning: Identical operands on '|' ('b')
 ```
 
 ## Constant tuple and string core methods

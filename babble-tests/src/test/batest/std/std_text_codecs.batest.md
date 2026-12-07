@@ -117,7 +117,7 @@ def dst = array of byte (16)
 assert(t.formatIntInto(0, dst) == 1 and dst.get(0) == b(48))
 assert(t.formatIntInto(-42, dst, 2, 10) == 3 and t.decodeUtf8(dst, 2, 3)! == "-42")
 var bad = false
-try (t.formatIntInto(1, dst, 0, 1)) catch e then (bad = true)
+try (t.formatIntInto(1, dst, 0, 1)) catch _ then (bad = true)
 assert(bad)
 ```
 
@@ -150,7 +150,7 @@ assert(t.decodeBase64("{AAA") == null and t.decodeBase64("A:AA") == null and t.d
 def runB = fn (f: fn (string): bool?, s: string): bool? -> (f(s))
 assert(runB(t.parseBool, "true")! and not runB(t.parseBool, "false")! and runB(t.parseBool, "x") == null)
 var badR = false
-try (t.formatIntInto(1, array of byte (8), 0, 37)) catch e then (badR = true)
+try (t.formatIntInto(1, array of byte (8), 0, 37)) catch _ then (badR = true)
 assert(badR and t.parseLong("!", 10) == null and t.decodeUtf8(bs(list(226, 128, 0))) == null)
 ```
 

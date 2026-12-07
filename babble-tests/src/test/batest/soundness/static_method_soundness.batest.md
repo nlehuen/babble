@@ -25,7 +25,7 @@ export def Box = record (minX: double, maxX: double) () static (
 
 ```babble
 ;; babble module=sstag.ba
-export def Tagged = class (v: int) () static (
+export def Tagged = class (_: int) () static (
     def make = fn (x: int): Tagged -> ( this(x) )
     def sub = fn (a: int, b: int): int -> ( a - b )
     def pair = fn (a: string, b: string): string -> ( a + ":" + b )
@@ -43,7 +43,7 @@ export def ovIo = overload (
 
 ```babble
 ;; babble module=sscyc_b.ba
-def a = import("sscyc_a.ba")
+def _a = import("sscyc_a.ba")
 export def B = class () () static (
     def val = fn (): int -> ( 11 )
 )
@@ -175,7 +175,7 @@ def ok = try (
         s += Boom.check(i)
     )
     s
-) catch e then ( -1 )
+) catch _ then ( -1 )
 println(string(ok) + "," + string(hits))
 ```
 
@@ -252,8 +252,8 @@ println(string(r1) + "," + string(r2) + "," + string(b.x))
 def st = import("sstag.ba")
 def f = fn (k: int): int -> (
     st.Tagged.sub(
-        try ( 10 // k ) catch e then ( 100 ),
-        try ( 20 // (k - 1) ) catch e then ( 200 )
+        try ( 10 // k ) catch _ then ( 100 ),
+        try ( 20 // (k - 1) ) catch _ then ( 200 )
     )
 )
 println(string(f(0)) + "," + string(f(1)) + "," + string(f(2)))

@@ -10,7 +10,7 @@ def IDefRun = interface (
     def run = fn () -> ( null )
 )
 def IDefRunChild = interface extends IDefRun ()
-def Box = class (v: int) ()
+def Box = class (_: int) ()
 ```
 
 ## Call-site inference works for private methods of exported classes
@@ -169,7 +169,7 @@ def u1: java.lang.Runnable | int = f
 def u2: java.lang.Runnable | (fn (): null) = f
 def u3 = f as (java.lang.Runnable | int)
 def u4 = f as (java.lang.Runnable | any)
-assert(u1 is java.lang.Runnable and u2 != null and u3 is java.lang.Runnable and u4 != null)
+assert(u1 is java.lang.Runnable and not same(u2, null) and u3 is java.lang.Runnable and not same(u4, null))
 ```
 
 ```stderr

@@ -621,6 +621,10 @@ def f = fn (n: int): int -> (
 println(f(5))
 ```
 
+```stderr
+Warning: Unused local variable 'r'
+```
+
 ```error
 Assertion failed: k>0
 ```
@@ -689,6 +693,10 @@ def f = fn (c: int): int -> ( S(c, 20).w + S(c).sc(2) + S("d").w )
 assert(f(5) == 33)
 ```
 
+```stderr
+Warning: Unused parameter 's'
+```
+
 ```hir
 ;; hir -O0 fn=f
 fn f (c:int) -> int {nothrow unique}
@@ -729,6 +737,10 @@ def f = fn (n: int): int -> (
     n + 1
 )
 println(f(0))
+```
+
+```stderr
+Warning: Unused local variable 'r'
 ```
 
 ```error

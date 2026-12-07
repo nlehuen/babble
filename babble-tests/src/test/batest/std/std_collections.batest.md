@@ -7,7 +7,7 @@ def col = import("std/collections")
 def xs: mut col.ArrayList of int = col.arrayList()
 xs.add(10); xs.add(20); xs.add(30)
 xs.set(1, 25)
-def removed = xs.remove(0)
+def removed = xs.remove(int(0))
 var sum = 0
 for x in xs then (sum += x)
 print(removed, xs.size(), xs.get(0), sum)
@@ -111,7 +111,7 @@ try (
     for x in xs then (
         if x == 1 then (xs.add(4))
     )
-) catch e then (
+) catch _ then (
     caught = true
 )
 print(caught)

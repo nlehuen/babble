@@ -248,6 +248,10 @@ def heavyLoop = fn (a: Vec3, s: int): double -> (
 assert(heavyLoop(Vec3(1.0, 2.0, 3.0), 2) == 32.0)
 ```
 
+```stderr
+Warning: Unused catch variable 'e'
+```
+
 ```hir
 ;; hir -O0 fn=heavyLoop
 fn heavyLoop (a:obj, s:int) -> double {pure unique}

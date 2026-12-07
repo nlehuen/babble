@@ -83,7 +83,7 @@ def Vec2 = record (x: double, y: double) (
 
 def walk = fn (n: int): double -> (
     var p = Vec2(0.0, 0.0)
-    for i in 0..<n then (
+    for _ in 0..<n then (
         p = p.plus(Vec2(1.0, 2.0))
     )
     p.x + p.y
@@ -94,7 +94,7 @@ def walk = fn (n: int): double -> (
 ;; hir -O0 fn=walk
 fn walk (n:int) -> double {nothrow unique}
   (def p (record-new Vec2 0.0:double 0.0:double))
-  (for-range i ..< 0:int var(n)
+  (for-range _ ..< 0:int var(n)
     (block
       (set p (call-method var(p).plus (record-new Vec2 1.0:double 2.0:double)))))
   (+:double (get-field var(p).x) (get-field var(p).y))
@@ -106,7 +106,7 @@ fn walk (n:int) -> double {nothrow unique}
   (block
     (def $sr_p_0 0.0:double)
     (def $sr_p_1 0.0:double))
-  (for-range i ..< 0:int var(n)
+  (for-range _ ..< 0:int var(n)
     (block
       (block
         (def $sr_t0 (+:double var($sr_p_0) 1.0:double))
@@ -126,7 +126,7 @@ The After program of exhibit [Z6.3](../../../../../docs/design/05-reference/bip0
 def walk = fn (n: int): double -> (
     var p_x = 0.0
     var p_y = 0.0
-    for i in 0..<n then (
+    for _ in 0..<n then (
         p_x = p_x + 1.0
         p_y = p_y + 2.0
     )

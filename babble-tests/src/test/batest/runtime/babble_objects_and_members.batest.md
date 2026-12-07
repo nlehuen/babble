@@ -5,8 +5,8 @@ References: `BIP001` (object model & JVM interfaces), `BabbleObjects`, `BabbleCl
 ```babble
 ;; babble preamble
 def dyn = fn (v: any?): any? -> ( v )
-def coerce of T = fn io (x: shared any?): T -> (
-    def l: mut shared java.util.List of T = java.util.ArrayList()
+def coerce of _T = fn io (x: shared any?): _T -> (
+    def l: mut shared java.util.List of _T = java.util.ArrayList()
     def c = java.lang.Class.forName
     c("java.util.List").getMethod("addAll", c("java.util.Collection"))!.invoke(l, list(x))
     l.get(0)
@@ -43,7 +43,7 @@ assert(f1(dbl).applyAsInt(4) == 10 and f2(dbl).applyAsInt(4) == 24)
 ## Record toString omits private fields and equals distinguishes different record classes
 
 ```babble
-def R1 = record (x: int, private p: int = 9) ()
+def R1 = record (x: int, private p: int = 9) (def _p = fn (): int -> (this.p))
 def R2 = record (x: int) ()
 assert("" + R1(1) == "R1(x: 1)" and dyn(R1(1)) != dyn(R2(1)))
 ```

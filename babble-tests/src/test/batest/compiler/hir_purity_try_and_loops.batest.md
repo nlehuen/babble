@@ -5,9 +5,9 @@ References: `BIP027-D1`, `BIP027-I6`, `org.babblelang.ir.egraph.{EGraph,ENode,Al
 ```babble
 ;; babble module=ext_rec.ba
 export def ExtRec = record (v: int) (
-    def getPure = fn nothrow (): int -> (return this.v; this.v)
-    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); return this.v; this.v)
-    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return this.v + n; this.v)
+    def getPure = fn nothrow (): int -> (try (this.v) finally ())
+    def getThrow = fn (): int -> (if this.v < 0 then (throw exception("neg")); try (this.v) finally ())
+    def getVol = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); try (this.v + n) finally ())
 )
 ```
 
@@ -15,8 +15,8 @@ export def ExtRec = record (v: int) (
 ;; babble preamble
 var tick = 0
 def bump = fn io (): int -> (tick += 1; tick)
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); return n; n)
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def volLen = fn volatile nothrow (): int -> (def n = java.lang.System.lineSeparator().length(); try (n) finally ())
 ```
 
 ## HirPurity.isTryPureNothrowTerminating: pure/impure catch and finally before DCE strips catches
@@ -186,7 +186,7 @@ top-level:
 ```babble
 def VI = interface (def vt: fn volatile nothrow (): int)
 def VR = record (k: int) implements VI (
-    def vt = fn volatile nothrow (): int -> (def n = volLen(); return this.k + n; this.k)
+    def vt = fn volatile nothrow (): int -> (def n = volLen(); try (this.k + n) finally ())
 )
 def run = fn volatile (n: int, vr: VR, vi: VI): int -> (
     var a = 0; var i = 0
@@ -316,8 +316,8 @@ fn run (n:int) -> int {volatile nothrow unique}
 def run = fn io (n: int, xs: shared array of int): int -> (
     var a = 0; var i = 0
     while i < n then (
-        a += bigInt((for e in xs then (discard(volLen())); 1))
-        def u = (for e in xs then (discard(bump())); 1)
+        a += bigInt((for _ in xs then (discard(volLen())); 1))
+        def u = (for _ in xs then (discard(bump())); 1)
         a += u; i += 1
     ); a
 )
@@ -336,14 +336,14 @@ fn run (n:int, xs:obj) -> int {io}
           (def $try0 name(bigInt))
           (def $try1
             (block
-              (for e#1 in var(xs)
+              (for _#1 in var(xs)
                 (block
                   (call name(discard) (call-fn volLen))))
               1:int))
           (call-fn bigInt var($try1))))
       (def u
         (block
-          (for e#2 in var(xs)
+          (for _#2 in var(xs)
             (block
               (call name(discard) (call-fn bump))))
           1:int))
@@ -363,14 +363,14 @@ fn run (n:int, xs:obj) -> int {io}
         (block
           (def x
             (block
-              (for e#1 in var(xs)
+              (for _#1 in var(xs)
                 (block
                   null))
               1:int))
           var(x)))
       (def u
         (block
-          (for e#2 in var(xs)
+          (for _#2 in var(xs)
             (block
               (call name(discard) (call-fn bump))))
           1:int))
@@ -384,20 +384,18 @@ fn run (n:int, xs:obj) -> int {io}
 fn run (n:int, xs:obj) -> int {io}
   (def a 0:int)
   (def i 0:int)
-  (while (<:bool var(i) var(n#1))
+  (while (<:bool var(i) var(n))
     (block
       (set a +=
         (block
           (block
-            (for e#1 in var(xs)
+            (for _#1 in var(xs)
               (block
-                (call name(discard) (block
-                    (def n#2 (jcall String.length (jcall System.lineSeparator)))
-                    var(n#2)))))
+                null))
             1:int)
           1:int))
       (block
-        (for e#2 in var(xs)
+        (for _#2 in var(xs)
           (block
             (call name(discard) (call-fn bump))))
         1:int)

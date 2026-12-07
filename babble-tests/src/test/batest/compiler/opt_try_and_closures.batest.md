@@ -22,6 +22,10 @@ def handle = fn (k: int): int -> (
 assert(handle(0) == 102 and handle(1) == 103 and handle(2) == 120)
 ```
 
+```stderr
+Warning: Unused catch variable 'e'
+```
+
 ```hir
 ;; hir -O0 fn=handle
 fn handle (k:int) -> int {pure unique}
@@ -93,6 +97,10 @@ def supTest = fn volatile (): int -> (
     n
 )
 assert(supTest() == 1)
+```
+
+```stderr
+Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
 ```
 
 ```hir

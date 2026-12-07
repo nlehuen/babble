@@ -75,7 +75,7 @@ def rethrowJava of (E: java.lang.RuntimeException) = fn (e: shared E) -> ( throw
 def rethrowTag of (T: TagI) = fn (t: shared T) -> ( throw t )
 def c2 = try ( rethrowJava(java.lang.IllegalArgumentException("tv")) )
     catch e: java.lang.IllegalArgumentException then ( e.getMessage() )
-assert(c2 == "tv" and rethrowTag != null)
+assert(c2 == "tv" and not same(rethrowTag, null))
 ```
 
 ## Throw lowering for Java-only throwable union
@@ -152,6 +152,6 @@ assert(run() == 11)
 
 ```babble
 def r1 = try ( throw java.lang.Error("err") ) catch e: java.lang.Throwable then ( e.getMessage() )
-def r2 = try ( throw AppErr("wrap") ) catch e: java.lang.Throwable then ( "caught" )
+def r2 = try ( throw AppErr("wrap") ) catch _: java.lang.Throwable then ( "caught" )
 assert(r1 == "err" and r2 == "caught")
 ```

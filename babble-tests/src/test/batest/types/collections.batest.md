@@ -18,6 +18,10 @@ assert(a.size() == 2 and b.get(1) == null and c.get(0) == 7)
 assert(d.get(0) == 1.0 and e.size() == 2 and f.size() == 2)
 ```
 
+```stderr
+Warning: Duplicate set element in set(...): 1
+```
+
 ## Case 2
 
 ```babble
@@ -200,6 +204,10 @@ def nums = list(1, 2, 3)
 assert(checkBorrow(nums))
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('xs')
+```
+
 ## Case 19
 
 ```babble
@@ -210,6 +218,10 @@ def m: any = sortedmap(entry("a", 1))
 def e: any = entry("k", 9)
 assert(r1 == 10 and s is set and s is sortedset)
 assert(m is map and m is sortedmap and e is entry and not ("no" is list))
+```
+
+```stderr
+Warning: Impossible type test: string can never be list of any?
 ```
 
 ## Case 20

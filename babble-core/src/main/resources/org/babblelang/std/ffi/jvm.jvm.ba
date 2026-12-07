@@ -22,7 +22,7 @@ export def classExists = fn io (binaryName: string): bool -> (
     try (
         java.lang.Class.forName(binaryName)
         true
-    ) catch e then (
+    ) catch _ then (
         false
     )
 )

@@ -6,11 +6,10 @@ References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 ;; babble preamble
 def clamp = fn axiom pure nothrow idempotent (x: int): int -> (if x < 0 then (0) else (x))
 
-;; Non-trailing return prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
+;; try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
 def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
     def r = if x < 0 then (0) else (x)
-    return r
-    r
+    try (r) finally ()
 )
 
 var tick = 0

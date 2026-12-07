@@ -341,3 +341,7 @@ def readX = fn (o: P1?): int? -> ( o?.x )
 assert(readX(P1(5)) == 5 and readX(null) == null)
 assert(java.lang.Integer.MAX_VALUE == 2147483647 and java.lang.Short.MAX_VALUE == 32767)
 ```
+
+```stderr
+Warning: Redundant type test: int is always int
+```

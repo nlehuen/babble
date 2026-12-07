@@ -50,6 +50,10 @@ def apply = fn calling io (io: fn (int): int, x: int): int -> (io(x))
 assert(apply(fn (n: int): int -> (n + 5), 3) == 8)
 ```
 
+```stderr
+Warning: Unreachable statement after diverging control flow
+```
+
 ## `io` effect modifier still enforced on fn and init
 
 ```babble

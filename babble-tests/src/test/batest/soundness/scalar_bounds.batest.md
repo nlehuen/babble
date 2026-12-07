@@ -150,7 +150,7 @@ assert(countUp(4) == 100 + 50 + 33 + 25)
 ```babble
 def loopGuards = fn (n: int, x: int, sz: int): int -> (
     var s = 0
-    for i in 0..<n then (
+    for _ in 0..<n then (
         if (1..10).contains(x) then (
             s += 100 // x
         )
@@ -171,7 +171,7 @@ assert(loopGuards(3, 0, -1) == 0)
 def hoistGet = fn (a: array of int, k: int, n: int): int -> (
     if 0 <= k and k < a.size() then (
         var s = 0
-        for i in 0..<n then (
+        for _ in 0..<n then (
             s += a.get(k)
         )
         s
@@ -208,7 +208,7 @@ def withTry = fn (x: int): int -> (
         v = 10
         def _ = 100 // x
         v = 20
-    ) catch e: java.lang.Exception then (
+    ) catch _: java.lang.Exception then (
         v = -1
     )
     if v >= 0 then (v + 1) else (v - 1)
@@ -405,7 +405,7 @@ def widenInv = fn (c: bool, n: int): int -> (
     var x = 0
     var i = 0
     if i < a.size() then (
-        for k in 0..<n then (
+        for _ in 0..<n then (
             x = if c then (x + 1) else (x - 1)
             a = (array of int)(2)
             sz += 1
@@ -501,7 +501,7 @@ Range step must be positive: 0
 ```babble
 def matchGuardLoop = fn (n: int, d: int): int -> (
     var s = 0
-    for i in 0..<n then (
+    for _ in 0..<n then (
         s += match d
             case 0 then (0)
             else (100 // d)
@@ -582,7 +582,7 @@ assert(decFromZero() == 2000 and compOrder() == 303)
 def licmCases = fn (n: int, x: int, sz: int, s: string?): double -> (
     var acc = 0.0
     if s != null then (
-        for i in 0..<n then (
+        for _ in 0..<n then (
             acc += double(x + 1) + double(s.length()) + double((0..10).start())
             def tmp = (array of int)(sz)
             acc += double(tmp.size())
@@ -604,6 +604,10 @@ def stepAndSmall = fn (k: int, sh: short, c: bool): int -> (
     r.start() + sv + (if k > 0 then (1) else (0)) + int(d + double(fl))
 )
 assert(stepAndSmall(2, short(5), true) == 10)
+```
+
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ## Hole eviction priority preserves zero-hole past MAX_HOLES
@@ -732,7 +736,7 @@ assert(joinLt(x, x, 1, true) == 13 and joinLt(x, x, 1, false) == 14)
 ```babble
 def widenLt = fn (a: array of int, b0: array of int, n: int): int -> (
     var b = b0
-    var i = 0
+    def i = 0
     var j = 0
     var s = 0
     if i < a.size() and i < b.size() and j < a.size() then (

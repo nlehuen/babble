@@ -308,7 +308,9 @@ public class BabbleModulesTestCase extends BabbleTestBase {
                                 + "def Rect = class (def w: int, def h: int) implements Shape ( def area = fn (): double -> ( this.w * this.h ) )\n"
                                 + "def Unit = import(\"shapes.ba\").Shape\n"
                                 + "def u = object implements Unit ( def area = fn (): double -> ( 1 ) )\n"
-                                + "assert(Square(3) is Shape and u is shapes.Shape)\n"
+                                + "def sqAny: any = Square(3)\n"
+                                + "def uAny: any = u\n"
+                                + "assert(sqAny is Shape and uAny is shapes.Shape)\n"
                                 + "Square(3).describe() + \" \" + Rect(2, 2).describe() + \" \" + u.describe()"));
         Assertions.assertEquals("", errors.toString());
     }

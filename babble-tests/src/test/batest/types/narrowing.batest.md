@@ -150,6 +150,11 @@ def obj = Both()
 checkIfaces(obj, obj, 42, "hi")
 ```
 
+```stderr
+Warning: Impossible type test: java.lang.Runnable can never be java.lang.StringBuilder
+Warning: Redundant type test: any is always any
+```
+
 ## Case 10
 
 ```babble

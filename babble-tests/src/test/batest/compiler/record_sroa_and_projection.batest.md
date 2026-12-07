@@ -197,6 +197,10 @@ assert(pick(true) == 6.0)
 assert(pick(false) == 15.0)
 ```
 
+```stderr
+Warning: Self-assignment to 'q' has no effect
+```
+
 ```hir
 ;; hir -O0 fn=pick
 fn pick (flag:bool) -> double {nothrow unique}
@@ -352,6 +356,10 @@ def run = fn (): double -> (
     ) catch e then ( 0.0 ) finally ( def z = Vec3(1.0, 0.0, 0.0); discard(z.x) )
 )
 assert(run() == 11.0)
+```
+
+```stderr
+Warning: Unused catch variable 'e'
 ```
 
 ```hir

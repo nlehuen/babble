@@ -50,7 +50,7 @@ export def mSeqBad = fn (xs: const array of Pair): int -> (match xs case is arra
 export def mEnum = fn (e: E): int -> (match e case E.A | E.B then (1) case E.C..E.C then (2))
 export def mEnumOp = fn (e: E): int -> (e.ordinal)
 export def mEnumConst = fn (): E -> (E.A)
-export def mEnumRange = fn (): int -> (var n = 0; for e in E.A..E.C then (n += 1); n)
+export def mEnumRange = fn (): int -> (var n = 0; for _ in E.A..E.C then (n += 1); n)
 ```
 
 ```babble
@@ -70,13 +70,21 @@ a.withIfNoElse(4)
 assert(a.seed == 4 and a.withModDiv(2) == 7 and a.withDbl(1.5) == 9.5 and a.withStr("b") == true)
 ```
 
+```stderr
+Warning: Add explicit parentheses to clarify precedence between '&' and '|'
+```
+
 ## Receiver-local mut edge and rejection cases: self, narrow, cast, div, throw, block
 
 ```babble
 def b = mb.MutB(10)
 assert(same(b.touch(), b) and b.withNarrow("hi") == 2 and b.withNarrow(null) == 0)
 assert(b.withCast(9) == 9 and b.withDivElse(-3) == -3 and b.withCompound(4) == 1 and b.withBlock(2) == 6)
-assert(b.withThrow(1) == 1 and try (b.withThrow(-1)) catch e then (-1) == -1)
+assert(b.withThrow(1) == 1 and try (b.withThrow(-1)) catch _ then (-1) == -1)
+```
+
+```stderr
+Warning: Add explicit parentheses to clarify precedence between '&' and '|'
 ```
 
 ## Cross-module exporter pattern and sequence self-containment checks
@@ -88,6 +96,10 @@ assert(mp.mMem(2, list.of(1, 2)) and me.mSeq((array of int).of(9, 8)) == 9)
 assert(me.mSeqBad((array of mp.Pair).of(mp.Pair(4, 5))) == 4)
 ```
 
+```stderr
+Warning: Add explicit parentheses to clarify precedence between '&' and '|'
+```
+
 ## Cross-module exporter record, value, non-builtin, and enum checks
 
 ```babble
@@ -95,4 +107,8 @@ assert(mp.mRec(mp.Pair(2, 3)) == 5 and mp.mVal(5, 4) == 1)
 assert(mp.mNonBuiltin(mp.Pair(1, 2)) == 1 and mp.mNonBuiltin(1) == 0)
 assert(me.mEnum(me.E.B) == 1 and me.mEnum(me.E.C) == 2)
 assert(me.mEnumOp(me.E.C) == 2 and me.mEnumConst() == me.E.A and me.mEnumRange() == 3)
+```
+
+```stderr
+Warning: Add explicit parentheses to clarify precedence between '&' and '|'
 ```

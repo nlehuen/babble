@@ -76,7 +76,7 @@ def cols: list of (mut shared L) = list(
     java.util.List.of(1, 2), java.util.Collections.singletonList(9)
 )
 var sum = 0
-for p in list.of(0, 1) then (
+for _ in list.of(0, 1) then (
     for c in cols then ( def o: L? = c; sum += o?.size()! )
 )
 assert(sum == 6)

@@ -1,18 +1,18 @@
 # LICM Move, Freeze, Unchecked Casts, and Try Modified-Vars
 
 References: BIP014-I2, org.babblelang.opt.hir.HirLicmPass, org.babblelang.opt.HirPurity
-Non-trailing return prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
+try/finally prevents InlinePass from inlining in round 1 while HirPurity still sees pure/nothrow bodies
 
 ```babble
 ;; babble preamble
-def bigInt = fn nothrow (x: int): int -> (return x; x)
-def bigSink = fn nothrow (x: double): double -> (return x; x)
+def bigInt = fn nothrow (x: int): int -> (try (x) finally ())
+def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ```
 
 ## HirLicmPass: DirectThisMethodCall on mutable/frozen class and non-pure-static Math.sin
 
 ```babble
-def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (return k + 2; k))
+def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (try (k + 2) finally ()))
 def run = fn (n: int, mc: PC, fmc: shared PC): double -> (
     def mCls = java.lang.Math; var a = 0.0; var i = 0
     while i < n then (a += double(mc.pm(n) + fmc.pm(n)) + mCls.sin(0.0); i += 1); a
@@ -67,7 +67,7 @@ fn run (n:int, mc:obj, fmc:obj) -> double {nothrow unique}
 ## HirLicmPass: InterfaceCall on mutable, frozen, and record receivers
 
 ```babble
-def PI = interface (def m = fn nothrow (k: int): int -> (return k + 1; k))
+def PI = interface (def m = fn nothrow (k: int): int -> (try (k + 1) finally ()))
 def PC = class () implements PI ()
 def PR = record (x: int) implements PI ()
 def run = fn (n: int, vi: PI, fvi: shared PI, pr: PR): int -> (
@@ -132,6 +132,11 @@ def run = fn (n: int, x: int): double -> (
 assert(run(2, 3) == 14.0)
 ```
 
+```stderr
+Warning: Unreachable statement after diverging control flow
+Warning: Unreachable statement after diverging control flow
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (n:int, x:int) -> double {pure unique}
@@ -174,18 +179,21 @@ fn run (n:int, x:int) -> double {pure unique}
 fn run (n:int, x:int) -> double {pure unique}
   (def a 0.0:double)
   (def i 0:int)
-  (while (<:bool var(i) var(n))
-    (block
-      (def s#1 (core-new list 1:int))
-      (def r (array-new OF 1:int 2:int))
-      (set a += (+:double (proven-convert[double] (+:int (block
-                (def s#2 (move var(s#1)))
-                (jcall List.size var(s#2))) (block
-                (def s#3 (freeze (move var(r))))
-                (array-op SIZE var(s#3))))) (block
-            (def x#2 (widen[double] (+:int var(x#1) 1:int)))
-            var(x#2))))
-      (set i += 1:int)))
+  (block
+    (def $licm0
+      (block
+        (def x#2 (widen[double] (+:int var(x#1) 1:int)))
+        var(x#2)))
+    (while (<:bool var(i) var(n))
+      (block
+        (def s#1 (core-new list 1:int))
+        (def r (array-new OF 1:int 2:int))
+        (set a += (+:double (proven-convert[double] (+:int (block
+                  (def s#2 (move var(s#1)))
+                  (jcall List.size var(s#2))) (block
+                  (def s#3 (freeze (move var(r))))
+                  (array-op SIZE var(s#3))))) var($licm0)))
+        (set i += 1:int))))
   var(a)
 ```
 
@@ -260,6 +268,10 @@ def run = fn (n: int): int -> (
   ); s
 )
 assert(run(3) == 6)
+```
+
+```stderr
+Warning: Unused catch variable 'e'
 ```
 
 ```hir

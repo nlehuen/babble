@@ -220,7 +220,7 @@ assert(sumFrozen(f) == 12)
 ## memberName compatibility: `in` remains valid after `.`
 
 ```babble
-assert(java.lang.System.in != null)
+assert(not same(java.lang.System.in, null))
 ```
 
 ## Error: Type error: cannot iterate over nullable type list(int)?

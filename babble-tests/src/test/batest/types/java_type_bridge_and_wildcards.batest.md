@@ -265,7 +265,7 @@ def ab = (array of byte?).of(byte(1), null)
 def abo = (array of bool?).of(true, null)
 def ac = (array of char?).of('a', null)
 def fArr: shared array of int = freeze(array.of(1, 2))
-def takeCl = fn (c: java.lang.Cloneable): bool -> ( c != null )
+def takeCl = fn (c: java.lang.Cloneable): bool -> ( not same(c, null) )
 assert(ab.size() == 2 and abo.size() == 2 and ac.size() == 2 and Demo.describe(fArr) != "" and takeCl(array.of(1)))
 ```
 

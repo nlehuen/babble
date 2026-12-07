@@ -6,8 +6,8 @@ References: BIP011 (core scalar types), BIP008 (strict typing & any), Values
 ;; babble preamble
 def dyn = fn (v: any): any -> ( v )
 def dynOpt = fn (v: any?): any? -> ( v )
-def coerce of T = fn io (x: shared any?): T -> (
-    def l: mut shared java.util.List of T = java.util.ArrayList()
+def coerce of _T = fn io (x: shared any?): _T -> (
+    def l: mut shared java.util.List of _T = java.util.ArrayList()
     def a = (array of any?)(1)
     a.set(0, x)
     def m = java.lang.Class.forName("java.util.List").getMethod("add", java.lang.Class.forName("java.lang.Object"))!

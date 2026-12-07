@@ -11,8 +11,8 @@ def may = fn (b: bool): int -> (if b then (throw exception("x")); 0)
 
 ```babble
 def eqBC = fn (b: bool, c: char): int -> (
-    def r1 = match b case == (try (may(false); true) catch e then (false)) then (1) else (0)
-    def r2 = match c case != (try (may(false); 'a') catch e then ('b')) then (2) else (0)
+    def r1 = match b case == (try (may(false); true) catch _ then (false)) then (1) else (0)
+    def r2 = match c case != (try (may(false); 'a') catch _ then ('b')) then (2) else (0)
     r1 + r2
 )
 assert(eqBC(true, 'z') == 3 and eqBC(false, 'a') == 0)
@@ -22,8 +22,8 @@ assert(eqBC(true, 'z') == 3 and eqBC(false, 'a') == 0)
 
 ```babble
 def eqNS = fn (d: double, s: string): int -> (
-    def r1 = match d case != (try (may(false); 1.0) catch e then (2.0)) then (4) else (0)
-    def r2 = match s case == (try (may(false); "hi") catch e then ("")) then (8) else (0)
+    def r1 = match d case != (try (may(false); 1.0) catch _ then (2.0)) then (4) else (0)
+    def r2 = match s case == (try (may(false); "hi") catch _ then ("")) then (8) else (0)
     r1 + r2
 )
 assert(eqNS(2.0, "hi") == 12 and eqNS(1.0, "no") == 0)
@@ -33,8 +33,8 @@ assert(eqNS(2.0, "hi") == 12 and eqNS(1.0, "no") == 0)
 
 ```babble
 def relCL = fn (c: char, n: long): int -> (
-    def r1 = match c case < (try (may(false); 'm') catch e then ('a')) then (1) else (0)
-    def r2 = match n case >= (try (may(false); 10L) catch e then (0L)) then (2) else (0)
+    def r1 = match c case < (try (may(false); 'm') catch _ then ('a')) then (1) else (0)
+    def r2 = match n case >= (try (may(false); 10L) catch _ then (0L)) then (2) else (0)
     r1 + r2
 )
 assert(relCL('c', 12L) == 3 and relCL('z', 1L) == 0)
@@ -44,8 +44,8 @@ assert(relCL('c', 12L) == 3 and relCL('z', 1L) == 0)
 
 ```babble
 def relFS = fn (f: float, s: string): int -> (
-    def r1 = match f case <= (try (may(false); 2.5f) catch e then (0.0f)) then (4) else (0)
-    def r2 = match s case > (try (may(false); "b") catch e then ("z")) then (8) else (0)
+    def r1 = match f case <= (try (may(false); 2.5f) catch _ then (0.0f)) then (4) else (0)
+    def r2 = match s case > (try (may(false); "b") catch _ then ("z")) then (8) else (0)
     r1 + r2
 )
 assert(relFS(1.5f, "d") == 12 and relFS(9.0f, "a") == 0)
@@ -106,7 +106,7 @@ assert(mStrNull(null) == 4 and mStrNull("bb") == 2 and mStrAny("cc") == 3 and mS
 
 ```babble
 def mTryIn = fn (n: int): double -> (
-    match n case in (try (may(false); list.of(1, 2)) catch e then (list.of(3))) then (1) else (2.5)
+    match n case in (try (may(false); list.of(1, 2)) catch _ then (list.of(3))) then (1) else (2.5)
 )
 assert(mTryIn(2) == 1.0 and mTryIn(9) == 2.5)
 ```

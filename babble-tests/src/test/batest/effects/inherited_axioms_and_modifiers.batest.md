@@ -10,7 +10,7 @@ def MH = tests.EffectsTestCase.MutableHolder
 def MHT = type tests.EffectsTestCase.MutableHolder
 def Box = class (var v: int) ()
 def MutCtor = class (b: mut Box) ( init ( b.v += 1 ) )
-def RetainCtor = class (b: shared Box) ()
+def RetainCtor = class (_: shared Box) ()
 ```
 
 ## Inherited io axiom overrides built-in contract cleanly
@@ -200,6 +200,10 @@ def c = C(); c.close()
 assert(c is java.io.Closeable)
 ```
 
+```stderr
+Warning: Redundant type test: C is always java.io.Closeable
+```
+
 ## Frame-local closure passed to shared parameter that only invokes callback stays local
 
 ```babble
@@ -239,7 +243,7 @@ def mk: fn (int): Box = Box
 def fm: fn (b: mut shared Box): MutCtor = MutCtor
 def fr: fn (b: shared Box): RetainCtor = RetainCtor
 def b = Box(2)
-assert(mk(1).v == 1 and fm(b) != null and b.v == 3 and fr(Box(4)) != null)
+assert(mk(1).v == 1 and not same(fm(b), null) and b.v == 3 and not same(fr(Box(4)), null))
 ```
 
 ## callableSatisfies rejects mut Babble constructor assigned to borrow function type
@@ -400,7 +404,7 @@ static block inside deterministic function violates deterministic guarantee
 
 ```babble
 def fIo = fn io (): int -> ( axiom java.lang.Math.abs: fn pure (a: int): int; java.lang.Math.abs(-2) )
-def fAx = fn axiom pure (): int -> ( axiom java.lang.Math.min: fn pure (a: int, b: int): int; java.lang.Math.min(3, 5) )
+def fAx = fn axiom pure (): int -> ( axiom java.lang.Math.min: fn pure (a: int, _: int): int; java.lang.Math.min(3, 5) )
 def blk = ( axiom java.lang.StringBuilder: class (); 1 )
 assert(fIo() + fAx() + blk == 6)
 ```

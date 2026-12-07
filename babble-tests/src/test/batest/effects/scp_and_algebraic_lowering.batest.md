@@ -223,6 +223,10 @@ def dInf = fn (x: double): double -> ( (1.0 / 0.0) * x )
 assert(d1(2.0) == 12.0 and d2(2.0) == 3.0)
 ```
 
+```stderr
+Warning: Identical operands on '/' ('x')
+```
+
 ## Lossless toString concatenation for integral scalars (byte, short, long)
 
 ```babble
@@ -307,7 +311,7 @@ assert(lastAssign(2, 3) == 5 and pRe(2, 3) == 5 and subRet(4) == 4)
 
 ```babble
 def litW = fn (x: double): double -> (
-    def d: double = 1; def f: float = 1; def a: any = 1
+    def d: double = 1; def f: float = 1; def _: any = 1
     def b: byte = 1; def s: short = 2
     x + d + double(f) + double(int(b) + int(s))
 )
@@ -334,6 +338,7 @@ assert(castUn(Box(3)) == 3 and ifUn(Box(1), 4) == 4)
 
 ```stderr
 Warning: Redundant cast: any
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ## Extraction node budget exhaustion over deep addition chain
@@ -593,8 +598,8 @@ assert(fB(byte(2)) == 2 and fS(short(2)) == 2)
 ## SCP non-terminating bailouts: if-test and and-left refs
 
 ```babble
-def f2 = fn (n: int): int -> ( if f2 == null then ( 0 ) else if n <= 0 then ( 0 ) else ( f2(n - 1) ) )
-def f3 = fn (n: int): int -> ( if (f3 == null) and (n > 0) then ( 0 ) else if n <= 0 then ( 0 ) else ( f3(n - 1) ) )
+def f2 = fn (n: int): int -> ( if same(f2, null) then ( 0 ) else if n <= 0 then ( 0 ) else ( f2(n - 1) ) )
+def f3 = fn (n: int): int -> ( if same(f3, null) and (n > 0) then ( 0 ) else if n <= 0 then ( 0 ) else ( f3(n - 1) ) )
 assert(f2(1) == 0 and f3(1) == 0)
 ```
 
@@ -602,7 +607,7 @@ assert(f2(1) == 0 and f3(1) == 0)
 
 ```babble
 def f4 = fn io (n: int): int -> ( def s = "" + f4; if n <= 0 then ( s.length() ) else ( f4(n - 1) ) )
-def f5 = fn (n: int): int -> ( def x = id of any (f5); if n <= 0 then ( 0 ) else ( f5(n - 1) ) )
+def f5 = fn (n: int): int -> ( def _ = id of any (f5); if n <= 0 then ( 0 ) else ( f5(n - 1) ) )
 assert(f4(1) > 0 and f5(1) == 0)
 ```
 

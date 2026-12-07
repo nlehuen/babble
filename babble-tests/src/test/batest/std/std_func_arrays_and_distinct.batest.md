@@ -7,7 +7,7 @@ Covers all `seqArray` overloads (`object`, `int`, `long`, `double`, `float`, `by
 def f = import("std/func")
 def throws = fn io (g: fn io (): any?): bool -> (
     var ok = false
-    try (g()) catch e then (ok = true)
+    try (g()) catch _ then (ok = true)
     ok
 )
 ```

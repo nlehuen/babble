@@ -14,6 +14,12 @@ def f = fn (x: int, y: long): int -> (
 assert(f(5, 8L) == 63)
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('x+1')
+Warning: Self-comparison using '<=' ('x+1')
+Warning: Self-comparison using '>=' ('x+2')
+```
+
 ## False cancellation comparisons and `long` comparisons
 
 ```babble
@@ -26,6 +32,11 @@ def f = fn (x: int, y: long): int -> (
 assert(f(5, 8L) == 60)
 ```
 
+```stderr
+Warning: Self-comparison using '!=' ('x+1')
+Warning: Self-comparison using '==' ('y+1L')
+```
+
 ## Long `<=` and `>=` and reverse-ordered cancellation comparisons
 
 ```babble
@@ -36,6 +47,11 @@ def f = fn (x: int, y: long): int -> (
     a + b + c
 )
 assert(f(5, 8L) == 48)
+```
+
+```stderr
+Warning: Self-comparison using '<=' ('y+1L')
+Warning: Self-comparison using '>=' ('y+2L')
 ```
 
 ## Reassociated bitwise, shift, add, sub, and mul folding on `int` and `long`

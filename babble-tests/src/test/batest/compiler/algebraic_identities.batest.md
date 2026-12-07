@@ -6,11 +6,10 @@ References: BIP014-I2, org.babblelang.opt.hir.AlgebraicSimplifyPass
 ;; babble preamble
 def clamp = fn axiom pure nothrow idempotent (x: int): int -> (if x < 0 then (0) else (x))
 
-;; Non-trailing return prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
+;; try/finally prevents InlinePass from inlining bigClamp in round 1 while staying pure/nothrow
 def bigClamp = fn axiom pure nothrow idempotent (x: int): int -> (
     def r = if x < 0 then (0) else (x)
-    return r
-    r
+    try (r) finally ()
 )
 
 var tick = 0
@@ -74,6 +73,10 @@ checkInt(-5, -10, -2, -55)
 checkInt(3, 6, 14, 33)
 ```
 
+```stderr
+Warning: Identical operands on '-' ('x')
+```
+
 ```hir
 ;; hir -O0 fn=checkInt
 fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
@@ -114,6 +117,10 @@ def checkLong = fn (lx: long, eAdd0: long, eAddC: long, eMul: long) -> (
 )
 checkLong(4L, 8L, 16L, 44L)
 checkLong(-2L, -4L, 4L, -22L)
+```
+
+```stderr
+Warning: Identical operands on '-' ('lx')
 ```
 
 ```hir

@@ -112,6 +112,10 @@ def check = fn (x: IA, s: string): bool -> ((x is IB) and (x is java.io.Serializ
 assert(check(Impl(), "ok"))
 ```
 
+```stderr
+Warning: Redundant type test: string is always java.lang.CharSequence
+```
+
 ## Reassignment merging two compatible function types (`TypeAlgebra.mergeFunctions`)
 
 ```babble

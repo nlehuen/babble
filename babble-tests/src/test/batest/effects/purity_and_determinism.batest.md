@@ -468,6 +468,10 @@ assert(f() == 1)
 assert(t == t)
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('t')
+```
+
 ## Verified algebraic markers on pure functions (monotone, commutative, associative, injective, idempotent)
 
 ```babble

@@ -106,7 +106,7 @@ public class MainTestCase {
         String failing =
                 script(
                         "failing.ba",
-                        "def a = 1\nprintln(\"before\")\nthrow exception(\"boom\")\nprintln(\"after\")");
+                        "def a = 1\nprintln(\"before\")\nif a > 0 then (throw exception(\"boom\"))\nprintln(\"after\")");
         Run run = run("", failing);
         Assertions.assertEquals(Main.FAILED, run.status());
         Assertions.assertEquals(List.of("before"), run.out());

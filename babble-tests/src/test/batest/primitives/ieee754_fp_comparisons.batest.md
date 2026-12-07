@@ -76,6 +76,11 @@ assert(not (nb == nb) and nb != nb and bCmp(0.0 / 0.0, 1.0) == 0)
 assert(nz == 0.0 and bCmp(-0.0, 0.0) == 10)
 ```
 
+```stderr
+Warning: Self-comparison using '==' ('nb')
+Warning: Self-comparison using '!=' ('nb')
+```
+
 ## Boxed cross-numeric and string ordering remain sound
 
 ```babble

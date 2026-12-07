@@ -198,6 +198,10 @@ def run = fn (n: int, d: double): double -> ( double(C.pair(n)) + C.ov(d) )
 println(run(4, 1.5))
 ```
 
+```stderr
+Warning: Unused parameter 'x'
+```
+
 ```stdout
 17.0
 ```

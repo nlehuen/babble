@@ -132,7 +132,7 @@ Name used before definition: x
 
 ```babble
 def cond = false
-if cond then ( def x = 1.0 ) else ( )
+if cond then ( def _ = 1.0 ) else ( )
 def f = fn (): double -> ( if cond then ( y ) else ( 0.0 ) )
 assert(f() == 0.0)
 def y = 3.5

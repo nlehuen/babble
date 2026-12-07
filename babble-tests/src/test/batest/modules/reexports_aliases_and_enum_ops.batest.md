@@ -19,7 +19,7 @@ export def IStat = interface (
 ```babble
 ;; babble module=reexp_mid.ba
 def base = import("reexp_base.ba")
-var mutTop = 1
+def _ = 1
 def loc = fn (x: int): int -> (x + 3)
 def loc1 = loc
 export def aliasFn = loc1

@@ -186,6 +186,10 @@ public class BatestV2HarnessTestCase {
                 assert(f(7) == 7)
                 ```
 
+                ```stderr
+                Warning: Identical operands on '-' ('x')
+                ```
+
                 ```hir
                 ;; hir -O0 fn=f
                 fn f (x:int) -> int {nothrow idempotent unique}

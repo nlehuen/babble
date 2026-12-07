@@ -53,9 +53,13 @@ def l = list of int ()
 l.add(1)
 l.add(2)
 def v = l.subList(0, 2)
-println(try (for x in l then (if x == 1 then (l.add(9))); "done") catch e then ("ERR"))
+println(try (for x in l then (if x == 1 then (l.add(9))); "done") catch _ then ("ERR"))
 l.remove(0)
-println(try ("" + v.get(1)) catch e then ("ERR"))
+println(try ("" + v.get(1)) catch _ then ("ERR"))
+```
+
+```stderr
+Warning: Ambiguous list.remove call on list of int (resolves to index removal)
 ```
 
 ```stdout
@@ -103,7 +107,7 @@ String index out of bounds
 Same cause: `next()` past the end of a range throws a message-less `NoSuchElementException` on the JVM, reported by its class name, while the Wasm range iterator (`WasmRangeOpsGen`) raises a preformatted `No more elements`.
 
 ```babble
-def li = (1l..1l).iterator()
+def li = (1L..1L).iterator()
 li.next()
 li.next()
 ```

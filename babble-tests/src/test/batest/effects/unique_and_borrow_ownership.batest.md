@@ -630,7 +630,7 @@ Cannot move xs: variable is not unique (reaches a shared mutable value)
 ## Fresh rvalue spread into rest parameter succeeds
 
 ```babble
-def sink = fn (items: shared Box...): int -> ( var n = 0; for x in items then ( n += 1 ); n )
+def sink = fn (items: shared Box...): int -> ( var n = 0; for _ in items then ( n += 1 ); n )
 assert(sink(...list(Box(1), Box(2))) == 2)
 ```
 

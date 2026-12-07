@@ -38,6 +38,10 @@ def run = fn (m: shared Metric, b: Box, n: int): int -> (
 assert(run(Box(5), Box(3), 4) == 58)
 ```
 
+```stderr
+Warning: Unused local variable 'unused'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (m:obj, b:obj, n:int) -> int {nothrow unique}
@@ -252,6 +256,10 @@ def run = fn (x: int): double -> (
 assert(run(3) == 39.0)
 ```
 
+```stderr
+Warning: Mutable variable 'v' is never reassigned; declare it with 'def'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (x:int) -> double {pure unique}
@@ -306,6 +314,12 @@ def r = fn (fl: bool): double -> (
     v.y + double(bump(Holder(list(1), 4), fl).count)
 )
 assert(r(false) == 7.0 and r(true) == 17.0)
+```
+
+```stderr
+Warning: Unused catch variable 'e'
+Warning: Mutable variable 'v' is never reassigned; declare it with 'def'
+Warning: Unused catch variable 'e'
 ```
 
 ```hir
@@ -367,6 +381,11 @@ def r = fn (fl: bool): int -> ( def b = Box(1); b.put(fl); b.add(try ( if fl the
 assert(r(false) == 9 and r(true) == 11)
 ```
 
+```stderr
+Warning: Unused catch variable 'e'
+Warning: Unused catch variable 'e'
+```
+
 ```hir
 ;; hir -O0 fn=r
 fn r (fl:bool) -> int {nothrow unique}
@@ -422,6 +441,10 @@ fn r (fl:bool) -> int {nothrow unique}
 var top = 0
 def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 ) catch e then ( 20 ); top )
 assert(r(false) == 10 and r(true) == 20)
+```
+
+```stderr
+Warning: Unused catch variable 'e'
 ```
 
 ```hir

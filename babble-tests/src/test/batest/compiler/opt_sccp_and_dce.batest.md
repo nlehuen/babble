@@ -15,6 +15,10 @@ def foldBranch = fn (flag: bool): int -> (
 assert(foldBranch(true) == 42 and foldBranch(false) == 42)
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```
+
 ```hir
 ;; hir -O0 fn=foldBranch
 fn foldBranch (flag:bool) -> int {nothrow unique}
@@ -47,6 +51,10 @@ def foldMath = fn (flag: bool): double -> (
     (b as double) + s.length()
 )
 assert(foldMath(true) == 13.0 and foldMath(false) == 13.0)
+```
+
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ```hir
@@ -120,6 +128,10 @@ def deadLoopParam = fn (n: int): int -> (
 assert(deadLoopParam(5) == 10)
 ```
 
+```stderr
+Warning: Variable 'dead' is assigned or updated, but its value is never read
+```
+
 ```hir
 ;; hir -O0 fn=deadLoopParam
 fn deadLoopParam (n:int) -> int {nothrow unique}
@@ -175,6 +187,13 @@ def sccpNum = fn (p: bool): double -> (
 assert(sccpNum(true) == 6.0)
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```
+
 ```hir
 ;; hir -O0 fn=sccpNum
 fn sccpNum (p:bool) -> double {nothrow unique}
@@ -221,6 +240,12 @@ def sccpBoolChar = fn (p: bool): int -> (
     r
 )
 assert(sccpBoolChar(true) == 7)
+```
+
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ```hir
@@ -273,6 +298,12 @@ def sccpRel = fn (p: bool): int -> (
 assert(sccpRel(true) == 3)
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```
+
 ```hir
 ;; hir -O0 fn=sccpRel
 fn sccpRel (p:bool) -> int {nothrow unique}
@@ -317,6 +348,13 @@ def sccpJdk = fn (p: bool): double -> (
   java.lang.Math.abs(l) + java.lang.Math.abs(f) + k
 )
 assert(sccpJdk(true) == 13.5)
+```
+
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ```
 
 ```hir

@@ -358,7 +358,7 @@ def C = class () implements java.lang.Comparable of C (
 )
 def run = fn (): string -> (
     try (java.util.Collections.sort(list(C(), C())); "OK")
-    catch e then ("CAUGHT")
+    catch _ then ("CAUGHT")
 )
 def res = try (run()) catch t: java.lang.Throwable then ("ERR:" + t.getMessage())
 assert(res == "ERR:boom")
@@ -452,6 +452,10 @@ def f = fn (v: mut (list of int)?): string -> (
     "" + r + v
 )
 print(f(list(1, 2)) + "|" + f(null))
+```
+
+```stderr
+Warning: Ambiguous list.remove call on list of int (resolves to index removal)
 ```
 
 ```stdout
@@ -601,7 +605,7 @@ def xs = list(10, 20, 30)
 def r = try (
     xs.subList(2, 1)
     0
-) catch e: exception then (1)
+) catch _: exception then (1)
 assert(r == 1)
 ```
 
@@ -614,7 +618,7 @@ assert(r == 1)
 
 ```babble
 def xs = list(10, 20, 30)
-try (xs.subList(-1, 2); 0) catch e: exception then (1)
+try (xs.subList(-1, 2); 0) catch _: exception then (1)
 ```
 
 ```error
@@ -661,7 +665,7 @@ println(s.indexOf(128512, 2147483647))
 def cs = "abc".toCharArray()
 try (
     println(java.lang.String.copyValueOf(cs, 1, 2147483647))
-) catch e then (println("caught"))
+) catch _ then (println("caught"))
 ```
 
 ```stdout

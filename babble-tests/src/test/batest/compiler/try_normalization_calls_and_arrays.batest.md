@@ -34,6 +34,10 @@ def run = fn io (s: string, f: bool): int -> (
 assert(run("3", false) == 15 and run("x", true) == 15)
 ```
 
+```stderr
+Warning: Mutable variable 'v' is never reassigned; declare it with 'def'
+```
+
 ```hir
 ;; hir -O0 fn=run
 fn run (s:obj, f:bool) -> int {io}

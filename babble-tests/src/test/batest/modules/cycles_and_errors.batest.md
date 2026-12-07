@@ -4,7 +4,7 @@ References: BIP005 (modules & imports)
 
 ```babble
 ;; babble module=mut_b.ba
-def a = import("mut_a.ba")
+def _a = import("mut_a.ba")
 export def name = "b"
 ```
 
@@ -100,7 +100,7 @@ null
 ```babble
 ;; babble module=even.ba
 def parity = import("parity.ba")
-def odd = import("odd.ba")
+def _odd = import("odd.ba")
 export def isEven = fn volatile (n: int): bool -> (
     if n == 0 then ( true ) else (
         def f = parity.state.odd
@@ -113,7 +113,7 @@ parity.state.even = isEven
 ```babble
 ;; babble module=odd.ba
 def parity = import("parity.ba")
-def even = import("even.ba")
+def _even = import("even.ba")
 export def isOdd = fn volatile (n: int): bool -> (
     if n == 0 then ( false ) else (
         def f = parity.state.even

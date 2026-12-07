@@ -7,8 +7,8 @@ References: `BIP001` (runtime helpers), `BIP008` (runtime type checks), `Types`,
 def dyn = fn (v: any?) -> ( v )
 def ju = import("java.util")
 def _c = java.lang.Class.forName
-def coerceM of T = fn io (x: mut shared any?): T -> ( def l: mut shared ju.List of T = ju.ArrayList(); _c("java.util.List").getMethod("add", _c("java.lang.Object"))!.invoke(l, x); l.get(0) )
-def coerce of T = fn io (x: shared any?): T -> ( coerceM of (list of T)(list(x)).get(0) )
+def coerceM of _T = fn io (x: mut shared any?): _T -> ( def l: mut shared ju.List of _T = ju.ArrayList(); _c("java.util.List").getMethod("add", _c("java.lang.Object"))!.invoke(l, x); l.get(0) )
+def coerce of _T = fn io (x: shared any?): _T -> ( coerceM of (list of _T)(list(x)).get(0) )
 def Tag = class (def id: int) ()
 def demo = import("org.babblelang.tests").JavaClassDemo
 def countRest = fn (xs: any?...) -> ( var n = 0; for _ in xs then ( n += 1 ); n )
@@ -160,6 +160,10 @@ def x: float | double = dyn(1) as float | double
 assert(x == 1.0 and dyn(null) is any? and dyn(1) is int | string)
 ```
 
+```stderr
+Warning: Redundant type test: any? is always any?
+```
+
 ## Compiled Babble class array component described as array of any
 
 ```babble
@@ -178,7 +182,7 @@ def ov = overload ( fn (x: int): int -> ( x + 1 ), fn (x: string): int -> ( 0 ) 
 def oc = classof(object ( def k = 1 ))
 def b1: any = true; def b2: any = false
 assert(same(b1, b1) and not same(b1, b2))
-assert(w(1) == 1.0 and w("a") == "a" and java.util.Objects.toString(ov) != null and java.util.Objects.toString(oc) != null)
+assert(w(1) == 1.0 and w("a") == "a" and not same(java.util.Objects.toString(ov), null) and not same(java.util.Objects.toString(oc), null))
 ```
 
 ## Values toJava SAM adaptation via array set and OverloadSet arity
@@ -198,7 +202,7 @@ assert(ran == 1 and java.util.function.IntUnaryOperator(ov).applyAsInt(3) == 5)
 def ca = (array of java.lang.CharSequence?)(1)
 var caught = false
 try ( coerceM of (fn io (i: int, v: any?): null)(ca.set)(0, fn () -> ( () )) )
-catch e: java.lang.ArrayStoreException then ( caught = true )
+catch _: java.lang.ArrayStoreException then ( caught = true )
 assert(caught)
 ```
 
@@ -443,6 +447,10 @@ import expects one name: a Java package, or a .ba file
 ```babble
 def ex = java.lang.IllegalStateException("same")
 try ( throw ex ) finally ( throw ex )
+```
+
+```stderr
+Warning: Throwing an exception from a 'finally' block discards any active exception from the 'try' block
 ```
 
 ```error

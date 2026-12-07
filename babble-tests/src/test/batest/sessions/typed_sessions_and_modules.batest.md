@@ -31,6 +31,11 @@ def p: P of (int, string) = P(1, "x")
 assert(p.a == 1 and p.b == "x" and p.code() == 7 and p.tag() == "b" and P.kind == "p" and p is IB and p is IS)
 ```
 
+```stderr
+Warning: Redundant type test: P of (int, string) is always IB
+Warning: Redundant type test: P of (int, string) is always IS
+```
+
 ## Aliasing classes and interfaces from earlier session input resolves session staticSingletons
 
 ```babble
@@ -48,6 +53,10 @@ def AliasC = C
 def D = class () implements AliasI ( def v = fn (): int -> ( 9 ) )
 def x: any = AliasC(4)
 assert(x is AliasC and x is AliasI and D().v() == 9 and m == 2)
+```
+
+```stderr
+Warning: Redundant type test: C is always I
 ```
 
 ## Axiom declared in earlier session input merges and applies in later input
@@ -77,6 +86,10 @@ def Impl = class () implements w.SubTag ( def id = fn (): int -> ( 5 ) )
 def bx: b.Box of int = b.Box(9)
 def x: any = Impl()
 assert(x is w.SubTag and x is b.Tag and Impl().name() == "t" and bx.v == 9)
+```
+
+```stderr
+Warning: Redundant type test: SubTag is always Tag
 ```
 
 ## Overloaded operator and method defined in earlier session input lower via cross-input signatures
@@ -133,4 +146,9 @@ def E = class (a: int) implements M (
 )
 def e: M = E(2)
 assert(ev(e) == 16 and (e is M) and (e is E) and not (e is B))
+```
+
+```stderr
+Warning: Redundant type test: M is always M
+Warning: Impossible type test: E can never be B
 ```

@@ -4,8 +4,8 @@ References: `BIP021` (named, optional, and rest parameters), `Arguments`.
 
 ```babble
 ;; babble preamble
-def coerce of T = fn io (x: shared any?): T -> (
-    def l: mut shared java.util.List of T = java.util.ArrayList()
+def coerce of _T = fn io (x: shared any?): _T -> (
+    def l: mut shared java.util.List of _T = java.util.ArrayList()
     def c = java.lang.Class.forName
     c("java.util.List").getMethod("addAll", c("java.util.Collection"))!.invoke(l, list(x))
     l.get(0)

@@ -227,7 +227,7 @@ Unused pure expression
 ```babble
 def f = fn (xs: list of int): int -> (
     sumList(xs)
-    for x in xs then ( () )
+    for _ in xs then ( () )
     0
 )
 assert(f(list(1, 2)) == 0)
@@ -517,6 +517,10 @@ def fBothExit = fn (n: int): int -> (
 assert(fFlip(3) == 3 and fBothExit(3) == 3)
 ```
 
+```stderr
+Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
+```
+
 ## Algebraic: `byte` lossless widening, `char` / `string` concatenation injective
 
 ```babble
@@ -533,7 +537,7 @@ def countMatch = fn (n: int, acc: int = 0): int -> (
     match n
     case 0 then (acc)
     case def k if k > 0 then (countMatch(k - 1, acc + 1))
-    else def r then (acc)
+    else def _ then (acc)
 )
 assert(countMatch(4) == 4 and countMatch(-2) == 0)
 ```
@@ -558,7 +562,7 @@ def ChainNode = record (v: int, next: ChainNode?) ()
 def sumNodes = fn (n: ChainNode?): int -> (
     match n
     case null then (0)
-    case def whole: ChainNode(def v, def nx) then (v + sumNodes(nx))
+    case def _: ChainNode(def v, def nx) then (v + sumNodes(nx))
 )
 assert(sumNodes(ChainNode(1, ChainNode(2, null))) == 3)
 ```

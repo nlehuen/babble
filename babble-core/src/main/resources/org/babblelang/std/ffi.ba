@@ -54,7 +54,6 @@ export def ByteSlice = class (
     )
 
     private def uByte = fn (off: int): int -> (int(this.backing.get(this.baseOffset + off)) & 255)
-    private def uLong = fn (off: int): long -> (long(this.backing.get(this.baseOffset + off)) & 255L)
 
     def size = fn (): int -> (this.actualLen)
 

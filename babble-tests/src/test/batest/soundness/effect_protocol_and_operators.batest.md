@@ -245,7 +245,7 @@ Function peek declared nothrow violates nothrow guarantee
 ```babble
 def peek = fn (): int -> (s.length())
 def run = fn (): int -> (
-    def u = peek()
+    def _ = peek()
     42
 )
 println(run())
@@ -326,7 +326,7 @@ def Bomb = class () (
 )
 def run = fn (): int -> (
     def b = Bomb()
-    def unused = b.neg()
+    def _ = b.neg()
     42
 )
 println(run())
@@ -346,7 +346,7 @@ def Bomb = class () (
 )
 def run = fn (): int -> (
     def b = Bomb()
-    def unused = b.plus(1)
+    def _ = b.plus(1)
     42
 )
 println(run())
@@ -368,7 +368,7 @@ def Bomb = class () (
 )
 def run = fn (): int -> (
     def b = Bomb()
-    def unused = b.toString()
+    def _ = b.toString()
     42
 )
 println(run())
@@ -390,7 +390,7 @@ def Bomb = class () (
 )
 def run = fn (): int -> (
     def b = Bomb()
-    def unused = b.plus(1)
+    def _ = b.plus(1)
     42
 )
 println(run())

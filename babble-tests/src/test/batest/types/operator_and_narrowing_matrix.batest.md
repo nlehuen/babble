@@ -122,13 +122,18 @@ def f = fn (x: any): int -> (
 assert(f(Item(3)) == 15)
 ```
 
+```stderr
+Warning: Redundant type test: Sub is always Base
+Warning: Redundant type test: Base is always Base
+```
+
 ## Narrowing parenthesized expressions, parenthesized null, and always-null variables
 
 ```babble
 def f = fn (x: int?): int -> (
     def n: null = null
     def r1 = if (x) != (null) then ( x + 1 ) else ( 0 )
-    def r2 = if (def t = 1; (x) is int) then ( 1 ) else ( 0 )
+    def r2 = if (def _ = 1; (x) is int) then ( 1 ) else ( 0 )
     def r3 = if n == null then ( 1 ) else ( 0 )
     def r4 = if n then ( 0 ) else ( 1 )
     r1 + r2 + r3 + r4
@@ -145,6 +150,10 @@ def f = fn (y: Base, s: Sub): int -> (
     r5 + r6
 )
 assert(f(Item(2), Item(3)) == 7)
+```
+
+```stderr
+Warning: Redundant type test: Sub is always Base
 ```
 
 ## Narrowing for-loop variables, catch variables, and assigned-local skipping in nested objects
