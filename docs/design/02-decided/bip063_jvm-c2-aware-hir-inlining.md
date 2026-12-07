@@ -281,6 +281,9 @@ Approved call sites are stored in an `IdentityHashMap`-backed `Set<HirExpr>` key
 
 All production files stay well under Babble's 1,250-LOC soft limit (`InlinePass.java` is currently `1,148` LOC, so keeping `JvmBytecodeEstimator` + candidate ranking in a dedicated package-private helper class in `org.babblelang.opt.hir` keeps both files comfortably below `1,250` LOC).
 
+> [!NOTE]
+> **Coordination with [BIP064](bip064_zstd-profile-guided-hir-and-jvm-optimizations.md):** `BIP064-P1`–`P4` lands `HirTryNormalize` empty-stack loop OSR spilling (making `BIP063-D5`'s `4,000 B` `ONE_SHOT` ceiling OSR-compilable in HotSpot C1/C2), `HirExpr.ProvenConvert` (`0–1 B`), throwing cross-module inlining (`CrossModuleInlineExporter`), trimmed `$spec` call frames (`5 B` on immutable class methods, `7 B` on env-free functions, up to `200` slots), TDZ-safe `var` nominal fields, and zero-`unwrap` typed `ArrayOp` (`1–4 B`) ahead of `BIP063-P2`'s calibration audit; see `BIP064` §4.4.C for the updated `JvmBytecodeEstimator` weights.
+
 ---
 
 ## 5. Verification & Benchmarking Protocol
@@ -317,3 +320,4 @@ All production files stay well under Babble's 1,250-LOC soft limit (`InlinePass.
 - [BIP060 — `babble-zstd`: pure-Babble Zstandard (RFC 8878)](../04-implemented/bip060_babble-zstd.md)
 - [BIP061 — Profile-guided SROA, cross-module inlining, and JVM codegen optimizations](../04-implemented/bip061_profile-guided-sroa-inlining-and-jvm-codegen.md)
 - [BIP062 — Unified diagnostics, source spans, stack traces, and debug info](../04-implemented/bip062_diagnostics-stack-traces-and-debug-info.md)
+- [BIP064 — Zstandard-driven HIR and JVM backend optimizations](bip064_zstd-profile-guided-hir-and-jvm-optimizations.md)
