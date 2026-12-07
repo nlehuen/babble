@@ -32,8 +32,10 @@ node babble-zstd/target/zstd-selftest.mjs
 - `spotless:check` and `babble:format-check`
 - `babble:compile` (`-O2`), `babble:package-jar` (`babble-zstd-cli.jar`), and `babble:compile-wasm` (`zstd-core-bare.wasm` + `zstd-selftest.wasm`/`.mjs`)
 - `ZstdDifferentialTestCase`: bidirectional differential fuzzing against Meta's reference C `libzstd` (via test-only `com.github.luben:zstd-jni`) across levels `1..22` / `1..19`, `ZstdDictTrainer` formatted & raw dictionaries, tiny-buffer streaming backpressure, and 300 adversarial corruption/truncation trials
+- `ZstdEdgeCasesAndCoverageTestCase`: RFC 8878 edge cases (sliding-window history compaction across strategies, Huffman depth clamping & Kraft rebalancing, RLE/treeless/5-byte literal headers, 3-byte sequence counts, 1-byte/2-byte dictionary IDs, crafted block corruption diagnostics, and one-shot XXH64 vectors)
 - `ZstdMultiModeParityTestCase`: parity across `interpret`, `-O0`, `-O1`, `-O2`, zero-import `wasm-bare`, and Node.js `wasm-js`
-- `ZstdJavaFacadeAndCliTestCase`: `babble-runtime`-only JVM classpath isolation and CLI flag verification
+- `ZstdJavaFacadeAndCliTestCase`: `babble-runtime`-only JVM classpath isolation, full Java facade overloads, and CLI flag/error verification
+- `jacoco:report` & `jacoco:check`: merged unit + CLI JaCoCo coverage report in `target/site/jacoco/` (enforcing `>= 92%` line / `>= 72%` branch across `babble-zstd` and `>= 95%` line on `org.babblelang.zstd`)
 
 ## CLI Usage
 
