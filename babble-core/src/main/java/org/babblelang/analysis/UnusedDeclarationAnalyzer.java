@@ -141,6 +141,7 @@ public final class UnusedDeclarationAnalyzer {
 
     private final TypedProgramTree tree;
     private final Set<BindingId> typeReferencedBindings;
+    private final Set<BindingId> suppressedBindings;
     private final boolean interactiveSession;
     private final BiFunction<TypeDescriptor, Integer, Type> parentTypeOf;
     private final String sourceName;
@@ -170,6 +171,7 @@ public final class UnusedDeclarationAnalyzer {
     private UnusedDeclarationAnalyzer(
             TypedProgramTree tree,
             Set<BindingId> typeReferencedBindings,
+            Set<BindingId> suppressedBindings,
             boolean interactiveSession,
             BiFunction<TypeDescriptor, Integer, Type> parentTypeOf,
             String sourceName,
@@ -177,6 +179,7 @@ public final class UnusedDeclarationAnalyzer {
         this.tree = tree;
         this.typeReferencedBindings =
                 typeReferencedBindings != null ? typeReferencedBindings : Set.of();
+        this.suppressedBindings = suppressedBindings != null ? suppressedBindings : Set.of();
         this.interactiveSession = interactiveSession;
         this.parentTypeOf = parentTypeOf;
         this.sourceName = sourceName;
@@ -191,12 +194,31 @@ public final class UnusedDeclarationAnalyzer {
             BiFunction<TypeDescriptor, Integer, Type> parentTypeOf,
             String sourceName,
             Consumer<Diagnostic> emitWarning) {
+        analyze(
+                tree,
+                typeReferencedBindings,
+                Set.of(),
+                interactiveSession,
+                parentTypeOf,
+                sourceName,
+                emitWarning);
+    }
+
+    public static void analyze(
+            TypedProgramTree tree,
+            Set<BindingId> typeReferencedBindings,
+            Set<BindingId> suppressedBindings,
+            boolean interactiveSession,
+            BiFunction<TypeDescriptor, Integer, Type> parentTypeOf,
+            String sourceName,
+            Consumer<Diagnostic> emitWarning) {
         if (tree == null) {
             return;
         }
         new UnusedDeclarationAnalyzer(
                         tree,
                         typeReferencedBindings,
+                        suppressedBindings,
                         interactiveSession,
                         parentTypeOf,
                         sourceName,
@@ -661,6 +683,7 @@ public final class UnusedDeclarationAnalyzer {
                         || nonEscapingFnOwner.containsKey(c.id());
         for (TypedParam p : c.params()) {
             if (p.binding() == null
+                    || suppressedBindings.contains(p.binding())
                     || p.isFieldParam()
                     || isOptedOut(p.name())
                     || p.type() == Type.ERROR

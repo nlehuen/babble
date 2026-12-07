@@ -130,7 +130,8 @@ public class ArchitectureBoundaryTestCase {
                     "org/babblelang/analysis/ValueEqualityOverlap",
                     "org/babblelang/analysis/TypedBugPatternAnalyzer",
                     "org/babblelang/analysis/UnusedDeclarationAnalyzer",
-                    "org/babblelang/analysis/GenericTypeParamAnalyzer");
+                    "org/babblelang/analysis/GenericTypeParamAnalyzer",
+                    "org/babblelang/analysis/CallArgumentBugAnalyzer");
 
     private static final Set<String> HIR_BRIDGE_CLASSES =
             Set.of("org/babblelang/compiler/BabbleCompiler");

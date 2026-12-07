@@ -423,3 +423,77 @@ idInt of string (7)
 def id = fn of T (x: T): T -> ( x )
 id(7)
 ```
+
+## W0021: Type parameter shadows enclosing type parameter or nominal type
+
+A generic type parameter (`of T`) on a method, nested function, or nested type shadows an in-scope outer type parameter or nominal type/type alias with the same name. Rename the inner type parameter (e.g. `of U`) so references to the outer type remain unambiguous.
+
+### Warning example
+
+```babble warn=W0021
+def Box of T = class (def value: T) (
+    def echo = fn of T (other: T): T -> ( other )
+)
+Box(1).echo("hi")
+```
+
+### Fixed example
+
+```babble ok
+def Box of T = class (def value: T) (
+    def echo = fn of U (other: U): U -> ( other )
+)
+Box(1).echo("hi")
+```
+
+## W0022: Field hides inherited or enclosing field
+
+A class, record, object, or interface declares a field with the same name as a non-`private` field inherited from a supertype or accessible from an enclosing class/object scope. Rename one of the fields to avoid accidental shadowing.
+
+### Warning example
+
+```babble warn=W0022
+def Counter = class (def step: int) (
+    def makeChild = fn (): int -> (
+        def Child = record (step: int) ()
+        Child(1).step + this.step
+    )
+)
+Counter(5).makeChild()
+```
+
+### Fixed example
+
+```babble ok
+def Counter = class (def step: int) (
+    def makeChild = fn (): int -> (
+        def Child = record (childStep: int) ()
+        Child(1).childStep + this.step
+    )
+)
+Counter(5).makeChild()
+```
+
+## W0023: Swapped positional arguments or ignored chaining constructor parameter
+
+Positional arguments at a call site permute the target formal parameter names (for example passing `(height, width)` to `(width, height)`), or a secondary `init` constructor delegating via `this(...)` declares a parameter matching a target parameter/field name and silently ignores it.
+
+### Warning example
+
+```babble warn=W0023
+def Rect = record (width: int, height: int) ()
+def transposeBad = fn (width: int, height: int): Rect -> (
+    Rect(height, width)
+)
+transposeBad(10, 20)
+```
+
+### Fixed example
+
+```babble ok
+def Rect = record (width: int, height: int) ()
+def makeRect = fn (width: int, height: int): Rect -> (
+    Rect(width: width, height: height)
+)
+makeRect(10, 20)
+```
