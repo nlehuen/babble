@@ -53,7 +53,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * Verifies {@code BIP062-P4} JVM debug-profile metadata: {@code LocalVariableTable}, JSR-45 SMAP
+ * Verifies {@code BIP062-I4} JVM debug-profile metadata: {@code LocalVariableTable}, JSR-45 SMAP
  * {@code SourceDebugExtension}, per-module {@code .debug} resources, inline frame expansion,
  * Release vs {@code -dbg} parity, and multi-frame stack traces.
  */

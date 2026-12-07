@@ -24,7 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Byte-for-byte parity tests between Java's {@link DiagnosticRenderer} / {@link
  * org.babblelang.runtime.jvm.BabbleStackTrace} and {@code babblebabble/diagnostic.ba} ({@code
- * BIP062-D14}, {@code BIP062-P7}).
+ * BIP062-D14}, {@code BIP062-I7}).
  */
 public class BabbleBabbleDiagnosticParityTestCase {
     private static final Path BB_ROOT =
