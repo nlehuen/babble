@@ -267,7 +267,7 @@ public class StdDifferentialPropertyTestCase {
                 Assertions.assertEquals(ref.set(idx, v), invoke(rt, bl, "set", idx, v));
             } else if (op < 85 && !ref.isEmpty()) {
                 int idx = rng.nextInt(ref.size());
-                Assertions.assertEquals(ref.remove(idx), invoke(rt, bl, "remove", idx));
+                Assertions.assertEquals(ref.remove(/* index */ idx), invoke(rt, bl, "remove", idx));
             } else if (op < 95) {
                 int v = rng.nextInt(50);
                 Assertions.assertEquals(ref.contains(v), invoke(rt, bl, "contains", v));

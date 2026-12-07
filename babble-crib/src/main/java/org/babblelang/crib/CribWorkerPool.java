@@ -450,7 +450,7 @@ public final class CribWorkerPool implements Closeable {
 
     /** Executes one trial on an isolated warm worker JVM with hard timeout and poison recovery. */
     public CribProtocol.TrialResponse evaluate(CribProtocol.TrialRequest req)
-            throws IOException, InterruptedException {
+            throws InterruptedException {
         long startNanos = System.nanoTime();
         WorkerHandle worker = borrowWorker(req.fresh());
         boolean healthy = false;
@@ -533,7 +533,7 @@ public final class CribWorkerPool implements Closeable {
             boolean verify,
             long timeoutMs,
             boolean forcePortable)
-            throws IOException, InterruptedException {
+            throws InterruptedException {
         if (files.isEmpty() || probes.isEmpty()) {
             return new CribDebugSession.ProbeRun(List.of(), List.of(), null);
         }
@@ -678,7 +678,7 @@ public final class CribWorkerPool implements Closeable {
      */
     public ProbedOutcome evaluateProbed(
             CribProtocol.TrialRequest req, List<CribProbeResolver.ResolvedProbe> probes)
-            throws IOException, InterruptedException {
+            throws InterruptedException {
         long startNanos = System.nanoTime();
         WorkerHandle worker = borrowWorker(req.fresh());
         boolean returnHealthy = false;

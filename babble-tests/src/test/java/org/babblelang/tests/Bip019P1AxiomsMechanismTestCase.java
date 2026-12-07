@@ -57,8 +57,6 @@ public class Bip019P1AxiomsMechanismTestCase extends BabbleTestBase {
         Method absDouble = Math.class.getMethod("abs", double.class);
         Method absInt = Math.class.getMethod("abs", int.class);
         Method trim = String.class.getMethod("trim");
-        Method valueOfChars = String.class.getMethod("valueOf", char[].class);
-        Method valueOfInt = String.class.getMethod("valueOf", int.class);
 
         Assertions.assertTrue(custom.isFoldable(sqrt));
         Assertions.assertTrue(custom.isFoldable(absDouble));

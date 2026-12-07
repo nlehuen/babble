@@ -103,15 +103,18 @@ public class JavaClass implements Scope<Object>, Callable, JavaType {
         return clazz.getName();
     }
 
+    @Override
     public Slot<Object> define(String key, boolean isFinal) {
         throw new BabbleException("Cannot define anything in a Java class");
     }
 
     /** Whether the class has a member of that name, as {@link #get} would find it; never throws. */
+    @Override
     public boolean isDeclared(String key) {
         return members.containsKey(key) || fields.containsKey(key) || lookup(key) != null;
     }
 
+    @Override
     public Slot<Object> get(String key) {
         Slot<Object> member = members.get(key);
         if (member != null) {

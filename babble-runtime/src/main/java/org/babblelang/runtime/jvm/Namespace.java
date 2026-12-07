@@ -45,6 +45,7 @@ public class Namespace implements Scope<Object> {
         return child;
     }
 
+    @Override
     public Slot<Object> define(String key, boolean isFinal) {
         if (locals.containsKey(key)) {
             throw new BabbleException("Name already defined: " + key);
@@ -103,6 +104,7 @@ public class Namespace implements Scope<Object> {
         return get(name).get();
     }
 
+    @Override
     public boolean isDeclared(String key) {
         Namespace current = this;
         while (current != null) {
@@ -115,6 +117,7 @@ public class Namespace implements Scope<Object> {
         return false;
     }
 
+    @Override
     public Slot<Object> get(String key) {
         Namespace current = this;
         while (current != null) {

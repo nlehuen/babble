@@ -56,7 +56,7 @@ final class ExpressionTyper {
             case BabbleParser.IfExprContext c -> visitIfExpr(c, expected, role);
             case BabbleParser.MatchExpressionContext c ->
                     checker.matchTyper.typeMatch(c, expected, role);
-            case BabbleParser.DefExpressionContext c -> visitDefExpression(c, expected, role);
+            case BabbleParser.DefExpressionContext c -> visitDefExpression(c);
             case BabbleParser.InitExpressionContext c -> visitInitExpression(c);
             case BabbleParser.WhileExpressionContext c -> visitWhileExpression(c, expected, role);
             case BabbleParser.TypeAliasExpressionContext c -> visitTypeAlias(c);
@@ -73,16 +73,15 @@ final class ExpressionTyper {
                     checker.exceptionTyper.typeTry(c, expected, role);
             case BabbleParser.ParallelExpressionContext c ->
                     visitParallelExpression(c, expected, role);
-            case BabbleParser.ClassExpressionContext c -> visitClassExpression(c, expected, role);
-            case BabbleParser.InterfaceExpressionContext c ->
-                    visitInterfaceExpression(c, expected, role);
-            case BabbleParser.ObjectExpressionContext c -> visitObjectExpression(c, expected, role);
-            case BabbleParser.EnumExpressionContext c -> visitEnumExpression(c, expected, role);
-            case BabbleParser.ThisExpressionContext c -> visitThisExpression(c, expected, role);
-            case BabbleParser.SuperExpressionContext c -> visitSuperExpression(c, expected, role);
+            case BabbleParser.ClassExpressionContext c -> visitClassExpression(c);
+            case BabbleParser.InterfaceExpressionContext c -> visitInterfaceExpression(c);
+            case BabbleParser.ObjectExpressionContext c -> visitObjectExpression(c);
+            case BabbleParser.EnumExpressionContext c -> visitEnumExpression(c);
+            case BabbleParser.ThisExpressionContext c -> visitThisExpression(c, role);
+            case BabbleParser.SuperExpressionContext c -> visitSuperExpression();
             case BabbleParser.SelectorContext c -> visitSelector(c, expected, role);
-            case BabbleParser.NonNullAssertionContext c -> visitNonNullAssertion(c, expected, role);
-            case BabbleParser.CoreScalarRefContext c -> visitCoreScalarRef(c, expected, role);
+            case BabbleParser.NonNullAssertionContext c -> visitNonNullAssertion(c);
+            case BabbleParser.CoreScalarRefContext c -> visitCoreScalarRef(c);
             case BabbleParser.CoreCollectionContext c ->
                     new Type.CoreCollection(c.coreCollectionKeyword().getText());
             case BabbleParser.CoreExceptionRefContext c ->
@@ -90,10 +89,10 @@ final class ExpressionTyper {
             case BabbleParser.TypeApplyContext c ->
                     checker.callSolver.applyTypes(
                             c, checker.synth(c.nonOrExpr(), TypeChecker.Role.CALLEE));
-            case BabbleParser.CallContext c -> visitCall(c, expected, role);
+            case BabbleParser.CallContext c -> visitCall(c, expected);
             case BabbleParser.BlockExpressionContext c -> visitBlockExpression(c, expected, role);
             case BabbleParser.BlockContext c -> visitBlock(c, expected, role);
-            case BabbleParser.NegateContext c -> visitNegate(c, expected, role);
+            case BabbleParser.NegateContext c -> visitNegate(c, expected);
             case BabbleParser.BitNotContext c -> visitBitNot(c);
             case BabbleParser.BooleanNotContext c -> {
                 checker.synth(c.nonOrExpr());
@@ -103,15 +102,14 @@ final class ExpressionTyper {
                     checker.operators.binaryOp(c, checker.synth(c.left), checker.synth(c.right));
             case BabbleParser.BitOrOpContext c ->
                     checker.operators.bitOrOp(c, checker.synth(c.left), checker.synth(c.right));
-            case BabbleParser.RangeExpressionContext c -> visitRangeExpression(c, expected, role);
-            case BabbleParser.IsExpressionContext c -> visitIsExpression(c, expected, role);
+            case BabbleParser.RangeExpressionContext c -> visitRangeExpression(c, expected);
+            case BabbleParser.IsExpressionContext c -> visitIsExpression(c);
             case BabbleParser.InExpressionContext c -> checker.matchTyper.typeInExpression(c);
-            case BabbleParser.AsExpressionContext c -> visitAsExpression(c, expected, role);
-            case BabbleParser.BooleanOpContext c -> visitBooleanOp(c, expected, role);
-            case BabbleParser.FunctionLiteralContext c -> visitFunctionLiteral(c, expected, role);
-            case BabbleParser.OverloadExpressionContext c ->
-                    visitOverloadExpression(c, expected, role);
-            case BabbleParser.AssignExpressionContext c -> visitAssignExpression(c, expected, role);
+            case BabbleParser.AsExpressionContext c -> visitAsExpression(c);
+            case BabbleParser.BooleanOpContext c -> visitBooleanOp(c);
+            case BabbleParser.FunctionLiteralContext c -> visitFunctionLiteral(c, expected);
+            case BabbleParser.OverloadExpressionContext c -> visitOverloadExpression(c);
+            case BabbleParser.AssignExpressionContext c -> visitAssignExpression(c);
             case BabbleParser.NullContext c -> Type.NULL;
             case BabbleParser.BooleanContext c -> Type.BOOL;
             case BabbleParser.RecurseContext c -> visitRecurse(c, expected, role);
@@ -122,12 +120,12 @@ final class ExpressionTyper {
                     checkDoubleLiteral(c, c.getText(), false, expected);
             case BabbleParser.CharLiteralContext c -> Type.CHAR;
             case BabbleParser.StringContext c -> Type.STRING;
-            case BabbleParser.ReturnExpressionContext c -> visitReturnExpression(c, expected, role);
+            case BabbleParser.ReturnExpressionContext c -> visitReturnExpression(c);
             case BabbleParser.ForeverExpressionContext c ->
                     checker.type(c.block(), expected, blockRole(c.block(), role));
             case BabbleParser.LiterallyExpressionContext c ->
                     checker.type(c.block(), expected, blockRole(c.block(), role));
-            case BabbleParser.BreakExpressionContext c -> visitBreakExpression(c, expected, role);
+            case BabbleParser.BreakExpressionContext c -> visitBreakExpression(c);
             case BabbleParser.ContinueExpressionContext c -> Type.NOTHING;
             case BabbleParser.ThrowExpressionContext c ->
                     checker.exceptionTyper.typeThrow(c, expected, role);
@@ -196,8 +194,7 @@ final class ExpressionTyper {
         return joined;
     }
 
-    private Type visitDefExpression(
-            BabbleParser.DefExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitDefExpression(BabbleParser.DefExpressionContext ctx) {
         EnumScopes.EnumConstBinding enumConst = checker.pass.enumConstantDefs.get(ctx);
         if (enumConst != null) {
             return new Type.Instance(enumConst.owner().descriptor);
@@ -470,8 +467,7 @@ final class ExpressionTyper {
         return resolved;
     }
 
-    private Type visitClassExpression(
-            BabbleParser.ClassExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitClassExpression(BabbleParser.ClassExpressionContext ctx) {
         TypeNode node = checker.pass.typeNodes.get(ctx);
         if (node != null) {
             for (int i = 0; i < node.constructors.size(); i++) {
@@ -502,13 +498,11 @@ final class ExpressionTyper {
         return Type.NULL;
     }
 
-    private Type visitInterfaceExpression(
-            BabbleParser.InterfaceExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitInterfaceExpression(BabbleParser.InterfaceExpressionContext ctx) {
         return new Type.ClassValue(checker.pass.typeNodes.get(ctx).descriptor);
     }
 
-    private Type visitObjectExpression(
-            BabbleParser.ObjectExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitObjectExpression(BabbleParser.ObjectExpressionContext ctx) {
         return new Type.Instance(checker.pass.typeNodes.get(ctx).descriptor);
     }
 
@@ -518,7 +512,7 @@ final class ExpressionTyper {
         for (BabbleParser.ExpressionContext stmt : ctx.parallelBlock.expression()) {
             checker.setEnv(outerEnv);
             if (stmt instanceof BabbleParser.DefExpressionContext def) {
-                Type branchType = visitDefExpression(def, Type.ANY, TypeChecker.Role.VALUE);
+                Type branchType = visitDefExpression(def);
                 Type declared = def.type() != null ? checker.annotator.declaredType(def) : null;
                 Type resultType = declared != null ? declared : branchType;
                 if (checker.checkingEffects
@@ -542,15 +536,14 @@ final class ExpressionTyper {
         return Type.NULL;
     }
 
-    private Type visitEnumExpression(
-            BabbleParser.EnumExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitEnumExpression(BabbleParser.EnumExpressionContext ctx) {
         TypeNode node = checker.pass.typeNodes.get(ctx);
         EnumChecker.checkEnum(checker, node, ctx);
         return new Type.ClassValue(node.descriptor);
     }
 
     private Type visitThisExpression(
-            BabbleParser.ThisExpressionContext ctx, Type expected, TypeChecker.Role role) {
+            BabbleParser.ThisExpressionContext ctx, TypeChecker.Role role) {
         Type result = checker.callableTyper.thisType(checker.facts.occurrenceScopes.get(ctx));
         if (result instanceof Type.ClassValue cv && !role.isClassSafe()) {
             TypeNode tn = checker.pass.typeNode(cv.descriptor());
@@ -563,8 +556,7 @@ final class ExpressionTyper {
         return result;
     }
 
-    private Type visitSuperExpression(
-            BabbleParser.SuperExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitSuperExpression() {
         return Type.ERROR;
     }
 
@@ -612,7 +604,7 @@ final class ExpressionTyper {
         ParserRuleContext receiver = ctx.nonOrExpr();
         if (receiver == null) {
             ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
-            Object resolved = checker.resolveName(ctx, name, scope);
+            Object resolved = TypeChecker.resolveName(ctx, name, scope);
             if (resolved instanceof ParserRuleContext declaration) {
                 if (declaration instanceof BabbleParser.DefExpressionContext defCtx) {
                     EnumScopes.EnumConstBinding enumConst =
@@ -710,7 +702,7 @@ final class ExpressionTyper {
                 receiver);
     }
 
-    private Type visitCall(BabbleParser.CallContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitCall(BabbleParser.CallContext ctx, Type expected) {
         if (ctx.nonOrExpr() instanceof BabbleParser.SelectorContext safeSelector
                 && safeSelector.safe != null) {
             Type callee = this.selectUninstantiated(safeSelector);
@@ -789,7 +781,7 @@ final class ExpressionTyper {
         if (expression instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
             String name = sel.ident().getText();
             return (name.equals("import") || name.equals("importe"))
-                    && checker.resolveName(sel, name, checker.facts.occurrenceScopes.get(sel))
+                    && TypeChecker.resolveName(sel, name, checker.facts.occurrenceScopes.get(sel))
                             == null;
         }
         return false;
@@ -862,7 +854,7 @@ final class ExpressionTyper {
      * As {@code Operators.negate}: byte/short/int -> int, long -> long, float -> float, double ->
      * double; folds negated literals.
      */
-    private Type visitNegate(BabbleParser.NegateContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitNegate(BabbleParser.NegateContext ctx, Type expected) {
         if (ctx.operand instanceof BabbleParser.IntegerContext literal) {
             Type resolved = checkIntLiteral(ctx, literal.getText(), true, expected);
             checker.walk.types.put(literal, resolved);
@@ -898,8 +890,8 @@ final class ExpressionTyper {
             }
             boolean allNumericOrInstance =
                     union.members().stream()
-                            .allMatch(m ->
-                                    m instanceof Type.Instance || checker.operators.isNumeric(m));
+                            .allMatch(
+                                    m -> m instanceof Type.Instance || OperatorTypes.isNumeric(m));
             if (!allNumericOrInstance) {
                 checker.operators.number(operand, ctx.operand);
                 return Type.ERROR;
@@ -972,8 +964,7 @@ final class ExpressionTyper {
         return OperatorTypes.integralUnaryResult(operand);
     }
 
-    private Type visitRangeExpression(
-            BabbleParser.RangeExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitRangeExpression(BabbleParser.RangeExpressionContext ctx, Type expected) {
         Type expectedElem = null;
         if (expected != null && expected != Type.ERROR && expected != Type.NOTHING) {
             expectedElem = Type.rangeElement(Type.withoutNull(expected));
@@ -1095,8 +1086,7 @@ final class ExpressionTyper {
         return innermost;
     }
 
-    private Type visitIsExpression(
-            BabbleParser.IsExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitIsExpression(BabbleParser.IsExpressionContext ctx) {
         Type source = checker.synth(ctx.left);
         Type target = checker.diag.resolveIsTarget(ctx);
         if (target != Type.ERROR && checker.diag.isUncheckedArrayCheck(source, target)) {
@@ -1105,8 +1095,7 @@ final class ExpressionTyper {
         return Type.BOOL;
     }
 
-    private Type visitNonNullAssertion(
-            BabbleParser.NonNullAssertionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitNonNullAssertion(BabbleParser.NonNullAssertionContext ctx) {
         Type source = checker.synth(ctx.nonOrExpr());
         if (source == Type.ERROR || source == Type.NOTHING) {
             return source;
@@ -1124,8 +1113,7 @@ final class ExpressionTyper {
         return nonNull;
     }
 
-    private Type visitCoreScalarRef(
-            BabbleParser.CoreScalarRefContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitCoreScalarRef(BabbleParser.CoreScalarRefContext ctx) {
         String name = ctx.coreScalarKeyword().getText();
         ScopeNode scope = checker.scopeOf(ctx);
         BabbleParser.AxiomExpressionContext axNode = checker.resolveBabbleAxiomNode(name, scope);
@@ -1144,8 +1132,7 @@ final class ExpressionTyper {
         return Type.ERROR;
     }
 
-    private Type visitAsExpression(
-            BabbleParser.AsExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitAsExpression(BabbleParser.AsExpressionContext ctx) {
         Type source = checker.synth(ctx.left);
         Type target = checker.annotator.annotation(ctx.right, checker.scopeOf(ctx), true);
         if (target == Type.ERROR) {
@@ -1198,8 +1185,7 @@ final class ExpressionTyper {
         return target;
     }
 
-    private Type visitBooleanOp(
-            BabbleParser.BooleanOpContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitBooleanOp(BabbleParser.BooleanOpContext ctx) {
         checker.synth(ctx.left);
         TypeEnv saved = checker.walk.env;
         TypeEnv.Refinement leftRef = checker.narrowing.extractRefinement(ctx.left);
@@ -1218,8 +1204,7 @@ final class ExpressionTyper {
         return Type.BOOL;
     }
 
-    private Type visitFunctionLiteral(
-            BabbleParser.FunctionLiteralContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitFunctionLiteral(BabbleParser.FunctionLiteralContext ctx, Type expected) {
         if (checker.inFile(ctx)) {
             checker.walk.functions.add(ctx);
         }
@@ -1240,8 +1225,7 @@ final class ExpressionTyper {
         return sig;
     }
 
-    private Type visitOverloadExpression(
-            BabbleParser.OverloadExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitOverloadExpression(BabbleParser.OverloadExpressionContext ctx) {
         String ownerName = overloadExprOwnerName(ctx);
         List<Type.Function> alts = new ArrayList<>();
         List<BabbleParser.FunctionLiteralContext> flatLiterals = new ArrayList<>();
@@ -1340,7 +1324,7 @@ final class ExpressionTyper {
         ParserRuleContext receiverExpr = ScopeAnalysis.assignReceiver(ctx);
         if (receiverExpr == null) {
             ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
-            Object resolved = checker.resolveName(ctx, name, scope);
+            Object resolved = TypeChecker.resolveName(ctx, name, scope);
             if (resolved instanceof ParserRuleContext declaration) {
                 Type current = Type.ERROR;
                 if (readCurrent) {
@@ -1380,7 +1364,7 @@ final class ExpressionTyper {
         }
         boolean own = receiverExpr instanceof BabbleParser.ThisExpressionContext;
         Type declared = checker.members.assignedMemberType(receiver, name, own, ctx);
-        TypeDescriptor.Member member = checker.members.assignedBabbleMember(receiver, name, own);
+        TypeDescriptor.Member member = MemberTypes.assignedBabbleMember(receiver, name, own);
         TypeNode.Member astMember = checker.pass.memberNode(member);
         if (astMember != null && astMember.function != null && checker.inFile(astMember.function)) {
             checker.walk.nextEscapingTargets.add(astMember.function);
@@ -1455,8 +1439,7 @@ final class ExpressionTyper {
         }
     }
 
-    private Type visitAssignExpression(
-            BabbleParser.AssignExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitAssignExpression(BabbleParser.AssignExpressionContext ctx) {
         String operator = Operators.compound(ctx.op.getText());
         if (operator != null) {
             return compoundAssignment(ctx, operator);
@@ -1490,7 +1473,7 @@ final class ExpressionTyper {
         Type value = checker.synth(ctx.value);
         Type result =
                 checker.operators.binaryOp(
-                        checker.operators.arithmeticToken(operator),
+                        OperatorTypes.arithmeticToken(operator),
                         operator,
                         ctx,
                         SyntaxText.targetText(ctx),
@@ -1509,7 +1492,7 @@ final class ExpressionTyper {
 
     private Type visitRecurse(
             BabbleParser.RecurseContext ctx, Type expected, TypeChecker.Role role) {
-        BabbleParser.FunctionLiteralContext function = checker.enclosingFunction(ctx);
+        BabbleParser.FunctionLiteralContext function = TypeChecker.enclosingFunction(ctx);
         if (function == null) {
             return Type.ERROR;
         }
@@ -1618,9 +1601,8 @@ final class ExpressionTyper {
         return Type.DOUBLE;
     }
 
-    private Type visitReturnExpression(
-            BabbleParser.ReturnExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        BabbleParser.FunctionLiteralContext function = checker.enclosingFunction(ctx);
+    private Type visitReturnExpression(BabbleParser.ReturnExpressionContext ctx) {
+        BabbleParser.FunctionLiteralContext function = TypeChecker.enclosingFunction(ctx);
         Type returnType =
                 function != null ? checker.callableTyper.expectedReturnType(function) : null;
         Type value =
@@ -1641,8 +1623,7 @@ final class ExpressionTyper {
         return Type.NOTHING;
     }
 
-    private Type visitBreakExpression(
-            BabbleParser.BreakExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    private Type visitBreakExpression(BabbleParser.BreakExpressionContext ctx) {
         TypeChecker.LoopContext loop = checker.walk.loopStack.peek();
         if (ctx.expression() != null) {
             Type value = checker.check(ctx.expression(), loop != null ? loop.expected : null);

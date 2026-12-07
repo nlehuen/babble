@@ -1,7 +1,9 @@
 package org.babblelang.tests;
 
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
-import java.io.FileReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import javax.script.Bindings;
 import javax.script.ScriptException;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -17,7 +19,11 @@ public abstract class BabbleTestBase {
         Bindings bindings = buildBindings();
         // The name of the file is what its relative imports are resolved against.
         bindings.put(javax.script.ScriptEngine.FILENAME, path);
-        BabbleScriptEngineFactory.INSTANCE.getScriptEngine().eval(new FileReader(path), bindings);
+        BabbleScriptEngineFactory.INSTANCE
+                .getScriptEngine()
+                .eval(
+                        new InputStreamReader(new FileInputStream(path), StandardCharsets.UTF_8),
+                        bindings);
     }
 
     Object interpret(String script) throws ScriptException {

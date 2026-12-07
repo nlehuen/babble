@@ -70,7 +70,7 @@ final class UnboxedBorrowSpecializer {
 
         // 2. Check which candidates have at least one qualifying DirectBabbleCall site.
         Set<Integer> usedCandidates = new LinkedHashSet<>();
-        findQualifyingUnboxCalls(module, candidates, localLayouts, initBindings, usedCandidates);
+        findQualifyingUnboxCalls(module, candidates, initBindings, usedCandidates);
         if (usedCandidates.isEmpty()) {
             return module;
         }
@@ -301,7 +301,6 @@ final class UnboxedBorrowSpecializer {
     private static void findQualifyingUnboxCalls(
             HirModule module,
             Map<Integer, RecordLayout[]> candidates,
-            Map<String, RecordLayout> localLayouts,
             Set<String> initBindings,
             Set<Integer> used) {
         for (HirExpr s : module.topLevelStatements()) {

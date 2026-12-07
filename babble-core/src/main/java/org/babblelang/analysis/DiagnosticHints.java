@@ -171,7 +171,7 @@ public final class DiagnosticHints {
             if (name != null && ScopeAnalysis.assignReceiver(assign) == null) {
                 ScopeNode scope = checker.occurrenceScopeOf(assign);
                 if (scope != null
-                        && checker.resolveName(assign, name, scope)
+                        && TypeChecker.resolveName(assign, name, scope)
                                 instanceof ParserRuleContext decl
                         && checker.inFile(decl)) {
                     SourceSpan declSpan = AstSpans.of(sourceName, decl);

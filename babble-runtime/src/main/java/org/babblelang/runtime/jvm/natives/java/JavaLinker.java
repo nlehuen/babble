@@ -12,7 +12,6 @@ import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.BabbleObjects;
 import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.Faces;
-import org.babblelang.runtime.jvm.JavaTypes;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.babblelang.runtime.jvm.Values;
 
@@ -23,10 +22,10 @@ import org.babblelang.runtime.jvm.Values;
  *
  * <p>The guard is what resolution depends on: the same Java method (bound to a receiver of the same
  * class, which selected it) and arguments of the same kinds. Arguments are converted as {@link
- * Values#toJava} does, the result as {@link Values#fromJava} does, and a failure is the same {@link
- * BabbleException} reflection gives. A call with an argument whose kind isn't its JVM class (a
- * Babble instance or class) or that may need the runtime to convert (a Babble function) gets no
- * fast path.
+ * org.babblelang.runtime.jvm.Faces#toJava} does, the result as {@link Values#fromJava} does, and a
+ * failure is the same {@link BabbleException} reflection gives. A call with an argument whose kind
+ * isn't its JVM class (a Babble instance or class) or that may need the runtime to convert (a
+ * Babble function) gets no fast path.
  */
 public final class JavaLinker {
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
@@ -38,7 +37,7 @@ public final class JavaLinker {
     private static final MethodHandle IS_NULL;
     private static final MethodHandle TO_JAVA;
     private static final MethodHandle FROM_JAVA;
-    private static final MethodHandle CHECK_BOXED;
+
     private static final MethodHandle IS_WRAPPED_OF;
     private static final MethodHandle BIND_WRAPPED;
     private static final MethodHandle BIND_RAW;
@@ -85,11 +84,7 @@ public final class JavaLinker {
                             Values.class,
                             "fromJava",
                             MethodType.methodType(Object.class, Object.class));
-            CHECK_BOXED =
-                    LOOKUP.findStatic(
-                            JavaTypes.class,
-                            "checkBoxed",
-                            MethodType.methodType(Object.class, Class.class, Object.class));
+
             IS_WRAPPED_OF =
                     LOOKUP.findStatic(
                             JavaLinker.class,
@@ -141,7 +136,7 @@ public final class JavaLinker {
         Method resolved = resolvedCall.executable();
         boolean isStatic = Modifier.isStatic(resolved.getModifiers());
         Class<?>[] parameters = resolved.getParameterTypes();
-        if (!bound && !isStatic || parameters.length != args.length) {
+        if ((!bound && !isStatic) || parameters.length != args.length) {
             return null;
         }
         MethodHandle h;
@@ -244,42 +239,52 @@ public final class JavaLinker {
         return MethodHandles.guardWithTest(a, b, no);
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isMethod(JavaMethod method, Callable callee) {
         return callee == method;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isBound(JavaMethod method, Callable callee) {
         return callee instanceof BoundJavaMethod bound && bound.method == method;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object receiver(Callable callee) {
         return ((BoundJavaMethod) callee).thiz;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isKind(Class<?> kind, Object value) {
         return value != null && value.getClass() == kind;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isWrappedKind(Class<?> kind, Object value) {
         return value instanceof JavaObject wrapper && wrapper.javaValue().getClass() == kind;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isNull(Object value) {
         return value == null;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object toJava(Class<?> type, Object value) {
         return Faces.toJava(value, type, null);
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isWrappedOf(JavaClass clazz, Object target) {
         return target instanceof JavaObject wrapper && wrapper.javaClass() == clazz;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object bindWrapped(JavaMethod method, Object target) {
         return new BoundJavaMethod(method, ((JavaObject) target).javaValue());
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object bindRaw(JavaMethod method, Object target) {
         return new BoundJavaMethod(method, target);
     }

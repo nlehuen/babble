@@ -150,7 +150,7 @@ final class Resolver {
                 scope.kind == ScopeNode.Kind.CLASS_BODY
                         || scope.kind == ScopeNode.Kind.INIT_BODY
                         || scope.kind == ScopeNode.Kind.STATIC_BODY
-                        || scope.kind == ScopeNode.Kind.FUNCTION && scope.memberOf != null;
+                        || (scope.kind == ScopeNode.Kind.FUNCTION && scope.memberOf != null);
         if (hasThis) {
             declaredHere.put(
                     "this", new Resolution.Variable("this", VariableKind.THIS, method, null));
@@ -182,12 +182,12 @@ final class Resolver {
                     return;
                 }
             } else if (s.names.containsKey(name)
-                    || name.equals("this")
+                    || (name.equals("this")
                             && (s.kind == ScopeNode.Kind.CLASS_BODY
                                     || s.kind == ScopeNode.Kind.INIT_BODY
                                     || s.kind == ScopeNode.Kind.STATIC_BODY
-                                    || s.kind == ScopeNode.Kind.FUNCTION && s.memberOf != null)
-                    || name.equals("$recurse") && s.kind == ScopeNode.Kind.FUNCTION) {
+                                    || (s.kind == ScopeNode.Kind.FUNCTION && s.memberOf != null)))
+                    || (name.equals("$recurse") && s.kind == ScopeNode.Kind.FUNCTION)) {
                 return;
             }
         }

@@ -208,40 +208,59 @@ public class StackTraceTestCase {
         // Corrupt/unrecognized records throw IOException cleanly
         Assertions.assertThrows(
                 java.io.IOException.class,
-                () -> DebugIndex.read(new ByteArrayInputStream("not-a-debug-index\n".getBytes())));
-        Assertions.assertThrows(
-                java.io.IOException.class,
-                () -> DebugIndex.read(new ByteArrayInputStream("v1\nS\tshort\n".getBytes())));
+                () ->
+                        DebugIndex.read(
+                                new ByteArrayInputStream(
+                                        "not-a-debug-index\n"
+                                                .getBytes(
+                                                        java.nio.charset.StandardCharsets.UTF_8))));
         Assertions.assertThrows(
                 java.io.IOException.class,
                 () ->
                         DebugIndex.read(
                                 new ByteArrayInputStream(
-                                        "v1\nI\tc\tm\t1\ta.ba\t1\t1\t1\t2\t0\n".getBytes())));
+                                        "v1\nS\tshort\n"
+                                                .getBytes(
+                                                        java.nio.charset.StandardCharsets.UTF_8))));
+        Assertions.assertThrows(
+                java.io.IOException.class,
+                () ->
+                        DebugIndex.read(
+                                new ByteArrayInputStream(
+                                        "v1\nI\tc\tm\t1\ta.ba\t1\t1\t1\t2\t0\n"
+                                                .getBytes(
+                                                        java.nio.charset.StandardCharsets.UTF_8))));
         Assertions.assertThrows(
                 java.io.IOException.class,
                 () ->
                         DebugIndex.read(
                                 new ByteArrayInputStream(
                                         "v1\nI\tc\tm\t1\ta.ba\t1\t1\t1\t2\t0\t2\tf|s|1|1\n"
-                                                .getBytes())));
+                                                .getBytes(
+                                                        java.nio.charset.StandardCharsets.UTF_8))));
         Assertions.assertThrows(
                 java.io.IOException.class,
                 () ->
                         DebugIndex.read(
                                 new ByteArrayInputStream(
                                         "v1\nI\tc\tm\t1\ta.ba\t1\t1\t1\t2\t0\t1\tbadframe\n"
-                                                .getBytes())));
+                                                .getBytes(
+                                                        java.nio.charset.StandardCharsets.UTF_8))));
         Assertions.assertThrows(
                 java.io.IOException.class,
                 () ->
                         DebugIndex.read(
                                 new ByteArrayInputStream(
-                                        "v1\nX\tc\tm\t1\ta.ba\t1\t1\t1\t2\t0\n".getBytes())));
+                                        "v1\nX\tc\tm\t1\ta.ba\t1\t1\t1\t2\t0\n"
+                                                .getBytes(
+                                                        java.nio.charset.StandardCharsets.UTF_8))));
 
         // Empty v1 stream returns DebugIndex.EMPTY; blank lines & null innermost span & escapes
         Assertions.assertSame(
-                DebugIndex.EMPTY, DebugIndex.read(new ByteArrayInputStream("v1\n\n".getBytes())));
+                DebugIndex.EMPTY,
+                DebugIndex.read(
+                        new ByteArrayInputStream(
+                                "v1\n\n".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
         DebugIndex escapedIdx =
                 DebugIndex.builder()
                         .recordSpan(
@@ -319,7 +338,8 @@ public class StackTraceTestCase {
                             return new ByteArrayInputStream(bytes);
                         }
                         if ("babble/bad_mod$ba.debug".equals(name)) {
-                            return new ByteArrayInputStream("corrupt\n".getBytes());
+                            return new ByteArrayInputStream(
+                                    "corrupt\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                         }
                         return null;
                     }

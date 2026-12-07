@@ -392,8 +392,8 @@ public final class JavaTypes {
         BabbleClass cls = BabbleObjects.babbleClass(java);
         if (java == null
                 || expected.isInstance(java)
-                || cls != null && cls.isJava(expected)
-                || Values.isBabbleCallable(java) && isFunctionalInterface(expected)) {
+                || (cls != null && cls.isJava(expected))
+                || (Values.isBabbleCallable(java) && isFunctionalInterface(expected))) {
             return value;
         }
         throw new BabbleException(

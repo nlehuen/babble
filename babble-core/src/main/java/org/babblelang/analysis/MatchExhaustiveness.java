@@ -701,7 +701,7 @@ final class MatchExhaustiveness {
                                                             && bc.enumDescriptor()
                                                                     .isSubtypeOf(li.descriptor()))))
                                     || (leafBase instanceof Type.JavaInstance ji
-                                            && algebra.implementsJava(
+                                            && TypeAlgebra.implementsJava(
                                                     bc.enumDescriptor(), ji.type())))
                             ? bc
                             : null;

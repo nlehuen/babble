@@ -5,9 +5,7 @@ import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import javax.script.ScriptContext;
 import javax.script.ScriptException;
-import javax.script.SimpleScriptContext;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -32,12 +30,13 @@ public class Bip020P2ArrayTypesTestCase {
     private static List<String> diagnosticsOf(String source) {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
-        ScriptContext ctx = new SimpleScriptContext();
+
         StringWriter err = new StringWriter();
         engine.getContext().setErrorWriter(err);
         try {
             engine.compile(source);
         } catch (ScriptException ignored) {
+            // Expected/best-effort fallback; ignore.
         }
         String raw = err.toString().strip();
         if (raw.isEmpty()) {

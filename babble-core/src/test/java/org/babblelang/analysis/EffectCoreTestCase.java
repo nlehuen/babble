@@ -181,22 +181,7 @@ public class EffectCoreTestCase {
         Type.Parameter readParam =
                 new Type.Parameter("b", Type.ANY, false, false, false, true, false, false);
         Type.Function pureReader = new Type.Function(List.of(readParam), Type.INT, pureEff);
-        EffectChecker.CallableSummary pureSum =
-                new EffectChecker.CallableSummary(
-                        pureEff,
-                        new boolean[] {false},
-                        new boolean[] {true},
-                        new boolean[] {false},
-                        Set.of(),
-                        Set.of(),
-                        false,
-                        EffectChecker.EMPTY_SUMMARY_BITS,
-                        false,
-                        false,
-                        false,
-                        EffectChecker.EMPTY_SUMMARY_BITS,
-                        new boolean[] {true},
-                        false);
+
         EffectChecker.CallableSummary instPure =
                 sym.instantiate(new Type.Function[] {pureReader, null});
         Assertions.assertTrue(instPure.effects().isPure());

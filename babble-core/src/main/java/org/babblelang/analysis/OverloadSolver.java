@@ -406,8 +406,8 @@ final class OverloadSolver {
             List<Type> paramsA,
             Type.Function b,
             List<Type> paramsB) {
-        boolean bAcceptsA = alternativeAccepts(algebra, b, paramsB, a, paramsA);
-        boolean aAcceptsB = alternativeAccepts(algebra, a, paramsA, b, paramsB);
+        boolean bAcceptsA = alternativeAccepts(algebra, b, paramsB, paramsA);
+        boolean aAcceptsB = alternativeAccepts(algebra, a, paramsA, paramsB);
         if (bAcceptsA && !aAcceptsB) {
             return Order.FIRST_BETTER;
         }
@@ -422,7 +422,6 @@ final class OverloadSolver {
             TypeAlgebra algebra,
             Type.Function general,
             List<Type> genParams,
-            Type.Function specific,
             List<Type> specParams) {
         if (genParams.size() != specParams.size()) {
             return false;

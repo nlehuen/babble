@@ -241,8 +241,8 @@ final class TypeAnnotations {
                         && def.typeParameters() != null
                         && (def.type() == p
                                 || def.typeParameters() == p
-                                || p instanceof BabbleParser.TypeAliasExpressionContext
-                                        && def.value == p)) {
+                                || (p instanceof BabbleParser.TypeAliasExpressionContext
+                                        && def.value == p))) {
                     for (Type.TypeVar tv : typeVarsOf(def)) {
                         if (tv.name().equals(name)) {
                             return tv;

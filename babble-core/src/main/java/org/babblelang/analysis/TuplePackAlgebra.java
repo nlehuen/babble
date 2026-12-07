@@ -443,7 +443,7 @@ final class TuplePackAlgebra {
                     int fi = Math.min(i, fromRest);
                     Type.Parameter fp = from.parameters().get(fi);
                     Type.Parameter tp = to.parameters().get(i);
-                    if (i < fromRest && tp.optional() && !fp.optional()
+                    if ((i < fromRest && tp.optional() && !fp.optional())
                             || !deriv.paramRelates(from, fi, fp, to, i, tp, withEffects)) {
                         return false;
                     }
@@ -531,7 +531,7 @@ final class TuplePackAlgebra {
         for (int i = 0; i < count; i++) {
             Type.Parameter fp = from.parameters().get(i);
             Type.Parameter tp = to.parameters().get(i);
-            if (tp.optional() && !fp.optional()
+            if ((tp.optional() && !fp.optional())
                     || !deriv.paramRelates(from, i, fp, to, i, tp, withEffects)) {
                 return false;
             }

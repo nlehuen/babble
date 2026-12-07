@@ -225,7 +225,8 @@ final class ExceptionTyper {
         }
         if (expr instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
             Object resolved =
-                    checker.resolveName(sel, sel.ident().getText(), checker.occurrenceScope(sel));
+                    TypeChecker.resolveName(
+                            sel, sel.ident().getText(), checker.occurrenceScope(sel));
             return resolved instanceof BabbleParser.CatchClauseContext cc && cc.type() == null;
         }
         return false;
@@ -452,8 +453,8 @@ final class ExceptionTyper {
         }
         if (b instanceof Type.JavaInstance jb) {
             if (jb.type() == Throwable.class) {
-                return a instanceof Type.JavaInstance ja
-                                && Throwable.class.isAssignableFrom(ja.type())
+                return (a instanceof Type.JavaInstance ja
+                                && Throwable.class.isAssignableFrom(ja.type()))
                         || a instanceof Type.Instance
                         || a instanceof Type.Intersection;
             }

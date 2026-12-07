@@ -19,7 +19,6 @@ import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirPattern;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
-import org.babblelang.runtime.wasm.WasmRuntimeOpsGen;
 
 /**
  * Closed-world WebAssembly 3.0 object model for Babble {@code class}, strictly immutable {@code
@@ -183,7 +182,6 @@ public final class WasmObjectSystem {
     private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
-    private final WasmRuntimeOpsGen ops;
 
     private final List<IfaceInfo> allIfaces = new ArrayList<>();
     private final Map<String, IfaceInfo> ifacesByTypeId = new LinkedHashMap<>();
@@ -205,7 +203,7 @@ public final class WasmObjectSystem {
         this.mod = linker.module();
         this.ts = linker.types();
         this.rt = linker.runtime();
-        this.ops = linker.ops();
+
         this.gClassVals =
                 mod.addGlobal(
                         "G_CLASS_VALS",

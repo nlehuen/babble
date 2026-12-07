@@ -566,10 +566,7 @@ final class CallTransfer {
                             && (arg.expectedCap() == null || arg.expectedCap().isMut());
             boolean uniqueP = pm.unique();
             boolean borrowP = pm.borrow();
-            boolean frozenArg =
-                    !arg.copiedSpread()
-                            && arg.capability().guaranteesDeepImmutability()
-                            && arg.effectiveRef() == arg.rawRef();
+
             boolean reportedCapError = false;
             boolean checkUniqueRef =
                     uniqueP

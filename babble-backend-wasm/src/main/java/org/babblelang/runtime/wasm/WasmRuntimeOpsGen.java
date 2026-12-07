@@ -1132,11 +1132,11 @@ public final class WasmRuntimeOpsGen {
                 .localGet(d)
                 .op(WasmInstr.SimpleOp.F64_NE)
                 .localGet(d)
-                .f64Const(9223372036854775808.0)
+                .f64Const(0x1p63)
                 .op(WasmInstr.SimpleOp.F64_GE)
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .localGet(d)
-                .f64Const(-9223372036854775808.0)
+                .f64Const(-0x1p63)
                 .op(WasmInstr.SimpleOp.F64_LT)
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .if_();

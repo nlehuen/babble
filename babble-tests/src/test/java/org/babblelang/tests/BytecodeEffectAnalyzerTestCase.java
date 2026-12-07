@@ -350,7 +350,7 @@ public class BytecodeEffectAnalyzerTestCase {
                             f()
                             """);
             Assertions.assertEquals(42, res);
-            String err = errBytes.toString();
+            String err = errBytes.toString(java.nio.charset.StandardCharsets.UTF_8);
             Assertions.assertTrue(
                     err.contains(
                             "axiom org.babblelang.tests.BytecodeEffectAnalyzerTestCase.StatefulBox: class"),

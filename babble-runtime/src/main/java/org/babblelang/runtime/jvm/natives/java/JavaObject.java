@@ -35,14 +35,17 @@ public class JavaObject implements Scope<Object>, JavaValue {
         return clazz;
     }
 
+    @Override
     public Slot<Object> define(String key, boolean isFinal) {
         throw new BabbleException("Cannot define anything in a Java instance");
     }
 
+    @Override
     public boolean isDeclared(String key) {
         return clazz.isDeclared(key);
     }
 
+    @Override
     public Slot<Object> get(String key) {
         Slot<Object> method = methods.get(key);
         if (method != null) {

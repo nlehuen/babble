@@ -145,6 +145,7 @@ final class BridgeHelpers {
                     return true;
                 }
             } catch (NumberFormatException ignored) {
+                // Expected/best-effort fallback; ignore.
             }
         }
         return false;

@@ -96,7 +96,7 @@ public final class Completions {
         int start = wordStart(before);
         String chain = before.substring(start);
         if (chain.startsWith(".")
-                || !chain.isEmpty() && Character.isDigit(chain.charAt(0))
+                || (!chain.isEmpty() && Character.isDigit(chain.charAt(0)))
                 || chain.contains("..")) {
             // After a call, a parenthesis or a number: completing would mean running something.
             return new Completion(before.length(), List.of());

@@ -169,7 +169,7 @@ record CallContract(
                 boolean b = borrow != null && i < borrow.length && borrow[i];
                 boolean u = unique != null && i < unique.length && unique[i];
                 boolean r = read == null || i >= read.length || read[i];
-                boolean wr = mayWriteRef != null && i < mayWriteRef.length ? mayWriteRef[i] : m;
+                boolean wr = (mayWriteRef != null && i < mayWriteRef.length) ? mayWriteRef[i] : m;
                 out[i] = new SlotMode(m, false, b, u, r, wr);
             }
             return out;

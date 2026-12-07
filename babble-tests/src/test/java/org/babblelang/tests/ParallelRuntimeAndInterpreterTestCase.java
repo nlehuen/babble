@@ -694,6 +694,7 @@ public class ParallelRuntimeAndInterpreterTestCase {
         static final Box BOX = new Box();
 
         static final class Box {
+            @SuppressWarnings("UnusedVariable") // Bytecode-analysis test fixture field.
             int x;
         }
 

@@ -29,10 +29,10 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 
 /**
- * Lazily compiles and indexes the embedded JVM-compilable Babble standard library ({@code
- * org/babblelang/std/**&#47;*.ba}) at {@code -O1} so {@link CribProbeResolver} can validate {@code
- * babble.std.*} and {@code *.ba} coverage probes without requiring static {@code .class} files on
- * the classpath ({@code BIP041} §9, {@code BIP051}).
+ * Lazily compiles and indexes the embedded JVM-compilable Babble standard library (<code>
+ * org/babblelang/std/**&#47;*.ba</code>) at {@code -O1} so {@link CribProbeResolver} can validate
+ * {@code babble.std.*} and {@code *.ba} coverage probes without requiring static {@code .class}
+ * files on the classpath ({@code BIP041} §9, {@code BIP051}).
  */
 final class CribStdlibCatalog {
 

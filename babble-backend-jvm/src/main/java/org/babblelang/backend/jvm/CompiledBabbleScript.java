@@ -87,6 +87,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
     }
 
     /** The generated class, for tests and debugging. */
+    @Override
     public Class<?> getScriptClass() {
         return scriptClass;
     }
@@ -101,6 +102,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
      * The class files of the script class, then of the classes generated for class and object
      * expressions, by internal name.
      */
+    @Override
     public Map<String, byte[]> getClasses() {
         return java.util.Collections.unmodifiableMap(classes);
     }
@@ -109,6 +111,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
      * Internal JVM names of Babble interfaces compiled by this script, keyed by {@code
      * ClassShape.id()}.
      */
+    @Override
     public Map<String, String> interfaceJvmNames() {
         return interfaceJvmNames;
     }
@@ -117,17 +120,20 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
      * Internal JVM names of static top-level Babble classes compiled by this script, keyed by
      * {@code ClassShape.id()}.
      */
+    @Override
     public Map<String, String> classJvmNames() {
         return classJvmNames;
     }
 
     /** Direct static JVM targets of top-level exported Babble functions compiled by this script. */
+    @Override
     public Map<String, org.babblelang.analysis.model.LoweringTargets.ExportedFunctionTarget>
             exportedFunctions() {
         return exportedFunctions;
     }
 
     /** Immutable primitive constant values exported by this script for cross-module folding. */
+    @Override
     public Map<String, Object> exportedConstants() {
         return exportedConstants;
     }
@@ -136,6 +142,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
      * Small self-contained pure exported HIR functions and {@code fastRecord} methods eligible for
      * cross-module inlining.
      */
+    @Override
     public Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports() {
         return crossModuleInlineExports;
     }

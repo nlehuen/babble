@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.regex.Pattern;
 import org.babblelang.common.CallSite;
 import org.babblelang.runtime.jvm.natives.java.JavaObject;
 
@@ -20,10 +19,6 @@ public final class ArraySupport {
     private static final String[] GET_PARAMS = {"index"};
     private static final String[] SET_PARAMS = {"index", "value"};
     private static final String[] EQUALS_PARAMS = {"other"};
-    private static final Pattern COMPILED_ARRAY_CLASS =
-            Pattern.compile("(\\[+)L(?:[\\w.$]+\\$)?C\\d+\\$([A-Za-z_][\\w]*);");
-    private static final Pattern COMPILED_BABBLE_CLASS =
-            Pattern.compile("(?:[\\w.$]+\\$)?C\\d+\\$([A-Za-z_][\\w]*)");
 
     private record BabbleElementTag(
             String typeId, String displayName, Set<String> conformIds, int nestedDims) {}

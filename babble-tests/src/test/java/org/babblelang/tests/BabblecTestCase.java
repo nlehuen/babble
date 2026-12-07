@@ -147,8 +147,8 @@ public class BabblecTestCase {
                                 || name.startsWith("org/babblelang/parser/")
                                 || name.startsWith("org/babblelang/analysis/")
                                 || name.startsWith("org/babblelang/compiler/")
-                                || name.startsWith("org/babblelang/engine/")
-                                        && !name.startsWith("org/babblelang/runtime/jvm/natives/"),
+                                || (name.startsWith("org/babblelang/engine/")
+                                        && !name.startsWith("org/babblelang/runtime/jvm/natives/")),
                         name);
             }
         }

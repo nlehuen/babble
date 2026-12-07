@@ -6,7 +6,7 @@ import java.util.Objects;
  * Immutable snapshot of an IR tier captured at a specific optimization level and pipeline stage
  * ({@code BIP029-I1}, {@code BIP029-D6}).
  *
- * @param tier IR tier ({@link IrTier#HIR} or {@link IrTier#MIR})
+ * @param tier IR tier ({@link IrTier#HIR})
  * @param moduleKey logical module key if compiling a module, or {@code null} for main scripts
  * @param internalName generated JVM internal class name (for raw CLI dump headers/filenames)
  * @param optLevel active optimization level ({@code 0}, {@code 1}, {@code 2})

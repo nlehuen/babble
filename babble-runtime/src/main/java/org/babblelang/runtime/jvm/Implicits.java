@@ -93,7 +93,10 @@ public final class Implicits {
      * writer}, and {@code STDERR} bound to {@code System.err}.
      */
     public static Namespace withOutput(Namespace implicits, Writer writer) {
-        return withOutput(implicits, writer, new PrintWriter(System.err, true));
+        return withOutput(
+                implicits,
+                writer,
+                new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /**

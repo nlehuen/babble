@@ -275,6 +275,7 @@ public final class Bootstrap {
         }
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object nameFallback(NameCache cache, Namespace namespace) {
         int epoch = Namespace.epoch();
         Slot<Object> slot = namespace.resolve(cache.name);
@@ -283,6 +284,7 @@ public final class Bootstrap {
         return value;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isSameNsAndEpoch(
             Namespace expected, int expectedEpoch, Namespace actual) {
         return actual == expected && Namespace.epoch() == expectedEpoch;
@@ -358,6 +360,7 @@ public final class Bootstrap {
         }
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object callFallback(CallCache cache, Object[] all) {
         Callable callee = (Callable) all[0];
         ScriptRuntime rt = (ScriptRuntime) all[1];
@@ -402,6 +405,7 @@ public final class Bootstrap {
                 : h.asCollector(Object[].class, arguments);
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object callGeneric(
             Callable callee, ScriptRuntime rt, String[] names, CallSite site, Object[] args) {
         return callee.call(rt, args, names, site);
@@ -718,6 +722,7 @@ public final class Bootstrap {
         }
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object typedCallGenericOpt(
             int missingBits, Callable callee, ScriptRuntime rt, CallSite site, Object[] args) {
         if (missingBits != 0) {
@@ -730,6 +735,7 @@ public final class Bootstrap {
         return callee.call(rt, args, null, site);
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object typedCallFallback(TypedCallCache cache, Object[] all) {
         Callable callee = (Callable) all[0];
         ScriptRuntime rt = (ScriptRuntime) all[1];
@@ -747,34 +753,41 @@ public final class Bootstrap {
         return result;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isFunction(MethodHandle direct, Callable callee) {
         return callee instanceof CompiledFunction f && f.direct() == direct;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isFunctionSpec(MethodHandle spec, Callable callee) {
         return callee instanceof CompiledFunction f && f.spec() == spec;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isBoundFunction(MethodHandle direct, Callable callee) {
         return callee instanceof BoundMethod bound
                 && bound.function() instanceof CompiledFunction f
                 && f.direct() == direct;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isBoundFunctionSpec(MethodHandle spec, Callable callee) {
         return callee instanceof BoundMethod bound
                 && bound.function() instanceof CompiledFunction f
                 && f.spec() == spec;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isBoundMethod(CompiledMethod method, Callable callee) {
         return callee instanceof BoundMethod bound && bound.function() == method;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static CompiledFunction boundFunction(Callable callee) {
         return (CompiledFunction) ((BoundMethod) callee).function();
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object receiver(Callable callee) {
         return ((BoundMethod) callee).receiver();
     }
@@ -819,7 +832,7 @@ public final class Bootstrap {
             MethodHandle test = null;
             MethodHandle fast = null;
             if (target instanceof JavaPackage
-                    || target instanceof JavaClass javaClass && javaClass.isConstant(member)) {
+                    || (target instanceof JavaClass javaClass && javaClass.isConstant(member))) {
                 // Their members never change, except a Java class's static fields that aren't
                 // final.
                 test = IS_SAME.bindTo(target);
@@ -944,20 +957,24 @@ public final class Bootstrap {
         }
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object selectFallback(SelectCache cache, Object target) throws Throwable {
         Object result = cache.generic(target);
         cache.relink(target, result);
         return result;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isClass(Class<?> type, Object target) {
         return target != null && target.getClass() == type;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static boolean isSame(Object expected, Object target) {
         return target == expected;
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static void requireMemberDefined(Object receiver, int index, String name) {
         if (!BabbleObjects.isMemberDefined(receiver, index)) {
             throw Members.usedBeforeDefinition(name);
@@ -965,6 +982,7 @@ public final class Bootstrap {
     }
 
     /** The value of a method member, selected through an instance: bound to it. */
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object method(Object value, Object receiver, String name) {
         Object member = Classes.member(value, name);
         if (member instanceof OverloadSet ov) {

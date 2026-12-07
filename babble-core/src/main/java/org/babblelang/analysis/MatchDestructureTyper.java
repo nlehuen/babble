@@ -159,8 +159,7 @@ final class MatchDestructureTyper {
             if (rawFieldType == Type.ERROR) {
                 rawFieldType = Type.NULLABLE_ANY;
             }
-            Type fieldType =
-                    substituteBabbleRecordField(node, inst, matched, rawFieldType, genericSubst);
+            Type fieldType = substituteBabbleRecordField(node, matched, rawFieldType, genericSubst);
             fieldNames.add(fieldName);
             memberIndices.add(memberIdx);
             fieldTypes.add(fieldType);
@@ -211,7 +210,6 @@ final class MatchDestructureTyper {
 
     private Type substituteBabbleRecordField(
             TypeDescriptor node,
-            Type.Instance explicitInst,
             Type matched,
             Type rawFieldType,
             Map<Type.TypeVar, Type> fallbackSubst) {

@@ -390,7 +390,11 @@ public class StdContractTestCase {
                                 jar.toString())
                         .redirectErrorStream(true)
                         .start();
-        String jarOut = new String(p.getInputStream().readAllBytes()).replace("\r\n", "\n");
+        String jarOut =
+                new String(
+                                p.getInputStream().readAllBytes(),
+                                java.nio.charset.StandardCharsets.UTF_8)
+                        .replace("\r\n", "\n");
         Assertions.assertEquals(0, p.waitFor(), "jar output: " + jarOut);
         Assertions.assertEquals("hi babble\n", jarOut);
     }

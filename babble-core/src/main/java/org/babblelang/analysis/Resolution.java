@@ -98,7 +98,7 @@ public final class Resolution {
          * earlier default can capture it. This and recurse are always defined.
          */
         public boolean mayBeUndefined() {
-            return kind == VariableKind.DEFINITION || kind == VariableKind.PARAMETER && cell;
+            return kind == VariableKind.DEFINITION || (kind == VariableKind.PARAMETER && cell);
         }
 
         void markCell() {

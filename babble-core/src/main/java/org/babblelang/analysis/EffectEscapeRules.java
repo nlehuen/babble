@@ -596,10 +596,10 @@ final class EffectEscapeRules {
         }
     }
 
-    /** Pairwise branch value join ({@code BIP032} R8, §5.3 rule 11). */
     /**
-     * Joins branch capabilities while letting deeply-immutable / {@code null} / {@code nothing}
-     * branches cross modes without degrading the live branch's capability ({@code BIP053} §4.9).
+     * Pairwise branch value join ({@code BIP032} R8, §5.3 rule 11): joins branch capabilities while
+     * letting deeply-immutable / {@code null} / {@code nothing} branches cross modes without
+     * degrading the live branch's capability ({@code BIP053} §4.9).
      */
     static Capability joinBranchCap(
             Capability acc, Capability branchCap, Type branchType, EffectDiagnosticPort port) {

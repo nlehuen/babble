@@ -30,16 +30,19 @@ public final class InterpretedInstance implements DynamicInstance {
         this.initializing = false;
     }
 
+    @Override
     public BabbleClass babbleClass() {
         return babbleClass;
     }
 
     /** The runtime of the eval that created the instance, for calls coming from Java. */
+    @Override
     public ScriptRuntime runtime() {
         return runtime;
     }
 
     /** Runs the definition of a member: a {@code def} in the body, or a header member. */
+    @Override
     public Object initMember(int index, Object value) {
         values[index] = value;
         return value;
@@ -146,6 +149,7 @@ public final class InterpretedInstance implements DynamicInstance {
      * What Java sees of this instance: itself when its class implements no Java interfaces,
      * otherwise a cached proxy implementing them.
      */
+    @Override
     public Object face() {
         Class<?>[] interfaces = babbleClass.javaInterfaces();
         if (interfaces.length == 0) {

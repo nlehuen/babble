@@ -934,7 +934,6 @@ final class JavaCallSolver {
                             arguments,
                             argTypes,
                             deferred,
-                            ctx,
                             expected,
                             varArgs);
             boolean isLambda = CallableTyper.unwrapFunctionLiteral(argument) != null;
@@ -1185,7 +1184,6 @@ final class JavaCallSolver {
             List<BabbleParser.CallParameterContext> arguments,
             Type[] argTypes,
             boolean[] deferred,
-            ParserRuleContext ctx,
             Type expected,
             boolean varArgs) {
         if (matching.size() != 1) {

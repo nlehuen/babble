@@ -790,7 +790,7 @@ final class TypeChecks {
     private static int indexOf(List<Object> parents, Object target) {
         for (int i = 0; i < parents.size(); i++) {
             if (parents.get(i) == target
-                    || Objects.equals(parents.get(i), target) && target instanceof Class<?>) {
+                    || (Objects.equals(parents.get(i), target) && target instanceof Class<?>)) {
                 return i;
             }
         }

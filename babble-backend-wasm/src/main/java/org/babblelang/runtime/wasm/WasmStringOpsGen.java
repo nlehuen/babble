@@ -13,7 +13,7 @@ import org.babblelang.backend.wasm.WasmValType;
  * i16))}, {@code BIP025-D4}, {@code BIP025-I3}) with exact UTF-16 Java {@code String} semantics.
  */
 public final class WasmStringOpsGen {
-    private final WasmModule mod;
+
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
     private final WasmArrayOpsGen arrays;
@@ -41,7 +41,7 @@ public final class WasmStringOpsGen {
 
     public WasmStringOpsGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmArrayOpsGen arrays) {
-        this.mod = mod;
+
         this.ts = ts;
         this.rt = rt;
         this.arrays = arrays;

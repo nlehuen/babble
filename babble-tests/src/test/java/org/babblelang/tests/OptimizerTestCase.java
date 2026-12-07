@@ -57,7 +57,7 @@ public class OptimizerTestCase {
         return (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
     }
 
-    private static HirModule optimizeHir(String source, int optLevel) throws Exception {
+    private static HirModule optimizeHir(String source, int optLevel) {
         var lexer = new org.babblelang.parser.BabbleLexer(CharStreams.fromString(source, "<test>"));
         var parser = new BabbleParser(new org.antlr.v4.runtime.CommonTokenStream(lexer));
         BabbleParser.FileContext file = parser.file();

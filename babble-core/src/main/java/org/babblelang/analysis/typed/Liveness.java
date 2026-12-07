@@ -26,7 +26,6 @@ public final class Liveness {
     public static final class Result {
         public static final Result EMPTY = new Result(Map.of(), List.of(), Map.of(), new BitSet());
 
-        private final Map<BindingId, Integer> slots;
         private final List<BindingId> bindings;
         private final Map<Integer, BitSet> liveAfterExpr;
         private final BitSet entryLive;
@@ -36,7 +35,7 @@ public final class Liveness {
                 List<BindingId> bindings,
                 Map<Integer, BitSet> liveAfterExpr,
                 BitSet entryLive) {
-            this.slots = slots;
+
             this.bindings = bindings;
             this.liveAfterExpr = liveAfterExpr;
             this.entryLive = entryLive;
@@ -75,12 +74,11 @@ public final class Liveness {
     }
 
     private static final class LoopTargets {
-        final LoopId loopId;
+
         final BitSet breakLive;
         BitSet continueLive;
 
-        LoopTargets(LoopId loopId, BitSet breakLive, BitSet continueLive) {
-            this.loopId = loopId;
+        LoopTargets(BitSet breakLive, BitSet continueLive) {
             this.breakLive = breakLive;
             this.continueLive = continueLive;
         }
@@ -479,7 +477,7 @@ public final class Liveness {
     }
 
     private BitSet transferWhile(TypedExpr.While w, BitSet liveAfter) {
-        LoopTargets targets = new LoopTargets(w.loopId(), copy(liveAfter), new BitSet());
+        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet());
         loopStack.push(targets);
         if (w.loopId() != null) {
             loopsById.put(w.loopId(), targets);
@@ -506,7 +504,7 @@ public final class Liveness {
     }
 
     private BitSet transferFor(TypedExpr.For f, BitSet liveAfter) {
-        LoopTargets targets = new LoopTargets(f.loopId(), copy(liveAfter), new BitSet());
+        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet());
         loopStack.push(targets);
         if (f.loopId() != null) {
             loopsById.put(f.loopId(), targets);
@@ -535,7 +533,7 @@ public final class Liveness {
     }
 
     private BitSet transferForever(TypedExpr.Forever fv, BitSet liveAfter) {
-        LoopTargets targets = new LoopTargets(null, copy(liveAfter), new BitSet());
+        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet());
         loopStack.push(targets);
         try {
             BitSet headerLive = new BitSet();

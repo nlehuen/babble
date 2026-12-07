@@ -15,7 +15,8 @@ final class Debugging {
     private Debugging() {}
 
     static void trace(byte[] bytes) {
-        PrintWriter err = new PrintWriter(System.err, true);
+        PrintWriter err =
+                new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8);
         new ClassReader(bytes).accept(new TraceClassVisitor(err), 0);
         err.flush();
     }

@@ -401,7 +401,7 @@ final class CallTargetResolver {
             Type calleeType = calleeExpr.type();
             if (unwrappedCallee instanceof TypedExpr.CoreTypeRef ctr
                     && ctr.refKind() == TypedExpr.CoreRefKind.SCALAR) {
-                return evalCoreConversionCall(call, resType, ev.exprs);
+                return evalCoreConversionCall(resType, ev.exprs);
             }
             if (isImportCall(call, unwrappedCallee)) {
                 return evalImportCall(call, resType);
@@ -604,7 +604,7 @@ final class CallTargetResolver {
         return null;
     }
 
-    private EvalResult evalCoreConversionCall(TypedExpr call, Type target, TypedExpr[] argExprs) {
+    private EvalResult evalCoreConversionCall(Type target, TypedExpr[] argExprs) {
         if (argExprs.length != 1) {
             return EvalResult.EMPTY_CONST_SHARED;
         }

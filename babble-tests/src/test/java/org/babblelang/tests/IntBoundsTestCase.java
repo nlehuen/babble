@@ -182,9 +182,12 @@ public class IntBoundsTestCase {
             long av = a8.intervalMin(i);
             for (int j = 0; j < b8.intervalCount(); j++) {
                 long bv = b8.intervalMin(j);
-                assertTrue(sum.contains((int) (av + bv)));
-                assertTrue(diff.contains((int) (av - bv)));
-                assertTrue(prod.contains((int) (av * bv)));
+                int wrappedSum = (int) (av + bv);
+                int wrappedDiff = (int) (av - bv);
+                int wrappedProd = (int) (av * bv);
+                assertTrue(sum.contains(wrappedSum));
+                assertTrue(diff.contains(wrappedDiff));
+                assertTrue(prod.contains(wrappedProd));
                 assertTrue(div.contains(Math.floorDiv((int) av, (int) bv)));
                 assertTrue(mod.contains(Math.floorMod((int) av, (int) bv)));
             }
@@ -474,8 +477,9 @@ public class IntBoundsTestCase {
                         assertTrue(
                                 sub.contains((long) (ai - bi)),
                                 "sub failed: " + a + " - " + b + " at " + ai + "," + bi);
+                        int wrappedMul = ai * bi;
                         assertTrue(
-                                mul.contains((long) (ai * bi)),
+                                mul.contains(wrappedMul),
                                 "mul failed: " + a + " * " + b + " at " + ai + "," + bi);
                         if (bi != 0) {
                             assertNotNull(div);
@@ -745,7 +749,8 @@ public class IntBoundsTestCase {
 
                 // mul
                 IntBounds mulB = IntBounds.mul(a, b, kind);
-                long mulC = kind == PrimitiveKind.INT ? (long) ((int) av * (int) bv) : (av * bv);
+                int intMulC = (int) av * (int) bv;
+                long mulC = kind == PrimitiveKind.INT ? intMulC : (av * bv);
                 assertTrue(
                         mulB.contains(mulC),
                         "mul unsound: " + a + " * " + b + " -> " + mulB + " missed " + mulC);

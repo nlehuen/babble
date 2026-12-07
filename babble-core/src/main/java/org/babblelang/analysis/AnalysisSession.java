@@ -22,9 +22,8 @@ import org.babblelang.analysis.model.TypeDescriptor;
  * session nests their namespaces at runtime. A name defined again shadows the earlier definition
  * for the inputs that follow; earlier inputs keep referring to what they were analysed against.
  *
- * <p>An input is analysed with {@link
- * BlockScopes#analyze(org.babblelang.parser.BabbleParser.FileContext, ScopeAnalysis)}, then {@link
- * #commit committed} if it is going to run.
+ * <p>An input is analysed with {@code BlockScopes.analyze(...)}, then {@link #commit committed} if
+ * it is going to run.
  */
 public final class AnalysisSession {
     /** The file scope of the last input that defined names: the next input's is nested in it. */

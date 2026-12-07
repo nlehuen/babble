@@ -98,7 +98,7 @@ final class BatestIrUpdater {
                 + "=true";
     }
 
-    static String applyToString(String original, List<Replacement> replacements) {
+    private static String applyToString(String original, List<Replacement> replacements) {
         String lineSep = original.contains("\r\n") ? "\r\n" : "\n";
         boolean trailingNewline = original.endsWith("\n");
         String normalized = original.replace("\r\n", "\n").replace('\r', '\n');

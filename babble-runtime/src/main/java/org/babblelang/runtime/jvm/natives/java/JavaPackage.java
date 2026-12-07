@@ -24,6 +24,7 @@ public class JavaPackage implements Scope<Scope> {
      * path, where a package is a directory (a jar built without directory entries has packages this
      * can't see).
      */
+    @Override
     public boolean isDeclared(String key) {
         Slot<Scope> cached = locals.get(key);
         if (cached != null && cached.get() instanceof JavaClass) {
@@ -67,6 +68,7 @@ public class JavaPackage implements Scope<Scope> {
         }
     }
 
+    @Override
     public Slot<Scope> define(String key, boolean isFinal) {
         throw new BabbleException("Cannot define anything in a Java package");
     }
@@ -76,6 +78,7 @@ public class JavaPackage implements Scope<Scope> {
         return "package " + name;
     }
 
+    @Override
     public Slot<Scope> get(String key) {
         return locals.computeIfAbsent(
                 key,

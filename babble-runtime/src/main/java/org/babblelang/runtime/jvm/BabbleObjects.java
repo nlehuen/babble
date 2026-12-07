@@ -168,6 +168,7 @@ public final class BabbleObjects {
         }
     }
 
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static BabbleFunction method(
             Object instance, CompiledInfo info, BabbleClass babbleClass, String name) {
         ClassShape shape = babbleClass.shape();

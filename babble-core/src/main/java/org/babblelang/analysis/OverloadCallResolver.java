@@ -774,7 +774,7 @@ final class OverloadCallResolver {
         if (solved == null) {
             return null;
         }
-        Type instResult = checker.algebra.substitute(alt.result(), solved);
+
         boolean frozenBorrowSafe = true;
 
         // Re-verify all arguments (including frozen borrow safety and spread adaptation) against

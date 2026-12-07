@@ -783,7 +783,7 @@ final class HirConstFolder {
             int r0 = inner.operand().meta().kind().numericRank();
             int r1 = inner.targetKind().numericRank();
             int r2 = to.numericRank();
-            if (r0 >= 0 && r1 >= r0 && r2 >= r1 && (r1 <= 3 && r2 <= 3 || r1 <= 2 && r2 == 5)) {
+            if (r0 >= 0 && r1 >= r0 && r2 >= r1 && ((r1 <= 3 && r2 <= 3) || (r1 <= 2 && r2 == 5))) {
                 if (inner.operand().meta().kind() == to
                         && hasExactPrimitiveStack(inner.operand())) {
                     return inner.operand();

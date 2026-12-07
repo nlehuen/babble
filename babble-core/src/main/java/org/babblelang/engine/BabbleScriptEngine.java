@@ -1099,10 +1099,12 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         return checker.check(scopes, file, runtime);
     }
 
+    @Override
     public Object eval(String script, ScriptContext context) throws ScriptException {
         return eval(new StringReader(script), context);
     }
 
+    @Override
     public Object eval(Reader reader, ScriptContext context) throws ScriptException {
         if (!isCheckAxiomsEnabled(context)) {
             return compile(reader, sourceName(context), context, true).eval(context);
@@ -1126,10 +1128,12 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         return result;
     }
 
+    @Override
     public CompiledScript compile(String script) throws ScriptException {
         return compile(new StringReader(script));
     }
 
+    @Override
     public CompiledScript compile(Reader script) throws ScriptException {
         return compile(script, sourceName(getContext()), getContext(), false);
     }
@@ -1572,10 +1576,12 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         return new BabbleSession(this, context);
     }
 
+    @Override
     public Bindings createBindings() {
         return new SimpleBindings();
     }
 
+    @Override
     public ScriptEngineFactory getFactory() {
         return factory;
     }

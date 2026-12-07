@@ -134,14 +134,14 @@ final class TypeCheckDiagnostics {
             ScopeNode scope = checker.facts.occurrenceScopes.get(occurrence);
             declaration =
                     scope != null
-                                    && checker.resolveName(occurrence, name, scope)
+                                    && TypeChecker.resolveName(occurrence, name, scope)
                                             instanceof ParserRuleContext decl
                             ? decl
                             : null;
             slotKind = SlotInference.DEFS;
         } else {
             org.babblelang.analysis.model.TypeDescriptor.Member member =
-                    checker.members.targetMember(checker.walk.types.get(receiver), name);
+                    MemberTypes.targetMember(checker.walk.types.get(receiver), name);
             TypeNode.Member astMember = checker.pass.memberNode(member);
             declaration = astMember != null ? astMember.declaration : null;
             slotKind = SlotInference.MEMBERS;
@@ -215,10 +215,10 @@ final class TypeCheckDiagnostics {
         if (tree instanceof BabbleParser.TypeContext type) {
             // Only annotations are walked to: implements lists, super qualifiers, and is/as
             // targets are handled elsewhere.
-            if (type.getParent() instanceof BabbleParser.AsExpressionContext asCtx
-                            && asCtx.right == type
-                    || type.getParent() instanceof BabbleParser.IsExpressionContext isCtx
-                            && isCtx.right == type
+            if ((type.getParent() instanceof BabbleParser.AsExpressionContext asCtx
+                            && asCtx.right == type)
+                    || (type.getParent() instanceof BabbleParser.IsExpressionContext isCtx
+                            && isCtx.right == type)
                     || type.getParent() instanceof BabbleParser.PatternBindingTypeContext) {
                 return;
             }

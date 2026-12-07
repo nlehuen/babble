@@ -10,6 +10,7 @@ public class JavaClassDemo {
         }
     }
 
+    @SuppressWarnings("UnusedNestedClass")
     private static class Internal2 {
         @Override
         public String toString() {
@@ -136,6 +137,7 @@ public class JavaClassDemo {
         return "Method1";
     }
 
+    @SuppressWarnings("UnusedMethod")
     private String Method2() {
         return "Method2";
     }
