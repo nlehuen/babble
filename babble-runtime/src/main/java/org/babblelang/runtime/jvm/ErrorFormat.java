@@ -160,6 +160,22 @@ public final class ErrorFormat {
                 || cls.startsWith("org.babblelang.opt.");
     }
 
+    /**
+     * {@code raw} with the JVM names of compiled Babble classes and arrays of them as Babble names
+     * them: {@code Square}, {@code array of Square}.
+     */
+    static String babbleClassNames(String raw) {
+        Matcher arrMatcher = COMPILED_ARRAY_CLASS.matcher(raw);
+        StringBuilder sb = new StringBuilder();
+        while (arrMatcher.find()) {
+            String prefix = "array of ".repeat(arrMatcher.group(1).length());
+            String elem = arrMatcher.group(2) != null ? arrMatcher.group(2) : arrMatcher.group(3);
+            arrMatcher.appendReplacement(sb, Matcher.quoteReplacement(prefix + elem));
+        }
+        arrMatcher.appendTail(sb);
+        return COMPILED_BABBLE_CLASS.matcher(sb.toString()).replaceAll("$1$2");
+    }
+
     /** Normalizes uncaught runtime exceptions for script boundaries (BIP028-D3). */
     public static String formatThrowable(Throwable t) {
         if (t instanceof BabbleException) {
@@ -169,17 +185,7 @@ public final class ErrorFormat {
             return BabbleException.class.getName() + ": " + format(te.value());
         }
         if (t instanceof ArrayStoreException) {
-            String raw = t.toString();
-            Matcher arrMatcher = COMPILED_ARRAY_CLASS.matcher(raw);
-            StringBuilder sb = new StringBuilder();
-            while (arrMatcher.find()) {
-                String prefix = "array of ".repeat(arrMatcher.group(1).length());
-                String elem =
-                        arrMatcher.group(2) != null ? arrMatcher.group(2) : arrMatcher.group(3);
-                arrMatcher.appendReplacement(sb, Matcher.quoteReplacement(prefix + elem));
-            }
-            arrMatcher.appendTail(sb);
-            return COMPILED_BABBLE_CLASS.matcher(sb.toString()).replaceAll("$1$2");
+            return babbleClassNames(t.toString());
         }
         if (t instanceof ArrayIndexOutOfBoundsException
                 || t instanceof NegativeArraySizeException) {

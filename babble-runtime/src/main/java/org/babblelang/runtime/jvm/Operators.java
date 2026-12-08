@@ -392,7 +392,7 @@ public final class Operators {
         if (a instanceof Number na && b instanceof Number nb) {
             return compareNumbers(na, nb);
         }
-        if (a instanceof Comparable<?> && a.getClass().isInstance(b)) {
+        if (naturallyComparable(a, b)) {
             @SuppressWarnings("unchecked")
             Comparable<Object> comparable = (Comparable<Object>) a;
             return comparable.compareTo(b);
@@ -401,12 +401,26 @@ public final class Operators {
                 "Not comparable: " + site.leftText() + " and " + site.rightText());
     }
 
+    /**
+     * Whether Java's natural order compares {@code a} with {@code b}: as for compiled instances, an
+     * interpreted one only with one of its own class, and only if that implements {@code
+     * java.lang.Comparable}.
+     */
+    private static boolean naturallyComparable(Object a, Object b) {
+        if (a instanceof DynamicInstance instance) {
+            return b instanceof DynamicInstance other
+                    && other.babbleClass() == instance.babbleClass()
+                    && instance.babbleClass().isJava(Comparable.class);
+        }
+        return a instanceof Comparable<?> && a.getClass().isInstance(b);
+    }
+
     /** Element-wise value comparison shared with {@link Tuple#compareTo(Tuple)}. */
     static int compareValues(Object a, Object b) {
         if (a instanceof Number na && b instanceof Number nb) {
             return compareNumbers(na, nb);
         }
-        if (a instanceof Comparable<?> && b != null && a.getClass().isInstance(b)) {
+        if (b != null && naturallyComparable(a, b)) {
             @SuppressWarnings("unchecked")
             Comparable<Object> comparable = (Comparable<Object>) a;
             return comparable.compareTo(b);

@@ -185,7 +185,7 @@ println(c.v.length())
 ```
 
 ```error
-Cannot assign to field .v through const borrowed reference
+Type error: expected T, got int
 ```
 
 ## is array of string? must not allow writing null into non-null array of string (BIP032 round 22)
@@ -310,7 +310,7 @@ else ()
 ```
 
 ```error
-Cannot assign to field .v through const borrowed reference
+Type error: expected T, got int
 ```
 
 ## Aliasing erased narrowed array into local binding must remain read-only (BIP032 round 22)
@@ -511,4 +511,108 @@ def S = class () implements java.util.function.IntSupplier (
     )
 )
 assert(java.util.stream.IntStream.generate(S()).parallel().limit(64).sum() == 64)
+```
+
+## Collection.toArray into an array of an unrelated element type is rejected (BIP032 round 28)
+
+```babble
+def Box of T = class (def v: T) ()
+def MB = type Box of string | null
+def f = fn io (): int -> (
+    def src = java.util.ArrayList of (Box of int) ()
+    src.add(Box of int (7))
+    def dst = array of MB (1)
+    src.toArray(dst)
+    dst.get(0)!.v.length()
+)
+println(f())
+```
+
+```error
+Cannot pass array of (Box(string)?) to a Java parameter that stores elements unchecked
+```
+
+## Collection.toArray with a generator of an unrelated array type is rejected (BIP032 round 28)
+
+```babble
+def Box of T = class (def v: T) ()
+def MB = type Box of string | null
+def f = fn io (): int -> (
+    def src = java.util.ArrayList of (Box of int) ()
+    src.add(Box of int (7))
+    def a = src.toArray(fn (n: int): array of MB -> (array of MB (n)))
+    a.get(0)!.v.length()
+)
+println(f())
+```
+
+```error
+Cannot pass array of (Box(string)?) to a Java parameter that stores elements unchecked
+```
+
+## Calling a raw-narrowed generic interface method with an unrelated argument is rejected (BIP032 round 28)
+
+```babble
+def Sink of T = interface (
+    def put: fn (x: T): int
+)
+def S = class () implements Sink of string (
+    def put = fn (x: string): int -> (x.length())
+)
+def f = fn (x: any): int -> (if x is Sink then (x.put(42)) else (0))
+println(f(S()))
+```
+
+```error
+# error regex
+.*(Type error|No applicable overload|Cannot call).*
+```
+
+## Calling compareTo on a raw-narrowed Comparable with an unrelated argument is rejected (BIP032 round 28)
+
+```babble
+def f = fn (x: any): int -> (
+    if x is java.lang.Comparable then (x.compareTo(42)) else (0)
+)
+println(f("abc"))
+```
+
+```error
+# error regex
+.*(Type error|No applicable overload|Cannot call).*
+```
+
+## Copying an array of Box of int into an array of Box of string through arraycopy is rejected (BIP032 round 28)
+
+```babble
+def Box of T = class (def v: T) ()
+def f = fn io (): int -> (
+    def src = array.of(Box of int (7))
+    def dst = array.of(Box of string ("s"))
+    java.lang.System.arraycopy(src, 0, dst, 0, 1)
+    dst.get(0).v.length()
+)
+println(f())
+```
+
+```error
+# error regex
+.*(Type error|Cannot pass|No applicable overload).*
+```
+
+## Copying nulls from an array of string? into an array of string through arraycopy is rejected (BIP032 round 28)
+
+```babble
+def f = fn io (): int -> (
+    def src = array of string? (2)
+    def dst = array.of("a", "b")
+    java.lang.System.arraycopy(src, 0, dst, 0, 2)
+    dst.get(0).length()
+)
+println(f())
+```
+
+```error
+# error regex
+.*(Type error|Cannot pass|No applicable overload).*
 ```

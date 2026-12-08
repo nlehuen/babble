@@ -82,3 +82,33 @@ try (f()) catch then (threw = true)
 def X = 42
 assert(threw)
 ```
+
+## Interface default reading a primitive member before its definition throws on every backend (BIP032 round 28)
+
+```babble
+def HasX = interface (
+    def x: int
+    def twice = fn (): int -> (this.x * 2)
+)
+def Bad = class () implements HasX (
+    def first: int = this.twice()
+    var x: int = 1
+)
+print(Bad().first)
+```
+
+```error
+Member used before definition: x
+```
+
+## Interface default reading a string member before its definition throws on every backend (BIP032 round 28)
+
+```babble
+def I = interface (def name: string; def hello = fn (): string -> ("hi " + this.name))
+def C = class () implements I (def early: string = this.hello(); def name: string = "bob")
+print(C().early)
+```
+
+```error
+Member used before definition: name
+```

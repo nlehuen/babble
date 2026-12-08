@@ -123,6 +123,9 @@ public final class Types {
             if (java == null) {
                 return false;
             }
+            if (java instanceof DynamicInstance instance) {
+                return instance.babbleClass().isJava(javaClass);
+            }
             BabbleClass cls = BabbleObjects.babbleClass(java);
             return javaClass.isInstance(java) || (cls != null && cls.isJava(javaClass));
         }
@@ -132,6 +135,11 @@ public final class Types {
             Object java = value instanceof JavaValue wrapper ? wrapper.javaValue() : value;
             if (java == null) {
                 return false;
+            }
+            // What an interpreted instance implements in Java (Comparable included) is not what
+            // its Babble class implements.
+            if (java instanceof DynamicInstance instance) {
+                return instance.babbleClass().isJava(javaClass);
             }
             BabbleClass cls = BabbleObjects.babbleClass(java);
             return JavaTypes.box(javaClass).isInstance(java)

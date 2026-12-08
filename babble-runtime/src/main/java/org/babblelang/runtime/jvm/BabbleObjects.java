@@ -20,6 +20,28 @@ public final class BabbleObjects {
         return value instanceof DynamicInstance || value instanceof BabbleCompiledObject;
     }
 
+    /**
+     * {@code java.lang.Object}'s {@code equals}, {@code hashCode} or {@code toString} of an
+     * interpreted instance whose class implements Java interfaces, as a method: a Java interface
+     * type exposes them, and compiled instances have them (BIP032 round 28). Null for other names
+     * or classes.
+     */
+    static BoundMethod objectMethod(DynamicInstance instance, String name) {
+        if (instance.babbleClass().javaInterfaces().length == 0) {
+            return null;
+        }
+        return switch (name) {
+            case "equals" ->
+                    new BoundMethod(
+                            (thiz, rt, args, names, site) -> thiz.equals(args[0]), instance);
+            case "hashCode" ->
+                    new BoundMethod((thiz, rt, args, names, site) -> thiz.hashCode(), instance);
+            case "toString" ->
+                    new BoundMethod((thiz, rt, args, names, site) -> thiz.toString(), instance);
+            default -> null;
+        };
+    }
+
     /** Whether {@code value} is a plain compiled Babble instance. */
     public static boolean isCompiledInstance(Object value) {
         return value instanceof BabbleCompiledObject;

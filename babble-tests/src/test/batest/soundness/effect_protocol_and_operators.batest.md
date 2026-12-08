@@ -678,3 +678,37 @@ println(Adder() + 5)
 ```stdout
 15
 ```
+
+## Spreading a throwing Iterable into a rest parameter iterates it at the call site (BIP032 round 28)
+
+```babble
+def It = class () implements java.util.Iterator of int (
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): int -> (throw exception("NX"))
+)
+def Src = class () implements java.lang.Iterable of int (
+    def iterator = fn (): mut unique java.util.Iterator of int -> (It())
+)
+def g = fn (_: int...): int -> (0)
+def f = fn (): int -> (g(...Src()))
+assert(try (f()) catch then (-9) == -9)
+```
+
+## A nothrow function spreading a throwing Iterable into a rest parameter is rejected (BIP032 round 28)
+
+```babble
+def It = class () implements java.util.Iterator of int (
+    def hasNext = fn (): bool -> (true)
+    def next = fn mut (): int -> (throw exception("NX"))
+)
+def Src = class () implements java.lang.Iterable of int (
+    def iterator = fn (): mut unique java.util.Iterator of int -> (It())
+)
+def g = fn (_: int...): int -> (0)
+def f = fn nothrow (): int -> (g(...Src()))
+f()
+```
+
+```error
+Function f declared nothrow violates nothrow guarantee
+```

@@ -56,7 +56,27 @@ public final class Throwables {
      * to its Babble payload and passes Java {@link Throwable}s through via {@link Values#fromJava}.
      */
     public static Object unwrapForCatch(Throwable t) {
-        return t instanceof ThrownException te ? te.value() : Values.fromJava(t);
+        return t instanceof ThrownException te ? te.value() : Values.fromJava(caught(t));
+    }
+
+    /**
+     * The value a Babble {@code catch} binds for a caught {@code value}: an {@link
+     * ArrayStoreException} from a compiled array store names the Babble class, as the interpreter's
+     * and the uncaught boundary's do (BIP028-D3, BIP032 round 28); any other value is itself.
+     */
+    public static Object caught(Object value) {
+        if (value instanceof ArrayStoreException e && e.getMessage() != null) {
+            String message = ErrorFormat.babbleClassNames(e.getMessage());
+            if (!message.equals(e.getMessage())) {
+                ArrayStoreException renamed = new ArrayStoreException(message);
+                renamed.setStackTrace(e.getStackTrace());
+                for (Throwable suppressed : e.getSuppressed()) {
+                    renamed.addSuppressed(suppressed);
+                }
+                return renamed;
+            }
+        }
+        return value;
     }
 
     /**

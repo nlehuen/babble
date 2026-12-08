@@ -423,8 +423,65 @@ final class BabbleCallContracts {
                             forwardedParam,
                             ownerSymIdx,
                             candidates));
+            if (args.get(i).isSpread() && argType instanceof Type.Tuple tup && pIdx >= 0) {
+                checkTupleSpreadExclusivity(calleeParams, pIdx, tup, argRefs[i], argExprs[i]);
+            }
         }
         return out;
+    }
+
+    /**
+     * A tuple spread binds one tuple to several fixed parameters, but it is a single call argument,
+     * so the pairwise exclusivity check never compares its components. Two components bound to
+     * parameters of which one is {@code mut} or {@code unique} must not alias ({@code
+     * addInto(...tuple of (mut shared Box, mut shared Box) (b, b))}); a component whose target is
+     * not tracked exactly may alias any other (BIP032 round 28).
+     */
+    private void checkTupleSpreadExclusivity(
+            List<Type.Parameter> calleeParams,
+            int firstParam,
+            Type.Tuple tup,
+            AliasHeap.ValueRef tupleRef,
+            TypedExpr argExpr) {
+        if (!tup.isConcrete() || tupleRef == null || tupleRef.isEmpty()) {
+            return;
+        }
+        int n = Math.min(tup.size(), calleeParams.size() - firstParam);
+        Set<AliasHeap.NodeId> pinned = w.pinnedNodesAt(argExpr);
+        for (int x = 0; x < n; x++) {
+            for (int y = x + 1; y < n; y++) {
+                if (!exclusiveParam(calleeParams.get(firstParam + x))
+                        && !exclusiveParam(calleeParams.get(firstParam + y))) {
+                    continue;
+                }
+                if (ec.javaResolver.isDeeplyImmutable(tup.elements().get(x).type())
+                        || ec.javaResolver.isDeeplyImmutable(tup.elements().get(y).type())) {
+                    continue;
+                }
+                Set<AliasHeap.NodeId> ex =
+                        w.flow.heap.exactIndexedElements(tupleRef, "[lit:i:" + x + "]", pinned);
+                Set<AliasHeap.NodeId> ey =
+                        w.flow.heap.exactIndexedElements(tupleRef, "[lit:i:" + y + "]", pinned);
+                if (ex == null
+                        || ey == null
+                        || w.flow.heap.staticallyAliases(
+                                AliasHeap.ValueRef.of(ex),
+                                false,
+                                AliasHeap.ValueRef.of(ey),
+                                false)) {
+                    String label = w.tree.exprLabel(argExpr);
+                    w.report(
+                            "Exclusivity error: mut target " + label + " aliases argument " + label,
+                            argExpr);
+                    return;
+                }
+            }
+        }
+    }
+
+    private static boolean exclusiveParam(Type.Parameter p) {
+        org.babblelang.analysis.model.Capability c = p.capability();
+        return c != null && (c.isMut() || c.isUnique());
     }
 
     private List<CallTransfer.CallbackCandidate> buildBabbleCallbackCandidates(

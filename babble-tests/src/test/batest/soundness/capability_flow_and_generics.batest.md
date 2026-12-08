@@ -681,7 +681,7 @@ println(xs.get(1).length())
 ```
 
 ```error
-Cannot call mut method add on const borrowed value
+No applicable overload of java.util.List.add for (int)
 ```
 
 ## Negated raw `is list` narrowing in else branch must downgrade mutability
@@ -694,7 +694,7 @@ println(xs.get(1).length())
 ```
 
 ```error
-Cannot call mut method add on const borrowed value
+No applicable overload of java.util.List.add for (int)
 ```
 
 ## Double-negated raw `is list` narrowing must downgrade mutability
@@ -707,7 +707,7 @@ println(xs.get(1).length())
 ```
 
 ```error
-Cannot call mut method add on const borrowed value
+No applicable overload of java.util.List.add for (int)
 ```
 
 ## Negated raw `is list` narrowing still allows const reads in else branch

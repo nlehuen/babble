@@ -218,6 +218,9 @@ public final class TypeDescriptor {
     public final String name;
     public final List<String> typeParameters;
 
+    /** Owner of the rigid type arguments of a raw {@code is} test or {@code as} cast. */
+    public final Type.SymbolId rawTypeArgOwner;
+
     public final Map<String, Member> members = new LinkedHashMap<>();
     public final Map<String, Member> statics = new LinkedHashMap<>();
     public final List<String> parameters = new ArrayList<>();
@@ -347,6 +350,7 @@ public final class TypeDescriptor {
         this.kind = kind;
         this.name = name;
         this.typeParameters = typeParameters != null ? List.copyOf(typeParameters) : List.of();
+        this.rawTypeArgOwner = new Type.SymbolId("raw " + name);
         this.staticTopLevel = staticTopLevel;
         this.fileScope = fileScope;
     }

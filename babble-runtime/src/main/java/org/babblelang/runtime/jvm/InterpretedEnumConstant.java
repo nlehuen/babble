@@ -165,6 +165,10 @@ public final class InterpretedEnumConstant
         if (def instanceof BabbleFunction bf) {
             return new BoundMethod(bf, this);
         }
+        BoundMethod objectMethod = BabbleObjects.objectMethod(this, memberName);
+        if (objectMethod != null) {
+            return objectMethod;
+        }
         throw Members.noSuchMember(memberName);
     }
 

@@ -737,3 +737,20 @@ ys.get(0).v = 99
 ```error
 Cannot assign to field .v through const shared reference
 ```
+
+## Spreading a tuple holding the same Box twice into two mut parameters fails exclusivity (BIP032 round 28)
+
+```babble
+def Box = class (var v: int) ()
+def addInto = fn (a: mut Box, b: mut Box): int -> (a.v += b.v; b.v += a.v; a.v + b.v)
+def t = fn io (): int -> (
+    def b = Box(1)
+    def tp = tuple of (mut shared Box, mut shared Box) (b, b)
+    addInto(...tp)
+)
+t()
+```
+
+```error
+Exclusivity error: mut target tp aliases argument tp
+```

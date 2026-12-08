@@ -1,13 +1,16 @@
 package org.babblelang.analysis;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.parser.BabbleLexer;
 import org.babblelang.parser.BabbleParser;
 
@@ -135,7 +138,7 @@ final class Narrowing {
             Type narrowedTrue =
                     !TypeChecker.isUnresolved(current)
                             ? checker.algebra.narrowTarget(current, target)
-                            : target;
+                            : rigidRawArguments(target);
             Type subtracted =
                     !TypeChecker.isUnresolved(current)
                             ? checker.algebra.subtractType(current, target)
@@ -202,5 +205,49 @@ final class Narrowing {
             }
         }
         return null;
+    }
+
+    /**
+     * A test against a generic type checks only its erased class, so the type arguments it leaves
+     * as {@code any?} are unknown, not {@code any?}: each becomes a rigid type variable, readable
+     * as {@code any?} but accepting no argument ({@code x is Sink}, then {@code x.put(42)} on a
+     * {@code Sink of string}; BIP032 round 28).
+     */
+    static Type rigidRawArguments(Type target) {
+        return switch (target) {
+            case Type.Instance inst when inst.typeArguments().contains(Type.NULLABLE_ANY) -> {
+                List<Type> args = new ArrayList<>(inst.typeArguments());
+                TypeDescriptor node = inst.descriptor();
+                for (int i = 0; i < args.size(); i++) {
+                    if (Type.NULLABLE_ANY.equals(args.get(i)) && i < node.typeParameters.size()) {
+                        args.set(
+                                i,
+                                new Type.TypeVar(
+                                        node.rawTypeArgOwner, node.typeParameters.get(i), i));
+                    }
+                }
+                yield new Type.Instance(node, args, inst.typeArgCapabilities());
+            }
+            case Type.JavaInstance ji when ji.typeArguments().contains(Type.NULLABLE_ANY) -> {
+                List<Type> args = new ArrayList<>(ji.typeArguments());
+                Type rigid = JavaTypeBridge.rigidRawJavaInstance(ji.type());
+                List<Type> rigidArgs =
+                        rigid instanceof Type.JavaInstance r ? r.typeArguments() : List.of();
+                for (int i = 0; i < args.size() && i < rigidArgs.size(); i++) {
+                    if (Type.NULLABLE_ANY.equals(args.get(i))) {
+                        args.set(i, rigidArgs.get(i));
+                    }
+                }
+                yield new Type.JavaInstance(ji.type(), args, ji.typeArgCapabilities());
+            }
+            case Type.Union u -> {
+                List<Type> members = new ArrayList<>(u.members().size());
+                for (Type m : u.members()) {
+                    members.add(rigidRawArguments(m));
+                }
+                yield Type.union(members);
+            }
+            default -> target;
+        };
     }
 }
