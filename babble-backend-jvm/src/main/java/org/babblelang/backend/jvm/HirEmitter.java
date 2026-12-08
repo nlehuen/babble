@@ -1223,7 +1223,7 @@ final class HirEmitter {
         String enumJvm = gen.name;
         org.babblelang.ir.hir.HirEnumInfo info = cls.enumInfo();
         Label alreadyInit = new Label();
-        mv.visitFieldInsn(GETSTATIC, enumJvm, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.visitFieldInsn(GETSTATIC, enumJvm, "$babble$enum$ready", "L" + BABBLE_CLASS + ";");
         mv.visitInsn(DUP);
         mv.visitJumpInsn(IFNONNULL, alreadyInit);
         mv.visitInsn(POP);
@@ -1294,11 +1294,13 @@ final class HirEmitter {
             }
         }
 
-        // 4. Publish cached singleton BabbleClass before static block so static self-calls see it,
-        // then run optional static block with constants & statics already bound.
+        // 4. Bind $babble$class$static so enum constant methods work inside static (...), run
+        // optional static block, then mark $babble$enum$ready only after static (...) completes.
         mv.visitInsn(DUP);
         mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$class$static", "L" + BABBLE_CLASS + ";");
         emitStaticBlock(cls.staticBlock());
+        mv.visitInsn(DUP);
+        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$enum$ready", "L" + BABBLE_CLASS + ";");
         mv.visitLabel(alreadyInit);
         registerCompiledClassInRuntime(gen);
         ctx.stackKind = PrimitiveKind.NONE;

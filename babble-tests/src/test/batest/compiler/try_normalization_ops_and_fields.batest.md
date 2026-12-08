@@ -334,7 +334,7 @@ assert(run("5", false) == 16 and run("x", true) == 13)
 ```hir
 ;; hir -O0 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def b (call name(Box) 10:int))
+  (def b (direct-new Box 10:int))
   (set-this-field var(b).v += (try
       (block
         (call-fn parse var(s)))
@@ -351,7 +351,7 @@ fn run (s:obj, f:bool) -> int {io}
 ```hir
 ;; hir -O1 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def b (call name(Box) 10:int))
+  (def b (direct-new Box 10:int))
   (set-this-field var(b).v += (try
       (block
         (call-fn parse var(s)))
@@ -368,7 +368,7 @@ fn run (s:obj, f:bool) -> int {io}
 ```hir
 ;; hir -O2 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def b (call name(Box) 10:int))
+  (def b (direct-new Box 10:int))
   (set-this-field var(b).v += (try
       (block
         (call-fn parse var(s)))

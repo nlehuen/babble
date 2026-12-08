@@ -114,7 +114,7 @@ assert(run(9) == 16)
 ```hir
 ;; hir -O0 fn=run
 fn run (n:int) -> int {nothrow unique}
-  (def b (call name(MutBox) 1:int))
+  (def b (direct-new MutBox 1:int))
   (def a (call-method var(b).setGet var(n)))
   (+:int var(a) (call-method (record-new Pair 2:int 3:int).mix (record-new Pair 4:int 5:int)))
 ```
@@ -122,7 +122,7 @@ fn run (n:int) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (n:int) -> int {nothrow unique}
-  (def b (call name(MutBox) 1:int))
+  (def b (direct-new MutBox 1:int))
   (def a
     (block
       (set-this-field var(b).x var(n))
@@ -138,7 +138,7 @@ fn run (n:int) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=run
 fn run (n:int) -> int {nothrow unique}
-  (def b (call name(MutBox) 1:int))
+  (def b (direct-new MutBox 1:int))
   (def a
     (block
       (set-this-field var(b).x var(n))
@@ -499,7 +499,7 @@ top-level:
   (def Tag (iface-ref Tag))
   (def Good (class-ref Good))
   (def Leak2 (class-ref Leak2))
-  (call name(assert) (==:bool (+:int (+:int (call-method (call name(Good) (record-new Pair 3:int 0:int)).get) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
+  (call name(assert) (==:bool (+:int (+:int (call-method (direct-new Good (record-new Pair 3:int 0:int)).get) (call (select (direct-new Good (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
 ```
 
 ```hir
@@ -513,8 +513,8 @@ top-level:
   (def Good (class-ref Good))
   (def Leak2 (class-ref Leak2))
   (call name(assert) (==:bool (+:int (+:int (block
-            (def $this (call name(Good) (record-new Pair 3:int 0:int)))
-            (get-field var($this).y)) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
+            (def $this (direct-new Good (record-new Pair 3:int 0:int)))
+            (get-field var($this).y)) (call (select (direct-new Good (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
 ```
 
 ```hir
@@ -528,8 +528,8 @@ top-level:
   (def Good (class-ref Good))
   (def Leak2 (class-ref Leak2))
   (call name(assert) (==:bool (+:int (+:int (block
-            (def $this (call name(Good) (record-new Pair 3:int 0:int)))
-            (get-field var($this).y)) (call (select (call name(Good) (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
+            (def $this (direct-new Good (record-new Pair 3:int 0:int)))
+            (get-field var($this).y)) (call (select (direct-new Good (record-new Pair 3:int 0:int)).tag))) (call-method (call name(Leak2) 3:int).get)) 14:int))
 ```
 
 ## InlinePass.isDefinitelyDefinedPureCallee: local definitely-defined vs forward-referenced function

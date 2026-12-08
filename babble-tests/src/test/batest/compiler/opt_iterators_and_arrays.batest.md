@@ -157,10 +157,10 @@ assert(sumCustom() == 6)
 ;; hir -O0 fn=sumCustom
 fn sumCustom () -> int {pure unique}
   (def s 0:int)
-  (for x in (call name(Rng) 3:int)
+  (for x in (direct-new Rng 3:int)
     (block
       (set s += var(x))))
-  (for y in (call name(Cnt) 3:int)
+  (for y in (direct-new Cnt 3:int)
     (block
       (set s += var(y))))
   var(s)
@@ -170,10 +170,10 @@ fn sumCustom () -> int {pure unique}
 ;; hir -O1 fn=sumCustom
 fn sumCustom () -> int {pure unique}
   (def s 0:int)
-  (for x in (call name(Rng) 3:int)
+  (for x in (direct-new Rng 3:int)
     (block
       (set s += var(x))))
-  (for y in (call name(Cnt) 3:int)
+  (for y in (direct-new Cnt 3:int)
     (block
       (set s += var(y))))
   var(s)
@@ -183,10 +183,10 @@ fn sumCustom () -> int {pure unique}
 ;; hir -O2 fn=sumCustom
 fn sumCustom () -> int {pure unique}
   (def s 0:int)
-  (for x in (call name(Rng) 3:int)
+  (for x in (direct-new Rng 3:int)
     (block
       (set s += var(x))))
-  (for y in (call name(Cnt) 3:int)
+  (for y in (direct-new Cnt 3:int)
     (block
       (set s += var(y))))
   var(s)

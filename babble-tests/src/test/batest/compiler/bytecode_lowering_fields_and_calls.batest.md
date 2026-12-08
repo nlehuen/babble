@@ -408,7 +408,7 @@ Warning: try block cannot throw; catch clause is unreachable
 ```hir
 ;; hir -O0,-O1 fn=run
 fn run () -> int {nothrow unique}
-  (def a (call name(Box) 4:int))
+  (def a (direct-new Box 4:int))
   (def b (move var(a)))
   (get-field var(b).v)
 ```
@@ -416,7 +416,7 @@ fn run () -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=run
 fn run () -> int {nothrow unique}
-  (def a (call name(Box) 4:int))
+  (def a (direct-new Box 4:int))
   (def b (move var(a)))
   (get-field var(b).v)
 ```
@@ -439,7 +439,7 @@ assert(ia.size() == 2 and ua.get(1) == "a" and mkLocal() == 7)
 ;; hir -O0,-O1 fn=mkLocal
 fn mkLocal () -> int {pure unique}
   (def L (class-ref L))
-  (def la (array-new OF (call var(L) 3:int) (call var(L) 4:int)))
+  (def la (array-new OF (direct-new L 3:int) (direct-new L 4:int)))
   (+:int (get-field (array-op GET var(la) 0:int).v) (get-field (array-op GET var(la) 1:int).v))
 ```
 
@@ -447,7 +447,7 @@ fn mkLocal () -> int {pure unique}
 ;; hir -O2 fn=mkLocal
 fn mkLocal () -> int {pure unique}
   (def L (class-ref L))
-  (def la (array-new OF (call var(L) 3:int) (call var(L) 4:int)))
+  (def la (array-new OF (direct-new L 3:int) (direct-new L 4:int)))
   (+:int (get-field (array-op GET var(la) 0:int).v) (get-field (array-op GET var(la) 1:int).v))
 ```
 

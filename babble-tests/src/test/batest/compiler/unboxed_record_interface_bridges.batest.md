@@ -381,7 +381,7 @@ fn go (l:obj) -> double {unique}
     (def $u0_recv
       (block
         (jcall List.add var(l) "r")
-        (call (export name(ops).PC))))
+        (direct-new u0_ops$ba$C1$PC)))
     (def $u0_a
       (block
         (jcall List.add var(l) "a")
@@ -397,7 +397,7 @@ fn go (l:obj) -> double {unique}
     (def $u0_recv
       (block
         (jcall List.add var(l) "r")
-        (call (export name(ops).PC))))
+        (direct-new u0_ops$ba$C1$PC)))
     (block
       (jcall List.add var(l) "a")
       2.0:double)

@@ -72,7 +72,7 @@ top-level:
   (def addOne (fn-ref addOne))
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
-  (def c (call (export name(extCalc).ExtCalc) 5:int))
+  (def c (direct-new ext_calc$ba$C0$ExtCalc 5:int))
   (call name(assert) (and (==:bool (call-method name(c).add 3:int) 18:int) (==:bool (call-method name(c).add 3:int 2:int) 10:int)))
 ```
 
@@ -90,7 +90,7 @@ top-level:
   (def addOne (fn-ref addOne))
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
-  (def c (call (export name(extCalc).ExtCalc) 5:int))
+  (def c (direct-new ext_calc$ba$C0$ExtCalc 5:int))
   (call name(assert) (and (==:bool (call-method name(c).add 3:int) 18:int) (==:bool (+:int (get-field name(c).base) 5:int) 10:int)))
 ```
 
@@ -353,7 +353,7 @@ top-level:
   (def addOne (fn-ref addOne))
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
-  (def c (call (export name(jCb).Cb)))
+  (def c (direct-new java_typed_cb$ba$C0$Cb))
   (call name(assert) (==:bool (jcall JavaClassDemo.invokeAcceptInt name(c) 4:int) 5:int))
   (call name(assert) (==:bool (jcall JavaClassDemo.invokeAcceptDouble name(c) 1.5:double) 3.0:double))
   (call name(assert) (not (jcall JavaClassDemo.invokeAcceptBool name(c) true:bool)))
@@ -374,7 +374,7 @@ top-level:
   (def addOne (fn-ref addOne))
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
-  (def c (call (export name(jCb).Cb)))
+  (def c (direct-new java_typed_cb$ba$C0$Cb))
   (call name(assert) (==:bool (jcall JavaClassDemo.invokeAcceptInt name(c) 4:int) 5:int))
   (call name(assert) (==:bool (jcall JavaClassDemo.invokeAcceptDouble name(c) 1.5:double) 3.0:double))
   (call name(assert) (not (jcall JavaClassDemo.invokeAcceptBool name(c) true:bool)))
@@ -525,7 +525,7 @@ top-level:
   (def addOne (fn-ref addOne))
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
-  (def a (call (export name(jFix).MyAAT)))
+  (def a (direct-new java_fixtures$ba$C0$MyAAT))
   (call name(assert) (and (==:bool (jcall AnnotatedArrayType.getAnnotatedOwnerType name(a)) null) (==:bool (array-op SIZE (nonnull (jcall AnnotatedType.getAnnotations name(a)))) 0:int)))
 ```
 
@@ -543,7 +543,7 @@ top-level:
   (def addOne (fn-ref addOne))
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
-  (def a (call (export name(jFix).MyAAT)))
+  (def a (direct-new java_fixtures$ba$C0$MyAAT))
   (call name(assert) (and (==:bool (jcall AnnotatedArrayType.getAnnotatedOwnerType name(a)) null) (==:bool (array-op SIZE (nonnull (jcall AnnotatedType.getAnnotations name(a)))) 0:int)))
 ```
 
@@ -561,7 +561,7 @@ top-level:
   (def addOne (fn-ref addOne))
   (def fmtInt (fn-ref fmtInt))
   (def fmtStr (fn-ref fmtStr))
-  (def a (call (export name(jFix).MyAAT)))
+  (def a (direct-new java_fixtures$ba$C0$MyAAT))
   (call name(assert) (and (==:bool (jcall AnnotatedArrayType.getAnnotatedOwnerType name(a)) null) (==:bool (array-op SIZE (nonnull (jcall AnnotatedType.getAnnotations name(a)))) 0:int)))
 ```
 

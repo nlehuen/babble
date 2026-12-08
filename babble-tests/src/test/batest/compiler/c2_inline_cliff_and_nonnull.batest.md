@@ -199,7 +199,7 @@ assert(runNonNull(array.of(" hi ")) == "hi")
 fn runNonNull (arr:obj) -> obj {pure unique}
   (def first (array-op GET var(arr) 0:int))
   (def checked (nonnull var(first)))
-  (call-method (call name(Tag) var(checked)).label)
+  (call-method (direct-new Tag var(checked)).label)
 ```
 
 ```hir
@@ -208,7 +208,7 @@ fn runNonNull (arr:obj) -> obj {pure unique}
   (def first (array-op GET var(arr) 0:int))
   (def checked (nonnull var(first)))
   (block
-    (def $this (call name(Tag) var(checked)))
+    (def $this (direct-new Tag var(checked)))
     (jcall String.trim (get-field var($this).name)))
 ```
 
@@ -217,7 +217,7 @@ fn runNonNull (arr:obj) -> obj {pure unique}
 fn runNonNull (arr:obj) -> obj {pure unique}
   (def first (array-op GET var(arr) 0:int))
   (block
-    (def $this (call name(Tag) var(first)))
+    (def $this (direct-new Tag var(first)))
     (jcall String.trim (get-field var($this).name)))
 ```
 

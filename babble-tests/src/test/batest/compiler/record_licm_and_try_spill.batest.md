@@ -158,7 +158,7 @@ assert(r() == 15)
 ```hir
 ;; hir -O0 fn=r
 fn r () -> int {nothrow unique}
-  (def f (freeze (call name(X) 5:int)))
+  (def f (freeze (direct-new X 5:int)))
   (def s 0:int)
   (def i 0:int)
   (while (<:bool var(i) 3:int)
@@ -171,7 +171,7 @@ fn r () -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=r
 fn r () -> int {nothrow unique}
-  (def f (freeze (call name(X) 5:int)))
+  (def f (freeze (direct-new X 5:int)))
   (def s 0:int)
   (def i 0:int)
   (block
@@ -186,7 +186,7 @@ fn r () -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=r
 fn r () -> int {nothrow unique}
-  (def f (freeze (call name(X) 5:int)))
+  (def f (freeze (direct-new X 5:int)))
   (def s 0:int)
   (def i 0:int)
   (block
@@ -370,7 +370,7 @@ assert(r(false) == 9 and r(true) == 11)
 ```hir
 ;; hir -O0 fn=r
 fn r (fl:bool) -> int {nothrow unique}
-  (def b (call name(Box) 1:int))
+  (def b (direct-new Box 1:int))
   (call-method var(b).put var(fl))
   (block
     (def $try0 var(b))
@@ -387,7 +387,7 @@ fn r (fl:bool) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=r
 fn r (fl:bool) -> int {nothrow unique}
-  (def b (call name(Box) 1:int))
+  (def b (direct-new Box 1:int))
   (call-method var(b).put var(fl))
   (block
     (def n
@@ -403,7 +403,7 @@ fn r (fl:bool) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=r
 fn r (fl:bool) -> int {nothrow unique}
-  (def b (call name(Box) 1:int))
+  (def b (direct-new Box 1:int))
   (call-method var(b).put var(fl))
   (block
     (def n

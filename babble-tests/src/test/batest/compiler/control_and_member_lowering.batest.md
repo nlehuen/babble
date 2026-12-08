@@ -301,7 +301,7 @@ assert(run(1) == 11 and run(2) == 22 and run(3) == 33)
 fn run (k:int) -> int {pure unique}
   (try
     (block
-      (if (==:bool var(k) 1:int) (block (throw (call name(TopErrA) 11:int))) (if (==:bool var(k) 2:int) (block (throw (call name(TopErrB) 22:int))) (block (throw (jnew IOException "x"))))))
+      (if (==:bool var(k) 1:int) (block (throw (direct-new TopErrA 11:int))) (if (==:bool var(k) 2:int) (block (throw (direct-new TopErrB 22:int))) (block (throw (jnew IOException "x"))))))
     (catch a:babble|TopErrA
       (get-field var(a).code))
     (catch b:babble|TopErrB
@@ -316,7 +316,7 @@ fn run (k:int) -> int {pure unique}
 fn run (k:int) -> int {pure unique}
   (try
     (block
-      (if (==:bool var(k) 1:int) (throw (call name(TopErrA) 11:int)) (if (==:bool var(k) 2:int) (throw (call name(TopErrB) 22:int)) (throw (jnew IOException "x")))))
+      (if (==:bool var(k) 1:int) (throw (direct-new TopErrA 11:int)) (if (==:bool var(k) 2:int) (throw (direct-new TopErrB 22:int)) (throw (jnew IOException "x")))))
     (catch a:babble|TopErrA
       (get-field var(a).code))
     (catch b:babble|TopErrB
@@ -330,7 +330,7 @@ fn run (k:int) -> int {pure unique}
 fn run (k:int) -> int {pure unique}
   (try
     (block
-      (if (==:bool var(k) 1:int) (throw (call name(TopErrA) 11:int)) (if (==:bool var(k) 2:int) (throw (call name(TopErrB) 22:int)) (throw (jnew IOException "x")))))
+      (if (==:bool var(k) 1:int) (throw (direct-new TopErrA 11:int)) (if (==:bool var(k) 2:int) (throw (direct-new TopErrB 22:int)) (throw (jnew IOException "x")))))
     (catch a:babble|TopErrA
       (get-field var(a).code))
     (catch b:babble|TopErrB
@@ -360,7 +360,7 @@ fn run (flag:bool) -> obj {pure unique}
   (def LocalB (class-ref LocalB))
   (try
     (block
-      (if var(flag) (block (throw (call var(LocalA) "a"))) (block (throw (call var(LocalB) "b")))))
+      (if var(flag) (block (throw (direct-new LocalA "a"))) (block (throw (direct-new LocalB "b")))))
     (catch e#1:babble|LocalA
       (get-field var(e#1).msg))
     (catch e#2:babble|LocalB
@@ -374,7 +374,7 @@ fn run (flag:bool) -> obj {pure unique}
   (def LocalB (class-ref LocalB))
   (try
     (block
-      (if var(flag) (throw (call var(LocalA) "a")) (throw (call var(LocalB) "b"))))
+      (if var(flag) (throw (direct-new LocalA "a")) (throw (direct-new LocalB "b"))))
     (catch e#1:babble|LocalA
       (get-field var(e#1).msg))
     (catch e#2:babble|LocalB
@@ -388,7 +388,7 @@ fn run (flag:bool) -> obj {pure unique}
   (def LocalB (class-ref LocalB))
   (try
     (block
-      (if var(flag) (throw (call var(LocalA) "a")) (throw (call var(LocalB) "b"))))
+      (if var(flag) (throw (direct-new LocalA "a")) (throw (direct-new LocalB "b"))))
     (catch e#1:babble|LocalA
       (get-field var(e#1).msg))
     (catch e#2:babble|LocalB

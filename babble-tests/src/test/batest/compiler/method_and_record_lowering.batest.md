@@ -208,8 +208,8 @@ assert((v * 4).n == 40 and (v / 2).n == 5 and c.n == 8)
 ;; hir -O0 top-level
 top-level:
   (def Vec (class-ref Vec))
-  (def v (call name(Vec) 10:int))
-  (def c (call name(Vec) 5:int))
+  (def v (direct-new Vec 10:int))
+  (def c (direct-new Vec 5:int))
   (set-name c += 3:int)
   (call name(assert) (and (and (and (==:bool (get-field (call-method name(v).neg).n) -10:int) (==:bool (neg (+:int 1:int 1:int)) -2:int)) (==:bool (get-field (call-method name(v).plus 2:int).n) 12:int)) (==:bool (get-field (call-method name(v).minus 3:int).n) 7:int)))
   (call name(assert) (and (and (==:bool (get-field (call-method name(v).times 4:int).n) 40:int) (==:bool (get-field (call-method name(v).div 2:int).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
@@ -219,40 +219,40 @@ top-level:
 ;; hir -O1 top-level
 top-level:
   (def Vec (class-ref Vec))
-  (def v (call name(Vec) 10:int))
-  (def c (call name(Vec) 5:int))
+  (def v (direct-new Vec 10:int))
+  (def c (direct-new Vec 5:int))
   (set-name c += 3:int)
-  (call name(assert) (and (and (and (==:bool (get-field (call name(Vec) (neg (get-field name(v).n))).n) -10:int) true:bool) (==:bool (get-field (block
+  (call name(assert) (and (and (and (==:bool (get-field (direct-new Vec (neg (get-field name(v).n))).n) -10:int) true:bool) (==:bool (get-field (block
               (def o#1 2:int)
-              (call name(Vec) (+:int (get-field name(v).n) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
+              (direct-new Vec (+:int (get-field name(v).n) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
             (def o#2 3:int)
-            (call name(Vec) (-:int (get-field name(v).n) (as var(o#2) int|int|)))).n) 7:int)))
+            (direct-new Vec (-:int (get-field name(v).n) (as var(o#2) int|int|)))).n) 7:int)))
   (call name(assert) (and (and (==:bool (get-field (block
               (def o#3 4:int)
-              (call name(Vec) (*:int (get-field name(v).n) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
+              (direct-new Vec (*:int (get-field name(v).n) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
               (def o#4 2:int)
-              (call name(Vec) (convert.checked[int] (/:double (convert[double] (get-field name(v).n)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
+              (direct-new Vec (convert.checked[int] (/:double (convert[double] (get-field name(v).n)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int)))
 ```
 
 ```hir
 ;; hir -O2 top-level
 top-level:
   (def Vec (class-ref Vec))
-  (def v (call name(Vec) 10:int))
-  (def c (call name(Vec) 5:int))
+  (def v (direct-new Vec 10:int))
+  (def c (direct-new Vec 5:int))
   (set-name c += 3:int)
   (block
     (def $cse0 (get-field name(v).n))
-    (call name(assert) (and (and (==:bool (get-field (call name(Vec) (neg var($cse0))).n) -10:int) (==:bool (get-field (block
+    (call name(assert) (and (and (==:bool (get-field (direct-new Vec (neg var($cse0))).n) -10:int) (==:bool (get-field (block
                 (def o#1 2:int)
-                (call name(Vec) (+:int var($cse0) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
+                (direct-new Vec (+:int var($cse0) (as var(o#1) int|int|)))).n) 12:int)) (==:bool (get-field (block
               (def o#2 3:int)
-              (call name(Vec) (-:int var($cse0) (as var(o#2) int|int|)))).n) 7:int)))
+              (direct-new Vec (-:int var($cse0) (as var(o#2) int|int|)))).n) 7:int)))
     (call name(assert) (and (and (==:bool (get-field (block
                 (def o#3 4:int)
-                (call name(Vec) (*:int var($cse0) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
+                (direct-new Vec (*:int var($cse0) (as var(o#3) int|int|)))).n) 40:int) (==:bool (get-field (block
                 (def o#4 2:int)
-                (call name(Vec) (convert.checked[int] (/:double (convert[double] var($cse0)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int))))
+                (direct-new Vec (convert.checked[int] (/:double (convert[double] var($cse0)) (convert[double] (as var(o#4) int|int|)))))).n) 5:int)) (==:bool (get-field name(c).n) 8:int))))
 ```
 
 ## Non-tail recurse in reference-only function and class method
@@ -703,7 +703,7 @@ fn f (c:int) -> int {nothrow unique}
         (*:int (get-field var($this).w) 2:int))) (get-field (record-new S#2 "d").w))
 ```
 
-## Fast-record parameter cap allows 10 parameters and falls back at 11
+## Fast-record parameter cap allows 10 and 11 parameters
 
 ```babble
 def A = record (a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int) ( def s: int = this.a + this.j )
@@ -715,7 +715,7 @@ assert(f(1) == 23)
 ```hir
 ;; hir -O0,-O1,-O2 fn=f
 fn f (x:int) -> int {nothrow unique}
-  (+:int (get-field (record-new A var(x) 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int 10:int).s) (get-field (call name(B) var(x) 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int 10:int 11:int).s))
+  (+:int (get-field (record-new A var(x) 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int 10:int).s) (get-field (record-new B var(x) 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int 10:int 11:int).s))
 ```
 
 ## Throwing derived body def is never DCEd or bypassed by SROA

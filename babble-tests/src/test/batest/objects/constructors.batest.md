@@ -319,3 +319,84 @@ def Foo = class (def val: int) (
 )
 assert(Foo(3, 4).val == 10)
 ```
+
+## Dynamic constructorBody handle with named args and numeric widening
+
+```babble
+def W1 = record (x: double, tag: string, y: int = 2) (
+    def total = fn (): double -> (this.x + this.y + this.tag.length())
+)
+def W2 = record (x: double, tag: string, y: int = 3) (
+    def total = fn (): double -> (this.x + this.y)
+)
+def pick = fn (f: bool) -> (if f then (W1) else (W2))
+assert(pick(true)(3, "hi", 5).total() == 10.0 and pick(false)(4, "z").total() == 7.0)
+```
+
+## Non-fast variadic constructor delegating to fast constructor
+
+```babble
+def W = class () (
+    def total: int
+    init (x: int, tag: string) -> (this.total = x + tag.length())
+    init (xs: int...) -> (
+        var s = 0
+        for v in xs then (s += v)
+        this(s, "ok")
+    )
+)
+assert(W(1, 2, 3, 4).total == 12)
+```
+
+## Zero-member and immutable types inherit BabbleCompiledObject field defaults
+
+```babble
+def Empty = class () ()
+def ImmA = record (x: int) ()
+def ImmB = record (x: int, y: int = 1) ()
+def e1 = Empty()
+def e2 = Empty()
+def u = if true then (ImmA(7)) else (ImmB(9))
+assert(e1 <> e2 and e1 == e1 and u.x == 7)
+```
+
+## SingletonClassAnalyzer hoists static factory self-capture and rejects mutable or IO statics
+
+```babble
+var bias = 5
+def Pure = record (x: int) () static (
+    def ZERO: Pure = this(0)
+    def make = fn (v: int): Pure -> (this(v + 1))
+)
+def RG = class (def x: int) (
+    def get = fn volatile (): int -> (this.x + bias)
+)
+def LS = class (def x: int) () static (
+    println("init")
+)
+assert(Pure.ZERO.x == 0 and Pure.make(4).x == 5 and RG(3).get() == 8 and LS(2).x == 2)
+```
+
+```stdout
+init
+```
+
+## Forward TDZ reference on singleton DirectNew preserves Undefined variable error
+
+```babble
+def makeEarly = fn (): any -> (LateRec(1))
+def res = try (makeEarly()) catch e then ("caught")
+def LateRec = record (x: int) ()
+assert(res == "caught" and (makeEarly() as LateRec).x == 1)
+```
+
+## Function-local capturing and non-capturing classes with default header fields
+
+```babble
+def makeLocal = fn (base: int): int -> (
+    def CapRec = record (x: int = base, tag: string = "a") ()
+    def PlainRec = record (x: int = 10, tag: string = "bc") ()
+    CapRec().x + CapRec(5).tag.length() + PlainRec().x + PlainRec(1, "xyz").tag.length()
+)
+assert(makeLocal(20) == 34)
+```

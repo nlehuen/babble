@@ -187,7 +187,7 @@ top-level:
   (def C null)
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
-  (def b (call name(Buf)))
+  (def b (direct-new Buf))
   (jcall Formatter.format (jnew Formatter name(b)) "%s-%d" (jcall List.toArray (jcall List.of "ok" 7:int)))
   (call-method name(b).append "abcdef" 1:int 4:int)
   (def cs name(b))
@@ -204,7 +204,7 @@ top-level:
   (def C null)
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
-  (def b (call name(Buf)))
+  (def b (direct-new Buf))
   (jcall Formatter.format (jnew Formatter name(b)) "%s-%d" (jcall List.toArray (jcall List.of "ok" 7:int)))
   (call-method name(b).append "abcdef" 1:int 4:int)
   (def cs name(b))
@@ -377,7 +377,7 @@ top-level:
   (def Buf (class-ref Buf))
   (def mkC (fn-ref mkC))
   (def SingleIter (class-ref SingleIter))
-  (def asJava (call name(SingleIter)))
+  (def asJava (direct-new SingleIter))
   (jcall Iterator.remove name(asJava))
 ```
 

@@ -305,7 +305,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def TakeDouble (iface-ref TakeDouble))
   (def Sink (class-ref Sink))
-  (def sink (call name(Sink)))
+  (def sink (direct-new Sink))
   (def cond true:bool)
   (def boxedIntExpr
     (if name(cond)
@@ -328,7 +328,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def TakeDouble (iface-ref TakeDouble))
   (def Sink (class-ref Sink))
-  (def sink (call name(Sink)))
+  (def sink (direct-new Sink))
   (def cond true:bool)
   (def boxedIntExpr 3:int)
   (call name(assert) (==:bool (call-iface name(sink).accept 3.0:double) 6.0:double))
@@ -346,7 +346,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def TakeDouble (iface-ref TakeDouble))
   (def Sink (class-ref Sink))
-  (def sink (call name(Sink)))
+  (def sink (direct-new Sink))
   (def cond true:bool)
   (def boxedIntExpr 3:int)
   (call name(assert) (==:bool (call-iface name(sink).accept 3.0:double) 6.0:double))
@@ -471,7 +471,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def sh (call name(import) "shapes.ba"))
   (def s1 (record-new shapes$ba$C0$Circle 2.0:double))
-  (def t (call (export name(sh).Tagged) "ok"))
+  (def t (direct-new shapes$ba$C1$Tagged "ok"))
   (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) shapes$ba$C0$Circle)))
   (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) shapes$ba$C1$Tagged)))
 ```
@@ -488,7 +488,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def sh (call name(import) "shapes.ba"))
   (def s1 (record-new shapes$ba$C0$Circle 2.0:double))
-  (def t (call (export name(sh).Tagged) "ok"))
+  (def t (direct-new shapes$ba$C1$Tagged "ok"))
   (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) shapes$ba$C0$Circle)))
   (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) shapes$ba$C1$Tagged)))
 ```
@@ -505,7 +505,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def sh (call name(import) "shapes.ba"))
   (def s1 (record-new shapes$ba$C0$Circle 2.0:double))
-  (def t (call (export name(sh).Tagged) "ok"))
+  (def t (direct-new shapes$ba$C1$Tagged "ok"))
   (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) shapes$ba$C0$Circle)))
   (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) shapes$ba$C1$Tagged)))
 ```
@@ -564,7 +564,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def check (is 1:int Later))
   (def Later (class-ref Later))
-  (call name(assert) (and (not name(check)) (is (call name(Later)) Later)))
+  (call name(assert) (and (not name(check)) (is (direct-new Later) Later)))
 ```
 
 ```hir
@@ -579,7 +579,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def check (is 1:int Later))
   (def Later (class-ref Later))
-  (call name(assert) (and (not name(check)) (is (call name(Later)) Later)))
+  (call name(assert) (and (not name(check)) (is (direct-new Later) Later)))
 ```
 
 ```hir
@@ -594,7 +594,7 @@ top-level:
   (def P2 (iface-ref P2))
   (def check (is 1:int Later))
   (def Later (class-ref Later))
-  (call name(assert) (and (not name(check)) (is (call name(Later)) Later)))
+  (call name(assert) (and (not name(check)) (is (direct-new Later) Later)))
 ```
 
 ## Inherited default method with widened/adapted signature in sub-interface (emitInheritedDefaultInvoke)

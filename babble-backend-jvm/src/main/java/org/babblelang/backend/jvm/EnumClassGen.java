@@ -113,6 +113,13 @@ final class EnumClassGen {
                         null,
                         null)
                 .visitEnd();
+        writer.visitField(
+                        ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
+                        "$babble$enum$ready",
+                        "L" + BABBLE_CLASS + ";",
+                        null,
+                        null)
+                .visitEnd();
 
         if (hasValue) {
             int valAccess = allConst ? (ACC_PUBLIC | ACC_FINAL) : ACC_PUBLIC;

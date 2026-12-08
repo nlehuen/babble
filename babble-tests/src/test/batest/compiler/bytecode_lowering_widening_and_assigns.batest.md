@@ -93,7 +93,7 @@ assert(d1 == 5.0 and d2 == 8.0 and d3 == 7.0 and d4 == 9.0 and d5 == 8.0 and d6 
 top-level:
   (def dynNum (fn-ref dynNum))
   (def x 1:int)
-  (def b (call (class-ref class)))
+  (def b (direct-new class))
   (def d1 (widen[double] (block (set-name x 5:int))))
   (def d2 (widen[double] (block (set-name x += 3:int))))
   (def d3 (widen[double] (block (set-this-field name(b).v 7:int))))
@@ -108,7 +108,7 @@ top-level:
 top-level:
   (def dynNum (fn-ref dynNum))
   (def x 1:int)
-  (def b (call (class-ref class)))
+  (def b (direct-new class))
   (def d1 (widen[double] (set-name x 5:int)))
   (def d2 (widen[double] (set-name x += 3:int)))
   (def d3 (widen[double] (set-this-field name(b).v 7:int)))
@@ -123,7 +123,7 @@ top-level:
 top-level:
   (def dynNum (fn-ref dynNum))
   (def x 1:int)
-  (def b (call (class-ref class)))
+  (def b (direct-new class))
   (def d1 (widen[double] (set-name x 5:int)))
   (def d2 (widen[double] (set-name x += 3:int)))
   (def d3 (widen[double] (set-this-field name(b).v 7:int)))

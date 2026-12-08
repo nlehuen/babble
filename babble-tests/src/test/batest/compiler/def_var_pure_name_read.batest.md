@@ -253,11 +253,11 @@ assert(Node(4).next().v == 5)
 ```hir
 ;; hir -O0,-O1 fn=Node.next
 fn Node.next () -> obj {nothrow unique}
-  (call name(Node) (+:int (get-this-field v) 1:int))
+  (direct-new Node (+:int (get-this-field v) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=Node.next
 fn Node.next () -> obj {nothrow unique}
-  (call name(Node) (+:int (get-this-field v) 1:int))
+  (direct-new Node (+:int (get-this-field v) 1:int))
 ```

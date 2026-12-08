@@ -324,21 +324,21 @@ assert(run() == 35.0)
 ```hir
 ;; hir -O0 fn=run
 fn run () -> double {nothrow unique}
-  (def c (call name(C) 10:int))
+  (def c (direct-new C 10:int))
   (+:double (proven-convert[double] (+:int (call-method var(c).add b=3:int a=2:int) (call-method var(c).add 1:int 2:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
-  (def c (call name(C) 10:int))
+  (def c (direct-new C 10:int))
   (+:double (proven-convert[double] (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
-  (def c (call name(C) 10:int))
+  (def c (direct-new C 10:int))
   (+:double (proven-convert[double] (+:int (call-method var(c).add b=3:int a=2:int) (+:int (get-field var(c).x) 3:int))) (call-fn rec (record-new Vec3 1.0:double 2.0:double 0.0:double) 3:int))
 ```
 
@@ -360,14 +360,14 @@ assert(r() == 10)
 ```hir
 ;; hir -O0 fn=r
 fn r () -> int {nothrow unique}
-  (+:int (call-method (call name(Safe) 4:int).get) (call-method (call name(Leak) 5:int).get))
+  (+:int (call-method (direct-new Safe 4:int).get) (call-method (call name(Leak) 5:int).get))
 ```
 
 ```hir
 ;; hir -O1 fn=r
 fn r () -> int {nothrow unique}
   (+:int (block
-      (def $this (call name(Safe) 4:int))
+      (def $this (direct-new Safe 4:int))
       (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))
 ```
 
@@ -375,7 +375,7 @@ fn r () -> int {nothrow unique}
 ;; hir -O2 fn=r
 fn r () -> int {nothrow unique}
   (+:int (block
-      (def $this (call name(Safe) 4:int))
+      (def $this (direct-new Safe 4:int))
       (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))
 ```
 
@@ -464,23 +464,23 @@ assert(r() == 37)
 ```hir
 ;; hir -O0 fn=r
 fn r () -> int {nothrow unique}
-  (def b (call name(Box) 10:int))
+  (def b (direct-new Box 10:int))
   (def k 5:int)
   (+:int (+:int (call-method var(b).add (block
-          (set b (call name(Box) 20:int))
+          (set b (direct-new Box 20:int))
           1:int)) (get-field var(b).v)) (call-fn ap (fn-ref <anon#0>)))
 ```
 
 ```hir
 ;; hir -O1 fn=r
 fn r () -> int {nothrow unique}
-  (def b (call name(Box) 10:int))
+  (def b (direct-new Box 10:int))
   (def k 5:int)
   (+:int (+:int (block
         (def $this var(b))
         (def n
           (block
-            (set b (call name(Box) 20:int))
+            (set b (direct-new Box 20:int))
             1:int))
         (+:int (get-field var($this).v) var(n))) (get-field var(b).v)) (block
       (def f (fn-ref <anon#0>))
@@ -490,12 +490,12 @@ fn r () -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=r
 fn r () -> int {nothrow unique}
-  (def b (call name(Box) 10:int))
+  (def b (direct-new Box 10:int))
   (def k 5:int)
   (+:int (+:int (block
         (def $this var(b))
         (block
-          (set b (call name(Box) 20:int))
+          (set b (direct-new Box 20:int))
           1:int)
         (+:int (get-field var($this).v) 1:int)) (get-field var(b).v)) (block
       (def f (fn-ref <anon#0>))
