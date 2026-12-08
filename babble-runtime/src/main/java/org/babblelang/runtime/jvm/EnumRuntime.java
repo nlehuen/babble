@@ -32,6 +32,15 @@ public final class EnumRuntime {
      * Checks that all backing values are distinct under Babble {@code ==} ({@link
      * Operators#equal}), throwing {@link BabbleException} on the first duplicate.
      */
+    /**
+     * The backing values of a per-evaluation enum for the current evaluation (or, outside any, the
+     * latest one), or {@code null} before any evaluation has computed them.
+     */
+    public static Object[] perEvalValues(Class<?> enumJvmClass, BabbleClass latest) {
+        BabbleClass bc = ScriptRuntime.compiledClass(enumJvmClass, latest);
+        return bc != null ? bc.perEvalEnumValues() : null;
+    }
+
     public static void checkUniqueValues(Object[] values) {
         for (int i = 0; i < values.length; i++) {
             Object v = values[i];

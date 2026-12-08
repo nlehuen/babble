@@ -11,7 +11,10 @@ import org.babblelang.analysis.model.TypeDescriptor;
 
 /**
  * Target-neutral HIR metadata attached to {@link HirClass} when {@code shape.isEnum()} ({@code
- * BIP056-D11}).
+ * BIP056-D11}). {@code perEval} and {@code perEvalValues} mirror {@code
+ * TypeDescriptor.enumPerEval}/{@code enumPerEvalValues}: a backend that shares enum constants
+ * across evaluations of one compiled script gives such an enum per-evaluation class state (and
+ * backing values).
  */
 public record HirEnumInfo(
         List<HirEnumConstant> constants,
@@ -20,7 +23,9 @@ public record HirEnumInfo(
         String valueJvmDesc,
         TypeDescriptor.ValueOrder valueOrder,
         boolean hasValue,
-        boolean needsRuntimeDuplicateCheck) {
+        boolean needsRuntimeDuplicateCheck,
+        boolean perEval,
+        boolean perEvalValues) {
 
     public record HirEnumConstant(
             String name,
@@ -61,7 +66,9 @@ public record HirEnumInfo(
                 valueJvmDesc,
                 valueOrder,
                 hasValue,
-                needsRuntimeDuplicateCheck);
+                needsRuntimeDuplicateCheck,
+                perEval,
+                perEvalValues);
     }
 
     /** Rewrites all constant initializer expressions, returning {@code this} if unchanged. */

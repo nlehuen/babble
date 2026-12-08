@@ -18,6 +18,7 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
+import org.babblelang.ir.hir.HirEnumInfo;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
@@ -1292,7 +1293,7 @@ final class HirEmitter {
                 false);
     }
 
-    private void registerCompiledClassInRuntime(ClassGen gen) {
+    void registerCompiledClassInRuntime(ClassGen gen) {
         if (gen == null) {
             return;
         }
@@ -1309,6 +1310,10 @@ final class HirEmitter {
     }
 
     private void emitEnumClassExpr(HirExpr.ClassExpr expr, HirClass cls, ClassGen gen) {
+        if (gen.perEvalEnum) {
+            EnumClassGen.emitPerEvalClassExpr(this, expr, cls, gen);
+            return;
+        }
         MethodVisitor mv = ctx.mv;
         String enumJvm = gen.name;
         org.babblelang.ir.hir.HirEnumInfo info = cls.enumInfo();
@@ -1349,40 +1354,7 @@ final class HirEmitter {
                 INVOKESTATIC, enumJvm, "$bindRuntime", "(L" + BABBLE_CLASS + ";)V", false);
 
         // 3. Evaluate runtime constant initializers (when not all compile-time scalar literals).
-        if (info != null && info.hasValue() && !EnumClassGen.allConstInit(info)) {
-            PrimitiveKind valKind = info.valueKind();
-            String valDesc = jvmDescriptor(valKind);
-            String selfDesc = "L" + enumJvm + ";";
-            List<org.babblelang.ir.hir.HirEnumInfo.HirEnumConstant> consts = info.constants();
-            for (org.babblelang.ir.hir.HirEnumInfo.HirEnumConstant c : consts) {
-                if (c.initExpr() != null) {
-                    mv.visitFieldInsn(GETSTATIC, enumJvm, c.name(), selfDesc);
-                    emitAs(c.initExpr(), valKind);
-                    mv.visitFieldInsn(PUTFIELD, enumJvm, "f$value", valDesc);
-                }
-            }
-            if (info.needsRuntimeDuplicateCheck()) {
-                ConstantPool.pushInt(mv, consts.size());
-                mv.visitTypeInsn(ANEWARRAY, "java/lang/Object");
-                for (int i = 0; i < consts.size(); i++) {
-                    mv.visitInsn(DUP);
-                    ConstantPool.pushInt(mv, i);
-                    mv.visitFieldInsn(GETSTATIC, enumJvm, consts.get(i).name(), selfDesc);
-                    mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", valDesc);
-                    if (valKind.isPrimitive()) {
-                        boxOn(mv, valKind);
-                    }
-                    mv.visitInsn(AASTORE);
-                }
-                ctx.line(expr.meta().line());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        RUNTIME + "EnumRuntime",
-                        "checkUniqueValues",
-                        "([Ljava/lang/Object;)V",
-                        false);
-            }
-        }
+        EnumClassGen.emitSharedValueInits(this, expr, info, enumJvm);
 
         // 4. Bind $babble$class$static so enum constant methods work inside static (...), run
         // optional static block, then mark $babble$enum$ready only after static (...) completes.
@@ -1394,6 +1366,15 @@ final class HirEmitter {
         mv.visitLabel(alreadyInit);
         registerCompiledClassInRuntime(gen);
         ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private HirEnumInfo localEnumInfo(String typeId) {
+        for (HirClass c : module.classes().values()) {
+            if (typeId != null && typeId.equals(c.typeId()) && c.enumInfo() != null) {
+                return c.enumInfo();
+            }
+        }
+        return null;
     }
 
     String resolveEnumJvmName(String typeId) {
@@ -1455,7 +1436,13 @@ final class HirEmitter {
             case VALUE -> {
                 emitBoxed(e.receiver());
                 mv.visitTypeInsn(CHECKCAST, enumJvm);
-                mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", jvmDescriptor(e.valueKind()));
+                // An enum of another module may have per-evaluation values: read through $value().
+                HirEnumInfo local = localEnumInfo(e.typeId());
+                EnumClassGen.emitReadValue(
+                        mv,
+                        enumJvm,
+                        jvmDescriptor(e.valueKind()),
+                        local == null || local.perEvalValues());
                 ctx.stackKind = e.valueKind();
             }
             case VALUES -> {
@@ -1618,7 +1605,7 @@ final class HirEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitStaticBlock(HirStaticBlock block) {
+    void emitStaticBlock(HirStaticBlock block) {
         if (block == null) {
             return;
         }
@@ -1656,7 +1643,7 @@ final class HirEmitter {
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void emitTypeRefs(List<HirTypeRef> types) {
+    void emitTypeRefs(List<HirTypeRef> types) {
         MethodVisitor mv = ctx.mv;
         ConstantPool.pushInt(mv, types.size());
         mv.visitTypeInsn(ANEWARRAY, OBJECT);

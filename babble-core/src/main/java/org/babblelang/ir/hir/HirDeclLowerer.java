@@ -882,7 +882,9 @@ final class HirDeclLowerer {
                                 valDesc,
                                 desc.enumValueOrder,
                                 desc.hasEnumValue(),
-                                desc.enumNeedsRuntimeDuplicateCheck);
+                                desc.enumNeedsRuntimeDuplicateCheck,
+                                desc.enumPerEval,
+                                desc.enumPerEvalValues);
             }
 
             String[] memberNominalDescs = new String[shape.memberCount()];

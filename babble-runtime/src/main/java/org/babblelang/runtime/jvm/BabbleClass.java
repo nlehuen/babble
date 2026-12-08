@@ -28,6 +28,12 @@ public final class BabbleClass extends BabbleType implements Callable {
     private final Map<String, List<Method>> javaDefaults = new ConcurrentHashMap<>();
 
     /**
+     * Backing values, by ordinal, of a compiled enum whose values depend on the evaluation: this
+     * evaluation's values, when this is the evaluation's {@code BabbleClass} (BIP056, BIP065-D5).
+     */
+    private volatile Object[] perEvalEnumValues;
+
+    /**
      * @param factory creates the instances: the class the compiler generated for the class
      *     expression, or {@link InterpretedInstance} in the interpreter
      */
@@ -139,6 +145,14 @@ public final class BabbleClass extends BabbleType implements Callable {
         }
         Object instance = factory != null ? factory.create(this) : null;
         return chosen.construct(this, instance, args, names, site);
+    }
+
+    public Object[] perEvalEnumValues() {
+        return perEvalEnumValues;
+    }
+
+    public void bindPerEvalEnumValues(Object[] values) {
+        this.perEvalEnumValues = values;
     }
 
     private int selectDynamicConstructor(Object[] args, String[] names) {
