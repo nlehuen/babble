@@ -314,6 +314,13 @@ final class EnumChecker {
         if (t == Type.FLOAT || t == Type.DOUBLE) {
             return true;
         }
+        if (t instanceof Type.Tuple tup) {
+            for (Type.TupleElem e : tup.elements()) {
+                if (containsFloatOrDouble(e.type())) {
+                    return true;
+                }
+            }
+        }
         if (t instanceof Type.Union u) {
             for (Type m : u.members()) {
                 if (containsFloatOrDouble(m)) {
@@ -327,6 +334,13 @@ final class EnumChecker {
     private static boolean hasMutableNestedCap(Type t) {
         if (t instanceof Type.Array arr) {
             return arr.elementCapability().isMut() || hasMutableNestedCap(arr.element());
+        }
+        if (t instanceof Type.Tuple tup) {
+            for (Type.TupleElem e : tup.elements()) {
+                if (e.capability().isMut() || hasMutableNestedCap(e.type())) {
+                    return true;
+                }
+            }
         }
         if (t instanceof Type.JavaInstance ji) {
             for (Capability c : ji.typeArgCapabilities()) {
@@ -374,6 +388,14 @@ final class EnumChecker {
                 || t instanceof Type.CoreCollection
                 || t instanceof Type.ArrayOfFactory) {
             return true;
+        }
+        if (t instanceof Type.Tuple tup) {
+            for (Type.TupleElem e : tup.elements()) {
+                if (isDisallowedBackingType(e.type(), self)) {
+                    return true;
+                }
+            }
+            return false;
         }
         if (t instanceof Type.Instance inst) {
             if (inst.descriptor() == self) {

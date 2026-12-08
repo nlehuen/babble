@@ -459,3 +459,56 @@ def wrapStatic = fn commutative associative (a: int, b: int): int -> (m.StaticMa
 def runRec = fn (b: m.MathBox): int -> (b.combine(3, 10) + b.combine(10, 3))
 assert(wrapStatic(3, 10) == 13 and runRec(freeze(m.MathBox())) == 26)
 ```
+
+## Operator-overloaded plus cannot be certified commutative (BIP032 round 27)
+
+```babble
+def Evil = record (v: int) (
+    def plus = fn nothrow (other: Evil): int -> (this.v - other.v)
+)
+def bad = fn commutative (a: Evil, b: Evil): int -> (a + b)
+bad(Evil(10), Evil(3))
+```
+
+```error
+Function bad declared commutative violates commutative guarantee
+```
+
+## 32-bit int MIN_VALUE negation overflow is not certified terminating (BIP032 round 27)
+
+```babble
+def bomb = fn nothrow (n: int): int -> (
+    if n >= -(~2147483647) then (1 + bomb(n - 1)) else (0)
+)
+def run = fn (): int -> (def _ = bomb(0); 42)
+run()
+```
+
+```error
+Stack overflow
+```
+
+## Cross-overload method call in tail position dispatches to target overload (BIP032 round 27)
+
+```babble
+def C = class () (
+    def f = overload (
+        fn nothrow (x: int): int -> (if x == 0 then (0) else (this.f("ok"))),
+        fn nothrow (s: string): int -> (42)
+    )
+)
+assert(C().f(1) == 42)
+```
+
+## Float min ITE with -0.0 is not monotone under Double.compare (BIP032 round 27)
+
+```babble
+def bad = fn monotone (x: double): double -> (
+    if x <= -0.0 then (x) else (-0.0)
+)
+bad(0.0)
+```
+
+```error
+Function bad declared monotone violates monotone guarantee
+```

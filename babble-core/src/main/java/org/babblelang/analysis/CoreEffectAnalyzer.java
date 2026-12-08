@@ -1571,7 +1571,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
         }
         if (!recvCap.isMut()
-                && !flow.constructingSelf
+                && !(flow.constructingSelf && isDirectThis)
                 && assign.type() != Type.ERROR
                 && !ec.host.hasTypeDiagnosticIn(assign.span())
                 && !EffectEscapeRules.canInferMutMemberAssign(state, recvRef)) {

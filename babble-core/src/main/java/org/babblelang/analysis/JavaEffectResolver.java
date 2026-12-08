@@ -390,9 +390,11 @@ final class JavaEffectResolver {
             TypeDescriptor node = inst.descriptor();
             TypeDescriptor.Member custom = host.findMember(node, "toString");
             if (custom != null && custom.hasFunction) {
-                EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
-                if (cs != null) {
-                    return cs.effects();
+                if (!node.isInterface()) {
+                    EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
+                    if (cs != null) {
+                        return cs.effects();
+                    }
                 }
                 Type mt = host.memberType(node, custom);
                 if (mt instanceof Type.Function tf) {
@@ -554,9 +556,11 @@ final class JavaEffectResolver {
             TypeDescriptor node = inst.descriptor();
             TypeDescriptor.Member custom = host.findMember(node, "hashCode");
             if (custom != null && custom.hasFunction) {
-                EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
-                if (cs != null) {
-                    return cs.effects();
+                if (!node.isInterface()) {
+                    EffectChecker.CallableSummary cs = memberSummaryLookup.apply(custom);
+                    if (cs != null) {
+                        return cs.effects();
+                    }
                 }
                 Type mt = host.memberType(node, custom);
                 if (mt instanceof Type.Function tf) {

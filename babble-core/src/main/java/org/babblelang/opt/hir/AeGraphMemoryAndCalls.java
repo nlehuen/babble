@@ -302,7 +302,7 @@ final class AeGraphMemoryAndCalls {
             b.noteEffect(eff, state);
             return b.freshOpaqueRes(nr, nr.meta().kind(), false, state);
         }
-        if (nr.finalBinding()) {
+        if (nr.finalBinding() && nr.definitelyDefined()) {
             int id =
                     state.graph.addAndElaborate(
                             ENode.read(ENode.Op.NAME_READ, nr.name(), -1, nr.meta().kind()), true);

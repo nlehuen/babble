@@ -517,3 +517,29 @@ println("ESCAPED")
 ```error
 Stack overflow
 ```
+
+## Enum backing type rejects tuple containing double (BIP032 round 27)
+
+```babble
+def E = enum of (tuple of (double)) (
+    def A = tuple(0.0 / 0.0)
+)
+E.A.value
+```
+
+```error
+Enum backing type cannot be float or double: tuple of (double)
+```
+
+## Enum backing type rejects tuple containing function (BIP032 round 27)
+
+```babble
+def E = enum of (tuple of (fn io (): int)) (
+    def A = tuple(fn io (): int -> (1))
+)
+E.A.value
+```
+
+```error
+Enum backing type must be deeply immutable: tuple of (fn io (): int)
+```

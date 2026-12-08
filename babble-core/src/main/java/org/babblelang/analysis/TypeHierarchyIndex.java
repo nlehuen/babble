@@ -218,7 +218,7 @@ final class TypeHierarchyIndex {
                     Type.Function tf = mc != null ? mc.signature() : null;
                     LoweringTargets.FunctionSignature anySig = uninstantiatedSignature(tf);
                     boolean nonNullStringRet = tf != null && tf.result() == Type.STRING;
-                    boolean directJavaOk = isPurePrimitiveDirectJavaCandidate(mc);
+                    boolean directJavaOk = false;
                     String resolvedJvmName =
                             org.babblelang.analysis.model.JvmMethodNames.resolveClassMethodName(
                                     field.name(),
@@ -245,7 +245,7 @@ final class TypeHierarchyIndex {
                         LoweringTargets.FunctionSignature anySig = uninstantiatedSignature(tf);
                         ovSigs.add(anySig);
                         nonNullStrRets[ai] = tf != null && tf.result() == Type.STRING;
-                        directJavaOks[ai] = isPurePrimitiveDirectJavaCandidate(mc);
+                        directJavaOks[ai] = false;
                     }
                     List<String> ovJvmNames =
                             org.babblelang.analysis.model.JvmMethodNames
@@ -889,19 +889,6 @@ final class TypeHierarchyIndex {
         for (Class<?> parent : javaIface.getInterfaces()) {
             collectJavaInterfaces(parent, out);
         }
-    }
-
-    private boolean isPurePrimitiveDirectJavaCandidate(TypedCallable mc) {
-        if (mc == null || !tree.lowering().callableEffects(mc.id()).isPure()) {
-            return false;
-        }
-        for (org.babblelang.analysis.typed.TypedParam p : mc.params()) {
-            if (tree.lowering().bindingCheckedType(p.binding()) != null
-                    || tree.lowering().bindingWidenRank(p.binding()) >= 0) {
-                return false;
-            }
-        }
-        return true;
     }
 
     static LoweringTargets.FunctionSignature uninstantiatedSignature(Type.Function fn) {

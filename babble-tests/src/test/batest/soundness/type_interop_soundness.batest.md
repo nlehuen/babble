@@ -487,3 +487,28 @@ println(sneek(java.util.Scanner("hello")))
 ```error
 Type error: expected any, got java.util.Scanner
 ```
+
+## AtomicReference.get returns nullable V? (BIP032 round 27)
+
+```babble
+def f = fn volatile nothrow (): string -> (
+    java.util.concurrent.atomic.AtomicReference of string ().get()
+)
+f()
+```
+
+```error
+Type error: expected string, got string?
+```
+
+## Direct-implemented IntSupplier binds ScriptRuntime on foreign Java threads (BIP032 round 27)
+
+```babble
+def S = class () implements java.util.function.IntSupplier (
+    def getAsInt = fn (): int -> (
+        def c = class () implements Closer (def close = fn mut () -> (()))
+        1
+    )
+)
+assert(java.util.stream.IntStream.generate(S()).parallel().limit(64).sum() == 64)
+```

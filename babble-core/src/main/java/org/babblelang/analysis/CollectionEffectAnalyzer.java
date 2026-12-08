@@ -175,6 +175,17 @@ final class CollectionEffectAnalyzer {
             if ("from".equals(name)) {
                 modes[i] = CallContract.SlotMode.CONST_BORROW;
                 Type fromType = rawType;
+                Capability fromCap = w.capOf(argExprs[i]);
+                if (!fromCap.isMut()
+                        && call.type() instanceof Type.Array outArr
+                        && outArr.elementCapability().isMut()
+                        && !ec.javaResolver.isDeeplyImmutable(outArr.element())) {
+                    w.reportOnce(
+                            "Cannot copy "
+                                    + fromCap.display()
+                                    + " elements into array with mut element capability",
+                            argExprs[i]);
+                }
                 boolean staysUnique = true;
                 if (fromType instanceof Type.Array arr) {
                     staysUnique = ec.javaResolver.isDeeplyImmutable(arr.element());
@@ -297,6 +308,25 @@ final class CollectionEffectAnalyzer {
                 hasFrom = true;
                 modes[i] = CallContract.SlotMode.CONST_BORROW;
                 Type fromType = rawType;
+                Capability fromCap = w.capOf(argExprs[i]);
+                if (!fromCap.isMut() && call.type() instanceof Type.JavaInstance outJi) {
+                    List<Capability> outCaps = outJi.typeArgCapabilities();
+                    List<Type> outArgs = outJi.typeArguments();
+                    int cnt = Math.min(outCaps.size(), outArgs.size());
+                    for (int k = 0; k < cnt; k++) {
+                        if (outCaps.get(k).isMut()
+                                && !ec.javaResolver.isDeeplyImmutable(outArgs.get(k))) {
+                            w.reportOnce(
+                                    "Cannot copy "
+                                            + fromCap.display()
+                                            + " elements into "
+                                            + spec.kind
+                                            + " with mut element capability",
+                                    argExprs[i]);
+                            break;
+                        }
+                    }
+                }
                 if (fromType instanceof Type.JavaInstance ji) {
                     if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
                         EffectChecker.JavaCallProfile iterProf =

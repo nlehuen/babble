@@ -431,9 +431,35 @@ final class InitEffectAnalyzer {
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr clsExpr,
             TypedTypeDecl clsDecl) {
+        evalStaticBlockEffects(w, clsDecl);
         return EvalResult.constShared(
                 collectCapturedRef(
                         ec, w, clsDecl.capturedBindings(), 0, clsDecl, "captured class", clsExpr));
+    }
+
+    private static void evalStaticBlockEffects(CoreEffectAnalyzer w, TypedTypeDecl decl) {
+        if (!decl.hasStaticBlock() || decl.staticStatements().isEmpty()) {
+            return;
+        }
+        boolean prevHerm = w.accum.hermetic;
+        boolean prevDet = w.accum.deterministic;
+        boolean prevMutThis = w.accum.mutThis;
+        boolean prevNothrow = w.accum.nothrow;
+        boolean prevTerm = w.accum.terminating;
+        boolean prevJavaErr = w.accum.throwsJavaError;
+        w.accum.hermetic = true;
+        w.accum.deterministic = true;
+        w.accum.mutThis = false;
+        w.accum.nothrow = true;
+        w.accum.terminating = true;
+        w.accum.throwsJavaError = false;
+        w.evalStatements(decl.staticStatements(), true);
+        w.accum.hermetic = prevHerm && w.accum.hermetic;
+        w.accum.deterministic = prevDet && w.accum.deterministic;
+        w.accum.mutThis = prevMutThis || w.accum.mutThis;
+        w.accum.nothrow = prevNothrow && w.accum.nothrow;
+        w.accum.terminating = prevTerm && w.accum.terminating;
+        w.accum.throwsJavaError = prevJavaErr || w.accum.throwsJavaError;
     }
 
     static EvalResult evalEnumExpression(
@@ -477,24 +503,7 @@ final class InitEffectAnalyzer {
                 && enumDecl.typeDescriptor().enumNeedsRuntimeDuplicateCheck) {
             w.accum.nothrow = false;
         }
-        if (enumDecl.hasStaticBlock() && !enumDecl.staticStatements().isEmpty()) {
-            boolean prevHerm = w.accum.hermetic;
-            boolean prevDet = w.accum.deterministic;
-            boolean prevMutThis = w.accum.mutThis;
-            boolean prevNothrow = w.accum.nothrow;
-            boolean prevTerm = w.accum.terminating;
-            w.accum.hermetic = true;
-            w.accum.deterministic = true;
-            w.accum.mutThis = false;
-            w.accum.nothrow = true;
-            w.accum.terminating = true;
-            w.evalStatements(enumDecl.staticStatements(), true);
-            w.accum.hermetic = prevHerm && w.accum.hermetic;
-            w.accum.deterministic = prevDet && w.accum.deterministic;
-            w.accum.mutThis = prevMutThis || w.accum.mutThis;
-            w.accum.nothrow = prevNothrow && w.accum.nothrow;
-            w.accum.terminating = prevTerm && w.accum.terminating;
-        }
+        evalStaticBlockEffects(w, enumDecl);
         return EvalResult.EMPTY_CONST_SHARED;
     }
 
@@ -503,6 +512,7 @@ final class InitEffectAnalyzer {
             CoreEffectAnalyzer w,
             TypedExpr.TypeDeclExpr ifaceExpr,
             TypedTypeDecl ifaceDecl) {
+        evalStaticBlockEffects(w, ifaceDecl);
         for (TypedExpr stmt : ifaceDecl.bodyStatements()) {
             if (stmt instanceof TypedExpr.LocalDecl def) {
                 if (def.init() instanceof TypedExpr.Lambda methodLam) {
@@ -608,7 +618,7 @@ final class InitEffectAnalyzer {
                     EffectEscapeRules.demoteToShared(w.state, ref);
                 }
             }
-            if (scopeEscaped.contains(decl) && typeDecl == null) {
+            if (scopeEscaped.contains(decl)) {
                 w.markStoredRef(ref, destination, site);
             }
             if (w.config.paramIndex().containsKey(decl)

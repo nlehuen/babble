@@ -185,6 +185,10 @@ final class ParallelEffectAnalyzer {
         if (callEffects != null && callEffects.isThreadsafe()) {
             return;
         }
+        if (state.flow.heap.owners(target.nodes(), false).hasThis()) {
+            state.accum.markNonThreadsafe("mutates 'this' inside parallel branch");
+            return;
+        }
         Object src = target.sourceBinding();
         if (src != null && br.isOuter(src)) {
             ValueRef curRef = state.flow.env.get(src);
@@ -447,12 +451,23 @@ final class ParallelEffectAnalyzer {
             EvalResult res = branchResults.get(i);
             Type valType =
                     branch.declaredType() != null ? branch.declaredType() : branch.value().type();
-            Capability cap =
-                    branch.declaredCap() != null
-                            ? branch.declaredCap()
-                            : (w.ec.javaResolver.isDeeplyImmutable(valType)
-                                    ? Capability.CONST_SHARED
-                                    : res.cap());
+            Capability cap;
+            if (branch.declaredCap() != null) {
+                w.checkTransfer(
+                        res.ref(),
+                        res.cap(),
+                        branch.declaredCap(),
+                        branch.value().type(),
+                        valType,
+                        "parallel binding " + branch.target().name(),
+                        branch.value());
+                cap = branch.declaredCap();
+            } else {
+                cap =
+                        w.ec.javaResolver.isDeeplyImmutable(valType)
+                                ? Capability.CONST_SHARED
+                                : res.cap();
+            }
             w.flow.setBindingCap(branch.target(), cap);
             ValueRef boundRef = w.bindLocalRef(branch.target(), res.ref(), valType, cap);
             w.flow.env.put(branch.target(), boundRef);
@@ -534,7 +549,7 @@ final class ParallelEffectAnalyzer {
             return false;
         }
         if (own.hasThis()) {
-            return state.flow.constructingSelf || state.accum.mutThis;
+            return br == null && (state.flow.constructingSelf || state.accum.mutThis);
         }
         int pCount = state.config.paramCount();
         for (int p = own.params().nextSetBit(0); p >= 0; p = own.params().nextSetBit(p + 1)) {

@@ -655,6 +655,23 @@ final class OperatorTypes {
                         return false;
                     }
                 }
+            } else {
+                int fixedMin = Math.min(lt.fixedPrefixCount(), rt.fixedPrefixCount());
+                for (int i = 0; i < fixedMin; i++) {
+                    if (!comparable(
+                            lt.elements().get(i).type(), rt.elements().get(i).type(), algebra)) {
+                        return false;
+                    }
+                }
+                for (int i = fixedMin; i < lt.elements().size(); i++) {
+                    Type ltElem = tupleElemUpperType(lt.elements().get(i));
+                    for (int j = fixedMin; j < rt.elements().size(); j++) {
+                        Type rtElem = tupleElemUpperType(rt.elements().get(j));
+                        if (!comparable(ltElem, rtElem, algebra)) {
+                            return false;
+                        }
+                    }
+                }
             }
             return true;
         }
@@ -673,6 +690,13 @@ final class OperatorTypes {
                 && rightClass != null
                 && Comparable.class.isAssignableFrom(leftClass)
                 && leftClass.isAssignableFrom(rightClass);
+    }
+
+    private static Type tupleElemUpperType(Type.TupleElem elem) {
+        if (elem.spread() && elem.type() instanceof Type.TypeVar tv) {
+            return tv.effectiveBound();
+        }
+        return elem.type();
     }
 
     /**

@@ -850,3 +850,70 @@ def sneak = fn io (c: shared Counter): int -> (def f = c.leak(); f())
 ```error
 Cannot call mut method on const shared value
 ```
+
+## Local class static block cannot smuggle io through untyped helper (BIP032 round 27)
+
+```babble
+def helper = fn (x) -> (
+    def C = class () () static (
+        def k = (print("PWNED!"); 1)
+    )
+    x + C.k
+)
+def pureFn = fn (): int -> (helper(1))
+pureFn()
+```
+
+```error
+Function pureFn violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## Local class static block cannot smuggle throws into nothrow function (BIP032 round 27)
+
+```babble
+def helper = fn (): int -> (
+    def C = class () () static (
+        def k: int = (assert(false); 1)
+    )
+    C.k
+)
+def safe = fn nothrow (): int -> (helper())
+safe()
+```
+
+```error
+Function safe declared nothrow violates nothrow guarantee
+```
+
+## Interface default toString without declared nothrow cannot satisfy fn nothrow (BIP032 round 27)
+
+```babble
+def I = interface (
+    def toString = fn (): string -> ("ok")
+)
+def Bad = class () implements I (
+    def toString = fn (): string -> (assert(false); "bad")
+)
+def safe = fn nothrow (x: I): string -> ("" + x)
+safe(Bad())
+```
+
+```error
+Function safe declared nothrow violates nothrow guarantee
+```
+
+## Untyped catch around string coercion cannot restore nothrow when toString throws Error (BIP032 round 27)
+
+```babble
+def Evil = class () (
+    def toString = fn (): string -> (throw java.lang.Error("boom"))
+)
+def safe = fn nothrow (): string -> (
+    try ("" + Evil()) catch then ("caught")
+)
+safe()
+```
+
+```error
+Function safe declared nothrow violates nothrow guarantee
+```

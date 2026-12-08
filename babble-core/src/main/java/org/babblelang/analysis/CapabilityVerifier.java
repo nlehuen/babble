@@ -575,6 +575,23 @@ final class CapabilityVerifier {
             case TypedExpr.Parallel p -> {
                 for (TypedExpr.ParallelBranch b : p.branches()) {
                     verifyExpr(b.value(), owner, inCtor, requireCap);
+                    if (b.declaredCap() != null && b.target() != null) {
+                        Capability srcCap = nodeCaps.get(b.value().nodeId());
+                        Type dstType =
+                                b.declaredType() != null ? b.declaredType() : b.value().type();
+                        if (srcCap != null
+                                && !isDeeplyImmutable.test(dstType)
+                                && Capability.implicitTransfer(srcCap, b.declaredCap()) == null) {
+                            fail(
+                                    "Parallel branch "
+                                            + b.target().name()
+                                            + ": invalid transfer from "
+                                            + srcCap.display()
+                                            + " to "
+                                            + b.declaredCap().display(),
+                                    b.value().span());
+                        }
+                    }
                 }
                 verifyExpr(p.joinBlock(), owner, inCtor, requireCap);
             }

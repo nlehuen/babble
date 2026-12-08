@@ -187,3 +187,17 @@ def q = array of byte (3)
 bailStores(p, q, 513, 772)
 assert(p.get(0) == 1 and q.get(1) == 2 and p.get(2) == 3 and q.get(2) == 2)
 ```
+
+## Tail-position while fill preserves its return value at -O2 (BIP032 round 27)
+
+```babble
+def fillAndRet = fn (arr: mut array of int, n: int): int? -> (
+    var i = 0
+    while i < n then (
+        arr.set(i, 7)
+        i += 1
+    )
+)
+def a = array of int (3)
+assert(fillAndRet(a, 3) == 3)
+```

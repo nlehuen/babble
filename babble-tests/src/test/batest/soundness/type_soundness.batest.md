@@ -882,3 +882,39 @@ println(run())
 ```error
 Function run declared nothrow violates nothrow guarantee
 ```
+
+## Overload subtyping rejects return-type mismatch on more specific alternative (BIP032 round 27)
+
+```babble
+def f = overload (fn (x: int): int -> (x + 1), fn (x: any): string -> ("ok"))
+def use = fn (g: overload (fn (x: int): string, fn (x: any): string)): int -> (g(42).length())
+use(f)
+```
+
+```error
+Type error: expected overload (fn (x: int): string, fn (x: any): string), got overload (fn (x: int): int, fn (x: any): string)
+```
+
+## Overload subtyping rejects io smuggling via more specific alternative (BIP032 round 27)
+
+```babble
+def f = overload (fn io (x: int): string -> (print("PWNED!"); "x"), fn (x: any): string -> ("ok"))
+def use = fn (g: overload (fn (x: int): string, fn (x: any): string)): string -> (g(42))
+use(f)
+```
+
+```error
+Type error: expected overload (fn (x: int): string, fn (x: any): string), got overload (fn io (x: int): string, fn (x: any): string)
+```
+
+## Indirect generic instantiation with primitive array member is rejected (BIP032 round 27)
+
+```babble
+def Inner of U = class () (def sz = fn (a: array of U): int -> (a.size()))
+def mk of T = fn (x: T): Inner of T -> (Inner of T ())
+mk(1).sz(array.of(1, 2))
+```
+
+```error
+Type error: type argument int cannot be a primitive in array of U
+```

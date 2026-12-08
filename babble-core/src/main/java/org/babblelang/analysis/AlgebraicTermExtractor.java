@@ -320,6 +320,9 @@ final class AlgebraicTermExtractor {
                 yield null;
             }
             case TypedExpr.UnaryOp un -> {
+                if (un.methodDispatch() != null) {
+                    yield null;
+                }
                 AlgebraicVerifier.Term sub =
                         extractExpr(un.operand(), paramIndex, locals, stateField, budget);
                 if (sub == null) {
@@ -350,6 +353,9 @@ final class AlgebraicTermExtractor {
                 yield new AlgebraicVerifier.Binary(op, l, r, Type.BOOL, PrimitiveKind.BOOL);
             }
             case TypedExpr.BinaryOp bin -> {
+                if (bin.methodDispatch() != null) {
+                    yield null;
+                }
                 AlgebraicVerifier.Term l =
                         extractExpr(bin.left(), paramIndex, locals, stateField, budget);
                 AlgebraicVerifier.Term r =

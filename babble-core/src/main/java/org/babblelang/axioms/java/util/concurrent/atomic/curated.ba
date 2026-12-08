@@ -44,8 +44,8 @@ axiom java.util.concurrent.atomic.AtomicLong: class notnull send sync (
 
 axiom java.util.concurrent.atomic.AtomicReference of V: class notnull send sync (
     def compareAndSet: fn mut nothrow threadsafe (expectedValue: shared V, newValue: shared V): bool
-    def get: fn volatile nothrow threadsafe (): V
-    def getAndSet: fn mut nothrow threadsafe (newValue: shared V): V
+    def get: fn volatile nothrow threadsafe (): V?
+    def getAndSet: fn mut nothrow threadsafe (newValue: shared V): V?
     def set: fn mut nothrow threadsafe (newValue: shared V): null
 ) static (
     def new: fn nothrow fresh ()

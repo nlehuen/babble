@@ -433,7 +433,9 @@ final class TailCalls {
                         && !fn.isStaticMethod()
                         && fn.memberName() != null
                         && fn.memberName().equals(cm.methodName())
-                        && (cm.targetCallableId() == fn.id() || cm.targetCallableId() < 0);
+                        && (cm.targetCallableId() == fn.id()
+                                || (cm.targetCallableId() < 0
+                                        && lowering.babbleCallTarget(cm.nodeId()) == fn.id()));
         return callsSelf && bindsStatically(fn, cm.nodeId(), cm.args(), cm.argBinding());
     }
 
