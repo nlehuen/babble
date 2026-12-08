@@ -154,3 +154,51 @@ checkJoined(
     )
 )
 ```
+
+## Flattened top-level block defs captured by closures, classes, and static blocks in a later run$N chunk
+
+```babble
+;; babble large="intentionally exceeds 500 non-foldable top-level HIR nodes so the def of y lands in run$0 while the closure, class, record, and static-block captures of y land in run$1, which must receive y through the shared handoff"
+def opaq = fn io (x: int): int -> (x)
+var acc = 0
+(
+    def y = opaq(7)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    acc += opaq(1) + opaq(2) + opaq(3) + opaq(4) + opaq(5) + opaq(6) + opaq(7) + opaq(8)
+    def f = fn (): int -> (y + 1)
+    def K = class () (def get = fn (): int -> (y + 2))
+    def R = record (a: int) (def g = fn volatile (): int -> (this.a + y))
+    def S = class () () static (def z = y + 4)
+    def I = interface () static (def w = y + 5)
+    assert(f() == 8 and K().get() == 9 and R(1).g() == 8 and S.z == 11 and I.w == 12)
+)
+assert(acc == 1080)
+```
