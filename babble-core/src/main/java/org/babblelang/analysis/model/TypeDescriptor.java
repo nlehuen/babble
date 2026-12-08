@@ -301,6 +301,19 @@ public final class TypeDescriptor {
 
     public boolean singletonBabbleClass;
 
+    /**
+     * An enum whose static members, method closures or static block depend on per-evaluation state:
+     * each evaluation of a compiled script builds its own {@code BabbleClass} for it, which code
+     * resolves through the current {@code ScriptRuntime} ({@code SingletonClassAnalyzer}).
+     */
+    public boolean enumPerEval;
+
+    /**
+     * An {@link #enumPerEval} enum whose backing value initializers depend on per-evaluation state:
+     * each evaluation computes its own backing values.
+     */
+    public boolean enumPerEvalValues;
+
     public final Map<Integer, FastCtor> fastCtors = new LinkedHashMap<>();
     public final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();
     public final Map<String, String> memberNominalDescriptors = new LinkedHashMap<>();

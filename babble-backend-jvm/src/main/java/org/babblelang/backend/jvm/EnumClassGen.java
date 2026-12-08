@@ -13,6 +13,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirEnumInfo;
+import org.babblelang.ir.hir.HirExpr;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
@@ -167,6 +168,9 @@ final class EnumClassGen {
         if (hasValue) {
             emitFromValue(writer, name, selfDesc, info, allConst, valKind, valDesc);
         }
+        if (hasValue) {
+            emitValueAccessor(writer, name, info, valKind, valDesc);
+        }
         emitBindRuntime(writer, name, selfDesc, info, hasValue, hasRtField);
 
         if (hasRtField) {
@@ -190,7 +194,8 @@ final class EnumClassGen {
         }
 
         emitBabbleFieldHooks(gen, writer, name, shape, hasValue, valKind, valDesc);
-        ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(writer, name, true, hasRtField);
+        ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(
+                writer, name, true, gen.perEvalEnum, hasRtField);
         gen.scheduleOwnMethods();
     }
 
@@ -493,7 +498,7 @@ final class EnumClassGen {
         boxed.visitInsn(AALOAD);
         boxed.visitVarInsn(ASTORE, 3);
         boxed.visitVarInsn(ALOAD, 3);
-        boxed.visitFieldInsn(GETFIELD, name, "f$value", valDesc);
+        emitReadValue(boxed, name, valDesc, info.perEvalValues());
         if (valKind.isPrimitive()) {
             boxPrimitive(boxed, valKind);
         }
@@ -601,6 +606,238 @@ final class EnumClassGen {
         mv.visitEnd();
     }
 
+    /**
+     * Evaluates the runtime backing value initializers of an enum whose values are shared by every
+     * evaluation (when not all compile-time scalar literals) into the constants' {@code f$value},
+     * then checks them for duplicates when needed. Runs once, on the first evaluation.
+     */
+    static void emitSharedValueInits(
+            HirEmitter emitter, HirExpr.ClassExpr expr, HirEnumInfo info, String enumJvm) {
+        if (info == null || !info.hasValue() || allConstInit(info)) {
+            return;
+        }
+        MethodVisitor mv = emitter.ctx.mv;
+        PrimitiveKind valKind = info.valueKind();
+        String valDesc = jvmDescriptor(valKind);
+        String selfDesc = "L" + enumJvm + ";";
+        List<HirEnumInfo.HirEnumConstant> consts = info.constants();
+        for (HirEnumInfo.HirEnumConstant c : consts) {
+            if (c.initExpr() != null) {
+                mv.visitFieldInsn(GETSTATIC, enumJvm, c.name(), selfDesc);
+                emitter.emitAs(c.initExpr(), valKind);
+                mv.visitFieldInsn(PUTFIELD, enumJvm, "f$value", valDesc);
+            }
+        }
+        if (info.needsRuntimeDuplicateCheck()) {
+            ConstantPool.pushInt(mv, consts.size());
+            mv.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+            for (int i = 0; i < consts.size(); i++) {
+                mv.visitInsn(DUP);
+                ConstantPool.pushInt(mv, i);
+                mv.visitFieldInsn(GETSTATIC, enumJvm, consts.get(i).name(), selfDesc);
+                mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", valDesc);
+                if (valKind.isPrimitive()) {
+                    boxOn(mv, valKind);
+                }
+                mv.visitInsn(AASTORE);
+            }
+            emitter.ctx.line(expr.meta().line());
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ENUM_RUNTIME,
+                    "checkUniqueValues",
+                    "([Ljava/lang/Object;)V",
+                    false);
+        }
+    }
+
+    /**
+     * Evaluates the class expression of a per-evaluation enum ({@code HirEnumInfo.perEval},
+     * BIP065-D5), leaving its {@code BabbleClass} for this evaluation on the stack. The JVM enum
+     * constants are shared by every evaluation of the compiled script, but each evaluation builds
+     * its own {@code BabbleClass} over its own namespace and registers it in its {@code
+     * ScriptRuntime} (where the enum's methods and {@code $babble$class()} find it), then computes
+     * its own backing values when they are per evaluation too, and runs the static block. {@code
+     * $babble$class$static} keeps the latest one, for code that runs outside any evaluation.
+     */
+    static void emitPerEvalClassExpr(
+            HirEmitter emitter, HirExpr.ClassExpr expr, HirClass cls, ClassGen gen) {
+        MethodEmitContext ctx = emitter.ctx;
+        MethodVisitor mv = ctx.mv;
+        String enumJvm = gen.name;
+        HirEnumInfo info = cls.enumInfo();
+        String bcDesc = "L" + BABBLE_CLASS + ";";
+
+        // 1. This evaluation's BabbleClass, registered in its runtime before anything can call
+        // the enum's methods or read its per-evaluation values.
+        emitter.constantPool.emitClassShape(mv, cls.shape());
+        emitter.loadCurrentNamespace();
+        mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+        mv.visitFieldInsn(GETSTATIC, ENUM_RUNTIME, "CANNOT_INSTANTIATE", "L" + CLASS_BODY + ";");
+        emitter.emitTypeRefs(cls.implementedTypes());
+        mv.visitInsn(ACONST_NULL);
+        mv.visitMethodInsn(
+                INVOKESTATIC,
+                CLASSES,
+                "newClass",
+                "(L"
+                        + CLASS_SHAPE
+                        + ";L"
+                        + NAMESPACE
+                        + ";[Ljava/lang/Object;L"
+                        + CLASS_BODY
+                        + ";[Ljava/lang/Object;L"
+                        + INSTANCE_FACTORY
+                        + ";)"
+                        + bcDesc,
+                false);
+        mv.visitInsn(DUP);
+        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$class$static", bcDesc);
+        emitter.registerCompiledClassInRuntime(gen);
+
+        // 2. The first evaluation binds the shared constants (and their invariant values); every
+        // later one only registers the static members on its own BabbleClass.
+        Label notFirst = new Label();
+        Label statics = new Label();
+        mv.visitFieldInsn(GETSTATIC, enumJvm, "$babble$enum$ready", bcDesc);
+        mv.visitJumpInsn(IFNONNULL, notFirst);
+        mv.visitInsn(DUP);
+        mv.visitMethodInsn(INVOKESTATIC, enumJvm, "$bindRuntime", "(" + bcDesc + ")V", false);
+        if (!info.perEvalValues()) {
+            emitSharedValueInits(emitter, expr, info, enumJvm);
+        }
+        mv.visitJumpInsn(GOTO, statics);
+        mv.visitLabel(notFirst);
+        mv.visitInsn(DUP);
+        mv.visitMethodInsn(INVOKESTATIC, enumJvm, "$registerStatics", "(" + bcDesc + ")V", false);
+        mv.visitLabel(statics);
+
+        // 3. Per-evaluation backing values, bound before they are computed so an initializer can
+        // read an earlier constant's value.
+        if (info.perEvalValues()) {
+            emitPerEvalValueInits(emitter, expr, info, enumJvm);
+        }
+
+        // 4. The static block, then mark the shared constants bound.
+        emitter.emitStaticBlock(cls.staticBlock());
+        mv.visitInsn(DUP);
+        mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$enum$ready", bcDesc);
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private static void emitPerEvalValueInits(
+            HirEmitter emitter, HirExpr.ClassExpr expr, HirEnumInfo info, String enumJvm) {
+        MethodEmitContext ctx = emitter.ctx;
+        MethodVisitor mv = ctx.mv;
+        PrimitiveKind valKind = info.valueKind();
+        String valDesc = jvmDescriptor(valKind);
+        String selfDesc = "L" + enumJvm + ";";
+        List<HirEnumInfo.HirEnumConstant> consts = info.constants();
+        int values = ctx.newLocal();
+        ConstantPool.pushInt(mv, consts.size());
+        mv.visitTypeInsn(ANEWARRAY, "java/lang/Object");
+        mv.visitVarInsn(ASTORE, values);
+        mv.visitInsn(DUP);
+        mv.visitVarInsn(ALOAD, values);
+        mv.visitMethodInsn(
+                INVOKEVIRTUAL,
+                BABBLE_CLASS,
+                "bindPerEvalEnumValues",
+                "([Ljava/lang/Object;)V",
+                false);
+        for (int i = 0; i < consts.size(); i++) {
+            HirEnumInfo.HirEnumConstant c = consts.get(i);
+            mv.visitVarInsn(ALOAD, values);
+            ConstantPool.pushInt(mv, i);
+            if (c.initExpr() != null) {
+                emitter.emitAs(c.initExpr(), valKind);
+            } else {
+                mv.visitFieldInsn(GETSTATIC, enumJvm, c.name(), selfDesc);
+                mv.visitFieldInsn(GETFIELD, enumJvm, "f$value", valDesc);
+            }
+            if (valKind.isPrimitive()) {
+                boxOn(mv, valKind);
+            }
+            mv.visitInsn(AASTORE);
+        }
+        if (info.needsRuntimeDuplicateCheck()) {
+            ctx.line(expr.meta().line());
+            mv.visitVarInsn(ALOAD, values);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    ENUM_RUNTIME,
+                    "checkUniqueValues",
+                    "([Ljava/lang/Object;)V",
+                    false);
+        }
+    }
+
+    /**
+     * Reads the backing value of the enum constant on the stack: its {@code f$value} field, or for
+     * a per-evaluation-values enum, the current evaluation's value through {@code $value()}.
+     */
+    static void emitReadValue(MethodVisitor mv, String name, String valDesc, boolean perEval) {
+        if (perEval) {
+            mv.visitMethodInsn(INVOKEVIRTUAL, name, "$value", "()" + valDesc, false);
+        } else {
+            mv.visitFieldInsn(GETFIELD, name, "f$value", valDesc);
+        }
+    }
+
+    /**
+     * {@code $value()}: this constant's backing value, so code outside the declaring module reads
+     * it without knowing whether the values are per evaluation. A per-evaluation-values enum takes
+     * it from the current evaluation's {@code BabbleClass} (falling back to the latest one outside
+     * any evaluation, then to {@code f$value} before any evaluation computed them) (BIP065-D5).
+     */
+    private static void emitValueAccessor(
+            ClassWriter writer,
+            String name,
+            HirEnumInfo info,
+            PrimitiveKind valKind,
+            String valDesc) {
+        MethodVisitor m =
+                writer.visitMethod(
+                        ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
+                        "$value",
+                        "()" + valDesc,
+                        null,
+                        null);
+        m.visitCode();
+        if (info.perEvalValues()) {
+            Label fallback = new Label();
+            m.visitLdcInsn(Type.getObjectType(name));
+            m.visitFieldInsn(GETSTATIC, name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            m.visitMethodInsn(
+                    INVOKESTATIC,
+                    ENUM_RUNTIME,
+                    "perEvalValues",
+                    "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)[Ljava/lang/Object;",
+                    false);
+            m.visitInsn(DUP);
+            m.visitJumpInsn(IFNULL, fallback);
+            m.visitVarInsn(ALOAD, 0);
+            m.visitMethodInsn(INVOKEVIRTUAL, JAVA_ENUM, "ordinal", "()I", false);
+            m.visitInsn(AALOAD);
+            if (valKind.isPrimitive()) {
+                unboxOn(m, valKind);
+            } else {
+                String internal = Type.getType(valDesc).getInternalName();
+                if (!"java/lang/Object".equals(internal)) {
+                    m.visitTypeInsn(CHECKCAST, internal);
+                }
+            }
+            m.visitInsn(Type.getType(valDesc).getOpcode(IRETURN));
+            m.visitLabel(fallback);
+            m.visitInsn(POP);
+        }
+        m.visitVarInsn(ALOAD, 0);
+        m.visitFieldInsn(GETFIELD, name, "f$value", valDesc);
+        m.visitInsn(Type.getType(valDesc).getOpcode(IRETURN));
+        m.visitMaxs(0, 0);
+        m.visitEnd();
+    }
+
     private static void emitBindRuntime(
             ClassWriter writer,
             String name,
@@ -645,7 +882,23 @@ final class EnumClassGen {
             m.visitLabel(done);
         }
 
-        // Register static members on BabbleClass.
+        m.visitVarInsn(ALOAD, 0);
+        m.visitMethodInsn(
+                INVOKESTATIC, name, "$registerStatics", "(L" + BABBLE_CLASS + ";)V", false);
+        m.visitInsn(RETURN);
+        m.visitMaxs(0, 0);
+        m.visitEnd();
+
+        // Register static members on a BabbleClass: once per BabbleClass, so once per evaluation
+        // for a per-evaluation enum (BIP065-D5).
+        m =
+                writer.visitMethod(
+                        ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
+                        "$registerStatics",
+                        "(L" + BABBLE_CLASS + ";)V",
+                        null,
+                        null);
+        m.visitCode();
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
         List<Map.Entry<String, Integer>> aliases = new ArrayList<>(info.aliases().entrySet());
         m.visitVarInsn(ALOAD, 0);
@@ -751,7 +1004,7 @@ final class EnumClassGen {
                     gf.visitInsn(ARETURN);
                 } else if (hasValue && "value".equals(mName)) {
                     gf.visitVarInsn(ALOAD, 0);
-                    gf.visitFieldInsn(GETFIELD, name, "f$value", valDesc);
+                    emitReadValue(gf, name, valDesc, gen.cls.enumInfo().perEvalValues());
                     if (valKind.isPrimitive()) {
                         boxPrimitive(gf, valKind);
                     }

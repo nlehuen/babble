@@ -39,7 +39,30 @@ final class ClassRuntimeHooksGen {
             String className,
             boolean singletonBabbleClass,
             boolean hasRtField) {
-        if (singletonBabbleClass) {
+        emitCompiledObjectFieldGetters(writer, className, singletonBabbleClass, false, hasRtField);
+    }
+
+    static void emitCompiledObjectFieldGetters(
+            ClassWriter writer,
+            String className,
+            boolean singletonBabbleClass,
+            boolean perEvalEnum,
+            boolean hasRtField) {
+        if (perEvalEnum) {
+            MethodVisitor mv =
+                    writer.visitMethod(
+                            ACC_PUBLIC | ACC_SYNTHETIC,
+                            "$babble$class",
+                            "()L" + BABBLE_CLASS + ";",
+                            null,
+                            null);
+            markGenerated(mv);
+            mv.visitCode();
+            ClassGen.emitLoadStaticBabbleClass(mv, className, true);
+            mv.visitInsn(ARETURN);
+            mv.visitMaxs(0, 0);
+            mv.visitEnd();
+        } else if (singletonBabbleClass) {
             emitStaticFieldGetter(
                     writer,
                     className,

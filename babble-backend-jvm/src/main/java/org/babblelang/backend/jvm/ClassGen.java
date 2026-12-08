@@ -46,6 +46,14 @@ final class ClassGen {
     final int primDefCount;
     final boolean allFieldsDefSafe;
     final boolean singletonBabbleClass;
+
+    /**
+     * An enum whose {@code BabbleClass} is built per evaluation ({@code HirEnumInfo.perEval}): its
+     * hoisted {@code $babble$class$static} holds only the latest evaluation's, so code resolves the
+     * current one through the {@code ScriptRuntime}.
+     */
+    final boolean perEvalEnum;
+
     final int[] headerInitMemberIndices;
     final boolean[] headerInitFlags;
     final boolean[] finalMemberFlags;
@@ -80,6 +88,7 @@ final class ClassGen {
         }
         this.memberKinds = cls.memberKinds();
         this.singletonBabbleClass = !cls.isObject() && cls.singletonBabbleClass();
+        this.perEvalEnum = cls.enumInfo() != null && cls.enumInfo().perEval();
         this.finalMemberFlags = new boolean[shape.memberCount()];
         this.headerInitFlags = new boolean[shape.memberCount()];
         boolean canDirectInit =
@@ -219,7 +228,7 @@ final class ClassGen {
 
     void emitLoadBabbleClass(MethodVisitor mv, int thizSlot) {
         if (singletonBabbleClass) {
-            mv.visitFieldInsn(GETSTATIC, name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            emitLoadStaticBabbleClass(mv);
         } else {
             mv.visitVarInsn(ALOAD, thizSlot);
             mv.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
@@ -661,9 +670,33 @@ final class ClassGen {
         ctx.finish();
     }
 
+    /**
+     * Loads the hoisted {@code BabbleClass} of this singleton class: for a {@link #perEvalEnum},
+     * the current evaluation's, registered in its {@code ScriptRuntime} (falling back to the latest
+     * one outside any evaluation).
+     */
+    void emitLoadStaticBabbleClass(MethodVisitor mv) {
+        emitLoadStaticBabbleClass(mv, name, perEvalEnum);
+    }
+
+    static void emitLoadStaticBabbleClass(MethodVisitor mv, String owner, boolean perEval) {
+        if (perEval) {
+            mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(owner));
+        }
+        mv.visitFieldInsn(GETSTATIC, owner, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        if (perEval) {
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    SCRIPT_RUNTIME,
+                    "compiledClass",
+                    "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)L" + BABBLE_CLASS + ";",
+                    false);
+        }
+    }
+
     private void emitLoadClosureToSlot(MethodVisitor mv, int nsSlot) {
         if (singletonBabbleClass) {
-            mv.visitFieldInsn(GETSTATIC, name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            emitLoadStaticBabbleClass(mv);
         } else {
             mv.visitVarInsn(ALOAD, 0);
         }

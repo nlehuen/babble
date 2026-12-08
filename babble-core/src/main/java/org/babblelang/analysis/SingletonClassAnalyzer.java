@@ -27,6 +27,18 @@ import org.babblelang.analysis.typed.TypedTypeRef;
  * {@code static var} state and zero reads/writes of mutable or {@code ScriptContext}-bound {@code
  * Namespace} slots, enabling {@code $babble$class$static} hoisting without per-instance {@code
  * $babble$class} fields or {@code <init>(BabbleClass, ...)} parameters.
+ *
+ * <p>A hoisted {@code BabbleClass} is shared by every evaluation of a compiled script, and keeps
+ * the namespace of the evaluation that created it. So every value it can observe that is computed
+ * once per evaluation (a top-level {@code def} initializer, a static field or static statement)
+ * must be the same in every evaluation: a call or allocation qualifies only when it is hermetic,
+ * deterministic, and yields a value with value identity ({@link #isOnceValueInvariant}). A fresh
+ * {@code java.util.ArrayList()} or {@code System.getProperty(...)} does not.
+ *
+ * <p>Enums always compile to shared JVM enum constants. An enum that fails the same checks is
+ * marked {@link TypeDescriptor#enumPerEval}: each evaluation then builds its own {@code
+ * BabbleClass} (static members, static block, method closures) and, when a backing value
+ * initializer is not invariant ({@link TypeDescriptor#enumPerEvalValues}), its own backing values.
  */
 final class SingletonClassAnalyzer {
     private final TypedProgramTree tree;
@@ -58,7 +70,9 @@ final class SingletonClassAnalyzer {
                 localTypeNodeToId.put(decl.typeNodeId(), decl.id());
             }
             if (decl.isEnum()) {
-                candidateTypes.add(decl.id());
+                if (hasNoMutableStaticField(decl)) {
+                    candidateTypes.add(decl.id());
+                }
             } else if (decl.isInterface()) {
                 if (decl.isStaticTopLevel() && decl.capturedBindings().isEmpty()) {
                     candidateTypes.add(decl.id());
@@ -102,7 +116,7 @@ final class SingletonClassAnalyzer {
             while (defIt.hasNext()) {
                 BindingId bid = defIt.next();
                 TypedExpr init = topDefInits.get(bid);
-                if (init == null || !isExprEvalInvariant(init, -1)) {
+                if (init == null || !isExprEvalInvariant(init, -1) || !isOnceValueInvariant(init)) {
                     defIt.remove();
                     changed = true;
                 }
@@ -111,10 +125,7 @@ final class SingletonClassAnalyzer {
             while (typeIt.hasNext()) {
                 int tid = typeIt.next();
                 TypedTypeDecl decl = tree.typeDecl(tid);
-                if (decl == null || decl.isEnum()) {
-                    continue;
-                }
-                if (!isTypeDeclEvalInvariant(decl)) {
+                if (decl == null || !isTypeDeclEvalInvariant(decl)) {
                     typeIt.remove();
                     changed = true;
                 }
@@ -122,10 +133,27 @@ final class SingletonClassAnalyzer {
         }
 
         for (TypedTypeDecl decl : tree.types()) {
-            if (!decl.isInterface() && !decl.isObject()) {
-                decl.typeDescriptor().singletonBabbleClass = candidateTypes.contains(decl.id());
+            TypeDescriptor desc = decl.typeDescriptor();
+            if (decl.isEnum()) {
+                desc.singletonBabbleClass = true;
+                desc.enumPerEval = !candidateTypes.contains(decl.id());
+                desc.enumPerEvalValues =
+                        desc.enumPerEval && desc.hasEnumValue() && !areEnumInitsInvariant(decl);
+            } else if (!decl.isInterface() && !decl.isObject()) {
+                desc.singletonBabbleClass = candidateTypes.contains(decl.id());
             }
         }
+    }
+
+    private boolean areEnumInitsInvariant(TypedTypeDecl decl) {
+        for (TypedTypeDecl.TypedEnumConstant c : decl.enumConstants()) {
+            if (c.initExpr() != null
+                    && (!isExprEvalInvariant(c.initExpr(), decl.id())
+                            || !isOnceValueInvariant(c.initExpr()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void collectTopLevelFinalDefs(List<TypedExpr> stmts, Set<BindingId> duplicateTopDefs) {
@@ -202,9 +230,13 @@ final class SingletonClassAnalyzer {
         for (TypedFieldDecl sf : decl.staticFields()) {
             if (sf.initializer() != null
                     && (!isExprEvalInvariant(sf.initializer(), decl.id())
-                            || !isStaticInitPure(sf.initializer()))) {
+                            || !isStaticInitPure(sf.initializer())
+                            || !isOnceValueInvariant(sf.initializer()))) {
                 return false;
             }
+        }
+        if (decl.isEnum() && !areEnumInitsInvariant(decl)) {
+            return false;
         }
         for (TypedExpr s : decl.bodyStatements()) {
             if (!isExprEvalInvariant(s, decl.id())) {
@@ -212,7 +244,9 @@ final class SingletonClassAnalyzer {
             }
         }
         for (TypedExpr s : decl.staticStatements()) {
-            if (!isExprEvalInvariant(s, decl.id()) || !isStaticInitPure(s)) {
+            if (!isExprEvalInvariant(s, decl.id())
+                    || !isStaticInitPure(s)
+                    || !isOnceValueInvariant(s)) {
                 return false;
             }
         }
@@ -361,6 +395,70 @@ final class SingletonClassAnalyzer {
                     }
                 });
         return ok[0];
+    }
+
+    /**
+     * Whether {@code expr}, evaluated once per evaluation, yields the same value in every
+     * evaluation: each call or allocation in it (outside nested callables and type declarations,
+     * which run later and are checked as candidates) must be hermetic and deterministic and yield a
+     * value with value identity, and each Java field read must be a deeply immutable {@code static
+     * final} field. Arrays and collections are fresh mutable objects, so never qualify.
+     */
+    private boolean isOnceValueInvariant(TypedExpr expr) {
+        if (expr == null
+                || expr instanceof TypedExpr.Lambda
+                || expr instanceof TypedExpr.OverloadLiteral
+                || expr instanceof TypedExpr.TypeDeclExpr) {
+            return true;
+        }
+        if (expr instanceof TypedExpr.ArrayNew || expr instanceof TypedExpr.CollectionNew) {
+            return false;
+        }
+        if (expr instanceof TypedExpr.JavaFieldRead jf
+                && (!jf.isStatic()
+                        || !isFinalJavaField(jf)
+                        || !tree.lowering().isExprDeeplyImmutable(jf.nodeId()))) {
+            return false;
+        }
+        boolean moduleImport =
+                expr instanceof TypedExpr.CallBabble cb
+                        && tree.typingFacts().isModuleImportCall(cb.nodeId());
+        if (!moduleImport
+                && (expr instanceof TypedExpr.CallBabble
+                        || expr instanceof TypedExpr.CallMethod
+                        || expr instanceof TypedExpr.CallJava
+                        || expr instanceof TypedExpr.CallCollection
+                        || expr instanceof TypedExpr.CallSuper
+                        || expr instanceof TypedExpr.InvokeValue
+                        || expr instanceof TypedExpr.NewBabble)) {
+            EffectSet eff = tree.lowering().callEffects(expr.nodeId());
+            if (!eff.isHermetic()
+                    || !eff.isDeterministic()
+                    || !tree.lowering().isExprValueIdentity(expr.nodeId())) {
+                return false;
+            }
+        }
+        boolean[] ok = {true};
+        TypedTreeWalk.forEachChild(
+                expr,
+                child -> {
+                    if (ok[0] && !isOnceValueInvariant(child)) {
+                        ok[0] = false;
+                    }
+                });
+        return ok[0];
+    }
+
+    private static boolean isFinalJavaField(TypedExpr.JavaFieldRead jf) {
+        if (jf.ownerClass() == null) {
+            return false;
+        }
+        try {
+            return java.lang.reflect.Modifier.isFinal(
+                    jf.ownerClass().getField(jf.fieldName()).getModifiers());
+        } catch (NoSuchFieldException | SecurityException e) {
+            return false;
+        }
     }
 
     private boolean isTypeDescriptorInvariant(TypeDescriptor desc) {

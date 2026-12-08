@@ -775,8 +775,7 @@ final class MethodEntryEmitter {
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
         if (needsNs) {
             if (gen.singletonBabbleClass) {
-                mv.visitFieldInsn(
-                        GETSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+                gen.emitLoadStaticBabbleClass(mv);
             } else {
                 mv.visitVarInsn(ALOAD, 1);
             }

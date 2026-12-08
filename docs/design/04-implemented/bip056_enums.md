@@ -514,7 +514,7 @@ public final enum babble/<module>$<E> extends java.lang.Enum<E> implements <inte
 - **Built-in accessors & methods:**
   - `e.name` → `INVOKEVIRTUAL java/lang/Enum.name ()Ljava/lang/String;`
   - `e.ordinal` → `INVOKEVIRTUAL java/lang/Enum.ordinal ()I`
-  - `e.value` → `GETFIELD E.f$value <T_desc>`
+  - `e.value` → `GETFIELD E.f$value <T_desc>` (or `INVOKEVIRTUAL E.$value()` when the constant initializers are not eval-invariant, e.g. they read a top-level `def` initialized from an effectful call: such an `enum` binds a fresh `BabbleClass` and backing-value array on each evaluation of a reused `CompiledScript`, see `BIP065-D5`)
   - `a == b` → `IF_ACMPEQ` (reference identity on singletons — zero boxing, zero `Objects.equals`!)
   - `a < b` (and `<=`, `>`, `>=`) → `INVOKEVIRTUAL java/lang/Enum.ordinal ()I` + `IF_ICMPLT` (or raw-value comparison when unboxed/delegated per §5.3!)
   - `a.compareTo(b)` → inherited `java.lang.Enum.compareTo(Enum)` (already `this.ordinal - other.ordinal`, `final` in the JDK!)
