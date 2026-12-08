@@ -488,7 +488,7 @@ final class InterfaceUnboxSpecializer {
                 });
     }
 
-    private static LoweringTargets.MemberSpec findInterfaceMemberSpec(
+    static LoweringTargets.MemberSpec findInterfaceMemberSpec(
             HirModule module, String ifaceTypeId, String memberName) {
         LoweringTargets.TypeHierarchyInfo thi = module.typeHierarchy(ifaceTypeId);
         if (thi == null) {

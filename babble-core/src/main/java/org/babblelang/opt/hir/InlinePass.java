@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
@@ -65,16 +66,40 @@ public final class InlinePass implements HirPass {
      */
     public static final int MAX_CROSS_MODULE_NODES = MAX_INLINE_NODES;
 
+    /**
+     * System property setting the target JVM caller bytecode budget (in bytes) protecting HotSpot
+     * C2's {@code 325 B} {@code FreqInlineSize} cliff ({@code BIP063-D6}; {@code < 0} disables the
+     * caller-byte cap for A/B benchmarking).
+     */
+    public static final String JVM_INLINE_BYTES_PROPERTY = "babble.jvmInlineBytes";
+
+    /**
+     * Default {@link #JVM_INLINE_BYTES_PROPERTY} budget ({@code 300 B}, ~8% below {@code 325 B}).
+     */
+    public static final int DEFAULT_JVM_INLINE_BYTES = 300;
+
     private static final int MAX_INLINES_PER_OWNER = 32;
     private static final int NO_THIS_CLASS_ID = Integer.MIN_VALUE;
     private static final String METHOD_KEY_PREFIX = CrossModuleInlineExporter.METHOD_KEY_PREFIX;
 
-    private record StaticMethodInlineInfo(
+    record StaticMethodInlineInfo(
             HirFunction fn,
             HirStaticBlock staticBlock,
             int ownerId,
             int thisClassId,
             String memberName) {}
+
+    record ResolvedCallSite(
+            HirExpr callExpr,
+            HirExpr calleeExpr,
+            boolean keepCallee,
+            HirExpr receiverExpr,
+            String receiverText,
+            HirClass receiverCls,
+            List<HirExpr> args,
+            ExprMeta callMeta,
+            HirFunction calleeFn,
+            int targetThisClassId) {}
 
     @Override
     public String name() {
@@ -108,25 +133,45 @@ public final class InlinePass implements HirPass {
             return Result.unchanged(module);
         }
 
-        HirModule rewritten =
-                HirRewriter.rewriteModule(
-                        module,
-                        (ownerId, fnId, stmts) ->
-                                inlineList(
-                                        stmts,
-                                        ownerId,
-                                        fnId,
-                                        module,
-                                        inlineableFns,
-                                        inlineableMethods,
-                                        inlineableStaticMethods,
-                                        crossModule,
-                                        definitelyInitializedTopFns,
-                                        nextVarId,
-                                        new int[] {MAX_INLINES_PER_OWNER},
-                                        rewrites),
-                        null,
-                        () -> nextVarId[0]);
+        int jvmInlineBytes =
+                Integer.getInteger(JVM_INLINE_BYTES_PROPERTY, DEFAULT_JVM_INLINE_BYTES);
+        HirModule rewritten;
+        if (context.target() == CompilationTarget.JVM && jvmInlineBytes >= 0) {
+            rewritten =
+                    JvmInlinePlanner.rewriteModuleCostAware(
+                            this,
+                            module,
+                            jvmInlineBytes,
+                            MAX_INLINES_PER_OWNER,
+                            inlineableFns,
+                            inlineableMethods,
+                            inlineableStaticMethods,
+                            crossModule,
+                            definitelyInitializedTopFns,
+                            nextVarId,
+                            rewrites);
+        } else {
+            rewritten =
+                    HirRewriter.rewriteModule(
+                            module,
+                            (ownerId, fnId, stmts) ->
+                                    inlineList(
+                                            stmts,
+                                            ownerId,
+                                            fnId,
+                                            module,
+                                            inlineableFns,
+                                            inlineableMethods,
+                                            inlineableStaticMethods,
+                                            crossModule,
+                                            definitelyInitializedTopFns,
+                                            null,
+                                            nextVarId,
+                                            new int[] {MAX_INLINES_PER_OWNER},
+                                            rewrites),
+                            null,
+                            () -> nextVarId[0]);
+        }
         if (rewritten == module) {
             return Result.unchanged(module);
         }
@@ -471,7 +516,7 @@ public final class InlinePass implements HirPass {
                 });
     }
 
-    private List<HirExpr> inlineList(
+    List<HirExpr> inlineList(
             List<HirExpr> stmts,
             int ownerMethodId,
             int currentFnId,
@@ -481,6 +526,7 @@ public final class InlinePass implements HirPass {
             Map<Integer, StaticMethodInlineInfo> inlineableStaticMethods,
             Map<String, HirFunction> crossModule,
             Set<String> defInitTopFns,
+            Set<HirExpr> approvedSites,
             int[] nextVarId,
             int[] budget,
             int[] rewrites) {
@@ -497,12 +543,13 @@ public final class InlinePass implements HirPass {
                                 inlineableStaticMethods,
                                 crossModule,
                                 defInitTopFns,
+                                approvedSites,
                                 nextVarId,
                                 budget,
                                 rewrites));
     }
 
-    private HirExpr inlineExpr(
+    HirExpr inlineExpr(
             HirExpr expr,
             int ownerMethodId,
             int currentFnId,
@@ -512,12 +559,16 @@ public final class InlinePass implements HirPass {
             Map<Integer, StaticMethodInlineInfo> inlineableStaticMethods,
             Map<String, HirFunction> crossModule,
             Set<String> defInitTopFns,
+            Set<HirExpr> approvedSites,
             int[] nextVarId,
             int[] budget,
             int[] rewrites) {
         if (expr instanceof HirExpr.Literally) {
             return expr; // BIP048-D7: calls inside literally (...) are never inlined
         }
+        // BIP063-D4 / §3.4D: check pre-scan identity BEFORE rewriting child arguments so nested
+        // `f(g(x))` calls preserve `f`'s original approval decision when `g(x)` is rewritten.
+        boolean approved = approvedSites == null || approvedSites.contains(expr);
         HirExpr cur =
                 HirRewriter.rewriteChildren(
                         expr,
@@ -532,13 +583,55 @@ public final class InlinePass implements HirPass {
                                         inlineableStaticMethods,
                                         crossModule,
                                         defInitTopFns,
+                                        approvedSites,
                                         nextVarId,
                                         budget,
                                         rewrites));
 
-        if (budget[0] <= 0) {
+        if (!approved || budget[0] <= 0) {
             return cur;
         }
+        ResolvedCallSite site =
+                tryResolveCallSite(
+                        cur,
+                        ownerMethodId,
+                        currentFnId,
+                        module,
+                        inlineableFns,
+                        inlineableMethods,
+                        inlineableStaticMethods,
+                        crossModule,
+                        defInitTopFns);
+        if (site == null) {
+            return cur;
+        }
+        budget[0]--;
+        rewrites[0]++;
+        return performInline(
+                site.calleeExpr(),
+                site.keepCallee(),
+                site.receiverExpr(),
+                site.receiverText(),
+                site.receiverCls(),
+                site.args(),
+                site.callMeta(),
+                site.calleeFn(),
+                site.targetThisClassId(),
+                module,
+                ownerMethodId,
+                nextVarId);
+    }
+
+    static ResolvedCallSite tryResolveCallSite(
+            HirExpr cur,
+            int ownerMethodId,
+            int currentFnId,
+            HirModule module,
+            Map<Integer, HirFunction> inlineableFns,
+            Map<Integer, HirFunction> inlineableMethods,
+            Map<Integer, StaticMethodInlineInfo> inlineableStaticMethods,
+            Map<String, HirFunction> crossModule,
+            Set<String> defInitTopFns) {
         if (cur instanceof HirExpr.DirectBabbleCall call) {
             HirFunction calleeFn;
             if (call.externalTarget() != null) {
@@ -546,7 +639,7 @@ public final class InlinePass implements HirPass {
             } else {
                 int targetId = call.targetFunctionId();
                 if (targetId == currentFnId) {
-                    return cur;
+                    return null;
                 }
                 calleeFn = inlineableFns.get(targetId);
             }
@@ -554,12 +647,11 @@ public final class InlinePass implements HirPass {
                     || call.args().size() != calleeFn.params().size()
                     || (call.binding() != null && !call.binding().isIdentityPositional())
                     || !canInlineReturnKind(calleeFn, call.meta())) {
-                return cur;
+                return null;
             }
-            budget[0]--;
-            rewrites[0]++;
             boolean keepCallee = !isDefinitelyDefinedPureCallee(call.callee(), defInitTopFns);
-            return performInline(
+            return new ResolvedCallSite(
+                    call,
                     call.callee(),
                     keepCallee,
                     null,
@@ -568,10 +660,7 @@ public final class InlinePass implements HirPass {
                     call.args(),
                     call.meta(),
                     calleeFn,
-                    calleeFn.ownerClassId(),
-                    module,
-                    ownerMethodId,
-                    nextVarId);
+                    calleeFn.ownerClassId());
         }
         if (cur instanceof HirExpr.DirectStaticMethodCall call) {
             HirFunction calleeFn = null;
@@ -581,7 +670,7 @@ public final class InlinePass implements HirPass {
             } else {
                 int targetId = call.targetFunctionId();
                 if (targetId == currentFnId) {
-                    return cur;
+                    return null;
                 }
                 StaticMethodInlineInfo info = inlineableStaticMethods.get(targetId);
                 if (info != null
@@ -601,11 +690,10 @@ public final class InlinePass implements HirPass {
                     || call.args().size() != calleeFn.params().size()
                     || (call.binding() != null && !call.binding().isIdentityPositional())
                     || !canInlineReturnKind(calleeFn, call.meta())) {
-                return cur;
+                return null;
             }
-            budget[0]--;
-            rewrites[0]++;
-            return performInline(
+            return new ResolvedCallSite(
+                    call,
                     null,
                     false,
                     call.receiver(),
@@ -614,10 +702,7 @@ public final class InlinePass implements HirPass {
                     call.args(),
                     call.meta(),
                     calleeFn,
-                    targetThisClassId,
-                    module,
-                    ownerMethodId,
-                    nextVarId);
+                    targetThisClassId);
         }
         if (cur instanceof HirExpr.DirectThisMethodCall call) {
             HirFunction calleeFn = null;
@@ -625,7 +710,7 @@ public final class InlinePass implements HirPass {
             if (call.externalClassJvmName() == null) {
                 int targetId = call.targetFunctionId();
                 if (targetId == currentFnId) {
-                    return cur;
+                    return null;
                 }
                 HirClass candidateCls = module.clazz(call.classId());
                 if (candidateCls != null
@@ -649,18 +734,14 @@ public final class InlinePass implements HirPass {
                     || call.args().size() != calleeFn.params().size()
                     || (call.binding() != null && !call.binding().isIdentityPositional())
                     || !canInlineReturnKind(calleeFn, call.meta())) {
-                return cur;
+                return null;
             }
-            List<HirExpr> posArgs = new ArrayList<>(call.args().size());
-            for (HirCallArg a : call.args()) {
-                if (a.name() != null) {
-                    return cur;
-                }
-                posArgs.add(a.value());
+            List<HirExpr> posArgs = extractPositionalArgs(call.args());
+            if (posArgs == null) {
+                return null;
             }
-            budget[0]--;
-            rewrites[0]++;
-            return performInline(
+            return new ResolvedCallSite(
+                    call,
                     null,
                     false,
                     call.receiver(),
@@ -669,10 +750,7 @@ public final class InlinePass implements HirPass {
                     posArgs,
                     call.meta(),
                     calleeFn,
-                    calleeFn.ownerClassId(),
-                    module,
-                    ownerMethodId,
-                    nextVarId);
+                    calleeFn.ownerClassId());
         }
         if (!crossModule.isEmpty()
                 && cur instanceof HirExpr.DynamicCall call
@@ -687,19 +765,15 @@ public final class InlinePass implements HirPass {
                     || call.args().size() != calleeFn.params().size()
                     || (call.binding() != null && !call.binding().isIdentityPositional())
                     || !canInlineReturnKind(calleeFn, call.meta())) {
-                return cur;
+                return null;
             }
-            List<HirExpr> posArgs = new ArrayList<>(call.args().size());
-            for (HirCallArg a : call.args()) {
-                if (a.name() != null) {
-                    return cur;
-                }
-                posArgs.add(a.value());
+            List<HirExpr> posArgs = extractPositionalArgs(call.args());
+            if (posArgs == null) {
+                return null;
             }
-            budget[0]--;
-            rewrites[0]++;
             boolean keepCallee = !isDefinitelyDefinedPureCallee(exp, defInitTopFns);
-            return performInline(
+            return new ResolvedCallSite(
+                    call,
                     exp,
                     keepCallee,
                     null,
@@ -708,12 +782,20 @@ public final class InlinePass implements HirPass {
                     posArgs,
                     call.meta(),
                     calleeFn,
-                    calleeFn.ownerClassId(),
-                    module,
-                    ownerMethodId,
-                    nextVarId);
+                    calleeFn.ownerClassId());
         }
-        return cur;
+        return null;
+    }
+
+    private static List<HirExpr> extractPositionalArgs(List<HirCallArg> callArgs) {
+        List<HirExpr> posArgs = new ArrayList<>(callArgs.size());
+        for (HirCallArg a : callArgs) {
+            if (a.name() != null) {
+                return null;
+            }
+            posArgs.add(a.value());
+        }
+        return posArgs;
     }
 
     private static boolean canInlineReturnKind(HirFunction calleeFn, ExprMeta callMeta) {
