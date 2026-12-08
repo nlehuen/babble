@@ -136,7 +136,7 @@ public final class HirCaptureFreeAnalysis {
     }
 
     /**
-     * Identifies capture-free interface {@code default} methods ({@code BIP065-P4}) whose bodies
+     * Identifies capture-free interface {@code default} methods ({@code BIP065-I4}) whose bodies
      * can be emitted directly inside the JVM {@code default} method on {@code <Interface>} rather
      * than as a static helper looked up via {@code Classes.interfaceDefault}.
      */

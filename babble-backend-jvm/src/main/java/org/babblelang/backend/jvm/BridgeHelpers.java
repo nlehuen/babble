@@ -16,7 +16,7 @@ import org.objectweb.asm.MethodVisitor;
 
 /**
  * Shared interface hierarchy inspection and inherited-default invocation for {@link ClassGen} and
- * {@link InterfaceGen} (BIP027-I2, {@code $super$N} retired in BIP065-P4).
+ * {@link InterfaceGen} (BIP027-I2, {@code $super$N} retired in BIP065-I4).
  */
 final class BridgeHelpers {
     record AncestorMethod(

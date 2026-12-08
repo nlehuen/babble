@@ -6,7 +6,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 
 <a id="Z9.1"></a>
 
-## Z9.1 — Unboxed Primitive Lowering & `$spec` Specialized Entry Points
+## Z9.1 — Unboxed Primitive Lowering & Single Typed JVM Entry Points
 
 Exhibit [Z9.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.1) of BIP045.
 

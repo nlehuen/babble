@@ -243,3 +243,17 @@ def alt = if true then (
 )
 assert(alt == 7)
 ```
+
+## Module named module.ba defining both Module and ModuleBa alongside top-level module()
+
+```babble
+;; babble module=module.ba
+export def Module = record (x: int) ()
+export def ModuleBa = record (y: int) ()
+export def module = fn (m: Module, b: ModuleBa): int -> ( m.x + b.y )
+```
+
+```babble
+def m = import("module.ba")
+assert(m.module(m.Module(20), m.ModuleBa(22)) == 42)
+```

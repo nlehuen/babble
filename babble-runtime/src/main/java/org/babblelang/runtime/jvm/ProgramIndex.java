@@ -34,7 +34,9 @@ public record ProgramIndex(
         this(main, root, modules, null);
     }
 
-    /** A module of the program: {@code className} is a binary name, {@code babble.lib.vec3$ba}. */
+    /**
+     * A module of the program: {@code className} is a binary name, {@code babble.lib.vec3.Vec3Ba}.
+     */
     public record Entry(String key, String displayName, String className, String[] exports) {}
 
     public void write(Writer out) throws IOException {

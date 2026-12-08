@@ -67,7 +67,7 @@ public record ScriptRuntime(
 
     /**
      * Installs {@code fallback} only when no ambient {@link ScriptRuntime} is bound on the current
-     * thread (used by Java-interface callbacks invoked on foreign Java threads, {@code BIP065-P1}).
+     * thread (used by Java-interface callbacks invoked on foreign Java threads, {@code BIP065-I1}).
      *
      * @return {@code true} iff {@code fallback} was installed and must be cleared with {@link
      *     #exitIfEntered(boolean)}

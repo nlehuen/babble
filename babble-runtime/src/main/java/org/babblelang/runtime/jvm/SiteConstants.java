@@ -132,7 +132,7 @@ public final class SiteConstants {
     /**
      * Materializes a non-virtual {@link CompiledMethod} ({@code findSpecial}) for an interface
      * {@code default} method emitted directly on a compiled {@code <Interface>} ({@code
-     * BIP065-P4}).
+     * BIP065-I4}).
      */
     public static CompiledMethod interfaceDefaultMethod(
             MethodHandles.Lookup lookup,
@@ -209,7 +209,7 @@ public final class SiteConstants {
     /**
      * Materializes a {@link ClassBody} backed directly by a typed constructor {@link MethodHandle}
      * ({@code H_NEWINVOKESPECIAL <init>} or {@code H_INVOKESTATIC $new[/$<k>]}) without emitting a
-     * {@code cls$*$<Name>} wrapper or {@code ClassBody$$Lambda} hidden class ({@code BIP065-P3}).
+     * {@code cls$*$<Name>} wrapper or {@code ClassBody$$Lambda} hidden class ({@code BIP065-I3}).
      */
     public static ClassBody constructorBody(
             MethodHandles.Lookup lookup,
@@ -255,7 +255,7 @@ public final class SiteConstants {
 
     /**
      * Materializes a {@link ClassBody} wrapping a {@code cls$*$<Name>} {@link MethodHandle} without
-     * spinning a {@code ClassBody$$Lambda} hidden class ({@code BIP065-P3}).
+     * spinning a {@code ClassBody$$Lambda} hidden class ({@code BIP065-I3}).
      */
     public static ClassBody classBody(
             MethodHandles.Lookup lookup, String name, Class<ClassBody> type, MethodHandle target) {
@@ -282,7 +282,7 @@ public final class SiteConstants {
     /**
      * Materializes an {@link InstanceFactory} wrapping an {@code H_NEWINVOKESPECIAL <init>} {@link
      * MethodHandle} without spinning an {@code InstanceFactory$$Lambda} hidden class ({@code
-     * BIP065-P3}).
+     * BIP065-I3}).
      */
     public static InstanceFactory instanceFactory(
             MethodHandles.Lookup lookup,

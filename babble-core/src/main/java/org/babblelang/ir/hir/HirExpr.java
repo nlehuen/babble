@@ -1261,7 +1261,7 @@ public sealed interface HirExpr
 
     /**
      * Direct fast constructor call for a capture-free compiled {@code record} or {@code class}
-     * ({@code BIP014-I4}, {@code BIP065-P3}).
+     * ({@code BIP014-I4}, {@code BIP065-I3}).
      */
     record DirectNew(
             int classId,

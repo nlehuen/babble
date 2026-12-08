@@ -418,7 +418,7 @@ public final class CallableHandles {
 
     /**
      * Dynamic invocation entry for compiled {@link BabbleClass} constructor handles ({@code
-     * BIP065-P3}).
+     * BIP065-I3}).
      */
     public static Object invokeConstructor(
             Meta meta, BabbleClass bc, Object[] args, String[] names) {

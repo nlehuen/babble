@@ -98,7 +98,7 @@ public final class TypeDescriptor {
     /**
      * Per-constructor direct fast-factory / {@code <init>} metadata preserved across {@code
      * detachAst()} for cross-module {@code DirectNew} dispatch ({@code BIP014-I4}, {@code
-     * BIP065-P3}).
+     * BIP065-I3}).
      */
     public record FastCtor(
             int index,
