@@ -295,19 +295,19 @@ assert(r9(3, 0, 0, 0, 0, 0, 0, 0, 0) == 3)
 ```hir
 ;; hir -O0 fn=r9
 fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
-  (if (<=:bool var(n) 0:int) (block 0:int) (block (+:int 1:int (call recurse (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h)))))
+  (if (<=:bool var(n) 0:int) (block 0:int) (block (+:int 1:int (self-recurse r9 (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h)))))
 ```
 
 ```hir
 ;; hir -O1 fn=r9
 fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
-  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (call recurse (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
+  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse r9 (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
 ```
 
 ```hir
 ;; hir -O2 fn=r9
 fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
-  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (call recurse (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
+  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse r9 (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
 ```
 
 ## Direct this.method call with >8 default params (0 args, positional, and reordered named args)

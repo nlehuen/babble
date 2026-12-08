@@ -24,8 +24,7 @@ import org.objectweb.asm.MethodVisitor;
  */
 final class RunChunkEmitter {
     private static final int MAX_NODES_PER_RUN_METHOD = 500;
-    private static final String RUN_CHUNK_DESCRIPTOR =
-            "(L" + NAMESPACE + ";)Ljava/lang/Object;";
+    private static final String RUN_CHUNK_DESCRIPTOR = "(L" + NAMESPACE + ";)Ljava/lang/Object;";
     private static final String RUN_SHARED_DESCRIPTOR =
             "(L" + NAMESPACE + ";[Ljava/lang/Object;)Ljava/lang/Object;";
 
@@ -41,17 +40,38 @@ final class RunChunkEmitter {
         List<HirExpr> flatStatements = new ArrayList<>();
         List<HirVar> topLevelVars = new ArrayList<>();
         flattenTopLevelStatements(module.topLevelStatements(), flatStatements, topLevelVars);
+        if (!emitter.elidedPrivateTopDefs.isEmpty()) {
+            flatStatements.removeIf(emitter.elidedPrivateTopDefs::contains);
+        }
         List<List<HirExpr>> chunks = splitStatements(flatStatements);
+
+        String[] declaredNames = module.topLevelDeclaredNames();
+        boolean[] declaredFinals = module.topLevelDeclaredFinals();
+        if (!emitter.elidedPrivateDefNames.isEmpty() && declaredNames.length > 0) {
+            List<String> keptNames = new ArrayList<>(declaredNames.length);
+            boolean[] tmpFinals = new boolean[declaredNames.length];
+            int k = 0;
+            for (int i = 0; i < declaredNames.length; i++) {
+                if (!emitter.elidedPrivateDefNames.contains(declaredNames[i])) {
+                    keptNames.add(declaredNames[i]);
+                    tmpFinals[k++] = i < declaredFinals.length && declaredFinals[i];
+                }
+            }
+            declaredNames = keptNames.toArray(new String[0]);
+            declaredFinals = java.util.Arrays.copyOf(tmpFinals, k);
+        }
 
         emitter.beginMethod(
                 emitter.classWriter, 0, ACC_STATIC, "run", RUN_DESCRIPTOR, 2, 1, List.of());
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
         ctx.line(module.startLine());
-        ctx.mv.visitVarInsn(ALOAD, ctx.nsLocal);
-        emitter.getStringArray(module.topLevelDeclaredNames());
-        emitter.constantPool.emitBooleanArray(ctx.mv, module.topLevelDeclaredFinals());
-        ctx.mv.visitMethodInsn(
-                INVOKEVIRTUAL, NAMESPACE, "declare", "([Ljava/lang/String;[Z)V", false);
+        if (declaredNames.length > 0) {
+            ctx.mv.visitVarInsn(ALOAD, ctx.nsLocal);
+            emitter.getStringArray(declaredNames);
+            emitter.constantPool.emitBooleanArray(ctx.mv, declaredFinals);
+            ctx.mv.visitMethodInsn(
+                    INVOKEVIRTUAL, NAMESPACE, "declare", "([Ljava/lang/String;[Z)V", false);
+        }
 
         if (chunks.size() == 1) {
             if (!topLevelVars.isEmpty()) {
@@ -160,7 +180,7 @@ final class RunChunkEmitter {
         }
     }
 
-    private static void flattenTopLevelStatements(
+    static void flattenTopLevelStatements(
             List<HirExpr> stmts, List<HirExpr> outStmts, List<HirVar> outVars) {
         for (HirExpr stmt : stmts) {
             if (stmt instanceof HirExpr.Block b

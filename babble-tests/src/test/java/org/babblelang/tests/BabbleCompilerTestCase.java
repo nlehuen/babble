@@ -15,7 +15,6 @@ import javax.script.SimpleBindings;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.runtime.jvm.Arguments;
 import org.babblelang.runtime.jvm.CompiledFunction;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -201,7 +200,10 @@ public class BabbleCompilerTestCase {
         Assertions.assertEquals(
                 List.of("$babble$class", "$babble$class$static", "w", "h"), fieldNames(r));
         Assertions.assertTrue(
-                methodNames(r).containsAll(List.of("$m$area", "$m$plus", "$m$scale")),
+                methodNames(r).containsAll(List.of("area", "plus", "scale")),
+                methodNames(r).toString());
+        Assertions.assertTrue(
+                methodNames(r).stream().noneMatch(n -> n.startsWith("$m$") || n.startsWith("bm$")),
                 methodNames(r).toString());
     }
 
@@ -236,12 +238,7 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 methodNames(point.getValue())
                         .containsAll(
-                                List.of(
-                                        "<init>",
-                                        "$babble$field",
-                                        "$babble$setField",
-                                        "m$norm",
-                                        "$m$norm")),
+                                List.of("<init>", "$babble$field", "$babble$setField", "norm")),
                 methodNames(point.getValue()).toString());
         Assertions.assertEquals(4, script.getClasses().size());
     }
@@ -279,14 +276,14 @@ public class BabbleCompilerTestCase {
 
         StackTraceElement inner =
                 captured.stream()
-                        .filter(e -> e.getMethodName().equals("fn$0$inner$spec"))
+                        .filter(e -> e.getMethodName().equals("fn$0$inner"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(2, inner.getLineNumber());
         Assertions.assertEquals("trace.ba", inner.getFileName());
         StackTraceElement outer =
                 captured.stream()
-                        .filter(e -> e.getMethodName().equals("fn$1$outer$spec"))
+                        .filter(e -> e.getMethodName().equals("fn$1$outer"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(6, outer.getLineNumber());
@@ -370,9 +367,10 @@ public class BabbleCompilerTestCase {
                         "def add = fn (a: int, b = 1) -> ( a + b ); def C = class () ( def m = fn (x: int) -> ( x ) ); add(1) + add(b: 2, a: 3) + C().m(4)");
         Assertions.assertEquals(11, script.eval(new SimpleBindings()));
         assertVerifies(script);
-        // The direct entry point takes the arguments spread; the $call adapter takes an array.
+        // Single typed entry point with zero $call or boxed forwarder wrappers.
         Assertions.assertTrue(
-                methodNames(script).containsAll(List.of("fn$0$add", "fn$0$add$call")),
+                methodNames(script).contains("fn$0$add")
+                        && !methodNames(script).contains("fn$0$add$call"),
                 methodNames(script).toString());
         Map.Entry<String, byte[]> c =
                 script.getClasses().entrySet().stream()
@@ -380,7 +378,9 @@ public class BabbleCompilerTestCase {
                         .findFirst()
                         .orElseThrow();
         Assertions.assertTrue(
-                methodNames(c.getValue()).containsAll(List.of("m$m", "m$m$call")),
+                methodNames(c.getValue()).contains("m")
+                        && !methodNames(c.getValue()).contains("m$call")
+                        && !methodNames(c.getValue()).contains("$m$m"),
                 methodNames(c.getValue()).toString());
 
         CompiledFunction add =
@@ -388,14 +388,8 @@ public class BabbleCompilerTestCase {
                         compile("def add = fn (a: int, b = 1) -> ( a + b ); add")
                                 .eval(new SimpleBindings());
         Assertions.assertEquals(
-                MethodType.methodType(
-                        Object.class,
-                        CompiledFunction.class,
-                        Object.class,
-                        Arguments.Binder.class,
-                        Object.class,
-                        Object.class),
-                add.direct().type());
+                MethodType.methodType(int.class, int.class, int.class, int.class),
+                add.target().type());
     }
 
     @Test
@@ -911,19 +905,16 @@ public class BabbleCompilerTestCase {
         byte[] mainBytes = script.getClassBytes();
         List<String> mainMethods = methodDescriptors(mainBytes);
         Assertions.assertTrue(
-                mainMethods.stream()
-                        .anyMatch(m ->
-                                m.endsWith(
-                                        "$fib$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;I)I")),
+                mainMethods.stream().anyMatch(m -> m.endsWith("$fib:(I)I")),
                 mainMethods.toString());
         Assertions.assertTrue(
                 mainMethods.stream()
                         .anyMatch(m ->
                                 m.endsWith(
-                                        "$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;)I")),
+                                        ":(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;)I")),
                 mainMethods.toString());
 
-        for (String fn : List.of("fn$3$fib$spec", "fn$4$loop$spec")) {
+        for (String fn : List.of("fn$3$fib", "fn$4$loop")) {
             List<String> ops = methodInstructions(mainBytes, fn);
             Assertions.assertTrue(
                     ops.stream()
@@ -935,7 +926,7 @@ public class BabbleCompilerTestCase {
                                                     "INDY:org/babblelang/runtime/jvm/Bootstrap.")),
                     fn + ": " + ops);
         }
-        List<String> foldOps = methodInstructions(mainBytes, "fn$8$pureFold$spec");
+        List<String> foldOps = methodInstructions(mainBytes, "fn$8$pureFold");
         if (org.babblelang.compiler.BabbleCompiler.resolveOptLevel(null) >= 1) {
             Assertions.assertFalse(
                     foldOps.contains("IADD") || foldOps.contains("IMUL"), foldOps.toString());
@@ -954,7 +945,7 @@ public class BabbleCompilerTestCase {
                         "x:I",
                         "y:I"),
                 fieldEntries(pointBytes));
-        List<String> normOps = methodInstructions(pointBytes, "m$norm$spec");
+        List<String> normOps = methodInstructions(pointBytes, "norm");
         Assertions.assertTrue(
                 normOps.contains("IMUL") && normOps.contains("IADD"), normOps.toString());
         Assertions.assertTrue(
@@ -1002,7 +993,7 @@ public class BabbleCompilerTestCase {
                                 + "work(java.lang.StringBuilder(\"ok\"), l, arr)");
         assertVerifies(typedJava);
         Assertions.assertEquals(9.0, typedJava.eval(new SimpleBindings()));
-        List<String> workOps = methodInstructions(typedJava.getClassBytes(), "fn$0$work$spec");
+        List<String> workOps = methodInstructions(typedJava.getClassBytes(), "fn$0$work");
         Assertions.assertTrue(
                 workOps.contains("CALL:java/lang/StringBuilder.append"), workOps.toString());
         Assertions.assertTrue(
@@ -1065,7 +1056,7 @@ public class BabbleCompilerTestCase {
                                 .orElseThrow();
                 vecBytes = java.nio.file.Files.readAllBytes(vecClass);
             }
-            List<String> dotOps = methodInstructions(vecBytes, "m$dot$spec");
+            List<String> dotOps = methodInstructions(vecBytes, "dot");
             Assertions.assertTrue(
                     dotOps.stream()
                             .noneMatch(o -> o.contains("org/babblelang/runtime/jvm/Operators")),
@@ -1094,19 +1085,15 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals(111 + 103 + 213 + 111 + 213, script.eval(new SimpleBindings()));
 
-        // Direct calls with optional & reordered named args invoke fn$0$add$spec directly without
-        // indy.
-        List<String> directOps =
-                methodInstructions(script.getClassBytes(), "fn$1$directCalls$spec");
+        // Direct calls with optional & reordered named args invoke fn$0$add directly without indy.
+        List<String> directOps = methodInstructions(script.getClassBytes(), "fn$1$directCalls");
         Assertions.assertTrue(
-                directOps.stream().anyMatch(o -> o.endsWith(".fn$0$add$spec")),
-                directOps.toString());
+                directOps.stream().anyMatch(o -> o.endsWith(".fn$0$add")), directOps.toString());
         Assertions.assertTrue(
                 directOps.stream().noneMatch(o -> isDynamicCall(o)), directOps.toString());
 
         // Indirect calls through function value with omitted optional args use typedCallOpt indy.
-        List<String> indirectOps =
-                methodInstructions(script.getClassBytes(), "fn$2$indirectCalls$spec");
+        List<String> indirectOps = methodInstructions(script.getClassBytes(), "fn$2$indirectCalls");
         Assertions.assertTrue(
                 indirectOps.stream().anyMatch(o -> o.contains("Bootstrap.typedCallOpt")),
                 indirectOps.toString());
@@ -1124,7 +1111,7 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals("33:ok", script.eval(new SimpleBindings()));
 
-        List<String> ops = methodInstructions(script.getClassBytes(), "fn$0$run$spec");
+        List<String> ops = methodInstructions(script.getClassBytes(), "fn$0$run");
         Assertions.assertTrue(ops.contains("CALL:java/util/stream/IntStream.of"), ops.toString());
         Assertions.assertTrue(ops.contains("CALL:java/lang/String.format"), ops.toString());
         Assertions.assertTrue(
@@ -1160,12 +1147,12 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals(33, script.eval(new SimpleBindings()));
 
-        List<String> ops = methodInstructions(script.getClassBytes(), "fn$1$run$spec");
+        List<String> ops = methodInstructions(script.getClassBytes(), "fn$1$run");
         Assertions.assertTrue(
                 ops.contains("CALL:org/babblelang/runtime/jvm/ArgumentsView.ofInts"),
                 ops.toString());
         Assertions.assertTrue(
-                ops.stream().anyMatch(o -> o.endsWith(".fn$0$sumInts$spec")), ops.toString());
+                ops.stream().anyMatch(o -> o.endsWith(".fn$0$sumInts")), ops.toString());
         Assertions.assertTrue(ops.stream().noneMatch(o -> isDynamicCall(o)), ops.toString());
     }
 
@@ -1182,7 +1169,7 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals(43, script.eval(new SimpleBindings()));
 
-        List<String> ops = methodInstructions(script.getClassBytes(), "fn$2$run$spec");
+        List<String> ops = methodInstructions(script.getClassBytes(), "fn$2$run");
         Assertions.assertTrue(ops.stream().noneMatch(o -> isDynamicCall(o)), ops.toString());
     }
 
@@ -1206,17 +1193,14 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals(2222, script.eval(new SimpleBindings()));
 
-        List<String> clsOps = methodInstructions(script.getClassBytes(), "fn$0$callClass$spec");
+        List<String> clsOps = methodInstructions(script.getClassBytes(), "fn$0$callClass");
         Assertions.assertTrue(
-                clsOps.stream().anyMatch(o -> o.endsWith(".m$f$0$spec") || o.endsWith("$C.k:I")),
-                clsOps.toString());
-        Assertions.assertTrue(
-                clsOps.stream().anyMatch(o -> o.endsWith(".m$f$1$spec") || o.endsWith("$C.k:I")),
+                clsOps.stream().anyMatch(o -> o.endsWith(".f") || o.endsWith("$C.k:I")),
                 clsOps.toString());
         Assertions.assertTrue(clsOps.stream().noneMatch(o -> isDynamicCall(o)), clsOps.toString());
 
         // At -O0 (without O8 method inlining), both overload alternatives dispatch directly to
-        // m$f$0$spec and m$f$1$spec.
+        // natively overloaded C.f(int) and C.f(String).
         ScriptEngine o0Engine = compilingEngine();
         o0Engine.put(org.babblelang.compiler.BabbleCompiler.OPT_LEVEL, 0);
         CompiledBabbleScript o0Script =
@@ -1236,19 +1220,15 @@ public class BabbleCompilerTestCase {
                                                 + "def callIface = fn (i: I): int -> ( i.f(10) + i.f(\"hi\") )\n"
                                                 + "def c = C(5)\n"
                                                 + "callClass(c) * 100 + callIface(c)");
-        List<String> o0ClsOps = methodInstructions(o0Script.getClassBytes(), "fn$0$callClass$spec");
-        Assertions.assertTrue(
-                o0ClsOps.stream().anyMatch(o -> o.endsWith(".m$f$0$spec")), o0ClsOps.toString());
-        Assertions.assertTrue(
-                o0ClsOps.stream().anyMatch(o -> o.endsWith(".m$f$1$spec")), o0ClsOps.toString());
+        List<String> o0ClsOps = methodInstructions(o0Script.getClassBytes(), "fn$0$callClass");
+        Assertions.assertEquals(
+                2L, o0ClsOps.stream().filter(o -> o.endsWith("$C.f")).count(), o0ClsOps.toString());
         Assertions.assertTrue(
                 o0ClsOps.stream().noneMatch(o -> isDynamicCall(o)), o0ClsOps.toString());
 
-        List<String> ifaceOps = methodInstructions(script.getClassBytes(), "fn$1$callIface$spec");
-        Assertions.assertTrue(
-                ifaceOps.stream().anyMatch(o -> o.endsWith(".bm$f$0")), ifaceOps.toString());
-        Assertions.assertTrue(
-                ifaceOps.stream().anyMatch(o -> o.endsWith(".bm$f$1")), ifaceOps.toString());
+        List<String> ifaceOps = methodInstructions(script.getClassBytes(), "fn$1$callIface");
+        Assertions.assertEquals(
+                2L, ifaceOps.stream().filter(o -> o.endsWith("$I.f")).count(), ifaceOps.toString());
         Assertions.assertTrue(
                 ifaceOps.stream().noneMatch(o -> isDynamicCall(o)), ifaceOps.toString());
     }
@@ -1324,35 +1304,24 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals("705082704x10120", script.eval(new SimpleBindings()));
         Map<String, Map.Entry<Boolean, List<String>>> methods = jumpsAndCalls(script);
-        // Boxed $sum / $boxed / walk delegate directly to $sum$spec / $boxed$spec / walk$spec,
-        // where the tail-call loop jumps back without self-recursion.
-        for (String suffix : List.of("$sum$spec", "$boxed$spec", "$many", "walk$spec")) {
+        // Each single typed method ($sum / $boxed / $many / walk) jumps back directly without
+        // self-recursion or boxed forwarder wrappers.
+        for (String suffix : List.of("$sum", "$boxed", "$many", "walk")) {
             List<String> names =
                     methods.keySet().stream()
-                            .filter(n -> n.endsWith(suffix) && !n.startsWith("$m$"))
+                            .filter(n ->
+                                    suffix.startsWith("$") ? n.endsWith(suffix) : n.equals(suffix))
                             .toList();
             Assertions.assertEquals(1, names.size(), suffix + " in " + methods.keySet());
             String name = names.get(0);
             Assertions.assertTrue(methods.get(name).getKey(), name + " jumps back");
             Assertions.assertFalse(
-                    methods.get(name).getValue().stream()
-                            .anyMatch(c -> c.startsWith(name.replace("$spec", ""))),
+                    methods.get(name).getValue().stream().anyMatch(c -> c.startsWith(name)),
                     name + " calls itself: " + methods.get(name).getValue());
-        }
-        for (String suffix : List.of("$sum", "$boxed", "walk")) {
-            String boxed =
-                    methods.keySet().stream()
-                            .filter(n -> n.endsWith(suffix) && !n.startsWith("$m$"))
-                            .findFirst()
-                            .orElseThrow();
-            Assertions.assertTrue(
-                    methods.get(boxed).getValue().stream()
-                            .anyMatch(c -> c.endsWith(suffix + "$spec")),
-                    boxed + " forwards to $spec: " + methods.get(boxed).getValue());
         }
         String fact =
                 methods.keySet().stream()
-                        .filter(n -> n.endsWith("$fact$spec"))
+                        .filter(n -> n.endsWith("$fact"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertFalse(methods.get(fact).getKey(), fact);
@@ -1387,7 +1356,7 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
         Assertions.assertEquals(Boolean.TRUE, script.eval(new SimpleBindings()));
 
-        List<String> babbleOps = methodInstructions(script.getClassBytes(), "fn$0$isBabble$spec");
+        List<String> babbleOps = methodInstructions(script.getClassBytes(), "fn$0$isBabble");
         Assertions.assertEquals(
                 2, babbleOps.stream().filter("INSTANCEOF"::equals).count(), babbleOps.toString());
         Assertions.assertTrue(
@@ -1395,7 +1364,7 @@ public class BabbleCompilerTestCase {
                         .noneMatch(o -> o.contains("Types.matches") || o.contains("Values.unwrap")),
                 babbleOps.toString());
 
-        List<String> mixedOps = methodInstructions(script.getClassBytes(), "fn$1$isMixed$spec");
+        List<String> mixedOps = methodInstructions(script.getClassBytes(), "fn$1$isMixed");
         Assertions.assertEquals(
                 2, mixedOps.stream().filter("INSTANCEOF"::equals).count(), mixedOps.toString());
         Assertions.assertEquals(
@@ -1407,13 +1376,11 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 mixedOps.stream().noneMatch(o -> o.contains("Types.matches")), mixedOps.toString());
 
-        List<String> unionOps =
-                methodInstructions(script.getClassBytes(), "fn$2$isUnionFallBack$spec");
+        List<String> unionOps = methodInstructions(script.getClassBytes(), "fn$2$isUnionFallBack");
         Assertions.assertTrue(
                 unionOps.stream().anyMatch(o -> o.endsWith("Types.matches")), unionOps.toString());
 
-        List<String> localOps =
-                methodInstructions(script.getClassBytes(), "fn$3$isLocalFallBack$spec");
+        List<String> localOps = methodInstructions(script.getClassBytes(), "fn$3$isLocalFallBack");
         Assertions.assertTrue(
                 localOps.stream().anyMatch(o -> o.endsWith("Types.matches")), localOps.toString());
 
@@ -1421,10 +1388,9 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 secondOps.stream().anyMatch("CHECKCAST"::equals), secondOps.toString());
         Assertions.assertTrue(
-                secondOps.stream().anyMatch(o -> o.endsWith(".bm$name")), secondOps.toString());
+                secondOps.stream().anyMatch(o -> o.endsWith(".name")), secondOps.toString());
 
-        List<String> javaSecondOps =
-                methodInstructions(script.getClassBytes(), "fn$5$javaSecond$spec");
+        List<String> javaSecondOps = methodInstructions(script.getClassBytes(), "fn$5$javaSecond");
         Assertions.assertTrue(
                 javaSecondOps.stream().anyMatch("CHECKCAST"::equals), javaSecondOps.toString());
         Assertions.assertTrue(
@@ -1432,9 +1398,8 @@ public class BabbleCompilerTestCase {
                         .anyMatch(o -> o.equals("CALL:java/lang/Comparable.compareTo")),
                 javaSecondOps.toString());
 
-        List<String> covOps = methodInstructions(script.getClassBytes(), "fn$6$covCall$spec");
-        Assertions.assertTrue(
-                covOps.stream().anyMatch(o -> o.endsWith(".bm$m")), covOps.toString());
+        List<String> covOps = methodInstructions(script.getClassBytes(), "fn$6$covCall");
+        Assertions.assertTrue(covOps.stream().anyMatch(o -> o.endsWith(".m")), covOps.toString());
         Assertions.assertTrue(covOps.stream().noneMatch(o -> isDynamicCall(o)), covOps.toString());
     }
 
@@ -1465,7 +1430,7 @@ public class BabbleCompilerTestCase {
         // no ThrownException handler
         org.objectweb.asm.tree.MethodNode parseJava =
                 cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$0$parseJava$spec"))
+                        .filter(m -> m.name.equals("fn$0$parseJava"))
                         .findFirst()
                         .orElseThrow();
         List<String> javaCatchTypes = parseJava.tryCatchBlocks.stream().map(t -> t.type).toList();
@@ -1479,7 +1444,7 @@ public class BabbleCompilerTestCase {
         // parseBabble dispatches via ThrownException
         org.objectweb.asm.tree.MethodNode parseBabble =
                 cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$1$parseBabble$spec"))
+                        .filter(m -> m.name.equals("fn$1$parseBabble"))
                         .findFirst()
                         .orElseThrow();
         List<String> babbleCatchTypes =
@@ -1491,7 +1456,7 @@ public class BabbleCompilerTestCase {
         // plainJava has zero synthetic try/catch wrapper around direct Java invocation (BIP028-D3)
         org.objectweb.asm.tree.MethodNode plainJava =
                 cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$2$plainJava$spec"))
+                        .filter(m -> m.name.equals("fn$2$plainJava"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertTrue(

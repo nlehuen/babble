@@ -114,6 +114,7 @@ public final class PassManager {
                 HirVerifier.verify(current);
             }
         }
+        current = org.babblelang.ir.hir.HirCaptureFreeAnalysis.syncOwnExportedFunctions(current);
         notifyObserver(observer, moduleKey, context.optLevel(), IrSnapshot.STAGE_FINAL, current);
         return current;
     }

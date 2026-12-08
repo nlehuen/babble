@@ -4,265 +4,62 @@ import java.lang.invoke.MethodHandle;
 import org.babblelang.common.CallSite;
 
 /**
- * The value of a compiled function literal: its code, a static method of the script class, and the
- * namespace it closes over.
- *
- * <p>Besides the body, which takes the arguments as an array, the function may have a
- * <em>direct</em> entry point (compiler phase 3): the same code with one JVM parameter per Babble
- * parameter, {@code (CompiledFunction self, Object thiz, ScriptRuntime rt, Arguments.Binder binder,
- * Object p0, ...)}. A call site that passes arguments by position calls it without building an
- * array or binding names ({@link Bootstrap}). Every value of the same function literal shares the
- * same handle, which call sites compare.
+ * The value of a compiled function literal ({@code BIP065-D3}): its shared {@link
+ * CallableHandles.Meta} target handle and signature metadata, plus any captured {@link Namespace}
+ * and lexical variable cells.
  */
 public final class CompiledFunction implements BabbleFunction {
-    private final FunctionBody body;
-    private final MethodHandle direct;
-    private final MethodHandle spec;
+    private static final Object[] NO_CAPTURED = new Object[0];
+
+    private final CallableHandles.Meta meta;
     private final Namespace closure;
     private final Object[] captured;
-    private final String[] params;
-    private final int required;
-    private final int optionalParamBits;
-    private final int restIndex;
-    private final String name;
 
-    /**
-     * The checked type descriptor of each parameter ({@link Types#check}), or null: what a caller
-     * that knows nothing of this function (a Java functional interface built from {@code any})
-     * checks its arguments against, as the interpreter checks at every call.
-     */
-    private final String[] paramChecks;
-
-    /**
-     * @param closure the nearest enclosing namespace, for names resolved at runtime
-     * @param direct the direct entry point, or null
-     * @param captured the cells of the variables of enclosing methods the function uses
-     */
-    public CompiledFunction(
-            FunctionBody body,
-            MethodHandle direct,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            String name) {
-        this(body, direct, null, closure, captured, params, required, 0, -1, name);
-    }
-
-    public CompiledFunction(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            String name) {
-        this(body, direct, spec, closure, captured, params, required, 0, -1, name);
-    }
-
-    public CompiledFunction(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            int optionalParamBits,
-            String name) {
-        this(body, direct, spec, closure, captured, params, required, optionalParamBits, -1, name);
-    }
-
-    public CompiledFunction(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            int optionalParamBits,
-            int restIndex,
-            String name) {
-        this(
-                body,
-                direct,
-                spec,
-                closure,
-                captured,
-                params,
-                null,
-                required,
-                optionalParamBits,
-                restIndex,
-                name);
-    }
-
-    private CompiledFunction(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            String[] paramChecks,
-            int required,
-            int optionalParamBits,
-            int restIndex,
-            String name) {
-        this.paramChecks = paramChecks;
-        this.body = body;
-        this.direct = direct;
-        this.spec = spec;
+    public CompiledFunction(CallableHandles.Meta meta, Namespace closure, Object[] captured) {
+        this.meta = meta;
         this.closure = closure;
-        this.captured = captured;
-        this.params = params;
-        this.required = required;
-        this.optionalParamBits = optionalParamBits;
-        this.restIndex = restIndex;
-        this.name = name;
+        this.captured = captured != null ? captured : NO_CAPTURED;
     }
 
-    /** What compiled code calls to create the value of a function literal. */
+    /** Creates a {@link CompiledFunction} from a {@code condy} {@link CallableHandles.Meta}. */
     public static CompiledFunction create(
-            FunctionBody body,
-            MethodHandle direct,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            String name) {
-        return new CompiledFunction(
-                body, direct, null, closure, captured, params, required, 0, -1, name);
+            CallableHandles.Meta meta, Namespace closure, Object[] captured) {
+        return new CompiledFunction(meta, closure, captured);
     }
 
-    /**
-     * What compiled code calls to create the value of a function literal with a specialized
-     * primitive entry point.
-     */
-    public static CompiledFunction create(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            String name) {
-        return new CompiledFunction(
-                body, direct, spec, closure, captured, params, required, 0, -1, name);
+    /** Creates a capture-free {@link CompiledFunction} requiring no lexical cell array. */
+    public static CompiledFunction create(CallableHandles.Meta meta, Namespace closure) {
+        return new CompiledFunction(meta, closure, NO_CAPTURED);
     }
 
-    /**
-     * What compiled code calls to create a function literal with a specialized entry point carrying
-     * an optional-argument mask.
-     */
-    public static CompiledFunction create(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            int optionalParamBits,
-            String name) {
-        return new CompiledFunction(
-                body,
-                direct,
-                spec,
-                closure,
-                captured,
-                params,
-                required,
-                optionalParamBits,
-                -1,
-                name);
+    /** Creates a capture-free static {@link CompiledFunction} requiring no namespace or cells. */
+    public static CompiledFunction create(CallableHandles.Meta meta) {
+        return new CompiledFunction(meta, null, NO_CAPTURED);
     }
 
-    /** What compiled code calls to create a variadic function literal ({@code BIP021-D5}). */
-    public static CompiledFunction create(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            int required,
-            int optionalParamBits,
-            int restIndex,
-            String name) {
-        return new CompiledFunction(
-                body,
-                direct,
-                spec,
-                closure,
-                captured,
-                params,
-                required,
-                optionalParamBits,
-                restIndex,
-                name);
+    public CallableHandles.Meta meta() {
+        return meta;
     }
 
-    /**
-     * What compiled code calls to create a function literal whose parameters have checked types
-     * ({@code paramChecks}, one descriptor or null per parameter).
-     */
-    public static CompiledFunction create(
-            FunctionBody body,
-            MethodHandle direct,
-            MethodHandle spec,
-            Namespace closure,
-            Object[] captured,
-            String[] params,
-            String[] paramChecks,
-            int required,
-            int optionalParamBits,
-            int restIndex,
-            String name) {
-        return new CompiledFunction(
-                body,
-                direct,
-                spec,
-                closure,
-                captured,
-                params,
-                paramChecks,
-                required,
-                optionalParamBits,
-                restIndex,
-                name);
+    /** The underlying JVM {@link MethodHandle} entry point. */
+    public MethodHandle target() {
+        return meta.target();
     }
 
-    /** The checked type descriptor of each parameter, or null (see {@link #create}). */
-    public String[] paramChecks() {
-        return paramChecks;
-    }
-
-    /** The direct entry point, or null when the function has too many parameters for one. */
-    public MethodHandle direct() {
-        return direct;
-    }
-
-    /** The specialized primitive entry point, or null. */
+    /** The specialized typed entry point, or {@code null} when exceeding {@code 240} slots. */
     public MethodHandle spec() {
-        return spec;
+        return meta.hasSpec() ? meta.target() : null;
     }
 
-    /**
-     * Bitmask of parameter indices (for functions with {@code <= 32} parameters) that have
-     * defaults, or 0.
-     */
-    public int optionalParamBits() {
-        return optionalParamBits;
+    /** The checked type descriptor of each parameter, or {@code null}. */
+    public String[] paramChecks() {
+        return meta.paramChecks();
     }
 
     /** Index of the variadic rest parameter, or {@code -1} if none. */
     @Override
     public int restIndex() {
-        return restIndex;
+        return meta.restIndex();
     }
 
     public Object[] captured() {
@@ -271,12 +68,12 @@ public final class CompiledFunction implements BabbleFunction {
 
     @Override
     public int minArity() {
-        return required;
+        return meta.required();
     }
 
     @Override
     public int maxArity() {
-        return restIndex >= 0 ? Integer.MAX_VALUE : params.length;
+        return meta.restIndex() >= 0 ? Integer.MAX_VALUE : meta.params().length;
     }
 
     public Namespace closure() {
@@ -284,7 +81,7 @@ public final class CompiledFunction implements BabbleFunction {
     }
 
     public String name() {
-        return name;
+        return meta.name();
     }
 
     @Override
@@ -293,16 +90,17 @@ public final class CompiledFunction implements BabbleFunction {
         if (rt != null && rt != ScriptRuntime.currentOrNull()) {
             ScriptRuntime prev = ScriptRuntime.enter(rt);
             try {
-                return body.invoke(this, thiz, args, names, site);
+                return CallableHandles.invokeFunction(meta, this, thiz, args, names, site);
             } finally {
                 ScriptRuntime.restore(prev);
             }
         }
-        return body.invoke(this, thiz, args, names, site);
+        return CallableHandles.invokeFunction(meta, this, thiz, args, names, site);
     }
 
     @Override
     public String toString() {
+        String name = meta.name();
         return name != null ? "function " + name : "function";
     }
 }

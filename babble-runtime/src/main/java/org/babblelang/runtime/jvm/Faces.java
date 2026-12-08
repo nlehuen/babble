@@ -678,8 +678,7 @@ public final class Faces {
 
     public static Object toJavaSam(
             Object value, Class<?> samInterface, Class<?>[] markers, String[] paramDescriptors) {
-        return toJavaSam(
-                value, samInterface, markers, paramDescriptors, ScriptRuntime.current());
+        return toJavaSam(value, samInterface, markers, paramDescriptors, ScriptRuntime.current());
     }
 
     /**

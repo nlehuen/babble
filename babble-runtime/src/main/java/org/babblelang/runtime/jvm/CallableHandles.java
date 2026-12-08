@@ -1,0 +1,684 @@
+package org.babblelang.runtime.jvm;
+
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import org.babblelang.common.CallSite;
+
+/**
+ * Lazy {@link MethodHandle} adaptation for compiled Babble functions and class methods ({@code
+ * BIP065-D3}).
+ *
+ * <p>Replaces compile-time {@code *$call} adapters, boxed-to-{@code $spec} forwarders, and {@code
+ * FunctionBody}/{@code MethodBody} {@code LambdaMetafactory} hidden classes: every compiled
+ * callable holds a single typed JVM {@link MethodHandle} (up to {@code 240} parameter slots and
+ * {@code 64} optional parameters) and builds its dynamic {@code Object[]}/positional {@link
+ * MethodHandle} adapters lazily only when invoked dynamically.
+ */
+public final class CallableHandles {
+    private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
+    private static final byte[] NO_WIDEN = new byte[0];
+
+    private static final MethodHandle INVOKE_POSITIONAL_0;
+    private static final MethodHandle INVOKE_POSITIONAL_1;
+    private static final MethodHandle INVOKE_POSITIONAL_2;
+    private static final MethodHandle ADAPT_REQUIRED_BOXED;
+    private static final MethodHandle ADAPT_INT;
+    private static final MethodHandle ADAPT_LONG;
+    private static final MethodHandle ADAPT_DOUBLE;
+    private static final MethodHandle ADAPT_BOOL;
+    private static final MethodHandle ADAPT_BYTE;
+    private static final MethodHandle ADAPT_SHORT;
+    private static final MethodHandle ADAPT_FLOAT;
+    private static final MethodHandle ADAPT_CHAR;
+
+    static {
+        try {
+            INVOKE_POSITIONAL_0 =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "invokePositional0",
+                            MethodType.methodType(Object.class, Meta.class, Object[].class));
+            INVOKE_POSITIONAL_1 =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "invokePositional1",
+                            MethodType.methodType(
+                                    Object.class, Meta.class, Object.class, Object[].class));
+            INVOKE_POSITIONAL_2 =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "invokePositional2",
+                            MethodType.methodType(
+                                    Object.class,
+                                    Meta.class,
+                                    CompiledFunction.class,
+                                    Object.class,
+                                    Object[].class));
+            ADAPT_REQUIRED_BOXED =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptRequiredBoxed",
+                            MethodType.methodType(
+                                    Object.class, String.class, byte.class, Object.class));
+            ADAPT_INT =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptInt",
+                            MethodType.methodType(
+                                    int.class, String.class, byte.class, Object.class));
+            ADAPT_LONG =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptLong",
+                            MethodType.methodType(
+                                    long.class, String.class, byte.class, Object.class));
+            ADAPT_DOUBLE =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptDouble",
+                            MethodType.methodType(
+                                    double.class, String.class, byte.class, Object.class));
+            ADAPT_BOOL =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptBool",
+                            MethodType.methodType(boolean.class, String.class, Object.class));
+            ADAPT_BYTE =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptByte",
+                            MethodType.methodType(
+                                    byte.class, String.class, byte.class, Object.class));
+            ADAPT_SHORT =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptShort",
+                            MethodType.methodType(
+                                    short.class, String.class, byte.class, Object.class));
+            ADAPT_FLOAT =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptFloat",
+                            MethodType.methodType(
+                                    float.class, String.class, byte.class, Object.class));
+            ADAPT_CHAR =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptChar",
+                            MethodType.methodType(char.class, String.class, Object.class));
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    private CallableHandles() {}
+
+    /** Flag bit in {@code SiteConstants} bootstrap metadata: callable has a typed JVM entry. */
+    public static final int FLAG_HAS_SPEC = 1;
+
+    /** Flag bit in {@code SiteConstants} bootstrap metadata: variadic pack rest ({@code Tuple}). */
+    public static final int FLAG_PACK_REST = 2;
+
+    /** Flag bit in {@code SiteConstants} bootstrap metadata: omits {@code (self, thiz)} prefix. */
+    public static final int FLAG_CAPTURE_FREE_STATIC = 4;
+
+    /**
+     * Decodes compact {@code '0'..'6'} widening ranks ({@code '0' -> -1}, {@code '1'..'6' ->
+     * 0..5}).
+     */
+    public static byte[] unpackWidenRanks(String packed, int paramCount) {
+        if (packed == null || packed.isEmpty()) {
+            return NO_WIDEN;
+        }
+        byte[] out = new byte[paramCount];
+        for (int i = 0; i < paramCount; i++) {
+            out[i] = i < packed.length() ? (byte) (packed.charAt(i) - '1') : -1;
+        }
+        return out;
+    }
+
+    /**
+     * Immutable per-declaration callable metadata shared across all closure instances of a compiled
+     * function or class method.
+     */
+    public static final class Meta {
+        private final MethodHandle target;
+        private final boolean hasSpec;
+        private final int prefixCount;
+        private final boolean packRest;
+        private final int required;
+        private final int kwStart;
+        private final int restIndex;
+        private final String[] params;
+        private final boolean[] optionalParams;
+        private final int optionalCount;
+        private final byte[] widenRanks;
+        private final String[] paramChecks;
+        private final String name;
+
+        private volatile MethodHandle spreader;
+        private volatile MethodHandle arrayTarget;
+        private volatile MethodHandle[] positionalCache;
+
+        public Meta(
+                MethodHandle target,
+                boolean hasSpec,
+                int prefixCount,
+                boolean packRest,
+                int required,
+                int kwStart,
+                int restIndex,
+                String[] params,
+                boolean[] optionalParams,
+                byte[] widenRanks,
+                String[] paramChecks,
+                String name) {
+            this.target = target;
+            this.hasSpec = hasSpec;
+            this.prefixCount = prefixCount;
+            this.packRest = packRest;
+            this.required = required;
+            this.kwStart = kwStart;
+            this.restIndex = restIndex;
+            this.params = params != null ? params : BabbleConstants.EMPTY_STRINGS;
+            this.optionalParams =
+                    optionalParams != null ? optionalParams : BabbleConstants.EMPTY_BOOLEANS;
+            int opt = 0;
+            for (boolean b : this.optionalParams) {
+                if (b) {
+                    opt++;
+                }
+            }
+            this.optionalCount = opt;
+            this.widenRanks = widenRanks != null ? widenRanks : NO_WIDEN;
+            this.paramChecks = paramChecks != null && paramChecks.length > 0 ? paramChecks : null;
+            this.name = name;
+        }
+
+        public MethodHandle target() {
+            return target;
+        }
+
+        public boolean hasSpec() {
+            return hasSpec;
+        }
+
+        public int prefixCount() {
+            return prefixCount;
+        }
+
+        public boolean packRest() {
+            return packRest;
+        }
+
+        public int required() {
+            return required;
+        }
+
+        public int kwStart() {
+            return kwStart;
+        }
+
+        public int restIndex() {
+            return restIndex;
+        }
+
+        public String[] params() {
+            return params;
+        }
+
+        public boolean[] optionalParams() {
+            return optionalParams;
+        }
+
+        public int optionalCount() {
+            return optionalCount;
+        }
+
+        public boolean isOptional(int index) {
+            return index >= 0 && index < optionalParams.length && optionalParams[index];
+        }
+
+        public byte widenRank(int index) {
+            return index >= 0 && index < widenRanks.length ? widenRanks[index] : -1;
+        }
+
+        public String[] paramChecks() {
+            return paramChecks;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        MethodHandle spreader() {
+            MethodHandle h = spreader;
+            if (h == null) {
+                MethodType mt = target.type();
+                h =
+                        target.asType(mt.changeReturnType(Object.class))
+                                .asSpreader(Object[].class, mt.parameterCount());
+                spreader = h;
+            }
+            return h;
+        }
+
+        MethodHandle arrayTarget() {
+            MethodHandle h = arrayTarget;
+            if (h == null) {
+                if (prefixCount == 1) {
+                    h =
+                            target.asType(
+                                    MethodType.methodType(
+                                            Object.class,
+                                            Object.class,
+                                            Object[].class,
+                                            String[].class,
+                                            CallSite.class));
+                } else {
+                    h = target;
+                }
+                arrayTarget = h;
+            }
+            return h;
+        }
+
+        /**
+         * Returns a positional {@code Object}-boxed {@link MethodHandle} for {@code arity} supplied
+         * arguments (with {@code prefixCount} leading prefix parameters), or {@code null} when
+         * variadic or out of arity bounds.
+         */
+        public MethodHandle positionalHandle(int arity) {
+            if (!hasSpec || restIndex >= 0 || arity > params.length) {
+                return null;
+            }
+            if (optionalCount == 0 && arity != params.length) {
+                return null;
+            }
+            MethodHandle[] cache = positionalCache;
+            if (cache == null) {
+                synchronized (this) {
+                    cache = positionalCache;
+                    if (cache == null) {
+                        cache = new MethodHandle[params.length + 1];
+                        positionalCache = cache;
+                    }
+                }
+            }
+            MethodHandle h = cache[arity];
+            if (h == null) {
+                h = buildPositionalHandle(arity);
+                cache[arity] = h;
+            }
+            return h;
+        }
+
+        private MethodHandle buildPositionalHandle(int arity) {
+            if (optionalCount == 0) {
+                // Pure zero-allocation direct filter chain for required-only callables.
+                MethodType mt = target.type();
+                MethodHandle h = target;
+                if (prefixCount == 1 && mt.parameterType(0) != Object.class) {
+                    h = h.asType(mt.changeParameterType(0, Object.class));
+                    mt = h.type();
+                }
+                if (arity > 0) {
+                    MethodHandle[] filters = new MethodHandle[arity];
+                    for (int i = 0; i < arity; i++) {
+                        Class<?> pType = mt.parameterType(prefixCount + i);
+                        filters[i] = buildRequiredArgFilter(params[i], pType, widenRank(i));
+                    }
+                    h = MethodHandles.filterArguments(h, prefixCount, filters);
+                }
+                return h.asType(h.type().changeReturnType(Object.class));
+            }
+            MethodHandle base =
+                    switch (prefixCount) {
+                        case 0 -> INVOKE_POSITIONAL_0.bindTo(this);
+                        case 1 -> INVOKE_POSITIONAL_1.bindTo(this);
+                        default -> INVOKE_POSITIONAL_2.bindTo(this);
+                    };
+            if (arity == 0) {
+                return MethodHandles.insertArguments(base, prefixCount, (Object) Arguments.NONE);
+            }
+            return base.asCollector(Object[].class, arity);
+        }
+    }
+
+    private static MethodHandle buildRequiredArgFilter(
+            String paramName, Class<?> paramType, byte widenRank) {
+        if (paramType.isPrimitive()) {
+            if (paramType == int.class) {
+                return MethodHandles.insertArguments(ADAPT_INT, 0, paramName, widenRank);
+            }
+            if (paramType == double.class) {
+                return MethodHandles.insertArguments(ADAPT_DOUBLE, 0, paramName, widenRank);
+            }
+            if (paramType == long.class) {
+                return MethodHandles.insertArguments(ADAPT_LONG, 0, paramName, widenRank);
+            }
+            if (paramType == boolean.class) {
+                return MethodHandles.insertArguments(ADAPT_BOOL, 0, paramName);
+            }
+            if (paramType == byte.class) {
+                return MethodHandles.insertArguments(ADAPT_BYTE, 0, paramName, widenRank);
+            }
+            if (paramType == short.class) {
+                return MethodHandles.insertArguments(ADAPT_SHORT, 0, paramName, widenRank);
+            }
+            if (paramType == float.class) {
+                return MethodHandles.insertArguments(ADAPT_FLOAT, 0, paramName, widenRank);
+            }
+            if (paramType == char.class) {
+                return MethodHandles.insertArguments(ADAPT_CHAR, 0, paramName);
+            }
+        }
+        MethodHandle f =
+                MethodHandles.insertArguments(ADAPT_REQUIRED_BOXED, 0, paramName, widenRank);
+        return paramType == Object.class
+                ? f
+                : f.asType(MethodType.methodType(paramType, Object.class));
+    }
+
+    /** Dynamic invocation entry for {@link CompiledFunction#invoke}. */
+    public static Object invokeFunction(
+            Meta meta,
+            CompiledFunction self,
+            Object thiz,
+            Object[] args,
+            String[] names,
+            CallSite site) {
+        if (!meta.hasSpec()) {
+            try {
+                return meta.arrayTarget().invokeExact(self, thiz, args, names, site);
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable t) {
+                throw new BabbleException(t.getMessage(), t);
+            }
+        }
+        return invokeSpread(meta, self, thiz, args, names);
+    }
+
+    /** Dynamic invocation entry for {@link CompiledMethod#invoke}. */
+    public static Object invokeMethod(
+            Meta meta, Object thiz, Object[] args, String[] names, CallSite site) {
+        if (!meta.hasSpec()) {
+            try {
+                return meta.arrayTarget().invokeExact(thiz, args, names, site);
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable t) {
+                throw new BabbleException(t.getMessage(), t);
+            }
+        }
+        return invokeSpread(meta, null, thiz, args, names);
+    }
+
+    private static Object invokeSpread(
+            Meta meta, CompiledFunction self, Object thiz, Object[] args, String[] names) {
+        String[] params = meta.params();
+        int count = params.length;
+        int restIndex = meta.restIndex();
+        int kwStart = meta.kwStart();
+        Arguments.Binder binder;
+        if (restIndex >= 0) {
+            binder =
+                    meta.packRest()
+                            ? Arguments.binderPackRest(params, kwStart, restIndex, args, names)
+                            : Arguments.binder(params, kwStart, restIndex, args, names);
+        } else if (kwStart < count) {
+            binder = Arguments.binder(params, kwStart, args, names);
+        } else {
+            binder = Arguments.binder(params, args, names);
+        }
+
+        MethodType mt = meta.target().type();
+        int prefix = meta.prefixCount();
+        int optCount = meta.optionalCount();
+        boolean hasMask = optCount > 0;
+        Object[] fullArgs = new Object[prefix + count + (hasMask ? 1 : 0)];
+        if (prefix == 1) {
+            fullArgs[0] = thiz;
+        } else if (prefix == 2) {
+            fullArgs[0] = self;
+            fullArgs[1] = thiz;
+        }
+
+        long optMask = 0L;
+        int optBit = 0;
+        for (int i = 0; i < count; i++) {
+            Object raw = binder.take(i);
+            Class<?> pType = mt.parameterType(prefix + i);
+            if (meta.isOptional(i)) {
+                if (raw == Arguments.MISSING) {
+                    optMask |= (1L << optBit);
+                    fullArgs[prefix + i] = defaultValue(pType);
+                } else {
+                    fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+                }
+                optBit++;
+            } else {
+                if (raw == Arguments.MISSING) {
+                    throw Arguments.missing(params[i]);
+                }
+                fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+            }
+        }
+        binder.rejectLeftovers();
+        if (hasMask) {
+            fullArgs[prefix + count] = boxMask(optMask, optCount);
+        }
+        try {
+            return meta.spreader().invokeExact(fullArgs);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new BabbleException(t.getMessage(), t);
+        }
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static Object invokePositional0(Meta meta, Object[] args) {
+        return invokePositional(meta, null, null, args);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static Object invokePositional1(Meta meta, Object thiz, Object[] args) {
+        return invokePositional(meta, null, thiz, args);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static Object invokePositional2(
+            Meta meta, CompiledFunction self, Object thiz, Object[] args) {
+        return invokePositional(meta, self, thiz, args);
+    }
+
+    private static Object invokePositional(
+            Meta meta, CompiledFunction self, Object thiz, Object[] args) {
+        String[] params = meta.params();
+        int count = params.length;
+        MethodType mt = meta.target().type();
+        int prefix = meta.prefixCount();
+        int optCount = meta.optionalCount();
+        boolean hasMask = optCount > 0;
+        Object[] fullArgs = new Object[prefix + count + (hasMask ? 1 : 0)];
+        if (prefix == 1) {
+            fullArgs[0] = thiz;
+        } else if (prefix == 2) {
+            fullArgs[0] = self;
+            fullArgs[1] = thiz;
+        }
+        long optMask = 0L;
+        int optBit = 0;
+        for (int i = 0; i < count; i++) {
+            Object raw = i < args.length ? args[i] : Arguments.MISSING;
+            Class<?> pType = mt.parameterType(prefix + i);
+            if (meta.isOptional(i)) {
+                if (raw == Arguments.MISSING) {
+                    optMask |= (1L << optBit);
+                    fullArgs[prefix + i] = defaultValue(pType);
+                } else {
+                    fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+                }
+                optBit++;
+            } else {
+                if (raw == Arguments.MISSING) {
+                    throw Arguments.missing(params[i]);
+                }
+                fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+            }
+        }
+        if (hasMask) {
+            fullArgs[prefix + count] = boxMask(optMask, optCount);
+        }
+        try {
+            return meta.spreader().invokeExact(fullArgs);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new BabbleException(t.getMessage(), t);
+        }
+    }
+
+    private static Object adaptPresent(Object raw, Class<?> pType, byte widenRank) {
+        if (widenRank == 5) {
+            raw = Values.toDouble(raw);
+        } else if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        if (!pType.isPrimitive()) {
+            return raw;
+        }
+        if (pType == int.class) return JavaTypes.unboxInt(raw);
+        if (pType == double.class) return JavaTypes.unboxDouble(raw);
+        if (pType == long.class) return JavaTypes.unboxLong(raw);
+        if (pType == boolean.class) return JavaTypes.unboxBool(raw);
+        if (pType == byte.class) return JavaTypes.unboxByte(raw);
+        if (pType == short.class) return JavaTypes.unboxShort(raw);
+        if (pType == float.class) return JavaTypes.unboxFloat(raw);
+        if (pType == char.class) return JavaTypes.unboxChar(raw);
+        return raw;
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static Object adaptRequiredBoxed(String paramName, byte widenRank, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        if (widenRank == 5) {
+            return Values.toDouble(raw);
+        }
+        if (widenRank >= 0) {
+            return Values.widenNumeric(raw, widenRank);
+        }
+        return raw;
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static int adaptInt(String paramName, byte widenRank, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        return JavaTypes.unboxInt(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static long adaptLong(String paramName, byte widenRank, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        return JavaTypes.unboxLong(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static double adaptDouble(String paramName, byte widenRank, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        if (widenRank == 5) {
+            raw = Values.toDouble(raw);
+        } else if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        return JavaTypes.unboxDouble(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static boolean adaptBool(String paramName, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        return JavaTypes.unboxBool(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static byte adaptByte(String paramName, byte widenRank, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        return JavaTypes.unboxByte(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static short adaptShort(String paramName, byte widenRank, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        return JavaTypes.unboxShort(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static float adaptFloat(String paramName, byte widenRank, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        return JavaTypes.unboxFloat(raw);
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static char adaptChar(String paramName, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        return JavaTypes.unboxChar(raw);
+    }
+
+    static Object boxMask(long mask, int optCount) {
+        if (optCount <= 32) {
+            return Integer.valueOf((int) mask);
+        }
+        return Long.valueOf(mask);
+    }
+
+    static Object defaultValue(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return null;
+        }
+        if (type == int.class) return 0;
+        if (type == double.class) return 0.0d;
+        if (type == long.class) return 0L;
+        if (type == boolean.class) return Boolean.FALSE;
+        if (type == byte.class) return (byte) 0;
+        if (type == short.class) return (short) 0;
+        if (type == float.class) return 0.0f;
+        if (type == char.class) return '\0';
+        return null;
+    }
+}

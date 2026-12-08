@@ -1571,7 +1571,10 @@ final class HirSccpBounds {
                 module.ownExportedFunctions().entrySet()) {
             LoweringTargets.ExportedFunctionTarget t = e.getValue();
             if (t.effects().isPure() && module.className().equals(t.ownerJvmName())) {
-                IntBounds rb = byJvmMethod.get(t.jvmMethodName());
+                IntBounds rb =
+                        t.targetFunctionId() >= 0
+                                ? fnReturnBounds.get(t.targetFunctionId())
+                                : byJvmMethod.get(t.jvmMethodName());
                 if (rb != null && !rb.equals(t.returnBounds())) {
                     if (newExports == null) {
                         newExports = new java.util.LinkedHashMap<>(module.ownExportedFunctions());

@@ -324,7 +324,7 @@ public final class WasmCallEmitter {
             }
         }
         if (fi.hasOptMaskParam) {
-            int mask = binding.specMaskFor(hf.optionalParamBits(), paramCount);
+            int mask = (int) binding.specMaskFor(hf.optionalFlags());
             c.i32Const(mask);
         }
     }

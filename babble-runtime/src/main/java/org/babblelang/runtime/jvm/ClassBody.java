@@ -9,9 +9,5 @@ import org.babblelang.common.CallSite;
 @FunctionalInterface
 public interface ClassBody {
     Object construct(
-            BabbleClass babbleClass,
-            Object instance,
-            Object[] args,
-            String[] names,
-            CallSite site);
+            BabbleClass babbleClass, Object instance, Object[] args, String[] names, CallSite site);
 }

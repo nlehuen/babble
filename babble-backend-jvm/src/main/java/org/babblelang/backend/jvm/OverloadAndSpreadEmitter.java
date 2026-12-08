@@ -221,8 +221,7 @@ final class OverloadAndSpreadEmitter {
         MethodVisitor mv = mc.mv;
         List<HirExpr> ops = m.operands();
         if (mc.constructorClass != null && isAllMethodRefsOf(ops, mc.constructorClass.cls.id())) {
-            String field = emitter.cachedMethodOverloadField(m, mc.constructorClass);
-            mv.visitFieldInsn(GETSTATIC, emitter.className, field, "L" + OVERLOAD_SET + ";");
+            emitter.emitMethodOverloadSetConstant(mv, m, mc.constructorClass);
             mc.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -401,13 +400,19 @@ final class OverloadAndSpreadEmitter {
             if (branch.directFunctionId() >= 0) {
                 HirFunction fn = emitter.module.function(branch.directFunctionId());
                 emitter.ensureFunctionScheduled(fn);
+                boolean captureFree = emitter.captureFreeFunctions.contains(fn.id());
                 int count = fn.params().size();
-                mv.visitVarInsn(ALOAD, calleeLocal);
-                emitOverloadSelectOnStack(
-                        branch.altIndex(), branch.signatureKey(), branch.exactSet());
-                mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
-                mv.visitFieldInsn(
-                        GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
+                if (!captureFree) {
+                    mv.visitVarInsn(ALOAD, calleeLocal);
+                    emitOverloadSelectOnStack(
+                            branch.altIndex(), branch.signatureKey(), branch.exactSet());
+                    mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
+                    mv.visitFieldInsn(
+                            GETSTATIC,
+                            RUNTIME + "Undefined",
+                            "UNBOUND",
+                            "L" + RUNTIME + "Undefined;");
+                }
                 PrimitiveKind[] paramKinds = CallEmitter.paramKindsOf(fn);
                 String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
                 for (int p = 0; p < count; p++) {
@@ -431,18 +436,14 @@ final class OverloadAndSpreadEmitter {
                     }
                 }
                 if (fn.hasOptionalMask()) {
-                    ConstantPool.pushInt(
-                            mv,
-                            binding != null
-                                    ? binding.specMaskFor(fn.optionalParamBits(), count)
-                                    : 0);
+                    CallEmitter.pushSpecMask(mv, binding, fn.optionalFlags());
                 }
                 mc.line(ln);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         emitter.className,
-                        fn.jvmMethodName() + "$spec",
-                        emitter.nominalTypes.functionSpecDescriptor(fn),
+                        fn.jvmMethodName(),
+                        emitter.nominalTypes.functionSpecDescriptor(fn, captureFree),
                         false);
                 emitter.convertStack(fn.returnKind(), joinKind);
             } else {

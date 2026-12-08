@@ -13,6 +13,7 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
@@ -1274,7 +1275,21 @@ final class HirCallLowerer {
     }
 
     private boolean isSpread(TypedCallable fn) {
-        return fn.params().size() <= HirFunction.MAX_SPREAD;
+        int slots = 0;
+        int optCount = 0;
+        for (TypedParam p : fn.params()) {
+            slots += builder.lowering.bindingKind(p.binding()).slots();
+            if (p.defaultValue() != null) {
+                optCount++;
+            }
+        }
+        if (optCount > HirFunction.MAX_OPTIONAL_MASK_PARAMS) {
+            return false;
+        }
+        if (optCount > 0) {
+            slots += optCount <= 32 ? 1 : 2;
+        }
+        return slots <= HirFunction.MAX_TYPED_SLOTS;
     }
 
     private static int methodCallableIdOf(TypedTypeDecl clsDecl, String member) {

@@ -32,8 +32,9 @@ final class JvmPrimitives {
     static final String CALL_SITE = COMMON + "CallSite";
     static final String OP_SITE = COMMON + "OpSite";
     static final String CALLABLE = RUNTIME + "Callable";
+    static final String CALLABLE_HANDLES = RUNTIME + "CallableHandles";
+    static final String CALLABLE_HANDLES_META = RUNTIME + "CallableHandles$Meta";
     static final String COMPILED_FUNCTION = RUNTIME + "CompiledFunction";
-    static final String FUNCTION_BODY = RUNTIME + "FunctionBody";
     static final String ARGUMENTS = RUNTIME + "Arguments";
     static final String BINDER = RUNTIME + "Arguments$Binder";
     static final String ARGUMENTS_VIEW = RUNTIME + "ArgumentsView";
@@ -59,7 +60,6 @@ final class JvmPrimitives {
     static final String CLASSES = RUNTIME + "Classes";
     static final String INSTANCE_FACTORY = RUNTIME + "InstanceFactory";
     static final String COMPILED_METHOD = RUNTIME + "CompiledMethod";
-    static final String METHOD_BODY = RUNTIME + "MethodBody";
     static final String TYPES = RUNTIME + "Types";
     static final String TYPES_TYPE = RUNTIME + "Types$Type";
     static final String VALUES = RUNTIME + "Values";
@@ -105,11 +105,7 @@ final class JvmPrimitives {
                     + CALL_SITE
                     + ";)Ljava/lang/Object;";
     static final String METHOD_DESCRIPTOR =
-            "(L"
-                    + COMPILED_METHOD
-                    + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                    + CALL_SITE
-                    + ";)Ljava/lang/Object;";
+            "([Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;";
 
     static final Handle METAFACTORY =
             new Handle(
@@ -173,46 +169,6 @@ final class JvmPrimitives {
             case CHAR -> "C";
             case NONE -> "Ljava/lang/Object;";
         };
-    }
-
-    static String functionDirectDescriptor(HirFunction fn) {
-        return "(L"
-                + COMPILED_FUNCTION
-                + ";Ljava/lang/Object;L"
-                + BINDER
-                + ";"
-                + "Ljava/lang/Object;".repeat(fn.params().size())
-                + ")Ljava/lang/Object;";
-    }
-
-    static String functionDirectDescriptor(LoweringTargets.FunctionSignature sig) {
-        return "(L"
-                + COMPILED_FUNCTION
-                + ";Ljava/lang/Object;L"
-                + BINDER
-                + ";"
-                + "Ljava/lang/Object;".repeat(sig.parameterKinds().length)
-                + ")Ljava/lang/Object;";
-    }
-
-    static String methodDirectDescriptor(HirFunction fn) {
-        return "(L"
-                + COMPILED_METHOD
-                + ";L"
-                + BINDER
-                + ";"
-                + "Ljava/lang/Object;".repeat(fn.params().size())
-                + ")Ljava/lang/Object;";
-    }
-
-    static String methodDirectDescriptor(LoweringTargets.FunctionSignature sig) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("(L").append(COMPILED_METHOD).append(";L").append(BINDER).append(';');
-        for (int i = 0; i < sig.parameterKinds().length; i++) {
-            sb.append("Ljava/lang/Object;");
-        }
-        sb.append(")Ljava/lang/Object;");
-        return sb.toString();
     }
 
     static String cellClass(PrimitiveKind kind) {
@@ -540,10 +496,6 @@ final class JvmPrimitives {
     // ---------------------------------------------------------------- bridge descriptors &
     // marshaling
 
-    static String bridgeMethodName(String member) {
-        return "bm$" + member;
-    }
-
     static int[] bridgeParamSlots(LoweringTargets.FunctionSignature sig) {
         PrimitiveKind[] kinds = sig.parameterKinds();
         int[] paramSlots = new int[kinds.length];
@@ -576,10 +528,32 @@ final class JvmPrimitives {
         return true;
     }
 
+    private static void emitJumpIfBridgeArgPresent(
+            MethodVisitor m,
+            LoweringTargets.FunctionSignature sig,
+            int maskSlot,
+            int optBit,
+            Label present) {
+        if (sig.isLongOptionalMask()) {
+            m.visitVarInsn(LLOAD, maskSlot);
+            m.visitLdcInsn(1L << optBit);
+            m.visitInsn(LAND);
+            m.visitInsn(LCONST_0);
+            m.visitInsn(LCMP);
+            m.visitJumpInsn(IFEQ, present);
+        } else {
+            m.visitVarInsn(ILOAD, maskSlot);
+            ConstantPool.pushInt(m, 1 << optBit);
+            m.visitInsn(IAND);
+            m.visitJumpInsn(IFEQ, present);
+        }
+    }
+
     static void emitLoadBridgeArgBoxed(
             MethodVisitor m, LoweringTargets.FunctionSignature sig, int[] paramSlots, int index) {
         PrimitiveKind pk = sig.parameterKinds()[index];
-        if (!sig.isOptional(index)) {
+        int optBit = sig.optionalOrdinal(index);
+        if (optBit < 0) {
             loadKindOn(m, pk, paramSlots[index]);
             boxOn(m, pk);
             return;
@@ -587,10 +561,7 @@ final class JvmPrimitives {
         int maskSlot = bridgeMaskSlot(sig);
         Label present = new Label();
         Label done = new Label();
-        m.visitVarInsn(ILOAD, maskSlot);
-        ConstantPool.pushInt(m, 1 << index);
-        m.visitInsn(IAND);
-        m.visitJumpInsn(IFEQ, present);
+        emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
         m.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
         m.visitJumpInsn(GOTO, done);
         m.visitLabel(present);
@@ -601,19 +572,86 @@ final class JvmPrimitives {
 
     static void emitRemapBridgeMask(
             MethodVisitor m,
+            ConstantPool cp,
             LoweringTargets.FunctionSignature sig,
             HirFunction fn,
             int ifaceCount) {
-        if (!fn.hasOptionalMask()) {
+        HirFunction.OptionalMaskKind targetMask = fn.optionalMaskKind();
+        if (targetMask == HirFunction.OptionalMaskKind.NONE) {
             return;
         }
-        if (sig.hasOptionalMask()) {
-            m.visitVarInsn(ILOAD, bridgeMaskSlot(sig));
-            ConstantPool.pushInt(m, fn.optionalParamBits());
-            ConstantPool.pushInt(m, ifaceCount);
-            m.visitMethodInsn(INVOKESTATIC, ARGUMENTS, "remapMask", "(III)I", false);
+        emitRemapOrdinalMask(
+                m,
+                cp,
+                sig.hasOptionalMask(),
+                sig.isLongOptionalMask(),
+                bridgeMaskSlot(sig),
+                sig.optionalParams(),
+                fn.optionalFlags(),
+                targetMask == HirFunction.OptionalMaskKind.LONG,
+                ifaceCount);
+    }
+
+    static void emitRemapSignatureMask(
+            MethodVisitor m,
+            ConstantPool cp,
+            LoweringTargets.FunctionSignature fromSig,
+            LoweringTargets.FunctionSignature toSig,
+            int incomingCount) {
+        if (!toSig.hasOptionalMask()) {
+            return;
+        }
+        emitRemapOrdinalMask(
+                m,
+                cp,
+                fromSig.hasOptionalMask(),
+                fromSig.isLongOptionalMask(),
+                bridgeMaskSlot(fromSig),
+                fromSig.optionalParams(),
+                toSig.optionalParams(),
+                toSig.isLongOptionalMask(),
+                incomingCount);
+    }
+
+    private static void emitRemapOrdinalMask(
+            MethodVisitor m,
+            ConstantPool cp,
+            boolean fromHasMask,
+            boolean fromIsLong,
+            int fromMaskSlot,
+            boolean[] fromOpt,
+            boolean[] toOpt,
+            boolean toIsLong,
+            int incomingCount) {
+        if (!fromHasMask) {
+            long remapped = Arguments.remapOrdinalMask(0L, fromOpt, toOpt, incomingCount);
+            if (toIsLong) {
+                ConstantPool.pushLong(m, remapped);
+            } else {
+                ConstantPool.pushInt(m, (int) remapped);
+            }
+            return;
+        }
+        if (incomingCount == toOpt.length && java.util.Arrays.equals(fromOpt, toOpt)) {
+            m.visitVarInsn(fromIsLong ? LLOAD : ILOAD, fromMaskSlot);
+            if (fromIsLong != toIsLong) {
+                m.visitInsn(fromIsLong ? L2I : I2L);
+            }
+            return;
+        }
+        if (fromIsLong) {
+            m.visitVarInsn(LLOAD, fromMaskSlot);
         } else {
-            ConstantPool.pushInt(m, Arguments.remapMask(0, fn.optionalParamBits(), ifaceCount));
+            m.visitVarInsn(ILOAD, fromMaskSlot);
+            m.visitInsn(I2L);
+        }
+        cp.emitBooleanArray(m, fromOpt);
+        cp.emitBooleanArray(m, toOpt);
+        ConstantPool.pushInt(m, incomingCount);
+        if (toIsLong) {
+            m.visitMethodInsn(INVOKESTATIC, ARGUMENTS, "remapOrdinalMask", "(J[Z[ZI)J", false);
+        } else {
+            m.visitMethodInsn(INVOKESTATIC, ARGUMENTS, "remapOrdinalMaskInt", "(J[Z[ZI)I", false);
         }
     }
 
@@ -625,8 +663,9 @@ final class JvmPrimitives {
             PrimitiveKind toK,
             int widenRank) {
         PrimitiveKind fromK = sig.parameterKinds()[index];
+        int optBit = sig.optionalOrdinal(index);
         boolean needsNullGuard =
-                sig.isOptional(index)
+                optBit >= 0
                         && fromK == PrimitiveKind.NONE
                         && (toK != PrimitiveKind.NONE || widenRank >= 0);
         if (!needsNullGuard) {
@@ -640,10 +679,7 @@ final class JvmPrimitives {
         int maskSlot = bridgeMaskSlot(sig);
         Label present = new Label();
         Label done = new Label();
-        m.visitVarInsn(ILOAD, maskSlot);
-        ConstantPool.pushInt(m, 1 << index);
-        m.visitInsn(IAND);
-        m.visitJumpInsn(IFEQ, present);
+        emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
         emitDefaultValueOn(m, toK);
         m.visitJumpInsn(GOTO, done);
         m.visitLabel(present);

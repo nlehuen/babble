@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.JvmMethodNames;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
@@ -84,15 +85,15 @@ final class InterfaceGen {
         for (LoweringTargets.MemberSpec spec : hierarchy.interfaceMembers().values()) {
             if (spec.callable() && spec.declaredSignature() != null) {
                 LoweringTargets.FunctionSignature sig = spec.declaredSignature();
-                String mName = bridgeMethodName(spec.name());
+                String mName = JvmMethodNames.interfaceBaseMethodName(spec.name(), sig);
                 String desc = emitter.nominalTypes.bridgeDescriptor(sig);
                 emitted.add(mName + desc);
                 if (!spec.hasDefault()) {
                     writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
                             .visitEnd();
                 } else {
-                    MethodVisitor m =
-                            writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, mName, desc, null, null);
+                    MethodVisitor m = writer.visitMethod(ACC_PUBLIC, mName, desc, null, null);
+                    markGenerated(m);
                     m.visitCode();
                     emitOwnDefaultInvoke(
                             m,
@@ -106,18 +107,22 @@ final class InterfaceGen {
                 }
             } else if (spec.isOverloaded()) {
                 List<LoweringTargets.FunctionSignature> sigs = spec.overloadSignatures();
+                List<String> mNames =
+                        JvmMethodNames.resolveInterfaceOverloadMethodNames(spec.name(), sigs);
                 for (int k = 0; k < sigs.size(); k++) {
                     LoweringTargets.FunctionSignature sig = sigs.get(k);
-                    String mName = bridgeMethodName(spec.name() + "$" + k);
+                    String mName = mNames.get(k);
                     String desc = emitter.nominalTypes.bridgeDescriptor(sig);
-                    emitted.add(mName + desc);
+                    if (!emitted.add(mName + desc)) {
+                        mName = JvmMethodNames.interfaceBaseMethodName(spec.name(), sig) + "$" + k;
+                        emitted.add(mName + desc);
+                    }
                     if (!spec.hasDefault()) {
                         writer.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, mName, desc, null, null)
                                 .visitEnd();
                     } else {
-                        MethodVisitor m =
-                                writer.visitMethod(
-                                        ACC_PUBLIC | ACC_SYNTHETIC, mName, desc, null, null);
+                        MethodVisitor m = writer.visitMethod(ACC_PUBLIC, mName, desc, null, null);
+                        markGenerated(m);
                         m.visitCode();
                         emitOwnDefaultInvoke(
                                 m,
@@ -136,7 +141,7 @@ final class InterfaceGen {
         Map<String, BridgeHelpers.AncestorMethod> ancestors =
                 emitter.bridges.collectAncestorMethods(hierarchy);
         for (BridgeHelpers.AncestorMethod anc : ancestors.values()) {
-            String mName = bridgeMethodName(anc.bridgeKey());
+            String mName = anc.jvmMethodName();
             if (emitted.contains(mName + anc.descriptor())) {
                 continue;
             }
@@ -145,7 +150,7 @@ final class InterfaceGen {
                 emitted.add(mName + anc.descriptor());
                 if (!ownSpec.hasDefault()) {
                     writer.visitMethod(
-                                    ACC_PUBLIC | ACC_ABSTRACT | ACC_SYNTHETIC,
+                                    ACC_PUBLIC | ACC_ABSTRACT | ACC_SYNTHETIC | ACC_BRIDGE,
                                     mName,
                                     anc.descriptor(),
                                     null,
@@ -154,7 +159,7 @@ final class InterfaceGen {
                 } else if (ownSpec.isOverloaded()) {
                     MethodVisitor m =
                             writer.visitMethod(
-                                    ACC_PUBLIC | ACC_SYNTHETIC,
+                                    ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
                                     mName,
                                     anc.descriptor(),
                                     null,
@@ -178,7 +183,7 @@ final class InterfaceGen {
                 } else {
                     MethodVisitor m =
                             writer.visitMethod(
-                                    ACC_PUBLIC | ACC_SYNTHETIC,
+                                    ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
                                     mName,
                                     anc.descriptor(),
                                     null,
@@ -202,17 +207,16 @@ final class InterfaceGen {
                                     -1,
                                     writer);
                         }
-                        if (ownSig.hasOptionalMask()) {
-                            if (anc.signature().hasOptionalMask()) {
-                                m.visitVarInsn(ILOAD, bridgeMaskSlot(anc.signature()));
-                            } else {
-                                m.visitInsn(ICONST_0);
-                            }
-                        }
+                        emitRemapSignatureMask(
+                                m,
+                                emitter.constantPool,
+                                anc.signature(),
+                                ownSig,
+                                anc.signature().parameterKinds().length);
                         m.visitMethodInsn(
                                 INVOKEINTERFACE,
                                 name,
-                                bridgeMethodName(anc.memberName()),
+                                JvmMethodNames.interfaceBaseMethodName(anc.memberName(), ownSig),
                                 emitter.nominalTypes.bridgeDescriptor(ownSig),
                                 true);
                         JvmNominalTypes.emitAdaptKindAndRef(
@@ -264,7 +268,7 @@ final class InterfaceGen {
                     emitted.add(mName + anc.descriptor());
                     MethodVisitor m =
                             writer.visitMethod(
-                                    ACC_PUBLIC | ACC_SYNTHETIC,
+                                    ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
                                     mName,
                                     anc.descriptor(),
                                     null,
@@ -296,13 +300,15 @@ final class InterfaceGen {
                 continue;
             }
             String uName =
-                    bridgeMethodName(spec.name() + LoweringTargets.UnboxedCompanionSpec.SUFFIX);
+                    JvmMethodNames.interfaceBaseMethodName(spec.name(), comp.unboxedSignature())
+                            + LoweringTargets.UnboxedCompanionSpec.SUFFIX;
             String uDesc = emitter.nominalTypes.bridgeDescriptor(comp.unboxedSignature());
             if (!emitted.add(uName + uDesc)) {
                 continue;
             }
             MethodVisitor m =
-                    writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, uName, uDesc, null, null);
+                    writer.visitMethod(
+                            ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE, uName, uDesc, null, null);
             m.visitCode();
             emitter.bridges.emitUnboxedToBoxedForwarderBody(
                     m, writer, name, true, spec.name(), spec.declaredSignature(), comp);
@@ -312,7 +318,7 @@ final class InterfaceGen {
         Map<String, BridgeHelpers.AncestorUnboxedMethod> unboxedAncestors =
                 emitter.bridges.collectAncestorUnboxedMethods(hierarchy);
         for (BridgeHelpers.AncestorUnboxedMethod uAnc : unboxedAncestors.values()) {
-            String uName = bridgeMethodName(uAnc.bridgeKey());
+            String uName = uAnc.jvmMethodName();
             if (emitted.contains(uName + uAnc.descriptor())) {
                 continue;
             }
@@ -324,7 +330,11 @@ final class InterfaceGen {
                 emitted.add(uName + uAnc.descriptor());
                 MethodVisitor m =
                         writer.visitMethod(
-                                ACC_PUBLIC | ACC_SYNTHETIC, uName, uAnc.descriptor(), null, null);
+                                ACC_PUBLIC | ACC_SYNTHETIC | ACC_BRIDGE,
+                                uName,
+                                uAnc.descriptor(),
+                                null,
+                                null);
                 m.visitCode();
                 emitter.bridges.emitUnboxedToBoxedForwarderBody(
                         m,
@@ -397,12 +407,13 @@ final class InterfaceGen {
             for (int i = ifaceCount; i < fnCount; i++) {
                 emitDefaultValueOn(m, params.get(i).kind());
             }
-            emitRemapBridgeMask(m, sig, fn, ifaceCount);
+            emitRemapBridgeMask(m, emitter.constantPool, sig, fn, ifaceCount);
             m.visitMethodInsn(
                     INVOKESTATIC,
                     emitter.className,
-                    fn.jvmMethodName() + "$spec",
-                    emitter.nominalTypes.functionSpecDescriptor(fn),
+                    fn.jvmMethodName(),
+                    emitter.nominalTypes.functionSpecDescriptor(
+                            fn, emitter.captureFreeFunctions.contains(fn.id())),
                     false);
             JvmNominalTypes.emitAdaptKindAndRef(
                     m,

@@ -1230,7 +1230,8 @@ public final class WasmProgramLinker {
             closureType = ts.addClosureType("M" + modInfo.index + "_Clos_" + fn.id(), capTypes);
         }
 
-        boolean hasOptMask = fn.hasOptionalMask();
+        boolean hasOptMask =
+                fn.optionalMaskKind() == org.babblelang.ir.hir.HirFunction.OptionalMaskKind.INT;
         int optCount = 0;
         for (HirParam p : fn.params()) {
             if (p.defaultValue() != null) optCount++;

@@ -63,7 +63,10 @@ public interface PlatformRuntime {
         return ScriptRuntime.enterThreadLocal(rt);
     }
 
-    /** Restores the ambient {@link ScriptRuntime} previously returned by {@link #enterScriptRuntime}. */
+    /**
+     * Restores the ambient {@link ScriptRuntime} previously returned by {@link
+     * #enterScriptRuntime}.
+     */
     default void restoreScriptRuntime(ScriptRuntime previous) {
         ScriptRuntime.restoreThreadLocal(previous);
     }

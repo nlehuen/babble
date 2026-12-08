@@ -677,9 +677,9 @@ public class JacocoCoverageAccuracyTestCase {
         List<String> counterMethods =
                 counterCls.getMethods().stream().map(IMethodCoverage::getName).sorted().toList();
         Assertions.assertEquals(
-                List.of("m$add$spec"),
+                List.of("add"),
                 counterMethods,
-                "Counter should expose only user method m$add$spec to JaCoCo");
+                "Counter should expose only user method add to JaCoCo");
         assertLineStatus(sf, 9, ICounter.FULLY_COVERED);
         assertLineStatus(sf, 10, ICounter.FULLY_COVERED);
 
@@ -725,9 +725,9 @@ public class JacocoCoverageAccuracyTestCase {
         List<String> vec2Methods =
                 vec2Cls.getMethods().stream().map(IMethodCoverage::getName).sorted().toList();
         Assertions.assertEquals(
-                List.of("m$norm2$spec", "m$unused$spec"),
+                List.of("norm2", "unused"),
                 vec2Methods,
-                "Vec2 should expose only user methods m$norm2$spec and m$unused$spec to JaCoCo");
+                "Vec2 should expose only user methods norm2 and unused to JaCoCo");
         IClassCoverage scriptCls =
                 classes.stream()
                         .filter(c -> c.getName().endsWith("types_and_params$ba"))

@@ -115,7 +115,7 @@ public class Rm003P1AnalysisTestCase {
     @Test
     public void testTypeHierarchyInfoAndMemberSpecs() throws Exception {
         StringBuilder hugeParams = new StringBuilder();
-        for (int i = 0; i < 205; i++) {
+        for (int i = 0; i < 245; i++) {
             if (i > 0) {
                 hugeParams.append(", ");
             }
@@ -194,7 +194,7 @@ public class Rm003P1AnalysisTestCase {
                 PrimitiveKind.NONE,
                 box.interfaceMembers().get("get").declaredSignature().returnKind());
 
-        // >200 slots leaves declaredSignature null while preserving callable=true.
+        // >240 slots leaves declaredSignature null while preserving callable=true.
         LoweringTargets.MemberSpec bigSpec = huge.interfaceMembers().get("big");
         Assertions.assertTrue(bigSpec.callable());
         Assertions.assertNull(bigSpec.declaredSignature());

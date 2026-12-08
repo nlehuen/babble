@@ -207,8 +207,7 @@ final class UnboxedBorrowSpecializer {
         List<HirParam> params = fn.params();
         Map<Integer, RecordLayout> borrowVarLayouts = new HashMap<>();
         RecordLayout[] result = new RecordLayout[params.size()];
-        int totalFlattened = 0;
-        int totalSlots = 3; // self, this, rt
+        int totalSlots = 2; // self, this
         boolean anyFlattened = false;
 
         for (int i = 0; i < params.size(); i++) {
@@ -224,17 +223,15 @@ final class UnboxedBorrowSpecializer {
             if (layout != null) {
                 result[i] = layout;
                 borrowVarLayouts.put(p.var().id(), layout);
-                totalFlattened += layout.fieldCount();
                 for (PrimitiveKind fk : layout.paramKinds()) {
                     totalSlots += fk.slots();
                 }
                 anyFlattened = true;
             } else {
-                totalFlattened++;
                 totalSlots += p.kind().slots();
             }
         }
-        if (!anyFlattened || totalFlattened > HirFunction.MAX_SPREAD || totalSlots > 250) {
+        if (!anyFlattened || totalSlots > HirFunction.MAX_TYPED_SLOTS) {
             return null;
         }
 
@@ -245,8 +242,7 @@ final class UnboxedBorrowSpecializer {
         }
         if (!disqualified.isEmpty()) {
             anyFlattened = false;
-            totalFlattened = 0;
-            totalSlots = 3;
+            totalSlots = 2;
             for (int i = 0; i < params.size(); i++) {
                 HirParam p = params.get(i);
                 if (result[i] != null && disqualified.contains(p.var().id())) {
@@ -254,16 +250,14 @@ final class UnboxedBorrowSpecializer {
                 }
                 if (result[i] != null) {
                     anyFlattened = true;
-                    totalFlattened += result[i].fieldCount();
                     for (PrimitiveKind fk : result[i].paramKinds()) {
                         totalSlots += fk.slots();
                     }
                 } else {
-                    totalFlattened++;
                     totalSlots += p.kind().slots();
                 }
             }
-            if (!anyFlattened || totalFlattened > HirFunction.MAX_SPREAD || totalSlots > 250) {
+            if (!anyFlattened || totalSlots > HirFunction.MAX_TYPED_SLOTS) {
                 return null;
             }
         }
@@ -502,7 +496,8 @@ final class UnboxedBorrowSpecializer {
                 newBody,
                 orig.line(),
                 orig.sourceModule(),
-                orig.returnNominalDescriptor());
+                orig.returnNominalDescriptor(),
+                false);
     }
 
     private static List<HirVar> remapVarList(

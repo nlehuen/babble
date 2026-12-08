@@ -21,9 +21,8 @@ import org.objectweb.asm.MethodVisitor;
  */
 final class JvmNominalTypes {
     private static final String FN_SPEC_PREFIX = "(L" + COMPILED_FUNCTION + ";Ljava/lang/Object;";
-    private static final String METHOD_SPEC_PREFIX = "(L" + COMPILED_METHOD + ";";
     private static final String FAST_FACTORY_PREFIX = "(L" + BABBLE_CLASS + ";";
-    private static final String BRIDGE_PREFIX = "(";
+    private static final String PLAIN_PREFIX = "(";
 
     private final Map<String, String> allClassJvmNames;
     private final Map<String, String> allInterfaceJvmNames;
@@ -124,54 +123,51 @@ final class JvmNominalTypes {
         return resolveParamOrReturnDesc(sig.returnKind(), sig.returnJvmDescriptor());
     }
 
-    String functionSpecDescriptor(HirFunction fn) {
-        StringBuilder sb = new StringBuilder(FN_SPEC_PREFIX);
+    String functionSpecDescriptor(HirFunction fn, boolean captureFreeStatic) {
+        StringBuilder sb = new StringBuilder(captureFreeStatic ? PLAIN_PREFIX : FN_SPEC_PREFIX);
         for (HirParam param : fn.params()) {
             sb.append(resolveParamOrReturnDesc(param.kind(), param.nominalDescriptor()));
         }
-        if (fn.hasOptionalMask()) {
-            sb.append('I');
-        }
+        appendOptionalMask(sb, fn.optionalMaskKind());
         sb.append(')').append(resolvedReturnDesc(fn));
         return sb.toString();
     }
 
-    String functionSpecDescriptor(LoweringTargets.FunctionSignature sig) {
-        StringBuilder sb = new StringBuilder(FN_SPEC_PREFIX);
+    String functionSpecDescriptor(
+            LoweringTargets.FunctionSignature sig, boolean captureFreeStatic) {
+        StringBuilder sb = new StringBuilder(captureFreeStatic ? PLAIN_PREFIX : FN_SPEC_PREFIX);
         PrimitiveKind[] kinds = sig.parameterKinds();
         for (int i = 0; i < kinds.length; i++) {
             sb.append(resolveParamOrReturnDesc(kinds[i], sig.parameterJvmDescriptor(i)));
         }
         if (sig.hasOptionalMask()) {
-            sb.append('I');
+            sb.append(sig.isLongOptionalMask() ? 'J' : 'I');
         }
         sb.append(')').append(resolvedReturnDesc(sig));
         return sb.toString();
     }
 
     String methodSpecDescriptor(HirFunction fn) {
-        StringBuilder sb = new StringBuilder(METHOD_SPEC_PREFIX);
+        StringBuilder sb = new StringBuilder(PLAIN_PREFIX);
         for (HirParam param : fn.params()) {
             sb.append(resolveParamOrReturnDesc(param.kind(), param.nominalDescriptor()));
         }
-        if (fn.hasOptionalMask()) {
-            sb.append('I');
-        }
+        appendOptionalMask(sb, fn.optionalMaskKind());
         sb.append(')').append(resolvedReturnDesc(fn));
         return sb.toString();
     }
 
     String methodSpecDescriptor(LoweringTargets.FunctionSignature sig) {
-        StringBuilder sb = new StringBuilder(METHOD_SPEC_PREFIX);
-        PrimitiveKind[] kinds = sig.parameterKinds();
-        for (int i = 0; i < kinds.length; i++) {
-            sb.append(resolveParamOrReturnDesc(kinds[i], sig.parameterJvmDescriptor(i)));
-        }
-        if (sig.hasOptionalMask()) {
+        return bridgeDescriptor(sig);
+    }
+
+    private static void appendOptionalMask(
+            StringBuilder sb, HirFunction.OptionalMaskKind maskKind) {
+        if (maskKind == HirFunction.OptionalMaskKind.INT) {
             sb.append('I');
+        } else if (maskKind == HirFunction.OptionalMaskKind.LONG) {
+            sb.append('J');
         }
-        sb.append(')').append(resolvedReturnDesc(sig));
-        return sb.toString();
     }
 
     String fastRecordFactoryDescriptor(
@@ -204,13 +200,13 @@ final class JvmNominalTypes {
     }
 
     String bridgeDescriptor(LoweringTargets.FunctionSignature sig) {
-        StringBuilder sb = new StringBuilder(BRIDGE_PREFIX);
+        StringBuilder sb = new StringBuilder(PLAIN_PREFIX);
         PrimitiveKind[] kinds = sig.parameterKinds();
         for (int i = 0; i < kinds.length; i++) {
             sb.append(resolveParamOrReturnDesc(kinds[i], sig.parameterJvmDescriptor(i)));
         }
         if (sig.hasOptionalMask()) {
-            sb.append('I');
+            sb.append(sig.isLongOptionalMask() ? 'J' : 'I');
         }
         sb.append(')').append(resolvedReturnDesc(sig));
         return sb.toString();

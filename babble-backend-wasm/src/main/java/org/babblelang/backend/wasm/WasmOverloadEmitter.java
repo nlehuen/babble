@@ -548,10 +548,7 @@ final class WasmOverloadEmitter {
                 }
                 if (fi.hasOptMaskParam) {
                     int mask =
-                            binding != null
-                                    ? binding.specMaskFor(
-                                            fi.hir.optionalParamBits(), fi.hir.params().size())
-                                    : 0;
+                            binding != null ? (int) binding.specMaskFor(fi.hir.optionalFlags()) : 0;
                     c.i32Const(mask);
                 }
                 c.call(fi.directFuncIdx);

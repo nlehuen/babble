@@ -84,11 +84,15 @@ class HirVerifierTestCase {
                 0,
                 -1,
                 -1,
+                -1,
                 PrimitiveKind.INT,
                 0,
                 EffectSet.EMPTY,
                 body,
-                1);
+                1,
+                null,
+                "I",
+                false);
     }
 
     @Test

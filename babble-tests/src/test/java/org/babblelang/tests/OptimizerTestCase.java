@@ -226,8 +226,8 @@ public class OptimizerTestCase {
         Files.writeString(
                 dir.resolve("main.ba"),
                 "def m = import(\"math.ba\")\n"
-                        + "def calc = fn (n: int): int -> ( m.sq(n) + 1 )\n"
-                        + "def calcBig = fn (n: int): int -> ( m.bigSq(n) + 1 )\n"
+                        + "export def calc = fn (n: int): int -> ( m.sq(n) + 1 )\n"
+                        + "export def calcBig = fn (n: int): int -> ( m.bigSq(n) + 1 )\n"
                         + "println(calc(7) + calcBig(7))\n",
                 StandardCharsets.UTF_8);
 
@@ -242,25 +242,24 @@ public class OptimizerTestCase {
         Assertions.assertEquals("100", runJar(jarO0));
         Assertions.assertEquals("100", runJar(jarO1));
 
-        // At -O0, both calls emit direct INVOKESTATIC to math$ba's $spec entry points (no Bootstrap
+        // At -O0, both calls emit direct INVOKESTATIC to math$ba's typed entry points (no Bootstrap
         // indy).
-        List<String> o0Calls = findCallsInMethod(jarO0, "fn$0$calc$spec");
+        List<String> o0Calls = findCallsInMethod(jarO0, "fn$0$calc");
         Assertions.assertTrue(
-                o0Calls.stream().anyMatch(c -> c.endsWith(".fn$0$sq$spec")),
+                o0Calls.stream().anyMatch(c -> c.endsWith(".fn$0$sq")),
                 "m.sq(n) should lower to direct INVOKESTATIC at -O0, found calls: " + o0Calls);
 
         // At -O1, small m.sq(n) is inlined (no call to sq or Module.exportAt), while non-inlineable
-        // m.bigSq(n)
-        // stays a direct INVOKESTATIC to fn$1$bigSq$spec.
-        List<String> o1Calls = findCallsInMethod(jarO1, "fn$0$calc$spec");
+        // m.bigSq(n) stays a direct INVOKESTATIC to fn$1$bigSq.
+        List<String> o1Calls = findCallsInMethod(jarO1, "fn$0$calc");
         Assertions.assertTrue(
                 o1Calls.stream()
                         .noneMatch(c ->
                                 c.contains("sq") || c.contains("exportAt") || c.contains("apply")),
                 "m.sq(n) should be inlined cleanly at -O1, found calls: " + o1Calls);
-        List<String> o1BigCalls = findCallsInMethod(jarO1, "fn$1$calcBig$spec");
+        List<String> o1BigCalls = findCallsInMethod(jarO1, "fn$1$calcBig");
         Assertions.assertTrue(
-                o1BigCalls.stream().anyMatch(c -> c.endsWith(".fn$1$bigSq$spec")),
+                o1BigCalls.stream().anyMatch(c -> c.endsWith(".fn$1$bigSq")),
                 "non-inlineable m.bigSq(n) should use direct INVOKESTATIC at -O1, found calls: "
                         + o1BigCalls);
 
@@ -277,15 +276,15 @@ public class OptimizerTestCase {
                 (org.babblelang.backend.jvm.CompiledBabbleScript)
                         engine.compile(Files.readString(dir.resolve("main.ba")));
         byte[] mainBytes = compiled.getClassBytes();
-        List<String> jitSqCalls = findCallsInClassBytes(mainBytes, "fn$0$calc$spec");
+        List<String> jitSqCalls = findCallsInClassBytes(mainBytes, "fn$0$calc");
         Assertions.assertTrue(
                 jitSqCalls.stream()
                         .noneMatch(c ->
                                 c.contains("sq") || c.contains("exportAt") || c.contains("apply")),
                 "m.sq(n) should inline in BabbleScriptEngine -O1 too, found calls: " + jitSqCalls);
-        List<String> jitBigCalls = findCallsInClassBytes(mainBytes, "fn$1$calcBig$spec");
+        List<String> jitBigCalls = findCallsInClassBytes(mainBytes, "fn$1$calcBig");
         Assertions.assertTrue(
-                jitBigCalls.stream().anyMatch(c -> c.endsWith(".fn$1$bigSq$spec")),
+                jitBigCalls.stream().anyMatch(c -> c.endsWith(".fn$1$bigSq")),
                 "m.bigSq(n) should lower to direct INVOKESTATIC in BabbleScriptEngine -O1, found calls: "
                         + jitBigCalls);
     }
@@ -409,7 +408,7 @@ public class OptimizerTestCase {
         new ClassReader(bytes).accept(cn, 0);
         MethodNode calc =
                 cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$2$calc$spec"))
+                        .filter(m -> m.name.equals("fn$2$calc"))
                         .findFirst()
                         .orElseThrow();
         List<String> calls = new ArrayList<>();
@@ -419,8 +418,8 @@ public class OptimizerTestCase {
             }
         }
         Assertions.assertTrue(
-                calls.stream().noneMatch(c -> c.endsWith("$spec")),
-                "Expected resolved overload alternative to be inlined into calc$spec, got calls: "
+                calls.isEmpty(),
+                "Expected resolved overload alternative to be inlined into calc, got calls: "
                         + calls);
     }
 
@@ -438,10 +437,7 @@ public class OptimizerTestCase {
         new ClassReader(((org.babblelang.backend.jvm.CompiledBabbleScript) cs).getClassBytes())
                 .accept(cn, 0);
         MethodNode fMethod =
-                cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$0$f$spec"))
-                        .findFirst()
-                        .orElseThrow();
+                cn.methods.stream().filter(m -> m.name.equals("fn$0$f")).findFirst().orElseThrow();
         Assertions.assertTrue(
                 fMethod.tryCatchBlocks.isEmpty(),
                 "Expected -O1 HirDcePass to eliminate dead catch on pure nothrow try, got "
@@ -478,7 +474,7 @@ public class OptimizerTestCase {
                 .accept(cn3, 0);
         MethodNode wrapped =
                 cn3.methods.stream()
-                        .filter(m -> m.name.equals("fn$1$wrapped$spec"))
+                        .filter(m -> m.name.equals("fn$1$wrapped"))
                         .findFirst()
                         .orElseThrow();
         List<String> wrappedCalls = new ArrayList<>();
@@ -488,7 +484,7 @@ public class OptimizerTestCase {
             }
         }
         Assertions.assertTrue(
-                wrappedCalls.stream().noneMatch(c -> c.contains("inc$spec")),
+                wrappedCalls.stream().noneMatch(c -> c.contains("inc")),
                 "Expected helper inc to be inlined into try body, got: " + wrappedCalls);
     }
 
@@ -526,7 +522,7 @@ public class OptimizerTestCase {
         new ClassReader(cs.getClassBytes()).accept(cn, 0);
         MethodNode run =
                 cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$0$run$spec"))
+                        .filter(m -> m.name.equals("fn$0$run"))
                         .findFirst()
                         .orElseThrow();
         List<String> calls = new ArrayList<>();
@@ -588,11 +584,11 @@ public class OptimizerTestCase {
         new ClassReader(cs.getClassBytes()).accept(cn, 0);
         MethodNode unboxed =
                 cn.methods.stream()
-                        .filter(m -> m.name.endsWith("$unboxed$spec"))
+                        .filter(m -> m.name.endsWith("$unboxed"))
                         .findFirst()
                         .orElseThrow(() ->
                                 new AssertionError(
-                                        "Expected $unboxed$spec method, got: "
+                                        "Expected $unboxed method, got: "
                                                 + cn.methods.stream()
                                                         .map(m -> m.name + m.desc)
                                                         .toList()));
@@ -602,7 +598,7 @@ public class OptimizerTestCase {
 
         MethodNode run =
                 cn.methods.stream()
-                        .filter(m -> m.name.equals("fn$1$run$spec"))
+                        .filter(m -> m.name.equals("fn$1$run"))
                         .findFirst()
                         .orElseThrow();
         List<String> runCalls = new ArrayList<>();
@@ -612,8 +608,8 @@ public class OptimizerTestCase {
             }
         }
         Assertions.assertTrue(
-                runCalls.stream().anyMatch(c -> c.endsWith("$unboxed$spec")),
-                "Expected run to call $unboxed$spec, got: " + runCalls);
+                runCalls.stream().anyMatch(c -> c.endsWith("$unboxed")),
+                "Expected run to call $unboxed, got: " + runCalls);
         Assertions.assertTrue(
                 runCalls.stream().noneMatch(c -> c.endsWith(".$new")),
                 "Expected zero Vec3.$new allocations in run, got: " + runCalls);
@@ -670,19 +666,19 @@ public class OptimizerTestCase {
         ClassNode cn = new ClassNode();
         new ClassReader(cs.getClassBytes()).accept(cn, 0);
 
-        List<String> listCalls = methodCalls(cn, "fn$0$reuseList$spec");
+        List<String> listCalls = methodCalls(cn, "fn$0$reuseList");
         Assertions.assertTrue(
                 listCalls.contains("org/babblelang/runtime/jvm/CoreCollections.listReuseOrCopy"),
                 "Expected listReuseOrCopy in reuseList, got: " + listCalls);
-        List<String> setCalls = methodCalls(cn, "fn$1$reuseSet$spec");
+        List<String> setCalls = methodCalls(cn, "fn$1$reuseSet");
         Assertions.assertTrue(
                 setCalls.contains("org/babblelang/runtime/jvm/CoreCollections.setReuseOrCopy"),
                 "Expected setReuseOrCopy in reuseSet, got: " + setCalls);
-        List<String> mapCalls = methodCalls(cn, "fn$2$reuseMap$spec");
+        List<String> mapCalls = methodCalls(cn, "fn$2$reuseMap");
         Assertions.assertTrue(
                 mapCalls.contains("org/babblelang/runtime/jvm/CoreCollections.mapReuseOrCopy"),
                 "Expected mapReuseOrCopy in reuseMap, got: " + mapCalls);
-        List<String> holderCalls = methodCalls(cn, "fn$3$bumpHolder$spec");
+        List<String> holderCalls = methodCalls(cn, "fn$3$bumpHolder");
         Assertions.assertTrue(
                 holderCalls.stream().noneMatch(c -> c.endsWith(".$new")),
                 "Expected in-place RecordReuse (no $new) in bumpHolder, got: " + holderCalls);
@@ -719,13 +715,11 @@ public class OptimizerTestCase {
         Babblec.compile(
                 dir.resolve("main.ba"), dir, jar, new javax.script.SimpleScriptContext(), 1);
         Assertions.assertEquals("57.5", runJar(jar));
-        List<String> calls = findCallsInMethod(jar, "fn$0$calc$spec");
+        List<String> calls = findCallsInMethod(jar, "fn$0$calc");
         Assertions.assertTrue(
                 calls.stream()
                         .noneMatch(c ->
-                                c.endsWith(".$new")
-                                        || c.contains(".m$plus")
-                                        || c.contains(".m$dot")),
+                                c.endsWith(".$new") || c.contains(".plus") || c.contains(".dot")),
                 "Expected cross-module Vec3 methods to inline & scalar-replace in AOT jar, got: "
                         + calls);
     }
@@ -776,7 +770,7 @@ public class OptimizerTestCase {
         Assertions.assertEquals(45.5, ((Number) res).doubleValue(), 1e-9);
         ClassNode cn = new ClassNode();
         new ClassReader(cs.getClassBytes()).accept(cn, 0);
-        List<String> calls = methodCalls(cn, "fn$0$f$spec");
+        List<String> calls = methodCalls(cn, "fn$0$f");
         long absCalls = calls.stream().filter(c -> c.equals("java/lang/Math.abs")).count();
         Assertions.assertEquals(
                 1,
@@ -836,9 +830,9 @@ public class OptimizerTestCase {
         new ClassReader(cs.getClassBytes()).accept(cn, 0);
         MethodNode mn =
                 cn.methods.stream()
-                        .filter(m -> m.name.endsWith("$run$spec"))
+                        .filter(m -> m.name.endsWith("$run"))
                         .findFirst()
-                        .orElseThrow(() -> new AssertionError("Missing $run$spec method"));
+                        .orElseThrow(() -> new AssertionError("Missing $run method"));
         List<String> calls = new ArrayList<>();
         int typedCalls = 0;
         for (var insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
@@ -849,7 +843,7 @@ public class OptimizerTestCase {
                 typedCalls++;
             }
         }
-        Assertions.assertEquals(3, typedCalls, "Expected 3 typedCall sites in $run$spec");
+        Assertions.assertEquals(3, typedCalls, "Expected 3 typedCall sites in $run");
         Assertions.assertTrue(
                 calls.stream()
                         .noneMatch(c ->
@@ -896,7 +890,7 @@ public class OptimizerTestCase {
         new ClassReader(cs1.getClassBytes()).accept(cn1, 0);
         MethodNode mn1 =
                 cn1.methods.stream()
-                        .filter(m -> m.name.endsWith("$kernel$spec"))
+                        .filter(m -> m.name.endsWith("$kernel"))
                         .findFirst()
                         .orElseThrow();
 
@@ -904,7 +898,7 @@ public class OptimizerTestCase {
         new ClassReader(cs2.getClassBytes()).accept(cn2, 0);
         MethodNode mn2 =
                 cn2.methods.stream()
-                        .filter(m -> m.name.endsWith("$kernel$spec"))
+                        .filter(m -> m.name.endsWith("$kernel"))
                         .findFirst()
                         .orElseThrow();
 
@@ -963,7 +957,7 @@ public class OptimizerTestCase {
         String unboxBoxMethod =
                 cn.methods.stream()
                         .map(m -> m.name)
-                        .filter(n -> n.endsWith("$unboxBox$spec"))
+                        .filter(n -> n.endsWith("$unboxBox"))
                         .findFirst()
                         .orElseThrow();
         List<String> unboxBoxCalls = methodCalls(cn, unboxBoxMethod);
@@ -1034,7 +1028,7 @@ public class OptimizerTestCase {
             ClassNode cn = new ClassNode();
             new ClassReader(cs.getClassBytes()).accept(cn, 0);
 
-            String sumCountedM = findMethod(cn, "$sumCounted$spec");
+            String sumCountedM = findMethod(cn, "$sumCounted");
             List<String> sumCountedCalls = methodCalls(cn, sumCountedM);
             Assertions.assertTrue(
                     sumCountedCalls.stream()
@@ -1044,7 +1038,7 @@ public class OptimizerTestCase {
                             + " sumCounted must allocate zero Range/Iterator, got: "
                             + sumCountedCalls);
 
-            String sumSteppedM = findMethod(cn, "$sumSteppedRev$spec");
+            String sumSteppedM = findMethod(cn, "$sumSteppedRev");
             List<String> sumSteppedCalls = methodCalls(cn, sumSteppedM);
             Assertions.assertTrue(
                     sumSteppedCalls.stream()
@@ -1057,7 +1051,7 @@ public class OptimizerTestCase {
                             + " sumSteppedRev must allocate zero Range/Iterator, got: "
                             + sumSteppedCalls);
 
-            String inBoundsM = findMethod(cn, "$inBounds$spec");
+            String inBoundsM = findMethod(cn, "$inBounds");
             List<String> inBoundsCalls = methodCalls(cn, inBoundsM);
             Assertions.assertTrue(
                     inBoundsCalls.stream().noneMatch(c -> c.contains("Range")),
@@ -1066,7 +1060,7 @@ public class OptimizerTestCase {
                             + " inBounds must deforest Range.contains completely, got: "
                             + inBoundsCalls);
 
-            String pow2M = findMethod(cn, "$pow2Ops$spec");
+            String pow2M = findMethod(cn, "$pow2Ops");
             List<String> pow2Calls = methodCalls(cn, pow2M);
             Assertions.assertTrue(
                     pow2Calls.stream().noneMatch(c -> c.startsWith("java/lang/Math.floor")),
@@ -1079,7 +1073,7 @@ public class OptimizerTestCase {
                             && pow2Ops.contains(Opcodes.LSHR),
                     "-O" + opt + " pow2Ops must emit IAND/ISHR/LAND/LSHR");
 
-            String nonNegM = findMethod(cn, "$nonNegOps$spec");
+            String nonNegM = findMethod(cn, "$nonNegOps");
             List<String> nonNegCalls = methodCalls(cn, nonNegM);
             Assertions.assertTrue(
                     nonNegCalls.stream().noneMatch(c -> c.startsWith("java/lang/Math.floor")),
@@ -1092,7 +1086,7 @@ public class OptimizerTestCase {
                     nonNegOps.contains(Opcodes.IREM) && nonNegOps.contains(Opcodes.IDIV),
                     "-O" + opt + " nonNegOps must emit IREM and IDIV");
 
-            String deadM = findMethod(cn, "$deadAfterDivZero$spec");
+            String deadM = findMethod(cn, "$deadAfterDivZero");
             List<String> deadCalls = methodCalls(cn, deadM);
             Assertions.assertTrue(
                     deadCalls.stream().noneMatch(c -> c.startsWith("java/lang/Math.floor")),
@@ -1171,17 +1165,17 @@ public class OptimizerTestCase {
             ClassNode cn = new ClassNode();
             new ClassReader(cs.getClassBytes()).accept(cn, 0);
 
-            String denseM = findMethod(cn, "$dense$spec");
+            String denseM = findMethod(cn, "$dense");
             Assertions.assertTrue(
                     methodOpcodes(cn, denseM).contains(Opcodes.TABLESWITCH),
                     "-O" + opt + " dense match must emit TABLESWITCH");
 
-            String sparseM = findMethod(cn, "$sparse$spec");
+            String sparseM = findMethod(cn, "$sparse");
             Assertions.assertTrue(
                     methodOpcodes(cn, sparseM).contains(Opcodes.LOOKUPSWITCH),
                     "-O" + opt + " sparse match must emit LOOKUPSWITCH");
 
-            String byNameM = findMethod(cn, "$byName$spec");
+            String byNameM = findMethod(cn, "$byName");
             Assertions.assertTrue(
                     methodOpcodes(cn, byNameM).contains(Opcodes.LOOKUPSWITCH),
                     "-O" + opt + " string match must emit hashCode LOOKUPSWITCH");
@@ -1189,7 +1183,7 @@ public class OptimizerTestCase {
                     methodCalls(cn, byNameM).contains("java/lang/String.hashCode"),
                     "-O" + opt + " string match must call String.hashCode");
 
-            String byEnumM = findMethod(cn, "$byEnum$spec");
+            String byEnumM = findMethod(cn, "$byEnum");
             Assertions.assertTrue(
                     methodOpcodes(cn, byEnumM).contains(Opcodes.TABLESWITCH),
                     "-O" + opt + " Java enum match must emit TABLESWITCH");
@@ -1198,7 +1192,7 @@ public class OptimizerTestCase {
                             || methodCalls(cn, byEnumM).contains("java/lang/Enum.ordinal"),
                     "-O" + opt + " Java enum match must dispatch on ordinal()");
 
-            String circleAreaM = findMethod(cn, "$circleArea$spec");
+            String circleAreaM = findMethod(cn, "$circleArea");
             List<Integer> caOps = methodOpcodes(cn, circleAreaM);
             Assertions.assertFalse(
                     caOps.contains(Opcodes.NEW),
@@ -1237,7 +1231,7 @@ public class OptimizerTestCase {
 
         ClassNode cn = new ClassNode();
         new ClassReader(cs.getClassBytes()).accept(cn, 0);
-        String runMethod = findMethod(cn, "$run$spec");
+        String runMethod = findMethod(cn, "$run");
         List<String> calls = methodCalls(cn, runMethod);
         Assertions.assertTrue(
                 calls.stream()

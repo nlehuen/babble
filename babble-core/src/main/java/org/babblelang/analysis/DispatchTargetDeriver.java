@@ -317,7 +317,8 @@ final class DispatchTargetDeriver {
                         method,
                         -1,
                         sig,
-                        inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS);
+                        inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS,
+                        inst.descriptor().methodJvmNames.get(method));
         int directCid = findInFileMethodCallableId(inst.descriptor().id, method);
         lowering.setDirectMethodTarget(siteNodeId, target);
         if (directCid > 0) {
@@ -1064,13 +1065,15 @@ final class DispatchTargetDeriver {
                             && ovSig.parameterKinds().length == 1
                             && !ovSig.hasOptionalMask()
                             && ovSig.restIndex() < 0) {
+                        String ovKey = method + "$" + resolved.altIndex();
                         LoweringTargets.DirectMethodTarget dmt =
                                 new LoweringTargets.DirectMethodTarget(
                                         inst.descriptor().id,
                                         method,
                                         resolved.altIndex(),
                                         ovSig,
-                                        inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS);
+                                        inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS,
+                                        inst.descriptor().methodJvmNames.get(ovKey));
                         lowering.setDirectMethodTarget(site.nodeId(), dmt);
                         sink.onDirectMethodTarget(site.astOrigin(), dmt, -1, tree);
                     }

@@ -1,8 +1,6 @@
 package org.babblelang.backend.jvm;
 
 import static org.babblelang.backend.jvm.HirEmitter.ARGS;
-import static org.babblelang.backend.jvm.HirEmitter.BINDER_LOCAL;
-import static org.babblelang.backend.jvm.HirEmitter.FIRST_PARAMETER;
 import static org.babblelang.backend.jvm.HirEmitter.FN_NS;
 import static org.babblelang.backend.jvm.HirEmitter.INSTANCE;
 import static org.babblelang.backend.jvm.HirEmitter.NAMES;
@@ -18,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
@@ -27,22 +26,21 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Type;
 
 /**
  * Emits JVM entry points for Babble functions, compiled class methods, specialized primitive entry
  * points, call adapters, and class constructor bodies on behalf of {@link HirEmitter}.
  */
 final class MethodEntryEmitter {
+    static final int METHOD_ARRAY_ARGS = 1;
+    static final int METHOD_ARRAY_NAMES = 2;
+    static final int METHOD_ARRAY_NS = 4;
+
     private final HirEmitter emitter;
     private final Queue<Runnable> pendingMethods = new ArrayDeque<>();
     private final Set<Integer> scheduledFunctions = new HashSet<>();
-    private final Map<Integer, String> compiledMethodFields = new HashMap<>();
-    private final Map<String, String> cachedMethodOverloads = new HashMap<>();
     private final Map<Integer, String[]> scheduledClassConstructors = new HashMap<>();
     private int classBodyCount = 0;
 
@@ -138,8 +136,8 @@ final class MethodEntryEmitter {
     void ensureFunctionScheduled(HirFunction fn) {
         if (fn.isCompiledClassMethod()) {
             ClassGen gen = emitter.classGen(fn.ownerClassId());
-            if (gen != null) {
-                compiledMethodField(fn, gen);
+            if (gen != null && scheduledFunctions.add(fn.id())) {
+                pendingMethods.add(() -> generateMethod(fn, gen, fn.paramNames()));
             }
             return;
         }
@@ -150,29 +148,7 @@ final class MethodEntryEmitter {
 
     private void generateFunction(HirFunction fn, String[] paramNames) {
         String method = fn.jvmMethodName();
-        if (fn.isSpread()) {
-            int count = fn.params().size();
-            String direct = functionDirectDescriptor(fn);
-            callAdapter(
-                    emitter.classWriter,
-                    ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
-                    method + "$call",
-                    BODY_DESCRIPTOR,
-                    paramNames,
-                    count,
-                    fn.keywordOnlyStart(),
-                    fn.effectiveRestIndex(),
-                    fn.packRestIndex() >= 0,
-                    m -> m.visitMethodInsn(INVOKESTATIC, emitter.className, method, direct, false));
-            generateBoxedToSpecForwarder(
-                    emitter.classWriter,
-                    ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
-                    emitter.className,
-                    method,
-                    direct,
-                    emitter.nominalTypes.functionSpecDescriptor(fn),
-                    INVOKESTATIC,
-                    fn);
+        if (fn.hasSpec()) {
             generateFunctionSpec(fn, method);
             return;
         }
@@ -186,392 +162,70 @@ final class MethodEntryEmitter {
                 FN_NS,
                 fn.capturedVars());
         emitter.frameVars.loadCapturedCells(COMPILED_FUNCTION);
-        functionBody(fn, paramNames, COMPILED_FUNCTION);
-    }
-
-    private void generateBoxedToSpecForwarder(
-            ClassWriter writer,
-            int access,
-            String owner,
-            String method,
-            String directDesc,
-            String specDesc,
-            int invokeOp,
-            HirFunction fn) {
-        MethodVisitor mv = writer.visitMethod(access, method, directDesc, null, null);
-        mv.visitCode();
-        List<HirParam> params = fn.params();
-        int count = params.size();
-        int nextSlot = FIRST_PARAMETER + count;
-        int maskSlot = fn.hasOptionalMask() ? nextSlot++ : -1;
-        if (maskSlot >= 0) {
-            mv.visitInsn(ICONST_0);
-            mv.visitVarInsn(ISTORE, maskSlot);
-        }
-        int[] argSlots = new int[count];
-        int optBit = 0;
-        for (int i = 0; i < count; i++) {
-            HirParam param = params.get(i);
-            PrimitiveKind pk = param.kind();
-            int rawSlot = FIRST_PARAMETER + i;
-            int argSlot = pk.isPrimitive() ? nextSlot : rawSlot;
-            if (pk.isPrimitive()) {
-                nextSlot += pk.slots();
-            }
-            argSlots[i] = argSlot;
-            if (param.defaultValue() != null) {
-                Label present = new Label();
-                Label done = new Label();
-                mv.visitVarInsn(ALOAD, rawSlot);
-                mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                mv.visitJumpInsn(IF_ACMPNE, present);
-                mv.visitVarInsn(ILOAD, maskSlot);
-                ConstantPool.pushInt(mv, 1 << optBit);
-                mv.visitInsn(IOR);
-                mv.visitVarInsn(ISTORE, maskSlot);
-                emitDefaultValueOn(mv, pk);
-                storeKindOn(mv, pk, argSlot);
-                mv.visitJumpInsn(GOTO, done);
-                mv.visitLabel(present);
-                mv.visitVarInsn(ALOAD, rawSlot);
-                if (param.wideningRank() >= 0) {
-                    emitWidenBoxed(mv, param.wideningRank());
-                }
-                if (pk.isPrimitive()) {
-                    unboxOn(mv, pk);
-                }
-                storeKindOn(mv, pk, argSlot);
-                mv.visitLabel(done);
-                optBit++;
-            } else {
-                Label present = new Label();
-                mv.visitVarInsn(ALOAD, rawSlot);
-                mv.visitFieldInsn(GETSTATIC, ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-                mv.visitJumpInsn(IF_ACMPNE, present);
-                mv.visitLdcInsn(param.name());
-                mv.visitMethodInsn(
-                        INVOKESTATIC,
-                        ARGUMENTS,
-                        "missing",
-                        "(Ljava/lang/String;)Lorg/babblelang/runtime/jvm/BabbleException;",
-                        false);
-                mv.visitInsn(ATHROW);
-                mv.visitLabel(present);
-                if (pk.isPrimitive() || param.wideningRank() >= 0) {
-                    mv.visitVarInsn(ALOAD, rawSlot);
-                    if (param.wideningRank() >= 0) {
-                        emitWidenBoxed(mv, param.wideningRank());
-                    }
-                    if (pk.isPrimitive()) {
-                        unboxOn(mv, pk);
-                    }
-                    storeKindOn(mv, pk, argSlot);
-                }
-            }
-        }
-        Label bound = new Label();
-        mv.visitVarInsn(ALOAD, BINDER_LOCAL);
-        mv.visitJumpInsn(IFNULL, bound);
-        mv.visitVarInsn(ALOAD, BINDER_LOCAL);
-        mv.visitMethodInsn(INVOKEVIRTUAL, BINDER, "rejectLeftovers", "()V", false);
-        mv.visitLabel(bound);
-
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitVarInsn(ALOAD, 1);
-        String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
-        for (int i = 0; i < count; i++) {
-            PrimitiveKind pk = params.get(i).kind();
-            loadKindOn(mv, pk, argSlots[i]);
-            if (!pk.isPrimitive()) {
-                JvmNominalTypes.emitCastFromObjectIfNominal(mv, paramDescs[i]);
-            }
-        }
-        if (maskSlot >= 0) {
-            mv.visitVarInsn(ILOAD, maskSlot);
-        }
-        mv.visitMethodInsn(invokeOp, owner, method + "$spec", specDesc, false);
-        boxOn(mv, fn.returnKind());
-        mv.visitInsn(ARETURN);
-        mv.visitMaxs(0, 0);
-        mv.visitEnd();
+        functionBody(fn, paramNames, COMPILED_FUNCTION, ARGS, NAMES);
     }
 
     private void generateFunctionSpec(HirFunction fn, String method) {
+        boolean captureFree = emitter.captureFreeFunctions.contains(fn.id());
+        int access =
+                (emitter.elidedPrivateFunctions.contains(fn.id()) ? 0 : ACC_PUBLIC) | ACC_STATIC;
         int[] paramSlots = new int[fn.params().size()];
-        int nextParam = 2;
+        int nextParam = captureFree ? 0 : 2;
         for (int i = 0; i < fn.params().size(); i++) {
             paramSlots[i] = nextParam;
             nextParam += fn.params().get(i).kind().slots();
         }
-        int maskSlot = fn.hasOptionalMask() ? nextParam++ : -1;
+        HirFunction.OptionalMaskKind maskKind = fn.optionalMaskKind();
+        int maskSlot = maskKind != HirFunction.OptionalMaskKind.NONE ? nextParam : -1;
+        if (maskKind == HirFunction.OptionalMaskKind.INT) {
+            nextParam += 1;
+        } else if (maskKind == HirFunction.OptionalMaskKind.LONG) {
+            nextParam += 2;
+        }
         int nsSlot = nextParam;
         emitter.beginMethod(
                 emitter.classWriter,
                 fn.id(),
-                ACC_PUBLIC | ACC_STATIC,
-                method + "$spec",
-                emitter.nominalTypes.functionSpecDescriptor(fn),
+                access,
+                method,
+                emitter.nominalTypes.functionSpecDescriptor(fn, captureFree),
                 nsSlot + 1,
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
         emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
-        emitter.frameVars.loadCapturedCells(COMPILED_FUNCTION);
-        functionBodySpec(fn, COMPILED_FUNCTION, paramSlots, maskSlot);
-    }
-
-    private void callAdapter(
-            ClassWriter writer,
-            int access,
-            String name,
-            String descriptor,
-            String[] paramNames,
-            int count,
-            int kwStart,
-            int restIndex,
-            boolean packRest,
-            java.util.function.Consumer<MethodVisitor> callDirect) {
-        MethodVisitor m = writer.visitMethod(access, name, descriptor, null, null);
-        m.visitCode();
-        int binder = FN_NS;
-        emitter.constantPool.emitStringArray(m, paramNames);
-        if (restIndex >= 0) {
-            ConstantPool.pushInt(m, kwStart);
-            ConstantPool.pushInt(m, restIndex);
-            m.visitVarInsn(ALOAD, ARGS);
-            m.visitVarInsn(ALOAD, NAMES);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    ARGUMENTS,
-                    packRest ? "binderPackRest" : "binder",
-                    "([Ljava/lang/String;II[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
-                    false);
-        } else if (kwStart < count) {
-            ConstantPool.pushInt(m, kwStart);
-            m.visitVarInsn(ALOAD, ARGS);
-            m.visitVarInsn(ALOAD, NAMES);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    ARGUMENTS,
-                    "binder",
-                    "([Ljava/lang/String;I[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
-                    false);
+        if (captureFree) {
+            emitter.ctx.selfLocal = -1;
+            emitter.ctx.thizLocal = -1;
         } else {
-            m.visitVarInsn(ALOAD, ARGS);
-            m.visitVarInsn(ALOAD, NAMES);
-            m.visitMethodInsn(
-                    INVOKESTATIC,
-                    ARGUMENTS,
-                    "binder",
-                    "([Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
-                    false);
+            emitter.frameVars.loadCapturedCells(COMPILED_FUNCTION);
         }
-        m.visitVarInsn(ASTORE, binder);
-        m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
-        m.visitVarInsn(ALOAD, binder);
-        for (int i = 0; i < count; i++) {
-            m.visitVarInsn(ALOAD, binder);
-            ConstantPool.pushInt(m, i);
-            m.visitMethodInsn(INVOKEVIRTUAL, BINDER, "take", "(I)Ljava/lang/Object;", false);
-        }
-        callDirect.accept(m);
-        m.visitInsn(ARETURN);
-        m.visitMaxs(0, 0);
-        m.visitEnd();
-    }
-
-    String compiledMethodField(HirFunction fn, ClassGen gen) {
-        String existing = compiledMethodFields.get(fn.id());
-        if (existing != null) {
-            return existing;
-        }
-        String member = fn.memberName();
-        String[] paramNames = fn.paramNames();
-        int required = fn.requiredParams();
-        if (scheduledFunctions.add(fn.id())) {
-            pendingMethods.add(() -> generateMethod(fn, gen, paramNames));
-        }
-        String sam =
-                "(Ljava/lang/Object;L"
-                        + COMPILED_METHOD
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                        + CALL_SITE
-                        + ";)Ljava/lang/Object;";
-        String instantiated =
-                "(L"
-                        + gen.name
-                        + ";L"
-                        + COMPILED_METHOD
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                        + CALL_SITE
-                        + ";)Ljava/lang/Object;";
-        boolean spec = fn.hasSpec();
-        boolean hasOptMask = spec && fn.hasOptionalMask();
-        int optBits = hasOptMask ? fn.optionalParamBits() : 0;
-        int restIndex = fn.effectiveRestIndex();
-        String[] paramChecks = HirEmitter.paramChecks(fn);
-        String method = fn.jvmMethodName();
-        String field =
-                emitter.constantPool.add(
-                        "METHOD",
-                        "L" + COMPILED_METHOD + ";",
-                        32,
-                        m -> {
-                            m.visitTypeInsn(NEW, COMPILED_METHOD);
-                            m.visitInsn(DUP);
-                            m.visitInvokeDynamicInsn(
-                                    "invoke",
-                                    "()L" + METHOD_BODY + ";",
-                                    METAFACTORY,
-                                    Type.getMethodType(sam),
-                                    new Handle(
-                                            H_INVOKEVIRTUAL,
-                                            gen.name,
-                                            spec ? method + "$call" : method,
-                                            METHOD_DESCRIPTOR,
-                                            false),
-                                    Type.getMethodType(instantiated));
-                            if (spec) {
-                                m.visitLdcInsn(
-                                        new Handle(
-                                                H_INVOKEVIRTUAL,
-                                                gen.name,
-                                                method,
-                                                methodDirectDescriptor(fn),
-                                                false));
-                                m.visitLdcInsn(
-                                        new Handle(
-                                                H_INVOKEVIRTUAL,
-                                                gen.name,
-                                                method + "$spec",
-                                                emitter.nominalTypes.methodSpecDescriptor(fn),
-                                                false));
-                            } else {
-                                m.visitInsn(ACONST_NULL);
-                                if (restIndex >= 0 || paramChecks != null) {
-                                    m.visitInsn(ACONST_NULL);
-                                }
-                            }
-                            emitter.constantPool.emitStringArray(m, paramNames);
-                            if (paramChecks != null) {
-                                emitter.constantPool.emitStringArray(m, paramChecks);
-                            }
-                            ConstantPool.pushInt(m, required);
-                            if (restIndex >= 0 || paramChecks != null) {
-                                ConstantPool.pushInt(m, optBits);
-                                ConstantPool.pushInt(m, restIndex);
-                            } else if (hasOptMask) {
-                                ConstantPool.pushInt(m, optBits);
-                            }
-                            m.visitLdcInsn(member);
-                            String initDesc =
-                                    paramChecks != null
-                                            ? "(L"
-                                                    + METHOD_BODY
-                                                    + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;[Ljava/lang/String;IIILjava/lang/String;)V"
-                                            : restIndex >= 0
-                                                    ? "(L"
-                                                            + METHOD_BODY
-                                                            + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;IIILjava/lang/String;)V"
-                                                    : (hasOptMask
-                                                            ? "(L"
-                                                                    + METHOD_BODY
-                                                                    + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;IILjava/lang/String;)V"
-                                                            : (spec
-                                                                    ? "(L"
-                                                                            + METHOD_BODY
-                                                                            + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;ILjava/lang/String;)V"
-                                                                    : "(L"
-                                                                            + METHOD_BODY
-                                                                            + ";Ljava/lang/invoke/MethodHandle;[Ljava/lang/String;ILjava/lang/String;)V"));
-                            m.visitMethodInsn(
-                                    INVOKESPECIAL, COMPILED_METHOD, "<init>", initDesc, false);
-                        });
-        compiledMethodFields.put(fn.id(), field);
-        return field;
-    }
-
-    String cachedMethodOverloadField(HirExpr.MakeOverloadSet mos, ClassGen gen) {
-        StringBuilder key = new StringBuilder(gen.name);
-        List<String> methodFields = new ArrayList<>(mos.operands().size());
-        for (HirExpr op : mos.operands()) {
-            HirExpr.FunctionRef ref = (HirExpr.FunctionRef) op;
-            key.append('#').append(ref.functionId());
-            methodFields.add(compiledMethodField(emitter.module.function(ref.functionId()), gen));
-        }
-        String k = key.toString();
-        String existing = cachedMethodOverloads.get(k);
-        if (existing != null) {
-            return existing;
-        }
-        String field =
-                emitter.constantPool.add(
-                        "OVERLOAD",
-                        "L" + OVERLOAD_SET + ";",
-                        40 + mos.metas().size() * 24,
-                        m -> {
-                            ConstantPool.pushInt(m, methodFields.size());
-                            m.visitTypeInsn(ANEWARRAY, OBJECT);
-                            for (int i = 0; i < methodFields.size(); i++) {
-                                m.visitInsn(DUP);
-                                ConstantPool.pushInt(m, i);
-                                m.visitFieldInsn(
-                                        GETSTATIC,
-                                        emitter.className,
-                                        methodFields.get(i),
-                                        "L" + COMPILED_METHOD + ";");
-                                m.visitInsn(AASTORE);
-                            }
-                            CallEmitter.emitOverloadSetMetaAndCreate(m, mos.metas());
-                        });
-        cachedMethodOverloads.put(k, field);
-        return field;
+        functionBodySpec(fn, COMPILED_FUNCTION, paramSlots, maskSlot);
     }
 
     private void generateMethod(HirFunction fn, ClassGen gen, String[] paramNames) {
         String method = fn.jvmMethodName();
-        if (fn.isSpread()) {
-            int count = fn.params().size();
-            String direct = methodDirectDescriptor(fn);
-            callAdapter(
-                    gen.writer,
-                    ACC_PUBLIC | ACC_SYNTHETIC,
-                    method + "$call",
-                    METHOD_DESCRIPTOR,
-                    paramNames,
-                    count,
-                    fn.keywordOnlyStart(),
-                    fn.effectiveRestIndex(),
-                    fn.packRestIndex() >= 0,
-                    m -> m.visitMethodInsn(INVOKEVIRTUAL, gen.name, method, direct, false));
-            generateBoxedToSpecForwarder(
-                    gen.writer,
-                    ACC_PUBLIC | ACC_SYNTHETIC,
-                    gen.name,
-                    method,
-                    direct,
-                    emitter.nominalTypes.methodSpecDescriptor(fn),
-                    INVOKEVIRTUAL,
-                    fn);
+        if (fn.hasSpec()) {
             generateMethodSpec(fn, gen, method);
             return;
         }
+        gen.emittedMethodSignatures.add(method + METHOD_DESCRIPTOR);
         emitter.beginMethod(
                 gen.writer,
                 fn.id(),
                 ACC_PUBLIC,
                 method,
                 METHOD_DESCRIPTOR,
-                FN_NS + 1,
-                FN_NS,
+                METHOD_ARRAY_NS + 1,
+                METHOD_ARRAY_NS,
                 fn.capturedVars());
-        emitter.ctx.selfLocal = 1;
+        emitter.ctx.selfLocal = -1;
         emitter.ctx.thizLocal = 0;
         emitter.ctx.methodClass = gen;
         emitter.ctx.persistentSlotRefNames.put(0, gen.name);
+        emitMethodTdzCheckIfNeeded(fn, gen);
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
-        functionBody(fn, paramNames, COMPILED_METHOD);
+        functionBody(fn, paramNames, COMPILED_METHOD, METHOD_ARRAY_ARGS, METHOD_ARRAY_NAMES);
     }
 
     void scheduleUnboxedMethodSpec(HirFunction fn, ClassGen gen) {
@@ -582,30 +236,66 @@ final class MethodEntryEmitter {
 
     private void generateMethodSpec(HirFunction fn, ClassGen gen, String method) {
         int[] paramSlots = new int[fn.params().size()];
-        int nextParam = 2;
+        int nextParam = 1;
         for (int i = 0; i < fn.params().size(); i++) {
             paramSlots[i] = nextParam;
             nextParam += fn.params().get(i).kind().slots();
         }
-        int maskSlot = fn.hasOptionalMask() ? nextParam++ : -1;
+        HirFunction.OptionalMaskKind maskKind = fn.optionalMaskKind();
+        int maskSlot = maskKind != HirFunction.OptionalMaskKind.NONE ? nextParam : -1;
+        if (maskKind == HirFunction.OptionalMaskKind.INT) {
+            nextParam += 1;
+        } else if (maskKind == HirFunction.OptionalMaskKind.LONG) {
+            nextParam += 2;
+        }
         int nsSlot = nextParam;
+        String desc = emitter.nominalTypes.methodSpecDescriptor(fn);
+        gen.emittedMethodSignatures.add(method + desc);
         emitter.beginMethod(
                 gen.writer,
                 fn.id(),
                 ACC_PUBLIC,
-                method + "$spec",
-                emitter.nominalTypes.methodSpecDescriptor(fn),
+                method,
+                desc,
                 nsSlot + 1,
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
         emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
-        emitter.ctx.selfLocal = 1;
+        emitter.ctx.selfLocal = -1;
         emitter.ctx.thizLocal = 0;
         emitter.ctx.methodClass = gen;
         emitter.ctx.persistentSlotRefNames.put(0, gen.name);
+        emitMethodTdzCheckIfNeeded(fn, gen);
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
         functionBodySpec(fn, COMPILED_METHOD, paramSlots, maskSlot);
+    }
+
+    private void emitMethodTdzCheckIfNeeded(HirFunction fn, ClassGen gen) {
+        String member = fn.memberName();
+        if (member == null) {
+            return;
+        }
+        if (member.endsWith(LoweringTargets.UnboxedCompanionSpec.SUFFIX)) {
+            member =
+                    member.substring(
+                            0,
+                            member.length() - LoweringTargets.UnboxedCompanionSpec.SUFFIX.length());
+        }
+        int memberIdx = gen.shape.memberIndex(member);
+        if (memberIdx >= 0 && !gen.isStaticMethodMember(memberIdx)) {
+            MethodVisitor mv = emitter.ctx.mv;
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitFieldInsn(GETFIELD, gen.name, member, "Ljava/lang/Object;");
+            mv.visitLdcInsn(member);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    CLASSES,
+                    "member",
+                    "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
+                    false);
+            mv.visitInsn(POP);
+        }
     }
 
     void loadClosure() {
@@ -624,9 +314,24 @@ final class MethodEntryEmitter {
         }
     }
 
-    private void loadRecurseTarget(String selfType) {
+    private void loadRecurseTarget(HirFunction fn, String selfType) {
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
+        if (ctx.methodClass != null) {
+            String targetDesc =
+                    fn.hasSpec()
+                            ? emitter.nominalTypes.methodSpecDescriptor(fn)
+                            : METHOD_DESCRIPTOR;
+            emitter.constantPool.emitCompiledMethod(mv, fn, ctx.methodClass.name, targetDesc);
+            mv.visitVarInsn(ALOAD, ctx.thizLocal);
+            mv.visitMethodInsn(
+                    INVOKEVIRTUAL,
+                    COMPILED_METHOD,
+                    "recurseTarget",
+                    "(Ljava/lang/Object;)L" + CALLABLE + ";",
+                    false);
+            return;
+        }
         mv.visitVarInsn(ALOAD, ctx.selfLocal);
         mv.visitVarInsn(ALOAD, ctx.thizLocal);
         mv.visitMethodInsn(
@@ -642,7 +347,7 @@ final class MethodEntryEmitter {
         MethodVisitor mv = ctx.mv;
         if (fn.namespaceScope()) {
             loadClosure();
-            loadRecurseTarget(selfType);
+            loadRecurseTarget(fn, selfType);
             mv.visitVarInsn(ALOAD, ctx.thizLocal);
             emitter.getStringArray(fn.declaredNames());
             mv.visitMethodInsn(
@@ -694,7 +399,7 @@ final class MethodEntryEmitter {
                         && (variable.cell()
                                 || variable.isCaptured()
                                 || bodyReadsRecurse(fn, variable.id()))) {
-                    loadRecurseTarget(selfType);
+                    loadRecurseTarget(fn, selfType);
                     emitter.initVariable(variable, PrimitiveKind.NONE);
                 }
             }
@@ -740,7 +445,8 @@ final class MethodEntryEmitter {
                 });
     }
 
-    private void functionBody(HirFunction fn, String[] paramNames, String selfType) {
+    private void functionBody(
+            HirFunction fn, String[] paramNames, String selfType, int argsSlot, int namesSlot) {
         MethodEmitContext ctx = emitter.ctx;
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies && !fn.namespaceScope();
         ctx.beginTailLoop(null, -1);
@@ -751,6 +457,8 @@ final class MethodEntryEmitter {
                 fn.keywordOnlyStart(),
                 fn.effectiveRestIndex(),
                 fn.packRestIndex() >= 0,
+                argsSlot,
+                namesSlot,
                 null,
                 null,
                 null);
@@ -799,17 +507,33 @@ final class MethodEntryEmitter {
             }
         }
         initFrameLocals(fn, selfType);
+        boolean isLongMask = fn.optionalMaskKind() == HirFunction.OptionalMaskKind.LONG;
         int optBit = 0;
         for (int i = 0; i < params.size(); i++) {
             HirParam param = params.get(i);
             PrimitiveKind pk = param.kind();
+            boolean widenObjectParam =
+                    pk == PrimitiveKind.NONE
+                            && param.wideningRank() >= 0
+                            && ctx.methodClass != null
+                            && ctx.methodClass.implementedInterfaces.length > 1;
             if (param.defaultValue() != null) {
                 ctx.line(param.line());
                 Label haveValue = new Label();
-                mv.visitVarInsn(ILOAD, maskSlot);
-                ConstantPool.pushInt(mv, 1 << optBit);
-                mv.visitInsn(IAND);
-                mv.visitJumpInsn(IFEQ, haveValue);
+                Label afterDefault = widenObjectParam ? new Label() : null;
+                if (isLongMask) {
+                    mv.visitVarInsn(LLOAD, maskSlot);
+                    ConstantPool.pushLong(mv, 1L << optBit);
+                    mv.visitInsn(LAND);
+                    mv.visitInsn(LCONST_0);
+                    mv.visitInsn(LCMP);
+                    mv.visitJumpInsn(IFEQ, haveValue);
+                } else {
+                    mv.visitVarInsn(ILOAD, maskSlot);
+                    ConstantPool.pushInt(mv, 1 << optBit);
+                    mv.visitInsn(IAND);
+                    mv.visitJumpInsn(IFEQ, haveValue);
+                }
                 emitter.emitAs(param.defaultValue(), pk);
                 if (pk == PrimitiveKind.NONE && param.wideningRank() >= 0) {
                     emitWidenBoxed(mv, param.wideningRank());
@@ -818,8 +542,21 @@ final class MethodEntryEmitter {
                     emitter.ensureRefDescriptor(paramDescs[i]);
                 }
                 storeKindOn(mv, pk, paramSlots[i]);
+                if (afterDefault != null) {
+                    mv.visitJumpInsn(GOTO, afterDefault);
+                }
                 mv.visitLabel(haveValue);
+                if (widenObjectParam) {
+                    mv.visitVarInsn(ALOAD, paramSlots[i]);
+                    emitWidenBoxed(mv, param.wideningRank());
+                    mv.visitVarInsn(ASTORE, paramSlots[i]);
+                    mv.visitLabel(afterDefault);
+                }
                 optBit++;
+            } else if (widenObjectParam) {
+                mv.visitVarInsn(ALOAD, paramSlots[i]);
+                emitWidenBoxed(mv, param.wideningRank());
+                mv.visitVarInsn(ASTORE, paramSlots[i]);
             }
             if (param.samTarget() != null && pk == PrimitiveKind.NONE) {
                 loadKindOn(mv, pk, paramSlots[i]);
@@ -1462,6 +1199,8 @@ final class MethodEntryEmitter {
                 kwStart,
                 restIndex,
                 false,
+                ARGS,
+                NAMES,
                 shape,
                 deferredMembers,
                 outParamSlots);
@@ -1473,6 +1212,8 @@ final class MethodEntryEmitter {
             int kwStart,
             int restIndex,
             boolean packRest,
+            int argsSlot,
+            int namesSlot,
             ClassShape shape,
             Map<Integer, Integer> deferredMembers,
             int[] outParamSlots) {
@@ -1484,8 +1225,8 @@ final class MethodEntryEmitter {
         if (restIndex >= 0) {
             ConstantPool.pushInt(mv, kwStart);
             ConstantPool.pushInt(mv, restIndex);
-            mv.visitVarInsn(ALOAD, ARGS);
-            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitVarInsn(ALOAD, argsSlot);
+            mv.visitVarInsn(ALOAD, namesSlot);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     ARGUMENTS,
@@ -1494,8 +1235,8 @@ final class MethodEntryEmitter {
                     false);
         } else if (kwStart < params.size()) {
             ConstantPool.pushInt(mv, kwStart);
-            mv.visitVarInsn(ALOAD, ARGS);
-            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitVarInsn(ALOAD, argsSlot);
+            mv.visitVarInsn(ALOAD, namesSlot);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     ARGUMENTS,
@@ -1503,8 +1244,8 @@ final class MethodEntryEmitter {
                     "([Ljava/lang/String;I[Ljava/lang/Object;[Ljava/lang/String;)L" + BINDER + ";",
                     false);
         } else {
-            mv.visitVarInsn(ALOAD, ARGS);
-            mv.visitVarInsn(ALOAD, NAMES);
+            mv.visitVarInsn(ALOAD, argsSlot);
+            mv.visitVarInsn(ALOAD, namesSlot);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     ARGUMENTS,
