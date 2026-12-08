@@ -141,12 +141,39 @@ final class JavaTypeBridge {
         return Type.nullable(base);
     }
 
+    /**
+     * {@code java} seen through a raw {@code is} test or {@code as} cast: each type argument is a
+     * rigid type variable bounded by {@code any?}, so a contravariant method parameter accepts no
+     * argument ({@code x is java.lang.Comparable}, then {@code x.compareTo(42)}) while results
+     * still read as {@code any?} (BIP032 round 28).
+     */
+    private static final ClassValue<Type.SymbolId> RAW_OWNER_VALUES =
+            new ClassValue<>() {
+                @Override
+                protected Type.SymbolId computeValue(Class<?> c) {
+                    return new Type.SymbolId("raw " + c.getName());
+                }
+            };
+
     static Type rawJavaInstance(Class<?> java) {
         TypeVariable<?>[] params = java.getTypeParameters();
         if (params.length == 0) {
             return fromJava(java);
         }
         return new Type.JavaInstance(java, Collections.nCopies(params.length, Type.NULLABLE_ANY));
+    }
+
+    static Type rigidRawJavaInstance(Class<?> java) {
+        TypeVariable<?>[] params = java.getTypeParameters();
+        if (params.length == 0) {
+            return fromJava(java);
+        }
+        Type.SymbolId owner = RAW_OWNER_VALUES.get(java);
+        List<Type> args = new ArrayList<>(params.length);
+        for (int i = 0; i < params.length; i++) {
+            args.add(new Type.TypeVar(owner, params[i].getName(), i));
+        }
+        return new Type.JavaInstance(java, args);
     }
 
     /**

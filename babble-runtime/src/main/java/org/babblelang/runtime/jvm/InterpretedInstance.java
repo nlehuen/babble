@@ -9,7 +9,9 @@ import org.babblelang.common.ClassShape;
  * array indexed through the class's shape. Compiled classes are plain JVM classes with fields of
  * their own (BIP020-D18).
  */
-public final class InterpretedInstance implements DynamicInstance {
+// Comparable<Object>, not of InterpretedInstance: see compareTo.
+@SuppressWarnings("ComparableType")
+public final class InterpretedInstance implements DynamicInstance, Comparable<Object> {
     private static final CallSite TO_STRING =
             new CallSite("<toString>", -1, "toString", new String[0]);
 
@@ -74,6 +76,10 @@ public final class InterpretedInstance implements DynamicInstance {
                         this,
                         babbleClass.javaDefaultMethods(name),
                         babbleClass.name() + "." + name);
+            }
+            BoundMethod objectMethod = BabbleObjects.objectMethod(this, name);
+            if (objectMethod != null) {
+                return objectMethod;
             }
             throw Members.noSuchMember(name);
         }
@@ -150,19 +156,45 @@ public final class InterpretedInstance implements DynamicInstance {
     }
 
     /**
-     * What Java sees of this instance: itself when its class implements no Java interfaces,
-     * otherwise a cached proxy implementing them.
+     * What Java sees of this instance: itself when it already is every Java interface its class
+     * implements (none, or {@code Comparable}), so that Java can store it in a Babble array (BIP032
+     * round 28), otherwise a cached proxy implementing them.
      */
     @Override
     public Object face() {
-        Class<?>[] interfaces = babbleClass.javaInterfaces();
-        if (interfaces.length == 0) {
-            return this;
+        for (Class<?> iface : babbleClass.javaInterfaces()) {
+            if (!iface.isInstance(this)) {
+                return proxy();
+            }
         }
+        return this;
+    }
+
+    /** The proxy implementing the Java interfaces of this instance's class through its methods. */
+    private Object proxy() {
         if (face == null) {
             face = Faces.create(this);
         }
         return face;
+    }
+
+    /**
+     * Java's natural order, for a class implementing {@code java.lang.Comparable}: an interpreted
+     * Babble array holds the instances themselves, not their faces, and {@code Arrays.sort} casts
+     * its elements as it does those of a compiled one (BIP032 round 28). The type argument is
+     * {@code Object}, so that {@code HashMap} does not order keys of other classes by it. For them,
+     * the cast Java makes fails, as it does in compiled code.
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public int compareTo(Object o) {
+        if (!babbleClass.isJava(Comparable.class)) {
+            throw new ClassCastException(
+                    "class "
+                            + babbleClass.name()
+                            + " cannot be cast to class java.lang.Comparable");
+        }
+        return ((Comparable<Object>) proxy()).compareTo(o);
     }
 
     @Override

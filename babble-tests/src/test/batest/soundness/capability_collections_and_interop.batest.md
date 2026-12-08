@@ -108,7 +108,7 @@ println("ESCAPE:" + fb.v)
 ```
 
 ```error
-Type error: expected array of mut Box?, got array of Box?
+Cannot pass array of Box? to a Java parameter that stores elements unchecked
 ```
 
 ## Collections.fill, copy, and addAll store mut shared values into const shared lists
@@ -424,6 +424,86 @@ def FIter of T = class (def fb: shared Box, def d: T) (
 )
 def f: shared Box = freeze(Box(1))
 for x in FIter of (mut shared Box) (f, Box(2)) then (x.v = 999)
+```
+
+```error
+Cannot assign to field .v through const shared reference
+```
+
+## List.addAll of a freeze()d list into a mut list of mut Box is rejected (BIP032 round 28)
+
+```babble
+def xs = freeze(list of (mut shared Box) (Box(1)))
+def ys = list of (mut shared Box) ()
+ys.addAll(xs)
+ys.get(0).v = 99
+assert(xs.get(0).v == 1)
+```
+
+```error
+Cannot copy the elements of a const unique container into a container of mut elements
+```
+
+## Spreading a freeze()d list into Collections.addAll of a mut list of mut Box is rejected (BIP032 round 28)
+
+```babble
+def xs = freeze(list of (mut shared Box) (Box(1)))
+def ys = list of (mut shared Box) ()
+java.util.Collections.addAll(ys, ...xs)
+ys.get(0).v = 99
+assert(xs.get(0).v == 1)
+```
+
+```error
+Cannot pass const shared spread elements to mut shared parameter
+```
+
+## AtomicReference of mut shared Box constructor rejects a const shared Box (BIP032 round 28)
+
+```babble
+def f: shared Box = freeze(Box(1))
+def r = java.util.concurrent.atomic.AtomicReference of (mut shared Box) (f)
+r.get()!.v = 99
+assert(f.v == 1)
+```
+
+```error
+Cannot pass const shared value to mut shared parameter
+```
+
+## SimpleEntry of mut shared Box constructor rejects a const shared Box (BIP032 round 28)
+
+```babble
+def f: shared Box = freeze(Box(1))
+def e = java.util.AbstractMap.SimpleEntry of (string, mut shared Box) ("a", f)
+e.getValue().v = 99
+assert(f.v == 1)
+```
+
+```error
+Cannot pass const shared value to mut shared parameter
+```
+
+## Objects.requireNonNull keeps the const shared capability of its argument (BIP032 round 28)
+
+```babble
+def f: shared Box = freeze(Box(1))
+java.util.Objects.requireNonNull(f)!.v = 99
+assert(f.v == 1)
+```
+
+```error
+Cannot assign to field .v through const shared reference
+```
+
+## Parallel branches cannot mutate a const shared value through Objects.requireNonNull (BIP032 round 28)
+
+```babble
+def f: shared Box = freeze(Box(0))
+parallel (
+    def a = (java.util.Objects.requireNonNull(f)!.v += 1; 1)
+    def c = (java.util.Objects.requireNonNull(f)!.v += 1; 2)
+) then (assert(a + c == 3 and f.v == 0))
 ```
 
 ```error

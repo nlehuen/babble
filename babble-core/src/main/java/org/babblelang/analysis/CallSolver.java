@@ -725,6 +725,14 @@ final class CallSolver {
                                     }
                                     adapts[argIdx] =
                                             LoweringTargets.SpreadAdapt.toIterable(elemSam);
+                                } else if (!iteratesWithoutEffects(actual)) {
+                                    // Materialize an arbitrary Iterable at the call site, as Wasm
+                                    // does, so its iterator's effects belong to the caller
+                                    // (BIP032 round 28).
+                                    if (adapts == null) {
+                                        adapts = new LoweringTargets.SpreadAdapt[arguments.size()];
+                                    }
+                                    adapts[argIdx] = LoweringTargets.SpreadAdapt.TO_LIST_COPY;
                                 }
                             }
                         }
@@ -834,6 +842,28 @@ final class CallSolver {
             return ji.typeArguments().get(0);
         }
         return null;
+    }
+
+    /**
+     * True when spreading {@code source} cannot run user code: arrays, tuples, strings, Babble
+     * collections and {@code java.*} collections. Any other {@code Iterable} (a Babble class) has
+     * an iterator of its own.
+     */
+    private static boolean iteratesWithoutEffects(Type source) {
+        for (Type m : Type.membersOf(Type.withoutNull(source))) {
+            boolean builtin =
+                    m instanceof Type.Array
+                            || m instanceof Type.Tuple
+                            || m instanceof Type.CoreCollection
+                            || m == Type.STRING
+                            || (m instanceof Type.JavaInstance ji
+                                    && java.util.Collection.class.isAssignableFrom(ji.type())
+                                    && ji.type().getName().startsWith("java."));
+            if (!builtin) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static LoweringTargets.JavaSamTarget samTargetForElement(Type elemType) {

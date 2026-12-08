@@ -32,7 +32,9 @@ def compareAny = fn (a: any?, b: any?): int -> (
         )
         else (
             if a is Comparable then (
-                a.compareTo(b)
+                ;; A raw is-test leaves Comparable's type argument unknown: the explicit raw cast
+                ;; asks for the dynamic natural-order comparison (BIP032 round 28)
+                (a as Comparable).compareTo(b)
             ) else (
                 throw exception("Not comparable")
             )

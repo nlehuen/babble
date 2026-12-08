@@ -867,6 +867,34 @@ final class AliasHeap {
      * Reads an element from {@code base}, using strong constant-key {@code indexedElements} when
      * {@code constIndexKey != null} and {@code base} is unpinned, non-summary {@code UNIQUE}.
      */
+    /**
+     * The targets stored under {@code constIndexKey} in every node of {@code base}, when each is an
+     * unpinned, non-summary UNIQUE container tracking that index exactly; null otherwise (BIP032
+     * round 28: tuple spread exclusivity).
+     */
+    Set<NodeId> exactIndexedElements(ValueRef base, Object constIndexKey, Set<NodeId> pinned) {
+        if (base == null || base.nodes().isEmpty()) {
+            return null;
+        }
+        Set<NodeId> out = new LinkedHashSet<>();
+        for (NodeId id : base.nodes()) {
+            HeapNode cur = nodes.get(id);
+            if (cur == null
+                    || pinned.contains(id)
+                    || cur.ownership() != Ownership.UNIQUE
+                    || cur.summary()
+                    || !cur.wildcardFields().isEmpty()) {
+                return null;
+            }
+            Set<NodeId> exact = cur.indexedElements().get(constIndexKey);
+            if (exact == null || exact.isEmpty()) {
+                return null;
+            }
+            out.addAll(exact);
+        }
+        return out;
+    }
+
     ReadResult readElement(ValueRef base, Object constIndexKey, Set<NodeId> pinnedNodes) {
         if (base == null || base.nodes().isEmpty()) {
             return new ReadResult(this, ValueRef.EMPTY);

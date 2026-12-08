@@ -706,3 +706,77 @@ discard(it.hasNext())
 ```error
 ConcurrentModificationException
 ```
+
+## Java Arrays.sort and binarySearch call a Babble record's compareTo through an array in every mode (BIP032 round 28)
+
+```babble
+def A = record (n: int) implements java.lang.Comparable of A (
+    def compareTo = fn (o: A): int -> (this.n - o.n)
+)
+def f = fn io (): string -> (
+    def arr = array.of(A(5), A(1))
+    java.util.Arrays.sort(arr)
+    "" + arr.get(0) + java.util.Arrays.binarySearch(arr, A(5))
+)
+assert(f() == "A(n: 1)1")
+```
+
+## A Java list view of a Babble array stores and sorts a Comparable record in every mode (BIP032 round 28)
+
+```babble
+def A = record (n: int) implements java.lang.Comparable of A (
+    def compareTo = fn (o: A): int -> (this.n - o.n)
+)
+def f = fn io (): string -> (
+    def arr = array.of(A(5), A(1))
+    def l = java.util.Arrays.asList(arr)
+    l.set(0, A(7))
+    java.util.Collections.sort(l)
+    "" + arr.get(0) + l.get(1)
+)
+assert(f() == "A(n: 1)A(n: 7)")
+```
+
+## equals, hashCode and toString work on a Babble record seen through a Java interface type (BIP032 round 28)
+
+```babble
+def P = record (n: int) implements java.lang.Runnable (
+    def run = fn () -> ()
+)
+def r: java.lang.Runnable = P(9)
+def s: java.lang.Runnable = P(9)
+assert(r.equals(s) and r.hashCode() == s.hashCode())
+assert(r.toString() == "P(n: 9)")
+```
+
+## equals works on a Babble record seen through java.lang.Comparable (BIP032 round 28)
+
+```babble
+def A = record (n: int) implements java.lang.Comparable of A (
+    def compareTo = fn (o: A): int -> (this.n - o.n)
+)
+def c: java.lang.Comparable of A = A(1)
+assert(c.equals(A(1)) and c.compareTo(A(0)) == 1)
+```
+
+## Storing a foreign Babble instance through a covariant any array reports the Babble class name in every mode (BIP032 round 28)
+
+```babble
+def Circle = class (def r: int) ()
+def Square = class (def s: int) ()
+def cs = array.of(Circle(3))
+def anys: mut array of any = cs
+def e = try (anys.set(0, Square(1)); "none") catch e then (string(e))
+assert(e == "java.lang.ArrayStoreException: Square")
+```
+
+## Storing a foreign Babble array into a covariant nested array reports the Babble array type in every mode (BIP032 round 28)
+
+```babble
+def Circle = class (def r: int) ()
+def Square = class (def s: int) ()
+def mat = array.of((array of Circle?).of(Circle(1)))
+def rows: mut array of (array of any?) = mat
+def e = try (rows.set(0, (array of Square?).of(Square(2))); "none") catch e then (string(e))
+assert(e == "java.lang.ArrayStoreException: array of Square")
+```

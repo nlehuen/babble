@@ -379,6 +379,13 @@ final class TryCatchEmitter {
             // Stack: [Object boundValue]
             int boundTmp = -1;
             if (cc.var() != null) {
+                // A caught compiled array store names Babble classes (BIP032 round 28).
+                mv.visitMethodInsn(
+                        INVOKESTATIC,
+                        RUNTIME + "Throwables",
+                        "caught",
+                        "(Ljava/lang/Object;)Ljava/lang/Object;",
+                        false);
                 boundTmp = c.newLocal();
                 mv.visitVarInsn(ASTORE, boundTmp);
             } else {

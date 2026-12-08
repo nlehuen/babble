@@ -623,13 +623,31 @@ final class JavaCallLowering {
                                         ? Capability.MUT_SHARED
                                         : Capability.CONST_SHARED);
             } else {
-                expectedCap =
-                        !pm.borrow()
-                                        && genericParamTypes != null
-                                        && pIdx < genericParamTypes.length
-                                        && recvType != null
-                                ? resolveJavaReceiverTypeVarCap(recvType, genericParamTypes[pIdx])
+                // A constructor has no receiver: its class type variables take the capabilities
+                // of the type arguments of the instance it builds (BIP032 round 28).
+                Type tvHost =
+                        recvType != null
+                                ? recvType
+                                : ("<init>".equals(methodName) ? resType : null);
+                java.lang.reflect.Type gpt =
+                        genericParamTypes != null && pIdx < genericParamTypes.length
+                                ? genericParamTypes[pIdx]
                                 : null;
+                expectedCap =
+                        !pm.borrow() && gpt != null && tvHost != null
+                                ? resolveJavaReceiverTypeVarCap(tvHost, gpt)
+                                : null;
+                // A constructor copying a const container instead yields a const instance
+                // (computeJavaCallReturnCap), as java.util.ArrayList(freeze(xs)) does.
+                if (recvType != null
+                        && gpt != null
+                        && copiesConstElementsIntoMutHost(ec, recvType, gpt, argType, argCap)) {
+                    w.report(
+                            "Cannot copy the elements of a "
+                                    + argCap.display()
+                                    + " container into a container of mut elements",
+                            argExprs[i]);
+                }
                 if (expectedCap == null
                         && !methodTvCaps.isEmpty()
                         && genericParamTypes != null
@@ -641,6 +659,50 @@ final class JavaCallLowering {
                         gp = gat.getGenericComponentType();
                     }
                     expectedCap = JavaCapabilityEnv.capOf(gp, methodTvCaps);
+                }
+            }
+            // A callee that only stores what its declared callbacks return (ParallelSupport's
+            // fillArray) writes elements of the callbacks' checked types.
+            boolean declaredMut =
+                    profile.callingParams().isEmpty()
+                            && pIdx < profile.paramModes().length
+                            && profile.paramModes()[pIdx].mut();
+            Type.Array uncheckedSink =
+                    uncheckedArraySink(
+                            argType,
+                            declaredMut,
+                            samClass,
+                            javaParamTypes,
+                            genericParamTypes,
+                            pIdx);
+            if (uncheckedSink != null) {
+                w.report(
+                        "Cannot pass "
+                                + uncheckedSink
+                                + " to a Java parameter that stores elements unchecked",
+                        argExprs[i]);
+            }
+            if (isSpreadArg(call, argExprs[i])) {
+                Capability elemExpected =
+                        spreadTargetElementCap(
+                                genericParamTypes,
+                                pIdx,
+                                recvType,
+                                resType,
+                                methodName,
+                                methodTvCaps);
+                Capability elemCap = spreadElementCap(ec, argType, argCap);
+                if (elemExpected != null
+                        && elemExpected.isMut()
+                        && elemCap != null
+                        && !elemCap.isMut()) {
+                    w.report(
+                            "Cannot pass "
+                                    + elemCap.display()
+                                    + " spread elements to "
+                                    + elemExpected.display()
+                                    + " parameter",
+                            argExprs[i]);
                 }
             }
             callArgs.add(
@@ -996,6 +1058,11 @@ final class JavaCallLowering {
                 return retCap;
             }
         }
+        Capability passThrough =
+                constPassThroughCap(w, genericParamTypes, genericReturnType, hasReceiver, argExprs);
+        if (passThrough != null) {
+            return passThrough;
+        }
         if (profile.view()) {
             if (hasReceiver
                     && ("subList".equals(methodName)
@@ -1051,6 +1118,186 @@ final class JavaCallLowering {
         return outCap;
     }
 
+    /**
+     * A receiverless call returning a type variable that is also the declared type of a parameter
+     * ({@code Objects.requireNonNull(T)}, {@code requireNonNullElse(T, T)}) may return that very
+     * argument, so a const argument keeps the result const (BIP032 round 28). Returns null when no
+     * such argument is const.
+     */
+    private static Capability constPassThroughCap(
+            CoreEffectAnalyzer w,
+            java.lang.reflect.Type[] genericParamTypes,
+            java.lang.reflect.Type genericReturnType,
+            boolean hasReceiver,
+            TypedExpr[] argExprs) {
+        if (hasReceiver
+                || !(genericReturnType instanceof java.lang.reflect.TypeVariable<?>)
+                || genericParamTypes == null
+                || argExprs == null) {
+            return null;
+        }
+        Capability out = null;
+        int n = Math.min(argExprs.length, genericParamTypes.length);
+        for (int i = 0; i < n; i++) {
+            if (!genericReturnType.equals(genericParamTypes[i])) {
+                continue;
+            }
+            Capability ac = w.capOf(argExprs[i]);
+            if (!ac.isMut()) {
+                out =
+                        ac.isBorrowed() || out == Capability.CONST_BORROWED
+                                ? Capability.CONST_BORROWED
+                                : Capability.CONST_SHARED;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The Babble array a Java callee writes elements into while its runtime check sees only their
+     * erased class ({@code System.arraycopy(src, 0, dst, 0, n)} copying a {@code Box of int} into
+     * an {@code array of Box of string}, {@code Collection.toArray(a)} writing a null into an
+     * {@code array of string}): a {@code mut} parameter typed {@code Object}, {@code T} or {@code
+     * T[]}, or the array a generator returns to it. Only an array whose elements the runtime fully
+     * checks ({@code array of string?}, {@code array of any?}, primitives) may go there (BIP032
+     * round 28). Returns null when the argument is safe.
+     */
+    private static Type.Array uncheckedArraySink(
+            Type argType,
+            boolean declaredMut,
+            Class<?> samClass,
+            Class<?>[] javaParamTypes,
+            java.lang.reflect.Type[] genericParamTypes,
+            int pIdx) {
+        if (genericParamTypes == null || pIdx < 0 || pIdx >= genericParamTypes.length) {
+            return null;
+        }
+        java.lang.reflect.Type gp = genericParamTypes[pIdx];
+        Type.Array arr = null;
+        if (samClass == null && declaredMut) {
+            boolean erasedParam =
+                    gp instanceof java.lang.reflect.TypeVariable<?>
+                            || gp instanceof java.lang.reflect.GenericArrayType
+                            || (javaParamTypes != null
+                                    && pIdx < javaParamTypes.length
+                                    && javaParamTypes[pIdx] == Object.class);
+            if (erasedParam && Type.withoutNull(argType) instanceof Type.Array a) {
+                arr = a;
+            }
+        } else if (samClass != null
+                && gp instanceof java.lang.reflect.ParameterizedType pt
+                && pt.getActualTypeArguments().length > 0
+                && pt.getActualTypeArguments()[pt.getActualTypeArguments().length - 1]
+                        instanceof java.lang.reflect.GenericArrayType
+                && Type.withoutNull(argType) instanceof Type.Function fn
+                && Type.withoutNull(fn.result()) instanceof Type.Array a) {
+            arr = a;
+        }
+        return arr != null && TypeCheckDiagnostics.isArrayTypeErasedAtRuntime(arr) ? arr : null;
+    }
+
+    private static boolean isSpreadArg(TypedExpr call, TypedExpr argExpr) {
+        List<TypedExpr.CallArg> args =
+                call instanceof TypedExpr.CallJava cj
+                        ? cj.args()
+                        : (call instanceof TypedExpr.CallCollection cc ? cc.args() : null);
+        if (args != null) {
+            for (TypedExpr.CallArg a : args) {
+                if (a.expr() == argExpr) {
+                    return a.isSpread();
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The capability a Java varargs parameter {@code T...} expects of each element a spread hands
+     * it: {@code T}'s, from the receiver (or the constructed instance) or the method's own type
+     * variables.
+     */
+    private static Capability spreadTargetElementCap(
+            java.lang.reflect.Type[] genericParamTypes,
+            int pIdx,
+            Type recvType,
+            Type resType,
+            String methodName,
+            Map<java.lang.reflect.TypeVariable<?>, Capability> methodTvCaps) {
+        if (genericParamTypes == null
+                || pIdx < 0
+                || pIdx >= genericParamTypes.length
+                || !(genericParamTypes[pIdx] instanceof java.lang.reflect.GenericArrayType gat)) {
+            return null;
+        }
+        java.lang.reflect.Type comp = gat.getGenericComponentType();
+        Type host = recvType != null ? recvType : ("<init>".equals(methodName) ? resType : null);
+        Capability c = host != null ? resolveJavaReceiverTypeVarCap(host, comp) : null;
+        if (c == null && !methodTvCaps.isEmpty()) {
+            c = JavaCapabilityEnv.capOf(comp, methodTvCaps);
+        }
+        return c;
+    }
+
+    /**
+     * The capability of the elements a spread argument hands to a Java varargs parameter: its
+     * element capability seen through the argument's own ({@code ...freeze(xs)} yields const
+     * elements), or null when the elements are deeply immutable or untracked (BIP032 round 28).
+     */
+    private static Capability spreadElementCap(EffectChecker ec, Type argType, Capability argCap) {
+        Type t = Type.withoutNull(argType);
+        Capability elemCap = null;
+        Type elem = null;
+        if (t instanceof Type.Array arr) {
+            elemCap = arr.elementCapability();
+            elem = arr.element();
+        } else if (t instanceof Type.CoreCollection cc
+                && cc.typeArgCapabilities().size() == 1
+                && cc.typeArguments().size() == 1) {
+            elemCap = cc.typeArgCapabilities().get(0);
+            elem = cc.typeArguments().get(0);
+        } else if (t instanceof Type.JavaInstance ji
+                && ji.typeArgCapabilities().size() == 1
+                && ji.typeArguments().size() == 1) {
+            elemCap = ji.typeArgCapabilities().get(0);
+            elem = ji.typeArguments().get(0);
+        }
+        if (elemCap == null || ec.javaResolver.isDeeplyImmutable(elem)) {
+            return null;
+        }
+        return elemCap.isMut() ? Capability.adapt(argCap, Capability.MUT_SHARED) : elemCap;
+    }
+
+    /**
+     * True when a bulk parameter ({@code Collection<? extends E>}, {@code Map<? extends K, ?
+     * extends V>}) copies the elements of a const argument whose element type argument is {@code
+     * mut} into a host ({@code ys.addAll(freeze(xs))}) whose matching type variable is {@code mut}:
+     * the copied elements would become mutable through the host (BIP032 round 28).
+     */
+    private static boolean copiesConstElementsIntoMutHost(
+            EffectChecker ec,
+            Type host,
+            java.lang.reflect.Type genericParamType,
+            Type argType,
+            Capability argCap) {
+        if (argCap.isMut()
+                || !(genericParamType instanceof java.lang.reflect.ParameterizedType pt)
+                || !hasMutableElementCap(ec, Type.withoutNull(argType))) {
+            return false;
+        }
+        for (java.lang.reflect.Type ta : pt.getActualTypeArguments()) {
+            java.lang.reflect.Type tv = ta;
+            if (ta instanceof java.lang.reflect.WildcardType wt
+                    && wt.getUpperBounds().length == 1) {
+                tv = wt.getUpperBounds()[0];
+            }
+            Capability hostCap = resolveJavaReceiverTypeVarCap(host, tv);
+            if (hostCap != null && hostCap.isMut()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean copiesConstContainerWithMutElements(
             EffectChecker ec, CoreEffectAnalyzer w, TypedExpr[] argExprs, Type resType) {
         if (argExprs == null || !hasMutableElementCap(ec, resType)) {
@@ -1071,9 +1318,16 @@ final class JavaCallLowering {
             return arr.elementCapability().isMut()
                     && !ec.javaResolver.isDeeplyImmutable(arr.element());
         }
+        List<Capability> caps = null;
+        List<Type> args = null;
         if (type instanceof Type.JavaInstance ji) {
-            List<Capability> caps = ji.typeArgCapabilities();
-            List<Type> args = ji.typeArguments();
+            caps = ji.typeArgCapabilities();
+            args = ji.typeArguments();
+        } else if (type instanceof Type.CoreCollection cc) {
+            caps = cc.typeArgCapabilities();
+            args = cc.typeArguments();
+        }
+        if (caps != null) {
             int n = Math.min(caps.size(), args.size());
             for (int i = 0; i < n; i++) {
                 if (caps.get(i).isMut() && !ec.javaResolver.isDeeplyImmutable(args.get(i))) {

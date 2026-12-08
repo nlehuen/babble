@@ -80,8 +80,17 @@ final class TupleEffectAnalyzer {
         BitSet absorbed = new BitSet(argExprs.length);
         int outSlot = 0;
         boolean hasConstMutSpread = false;
+        boolean anySpread = false;
+        boolean[] indexable = new boolean[argExprs.length];
         for (int i = 0; i < argExprs.length; i++) {
             TypedExpr.CallArg paramArg = paramsList.get(i);
+            anySpread |= paramArg.isSpread();
+            indexable[i] =
+                    !paramArg.isSpread()
+                            && argRefs[i] != null
+                            && !argRefs[i].isEmpty()
+                            && w.isUnattachedUniqueOrImmutable(
+                                    argRefs[i], w.effectiveType(argExprs[i]), argExprs[i]);
             Type argType = w.effectiveType(argExprs[i]);
             boolean imm = ec.javaResolver.isDeeplyImmutable(argType);
             if (!imm) {
@@ -158,6 +167,18 @@ final class TupleEffectAnalyzer {
                                 callArgs),
                         w.state,
                         w);
+        if (!immutableTuple && !anySpread) {
+            // Track each fresh component under its position so a later spread of the tuple can
+            // tell distinct components apart (BIP032 round 28: tuple spread exclusivity).
+            Set<AliasHeap.NodeId> pinned = w.pinnedNodesAt(call);
+            for (int i = 0; i < argExprs.length; i++) {
+                if (indexable[i]) {
+                    w.flow.heap =
+                            w.flow.heap.writeElement(
+                                    out, "[lit:i:" + i + "]", argRefs[i], true, pinned);
+                }
+            }
+        }
         Capability outCap =
                 immutableTuple
                         ? Capability.CONST_SHARED

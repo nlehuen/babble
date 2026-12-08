@@ -227,6 +227,9 @@ axiom java.lang.StringBuilder: class notnull send (
 
 axiom java.lang.System: class (
 ) static (
+    ;; Writes into dest, whose elements the JVM checks only by erased class: dest must be an array
+    ;; of runtime-checked elements (BIP032 round 28)
+    def arraycopy: fn io (src: any?, srcPos: int, dest: mut any?, destPos: int, length: int): void
     def getProperty: fn io (key: string!): string?
     def getProperty: fn io (key: string!, defVal: string!): string!
     def getenv: fn io (): java.util.Map of (string!, string!)!

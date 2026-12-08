@@ -531,7 +531,7 @@ final class TypeCheckDiagnostics {
         return false;
     }
 
-    private static boolean isArrayTypeErasedAtRuntime(Type.Array array) {
+    static boolean isArrayTypeErasedAtRuntime(Type.Array array) {
         Type elem = array.element();
         if (Type.isPrimitiveScalar(elem)) {
             return false;

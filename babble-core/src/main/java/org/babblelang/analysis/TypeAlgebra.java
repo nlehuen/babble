@@ -1414,13 +1414,14 @@ final class TypeAlgebra {
             } else if (overlapsErased(member, target)) {
                 // An interface tested against an interface keeps what it was: Shape is Named gives
                 // Shape & Named (BIP022-D5).
+                Type learned = Narrowing.rigidRawArguments(target);
                 narrowed.add(
                         isInterfaceLike(member) && isInterfaceLike(target)
-                                ? Type.intersection(member, target)
-                                : target);
+                                ? Type.intersection(member, learned)
+                                : learned);
             }
         }
-        return narrowed.isEmpty() ? target : Type.union(narrowed);
+        return narrowed.isEmpty() ? Narrowing.rigidRawArguments(target) : Type.union(narrowed);
     }
 
     /** What remains of {@code current} when {@code x is target} fails. */
