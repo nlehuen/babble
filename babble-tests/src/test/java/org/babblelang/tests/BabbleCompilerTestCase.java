@@ -216,7 +216,7 @@ public class BabbleCompilerTestCase {
         assertVerifies(script);
 
         // The script class holds the anonymous object factory; capture-free interface default
-        // methods emit directly inside their JVM interface (BIP065-P4).
+        // methods emit directly inside their JVM interface (BIP065-I4).
         List<String> names = methodNames(script);
         Assertions.assertTrue(
                 names.stream().anyMatch(name -> name.matches("cls\\$\\d+\\$object")),
@@ -238,7 +238,7 @@ public class BabbleCompilerTestCase {
         // Each class expression has its own class, with a field per member and its methods. A
         // record's
         // methods are per-class constants: no field per instance, and invariant top-level classes
-        // hoist $babble$class to $babble$class$static (BIP065-P3).
+        // hoist $babble$class to $babble$class$static (BIP065-I3).
         Map.Entry<String, byte[]> point =
                 script.getClasses().entrySet().stream()
                         .filter(e -> e.getKey().endsWith("/Point"))

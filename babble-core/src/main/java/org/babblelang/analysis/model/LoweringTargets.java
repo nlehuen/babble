@@ -1079,7 +1079,7 @@ public final class LoweringTargets {
 
     /**
      * Direct fast constructor target for a capture-free compiled {@code record} or {@code class}
-     * ({@code BIP014-I4}, {@code BIP065-P3}).
+     * ({@code BIP014-I4}, {@code BIP065-I3}).
      */
     public record RecordNewTarget(
             String classTypeId,

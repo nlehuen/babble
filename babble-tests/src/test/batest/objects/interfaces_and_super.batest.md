@@ -158,3 +158,16 @@ print(I())
 ```error
 I is not callable
 ```
+
+## Diamond super(Parent) inside two-level nested closures in interface default
+
+```babble
+def B = interface (def f = fn (x: int): int -> (x))
+def L = interface extends B (def f = fn (x: int): int -> (x + 10))
+def R = interface extends B (def f = fn (x: int): int -> (x + 100))
+def J = interface extends L, R (
+    def f = fn (x: int): int -> ((fn (a: int) -> ((fn (b: int) -> (super(L).f(a) + super(R).f(b)))(a + 1)))(x))
+)
+def C = class () implements J ()
+assert(C().f(2) == 115)
+```

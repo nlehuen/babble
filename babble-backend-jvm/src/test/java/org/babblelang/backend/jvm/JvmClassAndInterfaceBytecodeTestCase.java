@@ -299,7 +299,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         }
 
         // Inspect Script class & Shape interface: top-level s.area() is on Script, while
-        // this.area() inside default Shape.scaled is emitted directly inside Shape (BIP065-P4);
+        // this.area() inside default Shape.scaled is emitted directly inside Shape (BIP065-I4);
         // INSTANCEOF on Shape & Rect, and zero Bootstrap.select on area/scaled/tag, Values.is, or
         // Supers.call.
         InsnSummary scriptInsns =

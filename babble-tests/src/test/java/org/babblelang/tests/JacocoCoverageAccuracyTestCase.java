@@ -684,7 +684,7 @@ public class JacocoCoverageAccuracyTestCase {
         assertLineStatus(sf, 10, ICounter.FULLY_COVERED);
 
         // Interface Greeter default method body (line 3) is emitted directly inside Greeter as a
-        // real non-synthetic Java default method (BIP065-P4).
+        // real non-synthetic Java default method (BIP065-I4).
         IClassCoverage greeterIface =
                 classes.stream()
                         .filter(c -> c.getName().endsWith("/Greeter"))

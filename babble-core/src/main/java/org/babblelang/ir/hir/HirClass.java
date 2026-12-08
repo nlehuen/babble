@@ -334,7 +334,7 @@ public record HirClass(
 
     /**
      * Whether constructor {@code ctorIndex} emits a direct {@code <init>} or {@code $new} / {@code
-     * $new$<k>} factory ({@code BIP065-P3}).
+     * $new$<k>} factory ({@code BIP065-I3}).
      */
     public boolean isFastConstructor(int ctorIndex) {
         if (ctorIndex < 0 || ctorIndex >= 32) {
@@ -345,7 +345,7 @@ public record HirClass(
 
     /**
      * Whether constructor {@code ctorIndex} is invoked directly via {@code NEW + DUP +
-     * INVOKESPECIAL <init>} with no {@code $new} static factory ({@code BIP065-P3}).
+     * INVOKESPECIAL <init>} with no {@code $new} static factory ({@code BIP065-I3}).
      */
     public boolean isDirectJvmInitConstructor(int ctorIndex) {
         if (ctorIndex < 0 || ctorIndex >= 32) {
@@ -357,7 +357,7 @@ public record HirClass(
 
     /**
      * Whether every constructor of this class/record has a direct typed JVM entry ({@code <init>}
-     * or {@code $new[/$<k>]}) so no {@code cls$*$<Name>} wrapper is needed ({@code BIP065-P3}).
+     * or {@code $new[/$<k>]}) so no {@code cls$*$<Name>} wrapper is needed ({@code BIP065-I3}).
      */
     public boolean allConstructorsFast() {
         if (isObject || isEnum()) {

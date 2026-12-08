@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Direct Java-value law and boundary tests for {@link ScriptRuntime}, {@link CallableHandles},
  * {@link CompiledFunction}, {@link CompiledMethod}, {@link SiteConstants}, and {@link
- * JvmMethodNames} ({@code BIP065-P1}, {@code BIP065-P2}).
+ * JvmMethodNames} ({@code BIP065-I1}, {@code BIP065-I2}).
  */
 public class CallableHandlesAndNamesTestCase {
     private static final CallSite SITE = new CallSite("test.ba", 1, "f", new String[0]);
