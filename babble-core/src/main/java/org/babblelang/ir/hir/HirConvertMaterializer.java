@@ -529,29 +529,14 @@ final class HirConvertMaterializer {
                                 c.binding(),
                                 c.meta());
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 HirExpr nc = materializeExpr(r.classRef());
                 List<HirExpr> na = materializeList(r.args(), false);
                 if ((r.binding() == null || r.binding().isIdentityPositional())
                         && na.size() == r.paramKinds().length) {
                     na = convertArgsToKinds(na, r.paramKinds());
                 }
-                yield (nc == r.classRef() && na == r.args())
-                        ? r
-                        : new HirExpr.RecordNew(
-                                r.classId(),
-                                r.classTypeId(),
-                                r.classJvmName(),
-                                r.ctorIndex(),
-                                r.plainRecord(),
-                                nc,
-                                r.classRefIsInstance(),
-                                r.paramKinds(),
-                                r.optionalParamBits(),
-                                na,
-                                r.binding(),
-                                r.meta(),
-                                r.paramNominalDescriptors());
+                yield (nc == r.classRef() && na == r.args()) ? r : r.withRefAndArgs(nc, na);
             }
             case HirExpr.RecordReuse r -> {
                 HirExpr nt = materializeExpr(r.target());

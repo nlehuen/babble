@@ -561,7 +561,10 @@ final class DispatchTargetDeriver {
                                 fc.paramKinds(),
                                 fc.optionalBits(),
                                 fc.plain(),
-                                fc.paramJvmDescriptors());
+                                fc.paramJvmDescriptors(),
+                                fc.valueType(),
+                                fc.directJvmInit(),
+                                fc.singletonBabbleClass());
                 lowering.setRecordNewTarget(nb.nodeId(), rnt);
                 sink.onRecordNewTarget(nb.astOrigin(), rnt);
             }

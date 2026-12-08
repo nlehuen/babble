@@ -1105,7 +1105,7 @@ public final class WasmProgramLinker {
             case HirExpr.SuperCall c -> {
                 for (var a : c.args()) walkExpr(a.value(), visitor);
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 walkExpr(r.classRef(), visitor);
                 for (HirExpr a : r.args()) walkExpr(a, visitor);
             }
@@ -1608,7 +1608,7 @@ public final class WasmProgramLinker {
             case HirExpr.SuperCall c -> {
                 for (var a : c.args()) collectOverloadMetas(a.value(), out);
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 collectOverloadMetas(r.classRef(), out);
                 for (HirExpr a : r.args()) collectOverloadMetas(a, out);
             }

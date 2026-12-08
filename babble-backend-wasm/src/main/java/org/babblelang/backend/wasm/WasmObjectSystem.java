@@ -799,7 +799,7 @@ public final class WasmObjectSystem {
             case HirExpr.Logic l -> exprEscapesThis(l.left()) || exprEscapesThis(l.right());
             case HirExpr.ModuleExportGet g -> exprEscapesThis(g.receiver());
             case HirExpr.DynamicSelect s -> exprEscapesThis(s.receiver());
-            case HirExpr.RecordNew r -> exprEscapesThis(r.classRef()) || anyEscapesThis(r.args());
+            case HirExpr.DirectNew r -> exprEscapesThis(r.classRef()) || anyEscapesThis(r.args());
             case HirExpr.DynamicCall c ->
                     exprEscapesThis(c.callee()) || anyCallArgsEscapeThis(c.args());
             case HirExpr.DirectBabbleCall c ->

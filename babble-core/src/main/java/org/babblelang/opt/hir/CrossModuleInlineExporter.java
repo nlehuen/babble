@@ -353,7 +353,7 @@ final class CrossModuleInlineExporter {
                         && !cls.isObject()
                         && cls.jvmName() != null
                         && cls.capturedVars().isEmpty()
-                        && cls.implementedTypes().isEmpty()) {
+                        && (cls.implementedTypes().isEmpty() || cls.singletonBabbleClass())) {
                     if (cls.isEnum()) {
                         enums.put(d.name(), ce.classId());
                     } else if (cls.hasFastConstructors()) {
@@ -726,7 +726,7 @@ final class CrossModuleInlineExporter {
         if (expr == null) {
             return null;
         }
-        if (expr instanceof HirExpr.RecordNew r
+        if (expr instanceof HirExpr.DirectNew r
                 && (ownCls == null || r.classId() != ownCls.id())
                 && isDetachableTopRecord(r, topTypes)) {
             HirClass rec = module.clazz(r.classId());
@@ -736,7 +736,7 @@ final class CrossModuleInlineExporter {
                             a ->
                                     detachExprForCrossModule(
                                             a, ownCls, instanceMethod, module, topTypes));
-            return new HirExpr.RecordNew(
+            return new HirExpr.DirectNew(
                     -1,
                     r.classTypeId(),
                     rec.jvmName(),
@@ -749,7 +749,10 @@ final class CrossModuleInlineExporter {
                     detachedArgs,
                     r.binding(),
                     r.meta(),
-                    r.paramNominalDescriptors());
+                    r.paramNominalDescriptors(),
+                    r.valueType(),
+                    r.directJvmInit(),
+                    r.singletonBabbleClass());
         }
         if (expr instanceof HirExpr.EnumConstRef e
                 && isDetachableTopEnumConst(e, module, topTypes)) {
@@ -777,7 +780,7 @@ final class CrossModuleInlineExporter {
         if (detachedField != null) {
             return detachedField;
         }
-        if (ownCls != null && cur instanceof HirExpr.RecordNew r && r.classId() == ownCls.id()) {
+        if (ownCls != null && cur instanceof HirExpr.DirectNew r && r.classId() == ownCls.id()) {
             HirExpr classRef =
                     instanceMethod
                             ? new HirExpr.ThisRef(
@@ -786,7 +789,7 @@ final class CrossModuleInlineExporter {
                                     ExprMeta.of(r.meta().line(), PrimitiveKind.NONE))
                             : new HirExpr.Const(
                                     null, ExprMeta.of(r.meta().line(), PrimitiveKind.NONE));
-            return new HirExpr.RecordNew(
+            return new HirExpr.DirectNew(
                     -1,
                     r.classTypeId(),
                     ownCls.jvmName(),
@@ -799,7 +802,10 @@ final class CrossModuleInlineExporter {
                     r.args(),
                     r.binding(),
                     r.meta(),
-                    r.paramNominalDescriptors());
+                    r.paramNominalDescriptors(),
+                    r.valueType(),
+                    r.directJvmInit(),
+                    r.singletonBabbleClass());
         }
         return cur;
     }
@@ -819,7 +825,7 @@ final class CrossModuleInlineExporter {
         return true;
     }
 
-    private static boolean isDetachableTopRecord(HirExpr.RecordNew r, DetachableTopTypes topTypes) {
+    private static boolean isDetachableTopRecord(HirExpr.DirectNew r, DetachableTopTypes topTypes) {
         return r.classId() >= 0
                 && !r.classRefIsInstance()
                 && r.classRef() instanceof HirExpr.NameRead nr
@@ -940,7 +946,7 @@ final class CrossModuleInlineExporter {
                     return;
                 }
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 if (r.classId() >= 0) {
                     boolean selfRec = allowedClassId >= 0 && r.classId() == allowedClassId;
                     if (!selfRec && !isDetachableTopRecord(r, topTypes)) {

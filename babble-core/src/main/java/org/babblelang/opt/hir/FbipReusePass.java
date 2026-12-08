@@ -31,7 +31,7 @@ import org.babblelang.opt.PassContext;
  *   <li><b>Mutable {@code record} in-place reuse</b>: inside a frame-scoped function taking a
  *       {@code unique} parameter {@code p: R} of a non-deeply-immutable local {@code fastRecord}
  *       {@code R} (so {@code EffectChecker} strictly forbids aliased callers), when {@code p} never
- *       escapes or mutates and a same-type {@link HirExpr.RecordNew} appears in function tail
+ *       escapes or mutates and a same-type {@link HirExpr.DirectNew} appears in function tail
  *       position, rewrites that {@code RecordNew} to {@link HirExpr.RecordReuse} mutating {@code
  *       p}'s fields in place after evaluating all field arguments.
  * </ol>
@@ -226,7 +226,7 @@ public final class FbipReusePass implements HirPass {
             Set<String> initBindings,
             int[] rewrites) {
         if (expr == null) return null;
-        if (expr instanceof HirExpr.RecordNew r) {
+        if (expr instanceof HirExpr.DirectNew r) {
             return tryConvertToReuse(r, uniqueByTypeId, module, initBindings, rewrites);
         }
         if (expr instanceof HirExpr.Block b
@@ -274,7 +274,7 @@ public final class FbipReusePass implements HirPass {
     }
 
     private HirExpr tryConvertToReuse(
-            HirExpr.RecordNew r,
+            HirExpr.DirectNew r,
             Map<String, HirParam> uniqueByTypeId,
             HirModule module,
             Set<String> initBindings,

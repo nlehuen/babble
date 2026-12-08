@@ -90,7 +90,7 @@ final class HirCallLowerer {
                             ? builder.localClassJvmNamesById.get(recordNew.classTypeId())
                             : builder.allClassJvmNames.get(recordNew.classTypeId());
             if (jvmName != null) {
-                return new HirExpr.RecordNew(
+                return new HirExpr.DirectNew(
                         localClsId != null ? localClsId : -1,
                         recordNew.classTypeId(),
                         jvmName,
@@ -103,7 +103,10 @@ final class HirCallLowerer {
                         lowerPositionalArgs(args, spreadAdapts),
                         binding,
                         meta.withUnique(true),
-                        recordNew.paramJvmDescriptors());
+                        recordNew.paramJvmDescriptors(),
+                        recordNew.valueType(),
+                        recordNew.directJvmInit(),
+                        recordNew.singletonBabbleClass());
             }
         }
 

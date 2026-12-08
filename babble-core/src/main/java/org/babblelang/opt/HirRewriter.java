@@ -612,25 +612,10 @@ public final class HirRewriter {
                         : new HirExpr.OverloadDispatch(
                                 nc, d.calleeText(), d.callSite(), na, d.branches(), d.meta());
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 HirExpr ncr = r.classRef() != null ? transform.apply(r.classRef()) : null;
                 List<HirExpr> na = rewriteList(r.args(), transform);
-                yield (ncr == r.classRef() && na == r.args())
-                        ? r
-                        : new HirExpr.RecordNew(
-                                r.classId(),
-                                r.classTypeId(),
-                                r.classJvmName(),
-                                r.ctorIndex(),
-                                r.plainRecord(),
-                                ncr,
-                                r.classRefIsInstance(),
-                                r.paramKinds(),
-                                r.optionalParamBits(),
-                                na,
-                                r.binding(),
-                                r.meta(),
-                                r.paramNominalDescriptors());
+                yield (ncr == r.classRef() && na == r.args()) ? r : r.withRefAndArgs(ncr, na);
             }
             case HirExpr.RecordReuse r -> {
                 HirExpr nt = transform.apply(r.target());

@@ -165,4 +165,114 @@ public final class SiteConstants {
         return OverloadSet.create(
                 operands, sigKeys, displays, minArities, maxArities, restIndices, paramDescriptors);
     }
+
+    /**
+     * Materializes a {@link ClassBody} backed directly by a typed constructor {@link MethodHandle}
+     * ({@code H_NEWINVOKESPECIAL <init>} or {@code H_INVOKESTATIC $new[/$<k>]}) without emitting a
+     * {@code cls$*$<Name>} wrapper or {@code ClassBody$$Lambda} hidden class ({@code BIP065-P3}).
+     */
+    public static ClassBody constructorBody(
+            MethodHandles.Lookup lookup,
+            String name,
+            Class<ClassBody> type,
+            MethodHandle target,
+            int flags,
+            int required,
+            int kwStart,
+            int restIndex,
+            String className,
+            String packedParams,
+            String packedOptionals,
+            String packedWidenRanks,
+            String packedParamChecks) {
+        boolean packRest = (flags & CallableHandles.FLAG_PACK_REST) != 0;
+        boolean singleton = (flags & CallableHandles.FLAG_CAPTURE_FREE_STATIC) != 0;
+        int prefixCount = singleton ? 0 : 1;
+        String[] params = BabbleConstants.unpackStrings(packedParams);
+        boolean[] optionals = BabbleConstants.unpackBooleans(packedOptionals);
+        byte[] widenRanks = CallableHandles.unpackWidenRanks(packedWidenRanks, params.length);
+        String[] paramChecks =
+                packedParamChecks == null || packedParamChecks.isEmpty()
+                        ? null
+                        : BabbleConstants.unpackStrings(packedParamChecks);
+        CallableHandles.Meta meta =
+                new CallableHandles.Meta(
+                        target,
+                        true,
+                        prefixCount,
+                        packRest,
+                        required,
+                        kwStart,
+                        restIndex,
+                        params,
+                        optionals,
+                        widenRanks,
+                        paramChecks,
+                        className);
+        return (bc, inst, args, names, site) ->
+                CallableHandles.invokeConstructor(meta, bc, args, names);
+    }
+
+    /**
+     * Materializes a {@link ClassBody} wrapping a {@code cls$*$<Name>} {@link MethodHandle} without
+     * spinning a {@code ClassBody$$Lambda} hidden class ({@code BIP065-P3}).
+     */
+    public static ClassBody classBody(
+            MethodHandles.Lookup lookup, String name, Class<ClassBody> type, MethodHandle target) {
+        MethodHandle exact =
+                target.asType(
+                        java.lang.invoke.MethodType.methodType(
+                                Object.class,
+                                BabbleClass.class,
+                                Object.class,
+                                Object[].class,
+                                String[].class,
+                                CallSite.class));
+        return (bc, inst, args, names, site) -> {
+            try {
+                return exact.invokeExact(bc, inst, args, names, site);
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable t) {
+                throw new BabbleException(t.getMessage(), t);
+            }
+        };
+    }
+
+    /**
+     * Materializes an {@link InstanceFactory} wrapping an {@code H_NEWINVOKESPECIAL <init>} {@link
+     * MethodHandle} without spinning an {@code InstanceFactory$$Lambda} hidden class ({@code
+     * BIP065-P3}).
+     */
+    public static InstanceFactory instanceFactory(
+            MethodHandles.Lookup lookup,
+            String name,
+            Class<InstanceFactory> type,
+            MethodHandle ctorHandle) {
+        if (ctorHandle.type().parameterCount() == 0) {
+            MethodHandle exact0 =
+                    ctorHandle.asType(java.lang.invoke.MethodType.methodType(Object.class));
+            return bc -> {
+                try {
+                    return exact0.invokeExact();
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable t) {
+                    throw new BabbleException(t.getMessage(), t);
+                }
+            };
+        }
+        MethodHandle exact1 =
+                ctorHandle.asType(
+                        java.lang.invoke.MethodType.methodType(Object.class, BabbleClass.class));
+        return bc -> {
+            try {
+                return exact1.invokeExact(bc);
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable t) {
+                throw new BabbleException(t.getMessage(), t);
+            }
+        };
+    }
 }

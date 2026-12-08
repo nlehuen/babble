@@ -360,7 +360,7 @@ final class UnboxedBorrowSpecializer {
                 continue;
             }
             HirExpr arg = RecordLayout.unwrapOwnership(c.args().get(i));
-            if (arg instanceof HirExpr.RecordNew r) {
+            if (arg instanceof HirExpr.DirectNew r) {
                 if (!r.classTypeId().equals(layout.classTypeId())
                         || !RecordLayout.isPureClassRef(
                                 r.classRef(), r.classRefIsInstance(), module, initBindings)
@@ -792,7 +792,7 @@ final class UnboxedBorrowSpecializer {
                 continue;
             }
             HirExpr unwrapped = RecordLayout.unwrapOwnership(arg);
-            if (unwrapped instanceof HirExpr.RecordNew r) {
+            if (unwrapped instanceof HirExpr.DirectNew r) {
                 flatArgs.addAll(r.args());
             } else if (unwrapped instanceof HirExpr.VarRead vr) {
                 for (int f = 0; f < layout.fieldCount(); f++) {

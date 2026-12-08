@@ -622,8 +622,8 @@ public final class HirPrinter {
                 printExpr(sb, t.inner(), depth + 1);
                 sb.append(')');
             }
-            case HirExpr.RecordNew r -> {
-                sb.append("(record-new ").append(r.classTypeId());
+            case HirExpr.DirectNew r -> {
+                sb.append(r.valueType() ? "(record-new " : "(direct-new ").append(r.classTypeId());
                 if (r.ctorIndex() > 0) {
                     sb.append('#').append(r.ctorIndex());
                 }

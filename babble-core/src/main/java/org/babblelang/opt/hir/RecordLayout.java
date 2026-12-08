@@ -76,7 +76,7 @@ record RecordLayout(
     }
 
     static RecordLayout layoutOf(
-            HirExpr.RecordNew r, Map<String, RecordLayout> localLayouts, HirModule module) {
+            HirExpr.DirectNew r, Map<String, RecordLayout> localLayouts, HirModule module) {
         if (!r.plainRecord() || r.ctorIndex() != 0) {
             return null;
         }
@@ -107,7 +107,7 @@ record RecordLayout(
      * Maps parameter index {@code p} to source argument index in {@code r.args()}, or {@code null}
      * if unsupported.
      */
-    static int[] resolveArgMapping(HirExpr.RecordNew r) {
+    static int[] resolveArgMapping(HirExpr.DirectNew r) {
         if (!r.plainRecord() || r.ctorIndex() != 0) {
             return null;
         }
@@ -296,7 +296,7 @@ record RecordLayout(
                         break;
                     }
                 }
-                if (cur instanceof HirExpr.RecordNew r && cur.meta().checkedType() == null) {
+                if (cur instanceof HirExpr.DirectNew r && cur.meta().checkedType() == null) {
                     RecordLayout rl = layoutOf(r, localLayouts, module);
                     if (expected.sameType(rl) && resolveArgMapping(r) != null) {
                         out.put(

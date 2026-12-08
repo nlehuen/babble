@@ -643,7 +643,7 @@ public final class WasmFuncEmitter {
             case HirExpr.InterfaceExpr i -> members.emitInterfaceExpr(i);
             case HirExpr.EnumConstRef e -> linker.enums().emitEnumConstRef(this, e);
             case HirExpr.EnumOp e -> linker.enums().emitEnumOp(this, e);
-            case HirExpr.RecordNew r -> members.emitRecordNew(r);
+            case HirExpr.DirectNew r -> members.emitRecordNew(r);
             case HirExpr.TypeApply t -> emitBoxed(t.inner());
             case HirExpr.Move m -> emitAndWiden(m.operand());
             case HirExpr.Freeze f -> emitAndWiden(f.operand());

@@ -531,7 +531,7 @@ public final class HirVerifier {
             }
             case HirExpr.TypeApply t ->
                     verifyExpr(module, t.inner(), enclosingFunctionId, loopDepth, vars);
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 if (r.ctorIndex() < 0) {
                     throw new IllegalStateException(
                             "HirVerifier: negative RecordNew ctorIndex " + r.ctorIndex());

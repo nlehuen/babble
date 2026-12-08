@@ -269,7 +269,7 @@ public final class HirPurity {
                         && g.definitelyDefined()
                         && isPureNothrowTerminating(g.receiver(), module, visitingFns)
                         && (g.receiver() instanceof HirExpr.ThisRef
-                                || g.receiver() instanceof HirExpr.RecordNew
+                                || g.receiver() instanceof HirExpr.DirectNew
                                 || g.receiver() instanceof HirExpr.VarRead
                                 || g.receiver() instanceof HirExpr.Narrow);
             }
@@ -302,7 +302,10 @@ public final class HirPurity {
             case HirExpr.Widen w ->
                     w.operand().meta().kind().isPrimitive()
                             && isPureNothrowTerminating(w.operand(), module, visitingFns);
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
+                if (!r.valueType()) {
+                    yield false;
+                }
                 if (!r.plainRecord() || (r.binding() != null && r.binding().hasOmitted())) {
                     EffectSet fx = r.meta().effects();
                     if (!fx.isPure() || !fx.isNothrow() || !fx.terminating()) {
@@ -327,7 +330,7 @@ public final class HirPurity {
                 }
                 if (c.receiverText() != null
                         && !(c.receiver() instanceof HirExpr.ThisRef
-                                || c.receiver() instanceof HirExpr.RecordNew
+                                || c.receiver() instanceof HirExpr.DirectNew
                                 || c.receiver() instanceof HirExpr.VarRead
                                 || c.receiver() instanceof HirExpr.Narrow)) {
                     yield false;
@@ -372,7 +375,7 @@ public final class HirPurity {
                         && fx.isNothrow()
                         && fx.terminating()
                         && (c.receiver() instanceof HirExpr.ThisRef
-                                || c.receiver() instanceof HirExpr.RecordNew
+                                || c.receiver() instanceof HirExpr.DirectNew
                                 || c.receiver() instanceof HirExpr.VarRead
                                 || c.receiver() instanceof HirExpr.Narrow);
             }

@@ -122,7 +122,7 @@ final class RecordBetaReducer {
             return cur;
         }
         HirExpr recv = RecordLayout.unwrapOwnership(g.receiver());
-        if (recv instanceof HirExpr.RecordNew r) {
+        if (recv instanceof HirExpr.DirectNew r) {
             HirExpr reduced =
                     reduceRecordProjection(
                             g, r, ownerFnId, module, localLayouts, initBindings, nextVarId);
@@ -139,7 +139,7 @@ final class RecordBetaReducer {
                 && b.meta().checkedType() == null) {
             int last = b.statements().size() - 1;
             HirExpr tail = RecordLayout.unwrapOwnership(b.statements().get(last));
-            if (tail instanceof HirExpr.RecordNew r) {
+            if (tail instanceof HirExpr.DirectNew r) {
                 HirExpr reduced =
                         reduceRecordProjection(
                                 g, r, ownerFnId, module, localLayouts, initBindings, nextVarId);
@@ -158,7 +158,7 @@ final class RecordBetaReducer {
 
     private static HirExpr reduceRecordProjection(
             HirExpr.ThisFieldGet g,
-            HirExpr.RecordNew r,
+            HirExpr.DirectNew r,
             int ownerFnId,
             HirModule module,
             Map<String, RecordLayout> localLayouts,
@@ -392,8 +392,8 @@ final class RecordBetaReducer {
             Set<String> initBindings) {
         HirExpr scrut = RecordLayout.unwrapOwnership(m.scrutinee());
         HirExpr.Block prefixBlock = null;
-        HirExpr.RecordNew r = null;
-        if (scrut instanceof HirExpr.RecordNew rn) {
+        HirExpr.DirectNew r = null;
+        if (scrut instanceof HirExpr.DirectNew rn) {
             r = rn;
         } else if (scrut instanceof HirExpr.Block b
                 && !b.opensNamespaceScope()
@@ -403,7 +403,7 @@ final class RecordBetaReducer {
                 && b.meta().checkedType() == null) {
             HirExpr tail =
                     RecordLayout.unwrapOwnership(b.statements().get(b.statements().size() - 1));
-            if (tail instanceof HirExpr.RecordNew rn) {
+            if (tail instanceof HirExpr.DirectNew rn) {
                 prefixBlock = b;
                 r = rn;
             }

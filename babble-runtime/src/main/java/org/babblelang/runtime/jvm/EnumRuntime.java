@@ -1,5 +1,6 @@
 package org.babblelang.runtime.jvm;
 
+import java.lang.invoke.MethodHandle;
 import java.util.List;
 import java.util.function.Function;
 import org.babblelang.common.ClassShape;
@@ -46,6 +47,50 @@ public final class EnumRuntime {
      * Populates static slots on {@code enumClass} for {@code values}, {@code valueOf}, optional
      * {@code fromValue}, canonical constants, and aliases.
      */
+    public static void registerEnumStatics(
+            BabbleClass enumClass,
+            List<?> valuesList,
+            String[] canonicalNames,
+            String[] aliasNames,
+            int[] aliasOrdinals,
+            MethodHandle valueOfMh,
+            MethodHandle fromValueMh) {
+        MethodHandle exactValueOf =
+                valueOfMh.asType(
+                        java.lang.invoke.MethodType.methodType(Object.class, String.class));
+        MethodHandle exactFromValue =
+                fromValueMh != null
+                        ? fromValueMh.asType(
+                                java.lang.invoke.MethodType.methodType(Object.class, Object.class))
+                        : null;
+        registerEnumStatics(
+                enumClass,
+                valuesList,
+                canonicalNames,
+                aliasNames,
+                aliasOrdinals,
+                s -> {
+                    try {
+                        return exactValueOf.invokeExact(s);
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new BabbleException(t.getMessage(), t);
+                    }
+                },
+                exactFromValue == null
+                        ? null
+                        : v -> {
+                            try {
+                                return exactFromValue.invokeExact(v);
+                            } catch (RuntimeException | Error e) {
+                                throw e;
+                            } catch (Throwable t) {
+                                throw new BabbleException(t.getMessage(), t);
+                            }
+                        });
+    }
+
     public static void registerEnumStatics(
             BabbleClass enumClass,
             List<?> valuesList,

@@ -76,7 +76,7 @@ public sealed interface HirExpr
                 HirExpr.EnumConstRef,
                 HirExpr.EnumOp,
                 HirExpr.TypeApply,
-                HirExpr.RecordNew,
+                HirExpr.DirectNew,
                 HirExpr.RecordReuse,
                 HirExpr.Move,
                 HirExpr.Freeze,
@@ -1260,9 +1260,10 @@ public sealed interface HirExpr
     // (BIP014-I4)
 
     /**
-     * Direct fast constructor call for a capture-free compiled {@code record} ({@code BIP014-I4}).
+     * Direct fast constructor call for a capture-free compiled {@code record} or {@code class}
+     * ({@code BIP014-I4}, {@code BIP065-P3}).
      */
-    record RecordNew(
+    record DirectNew(
             int classId,
             String classTypeId,
             String classJvmName,
@@ -1275,9 +1276,12 @@ public sealed interface HirExpr
             List<HirExpr> args,
             LoweringTargets.ArgumentBinding binding,
             ExprMeta meta,
-            String[] paramNominalDescriptors)
+            String[] paramNominalDescriptors,
+            boolean valueType,
+            boolean directJvmInit,
+            boolean singletonBabbleClass)
             implements HirExpr {
-        public RecordNew {
+        public DirectNew {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
             args = List.copyOf(args);
             paramNominalDescriptors =
@@ -1287,7 +1291,40 @@ public sealed interface HirExpr
                                     paramKinds);
         }
 
-        public RecordNew(
+        public DirectNew(
+                int classId,
+                String classTypeId,
+                String classJvmName,
+                int ctorIndex,
+                boolean plainRecord,
+                HirExpr classRef,
+                boolean classRefIsInstance,
+                PrimitiveKind[] paramKinds,
+                int optionalParamBits,
+                List<HirExpr> args,
+                LoweringTargets.ArgumentBinding binding,
+                ExprMeta meta,
+                String[] paramNominalDescriptors) {
+            this(
+                    classId,
+                    classTypeId,
+                    classJvmName,
+                    ctorIndex,
+                    plainRecord,
+                    classRef,
+                    classRefIsInstance,
+                    paramKinds,
+                    optionalParamBits,
+                    args,
+                    binding,
+                    meta,
+                    paramNominalDescriptors,
+                    true,
+                    false,
+                    false);
+        }
+
+        public DirectNew(
                 int classId,
                 String classTypeId,
                 String classJvmName,
@@ -1313,7 +1350,50 @@ public sealed interface HirExpr
                     args,
                     binding,
                     meta,
-                    org.babblelang.analysis.model.NominalRefTypes.defaultRefDescs(paramKinds));
+                    org.babblelang.analysis.model.NominalRefTypes.defaultRefDescs(paramKinds),
+                    true,
+                    false,
+                    false);
+        }
+
+        public DirectNew withRefAndArgs(HirExpr newClassRef, List<HirExpr> newArgs) {
+            return new DirectNew(
+                    classId,
+                    classTypeId,
+                    classJvmName,
+                    ctorIndex,
+                    plainRecord,
+                    newClassRef,
+                    classRefIsInstance,
+                    paramKinds,
+                    optionalParamBits,
+                    newArgs,
+                    binding,
+                    meta,
+                    paramNominalDescriptors,
+                    valueType,
+                    directJvmInit,
+                    singletonBabbleClass);
+        }
+
+        public DirectNew withMeta(ExprMeta newMeta) {
+            return new DirectNew(
+                    classId,
+                    classTypeId,
+                    classJvmName,
+                    ctorIndex,
+                    plainRecord,
+                    classRef,
+                    classRefIsInstance,
+                    paramKinds,
+                    optionalParamBits,
+                    args,
+                    binding,
+                    newMeta,
+                    paramNominalDescriptors,
+                    valueType,
+                    directJvmInit,
+                    singletonBabbleClass);
         }
 
         public String paramNominalDescriptor(int index) {

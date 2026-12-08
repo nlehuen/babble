@@ -36,7 +36,65 @@ public record HirClass(
         HirEnumInfo enumInfo,
         int line,
         String[] memberNominalDescriptors,
-        Map<String, Integer> unboxedMethodFunctionIds) {
+        Map<String, Integer> unboxedMethodFunctionIds,
+        int directJvmInitMask,
+        boolean singletonBabbleClass) {
+    public HirClass(
+            int id,
+            boolean isObject,
+            ClassShape shape,
+            String jvmName,
+            List<String> implementedJvmInterfaces,
+            List<Class<?>> javaInterfaces,
+            List<HirVar> declaredVars,
+            List<HirVar> capturedVars,
+            List<HirParam> params,
+            PrimitiveKind[] memberKinds,
+            int[] primDefBits,
+            int primDefCount,
+            Map<String, Integer> methodFunctionIds,
+            Map<String, List<Integer>> overloadMethodFunctionIds,
+            List<HirTypeRef> implementedTypes,
+            List<HirExpr> body,
+            List<HirConstructor> constructors,
+            boolean allDefFieldsFinalSafe,
+            HirStaticBlock staticBlock,
+            boolean fastRecord,
+            int fastConstructorMask,
+            HirEnumInfo enumInfo,
+            int line,
+            String[] memberNominalDescriptors,
+            Map<String, Integer> unboxedMethodFunctionIds) {
+        this(
+                id,
+                isObject,
+                shape,
+                jvmName,
+                implementedJvmInterfaces,
+                javaInterfaces,
+                declaredVars,
+                capturedVars,
+                params,
+                memberKinds,
+                primDefBits,
+                primDefCount,
+                methodFunctionIds,
+                overloadMethodFunctionIds,
+                implementedTypes,
+                body,
+                constructors,
+                allDefFieldsFinalSafe,
+                staticBlock,
+                fastRecord,
+                fastConstructorMask,
+                enumInfo,
+                line,
+                memberNominalDescriptors,
+                unboxedMethodFunctionIds,
+                0,
+                false);
+    }
+
     public HirClass(
             int id,
             boolean isObject,
@@ -275,13 +333,45 @@ public record HirClass(
     }
 
     /**
-     * Whether constructor {@code ctorIndex} emits a direct {@code $new} / {@code $new$<k>} factory.
+     * Whether constructor {@code ctorIndex} emits a direct {@code <init>} or {@code $new} / {@code
+     * $new$<k>} factory ({@code BIP065-P3}).
      */
     public boolean isFastConstructor(int ctorIndex) {
         if (ctorIndex < 0 || ctorIndex >= 32) {
             return false;
         }
         return (fastConstructorMask & (1 << ctorIndex)) != 0 || (ctorIndex == 0 && fastRecord);
+    }
+
+    /**
+     * Whether constructor {@code ctorIndex} is invoked directly via {@code NEW + DUP +
+     * INVOKESPECIAL <init>} with no {@code $new} static factory ({@code BIP065-P3}).
+     */
+    public boolean isDirectJvmInitConstructor(int ctorIndex) {
+        if (ctorIndex < 0 || ctorIndex >= 32) {
+            return false;
+        }
+        return (directJvmInitMask & (1 << ctorIndex)) != 0
+                || (ctorIndex == 0 && fastRecord && optionalParamBits(0) == 0);
+    }
+
+    /**
+     * Whether every constructor of this class/record has a direct typed JVM entry ({@code <init>}
+     * or {@code $new[/$<k>]}) so no {@code cls$*$<Name>} wrapper is needed ({@code BIP065-P3}).
+     */
+    public boolean allConstructorsFast() {
+        if (isObject || isEnum()) {
+            return false;
+        }
+        if (constructors.isEmpty()) {
+            return fastRecord;
+        }
+        for (int k = 0; k < constructors.size(); k++) {
+            if (!isFastConstructor(k)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public String methodName(String member) {
@@ -323,7 +413,9 @@ public record HirClass(
                 enumInfo,
                 line,
                 memberNominalDescriptors,
-                unboxedMethodFunctionIds);
+                unboxedMethodFunctionIds,
+                directJvmInitMask,
+                singletonBabbleClass);
     }
 
     public HirClass withEnumInfo(HirEnumInfo newEnumInfo) {
@@ -352,7 +444,9 @@ public record HirClass(
                 newEnumInfo,
                 line,
                 memberNominalDescriptors,
-                unboxedMethodFunctionIds);
+                unboxedMethodFunctionIds,
+                directJvmInitMask,
+                singletonBabbleClass);
     }
 
     public HirClass withUnboxedMethodFunctionIds(Map<String, Integer> newUnboxed) {
@@ -381,6 +475,8 @@ public record HirClass(
                 enumInfo,
                 line,
                 memberNominalDescriptors,
-                newUnboxed);
+                newUnboxed,
+                directJvmInitMask,
+                singletonBabbleClass);
     }
 }

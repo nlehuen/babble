@@ -796,7 +796,7 @@ public final class WasmPortabilityChecker {
                 checkList(d.args(), target, topLevelDefined, out);
             }
             case HirExpr.TypeApply t -> checkExpr(t.inner(), target, topLevelDefined, out);
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 checkExpr(r.classRef(), target, topLevelDefined, out);
                 checkList(r.args(), target, topLevelDefined, out);
             }

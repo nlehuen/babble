@@ -51,9 +51,7 @@ final class FrameVarEmitter {
         MethodVisitor mv = ctx.mv;
         ctx.capturedLocal = ctx.newLocal();
         if (ctx.methodClass != null) {
-            mv.visitVarInsn(ALOAD, 0);
-            mv.visitFieldInsn(
-                    GETFIELD, ctx.methodClass.name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            ctx.methodClass.emitLoadBabbleClass(mv, 0);
         } else {
             mv.visitVarInsn(ALOAD, ctx.selfLocal);
         }
@@ -598,9 +596,7 @@ final class FrameVarEmitter {
                 && ctx.methodClass != null
                 && Integer.valueOf(ctx.methodClass.cls.id())
                         .equals(selfClassBindings().get(name))) {
-            ctx.mv.visitVarInsn(ALOAD, ctx.thizLocal);
-            ctx.mv.visitFieldInsn(
-                    GETFIELD, ctx.methodClass.name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            ctx.methodClass.emitLoadBabbleClass(ctx.mv, ctx.thizLocal);
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
@@ -720,6 +716,56 @@ final class FrameVarEmitter {
         return false;
     }
 
+    boolean constructorNeedsNamespace(
+            int classId,
+            List<HirParam> params,
+            List<HirExpr> body1,
+            List<org.babblelang.ir.hir.HirCallArg> delegateArgs,
+            List<HirExpr> body2) {
+        Integer selfClassId = classId;
+        Map<String, Integer> selfBindings = selfClassBindings();
+        Map<String, Integer> staticRecords = topLevelCaptureFreeClasses();
+        boolean[] needed = {false};
+        for (HirParam p : params) {
+            if (p.var() == null && p.memberIndex() < 0) {
+                return true;
+            }
+            if (p.defaultValue() != null) {
+                scanNeedsNamespace(
+                        p.defaultValue(), selfClassId, selfBindings, staticRecords, false, needed);
+                if (needed[0]) {
+                    return true;
+                }
+            }
+        }
+        if (body1 != null) {
+            for (HirExpr stmt : body1) {
+                scanNeedsNamespace(stmt, selfClassId, selfBindings, staticRecords, false, needed);
+                if (needed[0]) {
+                    return true;
+                }
+            }
+        }
+        if (delegateArgs != null) {
+            for (org.babblelang.ir.hir.HirCallArg a : delegateArgs) {
+                scanNeedsNamespace(
+                        a.value(), selfClassId, selfBindings, staticRecords, false, needed);
+                if (needed[0]) {
+                    return true;
+                }
+            }
+        }
+        if (body2 != null) {
+            for (HirExpr stmt : body2) {
+                scanNeedsNamespace(stmt, selfClassId, selfBindings, staticRecords, false, needed);
+                if (needed[0]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private void scanNeedsNamespace(
             HirExpr expr,
             Integer selfClassId,
@@ -748,7 +794,10 @@ final class FrameVarEmitter {
                 return;
             }
             case HirExpr.Def d -> {
-                if (d.var() == null && d.target().kind() != LoweringTargets.DefKind.STATIC) {
+                if (d.var() == null
+                        && d.target().kind() != LoweringTargets.DefKind.STATIC
+                        && (selfClassId == null
+                                || d.target().kind() != LoweringTargets.DefKind.MEMBER)) {
                     needed[0] = true;
                     return;
                 }
@@ -771,8 +820,9 @@ final class FrameVarEmitter {
                 }
                 return;
             }
-            case HirExpr.RecordNew rn -> {
-                if (!emitter.calls.canUseStaticRecordClass(rn, staticRecords)) {
+            case HirExpr.DirectNew rn -> {
+                if (!HirCaptureFreeAnalysis.canElideSingletonClassRef(rn)
+                        && !emitter.calls.canUseStaticRecordClass(rn, staticRecords)) {
                     scanNeedsNamespace(
                             rn.classRef(),
                             selfClassId,

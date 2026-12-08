@@ -37,6 +37,17 @@ public final class Classes {
                 shape, closure, captured, primary, constructors, interfaces, factory);
     }
 
+    public static BabbleClass chooseSingleton(BabbleClass created, BabbleClass existing) {
+        return existing != null ? existing : created;
+    }
+
+    public static BabbleClass publishSingleton(
+            BabbleClass created, BabbleClass existing, Class<?> jvmClass) {
+        BabbleClass chosen = existing != null ? existing : created;
+        ScriptRuntime.registerCompiledClass(jvmClass, chosen);
+        return chosen;
+    }
+
     /**
      * Reads a member field of a compiled class directly ({@code this.x}): using it before its def
      * has run is an error, as through {@link Members}.

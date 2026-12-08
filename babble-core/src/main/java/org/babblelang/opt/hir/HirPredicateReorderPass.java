@@ -229,7 +229,7 @@ public final class HirPredicateReorderPass implements HirPass {
             case HirExpr.CoreMethodCall c -> 10 + exprCost(c.receiver()) + listCost(c.args());
             case HirExpr.SelfRecurseCall c -> 10 + listCost(c.args());
             case HirExpr.JavaConstructorCall c -> 10 + listCost(c.args());
-            case HirExpr.RecordNew r -> 10 + listCost(r.args());
+            case HirExpr.DirectNew r -> 10 + listCost(r.args());
             case HirExpr.ThisFieldGet g -> 4 + exprCost(g.receiver());
             case HirExpr.JavaFieldGet g ->
                     4

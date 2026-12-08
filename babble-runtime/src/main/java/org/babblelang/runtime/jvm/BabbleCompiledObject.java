@@ -15,9 +15,13 @@ public interface BabbleCompiledObject {
         return null;
     }
 
-    Object $babble$field(int index);
+    default Object $babble$field(int index) {
+        return null;
+    }
 
-    void $babble$setField(int index, Object value);
+    default void $babble$setField(int index, Object value) {
+        throw new UnsupportedOperationException("Fields are immutable");
+    }
 
     default boolean $babble$isDefined(int index) {
         return true;
