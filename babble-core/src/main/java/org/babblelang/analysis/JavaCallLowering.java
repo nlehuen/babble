@@ -1037,36 +1037,33 @@ final class JavaCallLowering {
         if (profile.fresh()
                 || profile.effects().uniqueResult()
                 || ("<init>".equals(methodName) && profile.effects().isHermetic())) {
-            checkConstContainerCopy(ec, w, argExprs, resType);
-            return Capability.MUT_UNIQUE;
+            return copiesConstContainerWithMutElements(ec, w, argExprs, resType)
+                    ? Capability.CONST_UNIQUE
+                    : Capability.MUT_UNIQUE;
         }
         Capability outCap =
                 hasReceiver && (recvType == null || !ec.javaResolver.isDeeplyImmutable(recvType))
                         ? Capability.adapt(recvCap, Capability.MUT_SHARED)
                         : Capability.MUT_SHARED;
-        if (outCap.isMut()) {
-            checkConstContainerCopy(ec, w, argExprs, resType);
+        if (outCap.isMut() && copiesConstContainerWithMutElements(ec, w, argExprs, resType)) {
+            return Capability.CONST_SHARED;
         }
         return outCap;
     }
 
-    private static void checkConstContainerCopy(
+    private static boolean copiesConstContainerWithMutElements(
             EffectChecker ec, CoreEffectAnalyzer w, TypedExpr[] argExprs, Type resType) {
         if (argExprs == null || !hasMutableElementCap(ec, resType)) {
-            return;
+            return false;
         }
         for (TypedExpr argExpr : argExprs) {
             Type at = w.effectiveType(argExpr);
             Capability ac = w.capOf(argExpr);
             if (!ac.isMut() && hasMutableElementCap(ec, at)) {
-                w.reportOnce(
-                        "Cannot copy "
-                                + ac.display()
-                                + " container elements into mutable container with mut element"
-                                + " capability",
-                        argExpr);
+                return true;
             }
         }
+        return false;
     }
 
     private static boolean hasMutableElementCap(EffectChecker ec, Type type) {

@@ -73,10 +73,10 @@ println(f())
 32
 ```
 
-## Uninitialized final top-level binding preserves TDZ throw under X - X (BIP032 round 27)
+## Uninitialized final top-level binding preserves TDZ throw under X * 0 (BIP032 round 27)
 
 ```babble
-def f = fn (): int -> (X - X)
+def f = fn (): int -> (X * 0)
 var threw = false
 try (f()) catch e then (threw = true)
 def X = 42

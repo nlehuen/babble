@@ -409,7 +409,10 @@ class HirArrayIdiomPassTestCase {
         HirExpr outerBlock =
                 new HirExpr.Block(
                         List.of(init, loop), false, new String[0], List.of(), -1, OBJ_META);
-        var res = pass.run(moduleWithTopLevel(List.of(outerBlock)), PassContext.of(2, false, null));
+        var res =
+                pass.run(
+                        moduleWithTopLevel(List.of(outerBlock, new HirExpr.Const(0, INT_META))),
+                        PassContext.of(2, false, null));
         assertTrue(res.rewrites() > 0);
         assertInstanceOf(HirExpr.ArrayOp.class, res.module().topLevelStatements().get(0));
         assertEquals(

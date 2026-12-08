@@ -480,7 +480,7 @@ Unknown type: UnknownType
 ## Tuple with union comparable element supports compareTo
 
 ```babble
-def t: tuple of (int | string) = tuple(1)
+def t: tuple of (int | double) = tuple(1)
 assert(t.compareTo(t) == 0)
 ```
 

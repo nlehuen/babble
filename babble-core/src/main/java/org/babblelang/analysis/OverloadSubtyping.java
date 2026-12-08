@@ -46,9 +46,10 @@ final class OverloadSubtyping {
             Type.Function required,
             boolean effects,
             FnRelator relator) {
+        Type.Function reqForCheck = relaxImmutableBorrow(required);
         Type.Function reqAnyResult = withAnyResult(required);
         for (Type.Function alt : offered) {
-            if (relator.relates(alt, required, effects)) {
+            if (relator.relates(alt, reqForCheck, effects)) {
                 continue;
             }
             // Case 1: alt is applicable to required's parameter types; unless a strictly more
@@ -57,7 +58,7 @@ final class OverloadSubtyping {
                 boolean dominated = false;
                 for (Type.Function other : offered) {
                     if (other != alt
-                            && relator.relates(other, required, effects)
+                            && relator.relates(other, reqForCheck, effects)
                             && paramsStrictlyMoreSpecific(other, alt, relator)) {
                         dominated = true;
                         break;
@@ -86,6 +87,30 @@ final class OverloadSubtyping {
             }
         }
         return true;
+    }
+
+    private static Type.Function relaxImmutableBorrow(Type.Function fn) {
+        boolean changed = false;
+        java.util.ArrayList<Type.Parameter> params = new java.util.ArrayList<>(fn.parameters());
+        for (int i = 0; i < params.size(); i++) {
+            Type.Parameter p = params.get(i);
+            Type base = Type.withoutNull(p.type());
+            if (p.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED
+                    && (Type.isCoreScalar(base) || base == Type.STRING)) {
+                params.set(i, p.withModes(p.mut(), false, true, p.unique()));
+                changed = true;
+            }
+        }
+        return changed
+                ? new Type.Function(
+                        fn.typeParameters(),
+                        params,
+                        fn.result(),
+                        fn.returnCapability(),
+                        fn.effects(),
+                        fn.forwardedEffectParams(),
+                        fn.capturedCallings())
+                : fn;
     }
 
     private static boolean paramsStrictlyMoreSpecific(

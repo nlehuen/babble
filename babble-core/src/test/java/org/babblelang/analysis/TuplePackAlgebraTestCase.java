@@ -429,6 +429,9 @@ public class TuplePackAlgebraTestCase {
                                         new Type.SymbolId("I"), "I", 0, Type.INT, false))));
         assertTrue(
                 TuplePackAlgebra.isComparableTuple(
+                        ALGEBRA, tupleOf(Type.union(List.of(Type.INT, Type.DOUBLE)))));
+        assertFalse(
+                TuplePackAlgebra.isComparableTuple(
                         ALGEBRA, tupleOf(Type.union(List.of(Type.INT, Type.STRING)))));
         assertFalse(
                 TuplePackAlgebra.isComparableTuple(

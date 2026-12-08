@@ -48,7 +48,7 @@ public final class HirArrayIdiomPass implements HirPass {
                 HirRewriter.rewriteModule(
                         module,
                         (ownerId, fnId, stmts) ->
-                                rewriteStatements(stmts, Map.of(), capturedIds, rewrites),
+                                rewriteStatements(stmts, Map.of(), capturedIds, rewrites, true),
                         null,
                         module::nextVarId);
         return rewrites[0] == 0 ? Result.unchanged(module) : new Result(out, rewrites[0]);
@@ -75,7 +75,8 @@ public final class HirArrayIdiomPass implements HirPass {
             List<HirExpr> stmts,
             Map<Integer, HirExpr> outerImmutableDefs,
             Set<Integer> capturedIds,
-            int[] rewrites) {
+            int[] rewrites,
+            boolean tailValueUsed) {
         if (stmts.isEmpty()) {
             return stmts;
         }
@@ -83,12 +84,15 @@ public final class HirArrayIdiomPass implements HirPass {
                 outerImmutableDefs.isEmpty() ? new HashMap<>() : new HashMap<>(outerImmutableDefs);
         Set<Integer> declaredInList = new HashSet<>();
         List<HirExpr> firstPass = null;
+        int lastIdx = stmts.size() - 1;
         for (int i = 0; i < stmts.size(); i++) {
             HirExpr orig = stmts.get(i);
             if (orig instanceof HirExpr.Def d && d.var() != null) {
                 declaredInList.add(d.var().id());
             }
-            HirExpr rw = rewriteExpr(orig, localDefs, capturedIds, rewrites);
+            HirExpr rw =
+                    rewriteExpr(
+                            orig, localDefs, capturedIds, rewrites, tailValueUsed && i == lastIdx);
             if (rw != orig && firstPass == null) {
                 firstPass = new ArrayList<>(stmts.size());
                 for (int j = 0; j < i; j++) {
@@ -109,20 +113,23 @@ public final class HirArrayIdiomPass implements HirPass {
             }
         }
         List<HirExpr> cur = firstPass != null ? firstPass : stmts;
-        return fuseStatementSequences(cur, declaredInList, localDefs, capturedIds, rewrites);
+        return fuseStatementSequences(
+                cur, declaredInList, localDefs, capturedIds, rewrites, tailValueUsed);
     }
 
     private static HirExpr rewriteExpr(
             HirExpr expr,
             Map<Integer, HirExpr> immutableDefs,
             Set<Integer> capturedIds,
-            int[] rewrites) {
+            int[] rewrites,
+            boolean valueUsed) {
         if (expr == null || expr instanceof HirExpr.Literally) {
             return expr;
         }
         if (expr instanceof HirExpr.Block b) {
             List<HirExpr> ns =
-                    rewriteStatements(b.statements(), immutableDefs, capturedIds, rewrites);
+                    rewriteStatements(
+                            b.statements(), immutableDefs, capturedIds, rewrites, valueUsed);
             HirExpr.Block nb =
                     ns == b.statements()
                             ? b
@@ -146,10 +153,12 @@ public final class HirArrayIdiomPass implements HirPass {
         if (expr instanceof HirExpr.For f) {
             HirExpr curFor =
                     HirRewriter.rewriteChildren(
-                            f, child -> rewriteExpr(child, immutableDefs, capturedIds, rewrites));
+                            f,
+                            child ->
+                                    rewriteExpr(child, immutableDefs, capturedIds, rewrites, true));
             if (curFor instanceof HirExpr.For cf) {
                 List<HirExpr> nBody =
-                        rewriteStatements(cf.body(), immutableDefs, capturedIds, rewrites);
+                        rewriteStatements(cf.body(), immutableDefs, capturedIds, rewrites, false);
                 HirExpr.For nf =
                         nBody == cf.body()
                                 ? cf
@@ -174,12 +183,13 @@ public final class HirArrayIdiomPass implements HirPass {
         }
         if (expr instanceof HirExpr.Try t) {
             List<HirExpr> nTry =
-                    rewriteStatements(t.tryBody(), immutableDefs, capturedIds, rewrites);
+                    rewriteStatements(t.tryBody(), immutableDefs, capturedIds, rewrites, valueUsed);
             List<HirExpr.HirCatch> nCatches = null;
             for (int i = 0; i < t.catches().size(); i++) {
                 HirExpr.HirCatch cc = t.catches().get(i);
                 List<HirExpr> ncb =
-                        rewriteStatements(cc.body(), immutableDefs, capturedIds, rewrites);
+                        rewriteStatements(
+                                cc.body(), immutableDefs, capturedIds, rewrites, valueUsed);
                 if (ncb != cc.body()) {
                     if (nCatches == null) {
                         nCatches = new ArrayList<>(t.catches());
@@ -198,7 +208,7 @@ public final class HirArrayIdiomPass implements HirPass {
                 }
             }
             List<HirExpr> nFin =
-                    rewriteStatements(t.finallyBody(), immutableDefs, capturedIds, rewrites);
+                    rewriteStatements(t.finallyBody(), immutableDefs, capturedIds, rewrites, false);
             if (nTry == t.tryBody() && nCatches == null && nFin == t.finallyBody()) {
                 return t;
             }
@@ -219,7 +229,8 @@ public final class HirArrayIdiomPass implements HirPass {
         }
         HirExpr cur =
                 HirRewriter.rewriteChildren(
-                        expr, child -> rewriteExpr(child, immutableDefs, capturedIds, rewrites));
+                        expr,
+                        child -> rewriteExpr(child, immutableDefs, capturedIds, rewrites, true));
         if (cur instanceof HirExpr.Binary bin) {
             HirExpr fusedRead = HirLittleEndianFusion.tryFuseLittleEndianRead(bin, immutableDefs);
             if (fusedRead != null) {
@@ -237,7 +248,8 @@ public final class HirArrayIdiomPass implements HirPass {
             Set<Integer> declaredInList,
             Map<Integer, HirExpr> immutableDefs,
             Set<Integer> capturedIds,
-            int[] rewrites) {
+            int[] rewrites,
+            boolean tailValueUsed) {
         int n = stmts.size();
         List<HirExpr> out = null;
         int i = 0;
@@ -268,11 +280,12 @@ public final class HirArrayIdiomPass implements HirPass {
             }
 
             // 3. Counted while loop: [Def(idx, 0) | VarAssign(idx, null, 0), While(idx < len, ...)]
-            // Only fuse when the while loop is not the final (value-producing) statement of the
-            // list; ArrayOp evaluates to null whereas a while loop evaluates to its last
-            // iteration's
+            // Only fuse when the while loop's return value is discarded (not tail-position in a
+            // value-producing block); ArrayOp evaluates to null whereas while returns its final
             // body expression (BIP032).
-            if (i + 1 < n - 1 && stmts.get(i + 1) instanceof HirExpr.While w) {
+            if (i + 1 < n
+                    && (i + 1 < n - 1 || !tailValueUsed)
+                    && stmts.get(i + 1) instanceof HirExpr.While w) {
                 HirVar idxVar = extractZeroCounterInit(stmts.get(i), declaredInList, capturedIds);
                 if (idxVar != null && isVarDeadAfter(idxVar.id(), stmts, i + 2)) {
                     HirExpr fusedLoop = tryFuseWhileLoop(idxVar, w);
