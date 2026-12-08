@@ -37,7 +37,7 @@ assert(p.a == 18 and p.b == 8 and log == "LR")
 def arr: mut array of int = (array of int)(3)
 arr.set(
     (var idx = 0; while idx < 1 then (idx += 1); idx),
-    (var v = 1; for x in 1..3 then (v *= 2); v)
+    (var v = 1; for _ in 1..3 then (v *= 2); v)
 )
 var total = 2
 total += (var j = 0; var s = 0; while j < 3 then (s += arr.get(1); j += 1); s)

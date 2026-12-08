@@ -23,7 +23,7 @@ import org.babblelang.diagnostics.DiagnosticCode;
 
 /**
  * AST-free generic type-parameter hygiene analyzer over {@link TypedProgramTree} ({@code
- * BIP066-P4}):
+ * BIP066-I4}):
  *
  * <ul>
  *   <li>{@code W0020} ({@code UnusedTypeParameter}): a generic type parameter {@code of T} on a

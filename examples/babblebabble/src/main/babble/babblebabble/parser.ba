@@ -1031,6 +1031,7 @@ def buildLexParseError = fn (lexErr: strs.LexError): ParseError -> (
         case "E0002" then ("unterminated string or character literal")
         case "E0003" then ("invalid escape sequence")
         case "E0004" then ("malformed numeric literal")
+        case "E0005" then (lexErr.message.substring(0, 46))
         else ("unexpected character")
     def helps = list of string ()
     if lexErr.help != null then (

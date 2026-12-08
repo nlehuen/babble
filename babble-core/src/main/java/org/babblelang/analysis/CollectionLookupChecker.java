@@ -16,7 +16,7 @@ import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.StringLiterals;
 
 /**
- * ErrorProne-inspired collection and map bug checks ({@code BIP066-P1}):
+ * ErrorProne-inspired collection and map bug checks ({@code BIP066-I1}):
  *
  * <ul>
  *   <li>{@code E0235} ({@code CollectionIncompatibleType}): {@code Object}-accepting lookup and

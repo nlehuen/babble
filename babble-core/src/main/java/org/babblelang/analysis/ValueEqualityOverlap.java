@@ -10,7 +10,7 @@ import org.babblelang.runtime.jvm.Range;
 
 /**
  * AST-free value-equality and Java-collection-equality domain overlap predicates ({@code
- * BIP066-P1}).
+ * BIP066-I1}).
  *
  * <p>Models Babble's two distinct runtime equality relations:
  *
@@ -59,7 +59,7 @@ final class ValueEqualityOverlap {
     }
 
     /**
-     * Overlap predicate for binary {@code ==} and {@code !=} ({@code BIP066-P1}, {@code E0234}):
+     * Overlap predicate for binary {@code ==} and {@code !=} ({@code BIP066-I1}, {@code E0234}):
      * refines {@link #overlapsValue} by also checking parameterized Java container type arguments
      * ({@code List}, {@code Set}, {@code Map}, {@code Map.Entry}, {@code Optional}, {@code Range})
      * so comparing {@code list of int == list of string} is rejected.

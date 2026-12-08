@@ -8,7 +8,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Pattern scope analysis for {@code match}/{@code case}/{@code else} ({@code BIP038}, extracted
- * from {@link BlockScopes} for {@code BIP066-P4} generalized {@code _} discard bindings).
+ * from {@link BlockScopes} for {@code BIP066-I4} generalized {@code _} discard bindings).
  */
 final class PatternScopes {
     private PatternScopes() {}

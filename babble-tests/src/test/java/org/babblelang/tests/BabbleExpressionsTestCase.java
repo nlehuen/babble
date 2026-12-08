@@ -187,7 +187,7 @@ public class BabbleExpressionsTestCase extends BabbleTestBase {
     @Test
     public void testEqualityAcrossUnrelatedTypes() throws Exception {
         // Dynamic equality is total: incomparable runtime values are simply not equal, while
-        // statically disjoint equality is rejected at compile time (BIP066-P1, E0234).
+        // statically disjoint equality is rejected at compile time (BIP066-I1, E0234).
         Assertions.assertEquals(false, interpret(" def a: any = 1; a == \"x\" "));
         Assertions.assertEquals(true, interpret(" def a: any = 1; a <> \"x\" "));
         Assertions.assertEquals(false, interpret(" def a: any = \"x\"; a == 1 "));

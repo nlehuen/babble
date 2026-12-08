@@ -31,7 +31,7 @@ final class SyntaxDiagnostics {
     /**
      * Rejects Trojan Source bidirectional Unicode override and isolate control characters ({@code
      * U+202A}–{@code U+202E}, {@code U+2066}–{@code U+2069}) anywhere in raw source text ({@code
-     * BIP066-P2}, {@code E0005}).
+     * BIP066-I2}, {@code E0005}).
      */
     static void checkUnicodeDirectionality(CharStream input) {
         int n = input.size();

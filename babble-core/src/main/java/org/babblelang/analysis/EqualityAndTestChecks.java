@@ -10,7 +10,7 @@ import org.babblelang.parser.BabbleParser;
 
 /**
  * Static bug checks on equality ({@code ==} / {@code !=}) and runtime type tests ({@code is})
- * ({@code BIP066-P1}):
+ * ({@code BIP066-I1}):
  *
  * <ul>
  *   <li>{@code E0236} ({@code EqualsNaN}): {@code ==} or {@code !=} against a known {@code NaN}
