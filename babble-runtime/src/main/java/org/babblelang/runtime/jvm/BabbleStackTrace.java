@@ -231,6 +231,28 @@ public final class BabbleStackTrace {
     public static String demangleSymbol(
             String className, String methodName, String moduleName, int line) {
         String typeName = extractBabbleTypeName(className);
+        if (methodName.startsWith("lambda$default$")) {
+            String rest = stripMethodSuffix(methodName.substring("lambda$default$".length()));
+            int dollar = rest.indexOf('$');
+            String member =
+                    dollar >= 0 && dollar + 1 < rest.length() ? rest.substring(dollar + 1) : rest;
+            return typeName != null ? typeName + "." + member : member;
+        }
+        if (methodName.startsWith("lambda$fn$")) {
+            String rest = stripMethodSuffix(methodName.substring("lambda$fn$".length()));
+            int dollar = rest.indexOf('$');
+            if (dollar >= 0 && dollar + 1 < rest.length()) {
+                return rest.substring(dollar + 1);
+            }
+            return formatAnonymousFn(moduleName, line);
+        }
+        if (methodName.startsWith("lambda$")) {
+            String rest = stripMethodSuffix(methodName.substring("lambda$".length()));
+            if (rest.isEmpty() || isAllDigits(rest, 0)) {
+                return formatAnonymousFn(moduleName, line);
+            }
+            return rest + ".<fn>";
+        }
         if (typeName != null) {
             if ("<init>".equals(methodName)
                     || "$new".equals(methodName)

@@ -441,10 +441,10 @@ final class OverloadAndSpreadEmitter {
                 mc.line(ln);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
-                        emitter.className,
+                        emitter.functionOwnerJvmName(fn),
                         fn.jvmMethodName(),
                         emitter.nominalTypes.functionSpecDescriptor(fn, captureFree),
-                        false);
+                        emitter.functionOwnerIsInterface(fn));
                 emitter.convertStack(fn.returnKind(), joinKind);
             } else {
                 mv.visitVarInsn(ALOAD, calleeLocal);

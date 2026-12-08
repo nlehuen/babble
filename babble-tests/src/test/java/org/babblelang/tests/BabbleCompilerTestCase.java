@@ -215,16 +215,26 @@ public class BabbleCompilerTestCase {
         Assertions.assertEquals(4, script.eval(new SimpleBindings()));
         assertVerifies(script);
 
-        // The script class holds the constructors, and function literals that aren't methods.
+        // The script class holds the anonymous object factory; capture-free interface default
+        // methods emit directly inside their JVM interface (BIP065-P4).
         List<String> names = methodNames(script);
-        for (String pattern : List.of("fn\\$\\d+\\$d", "cls\\$\\d+\\$object")) {
-            Assertions.assertTrue(
-                    names.stream().anyMatch(name -> name.matches(pattern)),
-                    pattern + " in " + names);
-        }
+        Assertions.assertTrue(
+                names.stream().anyMatch(name -> name.matches("cls\\$\\d+\\$object")),
+                "cls$*$object in " + names);
+        Assertions.assertTrue(
+                names.stream().noneMatch(name -> name.matches("fn\\$\\d+\\$d")),
+                "fn$*$d retired from script class in " + names);
         Assertions.assertTrue(
                 names.stream().noneMatch(name -> name.matches("cls\\$\\d+\\$Point")),
                 "cls$*$Point retired in " + names);
+        Map.Entry<String, byte[]> ifaceS =
+                script.getClasses().entrySet().stream()
+                        .filter(e -> e.getKey().endsWith("$S"))
+                        .findFirst()
+                        .orElseThrow();
+        Assertions.assertTrue(
+                methodNames(ifaceS.getValue()).contains("d"),
+                "Expected default method d on $S: " + methodNames(ifaceS.getValue()));
         // Each class expression has its own class, with a field per member and its methods. A
         // record's
         // methods are per-class constants: no field per instance, and invariant top-level classes
@@ -1796,5 +1806,54 @@ public class BabbleCompilerTestCase {
                 boxNode.methods.stream()
                         .anyMatch(m -> m.name.equals("<init>") && m.desc.equals("(II)V")),
                 "Expected PureBox typed <init>(int, int)V");
+    }
+
+    @Test
+    public void testBip065P4InterfaceDefaultsNestedLambdasAndNoSuperHelpers() throws Exception {
+        CompiledBabbleScript script =
+                compile(
+                        """
+                        def invoke = fn (h: fn (): int): int -> ( h() + h() - h() )
+                        def Base = interface (
+                            def greet = fn (x: int): int -> (
+                                invoke(fn (): int -> ( x + 1 ))
+                            )
+                        )
+                        def Sub = class (def k: int) implements Base (
+                            def greet = fn (x: int): int -> (
+                                invoke(fn (): int -> ( super.greet(x) + this.k ))
+                            )
+                        )
+                        Sub(10).greet(5)
+                        """);
+        assertVerifies(script);
+        Assertions.assertEquals(16, script.eval(new SimpleBindings()));
+
+        byte[] baseBytes =
+                script.getClasses().entrySet().stream()
+                        .filter(e -> e.getKey().endsWith("$Base"))
+                        .map(Map.Entry::getValue)
+                        .findFirst()
+                        .orElseThrow();
+        byte[] subBytes =
+                script.getClasses().entrySet().stream()
+                        .filter(e -> e.getKey().endsWith("$Sub"))
+                        .map(Map.Entry::getValue)
+                        .findFirst()
+                        .orElseThrow();
+        Assertions.assertTrue(
+                methodNames(baseBytes).stream().anyMatch(n -> n.startsWith("lambda$greet$")),
+                "Expected lambda$greet$* inside Base interface: " + methodNames(baseBytes));
+        Assertions.assertTrue(
+                methodNames(subBytes).stream().anyMatch(n -> n.startsWith("lambda$greet$")),
+                "Expected lambda$greet$* inside Sub class: " + methodNames(subBytes));
+        Assertions.assertTrue(
+                methodNames(subBytes).stream().noneMatch(n -> n.startsWith("$super$")),
+                "Expected zero $super$ helpers on Sub: " + methodNames(subBytes));
+        Assertions.assertTrue(
+                methodNames(script).stream()
+                        .noneMatch(n -> n.contains("greet") || n.contains("lambda")),
+                "Expected zero leaked greet/lambda methods on script class: "
+                        + methodNames(script));
     }
 }

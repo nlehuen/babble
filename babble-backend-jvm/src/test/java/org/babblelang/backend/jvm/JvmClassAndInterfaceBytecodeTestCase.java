@@ -298,8 +298,8 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                     ifaceCls.isAssignableFrom(rectCls), rectCls + " should implement " + ifaceCls);
         }
 
-        // Inspect Script class: INVOKEINTERFACE on bm$area / bm$scaled (one s.area() at top level
-        // and one this.area() inside Shape.scaled$spec — the boxed wrapper forwards to $spec),
+        // Inspect Script class & Shape interface: top-level s.area() is on Script, while
+        // this.area() inside default Shape.scaled is emitted directly inside Shape (BIP065-P4);
         // INSTANCEOF on Shape & Rect, and zero Bootstrap.select on area/scaled/tag, Values.is, or
         // Supers.call.
         InsnSummary scriptInsns =
@@ -307,11 +307,23 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                         script.getClasses()
                                 .get(script.getScriptClass().getName().replace('.', '/')));
         Assertions.assertEquals(
-                2,
+                1,
                 scriptInsns.invokeInterfaceTargets().stream()
                         .filter(t -> t.contains(".area("))
                         .count(),
                 scriptInsns.invokeInterfaceTargets().toString());
+        String shapeInternal =
+                script.interfaceJvmNames().values().stream()
+                        .filter(n -> n.endsWith("$Shape"))
+                        .findFirst()
+                        .orElseThrow();
+        InsnSummary shapeInsns = inspect(script.getClasses().get(shapeInternal));
+        Assertions.assertEquals(
+                1,
+                shapeInsns.invokeInterfaceTargets().stream()
+                        .filter(t -> t.contains(".area("))
+                        .count(),
+                shapeInsns.invokeInterfaceTargets().toString());
         Assertions.assertTrue(
                 scriptInsns.invokeInterfaceTargets().stream().anyMatch(t -> t.contains(".scaled(")),
                 scriptInsns.invokeInterfaceTargets().toString());

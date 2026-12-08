@@ -53,7 +53,6 @@ final class ClassGen {
     final String[] rootInitDescriptors;
     final int[] rootInitTagCount;
     final String initDescriptor;
-    final Map<String, String> superHelpers = new HashMap<>();
     final java.util.Set<String> emittedMethodSignatures = new java.util.HashSet<>();
 
     ClassGen(HirEmitter emitter, HirClass cls, boolean fbipReused) {
@@ -427,12 +426,6 @@ final class ClassGen {
         return fn;
     }
 
-    String superHelper(
-            String directParentJvm, String memberName, LoweringTargets.FunctionSignature sig) {
-        return emitter.bridges.superHelper(
-                writer, superHelpers, ACC_PUBLIC | ACC_SYNTHETIC, directParentJvm, memberName, sig);
-    }
-
     void begin() {
         if (cls.isEnum()) {
             EnumClassGen.emitBegin(emitter, this);
@@ -446,6 +439,7 @@ final class ClassGen {
                 null,
                 OBJECT,
                 implementedInterfaces.length == 0 ? null : implementedInterfaces);
+        writer.visitNestHost(emitter.className);
         writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
         emitter.writerClassNames.put(writer, name);
         var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);

@@ -683,20 +683,19 @@ public class JacocoCoverageAccuracyTestCase {
         assertLineStatus(sf, 9, ICounter.FULLY_COVERED);
         assertLineStatus(sf, 10, ICounter.FULLY_COVERED);
 
-        // Interface Greeter default method body (line 3) is covered via script class; interface
-        // forwarding stubs are excluded.
+        // Interface Greeter default method body (line 3) is emitted directly inside Greeter as a
+        // real non-synthetic Java default method (BIP065-P4).
         IClassCoverage greeterIface =
                 classes.stream()
                         .filter(c -> c.getName().endsWith("$Greeter"))
                         .findFirst()
                         .orElseThrow();
+        List<String> greeterMethods =
+                greeterIface.getMethods().stream().map(IMethodCoverage::getName).sorted().toList();
         Assertions.assertEquals(
-                0,
-                greeterIface.getMethodCounter().getTotalCount(),
-                "Interface Greeter forwarding stubs must be excluded, found: "
-                        + greeterIface.getMethods().stream()
-                                .map(IMethodCoverage::getName)
-                                .toList());
+                List.of("greet"),
+                greeterMethods,
+                "Interface Greeter should expose its non-synthetic default method greet to JaCoCo");
         assertLineStatus(sf, 3, ICounter.FULLY_COVERED);
 
         // Optional default parameter branch: withDefault(5) -> 1/2 branches; withDefaultBoth -> 2/2

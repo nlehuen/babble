@@ -1281,6 +1281,17 @@ public final class WasmProgramLinker {
             babbleSym = ownerIface.hir.shape().name() + "." + fn.memberName();
         } else if (fn.name() != null && !fn.name().isEmpty()) {
             babbleSym = fn.name();
+        } else if (fn.jvmMethodName() != null && fn.jvmMethodName().startsWith("lambda$")) {
+            String rest = fn.jvmMethodName().substring("lambda$".length());
+            int lastDollar = rest.lastIndexOf('$');
+            String enc = lastDollar > 0 ? rest.substring(0, lastDollar) : "";
+            if (!enc.isEmpty()) {
+                babbleSym = enc + ".<fn>";
+            } else if (fn.line() > 0) {
+                babbleSym = "<fn at " + modInfo.input.displayName() + ":" + fn.line() + ">";
+            } else {
+                babbleSym = "<fn>";
+            }
         } else if (fn.jvmMethodName() != null && fn.jvmMethodName().contains("$fn$")) {
             babbleSym =
                     fn.jvmMethodName().substring(0, fn.jvmMethodName().indexOf("$fn$")) + ".<fn>";

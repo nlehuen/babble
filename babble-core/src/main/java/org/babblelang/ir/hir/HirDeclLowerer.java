@@ -31,6 +31,10 @@ import org.babblelang.runtime.jvm.JavaTypes;
  */
 final class HirDeclLowerer {
     private final HirBuilder builder;
+    private final java.util.Deque<Integer> activeTypeDeclStack = new ArrayDeque<>();
+    private final Map<Integer, Integer> functionEnclosingTypeDeclIds = new LinkedHashMap<>();
+    private final Map<Integer, String> functionLambdaOwnerJvmNames = new LinkedHashMap<>();
+    private final Set<Integer> functionLambdaOwnerInterfaces = new HashSet<>();
 
     HirDeclLowerer(HirBuilder builder) {
         this.builder = builder;
@@ -94,7 +98,35 @@ final class HirDeclLowerer {
             } else {
                 String name = fn.displayName();
                 int idx = builder.functionCount++;
-                if (name != null) {
+                boolean ifaceDefault = isInterfaceDefaultCallable(fn);
+                int enclosingTid =
+                        ifaceDefault
+                                ? fn.ownerTypeDeclId()
+                                : functionEnclosingTypeDeclIds.getOrDefault(cid, -1);
+                String ownerJvm = resolveEnclosingLambdaOwnerJvm(enclosingTid);
+                if (ownerJvm != null) {
+                    functionLambdaOwnerJvmNames.put(cid, ownerJvm);
+                    TypedTypeDecl encDecl = builder.tree.typeDecl(enclosingTid);
+                    if (encDecl != null && encDecl.isInterface()) {
+                        functionLambdaOwnerInterfaces.add(cid);
+                    }
+                    if (ifaceDefault) {
+                        String m = sanitizeMethodPrefix(fn.memberName());
+                        builder.functionJvmNames.put(
+                                cid, "lambda$default$" + idx + "$" + (m != null ? m : "default"));
+                    } else if (name != null) {
+                        String s = sanitizeMethodPrefix(name);
+                        builder.functionJvmNames.put(
+                                cid, "lambda$fn$" + idx + "$" + (s != null ? s : "fn"));
+                    } else {
+                        String enclosing = enclosingSymbolName(fn);
+                        builder.functionJvmNames.put(
+                                cid,
+                                enclosing != null
+                                        ? "lambda$" + enclosing + "$" + idx
+                                        : "lambda$" + idx);
+                    }
+                } else if (name != null) {
                     builder.functionJvmNames.put(cid, "fn$" + idx + "$" + name);
                 } else {
                     String enclosing = enclosingSymbolName(fn);
@@ -103,6 +135,29 @@ final class HirDeclLowerer {
                 }
             }
         }
+    }
+
+    private boolean isInterfaceDefaultCallable(TypedCallable fn) {
+        return !fn.isStaticMethod()
+                && fn.memberName() != null
+                && fn.ownerTypeDeclId() > 0
+                && builder.tree.typeDecl(fn.ownerTypeDeclId()) != null
+                && builder.tree.typeDecl(fn.ownerTypeDeclId()).isInterface();
+    }
+
+    private String resolveEnclosingLambdaOwnerJvm(int enclosingTid) {
+        if (enclosingTid <= 0) {
+            return null;
+        }
+        TypedTypeDecl decl = builder.tree.typeDecl(enclosingTid);
+        if (decl == null) {
+            return null;
+        }
+        if (decl.isInterface()) {
+            ClassShape shape = builder.lowering.shape(enclosingTid);
+            return shape != null ? builder.ownInterfaceJvmNames.get(shape.id()) : null;
+        }
+        return builder.compiledClassJvmNames.get(enclosingTid);
     }
 
     private String enclosingSymbolName(TypedCallable fn) {
@@ -164,11 +219,21 @@ final class HirDeclLowerer {
                     builder.ownInterfaceJvmNames.put(shape.id(), jvmName);
                     builder.allInterfaceJvmNames.put(shape.id(), jvmName);
                 }
-                for (TypedExpr stmt : decl.bodyStatements()) {
-                    discoverExpr(stmt, seenTypes, seenCallables);
+                activeTypeDeclStack.push(tid);
+                try {
+                    for (TypedExpr stmt : decl.bodyStatements()) {
+                        discoverExpr(stmt, seenTypes, seenCallables);
+                    }
+                } finally {
+                    activeTypeDeclStack.pop();
                 }
-                for (TypedExpr stmt : decl.staticStatements()) {
-                    discoverExpr(stmt, seenTypes, seenCallables);
+                activeTypeDeclStack.push(-1);
+                try {
+                    for (TypedExpr stmt : decl.staticStatements()) {
+                        discoverExpr(stmt, seenTypes, seenCallables);
+                    }
+                } finally {
+                    activeTypeDeclStack.pop();
                 }
             } else {
                 int id = builder.nextOwnerId++;
@@ -183,27 +248,52 @@ final class HirDeclLowerer {
                     builder.allClassJvmNames.put(shape.id(), jvmName);
                     builder.preassignedClassNames.put(tid, jvmName);
                 }
-                for (TypedTypeDecl.TypedEnumConstant c : decl.enumConstants()) {
-                    discoverExpr(c.initExpr(), seenTypes, seenCallables);
+                activeTypeDeclStack.push(-1);
+                try {
+                    for (TypedTypeDecl.TypedEnumConstant c : decl.enumConstants()) {
+                        discoverExpr(c.initExpr(), seenTypes, seenCallables);
+                    }
+                } finally {
+                    activeTypeDeclStack.pop();
                 }
-                for (TypedCallable m : decl.methods()) {
-                    discoverCallable(m, seenTypes, seenCallables);
+                activeTypeDeclStack.push(tid);
+                try {
+                    for (TypedCallable m : decl.methods()) {
+                        discoverCallable(m, seenTypes, seenCallables);
+                    }
+                } finally {
+                    activeTypeDeclStack.pop();
                 }
-                for (TypedCallable m : decl.staticMethods()) {
-                    discoverCallable(m, seenTypes, seenCallables);
+                activeTypeDeclStack.push(-1);
+                try {
+                    for (TypedCallable m : decl.staticMethods()) {
+                        discoverCallable(m, seenTypes, seenCallables);
+                    }
+                } finally {
+                    activeTypeDeclStack.pop();
                 }
-                for (TypedCallable init : decl.inits()) {
-                    if (init.kind() == TypedCallable.CallableKind.PRIMARY_CTOR) {
-                        for (TypedParam p : init.params()) {
-                            discoverExpr(p.defaultValue(), seenTypes, seenCallables);
+                activeTypeDeclStack.push(tid);
+                try {
+                    for (TypedCallable init : decl.inits()) {
+                        if (init.kind() == TypedCallable.CallableKind.PRIMARY_CTOR) {
+                            for (TypedParam p : init.params()) {
+                                discoverExpr(p.defaultValue(), seenTypes, seenCallables);
+                            }
                         }
                     }
+                    for (TypedExpr stmt : decl.bodyStatements()) {
+                        discoverExpr(stmt, seenTypes, seenCallables);
+                    }
+                } finally {
+                    activeTypeDeclStack.pop();
                 }
-                for (TypedExpr stmt : decl.bodyStatements()) {
-                    discoverExpr(stmt, seenTypes, seenCallables);
-                }
-                for (TypedExpr stmt : decl.staticStatements()) {
-                    discoverExpr(stmt, seenTypes, seenCallables);
+                activeTypeDeclStack.push(-1);
+                try {
+                    for (TypedExpr stmt : decl.staticStatements()) {
+                        discoverExpr(stmt, seenTypes, seenCallables);
+                    }
+                } finally {
+                    activeTypeDeclStack.pop();
                 }
             }
             return;
@@ -230,6 +320,10 @@ final class HirDeclLowerer {
             int id = builder.nextOwnerId++;
             builder.functionIds.put(cid, id);
             builder.orderedFunctions.add(cid);
+            Integer activeTid = activeTypeDeclStack.peek();
+            if (activeTid != null && activeTid > 0) {
+                functionEnclosingTypeDeclIds.put(cid, activeTid);
+            }
             TypedCallable fn = builder.tree.callable(cid);
             if (fn != null) {
                 for (TypedParam p : fn.params()) {
@@ -377,19 +471,19 @@ final class HirDeclLowerer {
                     (retType != null && !(retType instanceof Type.TypeVar))
                             ? NominalRefTypes.encodeParamOrReturn(retType, retKind)
                             : NominalRefTypes.primitiveDesc(retKind);
-            boolean isInterfaceDefault =
-                    ownerCls < 0
-                            && !fn.isStaticMethod()
-                            && fn.memberName() != null
-                            && fn.ownerTypeDeclId() > 0
-                            && builder.tree.typeDecl(fn.ownerTypeDeclId()) != null
-                            && builder.tree.typeDecl(fn.ownerTypeDeclId()).isInterface();
+            boolean isInterfaceDefault = ownerCls < 0 && isInterfaceDefaultCallable(fn);
+            int ownerIfaceId =
+                    isInterfaceDefault
+                            ? builder.interfaceIds.getOrDefault(fn.ownerTypeDeclId(), -1)
+                            : -1;
+            String effMemberName =
+                    memberName != null ? memberName : (isInterfaceDefault ? fn.memberName() : null);
             return new HirFunction(
                     id,
                     fn.displayName(),
                     builder.functionJvmNames.get(cid),
                     ownerCls,
-                    memberName,
+                    effMemberName,
                     fn.isNamespaceScope(),
                     fn.declaredScopeNames().toArray(new String[0]),
                     builder.hirVars(fn.declaredFrameBindings()),
@@ -406,7 +500,10 @@ final class HirDeclLowerer {
                     fn.span().line(),
                     builder.sourceName,
                     retNominalDesc,
-                    isInterfaceDefault);
+                    isInterfaceDefault,
+                    ownerIfaceId,
+                    functionLambdaOwnerJvmNames.get(cid),
+                    functionLambdaOwnerInterfaces.contains(cid));
         } finally {
             builder.currentCallableId = savedFn;
         }

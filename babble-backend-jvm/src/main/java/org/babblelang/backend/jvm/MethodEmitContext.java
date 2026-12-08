@@ -94,7 +94,10 @@ final class MethodEmitContext {
     int staticTarget = -1;
     int selfLocal = -1;
     int thizLocal = -1;
+    org.objectweb.asm.ClassWriter currentWriter;
+    String currentMethodName;
     ClassGen methodClass;
+    InterfaceGen methodInterface;
     ClassGen constructorClass;
 
     /** The loop head of the function body being emitted, for its self tail calls (BIP024). */
@@ -350,7 +353,10 @@ final class MethodEmitContext {
         this.staticTarget = -1;
         this.selfLocal = HirEmitter.SELF;
         this.thizLocal = 1;
+        this.currentWriter = null;
+        this.currentMethodName = null;
         this.methodClass = null;
+        this.methodInterface = null;
         this.constructorClass = null;
         this.tailLoop = null;
         this.typedThisLocal = -1;

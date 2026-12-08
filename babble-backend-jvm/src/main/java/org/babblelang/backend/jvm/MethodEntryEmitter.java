@@ -26,6 +26,7 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
+import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 
@@ -147,6 +148,9 @@ final class MethodEntryEmitter {
             }
             return;
         }
+        if (emitter.inlineInterfaceDefaults.containsKey(fn.id())) {
+            return;
+        }
         if (scheduledFunctions.add(fn.id())) {
             pendingMethods.add(() -> generateFunction(fn, fn.paramNames()));
         }
@@ -158,10 +162,15 @@ final class MethodEntryEmitter {
             generateFunctionSpec(fn, method);
             return;
         }
+        ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
+        int access =
+                targetWriter != emitter.classWriter
+                        ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
+                        : (ACC_PUBLIC | ACC_STATIC);
         emitter.beginMethod(
-                emitter.classWriter,
+                targetWriter,
                 fn.id(),
-                ACC_PUBLIC | ACC_STATIC,
+                access,
                 method,
                 BODY_DESCRIPTOR,
                 FN_NS + 1,
@@ -173,8 +182,12 @@ final class MethodEntryEmitter {
 
     private void generateFunctionSpec(HirFunction fn, String method) {
         boolean captureFree = emitter.captureFreeFunctions.contains(fn.id());
+        ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
         int access =
-                (emitter.elidedPrivateFunctions.contains(fn.id()) ? 0 : ACC_PUBLIC) | ACC_STATIC;
+                targetWriter != emitter.classWriter
+                        ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
+                        : ((emitter.elidedPrivateFunctions.contains(fn.id()) ? 0 : ACC_PUBLIC)
+                                | ACC_STATIC);
         int[] paramSlots = new int[fn.params().size()];
         int nextParam = captureFree ? 0 : 2;
         for (int i = 0; i < fn.params().size(); i++) {
@@ -190,7 +203,7 @@ final class MethodEntryEmitter {
         }
         int nsSlot = nextParam;
         emitter.beginMethod(
-                emitter.classWriter,
+                targetWriter,
                 fn.id(),
                 access,
                 method,
@@ -272,6 +285,33 @@ final class MethodEntryEmitter {
         emitter.ctx.persistentSlotRefNames.put(0, gen.name);
         emitMethodTdzCheckIfNeeded(fn, gen);
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);
+        functionBodySpec(fn, COMPILED_METHOD, paramSlots, maskSlot);
+    }
+
+    void generateInterfaceDefaultSpec(
+            HirFunction fn, InterfaceGen ifaceGen, String method, String desc) {
+        scheduledFunctions.add(fn.id());
+        int[] paramSlots = new int[fn.params().size()];
+        int nextParam = 1;
+        for (int i = 0; i < fn.params().size(); i++) {
+            paramSlots[i] = nextParam;
+            nextParam += fn.params().get(i).kind().slots();
+        }
+        HirFunction.OptionalMaskKind maskKind = fn.optionalMaskKind();
+        int maskSlot = maskKind != HirFunction.OptionalMaskKind.NONE ? nextParam : -1;
+        if (maskKind == HirFunction.OptionalMaskKind.INT) {
+            nextParam += 1;
+        } else if (maskKind == HirFunction.OptionalMaskKind.LONG) {
+            nextParam += 2;
+        }
+        emitter.beginMethod(
+                ifaceGen.writer, fn.id(), ACC_PUBLIC, method, desc, nextParam, -1, List.of());
+        emitter.ctx.methodReturnKind = fn.returnKind();
+        emitter.ctx.methodReturnRefDesc = emitter.nominalTypes.resolvedReturnDesc(fn);
+        emitter.ctx.selfLocal = -1;
+        emitter.ctx.thizLocal = 0;
+        emitter.ctx.methodInterface = ifaceGen;
+        emitter.ctx.persistentSlotRefNames.put(0, ifaceGen.name);
         functionBodySpec(fn, COMPILED_METHOD, paramSlots, maskSlot);
     }
 
@@ -366,7 +406,7 @@ final class MethodEntryEmitter {
                     false);
             mv.visitVarInsn(ASTORE, ctx.frameNs);
         } else {
-            if (emitter.frameVars.needsFrameNamespace(fn, false)) {
+            if (ctx.methodInterface == null && emitter.frameVars.needsFrameNamespace(fn, false)) {
                 if (emitter.frameVars.needsFrameNamespace(fn, true)) {
                     loadClosure();
                     mv.visitVarInsn(ASTORE, ctx.frameNs);
@@ -517,8 +557,13 @@ final class MethodEntryEmitter {
             boolean widenObjectParam =
                     pk == PrimitiveKind.NONE
                             && param.wideningRank() >= 0
-                            && ctx.methodClass != null
-                            && ctx.methodClass.implementedInterfaces.length > 1;
+                            && ((ctx.methodClass != null
+                                            && ctx.methodClass.implementedInterfaces.length > 1)
+                                    || (ctx.methodInterface != null
+                                            && !ctx.methodInterface
+                                                    .iface
+                                                    .extendedJvmInterfaces()
+                                                    .isEmpty()));
             if (param.defaultValue() != null) {
                 ctx.line(param.line());
                 Label haveValue = new Label();

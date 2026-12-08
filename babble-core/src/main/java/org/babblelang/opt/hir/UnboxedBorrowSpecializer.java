@@ -497,7 +497,10 @@ final class UnboxedBorrowSpecializer {
                 orig.line(),
                 orig.sourceModule(),
                 orig.returnNominalDescriptor(),
-                false);
+                false,
+                -1,
+                orig.lambdaOwnerJvmName(),
+                orig.lambdaOwnerIsInterface());
     }
 
     private static List<HirVar> remapVarList(
