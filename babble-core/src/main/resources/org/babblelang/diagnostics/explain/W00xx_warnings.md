@@ -145,21 +145,21 @@ def m = map(entry("a", 1), entry("b", 2))
 m.size()
 ```
 
-## W0008: Suspicious integer literal suffix or negative zero
+## W0008: Negative integer zero literal
 
-A `long` literal uses a lowercase `l` suffix (which is visually indistinguishable from the digit `1`), or an integer literal is written as `-0` / `-0L` (integers have no distinct negative zero; only floating-point `-0.0` does).
+An integer literal is written as `-0` or `-0L`. Integers have no distinct negative zero (only floating-point `-0.0` does), so `-0` is identical to `0`.
 
 ### Warning example
 
 ```babble warn=W0008
-def n = 100l
+def n = -0
 n
 ```
 
 ### Fixed example
 
 ```babble ok
-def n = 100L
+def n = 0
 n
 ```
 

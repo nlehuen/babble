@@ -23,8 +23,7 @@ import org.babblelang.runtime.jvm.Range;
  *       representable domain, or compile-time constant integer arithmetic overflow.
  *   <li>{@code W0004} ({@code SizeGreaterThanOrEqualsZero}): tautological {@code c.size() >= 0},
  *       {@code c.size() < 0}, {@code s.length() >= 0}, or {@code s.length() < 0}.
- *   <li>{@code W0008} ({@code LongLiteralLowerCaseSuffix} & {@code AttemptedNegativeZero}):
- *       lowercase {@code 123l} suffix or integer {@code -0} / {@code -0L}.
+ *   <li>{@code W0008} ({@code AttemptedNegativeZero}): integer {@code -0} / {@code -0L}.
  *   <li>{@code W0009} ({@code FloatingPointLiteralPrecision}): floating-point literal with excess
  *       significant digits that vanish when rounded to IEEE-754 {@code float} or {@code double}.
  *   <li>{@code W0010} ({@code IntLongMath}): non-constant 32-bit {@code int} {@code +}, {@code -},
@@ -64,25 +63,6 @@ final class NumericAndBitwiseBugChecker {
             }
         }
         return true;
-    }
-
-    static void checkLowercaseLongSuffix(
-            TypeChecker checker, ParserRuleContext ctx, String digits, boolean negated) {
-        if (!checker.inFile(ctx) || checker.seedingRecursion()) {
-            return;
-        }
-        String src = checker.pass.analysis.sourceName();
-        SourceSpan span = AstSpans.of(src, ctx);
-        String fixed = (negated ? "-" : "") + digits + "L";
-        String msg =
-                "Long literal uses lowercase 'l' suffix, which looks like '1': write '"
-                        + fixed
-                        + "'";
-        checker.diagSink.addWarning(
-                Diagnostic.warning(DiagnosticCode.W0008, msg, span)
-                        .primaryLabel("use uppercase 'L' suffix")
-                        .help("replace with '" + fixed + "'")
-                        .build());
     }
 
     static void checkNegativeZeroInt(TypeChecker checker, ParserRuleContext ctx, boolean isLong) {

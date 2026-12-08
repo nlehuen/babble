@@ -310,8 +310,7 @@ public final class DiagnosticHints {
             if (startsWithAny(message, "Duplicate map key", "Duplicate set element")) {
                 return DiagnosticCode.W0007;
             }
-            if (startsWithAny(
-                    message, "Long literal uses lowercase 'l'", "Negative integer zero")) {
+            if (message.startsWith("Negative integer zero")) {
                 return DiagnosticCode.W0008;
             }
             if (message.startsWith("Floating-point literal ")) {

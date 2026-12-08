@@ -1,6 +1,6 @@
 # Numeric, bitwise, literal, precedence, and Unicode bidi checks
 
-References: `BIP066-I2`, `E0005` (`UnicodeDirectionalityCharacters`), `E0237` (`BadShiftAmount`), `E0238` (`ConstantOverflow`), `W0004` (`ComparisonOutOfRange`), `W0008` (`LowercaseLongSuffix`, `NegativeZeroInt`), `W0009` (`FloatLiteralPrecision`), `W0010` (`IntLongMath`, `DivisionByZero`), `W0011` (`BitwiseAndZero`, `ImpossibleBitmask`, `XorPowerConfusion`), `W0012` (`OperatorPrecedence`), `SyntaxDiagnostics`, `NumericAndBitwiseBugChecker`.
+References: `BIP066-I2`, `E0005` (`UnicodeDirectionalityCharacters`), `E0237` (`BadShiftAmount`), `E0238` (`ConstantOverflow`), `W0004` (`ComparisonOutOfRange`), `W0008` (`NegativeZeroInt`), `W0009` (`FloatLiteralPrecision`), `W0010` (`IntLongMath`, `DivisionByZero`), `W0011` (`BitwiseAndZero`, `ImpossibleBitmask`, `XorPowerConfusion`), `W0012` (`OperatorPrecedence`), `SyntaxDiagnostics`, `NumericAndBitwiseBugChecker`.
 
 ## Unicode bidirectional override character in comment is rejected with E0005
 
@@ -102,22 +102,29 @@ assert(check(3))
 Out-of-range comparison: int (range -2147483648..2147483647) compared with 5000000000 using '>' is always true
 ```
 
-## Lowercase l suffix and negative integer zero emit W0008 while -0.0 stays clean
+## Negative integer zero emits W0008 while -0.0 stays clean
 
 ```babble
-def a = 42l
-def b = -99l
 def z1 = -0
 def z2 = -0L
 def fz = -0.0
-assert(a + b + z1 + z2 == -57L and fz == 0.0)
+assert(z1 + z2 == 0L and fz == 0.0)
 ```
 
 ```stderr
-Warning: Long literal uses lowercase 'l' suffix, which looks like '1': write '42L'
-Warning: Long literal uses lowercase 'l' suffix, which looks like '1': write '-99L'
 Warning: Negative integer zero '-0' is identical to '0' (only floating-point '-0.0' has a negative zero)
 Warning: Negative integer zero '-0L' is identical to '0L' (only floating-point '-0.0' has a negative zero)
+```
+
+## Lowercase l long suffix is rejected as a syntax error
+
+```babble
+def a = 23l
+println(a)
+```
+
+```error
+Syntax error: unexpected 'l'
 ```
 
 ## Float and double literals losing precision emit W0009

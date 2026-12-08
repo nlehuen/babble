@@ -1099,7 +1099,7 @@ export def parseIntLit = fn (raw: string): shared Val -> (
 
 export def parseLongLit = fn (raw: string): shared Val -> (
     var clean = stripUnderscores(raw)
-    if clean.endsWith("L") or clean.endsWith("l") then (
+    if clean.endsWith("L") then (
         clean = clean.substring(0, clean.length() - 1)
     )
     if clean.startsWith("0x") or clean.startsWith("0X") then (

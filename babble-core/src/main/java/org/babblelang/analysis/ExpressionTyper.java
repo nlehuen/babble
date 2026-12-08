@@ -1561,9 +1561,6 @@ final class ExpressionTyper {
 
     private Type checkLongLiteral(ParserRuleContext ctx, String raw, boolean negated) {
         String digits = raw.substring(0, raw.length() - 1);
-        if (raw.endsWith("l")) {
-            NumericAndBitwiseBugChecker.checkLowercaseLongSuffix(checker, ctx, digits, negated);
-        }
         String full = negated ? "-" + digits : digits;
         try {
             long val = Long.parseLong(full);

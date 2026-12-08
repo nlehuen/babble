@@ -219,7 +219,7 @@ def Lexer = class (private def source: string) (
             ) else if suf == 'd' or suf == 'D' then (
                 this.advance()
                 kind = tok.TokenKind.TK_DOUBLE
-            ) else if not isFrac and not hasExp and (suf == 'l' or suf == 'L') then (
+            ) else if not isFrac and not hasExp and suf == 'L' then (
                 this.advance()
                 kind = tok.TokenKind.TK_LONG
             )

@@ -180,10 +180,7 @@ public enum DiagnosticCode {
             Severity.WARNING,
             DiagnosticCategory.TYPE,
             "Duplicate constant key or element in collection"),
-    W0008(
-            Severity.WARNING,
-            DiagnosticCategory.LEX,
-            "Suspicious integer literal suffix or negative zero"),
+    W0008(Severity.WARNING, DiagnosticCategory.LEX, "Negative integer zero literal"),
     W0009(Severity.WARNING, DiagnosticCategory.LEX, "Floating-point literal loses precision"),
     W0010(Severity.WARNING, DiagnosticCategory.TYPE, "int expression widened to long may overflow"),
     W0011(
