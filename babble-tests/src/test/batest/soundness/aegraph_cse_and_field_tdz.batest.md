@@ -78,7 +78,7 @@ println(f())
 ```babble
 def f = fn (): int -> (X * 0)
 var threw = false
-try (f()) catch e then (threw = true)
+try (f()) catch then (threw = true)
 def X = 42
 assert(threw)
 ```
