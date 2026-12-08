@@ -82,6 +82,7 @@ def Tables = class () (
         while i < 3 then (this.s.set(i, short(5)); i += 1)
         i = 0
         while i < 3 then (this.l.set(i, 99L); i += 1)
+        ()
     )
 )
 def t = Tables()
@@ -102,6 +103,7 @@ fn Tables.reset () -> obj {mut unique}
     (block
       (array-op SET (get-this-field l) var(i) 99:long)
       (set i += 1:int)))
+  (block)
 ```
 
 ```hir
@@ -121,6 +123,7 @@ fn Tables.reset () -> obj {mut unique}
       (block
         (array-op SET var($licm1) var(i) 99:long)
         (set i += 1:int))))
+  (block)
 ```
 
 ```hir
@@ -128,6 +131,7 @@ fn Tables.reset () -> obj {mut unique}
 fn Tables.reset () -> obj {mut unique}
   (array-op FILL (get-this-field s) 0:int 3:int 5:short)
   (array-op FILL (get-this-field l) 0:int 3:int 99:long)
+  (block)
 ```
 
 ## Little-endian 16-bit and 32-bit reads and writes (including + / ^ and unmasked top byte)

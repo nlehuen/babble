@@ -94,7 +94,7 @@ public class Bip019P2ReadsModelTestCase extends BabbleTestBase {
                 """
                 def Item = class (var v: int) ()
                 def Holder = class (def items: mut list of mut Item) ()
-                def leak = fn (xs: list of mut Item): mut shared Holder -> (
+                def leak = fn (xs: mut list of mut Item): mut shared Holder -> (
                     def copy = (list of mut Item)(from: xs)
                     Holder(copy)
                 )

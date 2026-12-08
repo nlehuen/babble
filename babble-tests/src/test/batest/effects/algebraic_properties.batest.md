@@ -251,11 +251,11 @@ assert(sJoin("a", "b") == "ab")
 
 ```babble
 def d1 = fn (x: double): double -> ( return -(-x) + 1.0 - (-2.0 * x) )
-def d2 = fn (x: double, y: double): double -> ( if x < y then (x) else (y) )
+def d2 = fn (x: double): double -> ( if x < 2.0 then (x) else (2.0) )
 def m1: fn monotone (x: double): double = d1
-def m2: fn monotone (x: double, y: double): double = d2
+def m2: fn monotone (x: double): double = d2
 assert(m1(2.0) == 7.0)
-assert(m2(1.0, 2.0) == 1.0)
+assert(m2(1.0) == 1.0)
 ```
 
 ## Case 24

@@ -696,7 +696,7 @@ ys.get(0).v = 99
 ```
 
 ```error
-Cannot copy const unique elements into array with mut element capability
+Cannot assign to field .v through const shared reference
 ```
 
 ## list(from: xs) viewpoint-adapts elements of frozen list (BIP032 round 27)
@@ -709,7 +709,7 @@ ys.get(0).v = 99
 ```
 
 ```error
-Cannot copy const unique elements into list with mut element capability
+Cannot assign to field .v through const shared reference
 ```
 
 ## tuple(...t) viewpoint-adapts elements of frozen tuple (BIP032 round 27)
@@ -722,7 +722,7 @@ t2.get(0).v = 99
 ```
 
 ```error
-Cannot spread const unique tuple with mut element capability into mutable tuple
+Cannot assign to field .v through const shared reference
 ```
 
 ## ArrayList copy constructor viewpoint-adapts elements of frozen list (BIP032 round 27)
@@ -735,5 +735,5 @@ ys.get(0).v = 99
 ```
 
 ```error
-Cannot copy const unique container elements into mutable container with mut element capability
+Cannot assign to field .v through const shared reference
 ```

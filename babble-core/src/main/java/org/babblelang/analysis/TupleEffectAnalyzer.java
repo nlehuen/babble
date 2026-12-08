@@ -79,6 +79,7 @@ final class TupleEffectAnalyzer {
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(argExprs.length);
         BitSet absorbed = new BitSet(argExprs.length);
         int outSlot = 0;
+        boolean hasConstMutSpread = false;
         for (int i = 0; i < argExprs.length; i++) {
             TypedExpr.CallArg paramArg = paramsList.get(i);
             Type argType = w.effectiveType(argExprs[i]);
@@ -105,12 +106,7 @@ final class TupleEffectAnalyzer {
                     for (Type.TupleElem elem : inner.elements()) {
                         if (elem.capability().isMut()
                                 && !ec.javaResolver.isDeeplyImmutable(elem.type())) {
-                            w.reportOnce(
-                                    "Cannot spread "
-                                            + spreadCap.display()
-                                            + " tuple with mut element capability into mutable"
-                                            + " tuple",
-                                    argExprs[i]);
+                            hasConstMutSpread = true;
                             break;
                         }
                     }
@@ -162,7 +158,11 @@ final class TupleEffectAnalyzer {
                                 callArgs),
                         w.state,
                         w);
-        return EvalResult.of(out, immutableTuple ? Capability.CONST_SHARED : Capability.MUT_UNIQUE);
+        Capability outCap =
+                immutableTuple
+                        ? Capability.CONST_SHARED
+                        : (hasConstMutSpread ? Capability.CONST_UNIQUE : Capability.MUT_UNIQUE);
+        return EvalResult.of(out, outCap);
     }
 
     /**
