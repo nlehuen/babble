@@ -312,3 +312,12 @@ Warning: Operator '^' is bitwise XOR, not exponentiation: '2 ^ 16' evaluates to 
 Warning: Operator '^' is bitwise XOR, not exponentiation: '10 ^ 6' evaluates to 12 (use '1000000L' for powers of 10)
 Warning: Floating-point literal loses precision as double: rounds to '0.12345678901234568d'
 ```
+
+## Literally guards skip W0008 and W0009
+
+```babble
+def z = literally (-0)
+def f = literally (0.123456789012345f)
+def d = literally (0.12345678901234567890123456789)
+assert(z == 0 and f > 0.0f and d > 0.0)
+```
