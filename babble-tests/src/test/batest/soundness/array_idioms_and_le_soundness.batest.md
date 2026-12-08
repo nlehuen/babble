@@ -42,10 +42,10 @@ assert(xs.get(0) == 42)
 ```babble
 def partialOps = fn (): int -> (
     def a = (array of int).of(0, 0)
-    def e1 = try (for i in 0..<5 then (a.set(i, 9)); 0) catch e then (1)
+    def e1 = try (for i in 0..<5 then (a.set(i, 9)); 0) catch _ then (1)
     def b = (array of int).of(1, 2, 3)
     def c = (array of int).of(0, 0)
-    def e2 = try (for i in 0..<3 then (c.set(i, b.get(i))); 0) catch e then (1)
+    def e2 = try (for i in 0..<3 then (c.set(i, b.get(i))); 0) catch _ then (1)
     e1 + e2 + a.get(0) + a.get(1) + c.get(0) + c.get(1)
 )
 assert(partialOps() == 23)
@@ -99,7 +99,7 @@ def partialLeWrite = fn (): int -> (
     def c = try (
         b.set(1, byte(11)); b.set(2, byte(22)); b.set(3, byte(33)); b.set(4, byte(44))
         0
-    ) catch e then (1)
+    ) catch _ then (1)
     c * 100 + int(b.get(1)) + int(b.get(2))
 )
 assert(partialLeWrite() == 133)
@@ -127,9 +127,9 @@ assert(badIdx == 1 and liveCounter((array of int).of(0, 0)) == 2)
 ```babble
 def oobReads = fn (): int -> (
     def b = array of byte (5)
-    def a = try ((int(b.get(4)) & 255) | ((int(b.get(5)) & 255) << 8)) catch e then (1)
-    def c = try (r32(b, 3)) catch e then (1)
-    def d = try ((long(r32(b, 0)) & 4294967295L) | (long(r32(b, 4)) << 32); 0) catch e then (1)
+    def a = try ((int(b.get(4)) & 255) | ((int(b.get(5)) & 255) << 8)) catch _ then (1)
+    def c = try (r32(b, 3)) catch _ then (1)
+    def d = try ((long(r32(b, 0)) & 4294967295L) | (long(r32(b, 4)) << 32); 0) catch _ then (1)
     a + c + d
 )
 assert(oobReads() == 3)
@@ -140,8 +140,8 @@ assert(oobReads() == 3)
 ```babble
 def oobWrites = fn (): int -> (
     def b = array of byte (5)
-    def f = try (b.set(4, u8(7)); b.set(5, u8(8)); 0) catch e then (1)
-    def g = try (b.set(3, u8(1)); b.set(4, u8(2)); b.set(5, u8(3)); b.set(6, u8(4)); 0) catch e then (1)
+    def f = try (b.set(4, u8(7)); b.set(5, u8(8)); 0) catch _ then (1)
+    def g = try (b.set(3, u8(1)); b.set(4, u8(2)); b.set(5, u8(3)); b.set(6, u8(4)); 0) catch _ then (1)
     f + g + int(b.get(3)) + int(b.get(4))
 )
 assert(oobWrites() == 5)
@@ -156,7 +156,7 @@ def w64Catch = fn (v: long): int -> (
         b.set(0, b64(v, 0)); b.set(1, b64(v, 8)); b.set(2, b64(v, 16)); b.set(3, b64(v, 24))
         b.set(4, b64(v, 32)); b.set(5, b64(v, 40)); b.set(6, b64(v, 48)); b.set(7, b64(v, 56))
         0
-    ) catch e then ((int(b.get(0)) & 255) | ((int(b.get(1)) & 255) << 8))
+    ) catch _ then ((int(b.get(0)) & 255) | ((int(b.get(1)) & 255) << 8))
 )
 assert(w64Catch(4660L) == 4660)
 ```
