@@ -316,7 +316,9 @@ final class LoopEmitter {
             case HirExpr.VarRead v ->
                     v.var().primitiveKind() == PrimitiveKind.CHAR
                             || ctx().nonNegativeVars.contains(v.var().id());
-            case HirExpr.ArrayOp op -> op.kind() == LoweringTargets.ArrayOpKind.SIZE;
+            case HirExpr.ArrayOp op ->
+                    op.kind() == LoweringTargets.ArrayOpKind.SIZE
+                            || op.kind() == LoweringTargets.ArrayOpKind.GET_U16_LE;
             case HirExpr.CoreMethodCall c ->
                     "size".equals(c.memberName()) || "length".equals(c.memberName());
             case HirExpr.Binary b ->

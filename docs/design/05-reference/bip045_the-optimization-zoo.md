@@ -52,7 +52,7 @@ flowchart LR
 
 ## 2. Master Zoo Directory
 
-All **52 implemented optimizations** across **9 enclosures**. Each ID links to the exhibit's description below, and each name to its Before / After specification in [`babble-tests/src/test/batest/zoo/`](../../../babble-tests/src/test/batest/zoo/) (`BIP045-I1`); the two showcases of §12 are in [`zoo/showcases.batest.md`](../../../babble-tests/src/test/batest/zoo/showcases.batest.md).
+All **53 implemented optimizations** across **9 enclosures**. Each ID links to the exhibit's description below, and each name to its Before / After specification in [`babble-tests/src/test/batest/zoo/`](../../../babble-tests/src/test/batest/zoo/) (`BIP045-I1`); the two showcases of §12 are in [`zoo/showcases.batest.md`](../../../babble-tests/src/test/batest/zoo/showcases.batest.md).
 
 |         ID          |                                                                          Exhibit (spec)                                                                          |            Level            |      Targets      |                                    Pass / Component                                    |                               Static Prerequisite                                |               Source BIP               |
 |---------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------|-------------------|----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|----------------------------------------|
@@ -108,6 +108,7 @@ All **52 implemented optimizations** across **9 enclosures**. Each ID links to t
 | [**Z9.6**](#Z9.6)   | [Static Dispatch, `fastRecord`, Jump Tables, Devirt & ICs](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.6)                 | `-O0`+                      | JVM, Wasm         | `HirEmitter` / `MatchEmitter` / `WasmMemberEmitter` / `Bootstrap`                      | Static target / `>= 3` const arms / closed-world Wasm                            | `BIP001`, `BIP025`, `BIP038`, `BIP056` |
 | [**Z9.7**](#Z9.7)   | [Live-Range Slot Coloring, Dead-Result Suppression & AOT Tree-Shaking](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.7)     | `-O0`+ / `-O1`+ / `babblec` | JVM, Wasm         | `HirSlotAllocator` / `ControlAndOpEmitter` / `RuntimeShaker`                           | Liveness, statement position, static imports                                     | `BIP006`, `BIP025`, `BIP039`           |
 | [**Z9.8**](#Z9.8)   | [Bounds-Driven Array BCE, Inline `div_u`/`rem_u` & `validateStep` Elision](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.8) | `-O2`                       | JVM, Wasm         | `HirSccpPass` / `WasmArrayOpsGen` / `WasmFuncEmitter` / `JvmOpEmitter` / `LoopEmitter` | Symbolic `0 <= i < a.size()`, non-neg dividend + positive divisor/step           | `BIP047`                               |
+| [**Z9.9**](#Z9.9)   | [Overlap-Safe Bulk Array Copy/Fill & Little-Endian Multi-Byte Fusion](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.9)      | `-O2`                       | JVM, Wasm         | `HirArrayIdiomPass` / `ArraySupport` / `ByteArrayLittleEndian` / `WasmBulkArrayOpsGen` | Forward counted `0..<len` loop or contiguous 2/4/8-byte LE `byte[]` tree/stores  | `BIP064`                               |
 
 ---
 
@@ -886,6 +887,22 @@ Turns compiler-inferred scalar bounds (`BIP047`) directly into tighter machine i
 
 ---
 
+<a id="Z9.9"></a>
+
+### Z9.9 — Overlap-Safe Bulk Array Copy/Fill & Little-Endian Multi-Byte Fusion
+
+*Level: `-O2` | Targets: JVM, Wasm | Component: [`HirArrayIdiomPass.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/HirArrayIdiomPass.java), [`ArraySupport.java`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/ArraySupport.java), [`ByteArrayLittleEndian.java`](../../../babble-runtime/src/main/java/org/babblelang/runtime/jvm/ByteArrayLittleEndian.java), [`WasmBulkArrayOpsGen.java`](../../../babble-backend-wasm/src/main/java/org/babblelang/runtime/wasm/WasmBulkArrayOpsGen.java)*
+
+Recognizes two systems-programming array idioms at `-O2` (`BIP064-D6`) without adding any surface API:
+1. **Bulk `COPY` & `FILL`:** canonical forward counted `while` / `for` loops writing `dst.set(dstOff + i, src.get(srcOff + i))` or `arr.set(off + i, val)` fuse into `ArrayOp(COPY)` and `ArrayOp(FILL)`, lowering to `System.arraycopy` / `Arrays.fill` on JVM and `array.copy` / `array.fill` on WebAssembly 3.0 GC.
+2. **Little-endian `byte[]` multi-byte loads & stores:** contiguous 2-, 4-, and 8-byte little-endian byte-assembly trees and byte-store sequences fuse into `GET_U16_LE` / `GET_I32_LE` / `GET_I64_LE` and `SET_I16_LE` / `SET_I32_LE` / `SET_I64_LE`, lowering on JVM to `MethodHandles.byteArrayViewVarHandle(..., ByteOrder.LITTLE_ENDIAN)` intrinsics (`movzwl`/`movl`/`movq`) and shrinking helpers like `common.readI32LE` and `common.writeI64LE` below the cross-module inlining threshold.
+
+**Before / After:** [`zoo/representation_and_backends.batest.md` § Z9.9](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.9) (and its [After](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.9-After))
+
+> *Soundness boundary:* Forward self-overlapping LZ77 RLE copies (`src == dst && 0 < dstOff - srcOff < len`), `len <= 0`, and out-of-bounds slices fall back to the exact forward scalar byte/element accesses so RLE propagation, partial-write mutations caught by `try`/`catch`, and `ArrayIndexOutOfBoundsException` messages match the interpreter byte for byte.
+
+---
+
 ## 12. Feeding Time — How the Animals Cooperate
 
 The real strength of Babble's fixed-point `PassManager` (up to 3 rounds) is how independent exhibits unlock each other. Two short showcases illustrate the synergy.
@@ -933,6 +950,6 @@ Every Babble optimization must preserve **exact behavioral parity** with the tre
 
 Since `BIP029-D12`, a `.batest.md` case states an exhibit directly, so this document describes each exhibit and links to its case, which owns the code. Each enclosure is a file of [`babble-tests/src/test/batest/zoo/`](../../../babble-tests/src/test/batest/zoo/) (`constant_evaluation`, `algebraic_simplification`, `value_numbering`, `dead_code`, `inlining`, `records_and_ownership`, `loop_motion`, `pipeline_rewrites`, `representation_and_backends`, `showcases`; each opens and closes with links to the previous enclosure, this document and the next enclosure), whose case `## <id> — <title>`, anchored `<a id="<id>">` and linking back here, has **Before** as its program and **After**, preceded by the **Before** definitions it uses, as a `;; babble equivalent fn=<name>...` block (default `-O2`); the shared `expensivePureCheck`/`isExpensive` stubs are file preambles and `vec2.ba` a file module. The exhibits run like every other spec: in all JVM modes with `HirVerifier` and `CheckClassAdapter`, on WebAssembly 3.0 when portable, under `-crib`, in the `-Pbatest` coverage gate, and with `@<case-name>` filtering. The directory lives beside `compiler/` rather than in it, because the equivalence at `-O2` is each exhibit's whole claim.
 
-Representation and backend exhibits, whose **After** shows the work left at run time rather than an equivalent program (`Z5.2`, `Z6.2`–`Z6.6`, `Z9.2`, `Z9.4`, `Z9.6`–`Z9.8`, Showcase B), pin the transformation of **Before** with `hir` goldens where HIR shows it and `wat -O2` blocks where WebAssembly 3.0 does (`Z9.6` devirtualization, `Z9.8` bounds-check and division lowering), and run **After** in a case `## <id> — After` (anchored `<id>-After`) of their own.
+Representation and backend exhibits, whose **After** shows the work left at run time rather than an equivalent program (`Z5.2`, `Z6.2`–`Z6.6`, `Z9.2`, `Z9.4`, `Z9.6`–`Z9.9`, Showcase B), pin the transformation of **Before** with `hir` goldens where HIR shows it and `wat -O2` blocks where WebAssembly 3.0 does (`Z9.6` devirtualization, `Z9.8` bounds-check and division lowering), and run **After** in a case `## <id> — After` (anchored `<id>-After`) of their own.
 
 [`OptimizationZooTestCase`](../../../babble-tests/src/test/java/org/babblelang/tests/OptimizationZooTestCase.java) keeps this document and the specs together: the directory's IDs match the exhibits and its names deep-link to their cases, anchors and links resolve, the document holds no Babble code, every exhibit links to the anchor of its case (and of its After case) and every case back to its exhibit, every zoo case is an exhibit's, each enclosure links to its neighbours, and the programs are formatter-clean. It also checks what a spec cannot observe: `babblec` whole-program cross-module inlining (`Z5.2`, with the same equivalence) and JVM switch tables (`Z9.6`) and slot coloring (`Z9.7`); and compiler determinism.

@@ -310,4 +310,49 @@ def sumScaled = fn (a: array of int, d: int): int -> (
 )
 ```
 
+<a id="Z9.9"></a>
+
+## Z9.9 — Overlap-Safe Bulk Array Copy/Fill & Little-Endian Multi-Byte Fusion
+
+Exhibit [Z9.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.9) of BIP045.
+
+```babble
+def cloneAndRead32 = fn (src: array of byte): int -> (
+    def dst = array of byte (src.size())
+    var i = 0
+    while i < src.size() then (
+        dst.set(i, src.get(i))
+        i += 1
+    )
+    (int(dst.get(0)) & 255) | ((int(dst.get(1)) & 255) << 8) | ((int(dst.get(2)) & 255) << 16) | ((int(dst.get(3)) & 255) << 24)
+)
+```
+
+```hir
+;; hir -O2 fn=cloneAndRead32
+fn cloneAndRead32 (src:obj) -> int {pure unique}
+  (block
+    (def $cse0 (array-op SIZE var(src)))
+    (def dst (array-new SIZE var($cse0)))
+    (array-op COPY var(dst) 0:int var(src) 0:int var($cse0)))
+  (array-op GET_I32_LE var(dst) 0:int)
+```
+
+<a id="Z9.9-After"></a>
+
+## Z9.9 — After
+
+The After program of exhibit [Z9.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z9.9), which shows the work left at run time rather than an equivalent program, runs in every mode.
+
+```babble
+def cloneAndRead32 = fn (src: array of byte): int -> (
+    def dst = array of byte (src.size())
+    ;; Loop fuses to `System.arraycopy` / `array.copy`; 4-byte OR tree fuses to `VarHandle` `INT_LE`:
+    for i in 0..<src.size() then (
+        dst.set(i, src.get(i))
+    )
+    (int(dst.get(0)) & 255) | ((int(dst.get(1)) & 255) << 8) | ((int(dst.get(2)) & 255) << 16) | ((int(dst.get(3)) & 255) << 24)
+)
+```
+
 [← Enclosure 8 — E-Graph Pipeline & Algebraic Loop Rewrites (`-O2`)](pipeline_rewrites.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Feeding Time — How the Animals Cooperate →](showcases.batest.md)

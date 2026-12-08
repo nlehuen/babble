@@ -96,6 +96,22 @@ public final class Benchmarks {
             assert(pr.error == null)
             pr.file!.exprs.size()
             """;
+    private static final Path ZSTD_MAIN =
+            org.babblelang.tests.RepoPaths.resolve("babble-zstd/src/main/babble/zstd/zstd.ba");
+    private static final Path ZSTD_BENCH_FILE =
+            org.babblelang.tests.RepoPaths.resolve("babble-zstd/src/main/babble/zstd/benchmark.ba");
+    private static final String ZSTD_ROUNDTRIP =
+            """
+            def zstd = import("zstd.ba")
+            def data = array of byte(32768)
+            for i in 0..<data.size() then (
+                data.set(i, byte(((i * 37 + (i >> 5)) << 24) >> 24))
+            )
+            def frame = zstd.compress(data, level: 3, checksum: true)
+            def out = zstd.decompress(frame)
+            assert(out.size() == data.size())
+            frame.size()
+            """;
     private static final int COMPILE_WARMUP = 10;
     private static final int COMPILE_RUNS = 10;
 
@@ -443,6 +459,11 @@ public final class Benchmarks {
         benches.put(
                 "babblebabble: compile its modules",
                 new Bench(null, BABBLEBABBLE_MAIN, false, true));
+        // Pure-Babble RFC 8878 Zstandard codec (BIP060 / BIP064): L3 roundtrip + full compile.
+        benches.put(
+                "babble-zstd: L3 compress + decompress 32 KiB",
+                new Bench(ZSTD_ROUNDTRIP, ZSTD_BENCH_FILE, false, false));
+        benches.put("babble-zstd: compile its modules", new Bench(null, ZSTD_MAIN, false, true));
 
         String filter = args.length > 0 ? args[0] : "";
         List<String> modes =

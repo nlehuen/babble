@@ -102,6 +102,7 @@ public class OptimizationZooTestCase {
                     "Z9.6",
                     "Z9.7",
                     "Z9.8",
+                    "Z9.9",
                     "Showcase B");
 
     /**
@@ -225,7 +226,7 @@ public class OptimizationZooTestCase {
         String text = Files.readString(ZOO_DOC);
         List<ZooExhibit> exhibits = zooExhibits();
         Assertions.assertEquals(
-                54, exhibits.size(), "Expected 52 numbered exhibits + 2 showcases in BIP045");
+                55, exhibits.size(), "Expected 53 numbered exhibits + 2 showcases in BIP045");
 
         // Directory rows link each ID to its description and each name to its spec's case
         Map<String, String> specLinks = new HashMap<>();

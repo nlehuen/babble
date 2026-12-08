@@ -61,6 +61,7 @@ public final class WasmArrayOpsGen {
     private final WasmModule.FuncDef fnInitArrayTypesDef;
     public final int fnInitArrayTypes;
     private final WasmArrayTypeDescGen typeDescs;
+    private final WasmBulkArrayOpsGen bulkOps;
 
     public WasmArrayOpsGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmRuntimeOpsGen ops) {
@@ -69,6 +70,7 @@ public final class WasmArrayOpsGen {
         this.rt = rt;
         this.ops = ops;
         this.typeDescs = new WasmArrayTypeDescGen(this, ts, rt);
+        this.bulkOps = new WasmBulkArrayOpsGen(this, mod, ts);
 
         WasmValType refTdNull = WasmValType.refNull(ts.typeDescType);
         this.gTdByte = mod.addGlobal("TD_byte", refTdNull, true, ts.defaultConstExpr(refTdNull));
@@ -1613,6 +1615,15 @@ public final class WasmArrayOpsGen {
                 c.refCast(ts.arrayBaseType).call(fnArrayFormat);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
+            case COPY,
+                    FILL,
+                    GET_U16_LE,
+                    GET_I32_LE,
+                    GET_I64_LE,
+                    SET_I16_LE,
+                    SET_I32_LE,
+                    SET_I64_LE ->
+                    bulkOps.emitBulkOrLeOp(fe, op);
         }
     }
 

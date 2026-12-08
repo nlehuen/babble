@@ -1269,6 +1269,15 @@ final class AssignAndMemberEmitter {
                 }
                 c.stackKind = PrimitiveKind.NONE;
             }
+            case FILL,
+                    COPY,
+                    GET_U16_LE,
+                    GET_I32_LE,
+                    GET_I64_LE,
+                    SET_I16_LE,
+                    SET_I32_LE,
+                    SET_I64_LE ->
+                    BulkArrayOpEmitter.emit(emitter, op, castName, valueNeeded);
             case EQUALS -> {
                 emitter.emitBoxed(op.receiver());
                 emitter.emitBoxed(op.args().get(0));
