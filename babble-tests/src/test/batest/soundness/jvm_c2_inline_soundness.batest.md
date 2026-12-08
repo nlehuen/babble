@@ -87,6 +87,6 @@ def aboveThrow = fn (n: int, d: int): int -> (
     divChk(p, d) + hv(n + 5)
 )
 assert(aboveThrow(2, 5) == 841)
-def dz = try (string(aboveThrow(2, 0))) catch e then ("div0")
+def dz = try (string(aboveThrow(2, 0))) catch _ then ("div0")
 assert(dz == "div0")
 ```
