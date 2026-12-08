@@ -11,8 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirRewriter;
 import org.objectweb.asm.MethodVisitor;
@@ -96,7 +100,7 @@ final class RunChunkEmitter {
             Set<Integer> written = new HashSet<>();
             if (!topVarById.isEmpty()) {
                 for (HirExpr stmt : chunks.get(i)) {
-                    scanTopChunkVars(stmt, topVarById, used, written);
+                    scanTopChunkVars(stmt, module, topVarById, used, written);
                 }
             }
             usedInChunk.add(used);
@@ -207,8 +211,15 @@ final class RunChunkEmitter {
         return true;
     }
 
+    /**
+     * Records which flattened top-level variables {@code expr} reads ({@code used}) or defines and
+     * assigns ({@code written}). A closure or a class value loads its captured variables from the
+     * chunk that evaluates it, and a class or interface value runs its static block inline there,
+     * so those count as uses of the chunk too (BIP064-I1).
+     */
     private static void scanTopChunkVars(
             HirExpr expr,
+            HirModule module,
             Map<Integer, HirVar> topVarById,
             Set<Integer> used,
             Set<Integer> written) {
@@ -233,14 +244,58 @@ final class RunChunkEmitter {
                     written.add(d.var().id());
                 }
             }
+            case HirExpr.FunctionRef fr -> {
+                HirFunction fn = module.function(fr.functionId());
+                if (fn != null) {
+                    markUsed(fn.capturedVars(), topVarById, used);
+                }
+            }
+            case HirExpr.ClassExpr ce -> {
+                markUsed(ce.typeRefVars(), topVarById, used);
+                HirClass cls = module.clazz(ce.classId());
+                if (cls != null) {
+                    markUsed(cls.capturedVars(), topVarById, used);
+                    scanStaticBlock(cls.staticBlock(), module, topVarById, used, written);
+                }
+            }
+            case HirExpr.InterfaceExpr ie -> {
+                markUsed(ie.typeRefVars(), topVarById, used);
+                HirInterface iface = module.iface(ie.interfaceId());
+                if (iface != null) {
+                    scanStaticBlock(iface.staticBlock(), module, topVarById, used, written);
+                }
+            }
             default -> {}
         }
         HirRewriter.rewriteChildren(
                 expr,
                 child -> {
-                    scanTopChunkVars(child, topVarById, used, written);
+                    scanTopChunkVars(child, module, topVarById, used, written);
                     return child;
                 });
+    }
+
+    private static void scanStaticBlock(
+            HirStaticBlock block,
+            HirModule module,
+            Map<Integer, HirVar> topVarById,
+            Set<Integer> used,
+            Set<Integer> written) {
+        if (block == null) {
+            return;
+        }
+        for (HirExpr stmt : block.body()) {
+            scanTopChunkVars(stmt, module, topVarById, used, written);
+        }
+    }
+
+    private static void markUsed(
+            List<HirVar> vars, Map<Integer, HirVar> topVarById, Set<Integer> used) {
+        for (HirVar v : vars) {
+            if (topVarById.containsKey(v.id())) {
+                used.add(v.id());
+            }
+        }
     }
 
     private void emitSharedRunPrologue(
