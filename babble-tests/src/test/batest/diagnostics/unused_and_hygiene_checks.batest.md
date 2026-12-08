@@ -531,3 +531,31 @@ println(bad)
 ```error
 Not a value pattern: enum. Parenthesize it or bind it with def first
 ```
+
+## Unused type declarations, type aliases, parallel bindings, and private param var fields emit W0016/W0018/W0019
+
+```babble
+;; babble module=unused_types_mod.ba
+def UnusedType = class () (private def hidden = 1)
+def UnusedAlias = type int
+def deadFn = fn (unusedParam: int): int -> (1)
+export def ok = fn (): int -> (7)
+```
+
+```babble
+def m = import("unused_types_mod.ba")
+def Box = class (private var x: int) (def get = fn (): int -> (this.x))
+def res = parallel (
+    def keep = Box(m.ok()).get()
+    def drop = 9
+) then (keep)
+assert(res == 7)
+```
+
+```stderr
+Warning: Unused private field 'hidden'
+Warning: Unused type alias 'UnusedAlias'
+Warning: Unused function 'deadFn'
+Warning: Private 'var' field 'x' is never reassigned; declare it as 'private def'
+Warning: Unused parallel branch binding 'drop'
+```
