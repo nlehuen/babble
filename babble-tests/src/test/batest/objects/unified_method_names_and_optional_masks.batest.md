@@ -26,7 +26,7 @@ def caught = try (
     def TryC = class () (def g = fn (): int -> (privStep(0)))
     assert(TryC().g() < 0)
     0
-) catch e then (
+) catch _ then (
     def CatchC = class () (def g = fn (): int -> (privStep(39)))
     CatchC().g()
 ) finally (
@@ -511,7 +511,7 @@ def tRes = try (
     def innerFn = fn (): int -> (privHelper(40))
     assert(innerFn() < 0)
     0
-) catch e then (
+) catch _ then (
     def recFn = fn (): int -> (privHelper(40))
     recFn()
 ) finally (

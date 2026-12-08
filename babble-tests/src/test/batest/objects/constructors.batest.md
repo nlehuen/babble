@@ -357,7 +357,7 @@ def ImmB = record (x: int, y: int = 1) ()
 def e1 = Empty()
 def e2 = Empty()
 def u = if true then (ImmA(7)) else (ImmB(9))
-assert(e1 <> e2 and e1 == e1 and u.x == 7)
+assert(e1 <> e2 and literally (e1 == e1) and u.x == 7)
 ```
 
 ## SingletonClassAnalyzer hoists static factory self-capture and rejects mutable or IO statics
@@ -385,7 +385,7 @@ init
 
 ```babble
 def makeEarly = fn (): any -> (LateRec(1))
-def res = try (makeEarly()) catch e then ("caught")
+def res = try (makeEarly()) catch _ then ("caught")
 def LateRec = record (x: int) ()
 assert(res == "caught" and (makeEarly() as LateRec).x == 1)
 ```
