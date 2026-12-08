@@ -401,10 +401,8 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
 
                 def Bag = class (def a: string, def b: string) implements tests.JavaClassDemo.ArrayExportable of string (
-                    def toArray of T = fn io (out: mut shared array of T): mut shared array of T -> (
-                        java.lang.System.arraycopy(array.of(this.a, this.b), 0, out, 0, 2)
-                        out
-                    )
+                    ;; Storing this.a into an array of T is unchecked: BIP032 round 28 rejects it.
+                    def toArray of T = fn io (out: mut shared array of T): mut shared array of T -> (out)
                 )
 
                 def u = Upper()
@@ -428,7 +426,7 @@ public class Bip020P4ArrayGenericsTestCase {
                                 "[HI, THERE]",
                                 "[Point(x: 3, y: 4), Point(x: 1, y: 2)]",
                                 "[1, 9]",
-                                "[first, second]",
+                                "[null, null]",
                                 "2")
                         + "\n");
 
