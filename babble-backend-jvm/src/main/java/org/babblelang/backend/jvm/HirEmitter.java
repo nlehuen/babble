@@ -601,7 +601,7 @@ final class HirEmitter {
             case HirExpr.EnumConstRef e -> emitEnumConstRef(e);
             case HirExpr.EnumOp e -> emitEnumOp(e);
             case HirExpr.TypeApply t -> emitBoxed(t.inner());
-            case HirExpr.RecordNew r -> calls.emitRecordNew(r);
+            case HirExpr.DirectNew r -> calls.emitDirectNew(r);
             case HirExpr.RecordReuse r -> calls.emitRecordReuse(r);
             case HirExpr.Move m -> emitAndWiden(m.operand());
             case HirExpr.Freeze f -> emitAndWiden(f.operand());
@@ -1099,7 +1099,7 @@ final class HirEmitter {
                             + ";)Ljava/lang/Object;",
                     false);
         } else if (multiCtor) {
-            if (gen != null && !gen.usesDirectCtorInit() && !gen.hasFinalHeaderFields()) {
+            if (gen != null && !gen.usesDirectCtorInit() && !gen.hasHeaderInitFields()) {
                 emitInstanceFactory(gen);
             } else {
                 mv.visitInsn(ACONST_NULL);
@@ -1120,12 +1120,13 @@ final class HirEmitter {
                             + BABBLE_CLASS
                             + ";",
                     false);
-            bindCompiledClassStatic(gen);
+            storeCompiledClassStatic(gen);
             emitStaticBlock(cls.staticBlock());
+            finishCompiledClassRegistration(gen);
         } else {
             if (gen != null) {
                 if (gen.usesDirectCtorInit()
-                        || gen.hasFinalHeaderFields()
+                        || gen.hasHeaderInitFields()
                         || cls.isFastConstructor(0)) {
                     mv.visitInsn(ACONST_NULL);
                 } else {
@@ -1150,19 +1151,62 @@ final class HirEmitter {
                             + BABBLE_CLASS
                             + ";",
                     false);
-            bindCompiledClassStatic(gen);
+            storeCompiledClassStatic(gen);
             emitStaticBlock(cls.staticBlock());
+            finishCompiledClassRegistration(gen);
         }
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
-    private void bindCompiledClassStatic(ClassGen gen) {
+    private void storeCompiledClassStatic(ClassGen gen) {
         if (gen == null) {
             return;
         }
         MethodVisitor mv = ctx.mv;
         mv.visitInsn(DUP);
+        if (gen.singletonBabbleClass) {
+            mv.visitFieldInsn(
+                    GETSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    CLASSES,
+                    "chooseSingleton",
+                    "(L" + BABBLE_CLASS + ";L" + BABBLE_CLASS + ";)L" + BABBLE_CLASS + ";",
+                    false);
+        }
         mv.visitFieldInsn(PUTSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+    }
+
+    private void finishCompiledClassRegistration(ClassGen gen) {
+        if (gen == null) {
+            return;
+        }
+        if (!gen.singletonBabbleClass) {
+            registerCompiledClassInRuntime(gen);
+            return;
+        }
+        MethodVisitor mv = ctx.mv;
+        mv.visitFieldInsn(GETSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(gen.name));
+        mv.visitMethodInsn(
+                INVOKESTATIC,
+                CLASSES,
+                "publishSingleton",
+                "(L"
+                        + BABBLE_CLASS
+                        + ";L"
+                        + BABBLE_CLASS
+                        + ";Ljava/lang/Class;)L"
+                        + BABBLE_CLASS
+                        + ";",
+                false);
+    }
+
+    private void registerCompiledClassInRuntime(ClassGen gen) {
+        if (gen == null) {
+            return;
+        }
+        MethodVisitor mv = ctx.mv;
         mv.visitInsn(DUP);
         mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(gen.name));
         mv.visitInsn(SWAP);
@@ -1250,13 +1294,13 @@ final class HirEmitter {
             }
         }
 
-        // 4. Run optional static block with constants & statics already bound.
-        emitStaticBlock(cls.staticBlock());
-
-        // 5. Publish cached singleton BabbleClass.
+        // 4. Publish cached singleton BabbleClass before static block so static self-calls see it,
+        // then run optional static block with constants & statics already bound.
         mv.visitInsn(DUP);
         mv.visitFieldInsn(PUTSTATIC, enumJvm, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        emitStaticBlock(cls.staticBlock());
         mv.visitLabel(alreadyInit);
+        registerCompiledClassInRuntime(gen);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -1375,19 +1419,11 @@ final class HirEmitter {
         MethodVisitor mv = ctx.mv;
         ClassShape shape = cls.shape();
         String[] methods = entries.scheduleClassConstructors(cls);
-        String method = methods[0];
 
         constantPool.emitClassShape(mv, shape);
         loadCurrentNamespace();
         frameVars.capturedCells(cls.capturedVars());
-        Type bodyType = Type.getMethodType(CLASS_BODY_DESCRIPTOR);
-        mv.visitInvokeDynamicInsn(
-                "construct",
-                "()L" + CLASS_BODY + ";",
-                METAFACTORY,
-                bodyType,
-                new Handle(H_INVOKESTATIC, className, method, CLASS_BODY_DESCRIPTOR, false),
-                bodyType);
+        emitConstructorClassBody(mv, cls, 0, methods[0]);
     }
 
     private void classValueMultiCtorArguments(HirClass cls) {
@@ -1400,43 +1436,64 @@ final class HirEmitter {
         frameVars.capturedCells(cls.capturedVars());
         ConstantPool.pushInt(mv, methods.length);
         mv.visitTypeInsn(ANEWARRAY, CLASS_BODY);
-        Type bodyType = Type.getMethodType(CLASS_BODY_DESCRIPTOR);
         for (int k = 0; k < methods.length; k++) {
             mv.visitInsn(DUP);
             ConstantPool.pushInt(mv, k);
-            mv.visitInvokeDynamicInsn(
-                    "construct",
-                    "()L" + CLASS_BODY + ";",
-                    METAFACTORY,
-                    bodyType,
-                    new Handle(H_INVOKESTATIC, className, methods[k], CLASS_BODY_DESCRIPTOR, false),
-                    bodyType);
+            emitConstructorClassBody(mv, cls, k, methods[k]);
             mv.visitInsn(AASTORE);
         }
     }
 
+    private void emitConstructorClassBody(
+            MethodVisitor mv, HirClass cls, int ctorIndex, String clsMethod) {
+        ClassGen gen = classGens.get(cls.id());
+        if (clsMethod == null && gen != null) {
+            List<HirParam> params =
+                    ctorIndex < cls.constructors().size()
+                            ? cls.constructors().get(ctorIndex).params()
+                            : cls.params();
+            int kwStart =
+                    ctorIndex < cls.constructors().size()
+                            ? cls.constructors().get(ctorIndex).keywordOnlyStart()
+                            : cls.shape().keywordOnlyStart();
+            int restIdx =
+                    ctorIndex < cls.constructors().size()
+                            ? cls.constructors().get(ctorIndex).restIndex()
+                            : -1;
+            int required = 0;
+            for (int i = 0; i < params.size(); i++) {
+                if (i != restIdx && params.get(i).defaultValue() == null) {
+                    required++;
+                }
+            }
+            constantPool.emitConstructorBody(
+                    mv,
+                    cls.shape().name(),
+                    params,
+                    required,
+                    kwStart,
+                    restIdx,
+                    gen.fastConstructorHandle(ctorIndex),
+                    gen.singletonBabbleClass);
+        } else {
+            constantPool.emitClassBody(
+                    mv,
+                    new Handle(H_INVOKESTATIC, className, clsMethod, CLASS_BODY_DESCRIPTOR, false));
+        }
+    }
+
     private void emitInstanceFactory(ClassGen gen) {
-        emitInstanceFactoryFor(gen.name);
+        emitInstanceFactoryFor(gen.name, gen.singletonBabbleClass);
     }
 
     private void emitInterpretedInstanceFactory() {
-        emitInstanceFactoryFor(RUNTIME + "InterpretedInstance");
+        emitInstanceFactoryFor(RUNTIME + "InterpretedInstance", false);
     }
 
-    private void emitInstanceFactoryFor(String instanceJvmName) {
-        String descriptor = "(L" + BABBLE_CLASS + ";)Ljava/lang/Object;";
-        ctx.mv.visitInvokeDynamicInsn(
-                "create",
-                "()L" + INSTANCE_FACTORY + ";",
-                METAFACTORY,
-                Type.getMethodType(descriptor),
-                new Handle(
-                        H_NEWINVOKESPECIAL,
-                        instanceJvmName,
-                        "<init>",
-                        "(L" + BABBLE_CLASS + ";)V",
-                        false),
-                Type.getMethodType("(L" + BABBLE_CLASS + ";)L" + instanceJvmName + ";"));
+    private void emitInstanceFactoryFor(String instanceJvmName, boolean singletonBabbleClass) {
+        String initDesc = singletonBabbleClass ? "()V" : "(L" + BABBLE_CLASS + ";)V";
+        constantPool.emitInstanceFactory(
+                ctx.mv, new Handle(H_NEWINVOKESPECIAL, instanceJvmName, "<init>", initDesc, false));
     }
 
     private void emitInterfaceExpr(HirExpr.InterfaceExpr expr) {
@@ -1611,7 +1668,7 @@ final class HirEmitter {
         if (expr instanceof HirExpr.Const c) {
             return c.value() != null;
         }
-        return expr instanceof HirExpr.RecordNew
+        return expr instanceof HirExpr.DirectNew
                 || expr instanceof HirExpr.RecordReuse
                 || expr instanceof HirExpr.ArrayCreate
                 || expr instanceof HirExpr.Range

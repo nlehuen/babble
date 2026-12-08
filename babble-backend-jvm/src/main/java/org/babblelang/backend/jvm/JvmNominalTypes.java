@@ -97,7 +97,7 @@ final class JvmNominalTypes {
         return out;
     }
 
-    String[] resolvedParamDescs(HirExpr.RecordNew r) {
+    String[] resolvedParamDescs(HirExpr.DirectNew r) {
         PrimitiveKind[] kinds = r.paramKinds();
         String[] out = new String[kinds.length];
         for (int i = 0; i < kinds.length; i++) {
@@ -171,8 +171,12 @@ final class JvmNominalTypes {
     }
 
     String fastRecordFactoryDescriptor(
-            String jvmClassName, List<HirParam> params, boolean hasOptionalMask) {
-        StringBuilder sb = new StringBuilder(FAST_FACTORY_PREFIX);
+            String jvmClassName,
+            List<HirParam> params,
+            boolean hasOptionalMask,
+            boolean singletonBabbleClass) {
+        StringBuilder sb =
+                new StringBuilder(singletonBabbleClass ? PLAIN_PREFIX : FAST_FACTORY_PREFIX);
         for (HirParam p : params) {
             sb.append(resolveParamOrReturnDesc(p.kind(), p.nominalDescriptor()));
         }
@@ -186,8 +190,10 @@ final class JvmNominalTypes {
             String jvmClassName,
             PrimitiveKind[] paramKinds,
             String[] rawParamDescs,
-            boolean hasOptionalMask) {
-        StringBuilder sb = new StringBuilder(FAST_FACTORY_PREFIX);
+            boolean hasOptionalMask,
+            boolean singletonBabbleClass) {
+        StringBuilder sb =
+                new StringBuilder(singletonBabbleClass ? PLAIN_PREFIX : FAST_FACTORY_PREFIX);
         for (int i = 0; i < paramKinds.length; i++) {
             String raw =
                     rawParamDescs != null && i < rawParamDescs.length ? rawParamDescs[i] : null;
@@ -197,6 +203,18 @@ final class JvmNominalTypes {
             sb.append('I');
         }
         return sb.append(")L").append(jvmClassName).append(';').toString();
+    }
+
+    String directJvmInitDescriptor(
+            PrimitiveKind[] paramKinds, String[] rawParamDescs, boolean singletonBabbleClass) {
+        StringBuilder sb =
+                new StringBuilder(singletonBabbleClass ? PLAIN_PREFIX : FAST_FACTORY_PREFIX);
+        for (int i = 0; i < paramKinds.length; i++) {
+            String raw =
+                    rawParamDescs != null && i < rawParamDescs.length ? rawParamDescs[i] : null;
+            sb.append(resolveParamOrReturnDesc(paramKinds[i], raw));
+        }
+        return sb.append(")V").toString();
     }
 
     String bridgeDescriptor(LoweringTargets.FunctionSignature sig) {

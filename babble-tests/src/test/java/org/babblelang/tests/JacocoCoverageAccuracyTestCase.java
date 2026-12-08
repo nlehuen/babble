@@ -784,47 +784,18 @@ public class JacocoCoverageAccuracyTestCase {
         ClassNode cn = new ClassNode();
         new ClassReader(Files.readAllBytes(scriptClassFile)).accept(cn, 0);
 
-        MethodNode vec2Body =
-                cn.methods.stream()
-                        .filter(m -> m.name.startsWith("cls$") && m.name.endsWith("$Vec2"))
-                        .findFirst()
-                        .orElseThrow();
         Assertions.assertTrue(
-                (vec2Body.access & Opcodes.ACC_SYNTHETIC) != 0,
-                "cls$*$Vec2 should be ACC_SYNTHETIC");
-        assertNoMethodConstantGetstatic(vec2Body);
-
-        MethodNode scaledBody =
                 cn.methods.stream()
-                        .filter(m -> m.name.startsWith("cls$") && m.name.endsWith("$Scaled"))
-                        .findFirst()
-                        .orElseThrow();
+                        .noneMatch(m -> m.name.startsWith("cls$") && m.name.endsWith("$Vec2")),
+                "cls$*$Vec2 should be retired in favor of SiteConstants.constructorBody");
         Assertions.assertTrue(
-                (scaledBody.access & Opcodes.ACC_SYNTHETIC) != 0,
-                "cls$*$Scaled should be ACC_SYNTHETIC (default parameter expression lives in $new)");
-        assertNoMethodConstantGetstatic(scaledBody);
-        for (AbstractInsnNode insn = scaledBody.instructions.getFirst();
-                insn != null;
-                insn = insn.getNext()) {
-            if (insn instanceof LineNumberNode lnn) {
-                Assertions.assertNotEquals(
-                        34,
-                        lnn.line,
-                        "cls$*$Scaled must not emit a line number for static method def line 34");
-            }
-        }
-
-        List<MethodNode> derivedBodies =
                 cn.methods.stream()
-                        .filter(m -> m.name.startsWith("cls$") && m.name.contains("$Derived$"))
-                        .toList();
-        Assertions.assertEquals(
-                2, derivedBodies.size(), "Expected 2 synthetic cls$*$Derived$<k> adapters");
-        for (MethodNode dm : derivedBodies) {
-            Assertions.assertTrue(
-                    (dm.access & Opcodes.ACC_SYNTHETIC) != 0, dm.name + " should be ACC_SYNTHETIC");
-            assertNoMethodConstantGetstatic(dm);
-        }
+                        .noneMatch(m -> m.name.startsWith("cls$") && m.name.endsWith("$Scaled")),
+                "cls$*$Scaled should be retired in favor of SiteConstants.constructorBody");
+        Assertions.assertTrue(
+                cn.methods.stream()
+                        .noneMatch(m -> m.name.startsWith("cls$") && m.name.contains("$Derived")),
+                "cls$*$Derived$<k> should be retired in favor of SiteConstants.constructorBody");
 
         ClassNode scaledCn = new ClassNode();
         new ClassReader(Files.readAllBytes(scaledClassFile)).accept(scaledCn, 0);

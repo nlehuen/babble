@@ -502,28 +502,13 @@ public final class HirTryNormalize {
                 }
                 yield d;
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 int lastTry = lastTryIndex(r.args());
                 if (lastTry >= 0 || containsTryOrLoop(r.classRef())) {
                     Spill s = new Spill(ownerId, nextVarId);
                     HirExpr ncr = r.classRef() != null ? s.hoist(r.classRef()) : null;
                     List<HirExpr> na = lastTry >= 0 ? s.hoistPrefix(r.args(), lastTry) : r.args();
-                    yield s.wrap(
-                            new HirExpr.RecordNew(
-                                    r.classId(),
-                                    r.classTypeId(),
-                                    r.classJvmName(),
-                                    r.ctorIndex(),
-                                    r.plainRecord(),
-                                    ncr,
-                                    r.classRefIsInstance(),
-                                    r.paramKinds(),
-                                    r.optionalParamBits(),
-                                    na,
-                                    r.binding(),
-                                    r.meta(),
-                                    r.paramNominalDescriptors()),
-                            r.meta());
+                    yield s.wrap(r.withRefAndArgs(ncr, na), r.meta());
                 }
                 yield r;
             }
@@ -766,7 +751,7 @@ public final class HirTryNormalize {
             case HirExpr.OverloadSelect s -> containsTryOrLoop(s.set());
             case HirExpr.OverloadDispatch d ->
                     containsTryOrLoop(d.callee()) || anyContainsTryOrLoop(d.args());
-            case HirExpr.RecordNew r ->
+            case HirExpr.DirectNew r ->
                     containsTryOrLoop(r.classRef()) || anyContainsTryOrLoop(r.args());
             case HirExpr.RecordReuse r ->
                     containsTryOrLoop(r.target()) || anyContainsTryOrLoop(r.args());

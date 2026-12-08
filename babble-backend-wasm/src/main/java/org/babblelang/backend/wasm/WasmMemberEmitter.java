@@ -355,7 +355,7 @@ public final class WasmMemberEmitter {
 
     // ---------------------------------------------------------------- RecordNew
 
-    public void emitRecordNew(HirExpr.RecordNew rn) {
+    public void emitRecordNew(HirExpr.DirectNew rn) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         WasmObjectSystem.ClassInfo ci =

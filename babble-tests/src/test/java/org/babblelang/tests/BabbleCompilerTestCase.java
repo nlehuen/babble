@@ -197,8 +197,7 @@ public class BabbleCompilerTestCase {
                         .findFirst()
                         .orElseThrow()
                         .getValue();
-        Assertions.assertEquals(
-                List.of("$babble$class", "$babble$class$static", "w", "h"), fieldNames(r));
+        Assertions.assertEquals(List.of("$babble$class$static", "w", "h"), fieldNames(r));
         Assertions.assertTrue(
                 methodNames(r).containsAll(List.of("area", "plus", "scale")),
                 methodNames(r).toString());
@@ -218,27 +217,31 @@ public class BabbleCompilerTestCase {
 
         // The script class holds the constructors, and function literals that aren't methods.
         List<String> names = methodNames(script);
-        for (String pattern :
-                List.of("cls\\$\\d+\\$Point", "fn\\$\\d+\\$d", "cls\\$\\d+\\$object")) {
+        for (String pattern : List.of("fn\\$\\d+\\$d", "cls\\$\\d+\\$object")) {
             Assertions.assertTrue(
                     names.stream().anyMatch(name -> name.matches(pattern)),
                     pattern + " in " + names);
         }
+        Assertions.assertTrue(
+                names.stream().noneMatch(name -> name.matches("cls\\$\\d+\\$Point")),
+                "cls$*$Point retired in " + names);
         // Each class expression has its own class, with a field per member and its methods. A
         // record's
-        // methods are per-class constants, read through their $m$ accessor: no field per instance.
+        // methods are per-class constants: no field per instance, and invariant top-level classes
+        // hoist $babble$class to $babble$class$static (BIP065-P3).
         Map.Entry<String, byte[]> point =
                 script.getClasses().entrySet().stream()
                         .filter(e -> e.getKey().endsWith("$Point"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(
-                List.of("$babble$class", "$babble$class$static", "x", "y"),
-                fieldNames(point.getValue()));
+                List.of("$babble$class$static", "x", "y"), fieldNames(point.getValue()));
         Assertions.assertTrue(
                 methodNames(point.getValue())
-                        .containsAll(
-                                List.of("<init>", "$babble$field", "$babble$setField", "norm")),
+                        .containsAll(List.of("<init>", "$babble$field", "norm")),
+                methodNames(point.getValue()).toString());
+        Assertions.assertFalse(
+                methodNames(point.getValue()).contains("$babble$setField"),
                 methodNames(point.getValue()).toString());
         Assertions.assertEquals(4, script.getClasses().size());
     }
@@ -257,8 +260,7 @@ public class BabbleCompilerTestCase {
                         .getValue();
         // BIP061-I2: non-captured immutable def method `next` is hoisted to static final, leaving
         // `$v$start` as the hidden instance field.
-        Assertions.assertEquals(
-                List.of("$babble$class", "$babble$class$static", "$v$start"), fieldNames(c));
+        Assertions.assertEquals(List.of("$babble$class$static", "$v$start"), fieldNames(c));
         assertVerifies(script);
     }
 
@@ -940,7 +942,6 @@ public class BabbleCompilerTestCase {
                         .getValue();
         Assertions.assertEquals(
                 List.of(
-                        "$babble$class:Lorg/babblelang/runtime/jvm/BabbleClass;",
                         "$babble$class$static:Lorg/babblelang/runtime/jvm/BabbleClass;",
                         "x:I",
                         "y:I"),
@@ -1665,8 +1666,8 @@ public class BabbleCompilerTestCase {
         }
         Assertions.assertTrue(
                 pointNode.methods.stream()
-                        .anyMatch(m -> m.name.equals("<init>") && m.desc.endsWith(";II)V")),
-                "Expected Point typed <init>(BabbleClass, int, int)V");
+                        .anyMatch(m -> m.name.equals("<init>") && m.desc.equals("(II)V")),
+                "Expected Point typed <init>(int, int)V");
 
         byte[] counterBytes =
                 script.getClasses().entrySet().stream()
@@ -1703,8 +1704,8 @@ public class BabbleCompilerTestCase {
                 "Expected value-captured class param $v$secret to have raw int descriptor");
         Assertions.assertTrue(
                 counterNode.methods.stream()
-                        .anyMatch(m -> m.name.equals("<init>") && m.desc.endsWith(";III)V")),
-                "Expected Counter typed <init>(BabbleClass, int, int, int)V");
+                        .anyMatch(m -> m.name.equals("<init>") && m.desc.equals("(III)V")),
+                "Expected Counter typed <init>(int, int, int)V");
     }
 
     @Test
@@ -1793,7 +1794,7 @@ public class BabbleCompilerTestCase {
                 "Expected zero $defined$ bitset fields on PureBox");
         Assertions.assertTrue(
                 boxNode.methods.stream()
-                        .anyMatch(m -> m.name.equals("<init>") && m.desc.endsWith(";II)V")),
-                "Expected PureBox typed <init>(BabbleClass, int, int)V");
+                        .anyMatch(m -> m.name.equals("<init>") && m.desc.equals("(II)V")),
+                "Expected PureBox typed <init>(int, int)V");
     }
 }

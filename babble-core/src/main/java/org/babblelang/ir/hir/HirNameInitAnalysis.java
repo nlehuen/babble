@@ -375,7 +375,7 @@ final class HirNameInitAnalysis {
                     }
                     yield true;
                 }
-                case HirExpr.RecordNew r -> {
+                case HirExpr.DirectNew r -> {
                     if (!isNonEscapingHeaderExpr(r.classRef(), knownDefs, inStaticBlock)) {
                         yield false;
                     }
@@ -1218,25 +1218,10 @@ final class HirNameInitAnalysis {
                             : new HirExpr.OverloadDispatch(
                                     nc, d.calleeText(), d.callSite(), na, d.branches(), d.meta());
                 }
-                case HirExpr.RecordNew r -> {
+                case HirExpr.DirectNew r -> {
                     HirExpr ncr = fn.apply(r.classRef());
                     List<HirExpr> na = rewriteList(r.args(), guaranteed);
-                    yield (ncr == r.classRef() && na == r.args())
-                            ? r
-                            : new HirExpr.RecordNew(
-                                    r.classId(),
-                                    r.classTypeId(),
-                                    r.classJvmName(),
-                                    r.ctorIndex(),
-                                    r.plainRecord(),
-                                    ncr,
-                                    r.classRefIsInstance(),
-                                    r.paramKinds(),
-                                    r.optionalParamBits(),
-                                    na,
-                                    r.binding(),
-                                    r.meta(),
-                                    r.paramNominalDescriptors());
+                    yield (ncr == r.classRef() && na == r.args()) ? r : r.withRefAndArgs(ncr, na);
                 }
                 case HirExpr.RecordReuse r -> {
                     HirExpr nt = fn.apply(r.target());

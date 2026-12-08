@@ -42,6 +42,8 @@ final class ConstantPool {
     private static final String CALLABLE_META = RUNTIME + "CallableHandles$Meta";
     private static final String COMPILED_METHOD = RUNTIME + "CompiledMethod";
     private static final String OVERLOAD_SET = RUNTIME + "OverloadSet";
+    private static final String CLASS_BODY = RUNTIME + "ClassBody";
+    private static final String INSTANCE_FACTORY = RUNTIME + "InstanceFactory";
 
     private static final Handle STRING_ARRAY_BSM =
             new Handle(
@@ -132,6 +134,33 @@ final class ConstantPool {
                     "overloadSet",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)L"
                             + OVERLOAD_SET
+                            + ";",
+                    false);
+    private static final Handle CONSTRUCTOR_BODY_BSM =
+            new Handle(
+                    H_INVOKESTATIC,
+                    SITE_CONSTANTS,
+                    "constructorBody",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                            + CLASS_BODY
+                            + ";",
+                    false);
+    private static final Handle CLASS_BODY_BSM =
+            new Handle(
+                    H_INVOKESTATIC,
+                    SITE_CONSTANTS,
+                    "classBody",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)L"
+                            + CLASS_BODY
+                            + ";",
+                    false);
+    private static final Handle INSTANCE_FACTORY_BSM =
+            new Handle(
+                    H_INVOKESTATIC,
+                    SITE_CONSTANTS,
+                    "instanceFactory",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)L"
+                            + INSTANCE_FACTORY
                             + ";",
                     false);
 
@@ -361,8 +390,7 @@ final class ConstantPool {
         return bits.toString();
     }
 
-    static String packWidenRanks(HirFunction fn) {
-        List<HirParam> params = fn.params();
+    static String packWidenRanks(List<HirParam> params) {
         boolean any = false;
         for (HirParam p : params) {
             if (p.wideningRank() >= 0) {
@@ -379,6 +407,10 @@ final class ConstantPool {
             sb.append((char) ('1' + r));
         }
         return sb.toString();
+    }
+
+    static String packWidenRanks(HirFunction fn) {
+        return packWidenRanks(fn.params());
     }
 
     ConstantDynamic functionMetaCondy(
@@ -479,6 +511,61 @@ final class ConstantPool {
         System.arraycopy(methodCondies, 0, bsmArgs, 4, methodCondies.length);
         mv.visitLdcInsn(
                 new ConstantDynamic("_", "L" + OVERLOAD_SET + ";", OVERLOAD_SET_BSM, bsmArgs));
+    }
+
+    void emitConstructorBody(
+            MethodVisitor mv,
+            String classDisplayName,
+            List<HirParam> params,
+            int requiredParams,
+            int keywordOnlyStart,
+            int restIndex,
+            Handle targetHandle,
+            boolean singletonBabbleClass) {
+        int flags = CallableHandles.FLAG_HAS_SPEC;
+        if (singletonBabbleClass) {
+            flags |= CallableHandles.FLAG_CAPTURE_FREE_STATIC;
+        }
+        String[] paramNames = new String[params.size()];
+        boolean[] optFlags = new boolean[params.size()];
+        String[] paramChecks = null;
+        for (int i = 0; i < params.size(); i++) {
+            HirParam p = params.get(i);
+            paramNames[i] = p.name() != null ? p.name() : ("p" + i);
+            optFlags[i] = p.defaultValue() != null;
+            if (p.checkedType() != null) {
+                if (paramChecks == null) {
+                    paramChecks = new String[params.size()];
+                }
+                paramChecks[i] = p.checkedType();
+            }
+        }
+        mv.visitLdcInsn(
+                new ConstantDynamic(
+                        "_",
+                        "L" + CLASS_BODY + ";",
+                        CONSTRUCTOR_BODY_BSM,
+                        targetHandle,
+                        flags,
+                        requiredParams,
+                        keywordOnlyStart,
+                        restIndex,
+                        classDisplayName != null ? classDisplayName : "",
+                        packStrings(paramNames),
+                        packBooleans(optFlags),
+                        packWidenRanks(params),
+                        paramChecks != null ? packStrings(paramChecks) : ""));
+    }
+
+    void emitClassBody(MethodVisitor mv, Handle clsMethodHandle) {
+        mv.visitLdcInsn(
+                new ConstantDynamic("_", "L" + CLASS_BODY + ";", CLASS_BODY_BSM, clsMethodHandle));
+    }
+
+    void emitInstanceFactory(MethodVisitor mv, Handle initHandle) {
+        mv.visitLdcInsn(
+                new ConstantDynamic(
+                        "_", "L" + INSTANCE_FACTORY + ";", INSTANCE_FACTORY_BSM, initHandle));
     }
 
     private String stringArrayField(String[] values) {

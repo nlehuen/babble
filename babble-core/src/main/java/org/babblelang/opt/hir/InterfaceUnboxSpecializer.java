@@ -163,7 +163,7 @@ final class InterfaceUnboxSpecializer {
             List<HirVar> pVars = new ArrayList<>();
             List<HirExpr> pStmts = new ArrayList<>();
             HirExpr leaf = peelUnboxArg(arg, pVars, pStmts);
-            if (leaf instanceof HirExpr.RecordNew r) {
+            if (leaf instanceof HirExpr.DirectNew r) {
                 if (!r.plainRecord()
                         || r.ctorIndex() != 0
                         || !r.classTypeId().equals(layout.classTypeId())
@@ -370,7 +370,7 @@ final class InterfaceUnboxSpecializer {
         if (layout == null) {
             return leaf.meta().wideningRank() >= 0;
         }
-        if (leaf instanceof HirExpr.RecordNew r) {
+        if (leaf instanceof HirExpr.DirectNew r) {
             for (HirExpr a : r.args()) {
                 if (a.meta().wideningRank() >= 0) {
                     return true;
@@ -440,7 +440,7 @@ final class InterfaceUnboxSpecializer {
             flatArgs.add(leaf);
             return;
         }
-        if (leaf instanceof HirExpr.RecordNew r) {
+        if (leaf instanceof HirExpr.DirectNew r) {
             flatArgs.addAll(r.args());
             return;
         }

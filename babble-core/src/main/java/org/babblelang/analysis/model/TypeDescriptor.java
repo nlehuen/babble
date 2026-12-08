@@ -96,15 +96,19 @@ public final class TypeDescriptor {
     }
 
     /**
-     * Per-constructor direct fast-factory metadata preserved across {@code detachAst()} for
-     * cross-module {@code RecordNew} dispatch ({@code BIP014-I4}).
+     * Per-constructor direct fast-factory / {@code <init>} metadata preserved across {@code
+     * detachAst()} for cross-module {@code DirectNew} dispatch ({@code BIP014-I4}, {@code
+     * BIP065-P3}).
      */
     public record FastCtor(
             int index,
             PrimitiveKind[] paramKinds,
             int optionalBits,
             boolean plain,
-            String[] paramJvmDescriptors) {
+            String[] paramJvmDescriptors,
+            boolean valueType,
+            boolean directJvmInit,
+            boolean singletonBabbleClass) {
         public FastCtor {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
             paramJvmDescriptors =
@@ -113,13 +117,25 @@ public final class TypeDescriptor {
                             : NominalRefTypes.defaultRefDescs(paramKinds);
         }
 
+        public FastCtor(
+                int index,
+                PrimitiveKind[] paramKinds,
+                int optionalBits,
+                boolean plain,
+                String[] paramJvmDescriptors) {
+            this(index, paramKinds, optionalBits, plain, paramJvmDescriptors, true, false, false);
+        }
+
         public FastCtor(int index, PrimitiveKind[] paramKinds, int optionalBits, boolean plain) {
             this(
                     index,
                     paramKinds,
                     optionalBits,
                     plain,
-                    NominalRefTypes.defaultRefDescs(paramKinds));
+                    NominalRefTypes.defaultRefDescs(paramKinds),
+                    true,
+                    false,
+                    false);
         }
 
         public String paramJvmDescriptor(int i) {
@@ -279,6 +295,8 @@ public final class TypeDescriptor {
      * dispatch ({@code BIP014-I4}).
      */
     public boolean fastRecord;
+
+    public boolean singletonBabbleClass;
 
     public final Map<Integer, FastCtor> fastCtors = new LinkedHashMap<>();
     public final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();

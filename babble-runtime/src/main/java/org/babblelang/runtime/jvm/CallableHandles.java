@@ -398,7 +398,7 @@ public final class CallableHandles {
                 throw new BabbleException(t.getMessage(), t);
             }
         }
-        return invokeSpread(meta, self, thiz, args, names);
+        return invokeSpread(meta, self, thiz, args, names, false);
     }
 
     /** Dynamic invocation entry for {@link CompiledMethod#invoke}. */
@@ -413,11 +413,25 @@ public final class CallableHandles {
                 throw new BabbleException(t.getMessage(), t);
             }
         }
-        return invokeSpread(meta, null, thiz, args, names);
+        return invokeSpread(meta, null, thiz, args, names, false);
+    }
+
+    /**
+     * Dynamic invocation entry for compiled {@link BabbleClass} constructor handles ({@code
+     * BIP065-P3}).
+     */
+    public static Object invokeConstructor(
+            Meta meta, BabbleClass bc, Object[] args, String[] names) {
+        return invokeSpread(meta, null, bc, args, names, true);
     }
 
     private static Object invokeSpread(
-            Meta meta, CompiledFunction self, Object thiz, Object[] args, String[] names) {
+            Meta meta,
+            CompiledFunction self,
+            Object thiz,
+            Object[] args,
+            String[] names,
+            boolean checkParamTypes) {
         String[] params = meta.params();
         int count = params.length;
         int restIndex = meta.restIndex();
@@ -446,6 +460,7 @@ public final class CallableHandles {
             fullArgs[1] = thiz;
         }
 
+        String[] checks = checkParamTypes ? meta.paramChecks() : null;
         long optMask = 0L;
         int optBit = 0;
         for (int i = 0; i < count; i++) {
@@ -456,14 +471,16 @@ public final class CallableHandles {
                     optMask |= (1L << optBit);
                     fullArgs[prefix + i] = defaultValue(pType);
                 } else {
-                    fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+                    raw = adaptAndCheckPresent(raw, pType, meta.widenRank(i), checks, i);
+                    fullArgs[prefix + i] = raw;
                 }
                 optBit++;
             } else {
                 if (raw == Arguments.MISSING) {
                     throw Arguments.missing(params[i]);
                 }
-                fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+                raw = adaptAndCheckPresent(raw, pType, meta.widenRank(i), checks, i);
+                fullArgs[prefix + i] = raw;
             }
         }
         binder.rejectLeftovers();
@@ -477,6 +494,25 @@ public final class CallableHandles {
         } catch (Throwable t) {
             throw new BabbleException(t.getMessage(), t);
         }
+    }
+
+    private static Object adaptAndCheckPresent(
+            Object raw, Class<?> pType, byte widenRank, String[] checks, int index) {
+        if (widenRank == 5) {
+            raw = Values.toDouble(raw);
+        } else if (widenRank >= 0) {
+            raw = Values.widenNumeric(raw, widenRank);
+        }
+        if (checks != null && index < checks.length) {
+            String desc = checks[index];
+            if (desc != null && !desc.isEmpty()) {
+                raw = Types.check(raw, desc);
+            }
+        }
+        if (!pType.isPrimitive()) {
+            return raw;
+        }
+        return adaptPresent(raw, pType, (byte) -1);
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle

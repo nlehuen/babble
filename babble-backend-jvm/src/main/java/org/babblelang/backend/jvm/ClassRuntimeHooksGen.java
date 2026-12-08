@@ -17,9 +17,14 @@ final class ClassRuntimeHooksGen {
     private ClassRuntimeHooksGen() {}
 
     static void emitAll(ClassGen gen) {
-        emitCompiledObjectFieldGetters(gen.writer, gen.name, !gen.javaInterfaces.isEmpty());
-        memberTable(gen, "$babble$field", "(I)Ljava/lang/Object;", false);
-        memberTable(gen, "$babble$setField", "(ILjava/lang/Object;)V", true);
+        emitCompiledObjectFieldGetters(
+                gen.writer, gen.name, gen.singletonBabbleClass, !gen.javaInterfaces.isEmpty());
+        if (gen.shape.memberCount() > 0) {
+            memberTable(gen, "$babble$field", "(I)Ljava/lang/Object;", false);
+        }
+        if (gen.hasAnyWritableInstanceField()) {
+            memberTable(gen, "$babble$setField", "(ILjava/lang/Object;)V", true);
+        }
         if (gen.primDefCount > 0) {
             isMemberDefinedMethod(gen);
         }
@@ -30,14 +35,27 @@ final class ClassRuntimeHooksGen {
     }
 
     static void emitCompiledObjectFieldGetters(
-            ClassWriter writer, String className, boolean hasRtField) {
-        emitFieldGetter(
-                writer,
-                className,
-                "$babble$class",
-                "()L" + BABBLE_CLASS + ";",
-                "$babble$class",
-                "L" + BABBLE_CLASS + ";");
+            ClassWriter writer,
+            String className,
+            boolean singletonBabbleClass,
+            boolean hasRtField) {
+        if (singletonBabbleClass) {
+            emitStaticFieldGetter(
+                    writer,
+                    className,
+                    "$babble$class",
+                    "()L" + BABBLE_CLASS + ";",
+                    "$babble$class$static",
+                    "L" + BABBLE_CLASS + ";");
+        } else {
+            emitFieldGetter(
+                    writer,
+                    className,
+                    "$babble$class",
+                    "()L" + BABBLE_CLASS + ";",
+                    "$babble$class",
+                    "L" + BABBLE_CLASS + ";");
+        }
         if (hasRtField) {
             emitFieldGetter(
                     writer,
@@ -47,6 +65,23 @@ final class ClassRuntimeHooksGen {
                     "$babble$rt",
                     "L" + SCRIPT_RUNTIME + ";");
         }
+    }
+
+    private static void emitStaticFieldGetter(
+            ClassWriter writer,
+            String className,
+            String methodName,
+            String methodDesc,
+            String fieldName,
+            String fieldDesc) {
+        MethodVisitor mv =
+                writer.visitMethod(ACC_PUBLIC | ACC_SYNTHETIC, methodName, methodDesc, null, null);
+        markGenerated(mv);
+        mv.visitCode();
+        mv.visitFieldInsn(GETSTATIC, className, fieldName, fieldDesc);
+        mv.visitInsn(ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
     }
 
     private static void emitFieldGetter(
@@ -288,11 +323,13 @@ final class ClassRuntimeHooksGen {
         m.visitTypeInsn(CHECKCAST, name);
         m.visitVarInsn(ASTORE, 2);
 
-        m.visitVarInsn(ALOAD, 0);
-        m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-        m.visitVarInsn(ALOAD, 2);
-        m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-        m.visitJumpInsn(IF_ACMPNE, falseLabel);
+        if (!gen.singletonBabbleClass) {
+            m.visitVarInsn(ALOAD, 0);
+            m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            m.visitVarInsn(ALOAD, 2);
+            m.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            m.visitJumpInsn(IF_ACMPNE, falseLabel);
+        }
 
         for (int i = 0; i < shape.memberCount(); i++) {
             if (shape.isMethod(i)) {

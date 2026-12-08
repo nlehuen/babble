@@ -689,7 +689,7 @@ final class CallEmitter {
     }
 
     boolean canUseStaticRecordClass(
-            HirExpr.RecordNew r, java.util.Map<String, Integer> topLevelCaptureFreeClasses) {
+            HirExpr.DirectNew r, java.util.Map<String, Integer> topLevelCaptureFreeClasses) {
         if (r.classJvmName() == null || r.classRefIsInstance()) {
             return false;
         }
@@ -705,29 +705,61 @@ final class CallEmitter {
                 && Integer.valueOf(r.classId()).equals(topLevelCaptureFreeClasses.get(nr.name()));
     }
 
-    void emitRecordNew(HirExpr.RecordNew r) {
+    void emitDirectNew(HirExpr.DirectNew r) {
         MethodEmitContext mc = ctx();
         MethodVisitor mv = mc.mv;
         int ln = r.meta().line();
-        if (canUseStaticRecordClass(r, emitter.frameVars.topLevelCaptureFreeClasses())) {
-            mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(r.classJvmName()));
-            mv.visitFieldInsn(
-                    GETSTATIC, r.classJvmName(), "$babble$class$static", "L" + BABBLE_CLASS + ";");
-            mv.visitMethodInsn(
-                    INVOKESTATIC,
-                    SCRIPT_RUNTIME,
-                    "compiledClass",
-                    "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)L" + BABBLE_CLASS + ";",
-                    false);
-        } else {
-            emitter.emitBoxed(r.classRef());
-            if (r.classRefIsInstance()) {
-                emitter.ensureRefInternalName(r.classJvmName());
-                mv.visitFieldInsn(
-                        GETFIELD, r.classJvmName(), "$babble$class", "L" + BABBLE_CLASS + ";");
+        if (r.directJvmInit()) {
+            if (r.singletonBabbleClass()) {
+                if (!org.babblelang.ir.hir.HirCaptureFreeAnalysis.canElideSingletonClassRef(r)) {
+                    emitter.emitBoxed(r.classRef());
+                    mv.visitInsn(POP);
+                }
+                mv.visitTypeInsn(NEW, r.classJvmName());
+                mv.visitInsn(DUP);
+                emitBoundTypedArgs(
+                        r.args(),
+                        r.binding(),
+                        r.paramKinds(),
+                        emitter.nominalTypes.resolvedParamDescs(r));
+                mc.line(ln);
+                mv.visitMethodInsn(
+                        INVOKESPECIAL,
+                        r.classJvmName(),
+                        "<init>",
+                        emitter.nominalTypes.directJvmInitDescriptor(
+                                r.paramKinds(), r.paramNominalDescriptors(), true),
+                        false);
             } else {
-                mv.visitTypeInsn(CHECKCAST, BABBLE_CLASS);
+                mv.visitTypeInsn(NEW, r.classJvmName());
+                mv.visitInsn(DUP);
+                emitDirectNewBabbleClass(r, mv);
+                emitBoundTypedArgs(
+                        r.args(),
+                        r.binding(),
+                        r.paramKinds(),
+                        emitter.nominalTypes.resolvedParamDescs(r));
+                mc.line(ln);
+                mv.visitMethodInsn(
+                        INVOKESPECIAL,
+                        r.classJvmName(),
+                        "<init>",
+                        emitter.nominalTypes.directJvmInitDescriptor(
+                                r.paramKinds(), r.paramNominalDescriptors(), false),
+                        false);
             }
+            emitter.ensureRefInternalName(r.classJvmName());
+            mc.stackKind = PrimitiveKind.NONE;
+            finishCallCheck(r.meta());
+            return;
+        }
+        if (r.singletonBabbleClass()) {
+            if (!org.babblelang.ir.hir.HirCaptureFreeAnalysis.canElideSingletonClassRef(r)) {
+                emitter.emitBoxed(r.classRef());
+                mv.visitInsn(POP);
+            }
+        } else {
+            emitDirectNewBabbleClass(r, mv);
         }
         emitBoundTypedArgs(
                 r.args(), r.binding(), r.paramKinds(), emitter.nominalTypes.resolvedParamDescs(r));
@@ -747,10 +779,39 @@ final class CallEmitter {
                         r.classJvmName(),
                         r.paramKinds(),
                         r.paramNominalDescriptors(),
-                        r.hasOptionalMask()),
+                        r.hasOptionalMask(),
+                        r.singletonBabbleClass()),
                 false);
+        emitter.ensureRefInternalName(r.classJvmName());
         mc.stackKind = PrimitiveKind.NONE;
         finishCallCheck(r.meta());
+    }
+
+    private void emitDirectNewBabbleClass(HirExpr.DirectNew r, MethodVisitor mv) {
+        if (canUseStaticRecordClass(r, emitter.frameVars.topLevelCaptureFreeClasses())) {
+            mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(r.classJvmName()));
+            mv.visitFieldInsn(
+                    GETSTATIC, r.classJvmName(), "$babble$class$static", "L" + BABBLE_CLASS + ";");
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    SCRIPT_RUNTIME,
+                    "compiledClass",
+                    "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)L" + BABBLE_CLASS + ";",
+                    false);
+        } else {
+            emitter.emitBoxed(r.classRef());
+            if (r.classRefIsInstance()) {
+                emitter.ensureRefInternalName(r.classJvmName());
+                mv.visitMethodInsn(
+                        INVOKEVIRTUAL,
+                        r.classJvmName(),
+                        "$babble$class",
+                        "()L" + BABBLE_CLASS + ";",
+                        false);
+            } else {
+                mv.visitTypeInsn(CHECKCAST, BABBLE_CLASS);
+            }
+        }
     }
 
     void emitRecordReuse(HirExpr.RecordReuse r) {

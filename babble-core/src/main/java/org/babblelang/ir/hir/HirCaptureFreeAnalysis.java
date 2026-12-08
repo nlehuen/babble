@@ -39,6 +39,31 @@ public final class HirCaptureFreeAnalysis {
         return false;
     }
 
+    /**
+     * Whether {@code r.classRef()} is side-effect-free and guaranteed initialized, allowing {@code
+     * DirectNew} on a {@code singletonBabbleClass} target to omit evaluating {@code classRef}
+     * completely ({@code BIP065-D5}).
+     */
+    public static boolean canElideSingletonClassRef(HirExpr.DirectNew r) {
+        if (r == null || !r.singletonBabbleClass() || r.classJvmName() == null) {
+            return false;
+        }
+        HirExpr ref = r.classRef();
+        if (ref == null || (ref instanceof HirExpr.Const c && c.value() == null)) {
+            return true;
+        }
+        if (ref.meta().checkedType() != null) {
+            return false;
+        }
+        if (ref instanceof HirExpr.ThisRef) {
+            return true;
+        }
+        if (ref instanceof HirExpr.VarRead vr) {
+            return vr.var().definitelyDefined() || !vr.var().mayBeUndefined();
+        }
+        return isPureDefinedStaticCallee(ref);
+    }
+
     public static Set<Integer> compute(HirModule module) {
         return compute(
                 module.topLevelStatements(),
@@ -233,8 +258,9 @@ public final class HirCaptureFreeAnalysis {
                 }
                 return;
             }
-            case HirExpr.RecordNew rn -> {
-                if (!canUseStaticRecordClass(rn, topCaptureFreeClasses)) {
+            case HirExpr.DirectNew rn -> {
+                if (!canElideSingletonClassRef(rn)
+                        && !canUseStaticRecordClass(rn, topCaptureFreeClasses)) {
                     scanNeedsClosure(rn.classRef(), captureFree, topCaptureFreeClasses, needed);
                 }
                 for (HirExpr arg : rn.args()) {
@@ -337,7 +363,7 @@ public final class HirCaptureFreeAnalysis {
     }
 
     private static boolean canUseStaticRecordClass(
-            HirExpr.RecordNew r, Map<String, Integer> topLevelCaptureFreeClasses) {
+            HirExpr.DirectNew r, Map<String, Integer> topLevelCaptureFreeClasses) {
         if (r.classJvmName() == null || r.classRefIsInstance()) {
             return false;
         }

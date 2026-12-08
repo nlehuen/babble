@@ -555,23 +555,32 @@ final class HirDeclLowerer {
             List<HirVar> captured = builder.hirVars(decl.capturedBindings());
             boolean hasPrimaryInit =
                     (primaryCtor != null && primaryCtor.body() != null) || objectInit != null;
+            var td = decl.typeDescriptor();
             boolean fastRecord =
-                    allDefFinalSafe
-                            && !hasPrimaryInit
-                            && explicitInits.isEmpty()
-                            && isFastRecordClass(shape, declared, captured, params, body);
+                    td != null
+                            ? td.fastRecord
+                            : (allDefFinalSafe
+                                    && !hasPrimaryInit
+                                    && explicitInits.isEmpty()
+                                    && isFastRecordClass(shape, declared, captured, params, body));
             int fastConstructorMask = 0;
-            if (decl.typeDescriptor() != null
+            int directJvmInitMask = 0;
+            if (td != null
                     && shape != null
-                    && shape.isValue()
+                    && (shape.isValue() || shape.kind() == ClassShape.Kind.CLASS)
                     && captured.isEmpty()
                     && allDefFinalSafe) {
                 for (int k = 0; k < constructors.size() && k < 32; k++) {
-                    if (decl.typeDescriptor().fastCtor(k) != null) {
+                    var fc = td.fastCtor(k);
+                    if (fc != null) {
                         fastConstructorMask |= (1 << k);
+                        if (fc.directJvmInit()) {
+                            directJvmInitMask |= (1 << k);
+                        }
                     }
                 }
             }
+            boolean singletonBabbleClass = td != null && td.singletonBabbleClass;
 
             HirEnumInfo enumInfo = null;
             if (decl.isEnum() && decl.typeDescriptor() != null) {
@@ -612,7 +621,6 @@ final class HirDeclLowerer {
             }
 
             String[] memberNominalDescs = new String[shape.memberCount()];
-            var td = decl.typeDescriptor();
             for (int i = 0; i < memberNominalDescs.length; i++) {
                 String nom = td != null ? td.memberNominalDescriptors.get(shape.member(i)) : null;
                 memberNominalDescs[i] =
@@ -643,7 +651,10 @@ final class HirDeclLowerer {
                     fastConstructorMask,
                     enumInfo,
                     decl.span().line(),
-                    memberNominalDescs);
+                    memberNominalDescs,
+                    java.util.Map.of(),
+                    directJvmInitMask,
+                    singletonBabbleClass);
         } finally {
             builder.currentCallableId = savedFn;
         }
@@ -831,7 +842,17 @@ final class HirDeclLowerer {
             List<HirVar> captured,
             List<HirParam> params,
             List<HirExpr> body) {
-        if (shape == null || !shape.isValue() || !captured.isEmpty() || params.size() > 10) {
+        if (shape == null || !shape.isValue() || !captured.isEmpty()) {
+            return false;
+        }
+        boolean anyDefault = false;
+        for (HirParam p : params) {
+            if (p.defaultValue() != null) {
+                anyDefault = true;
+                break;
+            }
+        }
+        if (anyDefault && params.size() > 32) {
             return false;
         }
         for (HirVar v : declared) {
@@ -839,14 +860,14 @@ final class HirDeclLowerer {
                 return false;
             }
         }
-        int slots = 3;
+        int slots = 2 + (anyDefault ? 1 : 0);
         for (HirParam p : params) {
             if (p.samTarget() != null) {
                 return false;
             }
             slots += p.kind().slots();
         }
-        if (slots > 200) {
+        if (slots > 240) {
             return false;
         }
         for (HirExpr stmt : body) {

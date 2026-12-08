@@ -1018,8 +1018,9 @@ public final class HirCanonicalPrinter {
                 printExpr(sb, t.inner(), norm, indent + 1);
                 sb.append(')');
             }
-            case HirExpr.RecordNew r -> {
-                sb.append("(record-new ").append(norm.recordName(r.classId(), r.classTypeId()));
+            case HirExpr.DirectNew r -> {
+                sb.append(r.valueType() ? "(record-new " : "(direct-new ")
+                        .append(norm.recordName(r.classId(), r.classTypeId()));
                 if (r.ctorIndex() > 0) {
                     sb.append('#').append(r.ctorIndex());
                 }
@@ -1618,7 +1619,7 @@ public final class HirCanonicalPrinter {
                 case HirExpr.ClassExpr ignored -> {}
                 case HirExpr.InterfaceExpr ignored -> {}
                 case HirExpr.TypeApply t -> scanExpr(t.inner());
-                case HirExpr.RecordNew r -> scanList(r.args());
+                case HirExpr.DirectNew r -> scanList(r.args());
                 case HirExpr.RecordReuse r -> {
                     scanExpr(r.target());
                     scanList(r.args());

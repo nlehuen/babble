@@ -456,35 +456,49 @@ final class BridgeHelpers {
                 flatIdx++;
             } else {
                 String recJvm = emitter.allClassJvmNames.get(up.recordTypeId());
-                m.visitLdcInsn(org.objectweb.asm.Type.getObjectType(recJvm));
-                m.visitFieldInsn(
-                        GETSTATIC,
-                        recJvm,
-                        "$babble$class$static",
-                        "L" + JvmPrimitives.BABBLE_CLASS + ";");
-                m.visitMethodInsn(
-                        INVOKESTATIC,
-                        JvmPrimitives.SCRIPT_RUNTIME,
-                        "compiledClass",
-                        "(Ljava/lang/Class;L"
-                                + JvmPrimitives.BABBLE_CLASS
-                                + ";)L"
-                                + JvmPrimitives.BABBLE_CLASS
-                                + ";",
-                        false);
+                boolean directInit = !up.hasCtorOptionalMask();
+                boolean singleton = up.singletonBabbleClass();
+                if (directInit) {
+                    m.visitTypeInsn(NEW, recJvm);
+                    m.visitInsn(DUP);
+                }
+                if (!singleton) {
+                    m.visitLdcInsn(org.objectweb.asm.Type.getObjectType(recJvm));
+                    m.visitFieldInsn(
+                            GETSTATIC,
+                            recJvm,
+                            "$babble$class$static",
+                            "L" + JvmPrimitives.BABBLE_CLASS + ";");
+                    m.visitMethodInsn(
+                            INVOKESTATIC,
+                            JvmPrimitives.SCRIPT_RUNTIME,
+                            "compiledClass",
+                            "(Ljava/lang/Class;L"
+                                    + JvmPrimitives.BABBLE_CLASS
+                                    + ";)L"
+                                    + JvmPrimitives.BABBLE_CLASS
+                                    + ";",
+                            false);
+                }
                 StringBuilder newDesc =
-                        new StringBuilder("(L").append(JvmPrimitives.BABBLE_CLASS).append(';');
+                        singleton
+                                ? new StringBuilder("(")
+                                : new StringBuilder("(L")
+                                        .append(JvmPrimitives.BABBLE_CLASS)
+                                        .append(';');
                 for (int f = 0; f < up.fieldCount(); f++) {
                     PrimitiveKind fk = up.fieldKinds()[f];
                     JvmPrimitives.loadKindOn(m, fk, flatSlots[flatIdx++]);
                     newDesc.append(JvmPrimitives.jvmDescriptor(fk));
                 }
-                if (up.hasCtorOptionalMask()) {
+                if (directInit) {
+                    newDesc.append(")V");
+                    m.visitMethodInsn(INVOKESPECIAL, recJvm, "<init>", newDesc.toString(), false);
+                } else {
                     m.visitInsn(ICONST_0);
-                    newDesc.append('I');
+                    newDesc.append("I)L").append(recJvm).append(';');
+                    m.visitMethodInsn(INVOKESTATIC, recJvm, "$new", newDesc.toString(), false);
                 }
-                newDesc.append(")L").append(recJvm).append(';');
-                m.visitMethodInsn(INVOKESTATIC, recJvm, "$new", newDesc.toString(), false);
                 String toDesc =
                         emitter.nominalTypes.resolveParamOrReturnDesc(
                                 boxedSig.parameterKinds()[i], boxedSig.parameterJvmDescriptor(i));

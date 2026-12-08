@@ -169,6 +169,7 @@ final class TypeHierarchyIndex {
      * direct dispatch ({@code BIP014-I4}).
      */
     void publishClassLoweringFacts() {
+        SingletonClassAnalyzer.publish(tree);
         for (TypedTypeDecl decl : tree.types()) {
             if (decl.isInterface()) {
                 continue;
@@ -271,21 +272,23 @@ final class TypeHierarchyIndex {
                     }
                 }
             }
-            detectFastRecord(decl);
+            detectFastConstructors(decl);
         }
     }
 
-    static final int MAX_FAST_RECORD_PARAMS = 10;
+    static final int MAX_FAST_CTOR_OPT_PARAMS = 32;
+    static final int MAX_FAST_CTOR_SLOTS = 240;
 
-    private void detectFastRecord(TypedTypeDecl decl) {
+    private void detectFastConstructors(TypedTypeDecl decl) {
         TypeDescriptor node = decl.typeDescriptor();
-        if (!decl.isValueClass()
+        boolean isValue = decl.isValueClass();
+        if ((!isValue && decl.kind() != ClassShape.Kind.CLASS)
                 || !decl.capturedBindings().isEmpty()
                 || !tree.lowering().isAllDefFieldsFinalSafe(decl.id())
                 || anyDefaultReferencesThis(decl)) {
             return;
         }
-        boolean pureMethodBodyOnly = isPureMethodBodyOnly(decl, node);
+        boolean pureMethodBodyOnly = isValue && isPureMethodBodyOnly(decl, node);
         Map<Integer, TypedCallable> byIndex = new LinkedHashMap<>();
         for (TypedCallable init : decl.inits()) {
             if (init.ctorIndex() >= 0) {
@@ -295,8 +298,10 @@ final class TypeHierarchyIndex {
         if (byIndex.isEmpty()) {
             return;
         }
-        // Pass 1: root (non-delegating) constructors.
+        // Pass 1: root (non-delegating) constructors. Reject colliding erased JVM parameter
+        // descriptors so rootInitTagCount is guaranteed 0 on every directJvmInit constructor.
         Map<Integer, TypedExpr.CallBabble> delegatingCalls = new LinkedHashMap<>();
+        Set<String> seenRootDescs = new LinkedHashSet<>();
         for (TypedCallable init : byIndex.values()) {
             TypedExpr.CallBabble delCall = findDelegatingCall(init);
             if (delCall != null) {
@@ -306,8 +311,15 @@ final class TypeHierarchyIndex {
             boolean isPlain =
                     pureMethodBodyOnly && init.isPrimaryConstructor() && init.body() == null;
             TypeDescriptor.FastCtor fc =
-                    buildFastCtor(init, node, isPlain, isPlain && decl.inits().size() == 1);
-            if (fc != null) {
+                    buildFastCtor(
+                            init,
+                            node,
+                            isValue,
+                            isPlain,
+                            false,
+                            isPlain && decl.inits().size() == 1);
+            if (fc != null
+                    && seenRootDescs.add(java.util.Arrays.toString(fc.paramJvmDescriptors()))) {
                 node.fastCtors.put(fc.index(), fc);
             }
         }
@@ -328,7 +340,7 @@ final class TypeHierarchyIndex {
                     continue;
                 }
                 TypedCallable init = byIndex.get(idx);
-                TypeDescriptor.FastCtor fc = buildFastCtor(init, node, false, false);
+                TypeDescriptor.FastCtor fc = buildFastCtor(init, node, isValue, false, true, false);
                 if (fc != null) {
                     node.fastCtors.put(fc.index(), fc);
                     changed = true;
@@ -350,7 +362,9 @@ final class TypeHierarchyIndex {
     private TypeDescriptor.FastCtor buildFastCtor(
             TypedCallable init,
             TypeDescriptor node,
+            boolean isValue,
             boolean isPlain,
+            boolean isDelegating,
             boolean rejectAllCapturedFrameBindings) {
         if (init.restIndex() >= 0 || init.ctorIndex() < 0 || init.ctorIndex() >= 32) {
             return null;
@@ -359,16 +373,23 @@ final class TypeHierarchyIndex {
             return null;
         }
         List<TypedParam> params = init.params();
-        if (params.size() > MAX_FAST_RECORD_PARAMS) {
+        if (isPlain && params.size() != node.parameters.size()) {
             return null;
         }
-        if (isPlain && params.size() != node.parameters.size()) {
+        boolean anyDefault = false;
+        for (TypedParam p : params) {
+            if (p.hasDefault()) {
+                anyDefault = true;
+                break;
+            }
+        }
+        if (anyDefault && params.size() > MAX_FAST_CTOR_OPT_PARAMS) {
             return null;
         }
         PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
         String[] paramDescs = new String[params.size()];
         int optBits = 0;
-        int slots = 2; // this, BabbleClass
+        int slots = node.singletonBabbleClass ? 1 : 2;
         boolean anyCapturedParam = false;
         for (int i = 0; i < params.size(); i++) {
             TypedParam p = params.get(i);
@@ -392,19 +413,41 @@ final class TypeHierarchyIndex {
                 pk = PrimitiveKind.of(p.type());
             }
             paramKinds[i] = pk;
-            paramDescs[i] =
-                    org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(p.type(), pk);
+            if (isPlain && optBits == 0 && !isDelegating) {
+                String memberName = node.parameters.get(i);
+                paramDescs[i] =
+                        node.memberNominalDescriptors.getOrDefault(
+                                memberName,
+                                org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(pk));
+            } else {
+                paramDescs[i] =
+                        org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(
+                                p.type(), pk);
+            }
             slots += pk.slots();
         }
-        // Fast record constructors bind parameter vars directly to JVM parameter slots (no cell).
-        if (anyCapturedParam && (optBits != 0 || hasMutableCapturedParam(params))) {
+        if (optBits != 0) {
+            slots += 1;
+        }
+        // Fast constructors bind parameter vars directly to JVM parameter slots (no cell); for
+        // non-plain classes with captured constructor params, generateRootJvmInit publishes
+        // hidden fields directly when optBits == 0 and !isDelegating.
+        if (anyCapturedParam && (optBits != 0 || isDelegating || hasMutableCapturedParam(params))) {
             return null;
         }
-        if (slots > 200) {
+        if (slots > MAX_FAST_CTOR_SLOTS) {
             return null;
         }
+        boolean directJvmInit = !isDelegating && optBits == 0;
         return new TypeDescriptor.FastCtor(
-                init.ctorIndex(), paramKinds, optBits, isPlain, paramDescs);
+                init.ctorIndex(),
+                paramKinds,
+                optBits,
+                isPlain,
+                paramDescs,
+                isValue,
+                directJvmInit,
+                node.singletonBabbleClass);
     }
 
     private boolean hasMutableCapturedParam(List<TypedParam> params) {
@@ -831,7 +874,12 @@ final class TypeHierarchyIndex {
             memberIndices[f] = rec.parameterMembers.get(f);
         }
         return new LoweringTargets.UnboxParamLayout(
-                rec.id, fieldKinds, fieldNames, memberIndices, fc.optionalBits() != 0);
+                rec.id,
+                fieldKinds,
+                fieldNames,
+                memberIndices,
+                fc.optionalBits() != 0,
+                rec.singletonBabbleClass);
     }
 
     private static void collectJavaInterfaces(Class<?> javaIface, Set<Class<?>> out) {

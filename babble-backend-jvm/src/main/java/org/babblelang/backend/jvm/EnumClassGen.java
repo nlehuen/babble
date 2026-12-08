@@ -96,14 +96,7 @@ final class EnumClassGen {
         typeIdAnn.visitEnd();
 
         boolean hasRtField = !gen.javaInterfaces.isEmpty();
-        // BabbleObjects compiled-instance hooks + singleton BabbleClass cache.
-        writer.visitField(
-                        ACC_PUBLIC | ACC_SYNTHETIC,
-                        "$babble$class",
-                        "L" + BABBLE_CLASS + ";",
-                        null,
-                        null)
-                .visitEnd();
+        // Singleton BabbleClass cache (+ $babble$rt only when implementing Java interfaces).
         if (hasRtField) {
             writer.visitField(
                             ACC_PUBLIC | ACC_SYNTHETIC,
@@ -188,7 +181,7 @@ final class EnumClassGen {
         }
 
         emitBabbleFieldHooks(gen, writer, name, shape, hasValue, valKind, valDesc);
-        ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(writer, name, hasRtField);
+        ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(writer, name, true, hasRtField);
         gen.scheduleOwnMethods();
     }
 
@@ -614,41 +607,34 @@ final class EnumClassGen {
                         null,
                         null);
         m.visitCode();
-        int arrSlot = 1;
-        int idxSlot = 2;
-        int rtSlot = hasRtField ? 3 : -1;
         if (hasRtField) {
+            int arrSlot = 1;
+            int idxSlot = 2;
+            int rtSlot = 3;
             m.visitMethodInsn(
                     INVOKESTATIC, SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";", false);
             m.visitVarInsn(ASTORE, rtSlot);
-        }
-        // Attach $babble$class (and $babble$rt when implementing Java interfaces) to constants.
-        m.visitFieldInsn(GETSTATIC, name, "$VALUES", "[" + selfDesc);
-        m.visitVarInsn(ASTORE, arrSlot);
-        m.visitInsn(ICONST_0);
-        m.visitVarInsn(ISTORE, idxSlot);
-        Label loop = new Label();
-        Label done = new Label();
-        m.visitLabel(loop);
-        m.visitVarInsn(ILOAD, idxSlot);
-        m.visitVarInsn(ALOAD, arrSlot);
-        m.visitInsn(ARRAYLENGTH);
-        m.visitJumpInsn(IF_ICMPGE, done);
-        m.visitVarInsn(ALOAD, arrSlot);
-        m.visitVarInsn(ILOAD, idxSlot);
-        m.visitInsn(AALOAD);
-        if (hasRtField) {
-            m.visitInsn(DUP);
-        }
-        m.visitVarInsn(ALOAD, 0);
-        m.visitFieldInsn(PUTFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-        if (hasRtField) {
+            // Attach $babble$rt when implementing Java interfaces.
+            m.visitFieldInsn(GETSTATIC, name, "$VALUES", "[" + selfDesc);
+            m.visitVarInsn(ASTORE, arrSlot);
+            m.visitInsn(ICONST_0);
+            m.visitVarInsn(ISTORE, idxSlot);
+            Label loop = new Label();
+            Label done = new Label();
+            m.visitLabel(loop);
+            m.visitVarInsn(ILOAD, idxSlot);
+            m.visitVarInsn(ALOAD, arrSlot);
+            m.visitInsn(ARRAYLENGTH);
+            m.visitJumpInsn(IF_ICMPGE, done);
+            m.visitVarInsn(ALOAD, arrSlot);
+            m.visitVarInsn(ILOAD, idxSlot);
+            m.visitInsn(AALOAD);
             m.visitVarInsn(ALOAD, rtSlot);
             m.visitFieldInsn(PUTFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+            m.visitIincInsn(idxSlot, 1);
+            m.visitJumpInsn(GOTO, loop);
+            m.visitLabel(done);
         }
-        m.visitIincInsn(idxSlot, 1);
-        m.visitJumpInsn(GOTO, loop);
-        m.visitLabel(done);
 
         // Register static members on BabbleClass.
         List<HirEnumInfo.HirEnumConstant> consts = info.constants();
@@ -679,32 +665,21 @@ final class EnumClassGen {
             ConstantPool.pushInt(m, aliases.get(i).getValue());
             m.visitInsn(IASTORE);
         }
-        Type fnSam = Type.getMethodType("(Ljava/lang/Object;)Ljava/lang/Object;");
-        m.visitInvokeDynamicInsn(
-                "apply",
-                "()Ljava/util/function/Function;",
-                METAFACTORY,
-                fnSam,
+        m.visitLdcInsn(
                 new Handle(
                         H_INVOKESTATIC,
                         name,
                         "m$valueOf",
                         "(Ljava/lang/String;)" + selfDesc,
-                        false),
-                Type.getMethodType("(Ljava/lang/String;)Ljava/lang/Object;"));
+                        false));
         if (hasValue) {
-            m.visitInvokeDynamicInsn(
-                    "apply",
-                    "()Ljava/util/function/Function;",
-                    METAFACTORY,
-                    fnSam,
+            m.visitLdcInsn(
                     new Handle(
                             H_INVOKESTATIC,
                             name,
                             "m$fromValueBoxed",
                             "(Ljava/lang/Object;)" + selfDesc,
-                            false),
-                    fnSam);
+                            false));
         } else {
             m.visitInsn(ACONST_NULL);
         }
@@ -715,7 +690,7 @@ final class EnumClassGen {
                 "(L"
                         + BABBLE_CLASS
                         + ";Ljava/util/List;[Ljava/lang/String;[Ljava/lang/String;[I"
-                        + "Ljava/util/function/Function;Ljava/util/function/Function;)V",
+                        + "Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)V",
                 false);
         m.visitInsn(RETURN);
         m.visitMaxs(0, 0);
@@ -786,36 +761,6 @@ final class EnumClassGen {
         gf.visitInsn(ARETURN);
         gf.visitMaxs(0, 0);
         gf.visitEnd();
-
-        MethodVisitor sf =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_SYNTHETIC,
-                        "$babble$setField",
-                        "(ILjava/lang/Object;)V",
-                        null,
-                        null);
-        sf.visitCode();
-        sf.visitTypeInsn(NEW, "java/lang/UnsupportedOperationException");
-        sf.visitInsn(DUP);
-        sf.visitLdcInsn("Enum fields are immutable");
-        sf.visitMethodInsn(
-                INVOKESPECIAL,
-                "java/lang/UnsupportedOperationException",
-                "<init>",
-                "(Ljava/lang/String;)V",
-                false);
-        sf.visitInsn(ATHROW);
-        sf.visitMaxs(0, 0);
-        sf.visitEnd();
-
-        MethodVisitor id =
-                writer.visitMethod(
-                        ACC_PUBLIC | ACC_SYNTHETIC, "$babble$isDefined", "(I)Z", null, null);
-        id.visitCode();
-        id.visitInsn(ICONST_1);
-        id.visitInsn(IRETURN);
-        id.visitMaxs(0, 0);
-        id.visitEnd();
     }
 
     private static void boxPrimitive(MethodVisitor mv, PrimitiveKind kind) {

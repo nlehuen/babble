@@ -728,25 +728,10 @@ public final class HirTreeRewrite {
                 HirExpr ni = fn.apply(t.inner());
                 yield ni == t.inner() ? t : new HirExpr.TypeApply(ni, t.meta());
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 HirExpr nc = fn.apply(r.classRef());
                 List<HirExpr> na = rewriteList(r.args(), fn);
-                yield (nc == r.classRef() && na == r.args())
-                        ? r
-                        : new HirExpr.RecordNew(
-                                r.classId(),
-                                r.classTypeId(),
-                                r.classJvmName(),
-                                r.ctorIndex(),
-                                r.plainRecord(),
-                                nc,
-                                r.classRefIsInstance(),
-                                r.paramKinds(),
-                                r.optionalParamBits(),
-                                na,
-                                r.binding(),
-                                r.meta(),
-                                r.paramNominalDescriptors());
+                yield (nc == r.classRef() && na == r.args()) ? r : r.withRefAndArgs(nc, na);
             }
             case HirExpr.RecordReuse r -> {
                 HirExpr nt = fn.apply(r.target());
@@ -1123,21 +1108,7 @@ public final class HirTreeRewrite {
             case HirExpr.InterfaceExpr i ->
                     new HirExpr.InterfaceExpr(i.interfaceId(), i.typeRefVars(), meta);
             case HirExpr.TypeApply t -> new HirExpr.TypeApply(t.inner(), meta);
-            case HirExpr.RecordNew r ->
-                    new HirExpr.RecordNew(
-                            r.classId(),
-                            r.classTypeId(),
-                            r.classJvmName(),
-                            r.ctorIndex(),
-                            r.plainRecord(),
-                            r.classRef(),
-                            r.classRefIsInstance(),
-                            r.paramKinds(),
-                            r.optionalParamBits(),
-                            r.args(),
-                            r.binding(),
-                            meta,
-                            r.paramNominalDescriptors());
+            case HirExpr.DirectNew r -> r.withMeta(meta);
             case HirExpr.RecordReuse r ->
                     new HirExpr.RecordReuse(
                             r.target(),

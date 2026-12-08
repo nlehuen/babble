@@ -633,11 +633,21 @@ public final class LoweringTargets {
             PrimitiveKind[] fieldKinds,
             String[] fieldNames,
             int[] memberIndices,
-            boolean hasCtorOptionalMask) {
+            boolean hasCtorOptionalMask,
+            boolean singletonBabbleClass) {
         public UnboxParamLayout {
             fieldKinds = fieldKinds != null ? fieldKinds.clone() : new PrimitiveKind[0];
             fieldNames = fieldNames != null ? fieldNames.clone() : new String[0];
             memberIndices = memberIndices != null ? memberIndices.clone() : new int[0];
+        }
+
+        public UnboxParamLayout(
+                String recordTypeId,
+                PrimitiveKind[] fieldKinds,
+                String[] fieldNames,
+                int[] memberIndices,
+                boolean hasCtorOptionalMask) {
+            this(recordTypeId, fieldKinds, fieldNames, memberIndices, hasCtorOptionalMask, false);
         }
 
         public int fieldCount() {
@@ -1068,8 +1078,8 @@ public final class LoweringTargets {
     }
 
     /**
-     * Direct fast constructor target for a capture-free compiled {@code record} ({@code
-     * BIP014-I4}).
+     * Direct fast constructor target for a capture-free compiled {@code record} or {@code class}
+     * ({@code BIP014-I4}, {@code BIP065-P3}).
      */
     public record RecordNewTarget(
             String classTypeId,
@@ -1077,13 +1087,35 @@ public final class LoweringTargets {
             PrimitiveKind[] paramKinds,
             int optionalParamBits,
             boolean plainRecord,
-            String[] paramJvmDescriptors) {
+            String[] paramJvmDescriptors,
+            boolean valueType,
+            boolean directJvmInit,
+            boolean singletonBabbleClass) {
         public RecordNewTarget {
             paramKinds = paramKinds != null ? paramKinds.clone() : new PrimitiveKind[0];
             paramJvmDescriptors =
                     paramJvmDescriptors != null
                             ? paramJvmDescriptors.clone()
                             : NominalRefTypes.defaultRefDescs(paramKinds);
+        }
+
+        public RecordNewTarget(
+                String classTypeId,
+                int ctorIndex,
+                PrimitiveKind[] paramKinds,
+                int optionalParamBits,
+                boolean plainRecord,
+                String[] paramJvmDescriptors) {
+            this(
+                    classTypeId,
+                    ctorIndex,
+                    paramKinds,
+                    optionalParamBits,
+                    plainRecord,
+                    paramJvmDescriptors,
+                    true,
+                    false,
+                    false);
         }
 
         public RecordNewTarget(
@@ -1098,7 +1130,10 @@ public final class LoweringTargets {
                     paramKinds,
                     optionalParamBits,
                     plainRecord,
-                    NominalRefTypes.defaultRefDescs(paramKinds));
+                    NominalRefTypes.defaultRefDescs(paramKinds),
+                    true,
+                    false,
+                    false);
         }
 
         public RecordNewTarget(String classTypeId, PrimitiveKind[] paramKinds) {

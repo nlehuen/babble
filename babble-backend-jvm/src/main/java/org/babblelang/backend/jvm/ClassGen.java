@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirFunction;
@@ -20,6 +21,7 @@ import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.runtime.jvm.JavaTypes;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Type;
@@ -43,7 +45,9 @@ final class ClassGen {
     final int[] primDefBits;
     final int primDefCount;
     final boolean allFieldsDefSafe;
-    final int[] finalHeaderMemberIndices;
+    final boolean singletonBabbleClass;
+    final int[] headerInitMemberIndices;
+    final boolean[] headerInitFlags;
     final boolean[] finalMemberFlags;
     final boolean directCtorInit;
     final String[] rootInitDescriptors;
@@ -76,7 +80,9 @@ final class ClassGen {
             }
         }
         this.memberKinds = cls.memberKinds();
+        this.singletonBabbleClass = !cls.isObject() && cls.singletonBabbleClass();
         this.finalMemberFlags = new boolean[shape.memberCount()];
+        this.headerInitFlags = new boolean[shape.memberCount()];
         boolean canDirectInit =
                 !cls.isObject()
                         && !fbipReused
@@ -91,19 +97,22 @@ final class ClassGen {
                     finalMemberFlags[i] = true;
                 }
             }
-            this.finalHeaderMemberIndices = new int[0];
-        } else if (!cls.isObject() && !fbipReused && canUseFinalHeaderInit(cls)) {
-            List<Integer> finals = new ArrayList<>();
+            this.headerInitMemberIndices = new int[0];
+        } else if (!cls.isObject() && canUseFinalHeaderInit(cls)) {
+            List<Integer> headers = new ArrayList<>();
             for (HirParam p : cls.params()) {
                 int idx = p.memberIndex();
                 if (idx >= 0 && !shape.isMutable(idx)) {
-                    finals.add(idx);
-                    finalMemberFlags[idx] = true;
+                    headers.add(idx);
+                    headerInitFlags[idx] = true;
+                    if (!fbipReused) {
+                        finalMemberFlags[idx] = true;
+                    }
                 }
             }
-            this.finalHeaderMemberIndices = finals.stream().mapToInt(Integer::intValue).toArray();
+            this.headerInitMemberIndices = headers.stream().mapToInt(Integer::intValue).toArray();
         } else {
-            this.finalHeaderMemberIndices = new int[0];
+            this.headerInitMemberIndices = new int[0];
         }
         boolean primVarDefSafe =
                 !cls.isObject() && cls.allDefFieldsFinalSafe() && canUseFinalHeaderInit(cls);
@@ -141,7 +150,10 @@ final class ClassGen {
                 if (ctor.isDelegating()) {
                     continue;
                 }
-                StringBuilder d = new StringBuilder("(L").append(BABBLE_CLASS).append(';');
+                StringBuilder d =
+                        singletonBabbleClass
+                                ? new StringBuilder("(")
+                                : new StringBuilder("(L").append(BABBLE_CLASS).append(';');
                 for (HirParam p : ctor.params()) {
                     d.append(
                             emitter.nominalTypes.resolveParamOrReturnDesc(
@@ -161,8 +173,11 @@ final class ClassGen {
             this.rootInitDescriptors = new String[0];
             this.rootInitTagCount = new int[0];
         }
-        StringBuilder initDesc = new StringBuilder("(L").append(BABBLE_CLASS).append(';');
-        for (int idx : finalHeaderMemberIndices) {
+        StringBuilder initDesc =
+                singletonBabbleClass
+                        ? new StringBuilder("(")
+                        : new StringBuilder("(L").append(BABBLE_CLASS).append(';');
+        for (int idx : headerInitMemberIndices) {
             initDesc.append(fieldDescriptors[idx]);
         }
         this.initDescriptor = initDesc.append(")V").toString();
@@ -184,8 +199,48 @@ final class ClassGen {
                 && JvmNominalTypes.isNominalRefDescriptor(fieldDescriptor(memberIndex));
     }
 
-    boolean hasFinalHeaderFields() {
-        return finalHeaderMemberIndices.length > 0;
+    boolean hasHeaderInitFields() {
+        return headerInitMemberIndices.length > 0;
+    }
+
+    boolean isHeaderInitField(int memberIndex) {
+        return memberIndex >= 0
+                && memberIndex < headerInitFlags.length
+                && headerInitFlags[memberIndex];
+    }
+
+    boolean hasAnyWritableInstanceField() {
+        for (int i = 0; i < shape.memberCount(); i++) {
+            if (!isFinalField(i) && !isStaticMethodMember(i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void emitLoadBabbleClass(MethodVisitor mv, int thizSlot) {
+        if (singletonBabbleClass) {
+            mv.visitFieldInsn(GETSTATIC, name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        } else {
+            mv.visitVarInsn(ALOAD, thizSlot);
+            mv.visitFieldInsn(GETFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
+        }
+    }
+
+    Handle fastConstructorHandle(int ctorIndex) {
+        if (cls.isDirectJvmInitConstructor(ctorIndex)) {
+            String desc = directCtorInit ? rootInitDescriptor(ctorIndex) : initDescriptor;
+            return new Handle(H_NEWINVOKESPECIAL, name, "<init>", desc, false);
+        }
+        List<HirParam> params =
+                ctorIndex >= 0 && ctorIndex < cls.constructors().size()
+                        ? cls.constructors().get(ctorIndex).params()
+                        : cls.params();
+        boolean hasOptMask = cls.optionalParamBits(ctorIndex) != 0;
+        String desc =
+                emitter.nominalTypes.fastRecordFactoryDescriptor(
+                        name, params, hasOptMask, singletonBabbleClass);
+        return new Handle(H_INVOKESTATIC, name, fastRecordFactoryName(ctorIndex), desc, false);
     }
 
     boolean usesDirectCtorInit() {
@@ -396,13 +451,15 @@ final class ClassGen {
         var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
         typeIdAnn.visit("value", shape.id());
         typeIdAnn.visitEnd();
-        writer.visitField(
-                        ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
-                        "$babble$class",
-                        "L" + BABBLE_CLASS + ";",
-                        null,
-                        null)
-                .visitEnd();
+        if (!singletonBabbleClass) {
+            writer.visitField(
+                            ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
+                            "$babble$class",
+                            "L" + BABBLE_CLASS + ";",
+                            null,
+                            null)
+                    .visitEnd();
+        }
         if (!javaInterfaces.isEmpty()) {
             writer.visitField(
                             ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
@@ -447,9 +504,11 @@ final class ClassGen {
             init.visitCode();
             init.visitVarInsn(ALOAD, 0);
             init.visitMethodInsn(INVOKESPECIAL, OBJECT, "<init>", "()V", false);
-            init.visitVarInsn(ALOAD, 0);
-            init.visitVarInsn(ALOAD, 1);
-            init.visitFieldInsn(PUTFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            if (!singletonBabbleClass) {
+                init.visitVarInsn(ALOAD, 0);
+                init.visitVarInsn(ALOAD, 1);
+                init.visitFieldInsn(PUTFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
+            }
             if (!javaInterfaces.isEmpty()) {
                 init.visitVarInsn(ALOAD, 0);
                 init.visitMethodInsn(
@@ -460,8 +519,8 @@ final class ClassGen {
                         false);
                 init.visitFieldInsn(PUTFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
             }
-            int paramSlot = 2;
-            for (int idx : finalHeaderMemberIndices) {
+            int paramSlot = singletonBabbleClass ? 1 : 2;
+            for (int idx : headerInitMemberIndices) {
                 PrimitiveKind mk = memberKinds[idx];
                 init.visitVarInsn(ALOAD, 0);
                 loadKindOn(init, mk, paramSlot);
@@ -526,12 +585,14 @@ final class ClassGen {
             return;
         }
         if (cls.fastRecord()) {
-            emitRootFastFactory(0, cls.id(), cls.params(), true);
+            if (!cls.isDirectJvmInitConstructor(0)) {
+                emitRootFastFactory(0, cls.id(), cls.params(), true);
+            }
             return;
         }
         for (org.babblelang.ir.hir.HirConstructor ctor : cls.constructors()) {
             int k = ctor.index();
-            if (!cls.isFastConstructor(k)) {
+            if (!cls.isFastConstructor(k) || cls.isDirectJvmInitConstructor(k)) {
                 continue;
             }
             if (ctor.isDelegating()) {
@@ -546,7 +607,7 @@ final class ClassGen {
             int ctorIndex, int ownerId, List<HirParam> params, boolean plain) {
         PrimitiveKind[] pKinds = new PrimitiveKind[params.size()];
         int[] paramSlots = new int[params.size()];
-        int nextSlot = 1;
+        int nextSlot = singletonBabbleClass ? 0 : 1;
         for (int i = 0; i < params.size(); i++) {
             pKinds[i] = params.get(i).kind();
             paramSlots[i] = nextSlot;
@@ -554,38 +615,27 @@ final class ClassGen {
         }
         boolean hasOptMask = cls.optionalParamBits(ctorIndex) != 0;
         String factoryName = fastRecordFactoryName(ctorIndex);
-        String desc = emitter.nominalTypes.fastRecordFactoryDescriptor(name, params, hasOptMask);
-        if (!hasOptMask) {
-            MethodVisitor m =
-                    writer.visitMethod(
-                            ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, factoryName, desc, null, null);
-            m.visitCode();
-            if (plain) {
-                emitFastRecordAllocAndReturn(m, params, paramSlots);
-            } else {
-                emitDirectInitAllocAndReturn(m, ctorIndex, params, paramSlots);
-            }
-            m.visitMaxs(0, 0);
-            m.visitEnd();
-            return;
-        }
-
-        int maskSlot = nextSlot;
-        int nsSlot = maskSlot + 1;
+        String desc =
+                emitter.nominalTypes.fastRecordFactoryDescriptor(
+                        name, params, hasOptMask, singletonBabbleClass);
+        int maskSlot = hasOptMask ? nextSlot++ : -1;
+        boolean needsNs =
+                emitter.frameVars.constructorNeedsNamespace(cls.id(), params, null, null, null);
+        int nsSlot = needsNs ? nextSlot++ : -1;
         // Not ACC_SYNTHETIC when defaults exist: user default-argument expressions live here,
-        // so JaCoCo measures their branches accurately (while cls$*$<Name> is ACC_SYNTHETIC).
+        // so JaCoCo measures their branches accurately.
         emitter.beginMethod(
                 writer,
                 ownerId,
-                ACC_PUBLIC | ACC_STATIC,
+                hasOptMask ? (ACC_PUBLIC | ACC_STATIC) : (ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC),
                 factoryName,
                 desc,
-                nsSlot + 1,
+                nextSlot,
                 nsSlot,
                 List.of());
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
-        ctx.selfLocal = 0;
+        ctx.selfLocal = singletonBabbleClass ? -1 : 0;
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
         String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
         for (int i = 0; i < params.size(); i++) {
@@ -597,13 +647,13 @@ final class ClassGen {
                 }
             }
         }
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
-        mv.visitVarInsn(ASTORE, nsSlot);
+        if (needsNs) {
+            emitLoadClosureToSlot(mv, nsSlot);
+        }
         int optBit = 0;
         for (int i = 0; i < params.size(); i++) {
             HirParam p = params.get(i);
-            if (p.defaultValue() != null) {
+            if (hasOptMask && p.defaultValue() != null) {
                 emitDefaultArgCheck(mv, ctx, p, paramSlots[i], paramDescs[i], maskSlot, optBit++);
             }
         }
@@ -615,12 +665,22 @@ final class ClassGen {
         ctx.finish();
     }
 
+    private void emitLoadClosureToSlot(MethodVisitor mv, int nsSlot) {
+        if (singletonBabbleClass) {
+            mv.visitFieldInsn(GETSTATIC, name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
+        } else {
+            mv.visitVarInsn(ALOAD, 0);
+        }
+        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
+        mv.visitVarInsn(ASTORE, nsSlot);
+    }
+
     private void emitDelegatingFastFactory(org.babblelang.ir.hir.HirConstructor ctor) {
         int k = ctor.index();
         List<HirParam> params = ctor.params();
         PrimitiveKind[] pKinds = new PrimitiveKind[params.size()];
         int[] paramSlots = new int[params.size()];
-        int nextSlot = 1;
+        int nextSlot = singletonBabbleClass ? 0 : 1;
         for (int i = 0; i < params.size(); i++) {
             pKinds[i] = params.get(i).kind();
             paramSlots[i] = nextSlot;
@@ -628,9 +688,14 @@ final class ClassGen {
         }
         boolean hasOptMask = cls.optionalParamBits(k) != 0;
         int maskSlot = hasOptMask ? nextSlot++ : -1;
-        int nsSlot = nextSlot;
+        boolean needsNs =
+                emitter.frameVars.constructorNeedsNamespace(
+                        cls.id(), params, ctor.preDelegateBody(), ctor.delegateArgs(), ctor.body());
+        int nsSlot = needsNs ? nextSlot++ : -1;
         String factoryName = fastRecordFactoryName(k);
-        String desc = emitter.nominalTypes.fastRecordFactoryDescriptor(name, params, hasOptMask);
+        String desc =
+                emitter.nominalTypes.fastRecordFactoryDescriptor(
+                        name, params, hasOptMask, singletonBabbleClass);
         // Always non-synthetic: holds user preDelegateBody, delegateArgs, and any defaults.
         emitter.beginMethod(
                 writer,
@@ -638,12 +703,12 @@ final class ClassGen {
                 ACC_PUBLIC | ACC_STATIC,
                 factoryName,
                 desc,
-                nsSlot + 1,
+                nextSlot,
                 nsSlot,
                 List.of());
         MethodEmitContext ctx = emitter.ctx;
         MethodVisitor mv = ctx.mv;
-        ctx.selfLocal = 0;
+        ctx.selfLocal = singletonBabbleClass ? -1 : 0;
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
         String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
         for (int i = 0; i < params.size(); i++) {
@@ -655,9 +720,9 @@ final class ClassGen {
                 }
             }
         }
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitMethodInsn(INVOKEVIRTUAL, BABBLE_CLASS, "closure", "()L" + NAMESPACE + ";", false);
-        mv.visitVarInsn(ASTORE, nsSlot);
+        if (needsNs) {
+            emitLoadClosureToSlot(mv, nsSlot);
+        }
 
         // Bind parameter vars directly to their JVM parameter slots (mutable captured params are
         // excluded by TypeHierarchyIndex so no param requires a closure cell); declare remaining
@@ -692,28 +757,69 @@ final class ClassGen {
         int targetOptBits = cls.optionalParamBits(targetIdx);
         boolean targetHasOptMask = targetOptBits != 0;
 
-        mv.visitVarInsn(ALOAD, 0);
+        boolean targetDirectInit = cls.isDirectJvmInitConstructor(targetIdx);
+        if (targetDirectInit) {
+            mv.visitTypeInsn(NEW, name);
+            mv.visitInsn(DUP);
+        }
+        if (!singletonBabbleClass) {
+            mv.visitVarInsn(ALOAD, 0);
+        }
+        String[] targetDescs;
+        if (targetDirectInit && !directCtorInit) {
+            targetDescs = new String[targetParams.size()];
+            for (int i = 0; i < targetParams.size(); i++) {
+                targetDescs[i] = fieldDescriptor(targetParams.get(i).memberIndex());
+            }
+        } else {
+            targetDescs = emitter.nominalTypes.resolvedParamDescs(targetParams);
+        }
         emitter.calls.emitBoundTypedArgs(
                 CallEmitter.callArgExprs(ctor.delegateArgs()),
                 ctor.delegateBinding(),
                 targetKinds,
-                emitter.nominalTypes.resolvedParamDescs(targetParams));
-        if (targetHasOptMask) {
-            ConstantPool.pushInt(
-                    mv,
-                    ctor.delegateBinding() != null
-                            ? ctor.delegateBinding().specMaskFor(targetOptBits, targetKinds.length)
-                            : 0);
+                targetDescs);
+        if (targetDirectInit) {
+            ctx.line(ctor.line());
+            mv.visitMethodInsn(
+                    INVOKESPECIAL,
+                    name,
+                    "<init>",
+                    directCtorInit ? rootInitDescriptor(targetIdx) : initDescriptor,
+                    false);
+        } else {
+            if (targetHasOptMask) {
+                ConstantPool.pushInt(
+                        mv,
+                        ctor.delegateBinding() != null
+                                ? ctor.delegateBinding()
+                                        .specMaskFor(targetOptBits, targetKinds.length)
+                                : 0);
+            }
+            ctx.line(ctor.line());
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    name,
+                    fastRecordFactoryName(targetIdx),
+                    emitter.nominalTypes.fastRecordFactoryDescriptor(
+                            name, targetParams, targetHasOptMask, singletonBabbleClass),
+                    false);
         }
-        ctx.line(ctor.line());
-        mv.visitMethodInsn(
-                INVOKESTATIC,
-                name,
-                fastRecordFactoryName(targetIdx),
-                emitter.nominalTypes.fastRecordFactoryDescriptor(
-                        name, targetParams, targetHasOptMask),
-                false);
-        // FieldInitAnalysis forbids post-delegation statements on record delegating init.
+        if (!ctor.body().isEmpty()) {
+            ctx.constructorClass = this;
+            ctx.typedThisLocal = ctx.newLocal();
+            mv.visitVarInsn(ASTORE, ctx.typedThisLocal);
+            ctx.persistentSlotRefNames.put(ctx.typedThisLocal, name);
+            for (HirVar variable : ctor.declaredVars()) {
+                if (variable.kind() == VariableKind.THIS && variable.used()) {
+                    mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
+                    emitter.initVariable(variable, PrimitiveKind.NONE);
+                }
+            }
+            emitter.statements(ctor.body());
+            popOn(mv, ctx.stackKind);
+            mv.visitVarInsn(ALOAD, ctx.typedThisLocal);
+        }
         mv.visitInsn(ARETURN);
         ctx.finish();
     }
@@ -747,7 +853,9 @@ final class ClassGen {
             MethodVisitor m, int ctorIndex, List<HirParam> params, int[] paramSlots) {
         m.visitTypeInsn(NEW, name);
         m.visitInsn(DUP);
-        m.visitVarInsn(ALOAD, 0);
+        if (!singletonBabbleClass) {
+            m.visitVarInsn(ALOAD, 0);
+        }
         for (int i = 0; i < params.size(); i++) {
             loadKindOn(m, params.get(i).kind(), paramSlots[i]);
         }
@@ -762,53 +870,29 @@ final class ClassGen {
             MethodVisitor m, List<HirParam> params, int[] paramSlots) {
         m.visitTypeInsn(NEW, name);
         m.visitInsn(DUP);
-        m.visitVarInsn(ALOAD, 0);
-        if (hasFinalHeaderFields()) {
-            for (int i = 0; i < params.size(); i++) {
-                HirParam p = params.get(i);
-                int memberIdx = p.memberIndex();
-                PrimitiveKind mk = memberKinds[memberIdx];
-                loadKindOn(m, p.kind(), paramSlots[i]);
-                if (p.kind() != mk) {
-                    if (p.kind().isPrimitive() && !mk.isPrimitive()) {
-                        boxOn(m, p.kind());
-                    } else if (!p.kind().isPrimitive() && mk.isPrimitive()) {
-                        unboxOn(m, mk);
-                    }
-                } else if (mk == PrimitiveKind.NONE) {
-                    String fromDesc =
-                            emitter.nominalTypes.resolveParamOrReturnDesc(
-                                    p.kind(), p.nominalDescriptor());
-                    JvmNominalTypes.emitAdaptKindAndRef(
-                            m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
+        if (!singletonBabbleClass) {
+            m.visitVarInsn(ALOAD, 0);
+        }
+        for (int i = 0; i < params.size(); i++) {
+            HirParam p = params.get(i);
+            int memberIdx = p.memberIndex();
+            PrimitiveKind mk = memberKinds[memberIdx];
+            loadKindOn(m, p.kind(), paramSlots[i]);
+            if (p.kind() != mk) {
+                if (p.kind().isPrimitive() && !mk.isPrimitive()) {
+                    boxOn(m, p.kind());
+                } else if (!p.kind().isPrimitive() && mk.isPrimitive()) {
+                    unboxOn(m, mk);
                 }
-            }
-            m.visitMethodInsn(INVOKESPECIAL, name, "<init>", initDescriptor, false);
-        } else {
-            m.visitMethodInsn(INVOKESPECIAL, name, "<init>", initDescriptor, false);
-            for (int i = 0; i < params.size(); i++) {
-                HirParam p = params.get(i);
-                int memberIdx = p.memberIndex();
-                PrimitiveKind mk = memberKinds[memberIdx];
-                m.visitInsn(DUP);
-                loadKindOn(m, p.kind(), paramSlots[i]);
-                if (p.kind() != mk) {
-                    if (p.kind().isPrimitive() && !mk.isPrimitive()) {
-                        boxOn(m, p.kind());
-                    } else if (!p.kind().isPrimitive() && mk.isPrimitive()) {
-                        unboxOn(m, mk);
-                    }
-                } else if (mk == PrimitiveKind.NONE) {
-                    String fromDesc =
-                            emitter.nominalTypes.resolveParamOrReturnDesc(
-                                    p.kind(), p.nominalDescriptor());
-                    JvmNominalTypes.emitAdaptKindAndRef(
-                            m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
-                }
-                m.visitFieldInsn(
-                        PUTFIELD, name, shape.member(memberIdx), fieldDescriptor(memberIdx));
+            } else if (mk == PrimitiveKind.NONE) {
+                String fromDesc =
+                        emitter.nominalTypes.resolveParamOrReturnDesc(
+                                p.kind(), p.nominalDescriptor());
+                JvmNominalTypes.emitAdaptKindAndRef(
+                        m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
             }
         }
+        m.visitMethodInsn(INVOKESPECIAL, name, "<init>", initDescriptor, false);
         // The methods are per-class constants (isStaticMethodMember): nothing to store.
         m.visitInsn(ARETURN);
     }

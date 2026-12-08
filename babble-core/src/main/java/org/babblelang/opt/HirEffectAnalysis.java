@@ -478,8 +478,8 @@ public final class HirEffectAnalysis {
             case HirExpr.Continue ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Return ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.Throw ignored -> IrEffect.IMPURE_THROW;
-            case HirExpr.RecordNew r -> {
-                if (!r.meta().deeplyImmutable()) {
+            case HirExpr.DirectNew r -> {
+                if (!r.valueType() || !r.meta().deeplyImmutable()) {
                     yield IrEffect.IMPURE_THROW;
                 }
                 if (!r.plainRecord() || (r.binding() != null && r.binding().hasOmitted())) {
@@ -718,7 +718,7 @@ public final class HirEffectAnalysis {
                     acc[0] = IrEffect.combine(acc[0], effectOf(a, localDeclared));
                 }
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 if (!(r.classRef() instanceof HirExpr.NameRead nr
                         && HirPurity.isDefinitelyInitializedTopLevelBinding(nr.name(), module))) {
                     acc[0] = IrEffect.combine(acc[0], effectOf(r.classRef(), localDeclared));
@@ -750,7 +750,7 @@ public final class HirEffectAnalysis {
         return switch (expr) {
             case HirExpr.ThisRef ignored -> true;
             case HirExpr.EnumConstRef ignored -> true;
-            case HirExpr.RecordNew ignored -> true;
+            case HirExpr.DirectNew ignored -> true;
             case HirExpr.ArrayCreate ignored -> true;
             case HirExpr.Range ignored -> true;
             case HirExpr.Narrow n ->

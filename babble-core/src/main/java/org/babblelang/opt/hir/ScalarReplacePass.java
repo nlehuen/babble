@@ -335,7 +335,7 @@ public final class ScalarReplacePass implements HirPass {
             Map<String, RecordLayout> localLayouts,
             HirModule module) {
         if (expr == null) return null;
-        if (expr instanceof HirExpr.RecordNew r) {
+        if (expr instanceof HirExpr.DirectNew r) {
             return RecordLayout.resolveArgMapping(r) != null
                     ? RecordLayout.layoutOf(r, localLayouts, module)
                     : null;
@@ -489,7 +489,7 @@ public final class ScalarReplacePass implements HirPass {
                         module,
                         bad);
             }
-            case HirExpr.RecordNew r -> {
+            case HirExpr.DirectNew r -> {
                 boolean forwardable =
                         r.classRefIsInstance()
                                 && r.classRef() instanceof HirExpr.VarRead cr
@@ -776,7 +776,7 @@ public final class ScalarReplacePass implements HirPass {
             verifyExpr(rhs, true, candidates, forwardableClassRefs, localLayouts, module, bad);
             return false;
         }
-        if (rhs instanceof HirExpr.RecordNew r) {
+        if (rhs instanceof HirExpr.DirectNew r) {
             RecordLayout rl = RecordLayout.layoutOf(r, localLayouts, module);
             if (!expected.sameType(rl) || RecordLayout.resolveArgMapping(r) == null) {
                 verifyExpr(r, true, candidates, forwardableClassRefs, localLayouts, module, bad);
@@ -1020,7 +1020,7 @@ public final class ScalarReplacePass implements HirPass {
                 return new HirExpr.VarRead(scalars[p], g.meta());
             }
         }
-        if (expr instanceof HirExpr.RecordNew r
+        if (expr instanceof HirExpr.DirectNew r
                 && r.classRefIsInstance()
                 && r.classRef() instanceof HirExpr.VarRead cr
                 && rc.scalarVars().containsKey(cr.var().id())) {
@@ -1030,7 +1030,7 @@ public final class ScalarReplacePass implements HirPass {
                             .get(cr.var().id())
                             .sameType(RecordLayout.layoutOf(r, rc.localLayouts(), rc.module()))) {
                 List<HirExpr> newArgs = rewriteScalarizedStmts(r.args(), rc);
-                return new HirExpr.RecordNew(
+                return new HirExpr.DirectNew(
                         r.classId(),
                         r.classTypeId(),
                         r.classJvmName(),
@@ -1043,7 +1043,10 @@ public final class ScalarReplacePass implements HirPass {
                         newArgs,
                         r.binding(),
                         r.meta(),
-                        r.paramNominalDescriptors());
+                        r.paramNominalDescriptors(),
+                        r.valueType(),
+                        r.directJvmInit(),
+                        r.singletonBabbleClass());
             }
         }
         if (expr instanceof HirExpr.Match m
@@ -1222,7 +1225,7 @@ public final class ScalarReplacePass implements HirPass {
             }
             return new HirExpr.Block(stmts, false, new String[0], List.of(), -1, voidMeta);
         }
-        if (rhs instanceof HirExpr.RecordNew r) {
+        if (rhs instanceof HirExpr.DirectNew r) {
             int[] argMap = RecordLayout.resolveArgMapping(r);
             int n = layout.fieldCount();
             List<HirExpr> rewrittenArgs = new ArrayList<>(r.args().size());
