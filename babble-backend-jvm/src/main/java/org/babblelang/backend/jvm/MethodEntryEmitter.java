@@ -235,9 +235,7 @@ final class MethodEntryEmitter {
     }
 
     void scheduleUnboxedMethodSpec(HirFunction fn, ClassGen gen) {
-        if (scheduledFunctions.add(fn.id())) {
-            pendingMethods.add(() -> generateMethodSpec(fn, gen, fn.jvmMethodName()));
-        }
+        ensureFunctionScheduled(fn);
     }
 
     private void generateMethodSpec(HirFunction fn, ClassGen gen, String method) {
@@ -725,23 +723,6 @@ final class MethodEntryEmitter {
             mv.visitMethodInsn(
                     INVOKESTATIC, SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";", false);
             mv.visitFieldInsn(PUTFIELD, gen.name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-        }
-        if (!gen.allFieldsDefSafe) {
-            for (int i = 0; i < gen.shape.memberCount(); i++) {
-                if (!gen.isFinalField(i)
-                        && !gen.memberKinds[i].isPrimitive()
-                        && !gen.isStaticMethodMember(i)
-                        && !gen.hasNominalFieldDescriptor(i)) {
-                    mv.visitVarInsn(ALOAD, 0);
-                    mv.visitFieldInsn(
-                            GETSTATIC,
-                            RUNTIME + "Undefined",
-                            "UNDEFINED",
-                            "L" + RUNTIME + "Undefined;");
-                    mv.visitFieldInsn(
-                            PUTFIELD, gen.name, gen.shape.member(i), "Ljava/lang/Object;");
-                }
-            }
         }
 
         emitter.frameVars.loadCapturedCells(BABBLE_CLASS);

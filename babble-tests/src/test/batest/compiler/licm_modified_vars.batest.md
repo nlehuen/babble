@@ -28,7 +28,7 @@ assert(run() == 27)
 ;; hir -O0,-O1 fn=run
 fn run () -> int {io}
   (def a 0:int)
-  (def s (call name(Sub) 4:int))
+  (def s (direct-new Sub 4:int))
   (def pt (jnew Point 2:int 3:int))
   (def i 0:int)
   (while (<:bool var(i) 2:int)
@@ -49,7 +49,7 @@ fn run () -> int {io}
 ;; hir -O2 fn=run
 fn run () -> int {io}
   (def a 0:int)
-  (def s (call name(Sub) 4:int))
+  (def s (direct-new Sub 4:int))
   (def pt (jnew Point 2:int 3:int))
   (def i 0:int)
   (while (<:bool var(i) 2:int)
@@ -251,7 +251,7 @@ fn run () -> int {io}
       (def ClsL (class-ref ClsL))
       (def IfcL (iface-ref IfcL))
       (def av var(sb))
-      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) (call-fn fnL 1:int)) (get-field (call var(ClsL) 3:int).v)) (if (is var(av) babble|IfcL) (block 1:int) (block 0:int))))
+      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) (call-fn fnL 1:int)) (get-field (direct-new ClsL 3:int).v)) (if (is var(av) babble|IfcL) (block 1:int) (block 0:int))))
       (set i += 1:int)))
   var(s)
 ```
@@ -267,7 +267,7 @@ fn run () -> int {io}
       (def ClsL (class-ref ClsL))
       (iface-ref IfcL)
       (def av var(sb))
-      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-field (call var(ClsL) 3:int).v)) (if (is var(av) babble|IfcL) 1:int 0:int)))
+      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-field (direct-new ClsL 3:int).v)) (if (is var(av) babble|IfcL) 1:int 0:int)))
       (set i += 1:int)))
   var(s)
 ```
@@ -282,7 +282,7 @@ fn run () -> int {io}
       (def sb (jnew StringBuilder "x"))
       (def ClsL (class-ref ClsL))
       (iface-ref IfcL)
-      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-field (call var(ClsL) 3:int).v)) (if (is var(sb) babble|IfcL) 1:int 0:int)))
+      (set s += (+:int (+:int (+:int (+:int (jcall StringBuilder.length var(sb)) (jcall List.size (core-new list 1:int 2:int))) 2:int) (get-field (direct-new ClsL 3:int).v)) (if (is var(sb) babble|IfcL) 1:int 0:int)))
       (set i += 1:int)))
   var(s)
 ```

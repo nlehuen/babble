@@ -592,11 +592,22 @@ final class FrameVarEmitter {
      */
     void loadName(String name, boolean finalAndDefined, int lineNumber) {
         MethodEmitContext ctx = emitter.ctx;
+        ClassGen selfGen =
+                ctx.methodClass != null
+                        ? ctx.methodClass
+                        : (ctx.constructorClass != null
+                                        && (ctx.constructorClass.singletonBabbleClass
+                                                || ctx.selfLocal >= 0)
+                                ? ctx.constructorClass
+                                : null);
         if (finalAndDefined
-                && ctx.methodClass != null
-                && Integer.valueOf(ctx.methodClass.cls.id())
-                        .equals(selfClassBindings().get(name))) {
-            ctx.methodClass.emitLoadBabbleClass(ctx.mv, ctx.thizLocal);
+                && selfGen != null
+                && Integer.valueOf(selfGen.cls.id()).equals(selfClassBindings().get(name))) {
+            if (ctx.methodClass != null || selfGen.singletonBabbleClass) {
+                selfGen.emitLoadBabbleClass(ctx.mv, ctx.thizLocal);
+            } else {
+                ctx.mv.visitVarInsn(ALOAD, ctx.selfLocal);
+            }
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }

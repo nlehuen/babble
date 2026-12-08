@@ -24,7 +24,7 @@ assert(run() == 3.0)
 ```hir
 ;; hir -O0 fn=run
 fn run () -> double {nothrow unique}
-  (def s (call name(Sphere) 3.0:double))
+  (def s (direct-new Sphere 3.0:double))
   (def unused (get-field var(s).rSq))
   (call-method var(s).getR)
 ```
@@ -32,14 +32,14 @@ fn run () -> double {nothrow unique}
 ```hir
 ;; hir -O1 fn=run
 fn run () -> double {nothrow unique}
-  (def s (call name(Sphere) 3.0:double))
+  (def s (direct-new Sphere 3.0:double))
   (get-field var(s).r)
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run () -> double {nothrow unique}
-  (def s (call name(Sphere) 3.0:double))
+  (def s (direct-new Sphere 3.0:double))
   (get-field var(s).r)
 ```
 
@@ -71,23 +71,49 @@ assert(run(3) == 16)
 ```hir
 ;; hir -O0 fn=run
 fn run (a:int) -> int {nothrow unique}
-  (def p1 (call name(Point) var(a) (+:int var(a) 1:int)))
-  (def p2 (call name(Point) var(a)))
+  (def p1 (direct-new Point var(a) (+:int var(a) 1:int)))
+  (def p2 (direct-new Point#1 var(a)))
   (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
 ```
 
 ```hir
 ;; hir -O1 fn=run
 fn run (a:int) -> int {nothrow unique}
-  (def p1 (call name(Point) var(a) (+:int var(a) 1:int)))
-  (def p2 (call name(Point) var(a)))
+  (def p1 (direct-new Point var(a) (+:int var(a) 1:int)))
+  (def p2 (direct-new Point#1 var(a)))
   (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (a:int) -> int {nothrow unique}
-  (def p1 (call name(Point) var(a) (+:int var(a) 1:int)))
-  (def p2 (call name(Point) var(a)))
+  (def p1 (direct-new Point var(a) (+:int var(a) 1:int)))
+  (def p2 (direct-new Point#1 var(a)))
   (+:int (+:int (+:int (get-field var(p1).x) (get-field var(p1).y)) (get-field var(p2).x)) (get-field var(p2).y))
+```
+
+## DirectNew plain class with defaults, post-delegation body, and identity preservation
+
+```babble
+def Counter = class () (
+    var v: int
+    init (start: int = 10, step: int = 1) -> (this.v = start + step)
+    init (tag: string) -> (this(tag.length()); this.v += 100)
+)
+def run = fn (): bool -> (
+    def a = Counter()
+    def b = Counter(5)
+    def c = Counter("abcd")
+    a.v == 11 and b.v == 6 and c.v == 105 and Counter(1, 2) <> Counter(1, 2)
+)
+assert(run())
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=run
+fn run () -> bool {nothrow unique}
+  (def a (direct-new Counter))
+  (def b (direct-new Counter 5:int))
+  (def c (direct-new Counter#1 "abcd"))
+  (and (and (and (==:bool (get-field var(a).v) 11:int) (==:bool (get-field var(b).v) 6:int)) (==:bool (get-field var(c).v) 105:int)) (<>:bool (direct-new Counter 1:int 2:int) (direct-new Counter 1:int 2:int)))
 ```

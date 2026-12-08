@@ -28,19 +28,19 @@ assert(pickMixed(true, C1(), C2()).tag() == "c1")
 ```hir
 ;; hir -O0 fn=pickRoot
 fn pickRoot (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (block (call name(C1))) (block (call name(C2))))
+  (if var(flag) (block (direct-new C1)) (block (direct-new C2)))
 ```
 
 ```hir
 ;; hir -O1 fn=pickRoot
 fn pickRoot (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (call name(C1)) (call name(C2)))
+  (if var(flag) (direct-new C1) (direct-new C2))
 ```
 
 ```hir
 ;; hir -O2 fn=pickRoot
 fn pickRoot (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (call name(C1)) (call name(C2)))
+  (if var(flag) (direct-new C1) (direct-new C2))
 ```
 
 ## Annotated Root join: interface-interface and inherited-default class-class
@@ -56,19 +56,19 @@ assert(joinD(false).tag() == "i2")
 ```hir
 ;; hir -O0 fn=joinD
 fn joinD (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (block (call name(D1))) (block (call name(D2))))
+  (if var(flag) (block (direct-new D1)) (block (direct-new D2)))
 ```
 
 ```hir
 ;; hir -O1 fn=joinD
 fn joinD (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (call name(D1)) (call name(D2)))
+  (if var(flag) (direct-new D1) (direct-new D2))
 ```
 
 ```hir
 ;; hir -O2 fn=joinD
 fn joinD (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (call name(D1)) (call name(D2)))
+  (if var(flag) (direct-new D1) (direct-new D2))
 ```
 
 ## Unannotated if/else interface join
@@ -267,19 +267,19 @@ assert(mixed(false) == "s")
 ```hir
 ;; hir -O0 fn=pickCls
 fn pickCls (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (block (call name(A))) (block (call name(B))))
+  (if var(flag) (block (direct-new A)) (block (direct-new B)))
 ```
 
 ```hir
 ;; hir -O1 fn=pickCls
 fn pickCls (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (call name(A)) (call name(B)))
+  (if var(flag) (direct-new A) (direct-new B))
 ```
 
 ```hir
 ;; hir -O2 fn=pickCls
 fn pickCls (flag:bool) -> obj {nothrow unique}
-  (if var(flag) (call name(A)) (call name(B)))
+  (if var(flag) (direct-new A) (direct-new B))
 ```
 
 ## Two distinct lambda closures merged as fn (): int

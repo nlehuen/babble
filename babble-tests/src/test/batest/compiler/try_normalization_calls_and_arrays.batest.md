@@ -184,7 +184,7 @@ assert(run("5", false) == 15 and run("bad", true) == 12)
 ```hir
 ;; hir -O0 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def c (call name(SubCalc)))
+  (def c (direct-new SubCalc))
   (def a
     (block
       (def $try0 var(c))
@@ -207,7 +207,7 @@ fn run (s:obj, f:bool) -> int {io}
 ```hir
 ;; hir -O1 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def c (call name(SubCalc)))
+  (def c (direct-new SubCalc))
   (def a
     (block
       (def $try0 var(c))
@@ -230,7 +230,7 @@ fn run (s:obj, f:bool) -> int {io}
 ```hir
 ;; hir -O2 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def c (call name(SubCalc)))
+  (def c (direct-new SubCalc))
   (def a
     (block
       (def $try0 var(c))
@@ -396,7 +396,7 @@ contains (def r3 (call-method (try
 ```hir
 ;; hir -O2 fn=run
 fn run (s:obj, f:bool) -> int {io}
-  (def b (call name(Box) 10:int))
+  (def b (direct-new Box 10:int))
   (def r1
     (block
       (def $try0 name(addIO))

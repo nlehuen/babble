@@ -859,9 +859,6 @@ final class ClassGen {
         for (int i = 0; i < params.size(); i++) {
             loadKindOn(m, params.get(i).kind(), paramSlots[i]);
         }
-        for (int t = 0; t < rootInitTagCount(ctorIndex); t++) {
-            m.visitInsn(ICONST_0);
-        }
         m.visitMethodInsn(INVOKESPECIAL, name, "<init>", rootInitDescriptor(ctorIndex), false);
         m.visitInsn(ARETURN);
     }
@@ -878,19 +875,10 @@ final class ClassGen {
             int memberIdx = p.memberIndex();
             PrimitiveKind mk = memberKinds[memberIdx];
             loadKindOn(m, p.kind(), paramSlots[i]);
-            if (p.kind() != mk) {
-                if (p.kind().isPrimitive() && !mk.isPrimitive()) {
-                    boxOn(m, p.kind());
-                } else if (!p.kind().isPrimitive() && mk.isPrimitive()) {
-                    unboxOn(m, mk);
-                }
-            } else if (mk == PrimitiveKind.NONE) {
-                String fromDesc =
-                        emitter.nominalTypes.resolveParamOrReturnDesc(
-                                p.kind(), p.nominalDescriptor());
-                JvmNominalTypes.emitAdaptKindAndRef(
-                        m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
-            }
+            String fromDesc =
+                    emitter.nominalTypes.resolveParamOrReturnDesc(p.kind(), p.nominalDescriptor());
+            JvmNominalTypes.emitAdaptKindAndRef(
+                    m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
         }
         m.visitMethodInsn(INVOKESPECIAL, name, "<init>", initDescriptor, false);
         // The methods are per-class constants (isStaticMethodMember): nothing to store.

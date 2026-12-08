@@ -148,8 +148,8 @@ Member used before definition: late
 ;; hir -O0 class=UA
 class UA (a:int=1:int)
   (def peek (fn-ref UA.peek))
-  (def ok (call-method this.peek (call name(UB))))
-  (def v (call-method this.peek (if (==:bool (get-this-field a) 1:int) (block this) (block (call name(UB))))))
+  (def ok (call-method this.peek (direct-new UB)))
+  (def v (call-method this.peek (if (==:bool (get-this-field a) 1:int) (block this) (block (direct-new UB)))))
   (def late 5:int)
   fn UA.peek (u:obj) -> int {pure unique}
     (select var(u).late)
@@ -159,8 +159,8 @@ class UA (a:int=1:int)
 ;; hir -O1 class=UA
 class UA (a:int=1:int)
   (def peek (fn-ref UA.peek))
-  (def ok (call-method this.peek (call name(UB))))
-  (def v (call-method this.peek (if (==:bool (get-this-field a) 1:int) this (call name(UB)))))
+  (def ok (call-method this.peek (direct-new UB)))
+  (def v (call-method this.peek (if (==:bool (get-this-field a) 1:int) this (direct-new UB))))
   (def late 5:int)
   fn UA.peek (u:obj) -> int {pure unique}
     (select var(u).late)

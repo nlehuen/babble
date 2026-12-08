@@ -202,7 +202,7 @@ top-level:
   (def hm (call name(import) "hier_mid.ba"))
   (def lb (call (export name(eo).LateBox)))
   (def Impl (class-ref Impl))
-  (call name(assert) (and (and (and (==:bool (get-field (record-new ext_ops$ba$C0$Vec 7:int).x) 7:int) (==:bool (select name(lb).first) 1:int)) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (call name(Impl)).a2)) 3:int)))
+  (call name(assert) (and (and (and (==:bool (get-field (record-new ext_ops$ba$C0$Vec 7:int).x) 7:int) (==:bool (select name(lb).first) 1:int)) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (direct-new Impl).a2)) 3:int)))
 ```
 
 ```hir
@@ -215,7 +215,7 @@ top-level:
   (def hm (call name(import) "hier_mid.ba"))
   (def lb (call (export name(eo).LateBox)))
   (def Impl (class-ref Impl))
-  (call name(assert) (and (and (==:bool (select name(lb).first) 1:int) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (call name(Impl)).a2)) 3:int)))
+  (call name(assert) (and (and (==:bool (select name(lb).first) 1:int) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (direct-new Impl).a2)) 3:int)))
 ```
 
 ```hir
@@ -228,7 +228,7 @@ top-level:
   (def hm (call name(import) "hier_mid.ba"))
   (def lb (call (export name(eo).LateBox)))
   (def Impl (class-ref Impl))
-  (call name(assert) (and (and (==:bool (select name(lb).first) 1:int) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (call name(Impl)).a2)) 3:int)))
+  (call name(assert) (and (and (==:bool (select name(lb).first) 1:int) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (direct-new Impl).a2)) 3:int)))
 ```
 
 ## Dynamic function-typed call with >8 arguments (positional and named)

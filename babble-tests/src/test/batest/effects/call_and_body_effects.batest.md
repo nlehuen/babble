@@ -587,7 +587,7 @@ fn ioFn () -> int {io}
 ```hir
 ;; hir -O1 fn=ntUniq
 fn ntUniq () -> obj {nothrow unique}
-  (call name(Box) 1:int)
+  (direct-new Box 1:int)
 ```
 
 ## EffectSet.toString formats mut-param throwing unique, mut-param throwing int, and shared method in HIR
@@ -606,7 +606,7 @@ assert(mutThrowUniq(b, "4").v == 4 and mutThrowInt(b, "5") == 5 and SharedCls(2)
 ;; hir -O1 fn=mutThrowUniq
 fn mutThrowUniq (b:obj, s:obj) -> obj {unique}
   (set-this-field var(b).v (call name(int) var(s)))
-  (call name(Box) (get-field var(b).v))
+  (direct-new Box (get-field var(b).v))
 ```
 
 ```hir

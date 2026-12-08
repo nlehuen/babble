@@ -553,16 +553,8 @@ final class HirDeclLowerer {
 
             List<HirVar> declared = builder.hirVars(decl.declaredFrameBindings());
             List<HirVar> captured = builder.hirVars(decl.capturedBindings());
-            boolean hasPrimaryInit =
-                    (primaryCtor != null && primaryCtor.body() != null) || objectInit != null;
             var td = decl.typeDescriptor();
-            boolean fastRecord =
-                    td != null
-                            ? td.fastRecord
-                            : (allDefFinalSafe
-                                    && !hasPrimaryInit
-                                    && explicitInits.isEmpty()
-                                    && isFastRecordClass(shape, declared, captured, params, body));
+            boolean fastRecord = td != null && td.fastRecord;
             int fastConstructorMask = 0;
             int directJvmInitMask = 0;
             if (td != null
@@ -834,62 +826,6 @@ final class HirDeclLowerer {
             out.add(builder.lowerExpr(e));
         }
         return out;
-    }
-
-    private static boolean isFastRecordClass(
-            ClassShape shape,
-            List<HirVar> declared,
-            List<HirVar> captured,
-            List<HirParam> params,
-            List<HirExpr> body) {
-        if (shape == null || !shape.isValue() || !captured.isEmpty()) {
-            return false;
-        }
-        boolean anyDefault = false;
-        for (HirParam p : params) {
-            if (p.defaultValue() != null) {
-                anyDefault = true;
-                break;
-            }
-        }
-        if (anyDefault && params.size() > 32) {
-            return false;
-        }
-        for (HirVar v : declared) {
-            if (v.isCaptured()) {
-                return false;
-            }
-        }
-        int slots = 2 + (anyDefault ? 1 : 0);
-        for (HirParam p : params) {
-            if (p.samTarget() != null) {
-                return false;
-            }
-            slots += p.kind().slots();
-        }
-        if (slots > 240) {
-            return false;
-        }
-        for (HirExpr stmt : body) {
-            if (!(stmt instanceof HirExpr.Def d)
-                    || d.target().kind() != LoweringTargets.DefKind.MEMBER
-                    || !shape.isMethod(d.target().index())) {
-                return false;
-            }
-            if (d.value() instanceof HirExpr.FunctionRef) {
-                continue;
-            }
-            if (d.value() instanceof HirExpr.MakeOverloadSet mos && !mos.operands().isEmpty()) {
-                for (HirExpr op : mos.operands()) {
-                    if (!(op instanceof HirExpr.FunctionRef)) {
-                        return false;
-                    }
-                }
-                continue;
-            }
-            return false;
-        }
-        return true;
     }
 
     HirInterface lowerInterface(int tid) {
