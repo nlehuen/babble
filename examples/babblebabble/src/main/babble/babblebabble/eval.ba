@@ -662,7 +662,7 @@ def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?
         if op is ast.IntLit and op.text == "2147483648" then (
             return vals.IntVal(-2147483647 - 1)
         )
-        if op is ast.LongLit and (op.text == "9223372036854775808L" or op.text == "9223372036854775808l") then (
+        if op is ast.LongLit and op.text == "9223372036854775808L" then (
             return vals.LongVal(-9223372036854775807L - 1L)
         )
         def v = evalExpr(rtId, op, env, null)

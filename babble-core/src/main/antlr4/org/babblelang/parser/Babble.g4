@@ -251,7 +251,7 @@ typeName: coreTypeKeyword
         ;
 
 // Tokens
-LONG_LIT: [0-9]+ [lL];
+LONG_LIT: [0-9]+ 'L';
 FLOAT_LIT: ([0-9]+ '.' [0-9]+ ([eE] [+-]? [0-9]+)? | [0-9]+ ([eE] [+-]? [0-9]+)) [fF]
          | [0-9]+ [fF];
 DOUBLE_LIT: [0-9]+ '.' [0-9]+ ([eE] [+-]? [0-9]+)? [dD]?

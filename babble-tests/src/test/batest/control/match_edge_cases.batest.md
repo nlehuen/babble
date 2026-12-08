@@ -137,7 +137,7 @@ def f = fn volatile (v: long): int -> (match v case in l then (1) else (0))
 
 ## Membership with matching element types, any elements and widening arrays
 
-Arrays compare with Babble `==`, so an `int` array holds the `long` `3l`.
+Arrays compare with Babble `==`, so an `int` array holds the `long` `3L`.
 
 ```babble
 def f = fn volatile (v: long, r: range of long, c: list of any, a: array of int): int -> (

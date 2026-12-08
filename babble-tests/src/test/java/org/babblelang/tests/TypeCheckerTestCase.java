@@ -1924,8 +1924,8 @@ public class TypeCheckerTestCase {
                 def r5: range of string = "a".."z"
                 def q: int = -7 // 3
                 def m: int = -7 mod 3
-                def ql: long = -7l // 3
-                def ml: long = -7 mod 3l
+                def ql: long = -7L // 3
+                def ml: long = -7 mod 3L
                 var v: int = 17
                 v //= 4
                 """);

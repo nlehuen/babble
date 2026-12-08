@@ -992,7 +992,7 @@ public class OptimizerTestCase {
                         + ")\n"
                         + "def inBounds = fn (x: int): bool -> ( (3..<100).step(5).contains(x) )\n"
                         + "def pow2Ops = fn (x: int, y: long): long -> (\n"
-                        + "  (x mod 8) + (x // 8) + (y mod 16l) + (y // 16l)\n"
+                        + "  (x mod 8) + (x // 8) + (y mod 16L) + (y // 16L)\n"
                         + ")\n"
                         + "def nonNegOps = fn (n: int, arr: array of int): int -> (\n"
                         + "  var s = (arr.size() mod 3) + (arr.size() // 3)\n"
@@ -1005,7 +1005,7 @@ public class OptimizerTestCase {
                         + "  q + 999\n"
                         + ")\n"
                         + "def a = array of int(7)\n"
-                        + "sumCounted(10) + sumSteppedRev(20) + (if inBounds(18) and not inBounds(19) then (1) else (0)) + int(pow2Ops(-7, -17l)) + nonNegOps(6, a)\n";
+                        + "sumCounted(10) + sumSteppedRev(20) + (if inBounds(18) and not inBounds(19) then (1) else (0)) + int(pow2Ops(-7, -17L)) + nonNegOps(6, a)\n";
 
         int expected = ((Number) evalInMode(code, "interpret", 0)).intValue();
         for (int opt : new int[] {1, 2}) {
