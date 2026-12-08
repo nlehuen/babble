@@ -1778,12 +1778,19 @@ public final class BatestCoverageReporter {
                 allSharedNames.add(fc.qualifiedClass);
             }
         }
+        for (FileCoverage fc : mirCov.values()) {
+            if (fc.scope == Scope.SHARED_RUNTIME) {
+                allSharedNames.add(fc.qualifiedClass);
+            }
+        }
         for (String name : allSharedNames) {
             FileCoverage iFc = interpCov.get(name);
             FileCoverage cFc = compileCov.get(name);
             FileCoverage c0Fc = compileO0Cov.get(name);
-            FileCoverage ref = cFc != null ? cFc : (c0Fc != null ? c0Fc : iFc);
-            FileCoverage unionFc = combineShared(ref, iFc, cFc, c0Fc);
+            FileCoverage c2Fc = mirCov.get(name);
+            FileCoverage ref =
+                    cFc != null ? cFc : (c0Fc != null ? c0Fc : (c2Fc != null ? c2Fc : iFc));
+            FileCoverage unionFc = combineShared(ref, iFc, cFc, c0Fc, c2Fc);
             sharedCombinedMap.put(name, unionFc);
             sharedUnionLines[0] = sharedUnionLines[0].plus(unionFc.lines);
             sharedUnionBranches[0] = sharedUnionBranches[0].plus(unionFc.branches);

@@ -118,7 +118,10 @@ public final class CoverageScopes {
                     "org.babblelang.opt.hir.HirPipelineLifter",
                     "org.babblelang.opt.hir.HirPipelineAnalysis",
                     "org.babblelang.opt.hir.HirPipelineLowerer",
-                    "org.babblelang.opt.hir.HirStdFuncRewriter");
+                    "org.babblelang.opt.hir.HirStdFuncRewriter",
+                    "org.babblelang.opt.hir.HirArrayIdiomPass",
+                    "org.babblelang.opt.hir.HirLittleEndianFusion",
+                    "org.babblelang.backend.jvm.BulkArrayOpEmitter");
 
     private CoverageScopes() {}
 

@@ -544,7 +544,7 @@ final class HirEmitter {
                 assigns.emitJavaFieldAssignExpr(a, false);
             }
             case HirExpr.ArrayOp op
-                    when op.kind() == org.babblelang.analysis.model.LoweringTargets.ArrayOpKind.SET
+                    when op.kind().isVoidWrite()
                             && op.meta().checkedType() == null
                             && op.meta().wideningRank() < 0 -> {
                 debugEmitter.emitExprLocation(op, ctx);

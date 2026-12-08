@@ -561,4 +561,90 @@ public final class ArraySupport {
             }
         }
     }
+
+    // ---------------------------------------------------------------- bulk fill & copy (BIP064)
+
+    public static void fill(byte[] arr, int off, int len, byte val) {
+        if (len <= 0) return;
+        if (off >= 0 && len <= arr.length - off) {
+            Arrays.fill(arr, off, off + len, val);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            arr[off + i] = val;
+        }
+    }
+
+    public static void fill(int[] arr, int off, int len, int val) {
+        if (len <= 0) return;
+        if (off >= 0 && len <= arr.length - off) {
+            Arrays.fill(arr, off, off + len, val);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            arr[off + i] = val;
+        }
+    }
+
+    public static void fillAny(Object arr, int off, int len, Object val) {
+        if (len <= 0) return;
+        if (arr instanceof Object[] oa && off >= 0 && len <= oa.length - off) {
+            Object u = Values.unwrap(val);
+            if (u == null || oa.getClass().getComponentType().isInstance(u)) {
+                Arrays.fill(oa, off, off + len, u);
+                return;
+            }
+        }
+        for (int i = 0; i < len; i++) {
+            set(arr, off + i, val, null);
+        }
+    }
+
+    public static void copyForward(byte[] dst, int dstOff, byte[] src, int srcOff, int len) {
+        if (len <= 0) return;
+        if (srcOff >= 0
+                && len <= src.length - srcOff
+                && dstOff >= 0
+                && len <= dst.length - dstOff
+                && (src != dst || dstOff <= srcOff || dstOff - srcOff >= len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
+    }
+
+    public static void copyForward(int[] dst, int dstOff, int[] src, int srcOff, int len) {
+        if (len <= 0) return;
+        if (srcOff >= 0
+                && len <= src.length - srcOff
+                && dstOff >= 0
+                && len <= dst.length - dstOff
+                && (src != dst || dstOff <= srcOff || dstOff - srcOff >= len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            dst[dstOff + i] = src[srcOff + i];
+        }
+    }
+
+    public static void copyForwardAny(Object dst, int dstOff, Object src, int srcOff, int len) {
+        if (len <= 0) return;
+        int srcLen = Array.getLength(src);
+        int dstLen = Array.getLength(dst);
+        if (srcOff >= 0
+                && len <= srcLen - srcOff
+                && dstOff >= 0
+                && len <= dstLen - dstOff
+                && dst.getClass().isAssignableFrom(src.getClass())
+                && (src != dst || dstOff <= srcOff || dstOff - srcOff >= len)) {
+            System.arraycopy(src, srcOff, dst, dstOff, len);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            set(dst, dstOff + i, get(src, srcOff + i), null);
+        }
+    }
 }

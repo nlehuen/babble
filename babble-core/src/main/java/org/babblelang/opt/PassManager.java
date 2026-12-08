@@ -49,6 +49,7 @@ public final class PassManager {
                     new HirSccpPass(),
                     new HirAeGraphPass(),
                     new PipelineRewritePass(),
+                    new org.babblelang.opt.hir.HirArrayIdiomPass(),
                     new InlinePass(),
                     new ScalarReplacePass(),
                     new FbipReusePass(),

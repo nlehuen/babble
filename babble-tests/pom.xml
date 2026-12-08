@@ -430,6 +430,9 @@
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -463,6 +466,8 @@
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -489,6 +494,7 @@
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -517,6 +523,11 @@
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
                                         <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
+                                        <include>org/babblelang/opt/hir/HirArrayIdiomPass*</include>
+                                        <include>org/babblelang/opt/hir/HirLittleEndianFusion*</include>
+                                        <include>org/babblelang/backend/jvm/BulkArrayOpEmitter*</include>
+                                        <include>org/babblelang/runtime/jvm/**</include>
+                                        <include>org/babblelang/common/**</include>
                                     </includes>
                                 </configuration>
                             </execution>
@@ -599,6 +610,9 @@
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -632,6 +646,8 @@
                                         <exclude>org/babblelang/opt/hir/PipelineRewritePass*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirPipeline*</exclude>
                                         <exclude>org/babblelang/opt/hir/HirStdFuncRewriter*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirArrayIdiomPass*</exclude>
+                                        <exclude>org/babblelang/opt/hir/HirLittleEndianFusion*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -658,6 +674,7 @@
                                         <exclude>org/babblelang/opt/**</exclude>
                                         <exclude>org/babblelang/ir/hir/IrEffect*</exclude>
                                         <exclude>org/babblelang/backend/jvm/HirSlotAllocator*</exclude>
+                                        <exclude>org/babblelang/backend/jvm/BulkArrayOpEmitter*</exclude>
                                     </excludes>
                                 </configuration>
                             </execution>
@@ -686,6 +703,11 @@
                                         <include>org/babblelang/opt/hir/PipelineRewritePass*</include>
                                         <include>org/babblelang/opt/hir/HirPipeline*</include>
                                         <include>org/babblelang/opt/hir/HirStdFuncRewriter*</include>
+                                        <include>org/babblelang/opt/hir/HirArrayIdiomPass*</include>
+                                        <include>org/babblelang/opt/hir/HirLittleEndianFusion*</include>
+                                        <include>org/babblelang/backend/jvm/BulkArrayOpEmitter*</include>
+                                        <include>org/babblelang/runtime/jvm/**</include>
+                                        <include>org/babblelang/common/**</include>
                                     </includes>
                                 </configuration>
                             </execution>

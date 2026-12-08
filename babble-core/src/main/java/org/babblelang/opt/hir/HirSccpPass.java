@@ -1428,7 +1428,7 @@ public final class HirSccpPass implements HirPass {
             // variable (`a.get((a = big; 3))`, BIP032 round 20).
             Flow preArgsFlow = checkBounds ? flow.copy() : null;
             List<HirExpr> newArgs = null;
-            boolean provenInBounds = false;
+            boolean provenInBounds = checkBounds ? false : op.inBounds();
             for (int i = 0; i < op.args().size(); i++) {
                 HirExpr old = op.args().get(i);
                 Eval ev = eval(old, flow, rewriting);
@@ -1492,6 +1492,12 @@ public final class HirSccpPass implements HirPass {
                                 cur, IntBounds.NON_NEGATIVE_INT, PrimitiveKind.INT, rewriting);
                 return new Eval(
                         annotated, Lat.ofBounds(IntBounds.NON_NEGATIVE_INT, PrimitiveKind.INT));
+            }
+            if (cur.kind() == LoweringTargets.ArrayOpKind.GET_U16_LE) {
+                IntBounds u16 = IntBounds.of(0, 65535);
+                return new Eval(
+                        HirSccpBounds.attachBounds(cur, u16, PrimitiveKind.INT, rewriting),
+                        Lat.ofBounds(u16, PrimitiveKind.INT));
             }
             PrimitiveKind rk = cur.meta().kind();
             if (IntBounds.isDiscreteIntegral(rk)) {

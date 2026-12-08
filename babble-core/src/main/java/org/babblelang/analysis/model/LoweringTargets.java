@@ -1016,9 +1016,25 @@ public final class LoweringTargets {
         SIZE,
         GET,
         SET,
+        COPY,
+        FILL,
+        GET_U16_LE,
+        GET_I32_LE,
+        GET_I64_LE,
+        SET_I16_LE,
+        SET_I32_LE,
+        SET_I64_LE,
         EQUALS,
         HASH_CODE,
-        TO_STRING
+        TO_STRING;
+
+        public boolean isVoidWrite() {
+            return switch (this) {
+                case SET, COPY, FILL, SET_I16_LE, SET_I32_LE, SET_I64_LE -> true;
+                case SIZE, GET, GET_U16_LE, GET_I32_LE, GET_I64_LE, EQUALS, HASH_CODE, TO_STRING ->
+                        false;
+            };
+        }
     }
 
     public record ArrayOpTarget(

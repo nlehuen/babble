@@ -1236,15 +1236,20 @@ final class HirSccpBounds {
         if (u.meta().bounds() != null) {
             return u.meta().bounds();
         }
-        if (u instanceof HirExpr.ArrayOp op && op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
-            if (HirRangeBounds.unwrap(op.receiver()) instanceof HirExpr.VarRead vr
-                    && isTrackable(vr.var())) {
-                Integer cl = flow.constArrayLen.get(vr.var().id());
-                if (cl != null) {
-                    return IntBounds.exact(cl);
+        if (u instanceof HirExpr.ArrayOp op) {
+            if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
+                if (HirRangeBounds.unwrap(op.receiver()) instanceof HirExpr.VarRead vr
+                        && isTrackable(vr.var())) {
+                    Integer cl = flow.constArrayLen.get(vr.var().id());
+                    if (cl != null) {
+                        return IntBounds.exact(cl);
+                    }
                 }
+                return IntBounds.NON_NEGATIVE_INT;
             }
-            return IntBounds.NON_NEGATIVE_INT;
+            if (op.kind() == LoweringTargets.ArrayOpKind.GET_U16_LE) {
+                return IntBounds.of(0, 65535);
+            }
         }
         return IntBounds.full(k);
     }

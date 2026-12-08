@@ -539,9 +539,7 @@ fn copySameSize (a:obj) -> obj {pure unique}
   (block
     (def $cse0 (array-op SIZE var(a)))
     (def dst (array-new SIZE var($cse0)))
-    (for-range i ..< 0:int var($cse0)
-      (block
-        (array-op SET var(dst) var(i) (array-op GET var(a) var(i))))))
+    (array-op COPY var(dst) 0:int var(a) 0:int var($cse0)))
   var(dst)
 ```
 

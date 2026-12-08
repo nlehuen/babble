@@ -147,8 +147,14 @@ public final class HirEffectAnalysis {
             }
             case HirExpr.ArrayOp op -> {
                 visitNonEscaping(op.receiver(), aliases, escaped);
-                for (HirExpr arg : op.args()) {
-                    collectEscapedUniqueParams(arg, aliases, escaped);
+                for (int i = 0; i < op.args().size(); i++) {
+                    if (op.kind() == LoweringTargets.ArrayOpKind.COPY
+                            && i == 1
+                            && op.elemKind().isPrimitive()) {
+                        visitNonEscaping(op.args().get(1), aliases, escaped);
+                    } else {
+                        collectEscapedUniqueParams(op.args().get(i), aliases, escaped);
+                    }
                 }
             }
             case HirExpr.Def d -> {
@@ -370,7 +376,7 @@ public final class HirEffectAnalysis {
                                         isNonNull(op.receiver()) && !hasCheck,
                                         true,
                                         true);
-                        case GET ->
+                        case GET, GET_U16_LE, GET_I32_LE, GET_I64_LE ->
                                 IrEffect.read(
                                         aliasOf(op.receiver()),
                                         op.inBounds()
@@ -378,7 +384,8 @@ public final class HirEffectAnalysis {
                                                 && !hasCheck,
                                         true,
                                         true);
-                        case SET -> IrEffect.write(aliasOf(op.receiver()), false);
+                        case SET, COPY, FILL, SET_I16_LE, SET_I32_LE, SET_I64_LE ->
+                                IrEffect.write(aliasOf(op.receiver()), false);
                         case EQUALS, HASH_CODE, TO_STRING -> IrEffect.IMPURE_THROW;
                     };
             case HirExpr.ThisFieldInit a -> IrEffect.write(IrEffect.AliasClass.SHARED, true);
