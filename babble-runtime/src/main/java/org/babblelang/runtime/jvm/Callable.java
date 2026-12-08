@@ -12,4 +12,8 @@ public interface Callable {
      * @param site static description of the call site, for error messages
      */
     Object call(ScriptRuntime rt, Object[] args, String[] names, CallSite site);
+
+    default Object call(Object[] args, String[] names, CallSite site) {
+        return call(ScriptRuntime.current(), args, names, site);
+    }
 }

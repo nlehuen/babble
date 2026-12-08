@@ -92,7 +92,15 @@ public final class CompiledMethod implements BabbleFunction {
     @Override
     public Object invoke(
             Object thiz, ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
-        return body.invoke(thiz, this, rt, args, names, site);
+        if (rt != null && rt != ScriptRuntime.currentOrNull()) {
+            ScriptRuntime prev = ScriptRuntime.enter(rt);
+            try {
+                return body.invoke(thiz, this, args, names, site);
+            } finally {
+                ScriptRuntime.restore(prev);
+            }
+        }
+        return body.invoke(thiz, this, args, names, site);
     }
 
     /** The direct entry point, or null. */

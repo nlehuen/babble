@@ -11,7 +11,6 @@ public interface MethodBody {
     Object invoke(
             Object thiz,
             CompiledMethod self,
-            ScriptRuntime rt,
             Object[] args,
             String[] names,
             CallSite site);

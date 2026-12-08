@@ -12,6 +12,10 @@ public interface BabbleFunction extends Callable {
      */
     Object invoke(Object thiz, ScriptRuntime rt, Object[] args, String[] names, CallSite site);
 
+    default Object invoke(Object thiz, Object[] args, String[] names, CallSite site) {
+        return invoke(thiz, ScriptRuntime.current(), args, names, site);
+    }
+
     /** The number of parameters without a default value, or -1 if unknown. */
     default int minArity() {
         return -1;

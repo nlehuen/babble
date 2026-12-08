@@ -61,25 +61,19 @@ final class OverloadAndSpreadEmitter {
                             false);
                 } else if (isSamTargetAccessible(elemSam)) {
                     pushSamTargetArgs(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asIterable",
-                            "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Iterable;",
+                            "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/Iterable;",
                             false);
                 } else {
                     pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asIterableByName",
-                            "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Iterable;",
+                            "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Iterable;",
                             false);
                 }
             }
@@ -98,26 +92,20 @@ final class OverloadAndSpreadEmitter {
                 } else if (isSamTargetAccessible(elemSam)) {
                     mv.visitInsn(ICONST_0);
                     pushSamTargetArgs(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asList",
-                            "(Ljava/lang/Object;ZLjava/lang/Class;[Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/util/List;",
+                            "(Ljava/lang/Object;ZLjava/lang/Class;[Ljava/lang/Class;)Ljava/util/List;",
                             false);
                 } else {
                     mv.visitInsn(ICONST_0);
                     pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asListByName",
-                            "(Ljava/lang/Object;ZLjava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/util/List;",
+                            "(Ljava/lang/Object;ZLjava/lang/String;[Ljava/lang/String;)Ljava/util/List;",
                             false);
                 }
             }
@@ -144,51 +132,39 @@ final class OverloadAndSpreadEmitter {
                     } else {
                         emitPushClassConstant(mv, comp);
                     }
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asArray",
-                            "(Ljava/lang/Object;Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
+                            "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
                             false);
                 } else if (isSamTargetAccessible(elemSam)
                         && (comp.isPrimitive() || JavaTypes.isAccessible(comp))) {
                     emitPushClassConstant(mv, comp);
                     pushSamTargetArgs(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asArray",
-                            "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/Class;[Ljava/lang/Class;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
+                            "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/Object;",
                             false);
                 } else if (comp.isPrimitive() || JavaTypes.isAccessible(comp)) {
                     emitPushClassConstant(mv, comp);
                     pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asArrayByName",
-                            "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
+                            "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;",
                             false);
                 } else {
                     mv.visitLdcInsn(comp.getName());
                     pushSamTargetNames(elemSam);
-                    mv.visitVarInsn(ALOAD, mc.rtLocal);
                     mv.visitMethodInsn(
                             INVOKESTATIC,
                             SPREADS,
                             "asArrayByNames",
-                            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;L"
-                                    + SCRIPT_RUNTIME
-                                    + ";)Ljava/lang/Object;",
+                            "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;",
                             false);
                 }
             }
@@ -432,7 +408,6 @@ final class OverloadAndSpreadEmitter {
                 mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
                 mv.visitFieldInsn(
                         GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
                 PrimitiveKind[] paramKinds = CallEmitter.paramKindsOf(fn);
                 String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
                 for (int p = 0; p < count; p++) {
@@ -474,7 +449,6 @@ final class OverloadAndSpreadEmitter {
                 mv.visitVarInsn(ALOAD, calleeLocal);
                 emitOverloadSelectOnStack(
                         branch.altIndex(), branch.signatureKey(), branch.exactSet());
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
                 calls.emitBoundArgsArrayFromTemps(binding, argLocals, argKinds, true);
                 mv.visitInsn(ACONST_NULL);
                 emitter.constantPool.emitCallSite(mv, d.callSite(), false);

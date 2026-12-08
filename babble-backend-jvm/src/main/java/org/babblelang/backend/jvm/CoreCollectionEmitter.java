@@ -18,13 +18,9 @@ final class CoreCollectionEmitter {
     private static final String CORE_COLLECTIONS = RUNTIME + "CoreCollections";
     private static final String TUPLE = RUNTIME + "Tuple";
     private static final String SORTED_SET_FROM_DESC =
-            "(Ljava/lang/Iterable;Ljava/lang/Object;L"
-                    + RUNTIME
-                    + "ScriptRuntime;)Ljava/util/SortedSet;";
+            "(Ljava/lang/Iterable;Ljava/lang/Object;)Ljava/util/SortedSet;";
     private static final String SORTED_MAP_FROM_DESC =
-            "(Ljava/util/Map;Ljava/lang/Object;L"
-                    + RUNTIME
-                    + "ScriptRuntime;)Ljava/util/SortedMap;";
+            "(Ljava/util/Map;Ljava/lang/Object;)Ljava/util/SortedMap;";
 
     private final HirEmitter emitter;
     private final CallEmitter calls;
@@ -63,17 +59,14 @@ final class CoreCollectionEmitter {
             }
         } else if (!"entry".equals(kind) && count == 1 && "comparator".equals(n0)) {
             emitter.emitBoxed(params.get(0).value());
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
             boolean isSet = "sortedset".equals(kind);
             invokeCore(
                     mv,
                     isSet ? "sortedSetComparator" : "sortedMapComparator",
-                    "(Ljava/lang/Object;L"
-                            + RUNTIME
-                            + "ScriptRuntime;)"
+                    "(Ljava/lang/Object;)"
                             + (isSet ? "Ljava/util/SortedSet;" : "Ljava/util/SortedMap;"));
         } else if (!"entry".equals(kind) && count == 1 && "from".equals(n0)) {
-            emitFrom(mc, mv, kind, params.get(0).value());
+            emitFrom(mv, kind, params.get(0).value());
         } else if (!"entry".equals(kind)
                 && count == 2
                 && (("from".equals(n0) && "comparator".equals(n1))
@@ -83,7 +76,6 @@ final class CoreCollectionEmitter {
             boolean isMap = "sortedmap".equals(kind);
             mv.visitTypeInsn(CHECKCAST, isMap ? "java/util/Map" : "java/lang/Iterable");
             emitter.emitBoxed(params.get(1 - fromIdx).value());
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
             invokeCore(
                     mv,
                     isMap ? "sortedMapFrom" : "sortedSetFrom",
@@ -109,13 +101,10 @@ final class CoreCollectionEmitter {
             } else {
                 mv.visitInsn(ACONST_NULL);
             }
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
             invokeCore(
                     mv,
                     "construct",
-                    "(Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;L"
-                            + RUNTIME
-                            + "ScriptRuntime;)Ljava/lang/Object;");
+                    "(Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;)Ljava/lang/Object;");
         }
         mc.stackKind = PrimitiveKind.NONE;
         calls.finishCallCheck(c.meta());
@@ -226,7 +215,7 @@ final class CoreCollectionEmitter {
         }
     }
 
-    private void emitFrom(MethodEmitContext mc, MethodVisitor mv, String kind, HirExpr fromExpr) {
+    private void emitFrom(MethodVisitor mv, String kind, HirExpr fromExpr) {
         emitter.emitBoxed(fromExpr);
         boolean isMap = "map".equals(kind) || "sortedmap".equals(kind) || "map$reuse".equals(kind);
         mv.visitTypeInsn(CHECKCAST, isMap ? "java/util/Map" : "java/lang/Iterable");
@@ -242,12 +231,10 @@ final class CoreCollectionEmitter {
                     invokeCore(mv, "mapReuseOrCopy", "(Ljava/util/Map;)Ljava/util/Map;");
             case "sortedset" -> {
                 mv.visitInsn(ACONST_NULL);
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
                 invokeCore(mv, "sortedSetFrom", SORTED_SET_FROM_DESC);
             }
             case "sortedmap" -> {
                 mv.visitInsn(ACONST_NULL);
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
                 invokeCore(mv, "sortedMapFrom", SORTED_MAP_FROM_DESC);
             }
             default -> throw new IllegalStateException("Unknown core collection: " + kind);

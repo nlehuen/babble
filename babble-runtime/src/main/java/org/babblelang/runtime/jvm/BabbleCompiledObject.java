@@ -11,7 +11,9 @@ import java.lang.invoke.MethodHandles;
 public interface BabbleCompiledObject {
     BabbleClass $babble$class();
 
-    ScriptRuntime $babble$rt();
+    default ScriptRuntime $babble$rt() {
+        return null;
+    }
 
     Object $babble$field(int index);
 

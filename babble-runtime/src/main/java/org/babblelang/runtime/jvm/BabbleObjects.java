@@ -52,7 +52,8 @@ public final class BabbleObjects {
             return interpreted.runtime();
         }
         if (value instanceof BabbleCompiledObject compiled) {
-            return compiled.$babble$rt();
+            ScriptRuntime rt = compiled.$babble$rt();
+            return rt != null ? rt : ScriptRuntime.current();
         }
         return null;
     }
@@ -236,13 +237,24 @@ public final class BabbleObjects {
         BabbleClass babbleClass = compiled.$babble$class();
         Object ts = methodOrOverload(instance, "toString");
         if (ts instanceof BabbleFunction toString && toString.minArity() == 0) {
+            ScriptRuntime rt = compiled.$babble$rt();
             return String.valueOf(
                     toString.invoke(
-                            instance, compiled.$babble$rt(), Arguments.NONE, null, TO_STRING));
+                            instance,
+                            rt != null ? rt : ScriptRuntime.current(),
+                            Arguments.NONE,
+                            null,
+                            TO_STRING));
         }
         if (ts instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
+            ScriptRuntime rt = compiled.$babble$rt();
             return String.valueOf(
-                    ov.bind(instance).call(compiled.$babble$rt(), Arguments.NONE, null, TO_STRING));
+                    ov.bind(instance)
+                            .call(
+                                    rt != null ? rt : ScriptRuntime.current(),
+                                    Arguments.NONE,
+                                    null,
+                                    TO_STRING));
         }
         if (instance instanceof Enum<?> en) {
             return en.name();

@@ -12,7 +12,6 @@ import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.BabbleObjects;
 import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.Faces;
-import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.babblelang.runtime.jvm.Values;
 
 /**
@@ -177,9 +176,9 @@ public final class JavaLinker {
                             test,
                             MethodHandles.dropArguments(
                                     MethodHandles.dropArguments(
-                                            kindTest, 0, siteParameters.subList(0, 4 + i)),
-                                    5 + i,
-                                    siteParameters.subList(5 + i, siteParameters.size())));
+                                            kindTest, 0, siteParameters.subList(0, 3 + i)),
+                                    4 + i,
+                                    siteParameters.subList(4 + i, siteParameters.size())));
             if (parameter.isPrimitive()) {
                 if (arg == null || arg instanceof JavaObject) {
                     return null;
@@ -206,7 +205,7 @@ public final class JavaLinker {
                 isStatic
                         ? MethodHandles.dropArguments(h, 0, Callable.class)
                         : MethodHandles.filterArguments(h, 0, RECEIVER);
-        h = MethodHandles.dropArguments(h, 1, ScriptRuntime.class, String[].class, CallSite.class);
+        h = MethodHandles.dropArguments(h, 1, String[].class, CallSite.class);
         h = h.asType(type);
         return new MethodHandle[] {test, h};
     }
@@ -271,7 +270,7 @@ public final class JavaLinker {
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object toJava(Class<?> type, Object value) {
-        return Faces.toJava(value, type, null);
+        return Faces.toJava(value, type);
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup

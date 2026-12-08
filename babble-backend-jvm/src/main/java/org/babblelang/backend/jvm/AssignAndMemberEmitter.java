@@ -790,14 +790,11 @@ final class AssignAndMemberEmitter {
             unboxOn(mv, fieldKind);
         } else {
             mv.visitLdcInsn(Type.getType(fieldType));
-            mv.visitVarInsn(ALOAD, c.rtLocal);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     RUNTIME + "Faces",
                     "toJava",
-                    "(Ljava/lang/Object;Ljava/lang/Class;L"
-                            + SCRIPT_RUNTIME
-                            + ";)Ljava/lang/Object;",
+                    "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
                     false);
             if (fieldType != Object.class) {
                 mv.visitTypeInsn(CHECKCAST, Type.getInternalName(fieldType));
@@ -900,14 +897,11 @@ final class AssignAndMemberEmitter {
         mv.visitVarInsn(ALOAD, babbleVal);
         if (!valKind.isPrimitive()) {
             mv.visitLdcInsn(Type.getType(fieldType));
-            mv.visitVarInsn(ALOAD, c.rtLocal);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     RUNTIME + "Faces",
                     "toJava",
-                    "(Ljava/lang/Object;Ljava/lang/Class;L"
-                            + SCRIPT_RUNTIME
-                            + ";)Ljava/lang/Object;",
+                    "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
                     false);
         }
         if (fieldType != Object.class) {
@@ -1163,14 +1157,11 @@ final class AssignAndMemberEmitter {
                         emitter.emitBoxed(c.args().get(i));
                         if (c.componentIsJavaInterface() && c.componentClass() != null) {
                             mv.visitLdcInsn(Type.getType(c.componentClass()));
-                            mv.visitVarInsn(ALOAD, mc.rtLocal);
                             mv.visitMethodInsn(
                                     INVOKESTATIC,
                                     RUNTIME + "Faces",
                                     "toJava",
-                                    "(Ljava/lang/Object;Ljava/lang/Class;L"
-                                            + SCRIPT_RUNTIME
-                                            + ";)Ljava/lang/Object;",
+                                    "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
                                     false);
                         } else {
                             mv.visitMethodInsn(
@@ -1193,15 +1184,12 @@ final class AssignAndMemberEmitter {
                     mv.visitLdcInsn(Type.getObjectType(c.componentInternalName()));
                 }
                 emitter.emitBoxed(c.args().get(0));
-                mv.visitVarInsn(ALOAD, mc.rtLocal);
                 mc.line(ln);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         RUNTIME + "ArraySupport",
                         "from",
-                        "(Ljava/lang/Class;Ljava/lang/Object;L"
-                                + SCRIPT_RUNTIME
-                                + ";)Ljava/lang/Object;",
+                        "(Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;",
                         false);
             }
         }
@@ -1259,14 +1247,11 @@ final class AssignAndMemberEmitter {
                     emitter.emitBoxed(op.args().get(1));
                     if (op.componentClass() != null && op.componentClass().isInterface()) {
                         mv.visitLdcInsn(Type.getType(op.componentClass()));
-                        mv.visitVarInsn(ALOAD, c.rtLocal);
                         mv.visitMethodInsn(
                                 INVOKESTATIC,
                                 RUNTIME + "Faces",
                                 "toJava",
-                                "(Ljava/lang/Object;Ljava/lang/Class;L"
-                                        + SCRIPT_RUNTIME
-                                        + ";)Ljava/lang/Object;",
+                                "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
                                 false);
                     } else {
                         mv.visitMethodInsn(

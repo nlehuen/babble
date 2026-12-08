@@ -278,6 +278,10 @@ public final class JavaTypes {
      *
      * @param description what is being returned from, for the error message
      */
+    public static Object convertResult(Object result, Class<?> type, String description) {
+        return convertResult(result, type, description, ScriptRuntime.current());
+    }
+
     public static Object convertResult(
             Object result, Class<?> type, String description, ScriptRuntime rt) {
         if (type == void.class) {

@@ -17,7 +17,6 @@ import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.runtime.jvm.Arguments;
 import org.babblelang.runtime.jvm.CompiledFunction;
-import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -200,8 +199,7 @@ public class BabbleCompilerTestCase {
                         .orElseThrow()
                         .getValue();
         Assertions.assertEquals(
-                List.of("$babble$class", "$babble$rt", "$babble$class$static", "w", "h"),
-                fieldNames(r));
+                List.of("$babble$class", "$babble$class$static", "w", "h"), fieldNames(r));
         Assertions.assertTrue(
                 methodNames(r).containsAll(List.of("$m$area", "$m$plus", "$m$scale")),
                 methodNames(r).toString());
@@ -233,7 +231,7 @@ public class BabbleCompilerTestCase {
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(
-                List.of("$babble$class", "$babble$rt", "$babble$class$static", "x", "y"),
+                List.of("$babble$class", "$babble$class$static", "x", "y"),
                 fieldNames(point.getValue()));
         Assertions.assertTrue(
                 methodNames(point.getValue())
@@ -263,8 +261,7 @@ public class BabbleCompilerTestCase {
         // BIP061-I2: non-captured immutable def method `next` is hoisted to static final, leaving
         // `$v$start` as the hidden instance field.
         Assertions.assertEquals(
-                List.of("$babble$class", "$babble$rt", "$babble$class$static", "$v$start"),
-                fieldNames(c));
+                List.of("$babble$class", "$babble$class$static", "$v$start"), fieldNames(c));
         assertVerifies(script);
     }
 
@@ -395,7 +392,6 @@ public class BabbleCompilerTestCase {
                         Object.class,
                         CompiledFunction.class,
                         Object.class,
-                        ScriptRuntime.class,
                         Arguments.Binder.class,
                         Object.class,
                         Object.class),
@@ -918,13 +914,13 @@ public class BabbleCompilerTestCase {
                 mainMethods.stream()
                         .anyMatch(m ->
                                 m.endsWith(
-                                        "$fib$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;Lorg/babblelang/runtime/jvm/ScriptRuntime;I)I")),
+                                        "$fib$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;I)I")),
                 mainMethods.toString());
         Assertions.assertTrue(
                 mainMethods.stream()
                         .anyMatch(m ->
                                 m.endsWith(
-                                        "$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;Lorg/babblelang/runtime/jvm/ScriptRuntime;)I")),
+                                        "$spec:(Lorg/babblelang/runtime/jvm/CompiledFunction;Ljava/lang/Object;)I")),
                 mainMethods.toString());
 
         for (String fn : List.of("fn$3$fib$spec", "fn$4$loop$spec")) {
@@ -954,7 +950,6 @@ public class BabbleCompilerTestCase {
         Assertions.assertEquals(
                 List.of(
                         "$babble$class:Lorg/babblelang/runtime/jvm/BabbleClass;",
-                        "$babble$rt:Lorg/babblelang/runtime/jvm/ScriptRuntime;",
                         "$babble$class$static:Lorg/babblelang/runtime/jvm/BabbleClass;",
                         "x:I",
                         "y:I"),
@@ -1706,7 +1701,7 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 pointNode.methods.stream()
                         .anyMatch(m -> m.name.equals("<init>") && m.desc.endsWith(";II)V")),
-                "Expected Point typed <init>(BabbleClass, ScriptRuntime, int, int)V");
+                "Expected Point typed <init>(BabbleClass, int, int)V");
 
         byte[] counterBytes =
                 script.getClasses().entrySet().stream()
@@ -1744,7 +1739,7 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 counterNode.methods.stream()
                         .anyMatch(m -> m.name.equals("<init>") && m.desc.endsWith(";III)V")),
-                "Expected Counter typed <init>(BabbleClass, ScriptRuntime, int, int, int)V");
+                "Expected Counter typed <init>(BabbleClass, int, int, int)V");
     }
 
     @Test
@@ -1834,6 +1829,6 @@ public class BabbleCompilerTestCase {
         Assertions.assertTrue(
                 boxNode.methods.stream()
                         .anyMatch(m -> m.name.equals("<init>") && m.desc.endsWith(";II)V")),
-                "Expected PureBox typed <init>(BabbleClass, ScriptRuntime, int, int)V");
+                "Expected PureBox typed <init>(BabbleClass, int, int)V");
     }
 }

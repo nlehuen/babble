@@ -11,7 +11,6 @@ public interface FunctionBody {
     Object invoke(
             CompiledFunction self,
             Object thiz,
-            ScriptRuntime rt,
             Object[] args,
             String[] names,
             CallSite site);

@@ -191,7 +191,6 @@ final class InterfaceGen {
                                     == anc.signature().parameterKinds().length) {
                         int[] paramSlots = bridgeParamSlots(anc.signature());
                         m.visitVarInsn(ALOAD, 0);
-                        m.visitVarInsn(ALOAD, 1);
                         for (int i = 0; i < anc.signature().parameterKinds().length; i++) {
                             emitter.nominalTypes.emitAdaptBridgeArgAndRef(
                                     m,
@@ -383,7 +382,6 @@ final class InterfaceGen {
             List<HirParam> params = fn.params();
             m.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
             m.visitVarInsn(ALOAD, 0);
-            m.visitVarInsn(ALOAD, 1);
             for (int i = 0; i < ifaceCount; i++) {
                 HirParam param = params.get(i);
                 emitter.nominalTypes.emitAdaptBridgeArgAndRef(
@@ -418,7 +416,6 @@ final class InterfaceGen {
         }
         m.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
         m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
         packBridgeArgsArray(m, sig, paramSlots);
         m.visitInsn(ACONST_NULL);
         emitter.constantPool.emitSyntheticCallSite(m, shape.name() + "." + memberName, ifaceCount);
@@ -426,9 +423,7 @@ final class InterfaceGen {
                 INVOKEVIRTUAL,
                 COMPILED_FUNCTION,
                 "invoke",
-                "(Ljava/lang/Object;L"
-                        + SCRIPT_RUNTIME
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
+                "(Ljava/lang/Object;[Ljava/lang/Object;[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";)Ljava/lang/Object;",
                 false);

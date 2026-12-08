@@ -123,6 +123,10 @@ public final class ArraySupport {
      * Creates an array from explicit {@code elements}, converting Java interface elements if
      * needed.
      */
+    public static Object of(Class<?> componentType, Object[] elements) {
+        return of(componentType, elements, ScriptRuntime.current());
+    }
+
     public static Object of(Class<?> componentType, Object[] elements, ScriptRuntime rt) {
         Object array = newArray(componentType, elements.length);
         for (int i = 0; i < elements.length; i++) {
@@ -148,6 +152,10 @@ public final class ArraySupport {
     /**
      * Copies elements from an array or {@link Iterable} into a new array of {@code componentType}.
      */
+    public static Object from(Class<?> componentType, Object source) {
+        return from(componentType, source, ScriptRuntime.current());
+    }
+
     public static Object from(Class<?> componentType, Object source, ScriptRuntime rt) {
         Object raw = Values.unwrap(source);
         if (raw == null) {
@@ -345,6 +353,10 @@ public final class ArraySupport {
         if (raw instanceof float[] a) return a[index];
         if (raw instanceof char[] a) return a[index];
         return Values.fromJava(((Object[]) raw)[index]);
+    }
+
+    public static Object set(Object array, int index, Object value) {
+        return set(array, index, value, ScriptRuntime.current());
     }
 
     public static Object set(Object array, int index, Object value, ScriptRuntime rt) {

@@ -95,24 +95,18 @@ final class JvmPrimitives {
     static final String BODY_DESCRIPTOR =
             "(L"
                     + COMPILED_FUNCTION
-                    + ";Ljava/lang/Object;L"
-                    + SCRIPT_RUNTIME
-                    + ";[Ljava/lang/Object;[Ljava/lang/String;L"
+                    + ";Ljava/lang/Object;[Ljava/lang/Object;[Ljava/lang/String;L"
                     + CALL_SITE
                     + ";)Ljava/lang/Object;";
     static final String CLASS_BODY_DESCRIPTOR =
             "(L"
                     + BABBLE_CLASS
-                    + ";Ljava/lang/Object;L"
-                    + SCRIPT_RUNTIME
-                    + ";[Ljava/lang/Object;[Ljava/lang/String;L"
+                    + ";Ljava/lang/Object;[Ljava/lang/Object;[Ljava/lang/String;L"
                     + CALL_SITE
                     + ";)Ljava/lang/Object;";
     static final String METHOD_DESCRIPTOR =
             "(L"
                     + COMPILED_METHOD
-                    + ";L"
-                    + SCRIPT_RUNTIME
                     + ";[Ljava/lang/Object;[Ljava/lang/String;L"
                     + CALL_SITE
                     + ";)Ljava/lang/Object;";
@@ -185,8 +179,6 @@ final class JvmPrimitives {
         return "(L"
                 + COMPILED_FUNCTION
                 + ";Ljava/lang/Object;L"
-                + SCRIPT_RUNTIME
-                + ";L"
                 + BINDER
                 + ";"
                 + "Ljava/lang/Object;".repeat(fn.params().size())
@@ -197,8 +189,6 @@ final class JvmPrimitives {
         return "(L"
                 + COMPILED_FUNCTION
                 + ";Ljava/lang/Object;L"
-                + SCRIPT_RUNTIME
-                + ";L"
                 + BINDER
                 + ";"
                 + "Ljava/lang/Object;".repeat(sig.parameterKinds().length)
@@ -209,8 +199,6 @@ final class JvmPrimitives {
         return "(L"
                 + COMPILED_METHOD
                 + ";L"
-                + SCRIPT_RUNTIME
-                + ";L"
                 + BINDER
                 + ";"
                 + "Ljava/lang/Object;".repeat(fn.params().size())
@@ -219,13 +207,7 @@ final class JvmPrimitives {
 
     static String methodDirectDescriptor(LoweringTargets.FunctionSignature sig) {
         StringBuilder sb = new StringBuilder();
-        sb.append("(L")
-                .append(COMPILED_METHOD)
-                .append(";L")
-                .append(SCRIPT_RUNTIME)
-                .append(";L")
-                .append(BINDER)
-                .append(';');
+        sb.append("(L").append(COMPILED_METHOD).append(";L").append(BINDER).append(';');
         for (int i = 0; i < sig.parameterKinds().length; i++) {
             sb.append("Ljava/lang/Object;");
         }
@@ -565,7 +547,7 @@ final class JvmPrimitives {
     static int[] bridgeParamSlots(LoweringTargets.FunctionSignature sig) {
         PrimitiveKind[] kinds = sig.parameterKinds();
         int[] paramSlots = new int[kinds.length];
-        int next = 2;
+        int next = 1;
         for (int i = 0; i < kinds.length; i++) {
             paramSlots[i] = next;
             next += kinds[i].slots();
@@ -577,7 +559,7 @@ final class JvmPrimitives {
         if (!sig.hasOptionalMask()) {
             return -1;
         }
-        int next = 2;
+        int next = 1;
         for (PrimitiveKind pk : sig.parameterKinds()) {
             next += pk.slots();
         }
@@ -774,9 +756,10 @@ final class JvmPrimitives {
             PrimitiveKind fromKind,
             Class<?> retType,
             String description,
-            int rtSlot) {
+            Runnable beforeReturn) {
         if (retType == void.class) {
             m.visitInsn(fromKind.slots() == 2 ? POP2 : POP);
+            beforeReturn.run();
             m.visitInsn(RETURN);
             return;
         }
@@ -786,6 +769,7 @@ final class JvmPrimitives {
                     || (isNumericKind(fromKind)
                             && isNumericKind(retKind)
                             && emitPrimitiveWidening(m, fromKind, retKind))) {
+                beforeReturn.run();
                 m.visitInsn(returnInsn(retKind));
                 return;
             }
@@ -793,68 +777,60 @@ final class JvmPrimitives {
         boxOn(m, fromKind);
         emitPushClassConstant(m, retType);
         ConstantPool.pushString(m, description);
-        m.visitVarInsn(ALOAD, rtSlot);
         m.visitMethodInsn(
                 INVOKESTATIC,
                 JAVA_TYPES,
                 "convertResult",
-                "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;L"
-                        + SCRIPT_RUNTIME
-                        + ";)Ljava/lang/Object;",
+                "(Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Object;",
                 false);
         if (retKind.isPrimitive()) {
-            unboxWrapperAndReturn(m, retKind);
+            unboxWrapperOnStack(m, retKind);
+            beforeReturn.run();
+            m.visitInsn(returnInsn(retKind));
         } else {
             if (retType != Object.class) {
                 m.visitTypeInsn(CHECKCAST, Type.getInternalName(retType));
             }
+            beforeReturn.run();
             m.visitInsn(ARETURN);
         }
     }
 
-    private static void unboxWrapperAndReturn(MethodVisitor m, PrimitiveKind retKind) {
+    private static void unboxWrapperOnStack(MethodVisitor m, PrimitiveKind retKind) {
         switch (retKind) {
             case INT -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Integer");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false);
-                m.visitInsn(IRETURN);
             }
             case DOUBLE -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Double");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Double", "doubleValue", "()D", false);
-                m.visitInsn(DRETURN);
             }
             case BOOL -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Boolean");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Boolean", "booleanValue", "()Z", false);
-                m.visitInsn(IRETURN);
             }
             case LONG -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Long");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Long", "longValue", "()J", false);
-                m.visitInsn(LRETURN);
             }
             case FLOAT -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Float");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Float", "floatValue", "()F", false);
-                m.visitInsn(FRETURN);
             }
             case SHORT -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Short");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Short", "shortValue", "()S", false);
-                m.visitInsn(IRETURN);
             }
             case BYTE -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Byte");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Byte", "byteValue", "()B", false);
-                m.visitInsn(IRETURN);
             }
             case CHAR -> {
                 m.visitTypeInsn(CHECKCAST, "java/lang/Character");
                 m.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Character", "charValue", "()C", false);
-                m.visitInsn(IRETURN);
             }
-            case NONE -> m.visitInsn(ARETURN);
+            case NONE -> {}
         }
     }
 }

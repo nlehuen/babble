@@ -102,8 +102,22 @@ public final class BabbleClass extends BabbleType implements Callable {
     }
 
     public Object construct(ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
-        Object instance = factory != null ? factory.create(this, rt) : null;
-        return body.construct(this, instance, rt, args, names, site);
+        if (rt != null && rt != ScriptRuntime.currentOrNull()) {
+            ScriptRuntime prev = ScriptRuntime.enter(rt);
+            try {
+                Object instance = factory != null ? factory.create(this) : null;
+                return body.construct(this, instance, args, names, site);
+            } finally {
+                ScriptRuntime.restore(prev);
+            }
+        }
+        Object instance = factory != null ? factory.create(this) : null;
+        return body.construct(this, instance, args, names, site);
+    }
+
+    public Object constructWithIndex(
+            int ctorIndex, Object[] args, String[] names, CallSite site) {
+        return constructWithIndex(ctorIndex, ScriptRuntime.currentOrNull(), args, names, site);
     }
 
     public Object constructWithIndex(
@@ -115,8 +129,17 @@ public final class BabbleClass extends BabbleType implements Callable {
                 constructors != null && ctorIndex >= 0 && ctorIndex < constructors.length
                         ? constructors[ctorIndex]
                         : body;
-        Object instance = factory != null ? factory.create(this, rt) : null;
-        return chosen.construct(this, instance, rt, args, names, site);
+        if (rt != null && rt != ScriptRuntime.currentOrNull()) {
+            ScriptRuntime prev = ScriptRuntime.enter(rt);
+            try {
+                Object instance = factory != null ? factory.create(this) : null;
+                return chosen.construct(this, instance, args, names, site);
+            } finally {
+                ScriptRuntime.restore(prev);
+            }
+        }
+        Object instance = factory != null ? factory.create(this) : null;
+        return chosen.construct(this, instance, args, names, site);
     }
 
     private int selectDynamicConstructor(Object[] args, String[] names) {
@@ -161,6 +184,23 @@ public final class BabbleClass extends BabbleType implements Callable {
     }
 
     /** Creates the single instance of an object literal. */
+    public static Object object(
+            ClassShape shape,
+            Namespace closure,
+            Object[] captured,
+            ClassBody body,
+            Object[] interfaces,
+            InstanceFactory factory) {
+        return object(
+                shape,
+                closure,
+                captured,
+                body,
+                interfaces,
+                factory,
+                ScriptRuntime.currentOrNull());
+    }
+
     public static Object object(
             ClassShape shape,
             Namespace closure,

@@ -56,6 +56,10 @@ public final class Classes {
      * Resolves an unshadowed implicit-prelude {@code std/atoms} interface ({@code Closer}, {@code
      * MemoryBuffer}, {@code Allocator}) at runtime ({@code BIP051-D22}).
      */
+    public static Object preludeAtomType(String name, String sourceName) {
+        return preludeAtomType(ScriptRuntime.current(), name, sourceName);
+    }
+
     public static Object preludeAtomType(ScriptRuntime rt, String name, String sourceName) {
         if (rt == null || rt.modules() == null) {
             throw new BabbleException("Cannot resolve prelude type " + name + ": no modules");

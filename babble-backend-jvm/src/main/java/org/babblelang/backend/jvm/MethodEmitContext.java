@@ -71,7 +71,6 @@ final class MethodEmitContext {
 
     MethodVisitor mv;
     int methodOwnerId;
-    int rtLocal;
     int nsLocal;
     int nextLocal;
     int currentLine = -1;
@@ -137,7 +136,6 @@ final class MethodEmitContext {
             MethodVisitor rawMv,
             int ownerId,
             int firstFreeLocal,
-            int rt,
             int ns,
             List<HirVar> captured) {
         this.mv =
@@ -334,7 +332,6 @@ final class MethodEmitContext {
                 };
         this.insnCount = 0;
         this.methodOwnerId = ownerId;
-        this.rtLocal = rt;
         this.nsLocal = ns;
         this.frameNs = ns;
         this.nextLocal = firstFreeLocal;
