@@ -118,8 +118,8 @@ Map snapshotOutputs(File classesDir) {
 
 File classesDir = new File(basedir, "target/classes");
 File srcDir = new File(basedir, "src/main/babble");
-File siblingCls = new File(classesDir, "babble/sibling$ba.class");
-File baseCls = new File(classesDir, "babble/base$ba.class");
+File siblingCls = new File(classesDir, "babble/sibling/SiblingBa.class");
+File baseCls = new File(classesDir, "babble/base/BaseBa.class");
 
 for (int opt = 0; opt <= 2; opt++) {
     // 1. Clean baseline build at -O<opt>

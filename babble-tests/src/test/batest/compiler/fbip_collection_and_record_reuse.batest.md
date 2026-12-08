@@ -302,11 +302,11 @@ assert(f(m.ExtVec(2.0, 3.0)).x == 3.0)
 ```hir
 ;; hir -O0,-O1 fn=f
 fn f (v:obj) -> obj {nothrow unique}
-  (record-new vec_mod$ba$C0$ExtVec (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y))
+  (record-new ExtVec (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y))
 ```
 
 ```hir
 ;; hir -O2 fn=f
 fn f (v:obj) -> obj {nothrow unique}
-  (record-new vec_mod$ba$C0$ExtVec (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y))
+  (record-new ExtVec (+:double (get-field var(v).x) 1.0:double) (get-field var(v).y))
 ```

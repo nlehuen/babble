@@ -157,17 +157,24 @@ final class CribStdlibCatalog {
 
             int lastSlash = internal.lastIndexOf('/');
             String pkgInternal = lastSlash >= 0 ? internal.substring(0, lastSlash) : "";
+            int parentSlash = pkgInternal.lastIndexOf('/');
+            String dirPkgInternal =
+                    (!internal.contains("$ba") && parentSlash >= "babble".length())
+                            ? pkgInternal.substring(0, parentSlash)
+                            : pkgInternal;
             String src = node.sourceFile;
             String display =
                     (src != null && !src.isBlank())
-                            ? (pkgInternal.isEmpty()
+                            ? (dirPkgInternal.isEmpty()
                                     ? src
-                                    : pkgInternal.replace('/', '.') + "." + src)
+                                    : dirPkgInternal.replace('/', '.') + "." + src)
                             : binary;
             String rel =
-                    (src != null && !src.isBlank() && pkgInternal.startsWith("babble/"))
-                            ? pkgInternal.substring("babble/".length()) + "/" + src
-                            : display;
+                    (src != null && !src.isBlank() && dirPkgInternal.startsWith("babble/"))
+                            ? dirPkgInternal.substring("babble/".length()) + "/" + src
+                            : (src != null && !src.isBlank() && "babble".equals(dirPkgInternal)
+                                    ? src
+                                    : display);
             grouped.computeIfAbsent(display, k -> new ArrayList<>()).add(node);
             relByDisplay.putIfAbsent(display, rel);
             binaryToDisplay.put(binary, display);

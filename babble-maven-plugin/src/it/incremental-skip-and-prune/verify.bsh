@@ -29,8 +29,8 @@ if (!logText.contains("Nothing to compile - all Babble classes are up to date"))
     throw new RuntimeException("Second compile did not skip:\n" + logText);
 }
 
-File keepCls = new File(basedir, "target/classes/babble/keep$ba.class");
-File oldCls = new File(basedir, "target/classes/babble/old$ba.class");
+File keepCls = new File(basedir, "target/classes/babble/keep/KeepBa.class");
+File oldCls = new File(basedir, "target/classes/babble/old/OldBa.class");
 if (!keepCls.isFile()) {
     throw new RuntimeException("Missing keep class: " + keepCls);
 }

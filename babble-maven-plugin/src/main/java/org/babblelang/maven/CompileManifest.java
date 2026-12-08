@@ -28,7 +28,7 @@ import org.babblelang.runtime.jvm.ProgramIndex;
  * recompilation ({@code BIP055-D6}, {@code BIP055-I5}).
  */
 final class CompileManifest {
-    static final String SCHEMA_VERSION = "2";
+    static final String SCHEMA_VERSION = "3";
     private static final String SOURCE_PREFIX = "source.";
     private static final String MOD_PREFIX = "mod.";
     private static final String MOD_DISPLAY_SUFFIX = ".display";
@@ -500,7 +500,34 @@ final class CompileManifest {
     static String compilerVersion() {
         Package pkg = CompileManifest.class.getPackage();
         String v = pkg != null ? pkg.getImplementationVersion() : null;
-        return v != null && !v.isBlank() ? v : "dev";
+        String base = v != null && !v.isBlank() ? v : "dev";
+        List<Path> codeLocations = new ArrayList<>();
+        for (Class<?> anchor :
+                List.of(
+                        CompileManifest.class,
+                        org.babblelang.compiler.BabbleCompiler.class,
+                        org.babblelang.backend.jvm.JvmCompiler.class,
+                        org.babblelang.backend.wasm.WasmProgramLinker.class,
+                        ProgramIndex.class)) {
+            var pd = anchor.getProtectionDomain();
+            var cs = pd != null ? pd.getCodeSource() : null;
+            var loc = cs != null ? cs.getLocation() : null;
+            if (loc != null && "file".equals(loc.getProtocol())) {
+                try {
+                    codeLocations.add(Path.of(loc.toURI()));
+                } catch (Exception ignored) {
+                    // Non-file URI: skip location fingerprint.
+                }
+            }
+        }
+        if (codeLocations.isEmpty()) {
+            return base;
+        }
+        try {
+            return base + ":" + ProjectClassLoaderFactory.fingerprintClasspath(codeLocations);
+        } catch (IOException e) {
+            return base;
+        }
     }
 
     private static List<String> splitList(String csv) {

@@ -79,6 +79,16 @@ public class DebugMetadataCoreTestCase {
         Assertions.assertEquals(
                 "org/babblelang/generated/Script$7",
                 DebugIndex.scriptInternalNameOf("org.babblelang.generated.Script$7$C0$Box"));
+        Assertions.assertEquals(
+                "babble/core/vec3/module",
+                DebugIndex.scriptInternalNameOf("babble.core.vec3.Vec3"));
+        Assertions.assertEquals(
+                "babble/core/vec3/module",
+                DebugIndex.scriptInternalNameOf("babble.core.vec3.Vec3Ba"));
+        Assertions.assertEquals(
+                "org/babblelang/generated/script_7/module",
+                DebugIndex.scriptInternalNameOf("org.babblelang.generated.script_7.Box"));
+        Assertions.assertNull(DebugIndex.scriptInternalNameOf("babble.$Implicits"));
         Assertions.assertNull(DebugIndex.scriptInternalNameOf("java.util.ArrayList"));
     }
 

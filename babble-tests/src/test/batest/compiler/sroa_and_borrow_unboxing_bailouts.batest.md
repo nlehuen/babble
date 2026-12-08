@@ -152,8 +152,8 @@ assert(run() == 7.0)
 fn run () -> double {io}
   (def log (jnew StringBuilder))
   (def lm name(m))
-  (def a (get-field (record-new ext_rec$ba$C0$ExtVec 2.0:double 3.0:double).x))
-  (def b (get-field (record-new ext_rec$ba$C0$ExtVec 4.0:double 5.0:double).y))
+  (def a (get-field (record-new ExtVec 2.0:double 3.0:double).x))
+  (def b (get-field (record-new ExtVec 4.0:double 5.0:double).y))
   (call name(assert) (==:bool (jcall StringBuilder.toString var(log)) "M"))
   (+:double var(a) var(b))
 ```

@@ -158,8 +158,8 @@ assert(run(1) == 13.0)
 ```hir
 ;; hir -O0 fn=run
 fn run (n:int) -> double {nothrow unique}
-  (def a (record-new vec_mod$ba$C0$ExtVec 3.0:double 4.0:double))
-  (def b (call-method (record-new vec_mod$ba$C0$ExtVec 1.0:double 2.0:double).neg))
+  (def a (record-new ExtVec 3.0:double 4.0:double))
+  (def b (call-method (record-new ExtVec 1.0:double 2.0:double).neg))
   (def c (call-method var(a).plus var(b)))
   (+:double (+:double (+:double (get-field var(c).x) (get-field var(c).y)) (call-method var(c).mag2)) (proven-convert[double] var(n)))
 ```

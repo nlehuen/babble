@@ -1563,7 +1563,7 @@ final class HirSccpBounds {
         for (org.babblelang.ir.hir.HirFunction fn : module.functions().values()) {
             IntBounds rb = fnReturnBounds.get(fn.id());
             if (rb != null && fn.jvmMethodName() != null) {
-                byJvmMethod.put(fn.jvmMethodName(), rb);
+                byJvmMethod.merge(fn.jvmMethodName(), rb, IntBounds::join);
             }
         }
         Map<String, LoweringTargets.ExportedFunctionTarget> newExports = null;

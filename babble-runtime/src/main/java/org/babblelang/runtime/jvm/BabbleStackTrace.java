@@ -352,15 +352,17 @@ public final class BabbleStackTrace {
     }
 
     /**
-     * Extracts the Babble class/record/interface/object name from a generated JVM class name (e.g.
-     * {@code babble.core.vec3$ba$C0$Vec3} -> {@code Vec3}), or {@code null} for script classes.
+     * Extracts the Babble class/record/interface/enum/object name from a generated JVM class name
+     * (e.g. {@code babble.core.vec3.Vec3} -> {@code Vec3}, {@code babble.pkg.Local$0} -> {@code
+     * Local}), or {@code null} for module/script holder classes ({@code babble.core.vec3.Vec3Ba},
+     * {@code org.babblelang.generated.script_1.ScriptBa}).
      */
     static String extractBabbleTypeName(String className) {
         int search = 0;
         while (search < className.length()) {
             int idx = className.indexOf('$', search);
             if (idx < 0 || idx + 2 >= className.length()) {
-                return null;
+                break;
             }
             char tag = className.charAt(idx + 1);
             if (tag == 'C' || tag == 'I' || tag == 'O') {
@@ -376,7 +378,143 @@ public final class BabbleStackTrace {
             }
             search = idx + 1;
         }
+        if (className.contains("$ba")
+                || className.startsWith("org.babblelang.generated.Script$")
+                || "babble.$Implicits".equals(className)) {
+            return null;
+        }
+        if (className.startsWith("babble.")
+                || className.startsWith("org.babblelang.generated.script_")) {
+            int lastDot = className.lastIndexOf('.');
+            if (lastDot <= 0 || lastDot + 1 >= className.length()) {
+                return null;
+            }
+            String pkg = className.substring(0, lastDot);
+            String simple = className.substring(lastDot + 1);
+            if (isModuleHolderSimpleName(pkg, simple)) {
+                return null;
+            }
+            int dollar = simple.lastIndexOf('$');
+            if (dollar > 0 && isAllDigits(simple, dollar + 1)) {
+                return simple.substring(0, dollar);
+            }
+            return simple;
+        }
         return null;
+    }
+
+    /**
+     * Returns whether {@code simple} is the synthesized module/script holder class of {@code pkg}
+     * ({@code <PascalStem>Ba}, {@code <PascalStem>Ba$}, or {@code ScriptBa}).
+     */
+    public static boolean isModuleHolderSimpleName(String pkg, String simple) {
+        if (simple.endsWith("Ba$")) {
+            return true;
+        }
+        if (pkg.startsWith("org.babblelang.generated.script_")) {
+            return "ScriptBa".equals(simple);
+        }
+        if (!pkg.startsWith("babble.") || !simple.endsWith("Ba")) {
+            return false;
+        }
+        int prevDot = pkg.lastIndexOf('.');
+        String stemSeg = prevDot >= 0 ? pkg.substring(prevDot + 1) : pkg;
+        return simple.equals(holderSimpleNameFromPkgSegment(stemSeg));
+    }
+
+    /**
+     * Deterministically derives {@code <PascalStem>Ba} from a sanitized Java package segment (the
+     * exact function used by {@code BabbleCompiler.holderSimpleNameFromPkgSegment}).
+     */
+    public static String holderSimpleNameFromPkgSegment(String pkgSeg) {
+        String s = pkgSeg;
+        if (s.length() > 1
+                && s.endsWith("_")
+                && isJavaKeywordOrLiteral(s.substring(0, s.length() - 1))) {
+            s = s.substring(0, s.length() - 1);
+        }
+        StringBuilder sb = new StringBuilder(s.length() + 4);
+        boolean capNext = true;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '_') {
+                capNext = true;
+            } else if (capNext) {
+                sb.append(Character.toUpperCase(c));
+                capNext = false;
+            } else {
+                sb.append(c);
+            }
+        }
+        if (sb.isEmpty() || Character.isDigit(sb.charAt(0))) {
+            sb.insert(0, '_');
+        }
+        sb.append("Ba");
+        return sb.toString();
+    }
+
+    /**
+     * Returns whether {@code token} is a Java reserved keyword, boolean/null literal, or {@code _}.
+     */
+    public static boolean isJavaKeywordOrLiteral(String token) {
+        return switch (token) {
+            case "_",
+                    "abstract",
+                    "assert",
+                    "boolean",
+                    "break",
+                    "byte",
+                    "case",
+                    "catch",
+                    "char",
+                    "class",
+                    "const",
+                    "continue",
+                    "default",
+                    "do",
+                    "double",
+                    "else",
+                    "enum",
+                    "extends",
+                    "false",
+                    "final",
+                    "finally",
+                    "float",
+                    "for",
+                    "goto",
+                    "if",
+                    "implements",
+                    "import",
+                    "instanceof",
+                    "int",
+                    "interface",
+                    "long",
+                    "native",
+                    "new",
+                    "null",
+                    "package",
+                    "private",
+                    "protected",
+                    "public",
+                    "return",
+                    "short",
+                    "static",
+                    "strictfp",
+                    "super",
+                    "switch",
+                    "synchronized",
+                    "this",
+                    "throw",
+                    "throws",
+                    "transient",
+                    "true",
+                    "try",
+                    "void",
+                    "volatile",
+                    "while" ->
+                    true;
+            default -> false;
+        };
     }
 
     /** Formats a list of frames as indented {@code " at ..."} lines joined with {@code \n}. */

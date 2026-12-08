@@ -439,7 +439,7 @@ assert(run() == 13.0)
 ```hir
 ;; hir -O0 fn=run
 fn run () -> double {nothrow unique}
-  (def a (get-field (record-new vec_mod$ba$C0$ExtVec 2.0:double 5.0:double).x))
+  (def a (get-field (record-new ExtVec 2.0:double 5.0:double).x))
   (def b (get-field (freeze (record-new Vec3 3.0:double 4.0:double 5.0:double)).y))
   (def h (record-new Holder (core-new list 1:int) 7:int))
   (+:double (+:double var(a) var(b)) (proven-convert[double] (get-field (move var(h)).count)))

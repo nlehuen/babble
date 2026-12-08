@@ -154,13 +154,13 @@ fn capH (h:obj) -> obj {nothrow}
 ```hir
 ;; hir -O0,-O1 fn=toExt
 fn toExt (h:obj) -> obj {nothrow}
-  (record-new ext_rec$ba$C1$ExtHolder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
+  (record-new ExtHolder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=toExt
 fn toExt (h:obj) -> obj {nothrow}
-  (record-new ext_rec$ba$C1$ExtHolder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
+  (record-new ExtHolder (get-field var(h).items) (+:int (get-field var(h).count) 1:int))
 ```
 
 ## FBIP record reuse classRef purity: local alias reuses while mutable alias bails out

@@ -7,7 +7,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
@@ -42,6 +44,19 @@ final class HirDeclLowerer {
 
     // ---------------------------------------------------------------- Pass 1: discovery
 
+    private static final Set<String> RESERVED_HOLDER_METHOD_NAMES =
+            Set.of(
+                    "run",
+                    "getClass",
+                    "notify",
+                    "notifyAll",
+                    "wait",
+                    "clone",
+                    "finalize",
+                    "equals",
+                    "hashCode",
+                    "toString");
+
     void discoverAll() {
         Set<Integer> seenTypes = new HashSet<>();
         Set<Integer> seenCallables = new HashSet<>();
@@ -49,23 +64,73 @@ final class HirDeclLowerer {
             discoverExpr(stmt, seenTypes, seenCallables);
         }
 
+        // Assign 1-to-1 package class names (<pkg>/<Name>, or <pkg>/<Name>$<idx> for local,
+        // anonymous, or duplicate declarations) across all interfaces and classes (BIP065-D7).
+        int lastSlash = builder.className.lastIndexOf('/');
+        String pkgPrefix = lastSlash >= 0 ? builder.className.substring(0, lastSlash + 1) : "";
+        String holderSimple =
+                lastSlash >= 0 ? builder.className.substring(lastSlash + 1) : builder.className;
+        Set<String> usedLowerSimpleNames = new HashSet<>();
+        usedLowerSimpleNames.add(holderSimple.toLowerCase(Locale.ROOT));
+        usedLowerSimpleNames.add("module");
+
+        Map<String, Integer> topLevelTypeCounts = new LinkedHashMap<>();
+        for (int tid : builder.orderedInterfaces) {
+            TypedTypeDecl decl = builder.tree.typeDecl(tid);
+            if (isNamedTopLevelType(decl)) {
+                topLevelTypeCounts.merge(decl.name().toLowerCase(Locale.ROOT), 1, Integer::sum);
+            }
+        }
+        for (int tid : builder.orderedClasses) {
+            TypedTypeDecl decl = builder.tree.typeDecl(tid);
+            if (isNamedTopLevelType(decl)) {
+                topLevelTypeCounts.merge(decl.name().toLowerCase(Locale.ROOT), 1, Integer::sum);
+            }
+        }
+
+        int[] collisionSeq = {0};
+        for (int tid : builder.orderedInterfaces) {
+            TypedTypeDecl decl = builder.tree.typeDecl(tid);
+            ClassShape shape = builder.lowering.shape(tid);
+            if (shape != null) {
+                String jvmName =
+                        assignTypeJvmName(
+                                decl,
+                                pkgPrefix,
+                                topLevelTypeCounts,
+                                usedLowerSimpleNames,
+                                collisionSeq);
+                builder.ownInterfaceJvmNames.put(shape.id(), jvmName);
+                builder.allInterfaceJvmNames.put(shape.id(), jvmName);
+            }
+        }
+        Map<Integer, String> assignedClassNames =
+                new LinkedHashMap<>(builder.orderedClasses.size() * 2);
+        for (int tid : builder.orderedClasses) {
+            TypedTypeDecl decl = builder.tree.typeDecl(tid);
+            ClassShape shape = builder.lowering.shape(tid);
+            String jvmName =
+                    assignTypeJvmName(
+                            decl,
+                            pkgPrefix,
+                            topLevelTypeCounts,
+                            usedLowerSimpleNames,
+                            collisionSeq);
+            assignedClassNames.put(tid, jvmName);
+            if (!decl.isObject() && shape != null && (decl.isStaticTopLevel() || decl.isEnum())) {
+                builder.ownClassJvmNames.put(shape.id(), jvmName);
+                builder.allClassJvmNames.put(shape.id(), jvmName);
+            }
+        }
+
         // Compute compiled JVM names and implemented interfaces for every class/object.
         for (int tid : builder.orderedClasses) {
-
             ClassShape shape = builder.lowering.shape(tid);
             List<Class<?>> javaIfaces = implementableJavaInterfaces(shape);
             List<String> implemented = implementedInterfaces(shape, javaIfaces);
             builder.classJavaInterfaces.put(tid, javaIfaces);
             builder.classImplementedJvm.put(tid, implemented);
-            String preassigned = builder.preassignedClassNames.get(tid);
-            String name =
-                    preassigned != null
-                            ? preassigned
-                            : builder.className
-                                    + "$C"
-                                    + (builder.classCount++)
-                                    + "$"
-                                    + shape.name();
+            String name = assignedClassNames.get(tid);
             builder.compiledClassJvmNames.put(tid, name);
             if (shape != null) {
                 builder.localClassJvmNamesById.put(shape.id(), name);
@@ -75,6 +140,10 @@ final class HirDeclLowerer {
 
         // Assign JVM method names & owning compiled class for every function literal.
         Map<String, Integer> overloadMemberCounters = new LinkedHashMap<>();
+        Map<String, Integer> topOverloadCounters = new LinkedHashMap<>();
+        Set<String> usedHolderMethodSigs = new HashSet<>();
+        usedHolderMethodSigs.add(
+                "run(Lorg/babblelang/runtime/jvm/ScriptRuntime;Lorg/babblelang/runtime/jvm/Namespace;)");
         for (int cid : builder.orderedFunctions) {
             TypedCallable fn = builder.tree.callable(cid);
             int ownerCls = findCompiledMethodOwnerClassId(fn);
@@ -111,13 +180,13 @@ final class HirDeclLowerer {
                         functionLambdaOwnerInterfaces.add(cid);
                     }
                     if (ifaceDefault) {
-                        String m = sanitizeMethodPrefix(fn.memberName());
-                        builder.functionJvmNames.put(
-                                cid, "lambda$default$" + idx + "$" + (m != null ? m : "default"));
+                        String m =
+                                Objects.requireNonNullElse(
+                                        sanitizeMethodPrefix(fn.memberName()), "default");
+                        builder.functionJvmNames.put(cid, "lambda$default$" + idx + "$" + m);
                     } else if (name != null) {
-                        String s = sanitizeMethodPrefix(name);
-                        builder.functionJvmNames.put(
-                                cid, "lambda$fn$" + idx + "$" + (s != null ? s : "fn"));
+                        String s = Objects.requireNonNullElse(sanitizeMethodPrefix(name), "fn");
+                        builder.functionJvmNames.put(cid, "lambda$fn$" + idx + "$" + s);
                     } else {
                         String enclosing = enclosingSymbolName(fn);
                         builder.functionJvmNames.put(
@@ -126,15 +195,142 @@ final class HirDeclLowerer {
                                         ? "lambda$" + enclosing + "$" + idx
                                         : "lambda$" + idx);
                     }
-                } else if (name != null) {
-                    builder.functionJvmNames.put(cid, "fn$" + idx + "$" + name);
+                } else if (name != null && !name.isEmpty()) {
+                    if (fn.enclosingCallableId() <= 0) {
+                        builder.functionJvmNames.put(
+                                cid,
+                                assignTopLevelHolderMethodName(
+                                        fn, name, idx, usedHolderMethodSigs, topOverloadCounters));
+                    } else {
+                        String s = Objects.requireNonNullElse(sanitizeMethodPrefix(name), "fn");
+                        builder.functionJvmNames.put(cid, "lambda$fn$" + idx + "$" + s);
+                    }
                 } else {
                     String enclosing = enclosingSymbolName(fn);
                     builder.functionJvmNames.put(
-                            cid, enclosing != null ? enclosing + "$fn$" + idx : "fn$" + idx);
+                            cid,
+                            enclosing != null
+                                    ? "lambda$" + enclosing + "$" + idx
+                                    : "lambda$" + idx);
                 }
             }
         }
+    }
+
+    private static boolean isNamedTopLevelType(TypedTypeDecl decl) {
+        return (decl.isStaticTopLevel() || decl.isEnum()) && decl.name() != null;
+    }
+
+    private static String assignTypeJvmName(
+            TypedTypeDecl decl,
+            String pkgPrefix,
+            Map<String, Integer> topLevelTypeCounts,
+            Set<String> usedLowerSimpleNames,
+            int[] collisionSeq) {
+        if (isNamedTopLevelType(decl)) {
+            String raw = decl.name();
+            String lower = raw.toLowerCase(Locale.ROOT);
+            if (topLevelTypeCounts.getOrDefault(lower, 0) == 1 && usedLowerSimpleNames.add(lower)) {
+                return pkgPrefix + raw;
+            }
+        }
+        String base = Objects.requireNonNullElse(decl.name(), decl.isObject() ? "object" : "type");
+        while (true) {
+            int seq = collisionSeq[0]++;
+            String candidate = base + "$" + seq;
+            if (usedLowerSimpleNames.add(candidate.toLowerCase(Locale.ROOT))) {
+                return pkgPrefix + candidate;
+            }
+        }
+    }
+
+    private String assignTopLevelHolderMethodName(
+            TypedCallable fn,
+            String name,
+            int idx,
+            Set<String> usedHolderMethodSigs,
+            Map<String, Integer> topOverloadCounters) {
+        if (name.startsWith("$") || RESERVED_HOLDER_METHOD_NAMES.contains(name)) {
+            return "fn$" + idx + "$" + name;
+        }
+        String paramKey = topLevelHolderParamKey(fn);
+        int altIdx = fn.isOverloadAlt() ? topOverloadCounters.merge(name, 1, Integer::sum) - 1 : -1;
+        if (usedHolderMethodSigs.add(name + paramKey)) {
+            return name;
+        }
+        if (altIdx >= 0) {
+            String altName = name + "$" + altIdx;
+            if (usedHolderMethodSigs.add(altName + paramKey)) {
+                return altName;
+            }
+        }
+        String escaped = "fn$" + idx + "$" + name;
+        usedHolderMethodSigs.add(escaped + paramKey);
+        return escaped;
+    }
+
+    private String topLevelHolderParamKey(TypedCallable fn) {
+        List<TypedParam> rawParams = fn.params();
+        int slots = 0;
+        int optionalCount = 0;
+        for (TypedParam p : rawParams) {
+            slots += builder.lowering.bindingKind(p.binding()).slots();
+            if (p.defaultValue() != null) {
+                optionalCount++;
+            }
+        }
+        if (optionalCount > 32) {
+            slots += 2;
+        } else if (optionalCount > 0) {
+            slots += 1;
+        }
+        if (slots > HirFunction.MAX_TYPED_SLOTS || optionalCount > 64) {
+            return "([Ljava/lang/Object;[Ljava/lang/String;Lorg/babblelang/common/CallSite;)";
+        }
+        StringBuilder sb = new StringBuilder("(");
+        int packRestIdx = fn.packRestIndex();
+        for (int i = 0; i < rawParams.size(); i++) {
+            TypedParam p = rawParams.get(i);
+            PrimitiveKind pk = builder.lowering.bindingKind(p.binding());
+            String nominal =
+                    (p.isRest()
+                                    || i == fn.restIndex()
+                                    || i == packRestIdx
+                                    || p.type() instanceof Type.TypeVar)
+                            ? NominalRefTypes.OBJECT_DESC
+                            : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
+            sb.append(resolveHolderParamDesc(nominal));
+        }
+        if (optionalCount > 32) {
+            sb.append('J');
+        } else if (optionalCount > 0) {
+            sb.append('I');
+        }
+        sb.append(')');
+        return sb.toString();
+    }
+
+    private String resolveHolderParamDesc(String desc) {
+        int dims = 0;
+        while (dims < desc.length() && desc.charAt(dims) == '[') {
+            dims++;
+        }
+        String elem = dims > 0 ? desc.substring(dims) : desc;
+        String resolvedElem;
+        if (elem.startsWith(NominalRefTypes.CLASS_PREFIX) && elem.endsWith(";")) {
+            String typeId =
+                    elem.substring(NominalRefTypes.CLASS_PREFIX.length(), elem.length() - 1);
+            String jvm = builder.allClassJvmNames.get(typeId);
+            resolvedElem = jvm != null ? "L" + jvm + ";" : NominalRefTypes.OBJECT_DESC;
+        } else if (elem.startsWith(NominalRefTypes.INTERFACE_PREFIX) && elem.endsWith(";")) {
+            String typeId =
+                    elem.substring(NominalRefTypes.INTERFACE_PREFIX.length(), elem.length() - 1);
+            String jvm = builder.allInterfaceJvmNames.get(typeId);
+            resolvedElem = jvm != null ? "L" + jvm + ";" : NominalRefTypes.OBJECT_DESC;
+        } else {
+            resolvedElem = elem;
+        }
+        return dims > 0 ? "[".repeat(dims) + resolvedElem : resolvedElem;
     }
 
     private boolean isInterfaceDefaultCallable(TypedCallable fn) {
@@ -204,21 +400,10 @@ final class HirDeclLowerer {
             if (decl == null) {
                 return;
             }
-            ClassShape shape = builder.lowering.shape(tid);
             if (decl.isInterface()) {
                 int id = builder.nextOwnerId++;
                 builder.interfaceIds.put(tid, id);
                 builder.orderedInterfaces.add(tid);
-                if (shape != null) {
-                    String jvmName =
-                            builder.className
-                                    + "$I"
-                                    + (builder.interfaceCount++)
-                                    + "$"
-                                    + shape.name();
-                    builder.ownInterfaceJvmNames.put(shape.id(), jvmName);
-                    builder.allInterfaceJvmNames.put(shape.id(), jvmName);
-                }
                 activeTypeDeclStack.push(tid);
                 try {
                     for (TypedExpr stmt : decl.bodyStatements()) {
@@ -239,15 +424,6 @@ final class HirDeclLowerer {
                 int id = builder.nextOwnerId++;
                 builder.classIds.put(tid, id);
                 builder.orderedClasses.add(tid);
-                if (!decl.isObject()
-                        && shape != null
-                        && (decl.isStaticTopLevel() || decl.isEnum())) {
-                    String jvmName =
-                            builder.className + "$C" + (builder.classCount++) + "$" + shape.name();
-                    builder.ownClassJvmNames.put(shape.id(), jvmName);
-                    builder.allClassJvmNames.put(shape.id(), jvmName);
-                    builder.preassignedClassNames.put(tid, jvmName);
-                }
                 activeTypeDeclStack.push(-1);
                 try {
                     for (TypedTypeDecl.TypedEnumConstant c : decl.enumConstants()) {

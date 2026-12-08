@@ -136,8 +136,9 @@ public class BabblecTestCase {
                     jar.getManifest().getMainAttributes().getValue("Main-Class"));
             List<String> names = jar.stream().map(e -> e.getName()).collect(Collectors.toList());
             Assertions.assertTrue(names.contains(ProgramIndex.RESOURCE), names.toString());
-            Assertions.assertTrue(names.contains("babble/main$ba.class"), names.toString());
-            Assertions.assertTrue(names.contains("babble/lib/square$ba.class"), names.toString());
+            Assertions.assertTrue(names.contains("babble/main/MainBa.class"), names.toString());
+            Assertions.assertTrue(
+                    names.contains("babble/lib/square/SquareBa.class"), names.toString());
             Assertions.assertTrue(
                     names.contains("org/babblelang/runtime/jvm/Bootstrap.class"), names.toString());
             for (String name : names) {

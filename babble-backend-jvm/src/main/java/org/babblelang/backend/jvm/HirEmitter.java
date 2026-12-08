@@ -206,6 +206,35 @@ final class HirEmitter {
         ctx.line(lineNumber);
     }
 
+    private record LocalInnerEntry(String internalName, String innerSimple, int access) {}
+
+    private final List<LocalInnerEntry> localInnerClasses = new ArrayList<>();
+
+    void registerLocalInnerClassIfNeeded(ClassWriter writer, String internalName, int access) {
+        int slash = internalName.lastIndexOf('/');
+        String simple = slash >= 0 ? internalName.substring(slash + 1) : internalName;
+        int dollar = simple.lastIndexOf('$');
+        if (dollar <= 0 || dollar + 1 >= simple.length()) {
+            return;
+        }
+        for (int i = dollar + 1; i < simple.length(); i++) {
+            if (!Character.isDigit(simple.charAt(i))) {
+                return;
+            }
+        }
+        String raw = simple.substring(0, dollar);
+        String innerSimple =
+                ("object".equals(raw)
+                                || "class".equals(raw)
+                                || "record".equals(raw)
+                                || "interface".equals(raw))
+                        ? null
+                        : raw;
+        writer.visitOuterClass(className, null, null);
+        writer.visitInnerClass(internalName, null, innerSimple, access);
+        localInnerClasses.add(new LocalInnerEntry(internalName, innerSimple, access));
+    }
+
     /**
      * Generates the script class, JVM interfaces, and compiled Babble classes from {@link #module}.
      */
@@ -218,6 +247,10 @@ final class HirEmitter {
         }
         for (ClassGen gen : classGens.values()) {
             classWriter.visitNestMember(gen.name);
+        }
+        for (LocalInnerEntry inner : localInnerClasses) {
+            classWriter.visitInnerClass(
+                    inner.internalName(), null, inner.innerSimple(), inner.access());
         }
 
         generateRun();

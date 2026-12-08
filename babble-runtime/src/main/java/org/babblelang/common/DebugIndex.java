@@ -366,15 +366,20 @@ public final class DebugIndex {
     }
 
     /**
-     * Derives the owning script class internal name from any Babble script, class, record, object,
-     * or interface class name (e.g. {@code babble.core.math$ba$C0$Vec3} -> {@code
-     * babble/core/math$ba}). Returns {@code null} for non-Babble classes.
+     * Derives the per-module debug sidecar internal resource stem from any Babble module holder,
+     * class, record, enum, object, or interface class name (e.g. {@code babble.core.vec3.Vec3} or
+     * {@code babble.core.vec3.Vec3Ba} -> {@code babble/core/vec3/module}; {@code
+     * org.babblelang.generated.script_7.Box} -> {@code org/babblelang/generated/script_7/module}).
+     * Returns {@code null} for non-Babble classes ({@code BIP065-D7}).
      */
     public static String scriptInternalNameOf(String className) {
         if (className == null || className.isEmpty()) {
             return null;
         }
         String internal = className.replace('.', '/');
+        if ("babble/$Implicits".equals(internal)) {
+            return null;
+        }
         int marker = internal.indexOf("$ba");
         if (marker >= 0) {
             int end = marker + 3;
@@ -387,8 +392,16 @@ public final class DebugIndex {
             int nextDollar = internal.indexOf('$', start);
             return nextDollar >= 0 ? internal.substring(0, nextDollar) : internal;
         }
+        if (internal.startsWith("org/babblelang/generated/script_")) {
+            int slash = internal.lastIndexOf('/');
+            int prefixSlash = "org/babblelang/generated".length();
+            return slash > prefixSlash ? internal.substring(0, slash) + "/module" : internal;
+        }
         if (internal.startsWith("babble/")) {
             int slash = internal.lastIndexOf('/');
+            if (slash > "babble".length()) {
+                return internal.substring(0, slash) + "/module";
+            }
             int dollar = internal.indexOf('$', slash + 1);
             return dollar >= 0 ? internal.substring(0, dollar) : internal;
         }

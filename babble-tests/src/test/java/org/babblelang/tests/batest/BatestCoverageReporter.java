@@ -1224,27 +1224,29 @@ public final class BatestCoverageReporter {
                     label = "MISSING EXECUTION";
                 } else if (!parity) {
                     label = "PARITY MISMATCH";
-                } else if (hasIrErr && interp.passed()) {
+                } else if (hasIrErr && (!hasInterpretOutcomes || interp.passed())) {
                     label = "IR GOLDEN MISMATCH";
-                } else if (!comp.passed()
-                        && interp.passed()
+                } else if (hasCompileOutcomes
+                        && !comp.passed()
+                        && (!hasInterpretOutcomes || interp.passed())
                         && (!hasCompileO0Outcomes || compO0.passed())
                         && (!hasCompileO2Outcomes || compO2.passed())) {
                     label = "COMPILE MISMATCH";
                 } else if (hasCompileO0Outcomes
                         && !compO0.passed()
-                        && interp.passed()
-                        && comp.passed()
+                        && (!hasInterpretOutcomes || interp.passed())
+                        && (!hasCompileOutcomes || comp.passed())
                         && (!hasCompileO2Outcomes || compO2.passed())) {
                     label = "COMPILE -O0 MISMATCH";
                 } else if (hasCompileO2Outcomes
                         && !compO2.passed()
-                        && interp.passed()
-                        && comp.passed()
+                        && (!hasInterpretOutcomes || interp.passed())
+                        && (!hasCompileOutcomes || comp.passed())
                         && (!hasCompileO0Outcomes || compO0.passed())) {
                     label = "COMPILE -O2 MISMATCH";
-                } else if (!interp.passed()
-                        && comp.passed()
+                } else if (hasInterpretOutcomes
+                        && !interp.passed()
+                        && (!hasCompileOutcomes || comp.passed())
                         && (!hasCompileO0Outcomes || compO0.passed())
                         && (!hasCompileO2Outcomes || compO2.passed())) {
                     label = "INTERPRET MISMATCH";
@@ -1984,25 +1986,50 @@ public final class BatestCoverageReporter {
 
             // Read sourcefile elements for exact per-line mi/ci/mb/cb
             NodeList children = pkg.getChildNodes();
+            boolean hasLegacyBaClass = false;
+            if (pkgInternal.startsWith("babble/")) {
+                for (int i = 0; i < children.getLength(); i++) {
+                    if (children.item(i) instanceof Element cEl
+                            && "class".equals(cEl.getTagName())
+                            && cEl.getAttribute("name").contains("$ba")) {
+                        hasLegacyBaClass = true;
+                        break;
+                    }
+                }
+            }
             for (int i = 0; i < children.getLength(); i++) {
                 if (!(children.item(i) instanceof Element el)) {
                     continue;
                 }
                 if ("sourcefile".equals(el.getTagName())) {
                     String srcName = el.getAttribute("name");
+                    String effPkgInternal = pkgInternal;
+                    String effPkgDot = pkgDot;
+                    if (!hasLegacyBaClass
+                            && srcName.endsWith(".ba")
+                            && pkgInternal.startsWith("babble/")) {
+                        int parentSlash = pkgInternal.lastIndexOf('/');
+                        if (parentSlash >= "babble".length()) {
+                            effPkgInternal = pkgInternal.substring(0, parentSlash);
+                            effPkgDot = effPkgInternal.replace('/', '.') + ".";
+                        }
+                    }
                     String baseName =
                             srcName.endsWith(".java")
                                     ? srcName.substring(0, srcName.length() - ".java".length())
                                     : srcName;
-                    String qualified = pkgDot + baseName;
+                    String qualified = effPkgDot + baseName;
                     Scope scope = scopeOf(qualified);
                     if (scope == Scope.EXCLUDED) {
                         continue;
                     }
+                    String finalPkgInternal = effPkgInternal;
                     FileCoverage fc =
                             bySource.computeIfAbsent(
                                     srcName,
-                                    s -> new FileCoverage(qualified, pkgInternal, srcName, scope));
+                                    s ->
+                                            new FileCoverage(
+                                                    qualified, finalPkgInternal, srcName, scope));
                     NodeList sfKids = el.getChildNodes();
                     for (int k = 0; k < sfKids.getLength(); k++) {
                         if (!(sfKids.item(k) instanceof Element child)) {

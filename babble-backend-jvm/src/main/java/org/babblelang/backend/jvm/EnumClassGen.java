@@ -90,6 +90,7 @@ final class EnumClassGen {
                 JAVA_ENUM,
                 ifaces);
         writer.visitNestHost(emitter.className);
+        emitter.registerLocalInnerClassIfNeeded(writer, name, ACC_PUBLIC | ACC_FINAL | ACC_ENUM);
         writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
         emitter.writerClassNames.put(writer, name);
         var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);

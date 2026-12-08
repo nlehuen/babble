@@ -246,8 +246,8 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         Map<String, String> ifaces1 = prog1.get(0).script().interfaceJvmNames();
         Map<String, String> ifaces2 = prog2.get(0).script().interfaceJvmNames();
         Assertions.assertEquals(Set.of("pkg/lib.ba#A", "pkg/lib.ba#B"), ifaces1.keySet());
-        Assertions.assertEquals("babble/pkg/lib$ba$I0$A", ifaces1.get("pkg/lib.ba#A"));
-        Assertions.assertEquals("babble/pkg/lib$ba$I1$B", ifaces1.get("pkg/lib.ba#B"));
+        Assertions.assertEquals("babble/pkg/lib/A", ifaces1.get("pkg/lib.ba#A"));
+        Assertions.assertEquals("babble/pkg/lib/B", ifaces1.get("pkg/lib.ba#B"));
         Assertions.assertEquals(ifaces1, ifaces2);
     }
 
@@ -314,7 +314,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                 scriptInsns.invokeInterfaceTargets().toString());
         String shapeInternal =
                 script.interfaceJvmNames().values().stream()
-                        .filter(n -> n.endsWith("$Shape"))
+                        .filter(n -> n.endsWith("/Shape"))
                         .findFirst()
                         .orElseThrow();
         InsnSummary shapeInsns = inspect(script.getClasses().get(shapeInternal));
@@ -406,7 +406,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         Assertions.assertNotNull(customInstance);
         Class<?>[] customIfaces = userInterfaces(customInstance);
         Assertions.assertEquals(1, customIfaces.length);
-        Assertions.assertTrue(customIfaces[0].getName().contains("$I0$Named"));
+        Assertions.assertEquals("babble.api.Named", customIfaces[0].getName());
 
         BabbleSession session = compilingEngine().newSession();
         session.eval("def Counter = interface ( def next: fn (): int )");
@@ -417,7 +417,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         Assertions.assertEquals(10, res);
         Class<?>[] c1Ifaces = userInterfaces(c1);
         Assertions.assertEquals(1, c1Ifaces.length);
-        Assertions.assertTrue(c1Ifaces[0].getName().contains("$I0$Counter"));
+        Assertions.assertTrue(c1Ifaces[0].getName().endsWith(".Counter"));
     }
 
     @Test

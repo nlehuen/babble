@@ -14,6 +14,11 @@ public interface JvmScriptBackend {
     /** Returns the internal JVM class name for a module key, or a fresh script name if null. */
     String internalNameFor(String moduleKey);
 
+    default String internalNameFor(
+            String moduleKey, org.babblelang.analysis.typed.TypedProgramTree tree) {
+        return internalNameFor(moduleKey);
+    }
+
     /**
      * Emits, verifies (when enabled), and loads JVM bytecode from an already-optimized HIR module.
      */

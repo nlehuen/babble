@@ -135,9 +135,9 @@ top-level:
   (def revInt (fn-ref revInt))
   (def revStr (fn-ref revStr))
   (def m (call name(import) "ext_ops.ba"))
-  (def v (record-new ext_ops$ba$C0$Vec 10:int))
+  (def v (record-new Vec 10:int))
   (call name(assert) (==:bool (get-field (call-method name(v).plus 5:int).x) 15:int))
-  (call name(assert) (==:bool (get-field (call-method name(v).plus (record-new ext_ops$ba$C0$Vec 3:int)).x) 13:int))
+  (call name(assert) (==:bool (get-field (call-method name(v).plus (record-new Vec 3:int)).x) 13:int))
   (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (call-method name(v).inc 2:int 1:int) 13:int)))
   (call name(assert) (==:bool (call-method name(v).tag "v") "v:10"))
   (call name(assert) (==:bool (call-method name(v).sum9 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
@@ -150,10 +150,10 @@ top-level:
   (def revInt (fn-ref revInt))
   (def revStr (fn-ref revStr))
   (def m (call name(import) "ext_ops.ba"))
-  (def v (record-new ext_ops$ba$C0$Vec 10:int))
+  (def v (record-new Vec 10:int))
   (call name(assert) (==:bool (+:int (get-field name(v).x) 5:int) 15:int))
   (call name(assert) (==:bool (block
-        (def o (record-new ext_ops$ba$C0$Vec 3:int))
+        (def o (record-new Vec 3:int))
         (+:int (get-field name(v).x) (get-field var(o).x))) 13:int))
   (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (get-field name(v).x) 3:int) 13:int)))
   (call name(assert) (==:bool (+:obj "v:" (get-field name(v).x)) "v:10"))
@@ -169,11 +169,11 @@ top-level:
   (def m (call name(import) "ext_ops.ba"))
   (block
     (def $cse0 (export name(m).Vec))
-    (def v (record-new ext_ops$ba$C0$Vec 10:int))
+    (def v (record-new Vec 10:int))
     (def $cse1 (get-field name(v).x))
     (call name(assert) (==:bool (+:int var($cse1) 5:int) 15:int))
     (call name(assert) (==:bool (block
-          (def o (record-new ext_ops$ba$C0$Vec 3:int))
+          (def o (record-new Vec 3:int))
           (+:int var($cse1) (get-field var(o).x))) 13:int)))
   (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (get-field name(v).x) 3:int) 13:int)))
   (block
@@ -202,7 +202,7 @@ top-level:
   (def hm (call name(import) "hier_mid.ba"))
   (def lb (call (export name(eo).LateBox)))
   (def Impl (class-ref Impl))
-  (call name(assert) (and (and (and (==:bool (get-field (record-new ext_ops$ba$C0$Vec 7:int).x) 7:int) (==:bool (select name(lb).first) 1:int)) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (direct-new Impl).a2)) 3:int)))
+  (call name(assert) (and (and (and (==:bool (get-field (record-new Vec 7:int).x) 7:int) (==:bool (select name(lb).first) 1:int)) (==:bool (select name(lb).late) 42:int)) (==:bool (call (select (direct-new Impl).a2)) 3:int)))
 ```
 
 ```hir

@@ -40,9 +40,9 @@ assert(dotDiff(Vec3(3.0, 4.0, 5.0), Vec3(1.0, 2.0, 3.0)) == 15.0)
 ```hir
 ;; hir -O0 fn=dotDiff
 fn dotDiff (a:obj, b:obj) -> double {nothrow unique}
-  (def d (record-new vec3_p1$ba$C0$Vec3 (-:double (get-field var(a).x) (get-field var(b).x)) (-:double (get-field var(a).y) (get-field var(b).y)) (-:double (get-field var(a).z) (get-field var(b).z))))
-  (def s (record-new vec3_p1$ba$C0$Vec3 (*:double (get-field var(d).x) 2.0:double) (*:double (get-field var(d).y) 2.0:double) (*:double (get-field var(d).z) 2.0:double)))
-  (set s (record-new vec3_p1$ba$C0$Vec3 (+:double (get-field var(s).x) 1.0:double) (+:double (get-field var(s).y) 1.0:double) (+:double (get-field var(s).z) 1.0:double)))
+  (def d (record-new Vec3 (-:double (get-field var(a).x) (get-field var(b).x)) (-:double (get-field var(a).y) (get-field var(b).y)) (-:double (get-field var(a).z) (get-field var(b).z))))
+  (def s (record-new Vec3 (*:double (get-field var(d).x) 2.0:double) (*:double (get-field var(d).y) 2.0:double) (*:double (get-field var(d).z) 2.0:double)))
+  (set s (record-new Vec3 (+:double (get-field var(s).x) 1.0:double) (+:double (get-field var(s).y) 1.0:double) (+:double (get-field var(s).z) 1.0:double)))
   (+:double (+:double (get-field var(s).x) (get-field var(s).y)) (get-field var(s).z))
 ```
 
@@ -95,7 +95,7 @@ fn Sphere.normal (p:obj) -> obj {nothrow unique}
         (def $sr_$this_1 (-:double (get-field var(p).y) (get-field var(o).y)))
         (def $sr_$this_2 (-:double (get-field var(p).z) (get-field var(o).z)))))
     (def k (get-this-field invRadius))
-    (record-new vec3_p1$ba$C0$Vec3 (*:double var($sr_$this_0) var(k)) (*:double var($sr_$this_1) var(k)) (*:double var($sr_$this_2) var(k))))
+    (record-new Vec3 (*:double var($sr_$this_0) var(k)) (*:double var($sr_$this_1) var(k)) (*:double var($sr_$this_2) var(k))))
 ```
 
 ## Field-receiver classRef forwarding unwraps local $this alias
@@ -122,7 +122,7 @@ fn Light.delta (p:obj, k:double) -> obj {nothrow unique}
         (def $sr_$this_0 (-:double (get-field var($this).x) (get-field var(p).x)))
         (def $sr_$this_1 (-:double (get-field var($this).y) (get-field var(p).y)))
         (def $sr_$this_2 (-:double (get-field var($this).z) (get-field var(p).z)))))
-    (record-new vec3_p1$ba$C0$Vec3 (*:double var($sr_$this_0) var(k)) (*:double var($sr_$this_1) var(k)) (*:double var($sr_$this_2) var(k))))
+    (record-new Vec3 (*:double var($sr_$this_0) var(k)) (*:double var($sr_$this_1) var(k)) (*:double var($sr_$this_2) var(k))))
 ```
 
 ## Multi-hop VarRead and block classRef forwarding into escaping RecordNew
@@ -161,7 +161,7 @@ fn chain (p:obj, k:double) -> obj {nothrow unique}
       (def $sr_b_0 var($sr_c_0))
       (def $sr_b_1 var($sr_c_1))
       (def $sr_b_2 var($sr_c_2))))
-  (record-new vec3_p1$ba$C0$Vec3 (*:double var($sr_b_0) var(k)) (*:double var($sr_b_1) var(k)) (*:double var($sr_b_2) var(k)))
+  (record-new Vec3 (*:double var($sr_b_0) var(k)) (*:double var($sr_b_1) var(k)) (*:double var($sr_b_2) var(k)))
 ```
 
 ```hir
@@ -176,7 +176,7 @@ fn chain (p:obj, k:double) -> obj {nothrow unique}
       (def $sr_b_0 var($sr_c_0))
       (def $sr_b_1 var($sr_c_1))
       (def $sr_b_2 var($sr_c_2))))
-  (record-new vec3_p1$ba$C0$Vec3 (*:double var($sr_b_0) var(k)) (*:double var($sr_b_1) var(k)) (*:double var($sr_b_2) var(k)))
+  (record-new Vec3 (*:double var($sr_b_0) var(k)) (*:double var($sr_b_1) var(k)) (*:double var($sr_b_2) var(k)))
 ```
 
 ## Side-effecting receiver does not duplicate effects when forwarding
@@ -192,7 +192,7 @@ assert(calls == 1 and v == Vec3(4.0, 6.0, 8.0))
 ```hir
 ;; hir -O0 fn=calc
 fn calc (x:double) -> obj {io}
-  (call-method (call-method (call-fn nextVec var(x)).minus (record-new vec3_p1$ba$C0$Vec3 1.0:double 1.0:double 1.0:double)).times 2.0:double)
+  (call-method (call-method (call-fn nextVec var(x)).minus (record-new Vec3 1.0:double 1.0:double 1.0:double)).times 2.0:double)
 ```
 
 ```hir
@@ -207,8 +207,8 @@ fn calc (x:double) -> obj {io}
           (def $sr_o_0 1.0:double)
           (def $sr_o_1 1.0:double)
           (def $sr_o_2 1.0:double))
-        (record-new vec3_p1$ba$C0$Vec3 (-:double (get-field var($this#2).x) var($sr_o_0)) (-:double (get-field var($this#2).y) var($sr_o_1)) (-:double (get-field var($this#2).z) var($sr_o_2)))))
-    (record-new vec3_p1$ba$C0$Vec3 (*:double (get-field var($this#1).x) 2.0:double) (*:double (get-field var($this#1).y) 2.0:double) (*:double (get-field var($this#1).z) 2.0:double)))
+        (record-new Vec3 (-:double (get-field var($this#2).x) var($sr_o_0)) (-:double (get-field var($this#2).y) var($sr_o_1)) (-:double (get-field var($this#2).z) var($sr_o_2)))))
+    (record-new Vec3 (*:double (get-field var($this#1).x) 2.0:double) (*:double (get-field var($this#1).y) 2.0:double) (*:double (get-field var($this#1).z) 2.0:double)))
 ```
 
 ```hir
@@ -221,8 +221,8 @@ fn calc (x:double) -> obj {io}
         (block
           name(Vec3)
           (def $sr_o_2 1.0:double))
-        (record-new vec3_p1$ba$C0$Vec3 (-:double (get-field var($this#2).x) 1.0:double) (-:double (get-field var($this#2).y) 1.0:double) (-:double (get-field var($this#2).z) 1.0:double))))
-    (record-new vec3_p1$ba$C0$Vec3 (*:double (get-field var($this#1).x) 2.0:double) (*:double (get-field var($this#1).y) 2.0:double) (*:double (get-field var($this#1).z) 2.0:double)))
+        (record-new Vec3 (-:double (get-field var($this#2).x) 1.0:double) (-:double (get-field var($this#2).y) 1.0:double) (-:double (get-field var($this#2).z) 1.0:double))))
+    (record-new Vec3 (*:double (get-field var($this#1).x) 2.0:double) (*:double (get-field var($this#1).y) 2.0:double) (*:double (get-field var($this#1).z) 2.0:double)))
 ```
 
 ## Runtime as casts and Java Object boundary checks remain enforced
@@ -255,19 +255,19 @@ assert(pick(false) == 2.0 and pick(true) == 9.0)
 ```hir
 ;; hir -O0 fn=pick
 fn pick (flag:bool) -> double {nothrow unique}
-  (def x (record-new vec3_p1$ba$C0$Vec3 2.0:double 3.0:double 4.0:double))
+  (def x (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (if var(flag) (box (block (set x (box 9.0:double)))))
   (match var(x)
-    (case (record-pat vec3_p1$ba$C0$Vec3 x=(bind v) y=_ z=_) (block var(v)))
+    (case (record-pat Vec3 x=(bind v) y=_ z=_) (block var(v)))
     (case (bind d (is double)) (block var(d))))
 ```
 
 ```hir
 ;; hir -O1,-O2 fn=pick
 fn pick (flag:bool) -> double {nothrow unique}
-  (def x (record-new vec3_p1$ba$C0$Vec3 2.0:double 3.0:double 4.0:double))
+  (def x (record-new Vec3 2.0:double 3.0:double 4.0:double))
   (if var(flag) (box (set x (box 9.0:double))))
   (match var(x)
-    (case (record-pat vec3_p1$ba$C0$Vec3 x=(bind v) y=_ z=_) var(v))
+    (case (record-pat Vec3 x=(bind v) y=_ z=_) var(v))
     (case (bind d (is double)) var(d)))
 ```
