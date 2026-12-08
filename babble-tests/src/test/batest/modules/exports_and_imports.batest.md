@@ -216,6 +216,10 @@ def t = kw.Tag(7)
 assert(m.make(7) == "i:7:s:ok" and t is kw.Tag and kw.sumTags((array of kw.Tag).of(t), t) == 14)
 ```
 
+```stderr
+Warning: Redundant type test: Tag is always Tag
+```
+
 ## Holder name collision (user record Vec3Ba in vec3.ba), sibling local classes, and Object-named top-level functions
 
 ```babble
