@@ -319,7 +319,7 @@ final class TypeHierarchyIndex {
         PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
         String[] paramDescs = new String[params.size()];
         int optBits = 0;
-        int slots = 3; // this, BabbleClass, ScriptRuntime
+        int slots = 2; // this, BabbleClass
         boolean anyCapturedParam = false;
         for (int i = 0; i < params.size(); i++) {
             TypedParam p = params.get(i);
@@ -713,7 +713,7 @@ final class TypeHierarchyIndex {
         }
         PrimitiveKind[] flatKinds = new PrimitiveKind[flatCount];
         String[] flatDescs = new String[flatCount];
-        int slots = 2; // this, ScriptRuntime
+        int slots = 1; // this
         int cursor = 0;
         for (int i = 0; i < params.size(); i++) {
             LoweringTargets.UnboxParamLayout layout = layouts[i];

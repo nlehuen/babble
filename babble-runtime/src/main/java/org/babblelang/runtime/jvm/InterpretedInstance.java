@@ -19,6 +19,10 @@ public final class InterpretedInstance implements DynamicInstance {
     private volatile Object face;
     private volatile boolean initializing = true;
 
+    public InterpretedInstance(BabbleClass babbleClass) {
+        this(babbleClass, ScriptRuntime.current());
+    }
+
     public InterpretedInstance(BabbleClass babbleClass, ScriptRuntime runtime) {
         this.babbleClass = babbleClass;
         this.values = new Object[babbleClass.shape().memberCount()];

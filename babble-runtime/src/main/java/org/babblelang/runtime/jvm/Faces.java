@@ -134,9 +134,11 @@ public final class Faces {
             throw new BabbleException(
                     sam.description + " takes " + passed + " arguments, function takes " + takes);
         }
+        ScriptRuntime resolvedRt = rt != null ? rt : ScriptRuntime.current();
         if (sam.factory != null) {
             try {
-                return sam.factory.invokeExact(new SamInvoker(callable, sam, paramDescriptors, rt));
+                return sam.factory.invokeExact(
+                        new SamInvoker(callable, sam, paramDescriptors, resolvedRt));
             } catch (RuntimeException | Error e) {
                 throw e;
             } catch (Throwable t) {
@@ -156,7 +158,7 @@ public final class Faces {
         return Proxy.newProxyInstance(
                 loader(proxyInterfaces),
                 proxyInterfaces,
-                new FunctionHandler(callable, sam, paramDescriptors, rt));
+                new FunctionHandler(callable, sam, paramDescriptors, resolvedRt));
     }
 
     private static List<Class<?>> normalizeMarkers(Class<?> samType, Class<?>[] markers) {
@@ -402,13 +404,23 @@ public final class Faces {
                 args[args.length - 1] =
                         Spreads.packedRest(ArgumentsView.fromArray(args[args.length - 1]));
             }
-            Object result = callable.call(rt, args, null, sam.site);
-            return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+            boolean entered = ScriptRuntime.enterIfAbsent(rt);
+            try {
+                Object result = callable.call(rt, args, null, sam.site);
+                return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+            } finally {
+                ScriptRuntime.exitIfEntered(entered);
+            }
         }
 
         Object invoke0() {
-            Object result = callable.call(rt, Arguments.NONE, null, sam.site);
-            return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+            boolean entered = ScriptRuntime.enterIfAbsent(rt);
+            try {
+                Object result = callable.call(rt, Arguments.NONE, null, sam.site);
+                return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+            } finally {
+                ScriptRuntime.exitIfEntered(entered);
+            }
         }
 
         Object invoke1(Object a0) {
@@ -619,6 +631,10 @@ public final class Faces {
      * instance becomes its face, and a Babble function becomes an implementation of an expected
      * functional interface.
      */
+    public static Object toJava(Object value, Class<?> type) {
+        return toJava(value, type, ScriptRuntime.current());
+    }
+
     public static Object toJava(Object value, Class<?> type, ScriptRuntime rt) {
         if (value instanceof JavaValue wrapper) {
             return wrapper.javaValue();
@@ -635,12 +651,20 @@ public final class Faces {
         return value;
     }
 
+    public static Object[] toJava(Object[] values, Class<?>[] types) {
+        return toJava(values, types, ScriptRuntime.current());
+    }
+
     public static Object[] toJava(Object[] values, Class<?>[] types, ScriptRuntime rt) {
         Object[] result = new Object[values.length];
         for (int i = 0; i < values.length; i++) {
             result[i] = toJava(values[i], types[i], rt);
         }
         return result;
+    }
+
+    public static Object toJavaSam(Object value, Class<?> samInterface, Class<?>[] markers) {
+        return toJavaSam(value, samInterface, markers, null, ScriptRuntime.current());
     }
 
     /**
@@ -650,6 +674,12 @@ public final class Faces {
     public static Object toJavaSam(
             Object value, Class<?> samInterface, Class<?>[] markers, ScriptRuntime rt) {
         return toJavaSam(value, samInterface, markers, null, rt);
+    }
+
+    public static Object toJavaSam(
+            Object value, Class<?> samInterface, Class<?>[] markers, String[] paramDescriptors) {
+        return toJavaSam(
+                value, samInterface, markers, paramDescriptors, ScriptRuntime.current());
     }
 
     /**
@@ -668,6 +698,10 @@ public final class Faces {
         return value;
     }
 
+    public static Object toJavaSamByName(Object value, String samName, String[] markerNames) {
+        return toJavaSamByName(value, samName, markerNames, null, ScriptRuntime.current());
+    }
+
     /**
      * Name-based {@link #toJavaSam} for non-public Java interfaces where {@code LDC} cannot
      * reference the class.
@@ -675,6 +709,12 @@ public final class Faces {
     public static Object toJavaSamByName(
             Object value, String samName, String[] markerNames, ScriptRuntime rt) {
         return toJavaSamByName(value, samName, markerNames, null, rt);
+    }
+
+    public static Object toJavaSamByName(
+            Object value, String samName, String[] markerNames, String[] paramDescriptors) {
+        return toJavaSamByName(
+                value, samName, markerNames, paramDescriptors, ScriptRuntime.current());
     }
 
     /** Name-based {@link #toJavaSam} with inbound Babble parameter type checks ({@code BIP032}). */
@@ -744,24 +784,29 @@ public final class Faces {
                                         ArgumentsView.fromArray(babble[babble.length - 1]));
                     }
                     ScriptRuntime rt = BabbleObjects.runtime(instance);
-                    Object result =
-                            selected instanceof BabbleFunction bf
-                                    ? bf.invoke(
-                                            instance,
-                                            rt,
-                                            babble,
-                                            null,
-                                            site(method.getName(), babble.length))
-                                    : selected.call(
-                                            rt,
-                                            babble,
-                                            null,
-                                            site(method.getName(), babble.length));
-                    return JavaTypes.convertResult(
-                            result,
-                            method.getReturnType(),
-                            BabbleObjects.babbleClass(instance).name() + "." + method.getName(),
-                            rt);
+                    boolean entered = ScriptRuntime.enterIfAbsent(rt);
+                    try {
+                        Object result =
+                                selected instanceof BabbleFunction bf
+                                        ? bf.invoke(
+                                                instance,
+                                                rt,
+                                                babble,
+                                                null,
+                                                site(method.getName(), babble.length))
+                                        : selected.call(
+                                                rt,
+                                                babble,
+                                                null,
+                                                site(method.getName(), babble.length));
+                        return JavaTypes.convertResult(
+                                result,
+                                method.getReturnType(),
+                                BabbleObjects.babbleClass(instance).name() + "." + method.getName(),
+                                rt);
+                    } finally {
+                        ScriptRuntime.exitIfEntered(entered);
+                    }
                 }
             } else if (member instanceof BabbleFunction function
                     && (!method.isDefault()
@@ -778,14 +823,23 @@ public final class Faces {
                             Spreads.packedRest(ArgumentsView.fromArray(babble[babble.length - 1]));
                 }
                 ScriptRuntime rt = BabbleObjects.runtime(instance);
-                Object result =
-                        function.invoke(
-                                instance, rt, babble, null, site(method.getName(), babble.length));
-                return JavaTypes.convertResult(
-                        result,
-                        method.getReturnType(),
-                        BabbleObjects.babbleClass(instance).name() + "." + method.getName(),
-                        rt);
+                boolean entered = ScriptRuntime.enterIfAbsent(rt);
+                try {
+                    Object result =
+                            function.invoke(
+                                    instance,
+                                    rt,
+                                    babble,
+                                    null,
+                                    site(method.getName(), babble.length));
+                    return JavaTypes.convertResult(
+                            result,
+                            method.getReturnType(),
+                            BabbleObjects.babbleClass(instance).name() + "." + method.getName(),
+                            rt);
+                } finally {
+                    ScriptRuntime.exitIfEntered(entered);
+                }
             }
             return invokeDefault(proxy, method, args);
         }
@@ -836,8 +890,13 @@ public final class Faces {
                     babble[babble.length - 1] =
                             Spreads.packedRest(ArgumentsView.fromArray(babble[babble.length - 1]));
                 }
-                Object result = callable.call(rt, babble, null, sam.site);
-                return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+                boolean entered = ScriptRuntime.enterIfAbsent(rt);
+                try {
+                    Object result = callable.call(rt, babble, null, sam.site);
+                    return JavaTypes.convertResult(result, sam.returnType, sam.description, rt);
+                } finally {
+                    ScriptRuntime.exitIfEntered(entered);
+                }
             }
             return invokeDefault(proxy, called, args);
         }

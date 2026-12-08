@@ -14,7 +14,7 @@ public final class EnumRuntime {
 
     /** Singleton {@link ClassBody} that rejects direct construction of a Babble {@code enum}. */
     public static final ClassBody CANNOT_INSTANTIATE =
-            (bc, inst, rt, args, names, site) -> {
+            (bc, inst, args, names, site) -> {
                 throw cannotInstantiate(bc.name());
             };
 

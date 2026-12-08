@@ -77,7 +77,7 @@ public class PrintFunction implements Callable {
 
     private static Appendable resolveOutput(ScriptRuntime rt, boolean redirected, Object to) {
         if (!redirected) {
-            return rt.writer();
+            return (rt != null ? rt : ScriptRuntime.current()).writer();
         }
         if (Values.unwrap(to) instanceof Appendable appendable) {
             return appendable;

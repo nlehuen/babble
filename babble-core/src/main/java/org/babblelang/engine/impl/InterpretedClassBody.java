@@ -54,12 +54,18 @@ final class InterpretedClassBody implements ClassBody {
     public Object construct(
             BabbleClass babbleClass,
             Object instance,
-            ScriptRuntime rt,
             Object[] args,
             String[] names,
             CallSite site) {
         return constructAt(
-                babbleClass, (InterpretedInstance) instance, 0, rt, args, names, site, true);
+                babbleClass,
+                (InterpretedInstance) instance,
+                0,
+                ScriptRuntime.current(),
+                args,
+                names,
+                site,
+                true);
     }
 
     Object constructAt(

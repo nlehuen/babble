@@ -125,6 +125,11 @@ public final class Spreads {
      * callables via SAM+markers.
      */
     public static Iterable<?> asIterable(
+            Object source, Class<?> samInterface, Class<?>[] markers) {
+        return asIterable(source, samInterface, markers, ScriptRuntime.current());
+    }
+
+    public static Iterable<?> asIterable(
             Object source, Class<?> samInterface, Class<?>[] markers, ScriptRuntime rt) {
         Iterable<?> base = asIterable(source);
         return samInterface == null
@@ -136,6 +141,11 @@ public final class Spreads {
      * Name-based {@link #asIterable(Object, Class, Class[], ScriptRuntime)} for non-public Java
      * interfaces.
      */
+    public static Iterable<?> asIterableByName(
+            Object source, String samName, String[] markerNames) {
+        return asIterableByName(source, samName, markerNames, ScriptRuntime.current());
+    }
+
     public static Iterable<?> asIterableByName(
             Object source, String samName, String[] markerNames, ScriptRuntime rt) {
         Class<?> sam = loadClass(samName);
@@ -156,6 +166,11 @@ public final class Spreads {
      * Adapts an {@link Iterable} or JVM array to a {@link List}, eagerly adapting callable elements
      * to {@code samInterface} (+ optional {@code markers}) when {@code samInterface != null}.
      */
+    public static List<?> asList(
+            Object source, boolean borrowed, Class<?> samInterface, Class<?>[] markers) {
+        return asList(source, borrowed, samInterface, markers, ScriptRuntime.current());
+    }
+
     public static List<?> asList(
             Object source,
             boolean borrowed,
@@ -192,6 +207,11 @@ public final class Spreads {
      * Java interfaces.
      */
     public static List<?> asListByName(
+            Object source, boolean borrowed, String samName, String[] markerNames) {
+        return asListByName(source, borrowed, samName, markerNames, ScriptRuntime.current());
+    }
+
+    public static List<?> asListByName(
             Object source,
             boolean borrowed,
             String samName,
@@ -206,7 +226,7 @@ public final class Spreads {
      * {@link Faces#toJava} otherwise.
      */
     public static Object asArray(Object source, Class<?> componentType) {
-        return asArray(source, componentType, null, null, null);
+        return asArray(source, componentType, null, null, ScriptRuntime.current());
     }
 
     /**
@@ -216,6 +236,11 @@ public final class Spreads {
      */
     public static Object asArray(Object source, Class<?> componentType, ScriptRuntime rt) {
         return asArray(source, componentType, null, null, rt);
+    }
+
+    public static Object asArray(
+            Object source, Class<?> componentType, Class<?> samInterface, Class<?>[] markers) {
+        return asArray(source, componentType, samInterface, markers, ScriptRuntime.current());
     }
 
     /**
@@ -279,6 +304,12 @@ public final class Spreads {
      * interfaces.
      */
     public static Object asArrayByName(
+            Object source, Class<?> componentType, String samName, String[] markerNames) {
+        return asArrayByName(
+                source, componentType, samName, markerNames, ScriptRuntime.current());
+    }
+
+    public static Object asArrayByName(
             Object source,
             Class<?> componentType,
             String samName,
@@ -288,6 +319,12 @@ public final class Spreads {
     }
 
     /** Name-based {@link #asArrayByName} when {@code componentType} itself is non-public. */
+    public static Object asArrayByNames(
+            Object source, String componentName, String samName, String[] markerNames) {
+        return asArrayByNames(
+                source, componentName, samName, markerNames, ScriptRuntime.current());
+    }
+
     public static Object asArrayByNames(
             Object source,
             String componentName,

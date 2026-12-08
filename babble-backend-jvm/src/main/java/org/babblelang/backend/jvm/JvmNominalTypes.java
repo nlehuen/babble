@@ -20,13 +20,10 @@ import org.objectweb.asm.MethodVisitor;
  * BIP061-D7}).
  */
 final class JvmNominalTypes {
-    private static final String FN_SPEC_PREFIX =
-            "(L" + COMPILED_FUNCTION + ";Ljava/lang/Object;L" + SCRIPT_RUNTIME + ";";
-    private static final String METHOD_SPEC_PREFIX =
-            "(L" + COMPILED_METHOD + ";L" + SCRIPT_RUNTIME + ";";
-    private static final String FAST_FACTORY_PREFIX =
-            "(L" + BABBLE_CLASS + ";L" + SCRIPT_RUNTIME + ";";
-    private static final String BRIDGE_PREFIX = "(L" + SCRIPT_RUNTIME + ";";
+    private static final String FN_SPEC_PREFIX = "(L" + COMPILED_FUNCTION + ";Ljava/lang/Object;";
+    private static final String METHOD_SPEC_PREFIX = "(L" + COMPILED_METHOD + ";";
+    private static final String FAST_FACTORY_PREFIX = "(L" + BABBLE_CLASS + ";";
+    private static final String BRIDGE_PREFIX = "(";
 
     private final Map<String, String> allClassJvmNames;
     private final Map<String, String> allInterfaceJvmNames;

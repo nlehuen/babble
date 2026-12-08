@@ -94,6 +94,7 @@ final class EnumClassGen {
         typeIdAnn.visit("value", shape.id());
         typeIdAnn.visitEnd();
 
+        boolean hasRtField = !gen.javaInterfaces.isEmpty();
         // BabbleObjects compiled-instance hooks + singleton BabbleClass cache.
         writer.visitField(
                         ACC_PUBLIC | ACC_SYNTHETIC,
@@ -102,13 +103,15 @@ final class EnumClassGen {
                         null,
                         null)
                 .visitEnd();
-        writer.visitField(
-                        ACC_PUBLIC | ACC_SYNTHETIC,
-                        "$babble$rt",
-                        "L" + SCRIPT_RUNTIME + ";",
-                        null,
-                        null)
-                .visitEnd();
+        if (hasRtField) {
+            writer.visitField(
+                            ACC_PUBLIC | ACC_SYNTHETIC,
+                            "$babble$rt",
+                            "L" + SCRIPT_RUNTIME + ";",
+                            null,
+                            null)
+                    .visitEnd();
+        }
         writer.visitField(
                         ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
                         "$babble$class$static",
@@ -161,9 +164,9 @@ final class EnumClassGen {
         if (hasValue) {
             emitFromValue(writer, name, selfDesc, info, allConst, valKind, valDesc);
         }
-        emitBindRuntime(writer, name, selfDesc, info, hasValue);
+        emitBindRuntime(writer, name, selfDesc, info, hasValue, hasRtField);
 
-        if (!gen.javaInterfaces.isEmpty()) {
+        if (hasRtField) {
             MethodVisitor lookupMv =
                     writer.visitMethod(
                             ACC_PUBLIC | ACC_SYNTHETIC,
@@ -184,7 +187,7 @@ final class EnumClassGen {
         }
 
         emitBabbleFieldHooks(gen, writer, name, shape, hasValue, valKind, valDesc);
-        ClassGen.emitCompiledObjectFieldGetters(writer, name);
+        ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(writer, name, hasRtField);
         gen.emitMethodAccessors();
         if (shape.memberIndex("toString") >= 0) {
             gen.emitToStringMethod();
@@ -599,36 +602,57 @@ final class EnumClassGen {
     }
 
     private static void emitBindRuntime(
-            ClassWriter writer, String name, String selfDesc, HirEnumInfo info, boolean hasValue) {
+            ClassWriter writer,
+            String name,
+            String selfDesc,
+            HirEnumInfo info,
+            boolean hasValue,
+            boolean hasRtField) {
         MethodVisitor m =
                 writer.visitMethod(
                         ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC,
                         "$bindRuntime",
-                        "(L" + BABBLE_CLASS + ";L" + SCRIPT_RUNTIME + ";)V",
+                        "(L" + BABBLE_CLASS + ";)V",
                         null,
                         null);
         m.visitCode();
-        // Attach $babble$class and $babble$rt to every canonical enum constant.
+        int arrSlot = 1;
+        int idxSlot = 2;
+        int rtSlot = hasRtField ? 3 : -1;
+        if (hasRtField) {
+            m.visitMethodInsn(
+                    INVOKESTATIC,
+                    SCRIPT_RUNTIME,
+                    "current",
+                    "()L" + SCRIPT_RUNTIME + ";",
+                    false);
+            m.visitVarInsn(ASTORE, rtSlot);
+        }
+        // Attach $babble$class (and $babble$rt when implementing Java interfaces) to constants.
         m.visitFieldInsn(GETSTATIC, name, "$VALUES", "[" + selfDesc);
-        m.visitVarInsn(ASTORE, 2);
+        m.visitVarInsn(ASTORE, arrSlot);
         m.visitInsn(ICONST_0);
-        m.visitVarInsn(ISTORE, 3);
+        m.visitVarInsn(ISTORE, idxSlot);
         Label loop = new Label();
         Label done = new Label();
         m.visitLabel(loop);
-        m.visitVarInsn(ILOAD, 3);
-        m.visitVarInsn(ALOAD, 2);
+        m.visitVarInsn(ILOAD, idxSlot);
+        m.visitVarInsn(ALOAD, arrSlot);
         m.visitInsn(ARRAYLENGTH);
         m.visitJumpInsn(IF_ICMPGE, done);
-        m.visitVarInsn(ALOAD, 2);
-        m.visitVarInsn(ILOAD, 3);
+        m.visitVarInsn(ALOAD, arrSlot);
+        m.visitVarInsn(ILOAD, idxSlot);
         m.visitInsn(AALOAD);
-        m.visitInsn(DUP);
+        if (hasRtField) {
+            m.visitInsn(DUP);
+        }
         m.visitVarInsn(ALOAD, 0);
         m.visitFieldInsn(PUTFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-        m.visitVarInsn(ALOAD, 1);
-        m.visitFieldInsn(PUTFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-        m.visitIincInsn(3, 1);
+        if (hasRtField) {
+            m.visitVarInsn(ALOAD, rtSlot);
+            m.visitFieldInsn(PUTFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+        }
+        m.visitIincInsn(idxSlot, 1);
         m.visitJumpInsn(GOTO, loop);
         m.visitLabel(done);
 

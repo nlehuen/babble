@@ -196,12 +196,12 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
             for (int k = 0; k < ctorCount; k++) {
                 final int idx = k;
                 ctors[k] =
-                        (bc, inst, rt, args, names, site) ->
+                        (bc, inst, args, names, site) ->
                                 body.constructAt(
                                         bc,
                                         (InterpretedInstance) inst,
                                         idx,
-                                        rt,
+                                        runtime,
                                         args,
                                         names,
                                         site,

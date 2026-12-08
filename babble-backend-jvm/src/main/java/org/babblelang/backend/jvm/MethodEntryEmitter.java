@@ -4,7 +4,6 @@ import static org.babblelang.backend.jvm.HirEmitter.ARGS;
 import static org.babblelang.backend.jvm.HirEmitter.BINDER_LOCAL;
 import static org.babblelang.backend.jvm.HirEmitter.FIRST_PARAMETER;
 import static org.babblelang.backend.jvm.HirEmitter.FN_NS;
-import static org.babblelang.backend.jvm.HirEmitter.FN_RT;
 import static org.babblelang.backend.jvm.HirEmitter.INSTANCE;
 import static org.babblelang.backend.jvm.HirEmitter.NAMES;
 import static org.babblelang.backend.jvm.HirEmitter.SELF;
@@ -112,7 +111,6 @@ final class MethodEntryEmitter {
         emitter.emitBoxed(c.callee());
         mv.visitTypeInsn(CHECKCAST, BABBLE_CLASS);
         ConstantPool.pushInt(mv, c.constructorIndex());
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         if (c.binding() != null) {
             emitter.calls.emitBoundArgumentsArray(CallEmitter.callArgExprs(c.args()), c.binding());
             mv.visitInsn(ACONST_NULL);
@@ -131,11 +129,7 @@ final class MethodEntryEmitter {
                 INVOKEVIRTUAL,
                 BABBLE_CLASS,
                 "constructWithIndex",
-                "(IL"
-                        + SCRIPT_RUNTIME
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                        + CALL_SITE
-                        + ";)Ljava/lang/Object;",
+                "(I[Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;",
                 false);
         mc.stackKind = PrimitiveKind.NONE;
         emitter.calls.finishCallCheck(c.meta());
@@ -189,7 +183,6 @@ final class MethodEntryEmitter {
                 method,
                 BODY_DESCRIPTOR,
                 FN_NS + 1,
-                FN_RT,
                 FN_NS,
                 fn.capturedVars());
         emitter.frameVars.loadCapturedCells(COMPILED_FUNCTION);
@@ -285,7 +278,6 @@ final class MethodEntryEmitter {
 
         mv.visitVarInsn(ALOAD, 0);
         mv.visitVarInsn(ALOAD, 1);
-        mv.visitVarInsn(ALOAD, FN_RT);
         String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(fn);
         for (int i = 0; i < count; i++) {
             PrimitiveKind pk = params.get(i).kind();
@@ -306,7 +298,7 @@ final class MethodEntryEmitter {
 
     private void generateFunctionSpec(HirFunction fn, String method) {
         int[] paramSlots = new int[fn.params().size()];
-        int nextParam = 3;
+        int nextParam = 2;
         for (int i = 0; i < fn.params().size(); i++) {
             paramSlots[i] = nextParam;
             nextParam += fn.params().get(i).kind().slots();
@@ -320,7 +312,6 @@ final class MethodEntryEmitter {
                 method + "$spec",
                 emitter.nominalTypes.functionSpecDescriptor(fn),
                 nsSlot + 1,
-                FN_RT,
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
@@ -378,7 +369,6 @@ final class MethodEntryEmitter {
         m.visitVarInsn(ASTORE, binder);
         m.visitVarInsn(ALOAD, 0);
         m.visitVarInsn(ALOAD, 1);
-        m.visitVarInsn(ALOAD, FN_RT);
         m.visitVarInsn(ALOAD, binder);
         for (int i = 0; i < count; i++) {
             m.visitVarInsn(ALOAD, binder);
@@ -405,8 +395,6 @@ final class MethodEntryEmitter {
         String sam =
                 "(Ljava/lang/Object;L"
                         + COMPILED_METHOD
-                        + ";L"
-                        + SCRIPT_RUNTIME
                         + ";[Ljava/lang/Object;[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";)Ljava/lang/Object;";
@@ -415,8 +403,6 @@ final class MethodEntryEmitter {
                         + gen.name
                         + ";L"
                         + COMPILED_METHOD
-                        + ";L"
-                        + SCRIPT_RUNTIME
                         + ";[Ljava/lang/Object;[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";)Ljava/lang/Object;";
@@ -578,7 +564,6 @@ final class MethodEntryEmitter {
                 method,
                 METHOD_DESCRIPTOR,
                 FN_NS + 1,
-                FN_RT,
                 FN_NS,
                 fn.capturedVars());
         emitter.ctx.selfLocal = 1;
@@ -597,7 +582,7 @@ final class MethodEntryEmitter {
 
     private void generateMethodSpec(HirFunction fn, ClassGen gen, String method) {
         int[] paramSlots = new int[fn.params().size()];
-        int nextParam = 3;
+        int nextParam = 2;
         for (int i = 0; i < fn.params().size(); i++) {
             paramSlots[i] = nextParam;
             nextParam += fn.params().get(i).kind().slots();
@@ -611,7 +596,6 @@ final class MethodEntryEmitter {
                 method + "$spec",
                 emitter.nominalTypes.methodSpecDescriptor(fn),
                 nsSlot + 1,
-                FN_RT,
                 nsSlot,
                 fn.capturedVars());
         emitter.ctx.methodReturnKind = fn.returnKind();
@@ -897,7 +881,7 @@ final class MethodEntryEmitter {
         int count = params.size();
         String[] paramNames = ctor.paramNames();
         int kwStart = ctor.keywordOnlyStart();
-        int nextSlot = FN_NS; // 6: after SELF(0), INSTANCE(1), FN_RT(2), ARGS(3), NAMES(4), CS(5)
+        int nextSlot = FN_NS; // 5: after SELF(0), INSTANCE(1), ARGS(2), NAMES(3), CS(4)
         int binder = nextSlot++;
         emitter.constantPool.emitStringArray(mv, paramNames);
         if (kwStart < count) {
@@ -986,7 +970,6 @@ final class MethodEntryEmitter {
 
         String[] paramDescs = emitter.nominalTypes.resolvedParamDescs(params);
         mv.visitVarInsn(ALOAD, SELF);
-        mv.visitVarInsn(ALOAD, FN_RT);
         for (int i = 0; i < count; i++) {
             loadKindOn(mv, pKinds[i], argSlots[i]);
             if (!pKinds[i].isPrimitive()) {
@@ -1017,7 +1000,6 @@ final class MethodEntryEmitter {
                 method,
                 CLASS_BODY_DESCRIPTOR,
                 FN_NS + 1,
-                FN_RT,
                 FN_NS,
                 cls.capturedVars());
         MethodVisitor mv = ctx.mv;
@@ -1050,7 +1032,6 @@ final class MethodEntryEmitter {
         mv.visitTypeInsn(NEW, gen.name);
         mv.visitInsn(DUP);
         mv.visitVarInsn(ALOAD, SELF);
-        mv.visitVarInsn(ALOAD, FN_RT);
         for (int i = 0; i < ctor.params().size(); i++) {
             PrimitiveKind pk = ctor.params().get(i).kind();
             loadKindOn(mv, pk, boundSlots[i]);
@@ -1070,7 +1051,7 @@ final class MethodEntryEmitter {
     private void generateRootJvmInit(
             HirClass cls, ClassGen gen, org.babblelang.ir.hir.HirConstructor ctor) {
         int[] paramSlots = new int[ctor.params().size()];
-        int nextSlot = 3;
+        int nextSlot = 2;
         for (int i = 0; i < ctor.params().size(); i++) {
             paramSlots[i] = nextSlot;
             nextSlot += ctor.params().get(i).kind().slots();
@@ -1085,7 +1066,6 @@ final class MethodEntryEmitter {
                 "<init>",
                 gen.rootInitDescriptor(ctor.index()),
                 nsSlot + 1,
-                2,
                 nsSlot,
                 cls.capturedVars());
         List<HirExpr> bodyStmts = nonStaticMethodBodyStmts(cls, gen);
@@ -1116,9 +1096,12 @@ final class MethodEntryEmitter {
         mv.visitVarInsn(ALOAD, 0);
         mv.visitVarInsn(ALOAD, 1);
         mv.visitFieldInsn(PUTFIELD, gen.name, "$babble$class", "L" + BABBLE_CLASS + ";");
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitVarInsn(ALOAD, 2);
-        mv.visitFieldInsn(PUTFIELD, gen.name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+        if (!gen.javaInterfaces.isEmpty()) {
+            mv.visitVarInsn(ALOAD, 0);
+            mv.visitMethodInsn(
+                    INVOKESTATIC, SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";", false);
+            mv.visitFieldInsn(PUTFIELD, gen.name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+        }
         if (!gen.allFieldsDefSafe) {
             for (int i = 0; i < gen.shape.memberCount(); i++) {
                 if (!gen.isFinalField(i)
@@ -1280,7 +1263,6 @@ final class MethodEntryEmitter {
                 method,
                 CLASS_BODY_DESCRIPTOR,
                 FN_NS + 1,
-                FN_RT,
                 FN_NS,
                 cls.capturedVars());
         MethodVisitor mv = ctx.mv;
@@ -1306,7 +1288,6 @@ final class MethodEntryEmitter {
 
         mv.visitVarInsn(ALOAD, SELF);
         mv.visitVarInsn(ALOAD, INSTANCE);
-        mv.visitVarInsn(ALOAD, FN_RT);
         if (ctor.delegateBinding() != null) {
             emitter.calls.emitBoundArgumentsArray(
                     CallEmitter.callArgExprs(ctor.delegateArgs()), ctor.delegateBinding());
@@ -1320,7 +1301,7 @@ final class MethodEntryEmitter {
                 mv.visitInsn(ACONST_NULL);
             }
         }
-        mv.visitVarInsn(ALOAD, 5); // forward CallSite
+        mv.visitVarInsn(ALOAD, 4); // forward CallSite
         mv.visitMethodInsn(
                 INVOKESTATIC, emitter.className, targetMethod, CLASS_BODY_DESCRIPTOR, false);
 
@@ -1373,7 +1354,6 @@ final class MethodEntryEmitter {
                 method,
                 CLASS_BODY_DESCRIPTOR,
                 FN_NS + 1,
-                FN_RT,
                 FN_NS,
                 cls.capturedVars());
         MethodVisitor mv = ctx.mv;
@@ -1423,7 +1403,6 @@ final class MethodEntryEmitter {
             mv.visitTypeInsn(NEW, gen.name);
             mv.visitInsn(DUP);
             mv.visitVarInsn(ALOAD, SELF);
-            mv.visitVarInsn(ALOAD, FN_RT);
             for (int memberIdx : gen.finalHeaderMemberIndices) {
                 PrimitiveKind mk = gen.memberKinds[memberIdx];
                 loadKindOn(mv, mk, deferredMembers.get(memberIdx));

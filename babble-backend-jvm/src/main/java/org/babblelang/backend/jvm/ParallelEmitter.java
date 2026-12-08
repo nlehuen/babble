@@ -52,8 +52,7 @@ final class ParallelEmitter {
 
         boolean passNs = outer.nsLocal >= 0 || outer.lazyFrameNs;
         boolean passCaptured = outer.capturedLocal >= 0;
-        boolean passSelf =
-                outer.methodOwnerId > 0 && outer.selfLocal >= 0 && outer.selfLocal != outer.rtLocal;
+        boolean passSelf = outer.methodOwnerId > 0 && outer.selfLocal >= 0;
         boolean passThiz =
                 outer.methodOwnerId > 0
                         && outer.thizLocal >= 0
@@ -82,8 +81,6 @@ final class ParallelEmitter {
             if (isInstanceHelper) {
                 indyParams.append("L").append(ownerInternalName).append(";");
             }
-            methodParams.append("L").append(SCRIPT_RUNTIME).append(";");
-            indyParams.append("L").append(SCRIPT_RUNTIME).append(";");
             if (passNs) {
                 methodParams.append("L").append(NAMESPACE).append(";");
                 indyParams.append("L").append(NAMESPACE).append(";");
@@ -135,7 +132,6 @@ final class ParallelEmitter {
             if (isInstanceHelper) {
                 mv.visitVarInsn(ALOAD, 0);
             }
-            mv.visitVarInsn(ALOAD, outer.rtLocal);
             if (passNs) {
                 emitter.loadCurrentNamespace();
             }
@@ -264,7 +260,6 @@ final class ParallelEmitter {
             List<HirVar> capturedDefinedVars,
             HirExpr branchExpr) {
         int slot = isInstanceHelper ? 1 : 0;
-        int rtSlot = slot++;
         int nsSlot = passNs ? slot++ : -1;
         int capturedSlot = passCaptured ? slot++ : -1;
         int selfSlot = passSelf ? slot++ : -1;
@@ -291,7 +286,6 @@ final class ParallelEmitter {
                 helperName,
                 helperDesc,
                 slot,
-                rtSlot,
                 nsSlot,
                 outerCapturedVars);
         MethodEmitContext child = emitter.ctx;

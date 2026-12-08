@@ -21,11 +21,12 @@ public class ImportFunction implements Callable {
             throw new BabbleException("import expects one name: a Java package, or a .ba file");
         }
         if (Module.isBabbleModulePath(name)) {
-            if (rt.modules() == null) {
+            ScriptRuntime resolved = rt != null ? rt : ScriptRuntime.current();
+            if (resolved.modules() == null) {
                 throw new BabbleException(
                         "Cannot import " + name + ": this runtime has no modules");
             }
-            return rt.modules().load(name, site != null ? site.sourceName() : null, rt);
+            return resolved.modules().load(name, site != null ? site.sourceName() : null, resolved);
         }
         return getPackage(name);
     }

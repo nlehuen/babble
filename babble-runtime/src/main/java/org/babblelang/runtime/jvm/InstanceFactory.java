@@ -6,5 +6,5 @@ package org.babblelang.runtime.jvm;
  */
 @FunctionalInterface
 public interface InstanceFactory {
-    Object create(BabbleClass babbleClass, ScriptRuntime rt);
+    Object create(BabbleClass babbleClass);
 }

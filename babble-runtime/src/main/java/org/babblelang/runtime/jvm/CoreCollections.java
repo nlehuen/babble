@@ -165,9 +165,17 @@ public final class CoreCollections {
         return set;
     }
 
+    public static SortedSet<Object> sortedSetComparator(Object comparator) {
+        return sortedSetComparator(comparator, ScriptRuntime.current());
+    }
+
     public static SortedSet<Object> sortedSetComparator(Object comparator, ScriptRuntime rt) {
         Comparator<Object> cmp = toComparator(comparator, rt);
         return cmp == null ? new TreeSet<>() : new TreeSet<>(cmp);
+    }
+
+    public static SortedSet<Object> sortedSetFrom(Iterable<?> from, Object comparator) {
+        return sortedSetFrom(from, comparator, ScriptRuntime.current());
     }
 
     public static SortedSet<Object> sortedSetFrom(
@@ -275,10 +283,18 @@ public final class CoreCollections {
         return map;
     }
 
+    public static SortedMap<Object, Object> sortedMapComparator(Object comparator) {
+        return sortedMapComparator(comparator, ScriptRuntime.current());
+    }
+
     public static SortedMap<Object, Object> sortedMapComparator(
             Object comparator, ScriptRuntime rt) {
         Comparator<Object> cmp = toComparator(comparator, rt);
         return cmp == null ? new TreeMap<>() : new TreeMap<>(cmp);
+    }
+
+    public static SortedMap<Object, Object> sortedMapFrom(Map<?, ?> from, Object comparator) {
+        return sortedMapFrom(from, comparator, ScriptRuntime.current());
     }
 
     public static SortedMap<Object, Object> sortedMapFrom(
@@ -310,6 +326,10 @@ public final class CoreCollections {
 
     public static Map.Entry<Object, Object> entry(Object key, Object value) {
         return new AbstractMap.SimpleImmutableEntry<>(toJavaElement(key), toJavaElement(value));
+    }
+
+    public static Object construct(String kind, Object[] args, String[] names) {
+        return construct(kind, args, names, ScriptRuntime.current());
     }
 
     public static Object construct(String kind, Object[] args, String[] names, ScriptRuntime rt) {
@@ -390,6 +410,10 @@ public final class CoreCollections {
      * Babble custom {@code iterator()}/{@code hasNext()}/{@code next()} object) to a {@link
      * Iterator} for {@code DYNAMIC_UNION} {@code for} loops ({@code BIP032}).
      */
+    public static java.util.Iterator<?> toJavaIterator(Object iterable, CallSite site) {
+        return toJavaIterator(iterable, ScriptRuntime.current(), site);
+    }
+
     public static java.util.Iterator<?> toJavaIterator(
             Object iterable, ScriptRuntime rt, CallSite site) {
         Object raw = Values.unwrap(iterable);

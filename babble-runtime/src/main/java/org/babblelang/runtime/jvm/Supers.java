@@ -16,6 +16,16 @@ public final class Supers {
             Object thiz,
             Object type,
             String name,
+            Object[] args,
+            String[] names,
+            CallSite site) {
+        return call(thiz, type, name, ScriptRuntime.current(), args, names, site);
+    }
+
+    public static Object call(
+            Object thiz,
+            Object type,
+            String name,
             ScriptRuntime rt,
             Object[] args,
             String[] names,

@@ -140,12 +140,7 @@ final class ClassGen {
                 if (ctor.isDelegating()) {
                     continue;
                 }
-                StringBuilder d =
-                        new StringBuilder("(L")
-                                .append(BABBLE_CLASS)
-                                .append(";L")
-                                .append(SCRIPT_RUNTIME)
-                                .append(';');
+                StringBuilder d = new StringBuilder("(L").append(BABBLE_CLASS).append(';');
                 for (HirParam p : ctor.params()) {
                     d.append(
                             emitter.nominalTypes.resolveParamOrReturnDesc(
@@ -165,12 +160,7 @@ final class ClassGen {
             this.rootInitDescriptors = new String[0];
             this.rootInitTagCount = new int[0];
         }
-        StringBuilder initDesc =
-                new StringBuilder("(L")
-                        .append(BABBLE_CLASS)
-                        .append(";L")
-                        .append(SCRIPT_RUNTIME)
-                        .append(';');
+        StringBuilder initDesc = new StringBuilder("(L").append(BABBLE_CLASS).append(';');
         for (int idx : finalHeaderMemberIndices) {
             initDesc.append(fieldDescriptors[idx]);
         }
@@ -413,13 +403,15 @@ final class ClassGen {
                         null,
                         null)
                 .visitEnd();
-        writer.visitField(
-                        ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
-                        "$babble$rt",
-                        "L" + SCRIPT_RUNTIME + ";",
-                        null,
-                        null)
-                .visitEnd();
+        if (!javaInterfaces.isEmpty()) {
+            writer.visitField(
+                            ACC_PUBLIC | ACC_FINAL | ACC_SYNTHETIC,
+                            "$babble$rt",
+                            "L" + SCRIPT_RUNTIME + ";",
+                            null,
+                            null)
+                    .visitEnd();
+        }
         if (!cls.isObject()) {
             writer.visitField(
                             ACC_PUBLIC | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC,
@@ -458,10 +450,17 @@ final class ClassGen {
             init.visitVarInsn(ALOAD, 0);
             init.visitVarInsn(ALOAD, 1);
             init.visitFieldInsn(PUTFIELD, name, "$babble$class", "L" + BABBLE_CLASS + ";");
-            init.visitVarInsn(ALOAD, 0);
-            init.visitVarInsn(ALOAD, 2);
-            init.visitFieldInsn(PUTFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-            int paramSlot = 3;
+            if (!javaInterfaces.isEmpty()) {
+                init.visitVarInsn(ALOAD, 0);
+                init.visitMethodInsn(
+                        INVOKESTATIC,
+                        SCRIPT_RUNTIME,
+                        "current",
+                        "()L" + SCRIPT_RUNTIME + ";",
+                        false);
+                init.visitFieldInsn(PUTFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
+            }
+            int paramSlot = 2;
             for (int idx : finalHeaderMemberIndices) {
                 PrimitiveKind mk = memberKinds[idx];
                 init.visitVarInsn(ALOAD, 0);
@@ -546,7 +545,7 @@ final class ClassGen {
             int ctorIndex, int ownerId, List<HirParam> params, boolean plain) {
         PrimitiveKind[] pKinds = new PrimitiveKind[params.size()];
         int[] paramSlots = new int[params.size()];
-        int nextSlot = 2;
+        int nextSlot = 1;
         for (int i = 0; i < params.size(); i++) {
             pKinds[i] = params.get(i).kind();
             paramSlots[i] = nextSlot;
@@ -581,7 +580,6 @@ final class ClassGen {
                 factoryName,
                 desc,
                 nsSlot + 1,
-                1,
                 nsSlot,
                 List.of());
         MethodEmitContext ctx = emitter.ctx;
@@ -621,7 +619,7 @@ final class ClassGen {
         List<HirParam> params = ctor.params();
         PrimitiveKind[] pKinds = new PrimitiveKind[params.size()];
         int[] paramSlots = new int[params.size()];
-        int nextSlot = 2;
+        int nextSlot = 1;
         for (int i = 0; i < params.size(); i++) {
             pKinds[i] = params.get(i).kind();
             paramSlots[i] = nextSlot;
@@ -640,7 +638,6 @@ final class ClassGen {
                 factoryName,
                 desc,
                 nsSlot + 1,
-                1,
                 nsSlot,
                 List.of());
         MethodEmitContext ctx = emitter.ctx;
@@ -695,7 +692,6 @@ final class ClassGen {
         boolean targetHasOptMask = targetOptBits != 0;
 
         mv.visitVarInsn(ALOAD, 0);
-        mv.visitVarInsn(ALOAD, 1);
         emitter.calls.emitBoundTypedArgs(
                 CallEmitter.callArgExprs(ctor.delegateArgs()),
                 ctor.delegateBinding(),
@@ -751,7 +747,6 @@ final class ClassGen {
         m.visitTypeInsn(NEW, name);
         m.visitInsn(DUP);
         m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
         for (int i = 0; i < params.size(); i++) {
             loadKindOn(m, params.get(i).kind(), paramSlots[i]);
         }
@@ -767,7 +762,6 @@ final class ClassGen {
         m.visitTypeInsn(NEW, name);
         m.visitInsn(DUP);
         m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
         if (hasFinalHeaderFields()) {
             for (int i = 0; i < params.size(); i++) {
                 HirParam p = params.get(i);
@@ -879,7 +873,6 @@ final class ClassGen {
                                 false);
                     }
                     m.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
-                    m.visitVarInsn(ALOAD, 1);
                     if (fn.hasSpec()
                             && fn.effectiveRestIndex() == sig.restIndex()
                             && ifaceCount <= fnCount
@@ -1012,7 +1005,6 @@ final class ClassGen {
                 } else {
                     m.visitInsn(ACONST_NULL);
                 }
-                m.visitVarInsn(ALOAD, 1);
                 List<HirParam> params = unbFn.params();
                 for (int i = 0; i < count; i++) {
                     HirParam param = params.get(i);
@@ -1113,7 +1105,6 @@ final class ClassGen {
                     "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
                     false);
         }
-        m.visitVarInsn(ALOAD, 1);
         packBridgeArgsArray(m, sig, paramSlots);
         m.visitInsn(ACONST_NULL);
         emitter.constantPool.emitSyntheticCallSite(m, calleeName, ifaceCount);
@@ -1121,11 +1112,7 @@ final class ClassGen {
                 INVOKEINTERFACE,
                 CALLABLE,
                 "call",
-                "(L"
-                        + SCRIPT_RUNTIME
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                        + CALL_SITE
-                        + ";)Ljava/lang/Object;",
+                "([Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;",
                 true);
         JvmNominalTypes.emitAdaptKindAndRef(
                 m,
@@ -1312,226 +1299,233 @@ final class ClassGen {
             javaParamSlots[i] = nextSlot;
             nextSlot += (paramTypes[i] == double.class || paramTypes[i] == long.class) ? 2 : 1;
         }
-        int rtSlot = nextSlot;
+        int enteredSlot = nextSlot;
         m.visitVarInsn(ALOAD, 0);
         m.visitFieldInsn(GETFIELD, name, "$babble$rt", "L" + SCRIPT_RUNTIME + ";");
-        m.visitVarInsn(ASTORE, rtSlot);
+        m.visitMethodInsn(
+                INVOKESTATIC,
+                SCRIPT_RUNTIME,
+                "enterIfAbsent",
+                "(L" + SCRIPT_RUNTIME + ";)Z",
+                false);
+        m.visitVarInsn(ISTORE, enteredSlot);
+        Label tryStart = new Label();
+        Label tryEnd = new Label();
+        Label catchAll = new Label();
+        m.visitTryCatchBlock(tryStart, tryEnd, catchAll, null);
+        m.visitLabel(tryStart);
+        Runnable beforeReturn =
+                () -> {
+                    m.visitLabel(tryEnd);
+                    m.visitVarInsn(ILOAD, enteredSlot);
+                    m.visitMethodInsn(INVOKESTATIC, SCRIPT_RUNTIME, "exitIfEntered", "(Z)V", false);
+                };
         String descText = shape.name() + "." + mName;
 
-        if (ownMethod) {
-            HirFunction fn =
-                    ownOverload
-                            ? (overloadAltIdx != null
-                                    ? overloadMethodFunction(mName, overloadAltIdx)
-                                    : null)
-                            : methodFunction(mName);
-            if (fn != null) {
-                int fnCount = fn.params().size();
-                String jvmMethod = fn.jvmMethodName();
-                m.visitVarInsn(ALOAD, 0);
-                int mIdx = shape.memberIndex(mName);
-                if (isStaticMethodMember(mIdx)) {
-                    loadStaticMethodMember(m, mIdx);
-                } else {
-                    m.visitInsn(DUP);
-                    m.visitFieldInsn(GETFIELD, name, mName, "Ljava/lang/Object;");
-                    m.visitLdcInsn(mName);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            CLASSES,
-                            "member",
-                            "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                            false);
-                }
-                if (ownOverload) {
-                    ConstantPool.pushInt(m, overloadAltIdx);
-                    m.visitMethodInsn(
-                            INVOKESTATIC,
-                            OVERLOAD_SET,
-                            "memberOf",
-                            "(Ljava/lang/Object;I)L" + CALLABLE + ";",
-                            false);
-                }
-                m.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
-                m.visitVarInsn(ALOAD, rtSlot);
-                if (fn.hasSpec()
-                        && fn.effectiveRestIndex() < 0
-                        && paramTypes.length <= fnCount
-                        && allOptionalFrom(fn, paramTypes.length)) {
-                    List<HirParam> params = fn.params();
-                    for (int i = 0; i < paramTypes.length; i++) {
-                        HirParam param = params.get(i);
-                        emitLoadJavaBridgeArg(
-                                m,
-                                paramTypes[i],
-                                javaParamSlots[i],
-                                param.kind(),
-                                param.wideningRank(),
-                                param.checkedType());
-                        if (!param.kind().isPrimitive()) {
-                            JvmNominalTypes.emitCastFromObjectIfNominal(
-                                    m,
-                                    emitter.nominalTypes.resolveParamOrReturnDesc(
-                                            param.kind(), param.nominalDescriptor()));
-                        }
-                    }
-                    for (int i = paramTypes.length; i < fnCount; i++) {
-                        emitDefaultValueOn(m, params.get(i).kind());
-                    }
-                    if (fn.hasOptionalMask()) {
-                        ConstantPool.pushInt(
-                                m,
-                                org.babblelang.runtime.jvm.Arguments.remapMask(
-                                        0, fn.optionalParamBits(), paramTypes.length));
-                    }
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL,
-                            name,
-                            jvmMethod + "$spec",
-                            emitter.nominalTypes.methodSpecDescriptor(fn),
-                            false);
-                    emitReturnToJava(m, fn.returnKind(), retType, descText, rtSlot);
-                } else {
-                    emitPackJavaBridgeArgs(
-                            m,
-                            paramTypes,
-                            javaParamSlots,
-                            paramCheckedDescs(fn, paramTypes.length));
-                    if (jm.isVarArgs()
-                            && fn.restIndex() == paramTypes.length - 1
-                            && paramTypes.length > 0) {
-                        int lastIdx = paramTypes.length - 1;
-                        Label skipWrap = new Label();
-                        m.visitInsn(DUP);
-                        ConstantPool.pushInt(m, lastIdx);
-                        m.visitInsn(AALOAD);
-                        m.visitJumpInsn(IFNULL, skipWrap);
-                        m.visitInsn(DUP);
-                        ConstantPool.pushInt(m, lastIdx);
-                        m.visitInsn(DUP2);
-                        m.visitInsn(AALOAD);
-                        m.visitMethodInsn(
-                                INVOKESTATIC,
-                                ARGUMENTS_VIEW,
-                                "fromArray",
-                                "(Ljava/lang/Object;)L" + ARGUMENTS_VIEW + ";",
-                                false);
-                        m.visitMethodInsn(
-                                INVOKESTATIC,
-                                SPREADS,
-                                "packedRest",
-                                "(Ljava/lang/Iterable;)Ljava/lang/Object;",
-                                false);
-                        m.visitInsn(AASTORE);
-                        m.visitLabel(skipWrap);
-                    }
-                    m.visitInsn(ACONST_NULL);
-                    emitter.constantPool.emitJavaCallSite(m, mName, paramTypes.length);
-                    m.visitMethodInsn(
-                            INVOKEVIRTUAL,
-                            name,
-                            jvmMethod + (fn.isSpread() ? "$call" : ""),
-                            METHOD_DESCRIPTOR,
-                            false);
-                    emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, rtSlot);
-                }
-                m.visitMaxs(0, 0);
-                m.visitEnd();
-                return;
+        HirFunction ownFn =
+                ownMethod
+                        ? (ownOverload
+                                ? (overloadAltIdx != null
+                                        ? overloadMethodFunction(mName, overloadAltIdx)
+                                        : null)
+                                : methodFunction(mName))
+                        : null;
+        HirFunction inheritedProvFn =
+                !ownMethod
+                                && inheritedBabbleDefault != null
+                                && babbleAnc != null
+                                && !inheritedBabbleDefault.providerSpec().isOverloaded()
+                                && babbleAnc.signature().parameterKinds().length
+                                        == paramTypes.length
+                        ? inheritedInterfaceDefaultFunction(
+                                inheritedBabbleDefault.providerId(), mName, null)
+                        : null;
+        if (ownFn != null) {
+            int fnCount = ownFn.params().size();
+            String jvmMethod = ownFn.jvmMethodName();
+            m.visitVarInsn(ALOAD, 0);
+            int mIdx = shape.memberIndex(mName);
+            if (isStaticMethodMember(mIdx)) {
+                loadStaticMethodMember(m, mIdx);
+            } else {
+                m.visitInsn(DUP);
+                m.visitFieldInsn(GETFIELD, name, mName, "Ljava/lang/Object;");
+                m.visitLdcInsn(mName);
+                m.visitMethodInsn(
+                        INVOKESTATIC,
+                        CLASSES,
+                        "member",
+                        "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
+                        false);
             }
-        }
-
-        if (!ownMethod
-                && inheritedBabbleDefault != null
-                && babbleAnc != null
-                && !inheritedBabbleDefault.providerSpec().isOverloaded()
-                && babbleAnc.signature().parameterKinds().length == paramTypes.length) {
-            HirFunction provFn =
-                    inheritedInterfaceDefaultFunction(
-                            inheritedBabbleDefault.providerId(), mName, null);
-            if (provFn != null && provFn.params().size() == paramTypes.length) {
-                LoweringTargets.FunctionSignature ancSig = babbleAnc.signature();
-                m.visitVarInsn(ALOAD, 0);
-                m.visitVarInsn(ALOAD, rtSlot);
+            if (ownOverload) {
+                ConstantPool.pushInt(m, overloadAltIdx);
+                m.visitMethodInsn(
+                        INVOKESTATIC,
+                        OVERLOAD_SET,
+                        "memberOf",
+                        "(Ljava/lang/Object;I)L" + CALLABLE + ";",
+                        false);
+            }
+            m.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
+            if (ownFn.hasSpec()
+                    && ownFn.effectiveRestIndex() < 0
+                    && paramTypes.length <= fnCount
+                    && allOptionalFrom(ownFn, paramTypes.length)) {
+                List<HirParam> params = ownFn.params();
                 for (int i = 0; i < paramTypes.length; i++) {
+                    HirParam param = params.get(i);
                     emitLoadJavaBridgeArg(
                             m,
                             paramTypes[i],
                             javaParamSlots[i],
-                            ancSig.parameterKinds()[i],
-                            -1,
-                            provFn.params().get(i).checkedType());
-                    if (!ancSig.parameterKinds()[i].isPrimitive()) {
+                            param.kind(),
+                            param.wideningRank(),
+                            param.checkedType());
+                    if (!param.kind().isPrimitive()) {
                         JvmNominalTypes.emitCastFromObjectIfNominal(
                                 m,
                                 emitter.nominalTypes.resolveParamOrReturnDesc(
-                                        ancSig.parameterKinds()[i],
-                                        ancSig.parameterJvmDescriptor(i)));
+                                        param.kind(), param.nominalDescriptor()));
                     }
                 }
-                if (ancSig.hasOptionalMask()) {
-                    m.visitInsn(ICONST_0);
+                for (int i = paramTypes.length; i < fnCount; i++) {
+                    emitDefaultValueOn(m, params.get(i).kind());
+                }
+                if (ownFn.hasOptionalMask()) {
+                    ConstantPool.pushInt(
+                            m,
+                            org.babblelang.runtime.jvm.Arguments.remapMask(
+                                    0, ownFn.optionalParamBits(), paramTypes.length));
                 }
                 m.visitMethodInsn(
                         INVOKEVIRTUAL,
                         name,
-                        bridgeMethodName(mName),
-                        babbleAnc.descriptor(),
+                        jvmMethod + "$spec",
+                        emitter.nominalTypes.methodSpecDescriptor(ownFn),
                         false);
-                emitReturnToJava(m, ancSig.returnKind(), retType, descText, rtSlot);
-                m.visitMaxs(0, 0);
-                m.visitEnd();
-                return;
+                emitReturnToJava(m, ownFn.returnKind(), retType, descText, beforeReturn);
+            } else {
+                emitPackJavaBridgeArgs(
+                        m,
+                        paramTypes,
+                        javaParamSlots,
+                        paramCheckedDescs(ownFn, paramTypes.length));
+                if (jm.isVarArgs()
+                        && ownFn.restIndex() == paramTypes.length - 1
+                        && paramTypes.length > 0) {
+                    int lastIdx = paramTypes.length - 1;
+                    Label skipWrap = new Label();
+                    m.visitInsn(DUP);
+                    ConstantPool.pushInt(m, lastIdx);
+                    m.visitInsn(AALOAD);
+                    m.visitJumpInsn(IFNULL, skipWrap);
+                    m.visitInsn(DUP);
+                    ConstantPool.pushInt(m, lastIdx);
+                    m.visitInsn(DUP2);
+                    m.visitInsn(AALOAD);
+                    m.visitMethodInsn(
+                            INVOKESTATIC,
+                            ARGUMENTS_VIEW,
+                            "fromArray",
+                            "(Ljava/lang/Object;)L" + ARGUMENTS_VIEW + ";",
+                            false);
+                    m.visitMethodInsn(
+                            INVOKESTATIC,
+                            SPREADS,
+                            "packedRest",
+                            "(Ljava/lang/Iterable;)Ljava/lang/Object;",
+                            false);
+                    m.visitInsn(AASTORE);
+                    m.visitLabel(skipWrap);
+                }
+                m.visitInsn(ACONST_NULL);
+                emitter.constantPool.emitJavaCallSite(m, mName, paramTypes.length);
+                m.visitMethodInsn(
+                        INVOKEVIRTUAL,
+                        name,
+                        jvmMethod + (ownFn.isSpread() ? "$call" : ""),
+                        METHOD_DESCRIPTOR,
+                        false);
+                emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, beforeReturn);
             }
-        }
-
-        m.visitVarInsn(ALOAD, 0);
-        m.visitLdcInsn(mName);
-        m.visitInsn(ICONST_0);
-        m.visitMethodInsn(
-                INVOKESTATIC,
-                BABBLE_OBJECTS,
-                "getMember",
-                "(Ljava/lang/Object;Ljava/lang/String;Z)Ljava/lang/Object;",
-                false);
-        if (overloadAltIdx != null) {
-            ConstantPool.pushInt(m, overloadAltIdx);
+        } else if (inheritedProvFn != null && inheritedProvFn.params().size() == paramTypes.length) {
+            LoweringTargets.FunctionSignature ancSig = babbleAnc.signature();
+            m.visitVarInsn(ALOAD, 0);
+            for (int i = 0; i < paramTypes.length; i++) {
+                emitLoadJavaBridgeArg(
+                        m,
+                        paramTypes[i],
+                        javaParamSlots[i],
+                        ancSig.parameterKinds()[i],
+                        -1,
+                        inheritedProvFn.params().get(i).checkedType());
+                if (!ancSig.parameterKinds()[i].isPrimitive()) {
+                    JvmNominalTypes.emitCastFromObjectIfNominal(
+                            m,
+                            emitter.nominalTypes.resolveParamOrReturnDesc(
+                                    ancSig.parameterKinds()[i],
+                                    ancSig.parameterJvmDescriptor(i)));
+                }
+            }
+            if (ancSig.hasOptionalMask()) {
+                m.visitInsn(ICONST_0);
+            }
+            m.visitMethodInsn(
+                    INVOKEVIRTUAL,
+                    name,
+                    bridgeMethodName(mName),
+                    babbleAnc.descriptor(),
+                    false);
+            emitReturnToJava(m, ancSig.returnKind(), retType, descText, beforeReturn);
+        } else {
+            m.visitVarInsn(ALOAD, 0);
+            m.visitLdcInsn(mName);
+            m.visitInsn(ICONST_0);
             m.visitMethodInsn(
                     INVOKESTATIC,
-                    OVERLOAD_SET,
-                    "memberOf",
-                    "(Ljava/lang/Object;I)L" + CALLABLE + ";",
+                    BABBLE_OBJECTS,
+                    "getMember",
+                    "(Ljava/lang/Object;Ljava/lang/String;Z)Ljava/lang/Object;",
                     false);
-        } else {
+            if (overloadAltIdx != null) {
+                ConstantPool.pushInt(m, overloadAltIdx);
+                m.visitMethodInsn(
+                        INVOKESTATIC,
+                        OVERLOAD_SET,
+                        "memberOf",
+                        "(Ljava/lang/Object;I)L" + CALLABLE + ";",
+                        false);
+            } else {
+                emitter.constantPool.emitJavaCallSite(m, mName, paramTypes.length);
+                m.visitMethodInsn(
+                        INVOKESTATIC,
+                        RUNTIME + "Calls",
+                        "callable",
+                        "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
+                        false);
+            }
+            HirFunction fallbackFn =
+                    !ownMethod && inheritedBabbleDefault != null
+                            ? inheritedInterfaceDefaultFunction(
+                                    inheritedBabbleDefault.providerId(), mName, overloadAltIdx)
+                            : null;
+            emitPackJavaBridgeArgs(
+                    m, paramTypes, javaParamSlots, paramCheckedDescs(fallbackFn, paramTypes.length));
+            m.visitInsn(ACONST_NULL);
             emitter.constantPool.emitJavaCallSite(m, mName, paramTypes.length);
             m.visitMethodInsn(
-                    INVOKESTATIC,
-                    RUNTIME + "Calls",
-                    "callable",
-                    "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
-                    false);
+                    INVOKEINTERFACE,
+                    CALLABLE,
+                    "call",
+                    "([Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;",
+                    true);
+            emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, beforeReturn);
         }
-        HirFunction fallbackFn =
-                !ownMethod && inheritedBabbleDefault != null
-                        ? inheritedInterfaceDefaultFunction(
-                                inheritedBabbleDefault.providerId(), mName, overloadAltIdx)
-                        : null;
-        m.visitVarInsn(ALOAD, rtSlot);
-        emitPackJavaBridgeArgs(
-                m, paramTypes, javaParamSlots, paramCheckedDescs(fallbackFn, paramTypes.length));
-        m.visitInsn(ACONST_NULL);
-        emitter.constantPool.emitJavaCallSite(m, mName, paramTypes.length);
-        m.visitMethodInsn(
-                INVOKEINTERFACE,
-                CALLABLE,
-                "call",
-                "(L"
-                        + SCRIPT_RUNTIME
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                        + CALL_SITE
-                        + ";)Ljava/lang/Object;",
-                true);
-        emitReturnToJava(m, PrimitiveKind.NONE, retType, descText, rtSlot);
+        m.visitLabel(catchAll);
+        m.visitVarInsn(ILOAD, enteredSlot);
+        m.visitMethodInsn(INVOKESTATIC, SCRIPT_RUNTIME, "exitIfEntered", "(Z)V", false);
+        m.visitInsn(ATHROW);
         m.visitMaxs(0, 0);
         m.visitEnd();
     }
@@ -1579,10 +1573,6 @@ final class ClassGen {
                 false);
         m.visitInsn(ATHROW);
         m.visitLabel(ok);
-    }
-
-    static void emitCompiledObjectFieldGetters(ClassWriter writer, String className) {
-        ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(writer, className);
     }
 
     void emitMethodAccessors() {

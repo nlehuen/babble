@@ -24,8 +24,10 @@ import org.objectweb.asm.MethodVisitor;
  */
 final class RunChunkEmitter {
     private static final int MAX_NODES_PER_RUN_METHOD = 500;
+    private static final String RUN_CHUNK_DESCRIPTOR =
+            "(L" + NAMESPACE + ";)Ljava/lang/Object;";
     private static final String RUN_SHARED_DESCRIPTOR =
-            "(L" + SCRIPT_RUNTIME + ";L" + NAMESPACE + ";[Ljava/lang/Object;)Ljava/lang/Object;";
+            "(L" + NAMESPACE + ";[Ljava/lang/Object;)Ljava/lang/Object;";
 
     private final HirEmitter emitter;
 
@@ -42,7 +44,7 @@ final class RunChunkEmitter {
         List<List<HirExpr>> chunks = splitStatements(flatStatements);
 
         emitter.beginMethod(
-                emitter.classWriter, 0, ACC_STATIC, "run", RUN_DESCRIPTOR, 2, 0, 1, List.of());
+                emitter.classWriter, 0, ACC_STATIC, "run", RUN_DESCRIPTOR, 2, 1, List.of());
         ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
         ctx.line(module.startLine());
         ctx.mv.visitVarInsn(ALOAD, ctx.nsLocal);
@@ -121,9 +123,8 @@ final class RunChunkEmitter {
             ctx.mv.visitVarInsn(ASTORE, sharedLocal);
         }
 
-        String chunkDesc = sharedVars.isEmpty() ? RUN_DESCRIPTOR : RUN_SHARED_DESCRIPTOR;
+        String chunkDesc = sharedVars.isEmpty() ? RUN_CHUNK_DESCRIPTOR : RUN_SHARED_DESCRIPTOR;
         for (int i = 0; i < nChunks; i++) {
-            ctx.mv.visitVarInsn(ALOAD, 0);
             ctx.mv.visitVarInsn(ALOAD, 1);
             if (sharedLocal >= 0) {
                 ctx.mv.visitVarInsn(ALOAD, sharedLocal);
@@ -135,16 +136,15 @@ final class RunChunkEmitter {
 
         Set<Integer> writtenSoFar = new HashSet<>();
         for (int i = 0; i < nChunks; i++) {
-            int firstFree = sharedVars.isEmpty() ? 2 : 3;
+            int firstFree = sharedVars.isEmpty() ? 1 : 2;
             emitter.beginMethod(
                     emitter.classWriter,
                     0,
-                    ACC_PRIVATE | ACC_STATIC,
+                    ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC,
                     "run$" + i,
                     chunkDesc,
                     firstFree,
                     0,
-                    1,
                     List.of());
             ctx.cacheNameReads = emitter.cacheNameReadsInBodies;
             if (!singleChunkVars.get(i).isEmpty()) {
@@ -239,7 +239,7 @@ final class RunChunkEmitter {
             int slot = ctx.newLocal(vk);
             ctx.slots.put(sv.id(), slot);
             if (writtenSoFar.contains(sv.id())) {
-                mv.visitVarInsn(ALOAD, 2);
+                mv.visitVarInsn(ALOAD, 1);
                 ConstantPool.pushInt(mv, s);
                 mv.visitInsn(AALOAD);
                 if (!vk.isPrimitive()) {
@@ -298,7 +298,7 @@ final class RunChunkEmitter {
             int s = sharedIndexById.get(sv.id());
             PrimitiveKind vk = sv.primitiveKind();
             int slot = ctx.slots.get(sv.id());
-            mv.visitVarInsn(ALOAD, 2);
+            mv.visitVarInsn(ALOAD, 1);
             ConstantPool.pushInt(mv, s);
             if (!vk.isPrimitive()) {
                 mv.visitVarInsn(ALOAD, slot);

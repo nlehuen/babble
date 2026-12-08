@@ -49,6 +49,25 @@ public interface PlatformRuntime {
      */
     void parallelFor(int count, int threads, int chunkSize, IntRangeConsumer consumer);
 
+    /**
+     * Returns the ambient {@link ScriptRuntime} bound on the current execution context, or {@code
+     * null} when none is bound ({@code BIP065-D2}). Default JDK 21 carrier uses {@link
+     * ThreadLocal}; a JDK 25+ provider can override carrier hooks with {@code ScopedValue}.
+     */
+    default ScriptRuntime currentScriptRuntimeOrNull() {
+        return ScriptRuntime.threadLocalCurrentOrNull();
+    }
+
+    /** Installs {@code rt} as the ambient {@link ScriptRuntime}, returning the previous binding. */
+    default ScriptRuntime enterScriptRuntime(ScriptRuntime rt) {
+        return ScriptRuntime.enterThreadLocal(rt);
+    }
+
+    /** Restores the ambient {@link ScriptRuntime} previously returned by {@link #enterScriptRuntime}. */
+    default void restoreScriptRuntime(ScriptRuntime previous) {
+        ScriptRuntime.restoreThreadLocal(previous);
+    }
+
     /** Returns the active {@link PlatformRuntime} provider. */
     static PlatformRuntime current() {
         return Holder.INSTANCE;
@@ -310,16 +329,19 @@ public interface PlatformRuntime {
 
         private static Runnable wrapTracked(
                 TaskHandle handle, AtomicBoolean cancelled, Runnable body) {
+            ScriptRuntime parentRuntime = ScriptRuntime.currentOrNull();
             return () -> {
                 if (!handle.started.compareAndSet(false, true)) {
                     return;
                 }
                 handle.runner.set(Thread.currentThread());
+                ScriptRuntime prevRuntime = ScriptRuntime.enter(parentRuntime);
                 try {
                     if (!cancelled.get()) {
                         body.run();
                     }
                 } finally {
+                    ScriptRuntime.restore(prevRuntime);
                     handle.runner.set(null);
                     Thread.interrupted();
                     handle.done.countDown();

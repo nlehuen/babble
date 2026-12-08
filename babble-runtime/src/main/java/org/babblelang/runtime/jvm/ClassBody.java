@@ -11,7 +11,6 @@ public interface ClassBody {
     Object construct(
             BabbleClass babbleClass,
             Object instance,
-            ScriptRuntime rt,
             Object[] args,
             String[] names,
             CallSite site);

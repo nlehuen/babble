@@ -32,11 +32,7 @@ import org.objectweb.asm.MethodVisitor;
  */
 final class CallEmitter {
     static final String CALLABLE_CALL_DESC =
-            "(L"
-                    + SCRIPT_RUNTIME
-                    + ";[Ljava/lang/Object;[Ljava/lang/String;L"
-                    + CALL_SITE
-                    + ";)Ljava/lang/Object;";
+            "([Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;";
 
     private final HirEmitter emitter;
     private final CoreCollectionEmitter coreCollections;
@@ -194,7 +190,6 @@ final class CallEmitter {
         emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
         emitter.emitTypeRef(c.superTypeRef());
         mv.visitLdcInsn(c.memberName());
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitArgsAndNames(args, binding, names);
         emitter.constantPool.emitCallSite(mv, c.callSite(), false);
         mc.line(ln);
@@ -202,9 +197,7 @@ final class CallEmitter {
                 INVOKESTATIC,
                 RUNTIME + "Supers",
                 "call",
-                "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;L"
-                        + SCRIPT_RUNTIME
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
+                "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/Object;[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";)Ljava/lang/Object;",
                 false);
@@ -224,7 +217,6 @@ final class CallEmitter {
             ExprMeta meta) {
         MethodEmitContext mc = ctx();
         MethodVisitor mv = mc.mv;
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitBoundTypedArgs(
                 argExprs,
                 binding,
@@ -298,7 +290,6 @@ final class CallEmitter {
             mv.visitVarInsn(ALOAD, mc.selfLocal);
             mv.visitVarInsn(ALOAD, mc.thizLocal);
         }
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         int opcode = isMethod ? INVOKEVIRTUAL : INVOKESTATIC;
         String owner = isMethod ? mc.methodClass.name : emitter.className;
         String baseName =
@@ -383,7 +374,6 @@ final class CallEmitter {
         mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
         mv.visitFieldInsn(
                 GETSTATIC, RUNTIME + "Undefined", "UNBOUND", "L" + RUNTIME + "Undefined;");
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
         if (hasOptionalMask) {
             ConstantPool.pushInt(
@@ -459,7 +449,6 @@ final class CallEmitter {
         }
         mv.visitTypeInsn(CHECKCAST, COMPILED_FUNCTION);
         mv.visitInsn(SWAP);
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitBoundTypedArgs(c.args(), binding, paramKinds, paramNominalDescs);
         if (hasOptionalMask) {
             ConstantPool.pushInt(
@@ -560,7 +549,6 @@ final class CallEmitter {
                     false);
         }
         mv.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         String jvmMethod = fn.jvmMethodName();
         int count = fn.params().size();
         if (fn.hasSpec()
@@ -648,7 +636,6 @@ final class CallEmitter {
                     false);
         }
         mv.visitTypeInsn(CHECKCAST, COMPILED_METHOD);
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         int count = sig.parameterKinds().length;
         if (sig.hasSpec()
                 && (binding != null
@@ -705,7 +692,6 @@ final class CallEmitter {
         MethodVisitor mv = mc.mv;
         int ln = r.meta().line();
         if (canUseStaticRecordClass(r, emitter.frameVars.topLevelCaptureFreeClasses())) {
-            mv.visitVarInsn(ALOAD, mc.rtLocal);
             mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(r.classJvmName()));
             mv.visitFieldInsn(
                     GETSTATIC, r.classJvmName(), "$babble$class$static", "L" + BABBLE_CLASS + ";");
@@ -713,13 +699,7 @@ final class CallEmitter {
                     INVOKESTATIC,
                     SCRIPT_RUNTIME,
                     "compiledClass",
-                    "(L"
-                            + SCRIPT_RUNTIME
-                            + ";Ljava/lang/Class;L"
-                            + BABBLE_CLASS
-                            + ";)L"
-                            + BABBLE_CLASS
-                            + ";",
+                    "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)L" + BABBLE_CLASS + ";",
                     false);
         } else {
             emitter.emitBoxed(r.classRef());
@@ -731,7 +711,6 @@ final class CallEmitter {
                 mv.visitTypeInsn(CHECKCAST, BABBLE_CLASS);
             }
         }
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitBoundTypedArgs(
                 r.args(), r.binding(), r.paramKinds(), emitter.nominalTypes.resolvedParamDescs(r));
         if (r.hasOptionalMask()) {
@@ -812,7 +791,6 @@ final class CallEmitter {
         emitter.emitRequireNonNullOnStack(
                 c.receiver(), c.receiverText(), c.selectorLine(), "notAScope");
         emitter.ensureRefInternalName(ifaceJvm);
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         emitBoundTypedArgs(
                 c.args(),
                 binding,
@@ -936,7 +914,6 @@ final class CallEmitter {
                 "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
                 false);
 
-        mv.visitVarInsn(ALOAD, mc.rtLocal);
         boolean hasTupleSpread = binding == null && hasTupleSpread(parameters);
         if (!hasTupleSpread
                 && sig != null
@@ -949,8 +926,6 @@ final class CallEmitter {
             StringBuilder desc =
                     new StringBuilder("(L")
                             .append(CALLABLE)
-                            .append(";L")
-                            .append(SCRIPT_RUNTIME)
                             .append(";L")
                             .append(CALL_SITE)
                             .append(';');
@@ -1005,8 +980,6 @@ final class CallEmitter {
                 "call",
                 "(L"
                         + CALLABLE
-                        + ";L"
-                        + SCRIPT_RUNTIME
                         + ";[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";"

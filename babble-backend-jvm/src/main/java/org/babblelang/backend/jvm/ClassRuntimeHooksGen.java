@@ -17,7 +17,7 @@ final class ClassRuntimeHooksGen {
     private ClassRuntimeHooksGen() {}
 
     static void emitAll(ClassGen gen) {
-        emitCompiledObjectFieldGetters(gen.writer, gen.name);
+        emitCompiledObjectFieldGetters(gen.writer, gen.name, !gen.javaInterfaces.isEmpty());
         memberTable(gen, "$babble$field", "(I)Ljava/lang/Object;", false);
         memberTable(gen, "$babble$setField", "(ILjava/lang/Object;)V", true);
         emitMethodAccessors(gen);
@@ -31,7 +31,8 @@ final class ClassRuntimeHooksGen {
         emitToStringMethod(gen.writer, gen.name);
     }
 
-    static void emitCompiledObjectFieldGetters(ClassWriter writer, String className) {
+    static void emitCompiledObjectFieldGetters(
+            ClassWriter writer, String className, boolean hasRtField) {
         emitFieldGetter(
                 writer,
                 className,
@@ -39,13 +40,15 @@ final class ClassRuntimeHooksGen {
                 "()L" + BABBLE_CLASS + ";",
                 "$babble$class",
                 "L" + BABBLE_CLASS + ";");
-        emitFieldGetter(
-                writer,
-                className,
-                "$babble$rt",
-                "()L" + SCRIPT_RUNTIME + ";",
-                "$babble$rt",
-                "L" + SCRIPT_RUNTIME + ";");
+        if (hasRtField) {
+            emitFieldGetter(
+                    writer,
+                    className,
+                    "$babble$rt",
+                    "()L" + SCRIPT_RUNTIME + ";",
+                    "$babble$rt",
+                    "L" + SCRIPT_RUNTIME + ";");
+        }
     }
 
     private static void emitFieldGetter(

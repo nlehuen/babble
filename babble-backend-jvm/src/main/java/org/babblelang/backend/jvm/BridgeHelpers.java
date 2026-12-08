@@ -61,7 +61,6 @@ final class BridgeHelpers {
                     m.visitCode();
                     int[] paramSlots = JvmPrimitives.bridgeParamSlots(sig);
                     m.visitVarInsn(ALOAD, 0);
-                    m.visitVarInsn(ALOAD, 1);
                     for (int i = 0; i < sig.parameterKinds().length; i++) {
                         JvmPrimitives.loadKindOn(m, sig.parameterKinds()[i], paramSlots[i]);
                     }
@@ -364,7 +363,6 @@ final class BridgeHelpers {
         LoweringTargets.FunctionSignature uSig = comp.unboxedSignature();
         int[] flatSlots = JvmPrimitives.bridgeParamSlots(uSig);
         m.visitVarInsn(ALOAD, 0);
-        m.visitVarInsn(ALOAD, 1);
 
         int flatIdx = 0;
         LoweringTargets.UnboxParamLayout[] layouts = comp.paramLayouts();
@@ -384,7 +382,6 @@ final class BridgeHelpers {
                 flatIdx++;
             } else {
                 String recJvm = emitter.allClassJvmNames.get(up.recordTypeId());
-                m.visitVarInsn(ALOAD, 1);
                 m.visitLdcInsn(org.objectweb.asm.Type.getObjectType(recJvm));
                 m.visitFieldInsn(
                         GETSTATIC,
@@ -395,21 +392,14 @@ final class BridgeHelpers {
                         INVOKESTATIC,
                         JvmPrimitives.SCRIPT_RUNTIME,
                         "compiledClass",
-                        "(L"
-                                + JvmPrimitives.SCRIPT_RUNTIME
-                                + ";Ljava/lang/Class;L"
+                        "(Ljava/lang/Class;L"
                                 + JvmPrimitives.BABBLE_CLASS
                                 + ";)L"
                                 + JvmPrimitives.BABBLE_CLASS
                                 + ";",
                         false);
-                m.visitVarInsn(ALOAD, 1);
                 StringBuilder newDesc =
-                        new StringBuilder("(L")
-                                .append(JvmPrimitives.BABBLE_CLASS)
-                                .append(";L")
-                                .append(JvmPrimitives.SCRIPT_RUNTIME)
-                                .append(';');
+                        new StringBuilder("(L").append(JvmPrimitives.BABBLE_CLASS).append(';');
                 for (int f = 0; f < up.fieldCount(); f++) {
                     PrimitiveKind fk = up.fieldKinds()[f];
                     JvmPrimitives.loadKindOn(m, fk, flatSlots[flatIdx++]);
@@ -465,7 +455,6 @@ final class BridgeHelpers {
         if (directParentJvm != null
                 && interfaceHasMethod(def.directParentId(), bridgeKey, targetDesc)) {
             m.visitVarInsn(ALOAD, 0);
-            m.visitVarInsn(ALOAD, 1);
             for (int i = 0; i < argCount; i++) {
                 JvmPrimitives.loadKindOn(m, targetSig.parameterKinds()[i], paramSlots[i]);
             }
@@ -486,7 +475,6 @@ final class BridgeHelpers {
                 && provSig.parameterKinds().length == argCount
                 && interfaceHasMethod(def.directParentId(), memberName, provDesc)) {
             m.visitVarInsn(ALOAD, 0);
-            m.visitVarInsn(ALOAD, 1);
             for (int i = 0; i < argCount; i++) {
                 emitter.nominalTypes.emitAdaptBridgeArgAndRef(
                         m,
@@ -551,7 +539,6 @@ final class BridgeHelpers {
                             + ";",
                     false);
         }
-        m.visitVarInsn(ALOAD, 1);
         JvmPrimitives.packBridgeArgsArray(m, targetSig, paramSlots);
         m.visitInsn(ACONST_NULL);
         emitter.constantPool.emitSyntheticCallSite(m, memberName, argCount);
@@ -559,9 +546,7 @@ final class BridgeHelpers {
                 INVOKEINTERFACE,
                 JvmPrimitives.CALLABLE,
                 "call",
-                "(L"
-                        + JvmPrimitives.SCRIPT_RUNTIME
-                        + ";[Ljava/lang/Object;[Ljava/lang/String;L"
+                "([Ljava/lang/Object;[Ljava/lang/String;L"
                         + JvmPrimitives.CALL_SITE
                         + ";)Ljava/lang/Object;",
                 true);

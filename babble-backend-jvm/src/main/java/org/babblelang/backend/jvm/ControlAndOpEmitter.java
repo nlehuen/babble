@@ -408,7 +408,6 @@ final class ControlAndOpEmitter {
                 "callable",
                 "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
                 false);
-        mv.visitVarInsn(ALOAD, c.rtLocal);
         mv.visitInsn(ACONST_NULL);
         emitter.constantPool.emitCallSite(mv, site, false);
         if (argument >= 0) {
@@ -419,8 +418,6 @@ final class ControlAndOpEmitter {
                 "call",
                 "(L"
                         + CALLABLE
-                        + ";L"
-                        + SCRIPT_RUNTIME
                         + ";[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";"
@@ -756,26 +753,20 @@ final class ControlAndOpEmitter {
             }
             if (paramDescs.length > 0) {
                 emitter.constantPool.emitStringArray(mv, paramDescs);
-                mv.visitVarInsn(ALOAD, c.rtLocal);
                 c.line(ln);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         RUNTIME + "Faces",
                         "toJavaSam",
-                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;[Ljava/lang/String;L"
-                                + SCRIPT_RUNTIME
-                                + ";)Ljava/lang/Object;",
+                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;[Ljava/lang/String;)Ljava/lang/Object;",
                         false);
             } else {
-                mv.visitVarInsn(ALOAD, c.rtLocal);
                 c.line(ln);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         RUNTIME + "Faces",
                         "toJavaSam",
-                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;L"
-                                + SCRIPT_RUNTIME
-                                + ";)Ljava/lang/Object;",
+                        "(Ljava/lang/Object;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/Object;",
                         false);
             }
         } else {
@@ -791,26 +782,20 @@ final class ControlAndOpEmitter {
             }
             if (paramDescs.length > 0) {
                 emitter.constantPool.emitStringArray(mv, paramDescs);
-                mv.visitVarInsn(ALOAD, c.rtLocal);
                 c.line(ln);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         RUNTIME + "Faces",
                         "toJavaSamByName",
-                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;L"
-                                + SCRIPT_RUNTIME
-                                + ";)Ljava/lang/Object;",
+                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;",
                         false);
             } else {
-                mv.visitVarInsn(ALOAD, c.rtLocal);
                 c.line(ln);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         RUNTIME + "Faces",
                         "toJavaSamByName",
-                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;L"
-                                + SCRIPT_RUNTIME
-                                + ";)Ljava/lang/Object;",
+                        "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Object;",
                         false);
             }
         }

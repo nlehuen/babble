@@ -169,7 +169,7 @@ public class EnumRuntimeTestCase {
                 BabbleException.class,
                 () ->
                         EnumRuntime.CANNOT_INSTANTIATE.construct(
-                                cls, null, null, new Object[0], null, null));
+                                cls, null, new Object[0], null, null));
         EnumRuntime.registerEnumStatics(
                 cls,
                 List.of(ec),

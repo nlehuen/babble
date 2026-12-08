@@ -38,12 +38,11 @@ import org.objectweb.asm.Type;
 final class HirEmitter {
     static final int SELF = 0;
     static final int INSTANCE = 1;
-    static final int FN_RT = 2;
-    static final int ARGS = 3;
-    static final int NAMES = 4;
-    static final int FN_NS = 6;
-    static final int BINDER_LOCAL = 3;
-    static final int FIRST_PARAMETER = 4;
+    static final int ARGS = 2;
+    static final int NAMES = 3;
+    static final int FN_NS = 5;
+    static final int BINDER_LOCAL = 2;
+    static final int FIRST_PARAMETER = 3;
 
     final HirModule module;
     final String className;
@@ -299,12 +298,11 @@ final class HirEmitter {
             String name,
             String descriptor,
             int firstFreeLocal,
-            int rt,
             int ns,
             List<HirVar> captured) {
         MethodVisitor mv = writer.visitMethod(access, name, descriptor, null, null);
         mv.visitCode();
-        ctx.reset(mv, ownerId, firstFreeLocal, rt, ns, captured);
+        ctx.reset(mv, ownerId, firstFreeLocal, ns, captured);
         String ownerClass = writerClassNames.getOrDefault(writer, className);
         debugEmitter.beginMethod(ownerClass, name);
         localVars.beginMethod(ctx);
@@ -936,7 +934,6 @@ final class HirEmitter {
             } else {
                 emitInterpretedInstanceFactory();
             }
-            mv.visitVarInsn(ALOAD, ctx.rtLocal);
             ctx.line(expr.meta().line());
             mv.visitMethodInsn(
                     INVOKESTATIC,
@@ -950,8 +947,6 @@ final class HirEmitter {
                             + CLASS_BODY
                             + ";[Ljava/lang/Object;L"
                             + INSTANCE_FACTORY
-                            + ";L"
-                            + SCRIPT_RUNTIME
                             + ";)Ljava/lang/Object;",
                     false);
         } else if (multiCtor) {
@@ -1020,15 +1015,13 @@ final class HirEmitter {
         mv.visitInsn(DUP);
         mv.visitFieldInsn(PUTSTATIC, gen.name, "$babble$class$static", "L" + BABBLE_CLASS + ";");
         mv.visitInsn(DUP);
-        mv.visitVarInsn(ALOAD, ctx.rtLocal);
-        mv.visitInsn(SWAP);
         mv.visitLdcInsn(org.objectweb.asm.Type.getObjectType(gen.name));
         mv.visitInsn(SWAP);
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 SCRIPT_RUNTIME,
                 "registerCompiledClass",
-                "(L" + SCRIPT_RUNTIME + ";Ljava/lang/Class;L" + BABBLE_CLASS + ";)V",
+                "(Ljava/lang/Class;L" + BABBLE_CLASS + ";)V",
                 false);
     }
 
@@ -1069,12 +1062,11 @@ final class HirEmitter {
 
         // 2. Bind $babble$class/$babble$rt on all constants and register static members.
         mv.visitInsn(DUP);
-        mv.visitVarInsn(ALOAD, ctx.rtLocal);
         mv.visitMethodInsn(
                 INVOKESTATIC,
                 enumJvm,
                 "$bindRuntime",
-                "(L" + BABBLE_CLASS + ";L" + SCRIPT_RUNTIME + ";)V",
+                "(L" + BABBLE_CLASS + ";)V",
                 false);
 
         // 3. Evaluate runtime constant initializers (when not all compile-time scalar literals).
@@ -1287,7 +1279,7 @@ final class HirEmitter {
     }
 
     private void emitInstanceFactoryFor(String instanceJvmName) {
-        String descriptor = "(L" + BABBLE_CLASS + ";L" + SCRIPT_RUNTIME + ";)Ljava/lang/Object;";
+        String descriptor = "(L" + BABBLE_CLASS + ";)Ljava/lang/Object;";
         ctx.mv.visitInvokeDynamicInsn(
                 "create",
                 "()L" + INSTANCE_FACTORY + ";",
@@ -1297,16 +1289,9 @@ final class HirEmitter {
                         H_NEWINVOKESPECIAL,
                         instanceJvmName,
                         "<init>",
-                        "(L" + BABBLE_CLASS + ";L" + SCRIPT_RUNTIME + ";)V",
+                        "(L" + BABBLE_CLASS + ";)V",
                         false),
-                Type.getMethodType(
-                        "(L"
-                                + BABBLE_CLASS
-                                + ";L"
-                                + SCRIPT_RUNTIME
-                                + ";)L"
-                                + instanceJvmName
-                                + ";"));
+                Type.getMethodType("(L" + BABBLE_CLASS + ";)L" + instanceJvmName + ";"));
     }
 
     private void emitInterfaceExpr(HirExpr.InterfaceExpr expr) {
@@ -1398,16 +1383,13 @@ final class HirEmitter {
                 && ("Closer".equals(ids.get(0))
                         || "MemoryBuffer".equals(ids.get(0))
                         || "Allocator".equals(ids.get(0)))) {
-            mv.visitVarInsn(ALOAD, ctx.rtLocal);
             ConstantPool.pushString(mv, ids.get(0));
             ConstantPool.pushString(mv, sourceName);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     CLASSES,
                     "preludeAtomType",
-                    "(L"
-                            + SCRIPT_RUNTIME
-                            + ";Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;",
+                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;",
                     false);
             ctx.stackKind = PrimitiveKind.NONE;
             return;
@@ -1523,15 +1505,12 @@ final class HirEmitter {
         if (unwrap) {
             if (unwrapTargetClass != null && unwrapTargetClass.isInterface()) {
                 mv.visitLdcInsn(Type.getType(unwrapTargetClass));
-                mv.visitVarInsn(ALOAD, ctx.rtLocal);
                 ctx.line(lineAt);
                 mv.visitMethodInsn(
                         INVOKESTATIC,
                         RUNTIME + "Faces",
                         "toJava",
-                        "(Ljava/lang/Object;Ljava/lang/Class;L"
-                                + SCRIPT_RUNTIME
-                                + ";)Ljava/lang/Object;",
+                        "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
                         false);
             } else {
                 mv.visitMethodInsn(
@@ -1564,15 +1543,12 @@ final class HirEmitter {
         emitBoxed(argExpr);
         if (!argKind.isPrimitive()) {
             mv.visitLdcInsn(Type.getType(paramType));
-            mv.visitVarInsn(ALOAD, ctx.rtLocal);
             ctx.line(lineAt);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     RUNTIME + "Faces",
                     "toJava",
-                    "(Ljava/lang/Object;Ljava/lang/Class;L"
-                            + SCRIPT_RUNTIME
-                            + ";)Ljava/lang/Object;",
+                    "(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;",
                     false);
         }
         if (paramType != Object.class) {

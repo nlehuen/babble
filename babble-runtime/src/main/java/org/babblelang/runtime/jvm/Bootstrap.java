@@ -35,6 +35,7 @@ public final class Bootstrap {
                     String[].class,
                     CallSite.class);
     private static final MethodHandle CALLABLE_CALL;
+    private static final MethodHandle CURRENT_RUNTIME;
     private static final MethodHandle IS_FUNCTION;
     private static final MethodHandle IS_FUNCTION_SPEC;
     private static final MethodHandle IS_BOUND_FUNCTION;
@@ -64,10 +65,14 @@ public final class Bootstrap {
                     MethodType.methodType(
                             Object.class,
                             Callable.class,
-                            ScriptRuntime.class,
                             String[].class,
                             CallSite.class,
                             Object[].class);
+            CURRENT_RUNTIME =
+                    LOOKUP.findStatic(
+                            ScriptRuntime.class,
+                            "current",
+                            MethodType.methodType(ScriptRuntime.class));
             NAME_LOOKUP =
                     LOOKUP.findVirtual(
                             NameCache.class,
@@ -151,7 +156,6 @@ public final class Bootstrap {
                                     Object.class,
                                     int.class,
                                     Callable.class,
-                                    ScriptRuntime.class,
                                     CallSite.class,
                                     Object[].class));
             SELECT_FALLBACK =
@@ -328,7 +332,7 @@ public final class Bootstrap {
 
         CallCache(MethodType type) {
             super(type);
-            int arguments = type.parameterCount() - 4;
+            int arguments = type.parameterCount() - 3;
             fallback =
                     CALL_FALLBACK
                             .bindTo(this)
@@ -337,14 +341,14 @@ public final class Bootstrap {
             generic =
                     (arguments == 0
                                     ? MethodHandles.insertArguments(
-                                            CALL_GENERIC, 4, (Object) Arguments.NONE)
+                                            CALL_GENERIC, 3, (Object) Arguments.NONE)
                                     : CALL_GENERIC.asCollector(Object[].class, arguments))
                             .asType(type);
             setTarget(fallback);
         }
 
         int arguments() {
-            return type().parameterCount() - 4;
+            return type().parameterCount() - 3;
         }
 
         synchronized void relink(Callable callee, String[] names, Object[] args) {
@@ -362,7 +366,7 @@ public final class Bootstrap {
             if (test != null) {
                 fast =
                         MethodHandles.dropArguments(
-                                callTarget(callee, arguments()), 2, String[].class, CallSite.class);
+                                callTarget(callee, arguments()), 1, String[].class, CallSite.class);
             } else if (java != null) {
                 // A Java method, for arguments of these kinds: its method handle.
                 test = java[0];
@@ -382,17 +386,16 @@ public final class Bootstrap {
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object callFallback(CallCache cache, Object[] all) {
         Callable callee = (Callable) all[0];
-        ScriptRuntime rt = (ScriptRuntime) all[1];
-        String[] names = (String[]) all[2];
-        CallSite site = (CallSite) all[3];
-        Object[] args = all.length == 4 ? Arguments.NONE : Arrays.copyOfRange(all, 4, all.length);
+        String[] names = (String[]) all[1];
+        CallSite site = (CallSite) all[2];
+        Object[] args = all.length == 3 ? Arguments.NONE : Arrays.copyOfRange(all, 3, all.length);
         cache.relink(callee, names, args);
-        return callee.call(rt, args, names, site);
+        return callee.call(ScriptRuntime.current(), args, names, site);
     }
 
     /**
-     * {@code callee.call(rt, args, names, site)} for a callee of that class, as {@code (Callable
-     * callee, ScriptRuntime rt, String[] names, CallSite site, Object a0, ...)}.
+     * {@code callee.call(ScriptRuntime.current(), args, names, site)} for a callee of that class,
+     * as {@code (Callable callee, String[] names, CallSite site, Object a0, ...)}.
      */
     private static MethodHandle typedCall(Class<?> type, int arguments) {
         MethodHandle h;
@@ -402,32 +405,26 @@ public final class Bootstrap {
             // A class this can't name: through the interface, cast to the class all the same.
             h = CALLABLE_CALL.asType(CALL.insertParameterTypes(0, type));
         }
-        // (C, ScriptRuntime, Object[], String[], CallSite) -> (C, ScriptRuntime, String[],
-        // CallSite, Object[])
+        h = MethodHandles.collectArguments(h, 1, CURRENT_RUNTIME);
+        // (C, Object[], String[], CallSite) -> (C, String[], CallSite, Object[])
         h =
                 MethodHandles.permuteArguments(
                         h,
                         MethodType.methodType(
-                                Object.class,
-                                type,
-                                ScriptRuntime.class,
-                                String[].class,
-                                CallSite.class,
-                                Object[].class),
+                                Object.class, type, String[].class, CallSite.class, Object[].class),
                         0,
+                        3,
                         1,
-                        4,
-                        2,
-                        3);
+                        2);
         return arguments == 0
-                ? MethodHandles.insertArguments(h, 4, (Object) Arguments.NONE)
+                ? MethodHandles.insertArguments(h, 3, (Object) Arguments.NONE)
                 : h.asCollector(Object[].class, arguments);
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object callGeneric(
-            Callable callee, ScriptRuntime rt, String[] names, CallSite site, Object[] args) {
-        return callee.call(rt, args, names, site);
+            Callable callee, String[] names, CallSite site, Object[] args) {
+        return callee.call(ScriptRuntime.current(), args, names, site);
     }
 
     /** The guard of a fast path for this callee, or null if none applies. */
@@ -463,15 +460,15 @@ public final class Bootstrap {
      */
     private static MethodHandle callTarget(Callable callee, int arguments) {
         if (callee instanceof CompiledFunction f) {
-            // (CompiledFunction self, Object thiz, ScriptRuntime rt, Binder binder, Object p0, ...)
-            MethodHandle h = MethodHandles.insertArguments(f.direct(), 3, (Object) null);
+            // (CompiledFunction self, Object thiz, Binder binder, Object p0, ...)
+            MethodHandle h = MethodHandles.insertArguments(f.direct(), 2, (Object) null);
             h = MethodHandles.insertArguments(h, 1, Undefined.UNBOUND);
-            return pad(h, 2 + arguments, f.maxArity() - arguments);
+            return pad(h, 1 + arguments, f.maxArity() - arguments);
         }
         BoundMethod bound = (BoundMethod) callee;
         if (bound.function() instanceof CompiledFunction f) {
-            MethodHandle h = MethodHandles.insertArguments(f.direct(), 3, (Object) null);
-            h = pad(h, 3 + arguments, f.maxArity() - arguments);
+            MethodHandle h = MethodHandles.insertArguments(f.direct(), 2, (Object) null);
+            h = pad(h, 2 + arguments, f.maxArity() - arguments);
             // The function and the receiver both come from the bound method.
             h = MethodHandles.filterArguments(h, 0, BOUND_FUNCTION, RECEIVER);
             int[] reorder = new int[h.type().parameterCount()];
@@ -481,10 +478,10 @@ public final class Bootstrap {
             return MethodHandles.permuteArguments(h, h.type().dropParameterTypes(0, 1), reorder);
         }
         CompiledMethod m = (CompiledMethod) bound.function();
-        // (C thiz, CompiledMethod self, ScriptRuntime rt, Binder binder, Object p0, ...)
-        MethodHandle h = MethodHandles.insertArguments(m.direct(), 3, (Object) null);
+        // (C thiz, CompiledMethod self, Binder binder, Object p0, ...)
+        MethodHandle h = MethodHandles.insertArguments(m.direct(), 2, (Object) null);
         h = MethodHandles.insertArguments(h, 1, m);
-        h = pad(h, 2 + arguments, m.maxArity() - arguments);
+        h = pad(h, 1 + arguments, m.maxArity() - arguments);
         h = h.asType(h.type().changeParameterType(0, Object.class));
         return MethodHandles.filterArguments(h, 0, RECEIVER);
     }
@@ -526,7 +523,7 @@ public final class Bootstrap {
         TypedCallCache(MethodType type, int missingBits) {
             super(type);
             this.missingBits = missingBits;
-            int arguments = type.parameterCount() - 3;
+            int arguments = type.parameterCount() - 2;
             MethodHandle fallback =
                     TYPED_CALL_FALLBACK
                             .bindTo(this)
@@ -534,11 +531,11 @@ public final class Bootstrap {
                             .asType(type);
             if (missingBits == 0) {
                 MethodHandle noNames =
-                        MethodHandles.insertArguments(CALL_GENERIC, 2, new Object[] {null});
+                        MethodHandles.insertArguments(CALL_GENERIC, 1, new Object[] {null});
                 this.generic =
                         (arguments == 0
                                         ? MethodHandles.insertArguments(
-                                                noNames, 3, (Object) Arguments.NONE)
+                                                noNames, 2, (Object) Arguments.NONE)
                                         : noNames.asCollector(Object[].class, arguments))
                                 .asType(type);
             } else {
@@ -550,7 +547,7 @@ public final class Bootstrap {
         }
 
         int arguments() {
-            return type().parameterCount() - 3;
+            return type().parameterCount() - 2;
         }
 
         synchronized void relink(Callable callee) {
@@ -570,7 +567,7 @@ public final class Bootstrap {
                 if (adapted != null) {
                     test = IS_FUNCTION_SPEC.bindTo(f.spec());
                     MethodHandle h = MethodHandles.insertArguments(adapted, 1, Undefined.UNBOUND);
-                    fast = MethodHandles.dropArguments(h, 2, CallSite.class).asType(type());
+                    fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
                 }
             } else if (callee instanceof BoundMethod bound) {
                 if (bound.function() instanceof CompiledMethod m
@@ -583,7 +580,7 @@ public final class Bootstrap {
                         MethodHandle h = MethodHandles.insertArguments(adapted, 1, m);
                         h = h.asType(h.type().changeParameterType(0, Object.class));
                         h = MethodHandles.filterArguments(h, 0, RECEIVER);
-                        fast = MethodHandles.dropArguments(h, 2, CallSite.class).asType(type());
+                        fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
                     }
                 } else if (bound.function() instanceof CompiledFunction f
                         && f.spec() != null
@@ -601,7 +598,7 @@ public final class Bootstrap {
                         h =
                                 MethodHandles.permuteArguments(
                                         h, h.type().dropParameterTypes(0, 1), reorder);
-                        fast = MethodHandles.dropArguments(h, 2, CallSite.class).asType(type());
+                        fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
                     }
                 }
             }
@@ -614,14 +611,14 @@ public final class Bootstrap {
                             if ((missingBits & (1 << i)) != 0) {
                                 target =
                                         MethodHandles.insertArguments(
-                                                target, 2 + i, Arguments.MISSING);
+                                                target, 1 + i, Arguments.MISSING);
                                 target =
                                         MethodHandles.dropArguments(
-                                                target, 2 + i, type().parameterType(3 + i));
+                                                target, 1 + i, type().parameterType(2 + i));
                             }
                         }
                     }
-                    fast = MethodHandles.dropArguments(target, 2, CallSite.class).asType(type());
+                    fast = MethodHandles.dropArguments(target, 1, CallSite.class).asType(type());
                 } else if (missingBits != 0) {
                     test =
                             IS_CLASS.bindTo(callee.getClass())
@@ -631,28 +628,28 @@ public final class Bootstrap {
                     test =
                             IS_CLASS.bindTo(callee.getClass())
                                     .asType(MethodType.methodType(boolean.class, Callable.class));
+                    MethodHandle callWithRt =
+                            MethodHandles.collectArguments(CALLABLE_CALL, 1, CURRENT_RUNTIME);
                     MethodHandle noNames =
                             MethodHandles.insertArguments(
                                     MethodHandles.permuteArguments(
-                                            CALLABLE_CALL,
+                                            callWithRt,
                                             MethodType.methodType(
                                                     Object.class,
                                                     Callable.class,
-                                                    ScriptRuntime.class,
                                                     String[].class,
                                                     CallSite.class,
                                                     Object[].class),
                                             0,
+                                            3,
                                             1,
-                                            4,
-                                            2,
-                                            3),
-                                    2,
+                                            2),
+                                    1,
                                     new Object[] {null});
                     fast =
                             (arguments == 0
                                             ? MethodHandles.insertArguments(
-                                                    noNames, 3, (Object) Arguments.NONE)
+                                                    noNames, 2, (Object) Arguments.NONE)
                                             : noNames.asCollector(Object[].class, arguments))
                                     .asType(type());
                 }
@@ -663,9 +660,9 @@ public final class Bootstrap {
         private static MethodHandle adaptSpec(
                 MethodHandle spec, int optionalParamBits, MethodType callType, int missingBits) {
             MethodType specType = spec.type();
-            int k = callType.parameterCount() - 3;
+            int k = callType.parameterCount() - 2;
             boolean hasMask = optionalParamBits != 0;
-            int n = specType.parameterCount() - 3 - (hasMask ? 1 : 0);
+            int n = specType.parameterCount() - 2 - (hasMask ? 1 : 0);
             if (k > n || !typesCompatible(specType.returnType(), callType.returnType())) {
                 return null;
             }
@@ -681,7 +678,7 @@ public final class Bootstrap {
                         return null;
                     }
                 } else if (!typesCompatible(
-                        specType.parameterType(3 + i), callType.parameterType(3 + i))) {
+                        specType.parameterType(2 + i), callType.parameterType(2 + i))) {
                     return null;
                 }
             }
@@ -702,25 +699,25 @@ public final class Bootstrap {
                         optBit++;
                     }
                 }
-                h = MethodHandles.insertArguments(h, 3 + n, calleeMask);
+                h = MethodHandles.insertArguments(h, 2 + n, calleeMask);
             }
             if (k < n) {
                 Object[] padValues = new Object[n - k];
                 for (int i = k; i < n; i++) {
-                    padValues[i - k] = defaultValue(specType.parameterType(3 + i));
+                    padValues[i - k] = defaultValue(specType.parameterType(2 + i));
                 }
-                h = MethodHandles.insertArguments(h, 3 + k, padValues);
+                h = MethodHandles.insertArguments(h, 2 + k, padValues);
             }
             if (missingBits != 0) {
                 for (int i = 0; i < k && i < 32; i++) {
                     if ((missingBits & (1 << i)) != 0) {
-                        Class<?> expectedType = specType.parameterType(3 + i);
-                        Class<?> incomingType = callType.parameterType(3 + i);
+                        Class<?> expectedType = specType.parameterType(2 + i);
+                        Class<?> incomingType = callType.parameterType(2 + i);
                         if (expectedType != incomingType) {
                             h =
                                     MethodHandles.insertArguments(
-                                            h, 3 + i, new Object[] {defaultValue(expectedType)});
-                            h = MethodHandles.dropArguments(h, 3 + i, incomingType);
+                                            h, 2 + i, new Object[] {defaultValue(expectedType)});
+                            h = MethodHandles.dropArguments(h, 2 + i, incomingType);
                         }
                     }
                 }
@@ -750,7 +747,7 @@ public final class Bootstrap {
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object typedCallGenericOpt(
-            int missingBits, Callable callee, ScriptRuntime rt, CallSite site, Object[] args) {
+            int missingBits, Callable callee, CallSite site, Object[] args) {
         if (missingBits != 0) {
             for (int i = 0; i < args.length && i < 32; i++) {
                 if ((missingBits & (1 << i)) != 0) {
@@ -758,15 +755,14 @@ public final class Bootstrap {
                 }
             }
         }
-        return callee.call(rt, args, null, site);
+        return callee.call(ScriptRuntime.current(), args, null, site);
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
     private static Object typedCallFallback(TypedCallCache cache, Object[] all) {
         Callable callee = (Callable) all[0];
-        ScriptRuntime rt = (ScriptRuntime) all[1];
-        CallSite site = (CallSite) all[2];
-        Object[] args = all.length == 3 ? Arguments.NONE : Arrays.copyOfRange(all, 3, all.length);
+        CallSite site = (CallSite) all[1];
+        Object[] args = all.length == 2 ? Arguments.NONE : Arrays.copyOfRange(all, 2, all.length);
         if (cache.missingBits != 0) {
             for (int i = 0; i < args.length && i < 32; i++) {
                 if ((cache.missingBits & (1 << i)) != 0) {
@@ -774,7 +770,7 @@ public final class Bootstrap {
                 }
             }
         }
-        Object result = callee.call(rt, args, null, site);
+        Object result = callee.call(ScriptRuntime.current(), args, null, site);
         cache.relink(callee);
         return result;
     }

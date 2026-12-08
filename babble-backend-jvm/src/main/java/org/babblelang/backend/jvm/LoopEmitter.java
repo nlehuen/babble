@@ -680,7 +680,6 @@ final class LoopEmitter {
 
         mv.visitLabel(notIter);
         mv.visitVarInsn(ALOAD, rawLocal);
-        mv.visitVarInsn(ALOAD, c.rtLocal);
         emitter.constantPool.emitCallSite(
                 mv,
                 new CallSite(emitter.sourceName, f.meta().line(), "iterator", new String[0]),
@@ -689,11 +688,7 @@ final class LoopEmitter {
                 INVOKESTATIC,
                 RUNTIME + "CoreCollections",
                 "toJavaIterator",
-                "(Ljava/lang/Object;L"
-                        + SCRIPT_RUNTIME
-                        + ";L"
-                        + CALL_SITE
-                        + ";)Ljava/util/Iterator;",
+                "(Ljava/lang/Object;L" + CALL_SITE + ";)Ljava/util/Iterator;",
                 false);
         mv.visitVarInsn(ASTORE, itLocal);
 
@@ -790,14 +785,11 @@ final class LoopEmitter {
                 "callable",
                 "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";",
                 false);
-        mv.visitVarInsn(ALOAD, c.rtLocal);
         if (sig != null && sig.returnKind().isPrimitive()) {
             emitter.constantPool.emitCallSite(mv, site, false);
             String desc =
                     "(L"
                             + CALLABLE
-                            + ";L"
-                            + SCRIPT_RUNTIME
                             + ";L"
                             + CALL_SITE
                             + ";)"
@@ -811,13 +803,7 @@ final class LoopEmitter {
             c.line(lineNumber);
             mv.visitInvokeDynamicInsn(
                     "call",
-                    "(L"
-                            + CALLABLE
-                            + ";L"
-                            + SCRIPT_RUNTIME
-                            + ";[Ljava/lang/String;L"
-                            + CALL_SITE
-                            + ";)Ljava/lang/Object;",
+                    "(L" + CALLABLE + ";[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;",
                     CALL_BOOTSTRAP);
             c.stackKind = PrimitiveKind.NONE;
         }
