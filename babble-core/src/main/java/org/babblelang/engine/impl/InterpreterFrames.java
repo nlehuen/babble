@@ -141,6 +141,10 @@ final class InterpreterFrames {
     static String symbolFor(
             BabbleParser.FunctionLiteralContext def, Object thiz, String moduleName) {
         String name = ScopeAnalysis.functionName(def);
+        String ifaceOwner = enclosingInterfaceDefaultOwnerName(def);
+        if (ifaceOwner != null) {
+            return ifaceOwner + "." + name;
+        }
         if (thiz instanceof InterpretedInstance inst) {
             return inst.babbleClass().shape().name() + "." + name;
         }
@@ -153,6 +157,22 @@ final class InterpreterFrames {
         }
         int line = def.getStart().getLine();
         return "<fn at " + moduleName + ":" + line + ">";
+    }
+
+    private static String enclosingInterfaceDefaultOwnerName(
+            BabbleParser.FunctionLiteralContext function) {
+        ParserRuleContext cur = function;
+        while (ScopeAnalysis.parent(cur) instanceof BabbleParser.OverloadExpressionContext ov) {
+            cur = ov;
+        }
+        if (ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
+                && def.getParent() instanceof BabbleParser.BlockContext blk
+                && blk.getParent() instanceof BabbleParser.InterfaceExpressionContext iface
+                && blk == iface.interfaceBlock) {
+            return java.util.Objects.requireNonNullElse(
+                    ScopeAnalysis.definedName(iface), "interface");
+        }
+        return null;
     }
 
     private static String enclosingSymbolName(ParserRuleContext ctx) {

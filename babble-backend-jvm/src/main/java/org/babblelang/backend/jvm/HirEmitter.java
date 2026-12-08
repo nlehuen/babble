@@ -81,11 +81,14 @@ final class HirEmitter {
     final Set<String> elidedPrivateDefNames;
     final Set<HirExpr> elidedPrivateTopDefs;
 
+    record InlineDefaultTarget(InterfaceGen ifaceGen, String jvmMethodName, String descriptor) {}
+
+    final Map<Integer, InlineDefaultTarget> inlineInterfaceDefaults = new LinkedHashMap<>();
+
     private final Map<Integer, InterfaceGen> interfaceGens = new LinkedHashMap<>();
     private final Map<String, InterfaceGen> interfaceGensByTypeId = new LinkedHashMap<>();
     private final Map<Integer, ClassGen> classGens = new LinkedHashMap<>();
-
-    private int superHelperCount = 0;
+    private final Map<String, ClassWriter> writersByJvmName = new LinkedHashMap<>();
 
     /**
      * Whether the bodies of functions and methods read names through caching {@code Bootstrap.name}
@@ -117,6 +120,7 @@ final class HirEmitter {
                 new ScriptClassWriter(
                         runtimeLoader, className, generatedClassParents, generatedInterfaceParents);
         this.writerClassNames.put(classWriter, className);
+        this.writersByJvmName.put(className, classWriter);
         this.debugEmitter = new JvmDebugEmitter(module, sourceFile, debug);
         this.localVars = new JvmLocalVarEmitter(debug);
         this.nominalTypes = new JvmNominalTypes(this.allClassJvmNames, this.allInterfaceJvmNames);
@@ -163,16 +167,39 @@ final class HirEmitter {
         ctx.mv.visitTypeInsn(CHECKCAST, targetInternal);
     }
 
-    int nextSuperHelper() {
-        return superHelperCount++;
-    }
-
     ClassGen classGen(int classId) {
         return classGens.get(classId);
     }
 
     InterfaceGen interfaceGenByTypeId(String typeId) {
         return interfaceGensByTypeId.get(typeId);
+    }
+
+    String currentOwnerJvmName() {
+        return ctx.currentWriter != null
+                ? writerClassNames.getOrDefault(ctx.currentWriter, className)
+                : className;
+    }
+
+    String functionOwnerJvmName(HirFunction fn) {
+        String owner = fn.lambdaOwnerJvmName();
+        return owner != null && writersByJvmName.containsKey(owner) ? owner : className;
+    }
+
+    boolean functionOwnerIsInterface(HirFunction fn) {
+        String owner = fn.lambdaOwnerJvmName();
+        return owner != null && fn.lambdaOwnerIsInterface() && writersByJvmName.containsKey(owner);
+    }
+
+    ClassWriter functionOwnerWriter(HirFunction fn) {
+        String owner = fn.lambdaOwnerJvmName();
+        if (owner != null) {
+            ClassWriter w = writersByJvmName.get(owner);
+            if (w != null) {
+                return w;
+            }
+        }
+        return classWriter;
     }
 
     void line(int lineNumber) {
@@ -186,6 +213,12 @@ final class HirEmitter {
         prepareTypes();
         classWriter.visit(V21, ACC_PUBLIC | ACC_FINAL | ACC_SUPER, className, null, OBJECT, null);
         classWriter.visitSource(sourceFile, debugEmitter.smap());
+        for (InterfaceGen iface : interfaceGens.values()) {
+            classWriter.visitNestMember(iface.name);
+        }
+        for (ClassGen gen : classGens.values()) {
+            classWriter.visitNestMember(gen.name);
+        }
 
         generateRun();
         entries.drainPendingMethods();
@@ -215,11 +248,15 @@ final class HirEmitter {
     }
 
     private void prepareTypes() {
+        Set<Integer> inlineCandidates =
+                HirCaptureFreeAnalysis.computeInlineInterfaceDefaults(module, captureFreeFunctions);
         for (HirInterface iface : module.interfaces().values()) {
             generatedInterfaceParents.put(iface.jvmName(), iface.extendedJvmInterfaces());
             InterfaceGen gen = new InterfaceGen(this, iface);
             interfaceGens.put(iface.id(), gen);
             interfaceGensByTypeId.put(iface.shape().id(), gen);
+            writersByJvmName.put(gen.name, gen.writer);
+            gen.registerInlineDefaults(inlineCandidates, inlineInterfaceDefaults);
         }
         java.util.Set<Integer> fbipReusedClassIds = collectFbipReusedClassIds(module);
         for (HirClass cls : module.classes().values()) {
@@ -238,6 +275,7 @@ final class HirEmitter {
             generatedClassParents.put(cls.jvmName(), List.copyOf(parents));
             ClassGen gen = new ClassGen(this, cls, fbipReusedClassIds.contains(cls.id()));
             classGens.put(cls.id(), gen);
+            writersByJvmName.put(gen.name, gen.writer);
             gen.begin();
         }
     }
@@ -320,6 +358,8 @@ final class HirEmitter {
         MethodVisitor mv = writer.visitMethod(access, name, descriptor, null, null);
         mv.visitCode();
         ctx.reset(mv, ownerId, firstFreeLocal, ns, captured);
+        ctx.currentWriter = writer;
+        ctx.currentMethodName = name;
         String ownerClass = writerClassNames.getOrDefault(writer, className);
         debugEmitter.beginMethod(ownerClass, name);
         localVars.beginMethod(ctx);
@@ -822,12 +862,25 @@ final class HirEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
+        InlineDefaultTarget inlineDef = inlineInterfaceDefaults.get(fn.id());
+        if (inlineDef != null) {
+            constantPool.emitInterfaceDefaultMethod(
+                    mv,
+                    fn,
+                    inlineDef.ifaceGen().name,
+                    inlineDef.jvmMethodName(),
+                    inlineDef.descriptor());
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
         ensureFunctionScheduled(fn);
         boolean cf = captureFreeFunctions.contains(fn.id());
+        String ownerJvm = functionOwnerJvmName(fn);
+        boolean ownerIsIface = functionOwnerIsInterface(fn);
         String targetDesc =
                 fn.hasSpec() ? nominalTypes.functionSpecDescriptor(fn, cf) : BODY_DESCRIPTOR;
         if (cf) {
-            constantPool.emitFunctionMeta(mv, fn, className, targetDesc, true);
+            constantPool.emitFunctionMeta(mv, fn, ownerJvm, ownerIsIface, targetDesc, true);
             mv.visitMethodInsn(
                     INVOKESTATIC,
                     COMPILED_FUNCTION,
@@ -837,8 +890,12 @@ final class HirEmitter {
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
-        constantPool.emitFunctionMeta(mv, fn, className, targetDesc, false);
-        loadCurrentNamespace();
+        constantPool.emitFunctionMeta(mv, fn, ownerJvm, ownerIsIface, targetDesc, false);
+        if (ctx.nsLocal < 0 && !ctx.lazyFrameNs) {
+            mv.visitInsn(ACONST_NULL);
+        } else {
+            loadCurrentNamespace();
+        }
         if (fn.capturedVars().isEmpty()) {
             mv.visitMethodInsn(
                     INVOKESTATIC,

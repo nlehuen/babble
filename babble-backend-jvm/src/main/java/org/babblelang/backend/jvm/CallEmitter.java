@@ -125,10 +125,27 @@ final class CallEmitter {
                             emitter.bridges.resolveInterfaceJvmMethodName(
                                     info.directBabbleTypeId(), info.memberName(), sig);
                     List<HirExpr> argExprs = callArgExprs(args);
-                    if (!info.ownerIsInterface()
-                            && mc.methodClass != null
-                            && mc.methodClass.shape.id().equals(info.ownerTypeId())) {
-                        mv.visitVarInsn(ALOAD, 0);
+                    String currentOwnerJvm = emitter.currentOwnerJvmName();
+                    String expectedOwnerJvm = null;
+                    if (info.ownerIsInterface()) {
+                        InterfaceGen ownerIface = emitter.interfaceGenByTypeId(info.ownerTypeId());
+                        if (ownerIface != null) {
+                            expectedOwnerJvm = ownerIface.name;
+                        }
+                    } else if (c.ownerClassId() >= 0) {
+                        ClassGen ownerCls = emitter.classGen(c.ownerClassId());
+                        if (ownerCls != null) {
+                            expectedOwnerJvm = ownerCls.name;
+                        }
+                    }
+                    if (expectedOwnerJvm != null && expectedOwnerJvm.equals(currentOwnerJvm)) {
+                        if (mc.methodClass != null || mc.methodInterface != null) {
+                            mv.visitVarInsn(ALOAD, 0);
+                        } else {
+                            emitter.loadVarOrName(c.thisVar(), "this", ln);
+                            emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
+                            emitter.ensureRefInternalName(expectedOwnerJvm);
+                        }
                         emitDirectSuperInvoke(
                                 INVOKESPECIAL,
                                 directJvm,
@@ -140,45 +157,6 @@ final class CallEmitter {
                                 sig,
                                 c.meta());
                         return;
-                    }
-                    if (info.ownerIsInterface()) {
-                        InterfaceGen ownerIface = emitter.interfaceGenByTypeId(info.ownerTypeId());
-                        if (ownerIface != null) {
-                            String helper = ownerIface.superHelper(directJvm, targetMethod, sig);
-                            emitter.loadVarOrName(c.thisVar(), "this", ln);
-                            emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
-                            emitter.ensureRefInternalName(ownerIface.name);
-                            emitDirectSuperInvoke(
-                                    INVOKEINTERFACE,
-                                    ownerIface.name,
-                                    helper,
-                                    desc,
-                                    true,
-                                    argExprs,
-                                    binding,
-                                    sig,
-                                    c.meta());
-                            return;
-                        }
-                    } else if (c.ownerClassId() >= 0) {
-                        ClassGen ownerCls = emitter.classGen(c.ownerClassId());
-                        if (ownerCls != null) {
-                            String helper = ownerCls.superHelper(directJvm, targetMethod, sig);
-                            emitter.loadVarOrName(c.thisVar(), "this", ln);
-                            emitter.convertStack(mc.stackKind, PrimitiveKind.NONE);
-                            emitter.ensureRefInternalName(ownerCls.name);
-                            emitDirectSuperInvoke(
-                                    INVOKEVIRTUAL,
-                                    ownerCls.name,
-                                    helper,
-                                    desc,
-                                    false,
-                                    argExprs,
-                                    binding,
-                                    sig,
-                                    c.meta());
-                            return;
-                        }
                     }
                 }
             }
@@ -312,16 +290,24 @@ final class CallEmitter {
         int ln = c.meta().line();
         LoweringTargets.ArgumentBinding binding = c.binding();
         boolean isMethod = mc.methodClass != null;
-        boolean captureFree = !isMethod && emitter.captureFreeFunctions.contains(fn.id());
-        if (isMethod) {
+        boolean isIfaceDefault = mc.methodInterface != null;
+        boolean captureFree =
+                !isMethod && !isIfaceDefault && emitter.captureFreeFunctions.contains(fn.id());
+        if (isMethod || isIfaceDefault) {
             mv.visitVarInsn(ALOAD, 0);
         } else if (!captureFree) {
             mv.visitVarInsn(ALOAD, mc.selfLocal);
             mv.visitVarInsn(ALOAD, mc.thizLocal);
         }
-        int opcode = isMethod ? INVOKEVIRTUAL : INVOKESTATIC;
-        String owner = isMethod ? mc.methodClass.name : emitter.className;
-        String baseName = fn.jvmMethodName();
+        int opcode = isMethod ? INVOKEVIRTUAL : (isIfaceDefault ? INVOKESPECIAL : INVOKESTATIC);
+        String owner =
+                isMethod
+                        ? mc.methodClass.name
+                        : (isIfaceDefault
+                                ? mc.methodInterface.name
+                                : emitter.functionOwnerJvmName(fn));
+        String baseName = isIfaceDefault ? mc.currentMethodName : fn.jvmMethodName();
+        boolean itf = isIfaceDefault || (!isMethod && emitter.functionOwnerIsInterface(fn));
         emitBoundTypedArgs(
                 c.args(), binding, paramKindsOf(fn), emitter.nominalTypes.resolvedParamDescs(fn));
         if (fn.hasOptionalMask()) {
@@ -332,10 +318,10 @@ final class CallEmitter {
                 opcode,
                 owner,
                 baseName,
-                isMethod
+                (isMethod || isIfaceDefault)
                         ? emitter.nominalTypes.methodSpecDescriptor(fn)
                         : emitter.nominalTypes.functionSpecDescriptor(fn, captureFree),
-                false);
+                itf);
         mc.stackKind = fn.returnKind();
         finishCallCheck(c.meta());
     }
@@ -348,6 +334,7 @@ final class CallEmitter {
 
         String ownerJvm;
         String methodName;
+        boolean ownerIsIface;
         boolean hasOptionalMask;
         boolean[] optionalFlags;
         boolean captureFreeStatic;
@@ -360,6 +347,7 @@ final class CallEmitter {
             LoweringTargets.FunctionSignature sig = ext.signature();
             ownerJvm = ext.ownerJvmName();
             methodName = ext.jvmMethodName();
+            ownerIsIface = false;
             hasOptionalMask = sig.hasOptionalMask();
             optionalFlags = sig.optionalParams();
             captureFreeStatic = !ext.isStaticMethod() && ext.captureFreeStatic();
@@ -370,8 +358,9 @@ final class CallEmitter {
         } else {
             HirFunction fn = emitter.module.function(c.targetFunctionId());
             emitter.ensureFunctionScheduled(fn);
-            ownerJvm = emitter.className;
+            ownerJvm = emitter.functionOwnerJvmName(fn);
             methodName = fn.jvmMethodName();
+            ownerIsIface = emitter.functionOwnerIsInterface(fn);
             hasOptionalMask = fn.hasOptionalMask();
             optionalFlags = fn.optionalFlags();
             captureFreeStatic = emitter.captureFreeFunctions.contains(fn.id());
@@ -397,7 +386,7 @@ final class CallEmitter {
             pushSpecMask(mv, binding, optionalFlags);
         }
         mc.line(ln);
-        mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName, specDesc, false);
+        mv.visitMethodInsn(INVOKESTATIC, ownerJvm, methodName, specDesc, ownerIsIface);
         mc.stackKind = returnKind;
         finishCallCheck(c.meta());
     }

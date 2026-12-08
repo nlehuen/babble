@@ -130,6 +130,46 @@ public final class SiteConstants {
     }
 
     /**
+     * Materializes a non-virtual {@link CompiledMethod} ({@code findSpecial}) for an interface
+     * {@code default} method emitted directly on a compiled {@code <Interface>} ({@code
+     * BIP065-P4}).
+     */
+    public static CompiledMethod interfaceDefaultMethod(
+            MethodHandles.Lookup lookup,
+            String name,
+            Class<CompiledMethod> type,
+            MethodHandle target,
+            int flags,
+            int required,
+            int kwStart,
+            int restIndex,
+            String memberName,
+            String packedParams,
+            String packedOptionals,
+            String packedWidenRanks,
+            String packedParamChecks)
+            throws ReflectiveOperationException {
+        java.lang.invoke.MethodHandleInfo info = lookup.revealDirect(target);
+        Class<?> ifaceClass = info.getDeclaringClass();
+        MethodHandle special =
+                lookup.findSpecial(ifaceClass, info.getName(), info.getMethodType(), ifaceClass);
+        return compiledMethod(
+                lookup,
+                name,
+                type,
+                special,
+                flags,
+                required,
+                kwStart,
+                restIndex,
+                memberName,
+                packedParams,
+                packedOptionals,
+                packedWidenRanks,
+                packedParamChecks);
+    }
+
+    /**
      * Materializes a static {@link OverloadSet} constant for an overloaded compiled class method
      * without {@code OVERLOAD<k>} static fields or {@code <clinit>}.
      */

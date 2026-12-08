@@ -109,3 +109,34 @@ at inner (<input>:2)
 at wrapper (<input>:8)
 at <module> (<input>:13)
 ```
+
+## Interface default method and class-nested lambda calling super preserve logical frames
+
+```babble
+def Greeter = interface (
+    def failAt = fn (n: int): int -> (
+        if n < 0 then ( recurse(n + 1) ) else ( 10 // n )
+    )
+)
+def runThunk = fn (f: fn (): int, n: int): int -> (
+    if n < 0 then ( recurse(f, n + 1) ) else ( f() )
+)
+def Loud = class () implements Greeter (
+    def failAt = fn (n: int): int -> (
+        runThunk(fn (): int -> ( super.failAt(n) ), n)
+    )
+)
+Loud().failAt(0)
+```
+
+```error
+java.lang.ArithmeticException: / by zero
+```
+
+```stacktrace
+at Greeter.failAt (<input>:3)
+at failAt.<fn> (<input>:11)
+at runThunk (<input>:7)
+at Loud.failAt (<input>:11)
+at <module> (<input>:14)
+```

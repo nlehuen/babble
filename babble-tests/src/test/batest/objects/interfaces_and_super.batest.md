@@ -75,6 +75,54 @@ def Item = class (def s: string) implements Printable (
 assert(Item("ok").show() == "[P]ok")
 ```
 
+## Case 6: inline interface defaults with self-recursion, overloads, and dynamic dispatch
+
+```babble
+def M = interface (
+    def f = fn (n: int, a: int = 1): int -> ( if n <= 1 then ( a ) else ( recurse(n - 1, a * n) ) )
+    def g = overload ( fn (x: int): string -> ( "i" + x ), fn (x: string): string -> ( "s" + x ) )
+)
+def w: M = (class () implements M ())()
+def fnRef = w.f
+assert(w.f(5) == 120 and w.f(4, 2) == 48 and fnRef(4) == 24 and w.g(7) == "i7" and w.g("z") == "sz")
+```
+
+## Case 7: nested lambdas inside diamond interface defaults calling super(I)
+
+```babble
+def L = interface ( def s = fn (): string -> ( "L" ) )
+def R = interface ( def s = fn (): string -> ( "R" ) )
+def D = interface extends L, R (
+    def s = fn (): string -> ( super(L).s() + (fn (): string -> ( super(R).s() ))() )
+)
+assert((class () implements D ())().s() == "LR")
+```
+
+## Case 8: nested lambdas inside constructors and class methods calling super
+
+```babble
+def r = fn (h: fn (): string): string -> ( h() )
+def B = interface ( def s = fn (): string -> ( "B" ) )
+def W = class (var t: string) implements B (
+    init () -> ( this(""); this.t = r(fn (): string -> ( this.s() )) )
+    def s = fn (): string -> ( r(fn (): string -> ( r(fn (): string -> ( super(B).s() + "W" )) )) )
+)
+assert(W().t == "BW" and W().s() == "BW")
+```
+
+## Case 9: lexical closure-capturing interface defaults, adaptation bridges, and super
+
+```babble
+def mk = fn io (var c: int) -> (
+    def W = interface ( def b: fn io (d: int): any )
+    def S = interface extends W ( def b = fn io (d = 1) -> ( c += d; c ) )
+    def C = class () implements S ( def b = fn io (d = 1) -> ( (fn io () -> ( super.b(d) * 10 ))() ) )
+    def u: W = C(); def v: W = (class () implements S ())()
+    C().b(2) + (u.b(3) as int) + (v.b(4) as int)
+)
+assert(mk(1) == 100)
+```
+
 ## Error: Bad does not implement I.run
 
 ```babble

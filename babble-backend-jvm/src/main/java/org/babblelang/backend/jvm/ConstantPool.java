@@ -127,6 +127,15 @@ final class ConstantPool {
                             + COMPILED_METHOD
                             + ";",
                     false);
+    private static final Handle INTERFACE_DEFAULT_METHOD_BSM =
+            new Handle(
+                    H_INVOKESTATIC,
+                    SITE_CONSTANTS,
+                    "interfaceDefaultMethod",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                            + COMPILED_METHOD
+                            + ";",
+                    false);
     private static final Handle OVERLOAD_SET_BSM =
             new Handle(
                     H_INVOKESTATIC,
@@ -414,7 +423,11 @@ final class ConstantPool {
     }
 
     ConstantDynamic functionMetaCondy(
-            HirFunction fn, String ownerClass, String targetDesc, boolean captureFreeStatic) {
+            HirFunction fn,
+            String ownerClass,
+            boolean ownerIsInterface,
+            String targetDesc,
+            boolean captureFreeStatic) {
         int flags = 0;
         if (fn.hasSpec()) {
             flags |= CallableHandles.FLAG_HAS_SPEC;
@@ -426,7 +439,12 @@ final class ConstantPool {
             flags |= CallableHandles.FLAG_CAPTURE_FREE_STATIC;
         }
         Handle targetHandle =
-                new Handle(H_INVOKESTATIC, ownerClass, fn.jvmMethodName(), targetDesc, false);
+                new Handle(
+                        H_INVOKESTATIC,
+                        ownerClass,
+                        fn.jvmMethodName(),
+                        targetDesc,
+                        ownerIsInterface);
         String[] paramChecks = HirEmitter.paramChecks(fn);
         return new ConstantDynamic(
                 "_",
@@ -448,9 +466,41 @@ final class ConstantPool {
             MethodVisitor mv,
             HirFunction fn,
             String ownerClass,
+            boolean ownerIsInterface,
             String targetDesc,
             boolean captureFreeStatic) {
-        mv.visitLdcInsn(functionMetaCondy(fn, ownerClass, targetDesc, captureFreeStatic));
+        mv.visitLdcInsn(
+                functionMetaCondy(fn, ownerClass, ownerIsInterface, targetDesc, captureFreeStatic));
+    }
+
+    void emitInterfaceDefaultMethod(
+            MethodVisitor mv,
+            HirFunction fn,
+            String ifaceJvmName,
+            String jvmMethodName,
+            String targetDesc) {
+        int flags = CallableHandles.FLAG_HAS_SPEC;
+        if (fn.packRestIndex() >= 0) {
+            flags |= CallableHandles.FLAG_PACK_REST;
+        }
+        Handle targetHandle =
+                new Handle(H_INVOKEINTERFACE, ifaceJvmName, jvmMethodName, targetDesc, true);
+        String[] paramChecks = HirEmitter.paramChecks(fn);
+        mv.visitLdcInsn(
+                new ConstantDynamic(
+                        "_",
+                        "L" + COMPILED_METHOD + ";",
+                        INTERFACE_DEFAULT_METHOD_BSM,
+                        targetHandle,
+                        flags,
+                        fn.requiredParams(),
+                        fn.keywordOnlyStart(),
+                        fn.effectiveRestIndex(),
+                        fn.memberName() != null ? fn.memberName() : "",
+                        packStrings(fn.paramNames()),
+                        packBooleans(fn.optionalFlags()),
+                        packWidenRanks(fn),
+                        paramChecks != null ? packStrings(paramChecks) : ""));
     }
 
     ConstantDynamic compiledMethodCondy(HirFunction fn, String ownerClass, String targetDesc) {

@@ -15,8 +15,8 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 
 /**
- * Shared interface hierarchy inspection, inherited-default invocation, and {@code $super$N} helper
- * generation for {@link ClassGen} and {@link InterfaceGen} (BIP027-I2).
+ * Shared interface hierarchy inspection and inherited-default invocation for {@link ClassGen} and
+ * {@link InterfaceGen} (BIP027-I2, {@code $super$N} retired in BIP065-P4).
  */
 final class BridgeHelpers {
     record AncestorMethod(
@@ -103,44 +103,6 @@ final class BridgeHelpers {
             }
         }
         return null;
-    }
-
-    /**
-     * Emits (or retrieves from {@code cache}) a synthetic {@code $super$N} method on {@code writer}
-     * that forwards directly via {@code INVOKESPECIAL} to {@code directParentJvm.<targetMethod>}.
-     * Shared by {@link ClassGen} and {@link InterfaceGen}.
-     */
-    String superHelper(
-            ClassWriter writer,
-            Map<String, String> cache,
-            int access,
-            String directParentJvm,
-            String targetMethod,
-            LoweringTargets.FunctionSignature sig) {
-        String desc = emitter.nominalTypes.bridgeDescriptor(sig);
-        String key = directParentJvm + "." + targetMethod + desc;
-        return cache.computeIfAbsent(
-                key,
-                k -> {
-                    String helperName = "$super$" + emitter.nextSuperHelper();
-                    MethodVisitor m = writer.visitMethod(access, helperName, desc, null, null);
-                    m.visitCode();
-                    int[] paramSlots = JvmPrimitives.bridgeParamSlots(sig);
-                    m.visitVarInsn(ALOAD, 0);
-                    for (int i = 0; i < sig.parameterKinds().length; i++) {
-                        JvmPrimitives.loadKindOn(m, sig.parameterKinds()[i], paramSlots[i]);
-                    }
-                    if (sig.hasOptionalMask()) {
-                        m.visitVarInsn(
-                                sig.isLongOptionalMask() ? LLOAD : ILOAD,
-                                JvmPrimitives.bridgeMaskSlot(sig));
-                    }
-                    m.visitMethodInsn(INVOKESPECIAL, directParentJvm, targetMethod, desc, true);
-                    m.visitInsn(JvmPrimitives.returnInsn(sig.returnKind()));
-                    m.visitMaxs(0, 0);
-                    m.visitEnd();
-                    return helperName;
-                });
     }
 
     InheritedDefault findInheritedDefault(

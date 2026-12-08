@@ -5,6 +5,7 @@ import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.InlineSite;
 import org.babblelang.opt.HirRewriter;
@@ -32,6 +33,12 @@ final class InlineMetaRewriter {
                 return owner.shape().name() + "." + calleeFn.memberName();
             }
         }
+        if (calleeFn.ownerInterfaceId() >= 0 && currentModule != null) {
+            HirInterface ownerIface = currentModule.iface(calleeFn.ownerInterfaceId());
+            if (ownerIface != null && calleeFn.memberName() != null) {
+                return ownerIface.shape().name() + "." + calleeFn.memberName();
+            }
+        }
         if (calleeFn.name() != null && !calleeFn.name().isEmpty()) {
             return calleeFn.name();
         }
@@ -40,6 +47,18 @@ final class InlineMetaRewriter {
         }
         String jvm = calleeFn.jvmMethodName();
         if (jvm != null) {
+            if (jvm.startsWith("lambda$")
+                    && !jvm.startsWith("lambda$fn$")
+                    && !jvm.startsWith("lambda$default$")) {
+                String rest = jvm.substring("lambda$".length());
+                if (rest.endsWith("$unboxed")) {
+                    rest = rest.substring(0, rest.length() - "$unboxed".length());
+                }
+                int lastDollar = rest.lastIndexOf('$');
+                if (lastDollar > 0) {
+                    return rest.substring(0, lastDollar) + ".<fn>";
+                }
+            }
             int fnMarker = jvm.indexOf("$fn$");
             if (fnMarker > 0) {
                 return jvm.substring(0, fnMarker) + ".<fn>";
