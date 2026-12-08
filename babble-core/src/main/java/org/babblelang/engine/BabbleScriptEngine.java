@@ -910,7 +910,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                 : null;
                 String internalName =
                         BabbleCompiler.className(
-                                embeddedStdPath != null ? embeddedStdPath : id.key());
+                                embeddedStdPath != null ? embeddedStdPath : id.key(),
+                                scopes.typedTree());
                 org.babblelang.ir.hir.HirModule hir =
                         BabbleCompiler.buildAndOptimizeHir(
                                 BabbleScriptEngine.this,
@@ -1493,7 +1494,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     : null;
                     String internalName =
                             jvmBackend.internalNameFor(
-                                    embeddedStdPath != null ? embeddedStdPath : moduleKey);
+                                    embeddedStdPath != null ? embeddedStdPath : moduleKey,
+                                    scopes.typedTree());
                     BabbleCompiler.HirPipelineResult hirRes =
                             BabbleCompiler.buildAndOptimizeHirWithContext(
                                     this,

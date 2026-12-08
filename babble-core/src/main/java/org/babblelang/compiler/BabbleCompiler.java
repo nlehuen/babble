@@ -209,31 +209,89 @@ public final class BabbleCompiler {
     }
 
     /**
-     * The canonical internal name of a module from its key: the same every time the module is
-     * compiled (BIP006 §5.2). {@code lib/vec3.ba} is {@code babble/lib/vec3$ba}; a scheme ({@code
-     * file:}, {@code classpath:}) is dropped, each "." becomes "$", and a character a class name
-     * can't hold, "_".
+     * Maps a logical module key (e.g. {@code lib/vec3.ba}, {@code std/io.jvm.ba}, {@code
+     * for-each/class.ba}) 1-to-1 to its sanitized Java internal package name (e.g. {@code
+     * babble/lib/vec3}, {@code babble/std/io_jvm}, {@code babble/for_each/class_}) ({@code
+     * BIP065-D7}).
      */
-    public static String className(String moduleKey) {
+    public static String modulePackage(String moduleKey) {
         String path = moduleKey.replaceFirst("^[a-z]+:", "");
-        StringBuilder name = new StringBuilder("babble");
+        if (path.endsWith(".ba") && path.length() > 3) {
+            path = path.substring(0, path.length() - 3);
+        }
+        StringBuilder pkg = new StringBuilder("babble");
         for (String segment : path.split("/")) {
             if (segment.isEmpty()) {
                 continue;
             }
-            name.append('/');
-            for (int i = 0; i < segment.length(); i++) {
-                char c = segment.charAt(i);
-                if (c == '.') {
-                    name.append('$');
-                } else if (Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '$') {
-                    name.append(c);
-                } else {
-                    name.append('_');
-                }
+            pkg.append('/').append(sanitizePackageSegment(segment));
+        }
+        return pkg.toString();
+    }
+
+    /** Sanitizes a single path segment into a valid {@code javac}-importable package identifier. */
+    public static String sanitizePackageSegment(String segment) {
+        StringBuilder sb = new StringBuilder(segment.length() + 2);
+        for (int i = 0; i < segment.length(); i++) {
+            char c = segment.charAt(i);
+            if ((c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '_') {
+                sb.append(c);
+            } else {
+                sb.append('_');
             }
         }
-        return name.toString();
+        if (sb.isEmpty() || Character.isDigit(sb.charAt(0))) {
+            sb.insert(0, '_');
+        }
+        String s = sb.toString();
+        if (org.babblelang.runtime.jvm.BabbleStackTrace.isJavaKeywordOrLiteral(s)) {
+            return s + "_";
+        }
+        return s;
+    }
+
+    /**
+     * Returns whether {@code tree} declares a top-level user type whose simple name collides
+     * (case-insensitively, for macOS/Windows filesystem safety) with {@code holderSimple}.
+     */
+    public static boolean holdsCollidingTopLevelType(
+            org.babblelang.analysis.typed.TypedProgramTree tree, String holderSimple) {
+        if (tree == null || holderSimple == null) {
+            return false;
+        }
+        for (org.babblelang.analysis.typed.TypedTypeDecl decl : tree.types()) {
+            if ((decl.isStaticTopLevel() || decl.isEnum())
+                    && decl.name() != null
+                    && decl.name().equalsIgnoreCase(holderSimple)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The canonical internal JVM class name of a module holder from its key ({@code BIP065-D7}):
+     * {@code lib/vec3.ba} -> {@code babble/lib/vec3/Vec3Ba} (escaping to {@code Vec3Ba$} only when
+     * {@code tree} declares a top-level user type named {@code Vec3Ba}).
+     */
+    public static String className(String moduleKey) {
+        return className(moduleKey, null);
+    }
+
+    public static String className(
+            String moduleKey, org.babblelang.analysis.typed.TypedProgramTree tree) {
+        String pkg = modulePackage(moduleKey);
+        int lastSlash = pkg.lastIndexOf('/');
+        String stemSeg = lastSlash >= 0 ? pkg.substring(lastSlash + 1) : pkg;
+        String holder =
+                org.babblelang.runtime.jvm.BabbleStackTrace.holderSimpleNameFromPkgSegment(stemSeg);
+        if (holdsCollidingTopLevelType(tree, holder)) {
+            holder = holder + "$";
+        }
+        return pkg + "/" + holder;
     }
 
     private static IrObserver resolveIrObserver(

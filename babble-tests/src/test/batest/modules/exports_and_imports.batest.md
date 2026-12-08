@@ -183,3 +183,63 @@ assert(s.describe() == "shape of area 9.0")
 assert(Vec(1, 1).plus(Vec(2, 2)) == Vec(3, 3))
 assert(shapes.unitSquare().corner is Vec and shapes.count() == 1)
 ```
+
+## Hyphen, dot, leading-digit, and Java-keyword module paths with overloaded exports
+
+```babble
+;; babble module=for-each/class.ba
+export def Keyed = interface ( def key: fn (): int )
+export def Tag = record (k: int) implements Keyed ( def key = fn (): int -> ( this.k ) )
+export def sumTags = fn (xs: array of Tag, h: Keyed): int -> ( xs.get(0).k + h.key() )
+export def fmt = overload (
+    fn (x: int): string -> ( "i:" + x ),
+    fn (x: string): string -> ( "s:" + x )
+)
+```
+
+```babble
+;; babble module=123/0main.v1.ba
+def kw = import("../for-each/class.ba")
+export def make = fn (n: int): string -> ( kw.fmt(kw.Tag(n).k) + ":" + kw.fmt("ok") )
+```
+
+```babble
+def m = import("123/0main.v1.ba")
+def kw = import("for-each/class.ba")
+def t = kw.Tag(7)
+assert(m.make(7) == "i:7:s:ok" and t is kw.Tag and kw.sumTags((array of kw.Tag).of(t), t) == 14)
+```
+
+## Holder name collision (user record Vec3Ba in vec3.ba), sibling local classes, and Object-named top-level functions
+
+```babble
+;; babble module=vec3.ba
+export def Vec3Ba = record (x: int) ( def inc = fn (): int -> ( this.x + 1 ) )
+export def toString = fn (x: int): string -> ( "t" + x )
+export def hashCode = fn (x: int): int -> ( x * 31 )
+export def equals = fn (a: int, b: int): bool -> ( a == b )
+export def run = fn (n: int): int -> (
+    def a = ( def C = class (def v: int) (); C(n).v )
+    def b = ( def C = class (def v: int) (); C(n + 1).v )
+    Vec3Ba(a + b).inc()
+)
+```
+
+```babble
+def v = import("vec3.ba")
+assert(v.Vec3Ba(4).inc() == 5 and v.run(3) == 8)
+assert(v.toString(9) == "t9" and v.hashCode(2) == 62 and v.equals(5, 5))
+```
+
+## Duplicate top-level overloaded functions in sibling blocks
+
+```babble
+def alt = if true then (
+    def dup = overload (fn (x: int): int -> ( x + 1 ), fn (x: string): int -> ( x.length() ))
+    dup(4) + dup("hi")
+) else (
+    def dup = overload (fn (x: int): int -> ( x + 2 ), fn (x: string): int -> ( x.length() ))
+    dup(4) + dup("hi")
+)
+assert(alt == 7)
+```

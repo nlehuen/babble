@@ -440,6 +440,7 @@ final class ClassGen {
                 OBJECT,
                 implementedInterfaces.length == 0 ? null : implementedInterfaces);
         writer.visitNestHost(emitter.className);
+        emitter.registerLocalInnerClassIfNeeded(writer, name, ACC_PUBLIC | ACC_FINAL);
         writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
         emitter.writerClassNames.put(writer, name);
         var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
@@ -484,11 +485,12 @@ final class ClassGen {
                     variable.cell()
                             ? "Ljava/lang/Object;"
                             : jvmDescriptor(variable.primitiveKind());
-            writer.visitField(0, variable.hiddenFieldName(), desc, null, null).visitEnd();
+            writer.visitField(ACC_SYNTHETIC, variable.hiddenFieldName(), desc, null, null)
+                    .visitEnd();
         }
         int definedWords = (primDefCount + 31) / 32;
         for (int w = 0; w < definedWords; w++) {
-            writer.visitField(0, "$defined$" + w, "I", null, null).visitEnd();
+            writer.visitField(ACC_SYNTHETIC, "$defined$" + w, "I", null, null).visitEnd();
         }
 
         if (!directCtorInit) {

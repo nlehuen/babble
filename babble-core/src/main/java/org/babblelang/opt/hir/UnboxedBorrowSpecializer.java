@@ -82,10 +82,12 @@ final class UnboxedBorrowSpecializer {
         // 3. Synthesize $unboxed companion HirFunctions.
         Map<Integer, HirFunction> newFns = new LinkedHashMap<>(module.functions());
         Map<Integer, UnboxPlan> plans = new LinkedHashMap<>();
+        Set<String> claimedUnboxedKeys = new HashSet<>();
         for (int fnId : usedCandidates) {
             HirFunction orig = module.function(fnId);
             RecordLayout[] layouts = candidates.get(fnId);
             int unboxedId = nextOwnerId[0]++;
+            String candidateJvm = orig.jvmMethodName() + "$unboxed";
             HirFunction unboxedFn =
                     synthesizeUnboxedFunction(
                             orig,
@@ -93,9 +95,25 @@ final class UnboxedBorrowSpecializer {
                             -1,
                             orig.name() != null ? orig.name() + "$unboxed" : null,
                             null,
-                            orig.jvmMethodName() + "$unboxed",
+                            candidateJvm,
                             layouts,
                             nextVarId);
+            StringBuilder keySb = new StringBuilder(candidateJvm).append(':');
+            for (var p : unboxedFn.params()) {
+                keySb.append(p.nominalDescriptor());
+            }
+            if (!claimedUnboxedKeys.add(keySb.toString())) {
+                unboxedFn =
+                        synthesizeUnboxedFunction(
+                                orig,
+                                unboxedId,
+                                -1,
+                                orig.name() != null ? orig.name() + "$unboxed" : null,
+                                null,
+                                orig.jvmMethodName() + "$" + unboxedId + "$unboxed",
+                                layouts,
+                                nextVarId);
+            }
             newFns.put(unboxedId, unboxedFn);
             plans.put(fnId, new UnboxPlan(orig, unboxedId, layouts));
         }

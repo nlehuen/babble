@@ -164,7 +164,7 @@ final class MethodEntryEmitter {
         }
         ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
         int access =
-                targetWriter != emitter.classWriter
+                (targetWriter != emitter.classWriter || method.startsWith("lambda$"))
                         ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
                         : (ACC_PUBLIC | ACC_STATIC);
         emitter.beginMethod(
@@ -184,9 +184,11 @@ final class MethodEntryEmitter {
         boolean captureFree = emitter.captureFreeFunctions.contains(fn.id());
         ClassWriter targetWriter = emitter.functionOwnerWriter(fn);
         int access =
-                targetWriter != emitter.classWriter
+                (targetWriter != emitter.classWriter || method.startsWith("lambda$"))
                         ? (ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC)
-                        : ((emitter.elidedPrivateFunctions.contains(fn.id()) ? 0 : ACC_PUBLIC)
+                        : ((emitter.elidedPrivateFunctions.contains(fn.id())
+                                        ? ACC_PRIVATE
+                                        : ACC_PUBLIC)
                                 | ACC_STATIC);
         int[] paramSlots = new int[fn.params().size()];
         int nextParam = captureFree ? 0 : 2;

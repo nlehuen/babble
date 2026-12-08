@@ -470,10 +470,10 @@ top-level:
   (def P1 (iface-ref P1))
   (def P2 (iface-ref P2))
   (def sh (call name(import) "shapes.ba"))
-  (def s1 (record-new shapes$ba$C0$Circle 2.0:double))
-  (def t (direct-new shapes$ba$C1$Tagged "ok"))
-  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) shapes$ba$C0$Circle)))
-  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) shapes$ba$C1$Tagged)))
+  (def s1 (record-new Circle 2.0:double))
+  (def t (direct-new Tagged "ok"))
+  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) Circle)))
+  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) Tagged)))
 ```
 
 ```hir
@@ -487,10 +487,10 @@ top-level:
   (def P1 (iface-ref P1))
   (def P2 (iface-ref P2))
   (def sh (call name(import) "shapes.ba"))
-  (def s1 (record-new shapes$ba$C0$Circle 2.0:double))
-  (def t (direct-new shapes$ba$C1$Tagged "ok"))
-  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) shapes$ba$C0$Circle)))
-  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) shapes$ba$C1$Tagged)))
+  (def s1 (record-new Circle 2.0:double))
+  (def t (direct-new Tagged "ok"))
+  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) Circle)))
+  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) Tagged)))
 ```
 
 ```hir
@@ -504,10 +504,10 @@ top-level:
   (def P1 (iface-ref P1))
   (def P2 (iface-ref P2))
   (def sh (call name(import) "shapes.ba"))
-  (def s1 (record-new shapes$ba$C0$Circle 2.0:double))
-  (def t (direct-new shapes$ba$C1$Tagged "ok"))
-  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) shapes$ba$C0$Circle)))
-  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) shapes$ba$C1$Tagged)))
+  (def s1 (record-new Circle 2.0:double))
+  (def t (direct-new Tagged "ok"))
+  (call name(assert) (and (and (==:bool (call-iface name(s1).area) 12.0:double) (==:bool (call-iface name(s1).scale 2.0:double) 24.0:double)) (is name(s1) Circle)))
+  (call name(assert) (and (==:bool (call-iface name(t).label) "tag:ok") (is name(t) Tagged)))
 ```
 
 ## Case 14

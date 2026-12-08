@@ -51,7 +51,6 @@ public final class HirBuilder {
     final Map<Integer, Integer> interfaceIds = new HashMap<>();
     final Map<Integer, Integer> classIds = new HashMap<>();
     final Map<Integer, Integer> functionIds = new HashMap<>();
-    final Map<Integer, String> preassignedClassNames = new HashMap<>();
     final Map<Integer, String> compiledClassJvmNames = new HashMap<>();
     final Map<Integer, List<Class<?>>> classJavaInterfaces = new HashMap<>();
     final Map<Integer, List<String>> classImplementedJvm = new HashMap<>();
@@ -70,8 +69,6 @@ public final class HirBuilder {
 
     int nextOwnerId = 1;
     int nextVarId = 1;
-    int interfaceCount = 0;
-    int classCount = 0;
     int functionCount = 0;
 
     int currentCallableId = -1;

@@ -657,7 +657,7 @@ public class JacocoCoverageAccuracyTestCase {
         Assertions.assertNotNull(classes);
         IClassCoverage pointCls =
                 classes.stream()
-                        .filter(c -> c.getName().endsWith("$Point"))
+                        .filter(c -> c.getName().endsWith("/Point"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertEquals(
@@ -671,7 +671,7 @@ public class JacocoCoverageAccuracyTestCase {
         // along with equals/toString/$call/boxed forwarder/interface bridges)
         IClassCoverage counterCls =
                 classes.stream()
-                        .filter(c -> c.getName().endsWith("$Counter"))
+                        .filter(c -> c.getName().endsWith("/Counter"))
                         .findFirst()
                         .orElseThrow();
         List<String> counterMethods =
@@ -687,7 +687,7 @@ public class JacocoCoverageAccuracyTestCase {
         // real non-synthetic Java default method (BIP065-P4).
         IClassCoverage greeterIface =
                 classes.stream()
-                        .filter(c -> c.getName().endsWith("$Greeter"))
+                        .filter(c -> c.getName().endsWith("/Greeter"))
                         .findFirst()
                         .orElseThrow();
         List<String> greeterMethods =
@@ -718,7 +718,7 @@ public class JacocoCoverageAccuracyTestCase {
         // uncovered instructions while method bodies (27, 30) are measured accurately.
         IClassCoverage vec2Cls =
                 classes.stream()
-                        .filter(c -> c.getName().endsWith("$Vec2"))
+                        .filter(c -> c.getName().endsWith("/Vec2"))
                         .findFirst()
                         .orElseThrow();
         List<String> vec2Methods =
@@ -729,7 +729,7 @@ public class JacocoCoverageAccuracyTestCase {
                 "Vec2 should expose only user methods norm2 and unused to JaCoCo");
         IClassCoverage scriptCls =
                 classes.stream()
-                        .filter(c -> c.getName().endsWith("types_and_params$ba"))
+                        .filter(c -> c.getName().endsWith("/TypesAndParamsBa"))
                         .findFirst()
                         .orElseThrow();
         Assertions.assertTrue(
@@ -766,17 +766,17 @@ public class JacocoCoverageAccuracyTestCase {
             scriptClassFile =
                     classFiles.stream()
                             .filter(p ->
-                                    p.getFileName().toString().equals("types_and_params$ba.class"))
+                                    p.getFileName().toString().equals("TypesAndParamsBa.class"))
                             .findFirst()
                             .orElseThrow();
             scaledClassFile =
                     classFiles.stream()
-                            .filter(p -> p.getFileName().toString().endsWith("$Scaled.class"))
+                            .filter(p -> p.getFileName().toString().equals("Scaled.class"))
                             .findFirst()
                             .orElseThrow();
             derivedClassFile =
                     classFiles.stream()
-                            .filter(p -> p.getFileName().toString().endsWith("$Derived.class"))
+                            .filter(p -> p.getFileName().toString().equals("Derived.class"))
                             .findFirst()
                             .orElseThrow();
         }

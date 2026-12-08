@@ -418,7 +418,19 @@ public final class Launcher {
     }
 
     private static boolean isClassOf(String className, String scriptClass) {
-        return className.equals(scriptClass) || className.startsWith(scriptClass + "$");
+        if (className.equals(scriptClass) || className.startsWith(scriptClass + "$")) {
+            return true;
+        }
+        if ((scriptClass.startsWith("babble.")
+                        || scriptClass.startsWith("org.babblelang.generated.script_"))
+                && !scriptClass.contains("$ba")) {
+            int scriptDot = scriptClass.lastIndexOf('.');
+            int clsDot = className.lastIndexOf('.');
+            if (scriptDot > 0 && scriptDot == clsDot) {
+                return className.regionMatches(0, scriptClass, 0, scriptDot);
+            }
+        }
+        return false;
     }
 
     /**

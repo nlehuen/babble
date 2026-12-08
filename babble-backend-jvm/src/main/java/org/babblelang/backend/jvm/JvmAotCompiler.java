@@ -157,10 +157,12 @@ public final class JvmAotCompiler {
                 programFiles.put(file.getKey() + ".class", file.getValue());
             }
             if (request.debug() && !script.debugIndex().isEmpty()) {
-                String scriptInternal = className.replace('.', '/');
-                debugFiles.put(
-                        scriptInternal + org.babblelang.common.DebugIndex.EXTENSION,
-                        script.debugIndex().toBytes());
+                String debugStem = org.babblelang.common.DebugIndex.scriptInternalNameOf(className);
+                if (debugStem != null) {
+                    debugFiles.put(
+                            debugStem + org.babblelang.common.DebugIndex.EXTENSION,
+                            script.debugIndex().toBytes());
+                }
             }
             AotUsage usage = script.aotUsage();
             hasDynamicImport |= usage.hasDynamicImport();
@@ -247,14 +249,17 @@ public final class JvmAotCompiler {
                 }
             }
             if (request.debug() && !script.debugIndex().isEmpty()) {
-                String relDebugPath =
-                        script.getScriptClass().getName().replace('.', '/')
-                                + org.babblelang.common.DebugIndex.EXTENSION;
-                classPaths.add(relDebugPath);
-                Path target = outputDir.resolve(relDebugPath);
-                if (shouldEmit || !Files.exists(target)) {
-                    Files.createDirectories(target.getParent());
-                    Files.write(target, script.debugIndex().toBytes());
+                String debugStem =
+                        org.babblelang.common.DebugIndex.scriptInternalNameOf(
+                                script.getScriptClass().getName());
+                if (debugStem != null) {
+                    String relDebugPath = debugStem + org.babblelang.common.DebugIndex.EXTENSION;
+                    classPaths.add(relDebugPath);
+                    Path target = outputDir.resolve(relDebugPath);
+                    if (shouldEmit || !Files.exists(target)) {
+                        Files.createDirectories(target.getParent());
+                        Files.write(target, script.debugIndex().toBytes());
+                    }
                 }
             }
             emittedClasses.put(key, classPaths);

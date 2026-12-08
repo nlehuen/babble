@@ -14,9 +14,11 @@ import java.util.regex.Pattern;
  */
 public final class ErrorFormat {
     private static final Pattern COMPILED_ARRAY_CLASS =
-            Pattern.compile("(\\[+)L(?:[\\w.$]+\\$)?C\\d+\\$([A-Za-z_][\\w]*);");
+            Pattern.compile(
+                    "(\\[+)L(?:(?:babble|org\\.babblelang\\.generated\\.script_\\d+)(?:\\.[A-Za-z_][\\w]*)*\\.([A-Za-z_][\\w]*)(?:\\$\\d+)?|(?:[\\w.$]+\\$)?C\\d+\\$([A-Za-z_][\\w]*));");
     private static final Pattern COMPILED_BABBLE_CLASS =
-            Pattern.compile("(?:[\\w.$]+\\$)?C\\d+\\$([A-Za-z_][\\w]*)");
+            Pattern.compile(
+                    "(?:(?:babble|org\\.babblelang\\.generated\\.script_\\d+)(?:\\.[A-Za-z_][\\w]*)*\\.([A-Za-z_][\\w]*)(?:\\$\\d+)?|(?:[\\w.$]+\\$)?C\\d+\\$([A-Za-z_][\\w]*))");
 
     private ErrorFormat() {}
 
@@ -172,11 +174,12 @@ public final class ErrorFormat {
             StringBuilder sb = new StringBuilder();
             while (arrMatcher.find()) {
                 String prefix = "array of ".repeat(arrMatcher.group(1).length());
-                arrMatcher.appendReplacement(
-                        sb, Matcher.quoteReplacement(prefix + arrMatcher.group(2)));
+                String elem =
+                        arrMatcher.group(2) != null ? arrMatcher.group(2) : arrMatcher.group(3);
+                arrMatcher.appendReplacement(sb, Matcher.quoteReplacement(prefix + elem));
             }
             arrMatcher.appendTail(sb);
-            return COMPILED_BABBLE_CLASS.matcher(sb.toString()).replaceAll("$1");
+            return COMPILED_BABBLE_CLASS.matcher(sb.toString()).replaceAll("$1$2");
         }
         if (t instanceof ArrayIndexOutOfBoundsException
                 || t instanceof NegativeArraySizeException) {

@@ -110,8 +110,8 @@ public class AotDirectoryAndClassLoaderTestCase {
         Assertions.assertEquals(
                 Set.of("math/base.ba"), result.moduleDependencies().get("math/calc.ba"));
         Assertions.assertTrue(Files.exists(outDir.resolve("babble/modules.index")));
-        Assertions.assertTrue(Files.exists(outDir.resolve("babble/math/base$ba.class")));
-        Assertions.assertTrue(Files.exists(outDir.resolve("babble/math/calc$ba.class")));
+        Assertions.assertTrue(Files.exists(outDir.resolve("babble/math/base/BaseBa.class")));
+        Assertions.assertTrue(Files.exists(outDir.resolve("babble/math/calc/CalcBa.class")));
 
         // Verify no babble-runtime classes were bundled into outputDirectory.
         try (Stream<Path> walk = Files.walk(outDir)) {

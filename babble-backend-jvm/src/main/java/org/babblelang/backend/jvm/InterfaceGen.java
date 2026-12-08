@@ -47,6 +47,8 @@ final class InterfaceGen {
                 OBJECT,
                 extended.length == 0 ? null : extended);
         this.writer.visitNestHost(emitter.className);
+        emitter.registerLocalInnerClassIfNeeded(
+                this.writer, name, ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
         this.writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
         emitter.writerClassNames.put(this.writer, name);
         var typeIdAnn =

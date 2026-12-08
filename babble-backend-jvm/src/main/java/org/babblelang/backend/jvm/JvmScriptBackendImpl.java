@@ -14,6 +14,12 @@ public final class JvmScriptBackendImpl implements JvmScriptBackend {
     }
 
     @Override
+    public String internalNameFor(
+            String moduleKey, org.babblelang.analysis.typed.TypedProgramTree tree) {
+        return JvmCompiler.internalNameFor(moduleKey, tree);
+    }
+
+    @Override
     public BabbleScript compile(
             BabbleScriptEngine engine,
             BabbleCompiler.HirPipelineResult hirRes,

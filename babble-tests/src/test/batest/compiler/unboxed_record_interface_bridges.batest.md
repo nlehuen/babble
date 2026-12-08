@@ -172,7 +172,7 @@ fn raymarch (s:obj, ro:obj, rd:obj, t:double) -> double {pure unique}
 ```hir
 ;; hir -O0 fn=LTranslate.distance
 fn LTranslate.distance (p:obj) -> double {pure unique}
-  (call-iface (get-this-field inner).distance (record-new u0_vec$ba$C0$Vec3 (-:double (get-field var(p).x) (get-field (get-this-field off).x)) (-:double (get-field var(p).y) (get-field (get-this-field off).y)) (-:double (get-field var(p).z) (get-field (get-this-field off).z))))
+  (call-iface (get-this-field inner).distance (record-new Vec3 (-:double (get-field var(p).x) (get-field (get-this-field off).x)) (-:double (get-field var(p).y) (get-field (get-this-field off).y)) (-:double (get-field var(p).z) (get-field (get-this-field off).z))))
 ```
 
 ```hir
@@ -369,7 +369,7 @@ assert(go(g) == 7.0 and g == list("r", "a", "b"))
 ```hir
 ;; hir -O0 fn=go
 fn go (l:obj) -> double {unique}
-  (call-iface (call-fn r var(l)).join (record-new u0_vec$ba$C0$Vec3 (block
+  (call-iface (call-fn r var(l)).join (record-new Vec3 (block
         (jcall List.add var(l) "a")
         2.0:double) 0.0:double 0.0:double) (call-fn v var(l) "b" 5.0:double))
 ```
@@ -381,7 +381,7 @@ fn go (l:obj) -> double {unique}
     (def $u0_recv
       (block
         (jcall List.add var(l) "r")
-        (direct-new u0_ops$ba$C1$PC)))
+        (direct-new PC)))
     (def $u0_a
       (block
         (jcall List.add var(l) "a")
@@ -397,7 +397,7 @@ fn go (l:obj) -> double {unique}
     (def $u0_recv
       (block
         (jcall List.add var(l) "r")
-        (direct-new u0_ops$ba$C1$PC)))
+        (direct-new PC)))
     (block
       (jcall List.add var(l) "a")
       2.0:double)

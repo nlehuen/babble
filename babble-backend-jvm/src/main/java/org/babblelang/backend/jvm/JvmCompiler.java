@@ -45,12 +45,29 @@ public final class JvmCompiler {
 
     /** Generates a unique internal JVM class name for a non-module script. */
     public static String nextScriptInternalName() {
-        return PACKAGE + "Script$" + COUNTER.incrementAndGet();
+        return nextScriptInternalName(null);
+    }
+
+    public static String nextScriptInternalName(
+            org.babblelang.analysis.typed.TypedProgramTree tree) {
+        String pkg = PACKAGE + "script_" + COUNTER.incrementAndGet();
+        String holder =
+                BabbleCompiler.holdsCollidingTopLevelType(tree, "ScriptBa")
+                        ? "ScriptBa$"
+                        : "ScriptBa";
+        return pkg + "/" + holder;
     }
 
     /** Returns the internal JVM class name for a module key, or a fresh script name if null. */
     public static String internalNameFor(String moduleKey) {
-        return moduleKey != null ? BabbleCompiler.className(moduleKey) : nextScriptInternalName();
+        return internalNameFor(moduleKey, null);
+    }
+
+    public static String internalNameFor(
+            String moduleKey, org.babblelang.analysis.typed.TypedProgramTree tree) {
+        return moduleKey != null
+                ? BabbleCompiler.className(moduleKey, tree)
+                : nextScriptInternalName(tree);
     }
 
     /** Emits, verifies, and loads JVM bytecode from an already-optimized {@link HirModule}. */
@@ -116,15 +133,16 @@ public final class JvmCompiler {
             byBinaryName.put(generated.getKey().replace('/', '.'), generated.getValue());
         }
 
+        String debugStem = org.babblelang.common.DebugIndex.scriptInternalNameOf(internalName);
         Map<String, byte[]> resources =
-                debug && !debugIndex.isEmpty()
+                debug && !debugIndex.isEmpty() && debugStem != null
                         ? Map.of(
-                                internalName + org.babblelang.common.DebugIndex.EXTENSION,
+                                debugStem + org.babblelang.common.DebugIndex.EXTENSION,
                                 debugIndex.toBytes())
                         : Map.of();
         ScriptClassLoader loader = new ScriptClassLoader(parentLoader, byBinaryName, resources);
-        if (debug && !debugIndex.isEmpty()) {
-            org.babblelang.common.DebugIndex.register(loader, internalName, debugIndex);
+        if (debug && !debugIndex.isEmpty() && debugStem != null) {
+            org.babblelang.common.DebugIndex.register(loader, debugStem, debugIndex);
         }
         Class<?> scriptClass;
         try {

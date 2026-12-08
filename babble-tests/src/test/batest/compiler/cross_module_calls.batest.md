@@ -437,15 +437,15 @@ println(f(5))
 ```hir
 ;; hir -O0 fn=f
 fn f (k:int) -> int {nothrow unique}
-  (def d1 (record-new geo$ba$C1$D var(k)))
-  (def d2 (record-new geo$ba$C1$D var(k) 2:int false:bool))
+  (def d1 (record-new D var(k)))
+  (def d2 (record-new D var(k) 2:int false:bool))
   (+:int (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) (get-field var(d2).b)) (if (get-field var(d1).c) (block 1:int) (block 0:int))) (if (get-field var(d2).c) (block 1:int) (block 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (k:int) -> int {nothrow unique}
-  (def d1 (record-new geo$ba$C1$D var(k)))
+  (def d1 (record-new D var(k)))
   (block
     (def $sr_d2_1 2:int)
     (def $sr_d2_2 false:bool))
@@ -457,7 +457,7 @@ fn f (k:int) -> int {nothrow unique}
 fn f (k:int) -> int {nothrow unique}
   (block
     (def $cse0 (export name(geo).D))
-    (def d1 (record-new geo$ba$C1$D var(k)))
+    (def d1 (record-new D var(k)))
     (def $sr_d2_2 false:bool))
   (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) 2:int) (if (get-field var(d1).c) 1:int 0:int))
 ```
@@ -588,16 +588,16 @@ println(f(4.0))
 ```hir
 ;; hir -O0 fn=f
 fn f (d:double) -> double {nothrow unique}
-  (def r0 (record-new ray2$ba$C0$Ray2 1.0:double var(d)))
-  (def r1 (record-new ray2$ba$C0$Ray2#1 var(d)))
+  (def r0 (record-new Ray2 1.0:double var(d)))
+  (def r1 (record-new Ray2#1 var(d)))
   (+:double (call-method var(r0).at 2.0:double) (get-field var(r1).invDx))
 ```
 
 ```hir
 ;; hir -O1 fn=f
 fn f (d:double) -> double {nothrow unique}
-  (def r0 (record-new ray2$ba$C0$Ray2 1.0:double var(d)))
-  (def r1 (record-new ray2$ba$C0$Ray2#1 var(d)))
+  (def r0 (record-new Ray2 1.0:double var(d)))
+  (def r1 (record-new Ray2#1 var(d)))
   (+:double (+:double (get-field var(r0).ox) (*:double (get-field var(r0).dx) 2.0:double)) (get-field var(r1).invDx))
 ```
 
@@ -606,7 +606,7 @@ fn f (d:double) -> double {nothrow unique}
 fn f (d:double) -> double {nothrow unique}
   (block
     (def $cse0 (export name(r2).Ray2))
-    (def r0 (record-new ray2$ba$C0$Ray2 1.0:double var(d)))
-    (def r1 (record-new ray2$ba$C0$Ray2#1 var(d))))
+    (def r0 (record-new Ray2 1.0:double var(d)))
+    (def r1 (record-new Ray2#1 var(d))))
   (+:double (+:double (get-field var(r0).ox) (*:double (get-field var(r0).dx) 2.0:double)) (get-field var(r1).invDx))
 ```

@@ -188,35 +188,42 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
                 ArraySupport.formatThrowable(t), errFile, errLine, List.of(diag), frames);
     }
 
-    private String sourceNameForClass(String className) {
+    private boolean isOwnClass(String className) {
         String ownName = scriptClass.getName();
         if (className.equals(ownName) || className.startsWith(ownName + "$")) {
-            return sourceName;
+            return true;
         }
-        return null;
+        if ((ownName.startsWith("babble.")
+                        || ownName.startsWith("org.babblelang.generated.script_"))
+                && !ownName.contains("$ba")) {
+            int ownDot = ownName.lastIndexOf('.');
+            int clsDot = className.lastIndexOf('.');
+            if (ownDot > 0 && ownDot == clsDot) {
+                return className.regionMatches(0, ownName, 0, ownDot);
+            }
+        }
+        return false;
+    }
+
+    private String sourceNameForClass(String className) {
+        return isOwnClass(className) ? sourceName : null;
     }
 
     private DebugIndex debugIndexForClass(String className) {
-        String ownName = scriptClass.getName();
-        if (className.equals(ownName) || className.startsWith(ownName + "$")) {
+        if (isOwnClass(className)) {
             return debugIndex;
         }
         return DebugIndex.loadForClassName(className, scriptClass.getClassLoader());
     }
 
     /**
-     * The Babble line of the innermost frame of the script's classes that has one: the script
-     * class, or the class of a class expression, whose names extend the script class's with a '$'.
-     * Runtime helpers are skipped, so a failure inside an operator reports the operator's line.
-     * Frames without a line are skipped too: that is a function prologue binding arguments, and the
-     * error is then reported at the line of the call.
+     * The Babble line of the innermost frame of the script's classes that has one: the module
+     * holder class, or any user/local type compiled into the module's package. Runtime helpers and
+     * frames without a line are skipped.
      */
     private int lineOf(Throwable t) {
-        String name = scriptClass.getName();
         for (StackTraceElement element : t.getStackTrace()) {
-            String className = element.getClassName();
-            if ((className.equals(name) || className.startsWith(name + "$"))
-                    && element.getLineNumber() >= 0) {
+            if (isOwnClass(element.getClassName()) && element.getLineNumber() >= 0) {
                 return element.getLineNumber();
             }
         }
