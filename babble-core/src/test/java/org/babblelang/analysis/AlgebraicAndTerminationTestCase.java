@@ -92,8 +92,9 @@ public class AlgebraicAndTerminationTestCase {
                         new Type.Parameter("b", Type.DOUBLE, false));
         Assertions.assertFalse(AlgebraicVerifier.isMonotone(addScaled, twoDoubles, Type.DOUBLE));
 
-        // Multi-param monotone min: `if a < b * 2.0 then (a) else (b * 2.0)` IS monotone on all
-        // IEEE-754 doubles including +/-Inf and NaN.
+        // Two-param float min `if a < b * 2.0 then (a) else (b * 2.0)` violates Double.compare
+        // monotonicity on (-0.0, +0.0) -> +0.0 vs (-0.0, +1.0) -> -0.0 (BIP032), whereas clamping
+        // against a constant `if a < 2.0 then (a) else (2.0)` is monotone on all doubles.
         AlgebraicVerifier.Term minScaled =
                 new AlgebraicVerifier.Ite(
                         new AlgebraicVerifier.Binary(
@@ -102,7 +103,22 @@ public class AlgebraicAndTerminationTestCase {
                         scaledB,
                         Type.DOUBLE,
                         PrimitiveKind.DOUBLE);
-        Assertions.assertTrue(AlgebraicVerifier.isMonotone(minScaled, twoDoubles, Type.DOUBLE));
+        Assertions.assertFalse(AlgebraicVerifier.isMonotone(minScaled, twoDoubles, Type.DOUBLE));
+        AlgebraicVerifier.Term twoD =
+                new AlgebraicVerifier.Const(2.0, Type.DOUBLE, PrimitiveKind.DOUBLE);
+        AlgebraicVerifier.Term minConst =
+                new AlgebraicVerifier.Ite(
+                        new AlgebraicVerifier.Binary(
+                                ENode.Op.LT, da, twoD, Type.BOOL, PrimitiveKind.BOOL),
+                        da,
+                        twoD,
+                        Type.DOUBLE,
+                        PrimitiveKind.DOUBLE);
+        Assertions.assertTrue(
+                AlgebraicVerifier.isMonotone(
+                        minConst,
+                        List.of(new Type.Parameter("a", Type.DOUBLE, false)),
+                        Type.DOUBLE));
 
         // Anti-monotone in second param: a - b is NOT jointly monotone.
         AlgebraicVerifier.Term subD =
