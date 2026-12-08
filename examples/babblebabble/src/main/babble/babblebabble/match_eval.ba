@@ -49,7 +49,7 @@ def matchDestructure = fn io (
             acc = mergeMaps(acc, sub)
             i += 1
         )
-        if restPat != null and restPat.bindingName != null then (
+        if restPat != null and restPat.bindingName != null and restPat.bindingName! != "_" then (
             def tail = cols.listSlice(target, k)
             def extra = map of (string, Val) ()
             extra.put(restPat.bindingName!, tail)
@@ -76,7 +76,7 @@ def matchDestructure = fn io (
             acc = mergeMaps(acc, sub)
             i += 1
         )
-        if restPat != null and restPat.bindingName != null then (
+        if restPat != null and restPat.bindingName != null and restPat.bindingName! != "_" then (
             def tail = cols.tupleSlice(target, k)
             def extra = map of (string, Val) ()
             extra.put(restPat.bindingName!, tail)
@@ -103,7 +103,7 @@ def matchDestructure = fn io (
             acc = mergeMaps(acc, sub)
             i += 1
         )
-        if restPat != null and restPat.bindingName != null then (
+        if restPat != null and restPat.bindingName != null and restPat.bindingName! != "_" then (
             def tail = cols.arraySlice(target, k)
             def extra = map of (string, Val) ()
             extra.put(restPat.bindingName!, tail)
@@ -199,6 +199,9 @@ export def matchPattern = fn io (
             if sub == null then (return null)
             acc = sub
         )
+        if pat.name == "_" then (
+            return acc
+        )
         def selfBind = map of (string, Val) ()
         selfBind.put(pat.name, scrutinee)
         return mergeMaps(acc, selfBind)
@@ -240,7 +243,7 @@ export def evalMatchExpr = fn io (
     if m.elseClause != null then (
         def ec = m.elseClause!
         def elseMap = map of (string, Val) ()
-        if ec.bindingName != null then (
+        if ec.bindingName != null and ec.bindingName! != "_" then (
             elseMap.put(ec.bindingName!, scrutinee)
         )
         def elseEnv = envMod.childWithBindings(env, freeze(move(elseMap)))

@@ -95,7 +95,7 @@ public final class SourceTokens {
 
     /**
      * Whether the raw source slice covered by {@code span} contains a {@code ;;} line or block
-     * comment ({@code BIP066-P3} {@code EmptyCatch}).
+     * comment ({@code BIP066-I3} {@code EmptyCatch}).
      */
     public boolean containsComment(SourceSpan span) {
         if (span == null || !span.hasOffsets() || source.isEmpty()) {

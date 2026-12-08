@@ -431,7 +431,53 @@ def Lexer = class (private def source: string) (
     )
 )
 
+def hexNib = fn (n: int, upper: bool): string -> (
+    def d = n & 15
+    if d < 10 then (string(char(int('0') + d))) else (
+        def base = if upper then (int('A')) else (int('a'))
+        string(char(base + d - 10))
+    )
+)
+
+def hex4 = fn (cp: int, upper: bool): string -> (
+    hexNib(cp >> 12, upper) + hexNib(cp >> 8, upper) + hexNib(cp >> 4, upper) + hexNib(cp, upper)
+)
+
+def checkBidiControl = fn (source: string): LexError? -> (
+    def n = source.length()
+    var bLine = 1
+    var bCol = 0
+    var i = 0
+    while i < n then (
+        def cp = int(source.charAt(i))
+        if cp >= 8234 and cp <= 8297 and (cp <= 8238 or cp >= 8294) then (
+            def hexUpper = "U+" + hex4(cp, true)
+            def escLower = "\\u" + hex4(cp, false)
+            return LexError(
+                "bidirectional Unicode control character " + hexUpper + " is disallowed (use '" + escLower + "' inside string or char literals)",
+                bLine,
+                bCol,
+                false,
+                "E0005",
+                "escape as '" + escLower + "' if intended inside a literal"
+            )
+        )
+        if cp == int('\n') then (
+            bLine += 1
+            bCol = 0
+        ) else (
+            bCol += 1
+        )
+        i += 1
+    )
+    null
+)
+
 export def lex = fn (source: string): unique LexResult -> (
+    def bidiErr = checkBidiControl(source)
+    if bidiErr != null then (
+        return LexResult(list(), bidiErr)
+    )
     Lexer(source).scanAll()
 )
 

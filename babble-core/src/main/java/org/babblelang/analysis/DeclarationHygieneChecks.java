@@ -25,7 +25,7 @@ import org.babblelang.diagnostics.DiagnosticCode;
 import org.babblelang.parser.BabbleParser;
 
 /**
- * Static visibility, type-parameter shadowing, and field-hiding checks ({@code BIP066-P5}):
+ * Static visibility, type-parameter shadowing, and field-hiding checks ({@code BIP066-I5}):
  *
  * <ul>
  *   <li>{@code E0125} ({@code ExposedPrivateType}): an {@code export def} function, value, type

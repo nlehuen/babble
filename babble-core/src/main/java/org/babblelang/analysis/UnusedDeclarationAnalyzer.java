@@ -30,7 +30,7 @@ import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
 
 /**
- * AST-free static declaration-usage analyzer over {@link TypedProgramTree} ({@code BIP066-P4}):
+ * AST-free static declaration-usage analyzer over {@link TypedProgramTree} ({@code BIP066-I4}):
  * {@code W0016} ({@code UnusedVariable}), {@code W0017} ({@code ModifiedButNotUsed}), {@code W0018}
  * ({@code VarCanBeDef} / {@code FieldCanBeFinal}), and {@code W0019} ({@code UnusedMethod}, {@code
  * UnusedNestedClass}, {@code RemoveUnusedImports}).

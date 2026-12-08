@@ -246,13 +246,15 @@ export def findSelfTailCalls = fn volatile (fnExpr: ast.FnExpr, selfName: string
 
 def collectPatternBindings = fn io (pat: ast.PatternAst, inOr: bool, seen: mut set of string, sourcePath: string?): null -> (
     if pat is ast.BindingPattern then (
-        if inOr then (
-            vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + pat.name, pat.span, sourcePath)
+        if pat.name != "_" then (
+            if inOr then (
+                vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + pat.name, pat.span, sourcePath)
+            )
+            if seen.contains(pat.name) then (
+                vals.runtimeErrorAt("Duplicate pattern binding: " + pat.name, pat.span, sourcePath)
+            )
+            seen.add(pat.name)
         )
-        if seen.contains(pat.name) then (
-            vals.runtimeErrorAt("Duplicate pattern binding: " + pat.name, pat.span, sourcePath)
-        )
-        seen.add(pat.name)
         if pat.args != null then (
             collectPatternArgBindings(pat.args!, inOr, seen, sourcePath)
         )
@@ -279,7 +281,7 @@ def collectPatternArgBindings = fn io (pargs: ast.PatternArgsAst, inOr: bool, se
     )
     if pargs.rest != null then (
         def rn = pargs.rest!.bindingName
-        if rn != null then (
+        if rn != null and rn != "_" then (
             if inOr then (
                 vals.runtimeErrorAt("Pattern binding not allowed in OR-pattern: " + rn, pargs.rest!.span, sourcePath)
             )

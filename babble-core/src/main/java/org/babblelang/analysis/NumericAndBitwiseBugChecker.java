@@ -13,7 +13,7 @@ import org.babblelang.runtime.jvm.Range;
 /**
  * Static bug and hygiene checks on numeric literals, shifts, comparisons, constant integer
  * overflow, bitwise masks, {@code ^} XOR power traps, {@code int}-to-{@code long} widening, and
- * unparenthesized mixed operator precedence ({@code BIP066-P2}):
+ * unparenthesized mixed operator precedence ({@code BIP066-I2}):
  *
  * <ul>
  *   <li>{@code E0237} ({@code BadShiftAmount}): constant shift distance outside {@code 0..31}

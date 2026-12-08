@@ -22,7 +22,7 @@ import org.babblelang.diagnostics.DiagnosticCode;
 
 /**
  * AST-free call-argument permutation and constructor-chaining bug analyzer over {@link
- * TypedProgramTree} ({@code BIP066-P5}):
+ * TypedProgramTree} ({@code BIP066-I5}):
  *
  * <ul>
  *   <li>{@code W0023} ({@code ArgumentSelectionDefectChecker}): positional arguments at a Babble

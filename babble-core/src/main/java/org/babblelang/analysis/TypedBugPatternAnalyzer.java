@@ -23,7 +23,7 @@ import org.babblelang.diagnostics.DiagnosticCode;
 
 /**
  * AST-free static bug-pattern and control-flow hazard analyzer over {@link TypedProgramTree}
- * ({@code BIP066-P3}):
+ * ({@code BIP066-I3}):
  *
  * <ul>
  *   <li>{@code E0314} ({@code DeadException}): exception ({@link Throwable}) constructed and
