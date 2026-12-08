@@ -288,6 +288,7 @@ public final class TypeDescriptor {
             new LinkedHashMap<>();
     public final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures =
             new LinkedHashMap<>();
+    public final Map<String, String> methodJvmNames = new LinkedHashMap<>();
     public final boolean staticTopLevel;
     public final boolean fileScope;
     public boolean detached;

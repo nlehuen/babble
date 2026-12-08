@@ -124,8 +124,7 @@ public final class Spreads {
      * Adapts an {@link Iterable} or JVM array to a read-only {@link Iterable}, converting Babble
      * callables via SAM+markers.
      */
-    public static Iterable<?> asIterable(
-            Object source, Class<?> samInterface, Class<?>[] markers) {
+    public static Iterable<?> asIterable(Object source, Class<?> samInterface, Class<?>[] markers) {
         return asIterable(source, samInterface, markers, ScriptRuntime.current());
     }
 
@@ -305,8 +304,7 @@ public final class Spreads {
      */
     public static Object asArrayByName(
             Object source, Class<?> componentType, String samName, String[] markerNames) {
-        return asArrayByName(
-                source, componentType, samName, markerNames, ScriptRuntime.current());
+        return asArrayByName(source, componentType, samName, markerNames, ScriptRuntime.current());
     }
 
     public static Object asArrayByName(
@@ -321,8 +319,7 @@ public final class Spreads {
     /** Name-based {@link #asArrayByName} when {@code componentType} itself is non-public. */
     public static Object asArrayByNames(
             Object source, String componentName, String samName, String[] markerNames) {
-        return asArrayByNames(
-                source, componentName, samName, markerNames, ScriptRuntime.current());
+        return asArrayByNames(source, componentName, samName, markerNames, ScriptRuntime.current());
     }
 
     public static Object asArrayByNames(

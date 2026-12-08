@@ -8,8 +8,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirParam;
+import org.babblelang.runtime.jvm.CallableHandles;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.ConstantDynamic;
 import org.objectweb.asm.Handle;
@@ -35,6 +39,9 @@ final class ConstantPool {
     private static final String TYPES = RUNTIME + "Types";
     private static final String TYPES_TYPE = RUNTIME + "Types$Type";
     private static final String MATCH_SUPPORT = RUNTIME + "MatchSupport";
+    private static final String CALLABLE_META = RUNTIME + "CallableHandles$Meta";
+    private static final String COMPILED_METHOD = RUNTIME + "CompiledMethod";
+    private static final String OVERLOAD_SET = RUNTIME + "OverloadSet";
 
     private static final Handle STRING_ARRAY_BSM =
             new Handle(
@@ -99,6 +106,33 @@ final class ConstantPool {
                     MATCH_SUPPORT,
                     "constantEnumSwitchMap",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/String;)[I",
+                    false);
+    private static final Handle FUNCTION_META_BSM =
+            new Handle(
+                    H_INVOKESTATIC,
+                    SITE_CONSTANTS,
+                    "functionMeta",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                            + CALLABLE_META
+                            + ";",
+                    false);
+    private static final Handle COMPILED_METHOD_BSM =
+            new Handle(
+                    H_INVOKESTATIC,
+                    SITE_CONSTANTS,
+                    "compiledMethod",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                            + COMPILED_METHOD
+                            + ";",
+                    false);
+    private static final Handle OVERLOAD_SET_BSM =
+            new Handle(
+                    H_INVOKESTATIC,
+                    SITE_CONSTANTS,
+                    "overloadSet",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)L"
+                            + OVERLOAD_SET
+                            + ";",
                     false);
 
     // Constant pool strings are limited to 65535 bytes of modified UTF-8, at most three
@@ -316,6 +350,137 @@ final class ConstantPool {
                         packStrings(constantNames)));
     }
 
+    static String packBooleans(boolean[] values) {
+        if (values == null || values.length == 0) {
+            return "";
+        }
+        StringBuilder bits = new StringBuilder(values.length);
+        for (boolean b : values) {
+            bits.append(b ? '1' : '0');
+        }
+        return bits.toString();
+    }
+
+    static String packWidenRanks(HirFunction fn) {
+        List<HirParam> params = fn.params();
+        boolean any = false;
+        for (HirParam p : params) {
+            if (p.wideningRank() >= 0) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(params.size());
+        for (HirParam p : params) {
+            int r = Math.max(-1, p.wideningRank());
+            sb.append((char) ('1' + r));
+        }
+        return sb.toString();
+    }
+
+    ConstantDynamic functionMetaCondy(
+            HirFunction fn, String ownerClass, String targetDesc, boolean captureFreeStatic) {
+        int flags = 0;
+        if (fn.hasSpec()) {
+            flags |= CallableHandles.FLAG_HAS_SPEC;
+        }
+        if (fn.packRestIndex() >= 0) {
+            flags |= CallableHandles.FLAG_PACK_REST;
+        }
+        if (captureFreeStatic) {
+            flags |= CallableHandles.FLAG_CAPTURE_FREE_STATIC;
+        }
+        Handle targetHandle =
+                new Handle(H_INVOKESTATIC, ownerClass, fn.jvmMethodName(), targetDesc, false);
+        String[] paramChecks = HirEmitter.paramChecks(fn);
+        return new ConstantDynamic(
+                "_",
+                "L" + CALLABLE_META + ";",
+                FUNCTION_META_BSM,
+                targetHandle,
+                flags,
+                fn.requiredParams(),
+                fn.keywordOnlyStart(),
+                fn.effectiveRestIndex(),
+                fn.name() != null ? fn.name() : "",
+                packStrings(fn.paramNames()),
+                packBooleans(fn.optionalFlags()),
+                packWidenRanks(fn),
+                paramChecks != null ? packStrings(paramChecks) : "");
+    }
+
+    void emitFunctionMeta(
+            MethodVisitor mv,
+            HirFunction fn,
+            String ownerClass,
+            String targetDesc,
+            boolean captureFreeStatic) {
+        mv.visitLdcInsn(functionMetaCondy(fn, ownerClass, targetDesc, captureFreeStatic));
+    }
+
+    ConstantDynamic compiledMethodCondy(HirFunction fn, String ownerClass, String targetDesc) {
+        int flags = 0;
+        if (fn.hasSpec()) {
+            flags |= CallableHandles.FLAG_HAS_SPEC;
+        }
+        if (fn.packRestIndex() >= 0) {
+            flags |= CallableHandles.FLAG_PACK_REST;
+        }
+        Handle targetHandle =
+                new Handle(H_INVOKEVIRTUAL, ownerClass, fn.jvmMethodName(), targetDesc, false);
+        String[] paramChecks = HirEmitter.paramChecks(fn);
+        return new ConstantDynamic(
+                "_",
+                "L" + COMPILED_METHOD + ";",
+                COMPILED_METHOD_BSM,
+                targetHandle,
+                flags,
+                fn.requiredParams(),
+                fn.keywordOnlyStart(),
+                fn.effectiveRestIndex(),
+                fn.memberName() != null ? fn.memberName() : "",
+                packStrings(fn.paramNames()),
+                packBooleans(fn.optionalFlags()),
+                packWidenRanks(fn),
+                paramChecks != null ? packStrings(paramChecks) : "");
+    }
+
+    void emitCompiledMethod(
+            MethodVisitor mv, HirFunction fn, String ownerClass, String targetDesc) {
+        mv.visitLdcInsn(compiledMethodCondy(fn, ownerClass, targetDesc));
+    }
+
+    void emitMethodOverloadSet(
+            MethodVisitor mv,
+            List<LoweringTargets.OverloadAltMetaInfo> metas,
+            ConstantDynamic[] methodCondies) {
+        int n = metas.size();
+        String[] sigKeys = new String[n];
+        String[] displays = new String[n];
+        String[] arities = new String[n * 3];
+        String[] packedPerAlt = new String[n];
+        for (int i = 0; i < n; i++) {
+            LoweringTargets.OverloadAltMetaInfo meta = metas.get(i);
+            sigKeys[i] = meta.signatureKey();
+            displays[i] = meta.display();
+            arities[i * 3] = Integer.toString(meta.minArity());
+            arities[i * 3 + 1] = Integer.toString(meta.maxArity());
+            arities[i * 3 + 2] = Integer.toString(meta.restIndex());
+            packedPerAlt[i] = packStrings(meta.paramDescriptors());
+        }
+        Object[] bsmArgs = new Object[4 + methodCondies.length];
+        bsmArgs[0] = packStrings(sigKeys);
+        bsmArgs[1] = packStrings(displays);
+        bsmArgs[2] = packStrings(arities);
+        bsmArgs[3] = packStrings(packedPerAlt);
+        System.arraycopy(methodCondies, 0, bsmArgs, 4, methodCondies.length);
+        mv.visitLdcInsn(
+                new ConstantDynamic("_", "L" + OVERLOAD_SET + ";", OVERLOAD_SET_BSM, bsmArgs));
+    }
+
     private String stringArrayField(String[] values) {
         return stringArrays.computeIfAbsent(
                 Arrays.asList(values),
@@ -420,6 +585,16 @@ final class ConstantPool {
             mv.visitIntInsn(BIPUSH, value);
         } else if (value >= Short.MIN_VALUE && value <= Short.MAX_VALUE) {
             mv.visitIntInsn(SIPUSH, value);
+        } else {
+            mv.visitLdcInsn(value);
+        }
+    }
+
+    static void pushLong(MethodVisitor mv, long value) {
+        if (value == 0L) {
+            mv.visitInsn(LCONST_0);
+        } else if (value == 1L) {
+            mv.visitInsn(LCONST_1);
         } else {
             mv.visitLdcInsn(value);
         }

@@ -309,12 +309,11 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         Assertions.assertEquals(
                 2,
                 scriptInsns.invokeInterfaceTargets().stream()
-                        .filter(t -> t.contains(".bm$area("))
+                        .filter(t -> t.contains(".area("))
                         .count(),
                 scriptInsns.invokeInterfaceTargets().toString());
         Assertions.assertTrue(
-                scriptInsns.invokeInterfaceTargets().stream()
-                        .anyMatch(t -> t.contains(".bm$scaled(")),
+                scriptInsns.invokeInterfaceTargets().stream().anyMatch(t -> t.contains(".scaled(")),
                 scriptInsns.invokeInterfaceTargets().toString());
         Assertions.assertTrue(
                 scriptInsns.instanceofTargets().contains(rectInternal),
@@ -345,10 +344,10 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         // for nested thunk's super(Extra).tag.
         InsnSummary rectInsns = inspect(script.getClasses().get(rectInternal));
         Assertions.assertTrue(
-                rectInsns.invokeSpecialTargets().stream().anyMatch(t -> t.contains(".bm$scaled(")),
+                rectInsns.invokeSpecialTargets().stream().anyMatch(t -> t.contains(".scaled(")),
                 rectInsns.invokeSpecialTargets().toString());
         Assertions.assertTrue(
-                rectInsns.invokeSpecialTargets().stream().anyMatch(t -> t.contains(".bm$tag(")),
+                rectInsns.invokeSpecialTargets().stream().anyMatch(t -> t.contains(".tag(")),
                 rectInsns.invokeSpecialTargets().toString());
         Assertions.assertFalse(
                 rectInsns.staticCalls().contains("org/babblelang/runtime/jvm/Supers.call"),
@@ -482,11 +481,10 @@ public class JvmClassAndInterfaceBytecodeTestCase {
         assertVerifies(script);
         Assertions.assertEquals(30.0, (Double) script.eval(new SimpleBindings()), 1e-9);
 
-        // 1. Boxed m$compute forwards to m$compute$spec instead of duplicating the loop body.
+        // 1. Single typed compute(ID)D method contains the compiled loop body with zero boxed shim.
         String boxInternal = script.classJvmNames().values().iterator().next();
         byte[] boxBytes = script.getClasses().get(boxInternal);
-        boolean[] boxedForwardsToSpec = {false};
-        boolean[] boxedHasBodyArith = {false};
+        int[] computeMethodCount = {0};
         boolean[] specHasBodyArith = {false};
         new ClassReader(boxBytes)
                 .accept(
@@ -494,27 +492,8 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                             @Override
                             public MethodVisitor visitMethod(
                                     int access, String name, String desc, String sig, String[] ex) {
-                                if ("m$compute".equals(name)) {
-                                    return new MethodVisitor(Opcodes.ASM9) {
-                                        @Override
-                                        public void visitInsn(int op) {
-                                            if (op == Opcodes.DMUL || op == Opcodes.DADD) {
-                                                boxedHasBodyArith[0] = true;
-                                            }
-                                        }
-
-                                        @Override
-                                        public void visitMethodInsn(
-                                                int op, String o, String n, String d, boolean itf) {
-                                            if (op == Opcodes.INVOKEVIRTUAL
-                                                    && boxInternal.equals(o)
-                                                    && "m$compute$spec".equals(n)) {
-                                                boxedForwardsToSpec[0] = true;
-                                            }
-                                        }
-                                    };
-                                }
-                                if ("m$compute$spec".equals(name)) {
+                                if ("compute".equals(name)) {
+                                    computeMethodCount[0]++;
                                     return new MethodVisitor(Opcodes.ASM9) {
                                         @Override
                                         public void visitInsn(int op) {
@@ -528,11 +507,9 @@ public class JvmClassAndInterfaceBytecodeTestCase {
                             }
                         },
                         0);
-        Assertions.assertTrue(
-                boxedForwardsToSpec[0], "m$compute should delegate directly to m$compute$spec");
-        Assertions.assertFalse(
-                boxedHasBodyArith[0], "boxed shim should not duplicate body arithmetic");
-        Assertions.assertTrue(specHasBodyArith[0], "$spec should contain the compiled loop body");
+        Assertions.assertEquals(
+                1, computeMethodCount[0], "Box should emit a single unprefixed compute method");
+        Assertions.assertTrue(specHasBodyArith[0], "compute should contain the compiled loop body");
 
         // 2. Script class uses CONSTANT_Dynamic for ClassShape/Types/CallSite data constants
         //    with zero CS* / SH* / TY* static constant fields.

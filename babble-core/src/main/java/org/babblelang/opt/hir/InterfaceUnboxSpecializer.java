@@ -605,7 +605,10 @@ final class InterfaceUnboxSpecializer {
 
                 int unboxedId = nextOwnerId[0]++;
                 String fnLabel = (fn.name() != null ? fn.name() : memberName) + "$u0";
-                String jvmMethodName = cls.methodName(memberName) + "$u0";
+                String jvmMethodName =
+                        org.babblelang.analysis.model.JvmMethodNames.interfaceBaseMethodName(
+                                        memberName, comp.unboxedSignature())
+                                + LoweringTargets.UnboxedCompanionSpec.SUFFIX;
                 HirFunction unboxedMethod =
                         UnboxedBorrowSpecializer.synthesizeUnboxedFunction(
                                 fn,

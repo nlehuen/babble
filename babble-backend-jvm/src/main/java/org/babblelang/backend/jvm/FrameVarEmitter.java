@@ -11,6 +11,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirConstructor;
 import org.babblelang.ir.hir.HirExpr;
@@ -752,6 +753,24 @@ final class FrameVarEmitter {
                     return;
                 }
             }
+            case HirExpr.DirectBabbleCall dc -> {
+                boolean pureStaticCallee =
+                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(dc.callee())
+                                && (dc.externalTarget() != null
+                                        ? (!dc.externalTarget().isStaticMethod()
+                                                && dc.externalTarget().captureFreeStatic())
+                                        : emitter.captureFreeFunctions.contains(
+                                                dc.targetFunctionId()));
+                if (!pureStaticCallee) {
+                    scanNeedsNamespace(
+                            dc.callee(), selfClassId, selfBindings, staticRecords, onlyHot, needed);
+                }
+                for (HirExpr arg : dc.args()) {
+                    scanNeedsNamespace(
+                            arg, selfClassId, selfBindings, staticRecords, onlyHot, needed);
+                }
+                return;
+            }
             case HirExpr.RecordNew rn -> {
                 if (!emitter.calls.canUseStaticRecordClass(rn, staticRecords)) {
                     scanNeedsNamespace(
@@ -958,13 +977,14 @@ final class FrameVarEmitter {
                     }
                 }
             }
-            case HirExpr.FunctionRef ignored -> {
-                needed[0] = true;
-                return;
-            }
-            case HirExpr.MakeOverloadSet ignored -> {
-                needed[0] = true;
-                return;
+            case HirExpr.FunctionRef fr -> {
+                HirFunction targetFn = emitter.module.function(fr.functionId());
+                if (targetFn != null
+                        && !targetFn.isCompiledClassMethod()
+                        && !emitter.captureFreeFunctions.contains(fr.functionId())) {
+                    needed[0] = true;
+                    return;
+                }
             }
             case HirExpr.ClassExpr ignored -> {
                 needed[0] = true;

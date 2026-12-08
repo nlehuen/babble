@@ -728,11 +728,11 @@ public class OptimizationZooTestCase {
             ClassNode cn = new ClassNode();
             new ClassReader(bytes).accept(cn, 0);
             for (MethodNode mn : cn.methods) {
-                if (mn.name.endsWith("$" + fnName + "$spec")) {
+                if (mn.name.endsWith("$" + fnName) || mn.name.equals(fnName)) {
                     return mn.maxLocals;
                 }
             }
         }
-        throw new AssertionError("No $spec method found for " + fnName);
+        throw new AssertionError("No compiled method found for " + fnName);
     }
 }

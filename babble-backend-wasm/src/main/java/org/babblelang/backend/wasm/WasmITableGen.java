@@ -35,7 +35,7 @@ final class WasmITableGen {
             params.add(ts.valTypeFor(pk));
         }
         if (sig.hasOptionalMask()) {
-            params.add(WasmValType.I32);
+            params.add(sig.isLongOptionalMask() ? WasmValType.I64 : WasmValType.I32);
         }
         List<WasmValType> results = List.of(ts.valTypeFor(sig.returnKind()));
         return ts.internFuncType(params, results);
@@ -121,6 +121,22 @@ final class WasmITableGen {
             }
         }
         return itableFields;
+    }
+
+    private static void emitTestSlotOptBit(
+            WasmCodeBuilder c,
+            LoweringTargets.FunctionSignature sig,
+            int maskLocal,
+            int slotOptBit) {
+        if (sig.isLongOptionalMask()) {
+            c.localGet(maskLocal)
+                    .i64Const(1L << slotOptBit)
+                    .op(WasmInstr.SimpleOp.I64_AND)
+                    .i64Const(0L)
+                    .op(WasmInstr.SimpleOp.I64_NE);
+        } else {
+            c.localGet(maskLocal).i32Const(1 << slotOptBit).op(WasmInstr.SimpleOp.I32_AND);
+        }
     }
 
     private static boolean canResolveUnboxRecordsInModules(
@@ -235,13 +251,8 @@ final class WasmITableGen {
                 for (int p = 0; p < slotParams.length; p++) {
                     boolean slotOpt = slot.hasOptMask() && slot.sig().isOptional(p);
                     if (slotOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_(ts.anyRef())
-                                .globalGet(rt.gMissing)
-                                .else_()
-                                .localGet(1 + p);
+                        emitTestSlotOptBit(c, slot.sig(), 1 + slotParams.length, slotOptBit);
+                        c.if_(ts.anyRef()).globalGet(rt.gMissing).else_().localGet(1 + p);
                         emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
                         c.end();
                         slotOptBit++;
@@ -301,13 +312,8 @@ final class WasmITableGen {
                 } else if (p < slotParams.length) {
                     boolean boxedOpt = impl.hasBoxedMissingOptParams && hp.defaultValue() != null;
                     if (boxedOpt && slotOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_(ts.anyRef())
-                                .globalGet(rt.gMissing)
-                                .else_()
-                                .localGet(1 + p);
+                        emitTestSlotOptBit(c, slot.sig(), 1 + slotParams.length, slotOptBit);
+                        c.if_(ts.anyRef()).globalGet(rt.gMissing).else_().localGet(1 + p);
                         emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
                         c.end();
                     } else {
@@ -335,13 +341,8 @@ final class WasmITableGen {
                 if (p < slotParams.length) {
                     boolean boxedOpt = impl.hasBoxedMissingOptParams && hp.defaultValue() != null;
                     if (boxedOpt && slotOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_(ts.anyRef())
-                                .globalGet(rt.gMissing)
-                                .else_()
-                                .localGet(1 + p);
+                        emitTestSlotOptBit(c, slot.sig(), 1 + slotParams.length, slotOptBit);
+                        c.if_(ts.anyRef()).globalGet(rt.gMissing).else_().localGet(1 + p);
                         emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
                         c.end();
                     } else {
@@ -381,10 +382,8 @@ final class WasmITableGen {
                     boolean slotOpt = slot.sig().isOptional(p);
                     boolean implOpt = impl.hir.params().get(p).defaultValue() != null;
                     if (slotOpt && implOpt) {
-                        c.localGet(1 + slotParams.length)
-                                .i32Const(1 << slotOptBit)
-                                .op(WasmInstr.SimpleOp.I32_AND)
-                                .if_()
+                        emitTestSlotOptBit(c, slot.sig(), 1 + slotParams.length, slotOptBit);
+                        c.if_()
                                 .localGet(outMask)
                                 .i32Const(1 << implOptBit)
                                 .op(WasmInstr.SimpleOp.I32_OR)
@@ -470,7 +469,11 @@ final class WasmITableGen {
             }
         }
         if (boxedSlot.hasOptMask()) {
-            c.i32Const(0);
+            if (boxedSlot.sig().isLongOptionalMask()) {
+                c.i64Const(0L);
+            } else {
+                c.i32Const(0);
+            }
         }
         c.localGet(0)
                 .structGet(ts.objectType, 0)

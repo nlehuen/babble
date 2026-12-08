@@ -788,12 +788,7 @@ final class LoopEmitter {
         if (sig != null && sig.returnKind().isPrimitive()) {
             emitter.constantPool.emitCallSite(mv, site, false);
             String desc =
-                    "(L"
-                            + CALLABLE
-                            + ";L"
-                            + CALL_SITE
-                            + ";)"
-                            + jvmDescriptor(sig.returnKind());
+                    "(L" + CALLABLE + ";L" + CALL_SITE + ";)" + jvmDescriptor(sig.returnKind());
             c.line(lineNumber);
             mv.visitInvokeDynamicInsn("typedCall", desc, TYPED_CALL_BOOTSTRAP);
             c.stackKind = sig.returnKind();

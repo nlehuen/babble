@@ -285,7 +285,7 @@ public record HirClass(
     }
 
     public String methodName(String member) {
-        return "m$" + member;
+        return org.babblelang.analysis.model.JvmMethodNames.interfaceBaseMethodName(member, null);
     }
 
     public HirClass withBodyAndStatic(

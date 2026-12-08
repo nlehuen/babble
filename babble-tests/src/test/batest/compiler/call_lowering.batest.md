@@ -140,7 +140,7 @@ top-level:
   (call name(assert) (==:bool (get-field (call-method name(v).plus (record-new ext_ops$ba$C0$Vec 3:int)).x) 13:int))
   (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (call-method name(v).inc 2:int 1:int) 13:int)))
   (call name(assert) (==:bool (call-method name(v).tag "v") "v:10"))
-  (call name(assert) (==:bool (call (select name(v).sum9) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
+  (call name(assert) (==:bool (call-method name(v).sum9 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
 ```
 
 ```hir
@@ -157,7 +157,7 @@ top-level:
         (+:int (get-field name(v).x) (get-field var(o).x))) 13:int))
   (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (get-field name(v).x) 3:int) 13:int)))
   (call name(assert) (==:bool (+:obj "v:" (get-field name(v).x)) "v:10"))
-  (call name(assert) (==:bool (call (select name(v).sum9) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
+  (call name(assert) (==:bool (+:int (get-field name(v).x) 45:int) 55:int))
 ```
 
 ```hir
@@ -176,8 +176,10 @@ top-level:
           (def o (record-new ext_ops$ba$C0$Vec 3:int))
           (+:int var($cse1) (get-field var(o).x))) 13:int)))
   (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (get-field name(v).x) 3:int) 13:int)))
-  (call name(assert) (==:bool (+:obj "v:" (get-field name(v).x)) "v:10"))
-  (call name(assert) (==:bool (call (select name(v).sum9) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 55:int))
+  (block
+    (def $cse2 (get-field name(v).x))
+    (call name(assert) (==:bool (+:obj "v:" var($cse2)) "v:10"))
+    (call name(assert) (==:bool (+:int var($cse2) 45:int) 55:int)))
 ```
 
 ## Cross-module definite and non-definite field reads plus transitive interface hierarchy
@@ -271,7 +273,7 @@ top-level:
   (def revInt (fn-ref revInt))
   (def revStr (fn-ref revStr))
   (def big (overload (fn-ref big#1) (fn-ref big#2)))
-  (call name(assert) (and (==:bool (call (overload-select #0 name(big)) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 10:int) (==:bool (call-fn big#2 "abc") 3:int)))
+  (call name(assert) (and (==:bool (call-fn big#1 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 10:int) (==:bool (call-fn big#2 "abc") 3:int)))
   (call name(assert) (==:bool (call-fn <anon#0> 5:int) 6:int))
 ```
 
@@ -282,7 +284,7 @@ top-level:
   (def revInt (fn-ref revInt))
   (def revStr (fn-ref revStr))
   (def big (overload (fn-ref big#1) (fn-ref big#2)))
-  (call name(assert) (and (==:bool (call (overload-select #0 name(big)) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 10:int) true:bool))
+  (call name(assert) true:bool)
   (call name(assert) (==:bool (block
         (overload-select #0 (overload (fn-ref <anon#0>) (fn-ref <anon#1>)))
         6:int) 6:int))
@@ -295,7 +297,7 @@ top-level:
   (def revInt (fn-ref revInt))
   (def revStr (fn-ref revStr))
   (def big (overload (fn-ref big#1) (fn-ref big#2)))
-  (call name(assert) (==:bool (call (overload-select #0 name(big)) 1:int 2:int 3:int 4:int 5:int 6:int 7:int 8:int 9:int) 10:int))
+  (call name(assert) true:bool)
   (call name(assert) (==:bool (block
         (overload-select #0 (overload (fn-ref <anon#0>) (fn-ref <anon#1>)))
         6:int) 6:int))

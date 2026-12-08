@@ -180,6 +180,19 @@ final class TypeHierarchyIndex {
                             && !decl.isEnum()
                             && decl.isStaticTopLevel()
                             && !anyDefaultReferencesThis(decl);
+            boolean staticMethodSafe =
+                    decl.isEnum()
+                            || (!decl.isObject()
+                                    && allDefFinalSafe
+                                    && decl.capturedBindings().isEmpty()
+                                    && !anyDefaultReferencesThis(decl));
+            LoweringTargets.TypeHierarchyInfo hierarchy =
+                    tree.lowering().typeHierarchy(decl.typeNodeId());
+            if (hierarchy == null) {
+                hierarchy = buildTypeHierarchyInfo(node);
+            }
+            Set<Class<?>> javaIfaces = hierarchy.allJavaInterfaces();
+            Map<String, LoweringTargets.MemberSpec> inheritedSpecs = hierarchy.interfaceMembers();
             for (TypedFieldDecl field : decl.fields()) {
                 if (!field.isMethod()) {
                     PrimitiveKind fk =
@@ -202,22 +215,58 @@ final class TypeHierarchyIndex {
                 } else if (!field.isOverload() && field.methodCallableId() > 0) {
                     TypedCallable mc = tree.callable(field.methodCallableId());
                     Type.Function tf = mc != null ? mc.signature() : null;
-                    if (tf != null && tf.typeParameters().isEmpty()) {
-                        LoweringTargets.FunctionSignature sig = uninstantiatedSignature(tf);
-                        if (sig != null) {
-                            node.methodSignatures.put(field.name(), sig);
-                        }
+                    LoweringTargets.FunctionSignature anySig = uninstantiatedSignature(tf);
+                    boolean nonNullStringRet = tf != null && tf.result() == Type.STRING;
+                    boolean directJavaOk = isPurePrimitiveDirectJavaCandidate(mc);
+                    String resolvedJvmName =
+                            org.babblelang.analysis.model.JvmMethodNames.resolveClassMethodName(
+                                    field.name(),
+                                    anySig,
+                                    decl.isEnum(),
+                                    nonNullStringRet,
+                                    staticMethodSafe,
+                                    directJavaOk,
+                                    javaIfaces,
+                                    inheritedSpecs);
+                    node.methodJvmNames.put(field.name(), resolvedJvmName);
+                    if (tf != null && tf.typeParameters().isEmpty() && anySig != null) {
+                        node.methodSignatures.put(
+                                field.name(), anySig.withJvmMethodName(resolvedJvmName));
                     }
                 } else if (field.isOverload() && !field.overloadCallableIds().isEmpty()) {
                     List<Integer> ovIds = field.overloadCallableIds();
+                    List<LoweringTargets.FunctionSignature> ovSigs = new ArrayList<>(ovIds.size());
+                    boolean[] nonNullStrRets = new boolean[ovIds.size()];
+                    boolean[] directJavaOks = new boolean[ovIds.size()];
                     for (int ai = 0; ai < ovIds.size(); ai++) {
                         TypedCallable mc = tree.callable(ovIds.get(ai));
                         Type.Function tf = mc != null ? mc.signature() : null;
-                        if (tf != null && tf.typeParameters().isEmpty()) {
-                            LoweringTargets.FunctionSignature sig = uninstantiatedSignature(tf);
-                            if (sig != null) {
-                                node.overloadMethodSignatures.put(field.name() + "$" + ai, sig);
-                            }
+                        LoweringTargets.FunctionSignature anySig = uninstantiatedSignature(tf);
+                        ovSigs.add(anySig);
+                        nonNullStrRets[ai] = tf != null && tf.result() == Type.STRING;
+                        directJavaOks[ai] = isPurePrimitiveDirectJavaCandidate(mc);
+                    }
+                    List<String> ovJvmNames =
+                            org.babblelang.analysis.model.JvmMethodNames
+                                    .resolveClassOverloadMethodNames(
+                                            field.name(),
+                                            ovSigs,
+                                            decl.isEnum(),
+                                            nonNullStrRets,
+                                            staticMethodSafe,
+                                            directJavaOks,
+                                            javaIfaces,
+                                            inheritedSpecs);
+                    for (int ai = 0; ai < ovJvmNames.size(); ai++) {
+                        String ovKey = field.name() + "$" + ai;
+                        String resolvedJvmName = ovJvmNames.get(ai);
+                        node.methodJvmNames.put(ovKey, resolvedJvmName);
+                        TypedCallable mc = tree.callable(ovIds.get(ai));
+                        Type.Function tf = mc != null ? mc.signature() : null;
+                        LoweringTargets.FunctionSignature anySig = ovSigs.get(ai);
+                        if (tf != null && tf.typeParameters().isEmpty() && anySig != null) {
+                            node.overloadMethodSignatures.put(
+                                    ovKey, anySig.withJvmMethodName(resolvedJvmName));
                         }
                     }
                 }
@@ -794,18 +843,33 @@ final class TypeHierarchyIndex {
         }
     }
 
+    private boolean isPurePrimitiveDirectJavaCandidate(TypedCallable mc) {
+        if (mc == null || !tree.lowering().callableEffects(mc.id()).isPure()) {
+            return false;
+        }
+        for (org.babblelang.analysis.typed.TypedParam p : mc.params()) {
+            if (tree.lowering().bindingCheckedType(p.binding()) != null
+                    || tree.lowering().bindingWidenRank(p.binding()) >= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static LoweringTargets.FunctionSignature uninstantiatedSignature(Type.Function fn) {
         if (fn == null) {
             return null;
         }
         List<Type.Parameter> params = fn.parameters();
-        if (params.size() > 200) {
+        if (params.size() > LoweringTargets.FunctionSignature.MAX_TYPED_SLOTS) {
             return null;
         }
         PrimitiveKind[] paramKinds = new PrimitiveKind[params.size()];
         String[] paramDescs = new String[params.size()];
-        int slots = 2;
+        boolean[] optionalParams = new boolean[params.size()];
+        int slots = 0;
         int optionalParamBits = 0;
+        int optCount = 0;
         for (int i = 0; i < params.size(); i++) {
             Type.Parameter p = params.get(i);
             Type pt = p.type();
@@ -821,16 +885,20 @@ final class TypeHierarchyIndex {
                                     pt, pk);
             slots += pk.slots();
             if (p.optional()) {
-                if (i >= 32) {
-                    return null;
+                optionalParams[i] = true;
+                optCount++;
+                if (i < 32) {
+                    optionalParamBits |= (1 << i);
                 }
-                optionalParamBits |= (1 << i);
             }
         }
-        if (optionalParamBits != 0) {
-            slots += 1;
+        if (optCount > LoweringTargets.FunctionSignature.MAX_OPTIONAL_MASK_PARAMS) {
+            return null;
         }
-        if (slots > 200) {
+        if (optCount > 0) {
+            slots += optCount <= 32 ? 1 : 2;
+        }
+        if (slots > LoweringTargets.FunctionSignature.MAX_TYPED_SLOTS) {
             return null;
         }
         Type rt = fn.result();
@@ -840,6 +908,12 @@ final class TypeHierarchyIndex {
                         ? org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC
                         : org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(rt, rk);
         return new LoweringTargets.FunctionSignature(
-                paramKinds, rk, optionalParamBits, fn.restIndex(), paramDescs, retDesc);
+                paramKinds,
+                rk,
+                optionalParamBits,
+                fn.restIndex(),
+                paramDescs,
+                retDesc,
+                optionalParams);
     }
 }

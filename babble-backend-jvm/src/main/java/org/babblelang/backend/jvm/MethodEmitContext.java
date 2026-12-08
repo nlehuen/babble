@@ -133,11 +133,7 @@ final class MethodEmitContext {
     int activeLineOverride;
 
     void reset(
-            MethodVisitor rawMv,
-            int ownerId,
-            int firstFreeLocal,
-            int ns,
-            List<HirVar> captured) {
+            MethodVisitor rawMv, int ownerId, int firstFreeLocal, int ns, List<HirVar> captured) {
         this.mv =
                 new MethodVisitor(Opcodes.ASM9, rawMv) {
                     @Override

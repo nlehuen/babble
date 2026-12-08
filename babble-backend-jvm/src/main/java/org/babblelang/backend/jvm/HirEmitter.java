@@ -4,13 +4,19 @@ import static org.babblelang.backend.jvm.JvmPrimitives.*;
 import static org.objectweb.asm.Opcodes.*;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.HirCaptureFreeAnalysis;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
@@ -20,7 +26,9 @@ import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirStaticBlock;
 import org.babblelang.ir.hir.HirTypeRef;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.HirRewriter;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.ConstantDynamic;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
@@ -41,8 +49,6 @@ final class HirEmitter {
     static final int ARGS = 2;
     static final int NAMES = 3;
     static final int FN_NS = 5;
-    static final int BINDER_LOCAL = 2;
-    static final int FIRST_PARAMETER = 3;
 
     final HirModule module;
     final String className;
@@ -70,6 +76,10 @@ final class HirEmitter {
     final CallEmitter calls;
     final ParallelEmitter parallelEmitter;
     final RunChunkEmitter runChunkEmitter;
+    final Set<Integer> captureFreeFunctions;
+    final Set<Integer> elidedPrivateFunctions;
+    final Set<String> elidedPrivateDefNames;
+    final Set<HirExpr> elidedPrivateTopDefs;
 
     private final Map<Integer, InterfaceGen> interfaceGens = new LinkedHashMap<>();
     private final Map<String, InterfaceGen> interfaceGensByTypeId = new LinkedHashMap<>();
@@ -119,6 +129,12 @@ final class HirEmitter {
         this.calls = new CallEmitter(this);
         this.parallelEmitter = new ParallelEmitter(this);
         this.runChunkEmitter = new RunChunkEmitter(this);
+        this.captureFreeFunctions = HirCaptureFreeAnalysis.compute(module);
+        ElidedPrivateDefs elided =
+                computeElidedPrivateDefs(module, className, captureFreeFunctions);
+        this.elidedPrivateFunctions = elided.functionIds();
+        this.elidedPrivateDefNames = elided.defNames();
+        this.elidedPrivateTopDefs = elided.topDefs();
     }
 
     org.babblelang.common.DebugIndex debugIndex() {
@@ -178,6 +194,7 @@ final class HirEmitter {
         }
         for (ClassGen gen : classGens.values()) {
             gen.emitInterfaceBridges();
+            gen.emitToStringIfNeeded();
             gen.emitFastRecordConstructors();
         }
         entries.drainPendingMethods();
@@ -220,8 +237,8 @@ final class HirEmitter {
             parents.addAll(cls.implementedJvmInterfaces());
             generatedClassParents.put(cls.jvmName(), List.copyOf(parents));
             ClassGen gen = new ClassGen(this, cls, fbipReusedClassIds.contains(cls.id()));
-            gen.begin();
             classGens.put(cls.id(), gen);
+            gen.begin();
         }
     }
 
@@ -337,12 +354,27 @@ final class HirEmitter {
         entries.ensureFunctionScheduled(fn);
     }
 
-    String compiledMethodField(HirFunction fn, ClassGen gen) {
-        return entries.compiledMethodField(fn, gen);
+    void emitCompiledMethodConstant(MethodVisitor mv, HirFunction fn, ClassGen gen) {
+        ensureFunctionScheduled(fn);
+        String targetDesc =
+                fn.hasSpec() ? nominalTypes.methodSpecDescriptor(fn) : METHOD_DESCRIPTOR;
+        constantPool.emitCompiledMethod(mv, fn, gen.name, targetDesc);
     }
 
-    String cachedMethodOverloadField(HirExpr.MakeOverloadSet mos, ClassGen gen) {
-        return entries.cachedMethodOverloadField(mos, gen);
+    void emitMethodOverloadSetConstant(
+            MethodVisitor mv, HirExpr.MakeOverloadSet mos, ClassGen gen) {
+        List<HirExpr> ops = mos.operands();
+        ConstantDynamic[] condies = new ConstantDynamic[ops.size()];
+        for (int i = 0; i < ops.size(); i++) {
+            HirExpr.FunctionRef ref = (HirExpr.FunctionRef) ops.get(i);
+            HirFunction fn = module.function(ref.functionId());
+            ensureFunctionScheduled(fn);
+            ClassGen owner = gen != null ? gen : classGens.get(fn.ownerClassId());
+            String targetDesc =
+                    fn.hasSpec() ? nominalTypes.methodSpecDescriptor(fn) : METHOD_DESCRIPTOR;
+            condies[i] = constantPool.compiledMethodCondy(fn, owner.name, targetDesc);
+        }
+        constantPool.emitMethodOverloadSet(mv, mos.metas(), condies);
     }
 
     List<HirVar> declareVariables(List<HirVar> variables) {
@@ -786,114 +818,231 @@ final class HirEmitter {
         HirFunction fn = module.function(ref.functionId());
         if (fn.isCompiledClassMethod()) {
             ClassGen owner = classGens.get(fn.ownerClassId());
-            mv.visitFieldInsn(
-                    GETSTATIC,
-                    className,
-                    compiledMethodField(fn, owner),
-                    "L" + COMPILED_METHOD + ";");
+            emitCompiledMethodConstant(mv, fn, owner);
             ctx.stackKind = PrimitiveKind.NONE;
             return;
         }
         ensureFunctionScheduled(fn);
-        String method = fn.jvmMethodName();
-        boolean spec = fn.hasSpec();
-        boolean hasOptMask = spec && fn.hasOptionalMask();
-        int restIndex = fn.effectiveRestIndex();
-        String[] paramChecks = paramChecks(fn);
-        Type bodyType = Type.getMethodType(BODY_DESCRIPTOR);
-        mv.visitInvokeDynamicInsn(
-                "invoke",
-                "()L" + FUNCTION_BODY + ";",
-                METAFACTORY,
-                bodyType,
-                new Handle(
-                        H_INVOKESTATIC,
-                        className,
-                        spec ? method + "$call" : method,
-                        BODY_DESCRIPTOR,
-                        false),
-                bodyType);
-        if (spec) {
-            mv.visitLdcInsn(
-                    new Handle(
-                            H_INVOKESTATIC,
-                            className,
-                            method,
-                            functionDirectDescriptor(fn),
-                            false));
-            mv.visitLdcInsn(
-                    new Handle(
-                            H_INVOKESTATIC,
-                            className,
-                            method + "$spec",
-                            nominalTypes.functionSpecDescriptor(fn),
-                            false));
+        boolean cf = captureFreeFunctions.contains(fn.id());
+        String targetDesc =
+                fn.hasSpec() ? nominalTypes.functionSpecDescriptor(fn, cf) : BODY_DESCRIPTOR;
+        if (cf) {
+            constantPool.emitFunctionMeta(mv, fn, className, targetDesc, true);
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    COMPILED_FUNCTION,
+                    "create",
+                    "(L" + CALLABLE_HANDLES_META + ";)L" + COMPILED_FUNCTION + ";",
+                    false);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        constantPool.emitFunctionMeta(mv, fn, className, targetDesc, false);
+        loadCurrentNamespace();
+        if (fn.capturedVars().isEmpty()) {
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    COMPILED_FUNCTION,
+                    "create",
+                    "(L"
+                            + CALLABLE_HANDLES_META
+                            + ";L"
+                            + NAMESPACE
+                            + ";)L"
+                            + COMPILED_FUNCTION
+                            + ";",
+                    false);
         } else {
-            mv.visitInsn(ACONST_NULL);
-            if (restIndex >= 0 || paramChecks != null) {
-                mv.visitInsn(ACONST_NULL);
+            frameVars.capturedCells(fn.capturedVars());
+            mv.visitMethodInsn(
+                    INVOKESTATIC,
+                    COMPILED_FUNCTION,
+                    "create",
+                    "(L"
+                            + CALLABLE_HANDLES_META
+                            + ";L"
+                            + NAMESPACE
+                            + ";[Ljava/lang/Object;)L"
+                            + COMPILED_FUNCTION
+                            + ";",
+                    false);
+        }
+        ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private record ElidedPrivateDefs(
+            Set<Integer> functionIds, Set<String> defNames, Set<HirExpr> topDefs) {
+        static final ElidedPrivateDefs EMPTY = new ElidedPrivateDefs(Set.of(), Set.of(), Set.of());
+    }
+
+    private static ElidedPrivateDefs computeElidedPrivateDefs(
+            HirModule module, String className, Set<Integer> captureFreeFunctions) {
+        if (className == null
+                || !className.startsWith("babble/")
+                || captureFreeFunctions.isEmpty()) {
+            return ElidedPrivateDefs.EMPTY;
+        }
+        for (HirFunction fn : module.functions().values()) {
+            if (fn.namespaceScope()) {
+                return ElidedPrivateDefs.EMPTY;
             }
         }
-        loadCurrentNamespace();
-        frameVars.capturedCells(fn.capturedVars());
-        constantPool.emitStringArray(mv, fn.paramNames());
-        if (paramChecks != null) {
-            constantPool.emitStringArray(mv, paramChecks);
+        List<HirExpr> flatTop = new ArrayList<>();
+        List<HirVar> ignoredVars = new ArrayList<>();
+        RunChunkEmitter.flattenTopLevelStatements(
+                module.topLevelStatements(), flatTop, ignoredVars);
+        if (flatTop.size() <= 1) {
+            return ElidedPrivateDefs.EMPTY;
         }
-        ConstantPool.pushInt(mv, fn.requiredParams());
-        if (restIndex >= 0 || paramChecks != null) {
-            ConstantPool.pushInt(mv, hasOptMask ? fn.optionalParamBits() : 0);
-            ConstantPool.pushInt(mv, restIndex);
-        } else if (hasOptMask) {
-            ConstantPool.pushInt(mv, fn.optionalParamBits());
+
+        boolean[] hasNamespaceBlock = {false};
+        Map<Integer, Integer> fnRefCounts = new HashMap<>();
+        Set<String> usedNames = new HashSet<>();
+        java.util.function.Consumer<HirExpr> scan =
+                new java.util.function.Consumer<>() {
+                    @Override
+                    public void accept(HirExpr expr) {
+                        if (expr == null || hasNamespaceBlock[0]) {
+                            return;
+                        }
+                        switch (expr) {
+                            case HirExpr.Block b -> {
+                                if (b.opensNamespaceScope()) {
+                                    hasNamespaceBlock[0] = true;
+                                    return;
+                                }
+                            }
+                            case HirExpr.Try t -> {
+                                if (t.tryOpensNamespaceScope() || t.finallyOpensNamespaceScope()) {
+                                    hasNamespaceBlock[0] = true;
+                                    return;
+                                }
+                                for (HirExpr.HirCatch cc : t.catches()) {
+                                    if (cc.opensNamespaceScope()) {
+                                        hasNamespaceBlock[0] = true;
+                                        return;
+                                    }
+                                }
+                            }
+                            case HirExpr.FunctionRef fr ->
+                                    fnRefCounts.merge(fr.functionId(), 1, Integer::sum);
+                            case HirExpr.NameRead nr -> usedNames.add(nr.name());
+                            case HirExpr.NameAssign na -> usedNames.add(na.name());
+                            case HirExpr.DirectBabbleCall dc -> {
+                                boolean pureStaticCallee =
+                                        HirCaptureFreeAnalysis.isPureDefinedStaticCallee(
+                                                        dc.callee())
+                                                && (dc.externalTarget() != null
+                                                        ? (!dc.externalTarget().isStaticMethod()
+                                                                && dc.externalTarget()
+                                                                        .captureFreeStatic())
+                                                        : captureFreeFunctions.contains(
+                                                                dc.targetFunctionId()));
+                                if (!pureStaticCallee) {
+                                    accept(dc.callee());
+                                }
+                                for (HirExpr arg : dc.args()) {
+                                    accept(arg);
+                                }
+                                return;
+                            }
+                            default -> {}
+                        }
+                        HirRewriter.rewriteChildren(
+                                expr,
+                                child -> {
+                                    accept(child);
+                                    return child;
+                                });
+                    }
+                };
+        for (HirExpr s : module.topLevelStatements()) {
+            scan.accept(s);
         }
-        if (fn.name() != null) {
-            mv.visitLdcInsn(fn.name());
-        } else {
-            mv.visitInsn(ACONST_NULL);
+        for (HirFunction fn : module.functions().values()) {
+            for (HirParam p : fn.params()) {
+                scan.accept(p.defaultValue());
+            }
+            for (HirExpr s : fn.body()) {
+                scan.accept(s);
+            }
         }
-        String createDesc =
-                paramChecks != null
-                        ? "(L"
-                                + FUNCTION_BODY
-                                + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
-                                + NAMESPACE
-                                + ";[Ljava/lang/Object;[Ljava/lang/String;[Ljava/lang/String;IIILjava/lang/String;)L"
-                                + COMPILED_FUNCTION
-                                + ";"
-                        : restIndex >= 0
-                                ? "(L"
-                                        + FUNCTION_BODY
-                                        + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
-                                        + NAMESPACE
-                                        + ";[Ljava/lang/Object;[Ljava/lang/String;IIILjava/lang/String;)L"
-                                        + COMPILED_FUNCTION
-                                        + ";"
-                                : (hasOptMask
-                                        ? "(L"
-                                                + FUNCTION_BODY
-                                                + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
-                                                + NAMESPACE
-                                                + ";[Ljava/lang/Object;[Ljava/lang/String;IILjava/lang/String;)L"
-                                                + COMPILED_FUNCTION
-                                                + ";"
-                                        : (spec
-                                                ? "(L"
-                                                        + FUNCTION_BODY
-                                                        + ";Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;L"
-                                                        + NAMESPACE
-                                                        + ";[Ljava/lang/Object;[Ljava/lang/String;ILjava/lang/String;)L"
-                                                        + COMPILED_FUNCTION
-                                                        + ";"
-                                                : "(L"
-                                                        + FUNCTION_BODY
-                                                        + ";Ljava/lang/invoke/MethodHandle;L"
-                                                        + NAMESPACE
-                                                        + ";[Ljava/lang/Object;[Ljava/lang/String;ILjava/lang/String;)L"
-                                                        + COMPILED_FUNCTION
-                                                        + ";"));
-        mv.visitMethodInsn(INVOKESTATIC, COMPILED_FUNCTION, "create", createDesc, false);
-        ctx.stackKind = PrimitiveKind.NONE;
+        for (HirClass cls : module.classes().values()) {
+            for (HirParam p : cls.params()) {
+                scan.accept(p.defaultValue());
+            }
+            for (HirExpr s : cls.body()) {
+                scan.accept(s);
+            }
+            for (org.babblelang.ir.hir.HirConstructor ctor : cls.constructors()) {
+                for (HirParam p : ctor.params()) {
+                    scan.accept(p.defaultValue());
+                }
+                for (HirExpr s : ctor.preDelegateBody()) {
+                    scan.accept(s);
+                }
+                for (org.babblelang.ir.hir.HirCallArg a : ctor.delegateArgs()) {
+                    scan.accept(a.value());
+                }
+                for (HirExpr s : ctor.body()) {
+                    scan.accept(s);
+                }
+            }
+            if (cls.staticBlock() != null) {
+                for (HirExpr s : cls.staticBlock().body()) {
+                    scan.accept(s);
+                }
+            }
+        }
+        for (HirInterface iface : module.interfaces().values()) {
+            for (HirExpr s : iface.body()) {
+                scan.accept(s);
+            }
+            if (iface.staticBlock() != null) {
+                for (HirExpr s : iface.staticBlock().body()) {
+                    scan.accept(s);
+                }
+            }
+        }
+        if (hasNamespaceBlock[0]) {
+            return ElidedPrivateDefs.EMPTY;
+        }
+
+        Set<String> exported = Set.of(module.exports());
+        Map<String, Integer> topDefCounts = new HashMap<>();
+        for (HirExpr stmt : flatTop) {
+            if (stmt instanceof HirExpr.Def d
+                    && d.var() == null
+                    && d.target().kind() == LoweringTargets.DefKind.LEXICAL) {
+                topDefCounts.merge(d.name(), 1, Integer::sum);
+            }
+        }
+        Set<Integer> fnIds = new HashSet<>();
+        Set<String> defNames = new HashSet<>();
+        Set<HirExpr> topDefs = Collections.newSetFromMap(new IdentityHashMap<>());
+        // Never elide the final top-level statement, since run() returns its evaluated value.
+        for (int i = 0; i < flatTop.size() - 1; i++) {
+            HirExpr stmt = flatTop.get(i);
+            if (stmt instanceof HirExpr.Def d
+                    && d.var() == null
+                    && d.target().kind() == LoweringTargets.DefKind.LEXICAL
+                    && d.meta().checkedType() == null
+                    && d.meta().wideningRank() < 0
+                    && !exported.contains(d.name())
+                    && topDefCounts.getOrDefault(d.name(), 0) == 1
+                    && !usedNames.contains(d.name())
+                    && d.value() instanceof HirExpr.FunctionRef fr
+                    && captureFreeFunctions.contains(fr.functionId())
+                    && fnRefCounts.getOrDefault(fr.functionId(), 0) == 1) {
+                fnIds.add(fr.functionId());
+                defNames.add(d.name());
+                topDefs.add(d);
+            }
+        }
+        if (fnIds.isEmpty()) {
+            return ElidedPrivateDefs.EMPTY;
+        }
+        return new ElidedPrivateDefs(Set.copyOf(fnIds), Set.copyOf(defNames), topDefs);
     }
 
     /**
@@ -1063,11 +1212,7 @@ final class HirEmitter {
         // 2. Bind $babble$class/$babble$rt on all constants and register static members.
         mv.visitInsn(DUP);
         mv.visitMethodInsn(
-                INVOKESTATIC,
-                enumJvm,
-                "$bindRuntime",
-                "(L" + BABBLE_CLASS + ";)V",
-                false);
+                INVOKESTATIC, enumJvm, "$bindRuntime", "(L" + BABBLE_CLASS + ";)V", false);
 
         // 3. Evaluate runtime constant initializers (when not all compile-time scalar literals).
         if (info != null && info.hasValue() && !EnumClassGen.allConstInit(info)) {

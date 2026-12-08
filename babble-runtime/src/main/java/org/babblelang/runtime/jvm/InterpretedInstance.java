@@ -204,9 +204,12 @@ public final class InterpretedInstance implements DynamicInstance {
      */
     @Override
     public String toString() {
-        BabbleFunction toString = method("toString");
-        if (toString != null && toString.minArity() == 0) {
+        Object ts = methodOrOverload("toString");
+        if (ts instanceof BabbleFunction toString && toString.minArity() == 0) {
             return String.valueOf(toString.invoke(this, runtime, Arguments.NONE, null, TO_STRING));
+        }
+        if (ts instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
+            return String.valueOf(ov.bind(this).call(runtime, Arguments.NONE, null, TO_STRING));
         }
         ClassShape shape = babbleClass.shape();
         if (!shape.isValue()) {

@@ -51,6 +51,7 @@ public final class Bootstrap {
     private static final MethodHandle IS_SAME;
     private static final MethodHandle MEMBER;
     private static final MethodHandle METHOD;
+    private static final MethodHandle BABBLE_FIELD;
     private static final MethodHandle REQUIRE_MEMBER_DEFINED;
     private static final MethodHandle EXPORT_AT;
     private static final MethodHandle NAME_LOOKUP;
@@ -107,25 +108,15 @@ public final class Bootstrap {
                             Bootstrap.class,
                             "isFunction",
                             MethodType.methodType(
-                                    boolean.class, MethodHandle.class, Callable.class));
-            IS_FUNCTION_SPEC =
-                    LOOKUP.findStatic(
-                            Bootstrap.class,
-                            "isFunctionSpec",
-                            MethodType.methodType(
-                                    boolean.class, MethodHandle.class, Callable.class));
+                                    boolean.class, CallableHandles.Meta.class, Callable.class));
+            IS_FUNCTION_SPEC = IS_FUNCTION;
             IS_BOUND_FUNCTION =
                     LOOKUP.findStatic(
                             Bootstrap.class,
                             "isBoundFunction",
                             MethodType.methodType(
-                                    boolean.class, MethodHandle.class, Callable.class));
-            IS_BOUND_FUNCTION_SPEC =
-                    LOOKUP.findStatic(
-                            Bootstrap.class,
-                            "isBoundFunctionSpec",
-                            MethodType.methodType(
-                                    boolean.class, MethodHandle.class, Callable.class));
+                                    boolean.class, CallableHandles.Meta.class, Callable.class));
+            IS_BOUND_FUNCTION_SPEC = IS_BOUND_FUNCTION;
             IS_BOUND_METHOD =
                     LOOKUP.findStatic(
                             Bootstrap.class,
@@ -190,6 +181,11 @@ public final class Bootstrap {
                             "method",
                             MethodType.methodType(
                                     Object.class, Object.class, Object.class, String.class));
+            BABBLE_FIELD =
+                    LOOKUP.findVirtual(
+                            BabbleCompiledObject.class,
+                            "$babble$field",
+                            MethodType.methodType(Object.class, int.class));
             REQUIRE_MEMBER_DEFINED =
                     LOOKUP.findStatic(
                             Bootstrap.class,
@@ -430,21 +426,21 @@ public final class Bootstrap {
     /** The guard of a fast path for this callee, or null if none applies. */
     private static MethodHandle callTest(Callable callee, int arguments) {
         if (callee instanceof CompiledFunction f
-                && f.direct() != null
-                && f.restIndex() < 0
+                && f.meta().positionalHandle(arguments) != null
+                && arguments >= f.minArity()
                 && arguments <= f.maxArity()) {
-            return IS_FUNCTION.bindTo(f.direct());
+            return IS_FUNCTION.bindTo(f.meta());
         }
         if (callee instanceof BoundMethod bound) {
             if (bound.function() instanceof CompiledFunction f
-                    && f.direct() != null
-                    && f.restIndex() < 0
+                    && f.meta().positionalHandle(arguments) != null
+                    && arguments >= f.minArity()
                     && arguments <= f.maxArity()) {
-                return IS_BOUND_FUNCTION.bindTo(f.direct());
+                return IS_BOUND_FUNCTION.bindTo(f.meta());
             }
             if (bound.function() instanceof CompiledMethod m
-                    && m.direct() != null
-                    && m.restIndex() < 0
+                    && m.meta().positionalHandle(arguments) != null
+                    && arguments >= m.minArity()
                     && arguments <= m.maxArity()) {
                 return IS_BOUND_METHOD.bindTo(m);
             }
@@ -453,23 +449,24 @@ public final class Bootstrap {
     }
 
     /**
-     * The fast path for a callee that passed its guard: its direct entry point, taking {@code
-     * (Callable callee, ScriptRuntime rt, Object a0, ...)}. There is no binder, so there are no
-     * leftovers to reject, and the parameters without an argument get {@link Arguments#MISSING},
-     * which makes the function use their default.
+     * The fast path for a callee that passed its guard: its positional {@link MethodHandle} entry
+     * point taking {@code (Callable callee, Object a0, ...)}.
      */
     private static MethodHandle callTarget(Callable callee, int arguments) {
         if (callee instanceof CompiledFunction f) {
-            // (CompiledFunction self, Object thiz, Binder binder, Object p0, ...)
-            MethodHandle h = MethodHandles.insertArguments(f.direct(), 2, (Object) null);
+            MethodHandle h = f.meta().positionalHandle(arguments);
+            if (f.meta().prefixCount() == 0) {
+                return MethodHandles.dropArguments(h, 0, Callable.class);
+            }
             h = MethodHandles.insertArguments(h, 1, Undefined.UNBOUND);
-            return pad(h, 1 + arguments, f.maxArity() - arguments);
+            return h.asType(h.type().changeParameterType(0, Callable.class));
         }
         BoundMethod bound = (BoundMethod) callee;
         if (bound.function() instanceof CompiledFunction f) {
-            MethodHandle h = MethodHandles.insertArguments(f.direct(), 2, (Object) null);
-            h = pad(h, 2 + arguments, f.maxArity() - arguments);
-            // The function and the receiver both come from the bound method.
+            MethodHandle h = f.meta().positionalHandle(arguments);
+            if (f.meta().prefixCount() == 0) {
+                return MethodHandles.dropArguments(h, 0, Callable.class);
+            }
             h = MethodHandles.filterArguments(h, 0, BOUND_FUNCTION, RECEIVER);
             int[] reorder = new int[h.type().parameterCount()];
             for (int i = 1; i < reorder.length; i++) {
@@ -478,21 +475,7 @@ public final class Bootstrap {
             return MethodHandles.permuteArguments(h, h.type().dropParameterTypes(0, 1), reorder);
         }
         CompiledMethod m = (CompiledMethod) bound.function();
-        // (C thiz, CompiledMethod self, Binder binder, Object p0, ...)
-        MethodHandle h = MethodHandles.insertArguments(m.direct(), 2, (Object) null);
-        h = MethodHandles.insertArguments(h, 1, m);
-        h = pad(h, 1 + arguments, m.maxArity() - arguments);
-        h = h.asType(h.type().changeParameterType(0, Object.class));
-        return MethodHandles.filterArguments(h, 0, RECEIVER);
-    }
-
-    private static MethodHandle pad(MethodHandle h, int position, int missing) {
-        if (missing == 0) {
-            return h;
-        }
-        Object[] values = new Object[missing];
-        Arrays.fill(values, Arguments.MISSING);
-        return MethodHandles.insertArguments(h, position, values);
+        return MethodHandles.filterArguments(m.meta().positionalHandle(arguments), 0, RECEIVER);
     }
 
     /**
@@ -562,43 +545,56 @@ public final class Bootstrap {
             MethodHandle test = null;
             MethodHandle fast = null;
             if (callee instanceof CompiledFunction f && f.spec() != null && f.restIndex() < 0) {
-                MethodHandle adapted =
-                        adaptSpec(f.spec(), f.optionalParamBits(), type(), missingBits);
+                MethodHandle adapted = adaptSpec(f.meta(), type(), missingBits);
                 if (adapted != null) {
-                    test = IS_FUNCTION_SPEC.bindTo(f.spec());
-                    MethodHandle h = MethodHandles.insertArguments(adapted, 1, Undefined.UNBOUND);
-                    fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
+                    test = IS_FUNCTION_SPEC.bindTo(f.meta());
+                    if (f.meta().prefixCount() == 0) {
+                        fast =
+                                MethodHandles.dropArguments(
+                                                adapted, 0, Callable.class, CallSite.class)
+                                        .asType(type());
+                    } else {
+                        MethodHandle h =
+                                MethodHandles.insertArguments(adapted, 1, Undefined.UNBOUND);
+                        fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
+                    }
                 }
             } else if (callee instanceof BoundMethod bound) {
                 if (bound.function() instanceof CompiledMethod m
                         && m.spec() != null
                         && m.restIndex() < 0) {
-                    MethodHandle adapted =
-                            adaptSpec(m.spec(), m.optionalParamBits(), type(), missingBits);
+                    MethodHandle adapted = adaptSpec(m.meta(), type(), missingBits);
                     if (adapted != null) {
                         test = IS_BOUND_METHOD.bindTo(m);
-                        MethodHandle h = MethodHandles.insertArguments(adapted, 1, m);
-                        h = h.asType(h.type().changeParameterType(0, Object.class));
+                        MethodHandle h =
+                                adapted.asType(adapted.type().changeParameterType(0, Object.class));
                         h = MethodHandles.filterArguments(h, 0, RECEIVER);
                         fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
                     }
                 } else if (bound.function() instanceof CompiledFunction f
                         && f.spec() != null
                         && f.restIndex() < 0) {
-                    MethodHandle adapted =
-                            adaptSpec(f.spec(), f.optionalParamBits(), type(), missingBits);
+                    MethodHandle adapted = adaptSpec(f.meta(), type(), missingBits);
                     if (adapted != null) {
-                        test = IS_BOUND_FUNCTION_SPEC.bindTo(f.spec());
-                        MethodHandle h =
-                                MethodHandles.filterArguments(adapted, 0, BOUND_FUNCTION, RECEIVER);
-                        int[] reorder = new int[h.type().parameterCount()];
-                        for (int i = 1; i < reorder.length; i++) {
-                            reorder[i] = i - 1;
+                        test = IS_BOUND_FUNCTION_SPEC.bindTo(f.meta());
+                        if (f.meta().prefixCount() == 0) {
+                            fast =
+                                    MethodHandles.dropArguments(
+                                                    adapted, 0, Callable.class, CallSite.class)
+                                            .asType(type());
+                        } else {
+                            MethodHandle h =
+                                    MethodHandles.filterArguments(
+                                            adapted, 0, BOUND_FUNCTION, RECEIVER);
+                            int[] reorder = new int[h.type().parameterCount()];
+                            for (int i = 1; i < reorder.length; i++) {
+                                reorder[i] = i - 1;
+                            }
+                            h =
+                                    MethodHandles.permuteArguments(
+                                            h, h.type().dropParameterTypes(0, 1), reorder);
+                            fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
                         }
-                        h =
-                                MethodHandles.permuteArguments(
-                                        h, h.type().dropParameterTypes(0, 1), reorder);
-                        fast = MethodHandles.dropArguments(h, 1, CallSite.class).asType(type());
                     }
                 }
             }
@@ -658,11 +654,14 @@ public final class Bootstrap {
         }
 
         private static MethodHandle adaptSpec(
-                MethodHandle spec, int optionalParamBits, MethodType callType, int missingBits) {
+                CallableHandles.Meta meta, MethodType callType, int missingBits) {
+            MethodHandle spec = meta.target();
             MethodType specType = spec.type();
+            int prefix = meta.prefixCount();
+            int optCount = meta.optionalCount();
+            boolean hasMask = optCount > 0;
             int k = callType.parameterCount() - 2;
-            boolean hasMask = optionalParamBits != 0;
-            int n = specType.parameterCount() - 2 - (hasMask ? 1 : 0);
+            int n = specType.parameterCount() - prefix - (hasMask ? 1 : 0);
             if (k > n || !typesCompatible(specType.returnType(), callType.returnType())) {
                 return null;
             }
@@ -674,50 +673,55 @@ public final class Bootstrap {
             for (int i = 0; i < k; i++) {
                 boolean omitted = i < 32 && (missingBits & (1 << i)) != 0;
                 if (omitted) {
-                    if ((optionalParamBits & (1 << i)) == 0) {
+                    if (!meta.isOptional(i)) {
                         return null;
                     }
-                } else if (!typesCompatible(
-                        specType.parameterType(2 + i), callType.parameterType(2 + i))) {
+                } else if ((meta.widenRank(i) >= 0 && !callType.parameterType(2 + i).isPrimitive())
+                        || !typesCompatible(
+                                specType.parameterType(prefix + i),
+                                callType.parameterType(2 + i))) {
                     return null;
                 }
             }
             for (int i = k; i < n; i++) {
-                if (i >= 32 || (optionalParamBits & (1 << i)) == 0) {
+                if (!meta.isOptional(i)) {
                     return null;
                 }
             }
             MethodHandle h = spec;
             if (hasMask) {
-                int calleeMask = 0;
+                long calleeMask = 0L;
                 int optBit = 0;
                 for (int i = 0; i < n; i++) {
-                    if ((optionalParamBits & (1 << i)) != 0) {
+                    if (meta.isOptional(i)) {
                         if (i >= k || (i < 32 && (missingBits & (1 << i)) != 0)) {
-                            calleeMask |= (1 << optBit);
+                            calleeMask |= (1L << optBit);
                         }
                         optBit++;
                     }
                 }
-                h = MethodHandles.insertArguments(h, 2 + n, calleeMask);
+                Object maskArg = CallableHandles.boxMask(calleeMask, optCount);
+                h = MethodHandles.insertArguments(h, prefix + n, maskArg);
             }
             if (k < n) {
                 Object[] padValues = new Object[n - k];
                 for (int i = k; i < n; i++) {
-                    padValues[i - k] = defaultValue(specType.parameterType(2 + i));
+                    padValues[i - k] = defaultValue(specType.parameterType(prefix + i));
                 }
-                h = MethodHandles.insertArguments(h, 2 + k, padValues);
+                h = MethodHandles.insertArguments(h, prefix + k, padValues);
             }
             if (missingBits != 0) {
                 for (int i = 0; i < k && i < 32; i++) {
                     if ((missingBits & (1 << i)) != 0) {
-                        Class<?> expectedType = specType.parameterType(2 + i);
+                        Class<?> expectedType = specType.parameterType(prefix + i);
                         Class<?> incomingType = callType.parameterType(2 + i);
                         if (expectedType != incomingType) {
                             h =
                                     MethodHandles.insertArguments(
-                                            h, 2 + i, new Object[] {defaultValue(expectedType)});
-                            h = MethodHandles.dropArguments(h, 2 + i, incomingType);
+                                            h,
+                                            prefix + i,
+                                            new Object[] {defaultValue(expectedType)});
+                            h = MethodHandles.dropArguments(h, prefix + i, incomingType);
                         }
                     }
                 }
@@ -776,27 +780,15 @@ public final class Bootstrap {
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
-    private static boolean isFunction(MethodHandle direct, Callable callee) {
-        return callee instanceof CompiledFunction f && f.direct() == direct;
+    private static boolean isFunction(CallableHandles.Meta meta, Callable callee) {
+        return callee instanceof CompiledFunction f && f.meta() == meta;
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
-    private static boolean isFunctionSpec(MethodHandle spec, Callable callee) {
-        return callee instanceof CompiledFunction f && f.spec() == spec;
-    }
-
-    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
-    private static boolean isBoundFunction(MethodHandle direct, Callable callee) {
+    private static boolean isBoundFunction(CallableHandles.Meta meta, Callable callee) {
         return callee instanceof BoundMethod bound
                 && bound.function() instanceof CompiledFunction f
-                && f.direct() == direct;
-    }
-
-    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
-    private static boolean isBoundFunctionSpec(MethodHandle spec, Callable callee) {
-        return callee instanceof BoundMethod bound
-                && bound.function() instanceof CompiledFunction f
-                && f.spec() == spec;
+                && f.meta() == meta;
     }
 
     @SuppressWarnings("UnusedMethod") // Invoked via MethodHandles.Lookup
@@ -926,20 +918,11 @@ public final class Bootstrap {
                 return null;
             }
             if (shape.isMethod(index)) {
-                // Through the class's $m$<name> accessor: a method may be a per-class constant
-                // with no field.
-                MethodHandle accessor;
-                try {
-                    accessor =
-                            MethodHandles.privateLookupIn(instance.getClass(), LOOKUP)
-                                    .findVirtual(
-                                            instance.getClass(),
-                                            "$m$" + member,
-                                            MethodType.methodType(Object.class));
-                } catch (ReflectiveOperationException | SecurityException e) {
-                    return null;
-                }
-                accessor = accessor.asType(MethodType.methodType(Object.class, Object.class));
+                // Route through BabbleCompiledObject.$babble$field(index) (BIP065-D3), avoiding
+                // per-method $m$<name>() synthetic accessors on every compiled class.
+                MethodHandle accessor =
+                        MethodHandles.insertArguments(BABBLE_FIELD, 1, index)
+                                .asType(MethodType.methodType(Object.class, Object.class));
                 // method(accessor(receiver), receiver, name)
                 MethodHandle bind = MethodHandles.insertArguments(METHOD, 2, member);
                 bind = MethodHandles.filterArguments(bind, 0, accessor);

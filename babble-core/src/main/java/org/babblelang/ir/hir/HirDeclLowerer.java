@@ -78,14 +78,19 @@ final class HirDeclLowerer {
             if (ownerCls >= 0) {
                 String member = fn.memberName();
                 builder.methodMemberNames.put(cid, member);
+                TypedTypeDecl ownerDecl = builder.tree.typeDecl(fn.ownerTypeDeclId());
+                var td = ownerDecl != null ? ownerDecl.typeDescriptor() : null;
+                String key;
                 if (fn.isOverloadAlt()) {
                     int idx =
                             overloadMemberCounters.merge(ownerCls + ":" + member, 1, Integer::sum)
                                     - 1;
-                    builder.functionJvmNames.put(cid, "m$" + member + "$" + idx);
+                    key = member + "$" + idx;
                 } else {
-                    builder.functionJvmNames.put(cid, "m$" + member);
+                    key = member;
                 }
+                String resolved = td != null ? td.methodJvmNames.get(key) : null;
+                builder.functionJvmNames.put(cid, resolved != null ? resolved : "m$" + key);
             } else {
                 String name = fn.displayName();
                 int idx = builder.functionCount++;
@@ -372,6 +377,13 @@ final class HirDeclLowerer {
                     (retType != null && !(retType instanceof Type.TypeVar))
                             ? NominalRefTypes.encodeParamOrReturn(retType, retKind)
                             : NominalRefTypes.primitiveDesc(retKind);
+            boolean isInterfaceDefault =
+                    ownerCls < 0
+                            && !fn.isStaticMethod()
+                            && fn.memberName() != null
+                            && fn.ownerTypeDeclId() > 0
+                            && builder.tree.typeDecl(fn.ownerTypeDeclId()) != null
+                            && builder.tree.typeDecl(fn.ownerTypeDeclId()).isInterface();
             return new HirFunction(
                     id,
                     fn.displayName(),
@@ -393,7 +405,8 @@ final class HirDeclLowerer {
                     body,
                     fn.span().line(),
                     builder.sourceName,
-                    retNominalDesc);
+                    retNominalDesc,
+                    isInterfaceDefault);
         } finally {
             builder.currentCallableId = savedFn;
         }
@@ -1012,6 +1025,10 @@ final class HirDeclLowerer {
                         ? selfMod.moduleKey()
                         : builder.sourceName;
 
+        Set<Integer> captureFreeIds =
+                HirCaptureFreeAnalysis.compute(
+                        topLevel, hirFunctions, hirClasses, hirInterfaces, topDeclared, topFinals);
+
         // Pass 1: direct FunctionRef / MakeOverloadSet defs, top-level classes/interfaces with
         // static blocks, and cross-module ModuleExportGet re-exports.
         Map<String, LoweringTargets.ExportedFunctionTarget> defTargets = new LinkedHashMap<>();
@@ -1034,11 +1051,26 @@ final class HirDeclLowerer {
                 if (fn != null && fn.capturedVars().isEmpty() && (fn.hasSpec())) {
                     defTargets.put(
                             d.name(),
-                            buildExportedFunctionTarget(selfKey, d.name(), fn, null, null, -1, -1));
+                            buildExportedFunctionTarget(
+                                    selfKey,
+                                    d.name(),
+                                    fn,
+                                    null,
+                                    null,
+                                    -1,
+                                    -1,
+                                    captureFreeIds.contains(fn.id())));
                 }
             } else if (val instanceof HirExpr.MakeOverloadSet mos) {
                 collectOverloadExports(
-                        selfKey, d.name(), mos, hirFunctions, null, null, overloadDefTargets);
+                        selfKey,
+                        d.name(),
+                        mos,
+                        hirFunctions,
+                        captureFreeIds,
+                        null,
+                        null,
+                        overloadDefTargets);
             } else if (val instanceof HirExpr.ClassExpr ce) {
                 HirClass cls = hirClasses.get(ce.classId());
                 if (cls != null && cls.staticBlock() != null && cls.capturedVars().isEmpty()) {
@@ -1154,7 +1186,9 @@ final class HirDeclLowerer {
                     null,
                     null,
                     -1,
-                    target.overloadAltIndex());
+                    target.overloadAltIndex(),
+                    target.captureFreeStatic(),
+                    target.targetFunctionId());
         }
         return target;
     }
@@ -1164,6 +1198,7 @@ final class HirDeclLowerer {
             String exportName,
             HirExpr.MakeOverloadSet mos,
             Map<Integer, HirFunction> hirFunctions,
+            Set<Integer> captureFreeIds,
             String staticOwnerTypeId,
             String staticMemberName,
             Map<String, Map<Integer, LoweringTargets.ExportedFunctionTarget>> out) {
@@ -1187,7 +1222,8 @@ final class HirDeclLowerer {
                                 staticOwnerTypeId,
                                 staticMemberName,
                                 -1,
-                                alt));
+                                alt,
+                                staticOwnerTypeId == null && captureFreeIds.contains(fn.id())));
             }
         }
     }
@@ -1228,7 +1264,8 @@ final class HirDeclLowerer {
                                     shape.id(),
                                     sd.name(),
                                     sIdx,
-                                    -1));
+                                    -1,
+                                    false));
                 }
             } else if (sv instanceof HirExpr.MakeOverloadSet mos) {
                 for (int alt = 0; alt < mos.operands().size(); alt++) {
@@ -1247,7 +1284,8 @@ final class HirDeclLowerer {
                                         shape.id(),
                                         sd.name(),
                                         sIdx,
-                                        alt));
+                                        alt,
+                                        false));
                     }
                 }
             }
@@ -1261,7 +1299,8 @@ final class HirDeclLowerer {
             String staticOwnerTypeId,
             String staticMemberName,
             int staticSlotIndex,
-            int overloadAltIndex) {
+            int overloadAltIndex,
+            boolean captureFreeStatic) {
         PrimitiveKind[] paramKinds = new PrimitiveKind[fn.params().size()];
         String[] paramDescs = new String[fn.params().size()];
         boolean hasMutParam = false;
@@ -1280,7 +1319,8 @@ final class HirDeclLowerer {
                         fn.optionalParamBits(),
                         fn.effectiveRestIndex(),
                         paramDescs,
-                        fn.returnNominalDescriptor());
+                        fn.returnNominalDescriptor(),
+                        fn.optionalFlags());
         return new LoweringTargets.ExportedFunctionTarget(
                 selfKey,
                 builder.sourceName,
@@ -1294,7 +1334,9 @@ final class HirDeclLowerer {
                 staticOwnerTypeId,
                 staticMemberName,
                 staticSlotIndex,
-                overloadAltIndex);
+                overloadAltIndex,
+                captureFreeStatic,
+                fn.id());
     }
 
     private static HirExpr unwrapTransparent(HirExpr expr) {

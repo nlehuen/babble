@@ -115,8 +115,7 @@ public final class BabbleClass extends BabbleType implements Callable {
         return body.construct(this, instance, args, names, site);
     }
 
-    public Object constructWithIndex(
-            int ctorIndex, Object[] args, String[] names, CallSite site) {
+    public Object constructWithIndex(int ctorIndex, Object[] args, String[] names, CallSite site) {
         return constructWithIndex(ctorIndex, ScriptRuntime.currentOrNull(), args, names, site);
     }
 
@@ -192,13 +191,7 @@ public final class BabbleClass extends BabbleType implements Callable {
             Object[] interfaces,
             InstanceFactory factory) {
         return object(
-                shape,
-                closure,
-                captured,
-                body,
-                interfaces,
-                factory,
-                ScriptRuntime.currentOrNull());
+                shape, closure, captured, body, interfaces, factory, ScriptRuntime.currentOrNull());
     }
 
     public static Object object(

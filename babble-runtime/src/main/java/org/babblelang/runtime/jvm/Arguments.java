@@ -76,21 +76,47 @@ public final class Arguments {
     }
 
     /**
-     * Maps caller parameter-index missing bits ({@code bit i == 1} when parameter {@code i} was
-     * omitted) into a callee {@code $spec}'s ordinal optional-parameter mask ({@code BIP021-D3}).
+     * Maps an interface bridge's ordinal optional-parameter mask ({@code ifaceMask}, ordered by
+     * {@code ifaceOptionals}) into an implementation method's ordinal optional-parameter mask
+     * ({@code targetOptionals}), setting bits for any trailing optional parameters beyond {@code
+     * incomingCount} ({@code BIP065-D4}).
      */
-    public static int remapMask(
-            int missingParamBits, int targetOptionalParamBits, int incomingCount) {
-        int mask = 0;
-        int optBit = 0;
-        for (int bits = targetOptionalParamBits; bits != 0; bits &= bits - 1) {
-            int i = Integer.numberOfTrailingZeros(bits);
-            if (i >= incomingCount || (missingParamBits & (1 << i)) != 0) {
-                mask |= (1 << optBit);
+    public static long remapOrdinalMask(
+            long ifaceMask,
+            boolean[] ifaceOptionals,
+            boolean[] targetOptionals,
+            int incomingCount) {
+        long out = 0L;
+        int ifaceBit = 0;
+        int targetBit = 0;
+        for (int i = 0; i < targetOptionals.length; i++) {
+            boolean ifaceOpt =
+                    ifaceOptionals != null && i < ifaceOptionals.length && ifaceOptionals[i];
+            boolean omitted = false;
+            if (i >= incomingCount) {
+                omitted = true;
+            } else if (ifaceOpt) {
+                omitted = (ifaceMask & (1L << ifaceBit)) != 0L;
             }
-            optBit++;
+            if (ifaceOpt) {
+                ifaceBit++;
+            }
+            if (targetOptionals[i]) {
+                if (omitted) {
+                    out |= (1L << targetBit);
+                }
+                targetBit++;
+            }
         }
-        return mask;
+        return out;
+    }
+
+    public static int remapOrdinalMaskInt(
+            long ifaceMask,
+            boolean[] ifaceOptionals,
+            boolean[] targetOptionals,
+            int incomingCount) {
+        return (int) remapOrdinalMask(ifaceMask, ifaceOptionals, targetOptionals, incomingCount);
     }
 
     public static final class Binder {

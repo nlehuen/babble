@@ -238,23 +238,33 @@ public final class BabbleObjects {
         Object ts = methodOrOverload(instance, "toString");
         if (ts instanceof BabbleFunction toString && toString.minArity() == 0) {
             ScriptRuntime rt = compiled.$babble$rt();
-            return String.valueOf(
-                    toString.invoke(
-                            instance,
-                            rt != null ? rt : ScriptRuntime.current(),
-                            Arguments.NONE,
-                            null,
-                            TO_STRING));
+            boolean entered = ScriptRuntime.enterIfAbsent(rt);
+            try {
+                return String.valueOf(
+                        toString.invoke(
+                                instance,
+                                rt != null ? rt : ScriptRuntime.current(),
+                                Arguments.NONE,
+                                null,
+                                TO_STRING));
+            } finally {
+                ScriptRuntime.exitIfEntered(entered);
+            }
         }
         if (ts instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
             ScriptRuntime rt = compiled.$babble$rt();
-            return String.valueOf(
-                    ov.bind(instance)
-                            .call(
-                                    rt != null ? rt : ScriptRuntime.current(),
-                                    Arguments.NONE,
-                                    null,
-                                    TO_STRING));
+            boolean entered = ScriptRuntime.enterIfAbsent(rt);
+            try {
+                return String.valueOf(
+                        ov.bind(instance)
+                                .call(
+                                        rt != null ? rt : ScriptRuntime.current(),
+                                        Arguments.NONE,
+                                        null,
+                                        TO_STRING));
+            } finally {
+                ScriptRuntime.exitIfEntered(entered);
+            }
         }
         if (instance instanceof Enum<?> en) {
             return en.name();

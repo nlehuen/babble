@@ -20,7 +20,6 @@ final class ClassRuntimeHooksGen {
         emitCompiledObjectFieldGetters(gen.writer, gen.name, !gen.javaInterfaces.isEmpty());
         memberTable(gen, "$babble$field", "(I)Ljava/lang/Object;", false);
         memberTable(gen, "$babble$setField", "(ILjava/lang/Object;)V", true);
-        emitMethodAccessors(gen);
         if (gen.primDefCount > 0) {
             isMemberDefinedMethod(gen);
         }
@@ -28,7 +27,6 @@ final class ClassRuntimeHooksGen {
         if (gen.shape.isValue()) {
             emitRecordHashCode(gen);
         }
-        emitToStringMethod(gen.writer, gen.name);
     }
 
     static void emitCompiledObjectFieldGetters(
@@ -112,28 +110,6 @@ final class ClassRuntimeHooksGen {
         m.visitInsn(IRETURN);
         m.visitMaxs(0, 0);
         m.visitEnd();
-    }
-
-    static void emitMethodAccessors(ClassGen gen) {
-        ClassShape shape = gen.shape;
-        for (int i = 0; i < shape.memberCount(); i++) {
-            if (!shape.isMethod(i)) {
-                continue;
-            }
-            MethodVisitor m =
-                    gen.writer.visitMethod(
-                            ACC_PUBLIC | ACC_SYNTHETIC,
-                            ClassGen.methodAccessor(shape.member(i)),
-                            "()Ljava/lang/Object;",
-                            null,
-                            null);
-            m.visitCode();
-            m.visitVarInsn(ALOAD, 0);
-            gen.loadMethodMember(m, i);
-            m.visitInsn(ARETURN);
-            m.visitMaxs(0, 0);
-            m.visitEnd();
-        }
     }
 
     private static void memberTable(ClassGen gen, String method, String descriptor, boolean set) {

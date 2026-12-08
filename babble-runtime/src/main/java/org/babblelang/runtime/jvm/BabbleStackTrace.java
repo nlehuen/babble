@@ -243,6 +243,9 @@ public final class BabbleStackTrace {
             if (methodName.startsWith("m$")) {
                 return typeName + "." + stripMethodSuffix(methodName.substring(2));
             }
+            if (methodName.startsWith("em$")) {
+                return typeName + "." + stripMethodSuffix(methodName.substring(3));
+            }
             if (methodName.startsWith("bm$")) {
                 return typeName + "." + stripMethodSuffix(methodName.substring(3));
             }
@@ -298,6 +301,10 @@ public final class BabbleStackTrace {
                 s = s.substring(0, s.length() - "$spec".length());
             } else if (s.endsWith("$raw")) {
                 s = s.substring(0, s.length() - "$raw".length());
+            } else if (s.endsWith("$u0")) {
+                s = s.substring(0, s.length() - "$u0".length());
+            } else if (s.endsWith("$unboxed")) {
+                s = s.substring(0, s.length() - "$unboxed".length());
             } else {
                 int lastDollar = s.lastIndexOf('$');
                 if (lastDollar > 0 && isAllDigits(s, lastDollar + 1)) {

@@ -6,7 +6,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Compiled function literal, class/object method, or interface default method in {@link HirModule}
- * (BIP014-I1).
+ * (BIP014-I1, BIP065-D3).
  */
 public record HirFunction(
         int id,
@@ -29,92 +29,23 @@ public record HirFunction(
         List<HirExpr> body,
         int line,
         String sourceModule,
-        String returnNominalDescriptor) {
+        String returnNominalDescriptor,
+        boolean isInterfaceDefault) {
+    /** Maximum spread arity for untyped {@code Bootstrap.call} {@code invokedynamic} sites. */
     public static final int MAX_SPREAD = 8;
 
-    public HirFunction(
-            int id,
-            String name,
-            String jvmMethodName,
-            int ownerClassId,
-            String memberName,
-            boolean namespaceScope,
-            String[] declaredNames,
-            List<HirVar> declaredVars,
-            List<HirVar> capturedVars,
-            List<HirParam> params,
-            int requiredParams,
-            int keywordOnlyStart,
-            int restIndex,
-            int packRestIndex,
-            PrimitiveKind returnKind,
-            int bodyWideningRank,
-            EffectSet effects,
-            List<HirExpr> body,
-            int line) {
-        this(
-                id,
-                name,
-                jvmMethodName,
-                ownerClassId,
-                memberName,
-                namespaceScope,
-                declaredNames,
-                declaredVars,
-                capturedVars,
-                params,
-                requiredParams,
-                keywordOnlyStart,
-                restIndex,
-                packRestIndex,
-                returnKind,
-                bodyWideningRank,
-                effects,
-                body,
-                line,
-                null,
-                org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(returnKind));
-    }
+    /** Maximum JVM parameter slots for a single typed callable entry point ({@code BIP065-D3}). */
+    public static final int MAX_TYPED_SLOTS = 240;
 
-    public HirFunction(
-            int id,
-            String name,
-            String jvmMethodName,
-            int ownerClassId,
-            String memberName,
-            boolean namespaceScope,
-            String[] declaredNames,
-            List<HirVar> declaredVars,
-            List<HirVar> capturedVars,
-            List<HirParam> params,
-            int requiredParams,
-            int keywordOnlyStart,
-            int restIndex,
-            PrimitiveKind returnKind,
-            int bodyWideningRank,
-            EffectSet effects,
-            List<HirExpr> body,
-            int line) {
-        this(
-                id,
-                name,
-                jvmMethodName,
-                ownerClassId,
-                memberName,
-                namespaceScope,
-                declaredNames,
-                declaredVars,
-                capturedVars,
-                params,
-                requiredParams,
-                keywordOnlyStart,
-                restIndex,
-                -1,
-                returnKind,
-                bodyWideningRank,
-                effects,
-                body,
-                line);
+    /**
+     * Maximum optional parameters tracked in an {@code int}/{@code long} mask ({@code BIP065-D4}).
+     */
+    public static final int MAX_OPTIONAL_MASK_PARAMS = 64;
+
+    public enum OptionalMaskKind {
+        NONE,
+        INT,
+        LONG
     }
 
     public HirFunction {
@@ -161,6 +92,14 @@ public record HirFunction(
         return count;
     }
 
+    public boolean[] optionalFlags() {
+        boolean[] flags = new boolean[params.size()];
+        for (int i = 0; i < params.size(); i++) {
+            flags[i] = params.get(i).defaultValue() != null;
+        }
+        return flags;
+    }
+
     /** Bitmask of parameter indices (for {@code i < 32}) that have a default value. */
     public int optionalParamBits() {
         int bits = 0;
@@ -172,17 +111,40 @@ public record HirFunction(
         return bits;
     }
 
-    public boolean hasOptionalMask() {
+    /** Total JVM parameter slots required by this callable's parameters and optional mask. */
+    public int jvmParamSlots() {
+        int slots = 0;
+        for (HirParam p : params) {
+            slots += p.kind().slots();
+        }
         int opt = optionalCount();
-        return opt > 0 && opt <= 32 && params.size() <= 32;
+        if (opt > 0) {
+            slots += opt <= 32 ? 1 : 2;
+        }
+        return slots;
+    }
+
+    public OptionalMaskKind optionalMaskKind() {
+        if (!hasSpec()) {
+            return OptionalMaskKind.NONE;
+        }
+        int opt = optionalCount();
+        if (opt == 0) {
+            return OptionalMaskKind.NONE;
+        }
+        return opt <= 32 ? OptionalMaskKind.INT : OptionalMaskKind.LONG;
+    }
+
+    public boolean hasOptionalMask() {
+        return optionalMaskKind() != OptionalMaskKind.NONE;
     }
 
     public boolean isSpread() {
-        return params.size() <= MAX_SPREAD;
+        return hasSpec();
     }
 
     public boolean hasSpec() {
-        return isSpread();
+        return jvmParamSlots() <= MAX_TYPED_SLOTS && optionalCount() <= MAX_OPTIONAL_MASK_PARAMS;
     }
 
     public HirFunction withBody(List<HirExpr> newBody) {
@@ -207,7 +169,8 @@ public record HirFunction(
                 newBody,
                 line,
                 sourceModule,
-                returnNominalDescriptor);
+                returnNominalDescriptor,
+                isInterfaceDefault);
     }
 
     public HirFunction withSourceIdentity(String newName, String newSourceModule) {
@@ -232,7 +195,8 @@ public record HirFunction(
                 body,
                 line,
                 newSourceModule,
-                returnNominalDescriptor);
+                returnNominalDescriptor,
+                isInterfaceDefault);
     }
 
     public HirFunction withBodyAndDeclaredVars(
@@ -258,7 +222,8 @@ public record HirFunction(
                 newBody,
                 line,
                 sourceModule,
-                returnNominalDescriptor);
+                returnNominalDescriptor,
+                isInterfaceDefault);
     }
 
     public HirFunction withParamsAndBody(List<HirParam> newParams, List<HirExpr> newBody) {
@@ -288,6 +253,7 @@ public record HirFunction(
                 newBody,
                 line,
                 sourceModule,
-                returnNominalDescriptor);
+                returnNominalDescriptor,
+                isInterfaceDefault);
     }
 }

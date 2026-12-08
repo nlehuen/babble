@@ -86,9 +86,43 @@ public final class LoweringTargets {
             String staticOwnerTypeId,
             String staticMemberName,
             int staticSlotIndex,
-            int overloadAltIndex) {
+            int overloadAltIndex,
+            boolean captureFreeStatic,
+            int targetFunctionId) {
         public ExportedFunctionTarget {
             effects = effects != null ? effects : EffectSet.EMPTY;
+        }
+
+        public ExportedFunctionTarget(
+                String moduleKey,
+                String moduleName,
+                String exportName,
+                String ownerJvmName,
+                String jvmMethodName,
+                FunctionSignature signature,
+                boolean hasMutParam,
+                EffectSet effects,
+                IntBounds returnBounds,
+                String staticOwnerTypeId,
+                String staticMemberName,
+                int staticSlotIndex,
+                int overloadAltIndex) {
+            this(
+                    moduleKey,
+                    moduleName,
+                    exportName,
+                    ownerJvmName,
+                    jvmMethodName,
+                    signature,
+                    hasMutParam,
+                    effects,
+                    returnBounds,
+                    staticOwnerTypeId,
+                    staticMemberName,
+                    staticSlotIndex,
+                    overloadAltIndex,
+                    false,
+                    -1);
         }
 
         public ExportedFunctionTarget(
@@ -114,6 +148,8 @@ public final class LoweringTargets {
                     null,
                     null,
                     -1,
+                    -1,
+                    false,
                     -1);
         }
 
@@ -139,6 +175,8 @@ public final class LoweringTargets {
                     null,
                     null,
                     -1,
+                    -1,
+                    false,
                     -1);
         }
 
@@ -162,7 +200,30 @@ public final class LoweringTargets {
                             staticOwnerTypeId,
                             staticMemberName,
                             staticSlotIndex,
-                            overloadAltIndex);
+                            overloadAltIndex,
+                            captureFreeStatic,
+                            targetFunctionId);
+        }
+
+        public ExportedFunctionTarget withCaptureFreeStatic(boolean cf) {
+            return captureFreeStatic == cf
+                    ? this
+                    : new ExportedFunctionTarget(
+                            moduleKey,
+                            moduleName,
+                            exportName,
+                            ownerJvmName,
+                            jvmMethodName,
+                            signature,
+                            hasMutParam,
+                            effects,
+                            returnBounds,
+                            staticOwnerTypeId,
+                            staticMemberName,
+                            staticSlotIndex,
+                            overloadAltIndex,
+                            cf,
+                            targetFunctionId);
         }
 
         public String canonicalKey() {
@@ -180,7 +241,12 @@ public final class LoweringTargets {
             int optionalParamBits,
             int restIndex,
             String[] parameterJvmDescriptors,
-            String returnJvmDescriptor) {
+            String returnJvmDescriptor,
+            boolean[] optionalParams,
+            String jvmMethodName) {
+        public static final int MAX_TYPED_SLOTS = 240;
+        public static final int MAX_OPTIONAL_MASK_PARAMS = 64;
+
         public FunctionSignature {
             parameterKinds = parameterKinds != null ? parameterKinds : new PrimitiveKind[0];
             returnKind = returnKind != null ? returnKind : PrimitiveKind.NONE;
@@ -192,6 +258,65 @@ public final class LoweringTargets {
                     returnJvmDescriptor != null
                             ? returnJvmDescriptor
                             : NominalRefTypes.primitiveDesc(returnKind);
+            if (optionalParams != null) {
+                optionalParams = optionalParams.clone();
+            } else {
+                optionalParams = new boolean[parameterKinds.length];
+                for (int i = 0; i < parameterKinds.length && i < 32; i++) {
+                    optionalParams[i] = (optionalParamBits & (1 << i)) != 0;
+                }
+            }
+        }
+
+        public FunctionSignature(
+                PrimitiveKind[] parameterKinds,
+                PrimitiveKind returnKind,
+                int optionalParamBits,
+                int restIndex,
+                String[] parameterJvmDescriptors,
+                String returnJvmDescriptor,
+                boolean[] optionalParams) {
+            this(
+                    parameterKinds,
+                    returnKind,
+                    optionalParamBits,
+                    restIndex,
+                    parameterJvmDescriptors,
+                    returnJvmDescriptor,
+                    optionalParams,
+                    null);
+        }
+
+        public FunctionSignature(
+                PrimitiveKind[] parameterKinds,
+                PrimitiveKind returnKind,
+                int optionalParamBits,
+                int restIndex,
+                String[] parameterJvmDescriptors,
+                String returnJvmDescriptor) {
+            this(
+                    parameterKinds,
+                    returnKind,
+                    optionalParamBits,
+                    restIndex,
+                    parameterJvmDescriptors,
+                    returnJvmDescriptor,
+                    null,
+                    null);
+        }
+
+        public FunctionSignature withJvmMethodName(String name) {
+            return java.util.Objects.equals(jvmMethodName, name)
+                    ? this
+                    : new FunctionSignature(
+                            parameterKinds,
+                            returnKind,
+                            optionalParamBits,
+                            restIndex,
+                            parameterJvmDescriptors,
+                            returnJvmDescriptor,
+                            optionalParams,
+                            name);
         }
 
         public FunctionSignature(PrimitiveKind[] parameterKinds, PrimitiveKind returnKind) {
@@ -214,7 +339,9 @@ public final class LoweringTargets {
                     optionalParamBits,
                     restIndex,
                     NominalRefTypes.defaultRefDescs(parameterKinds),
-                    NominalRefTypes.primitiveDesc(returnKind));
+                    NominalRefTypes.primitiveDesc(returnKind),
+                    null,
+                    null);
         }
 
         public String parameterJvmDescriptor(int index) {
@@ -230,23 +357,60 @@ public final class LoweringTargets {
         }
 
         public int optionalCount() {
-            return Integer.bitCount(optionalParamBits);
+            int count = 0;
+            for (boolean b : optionalParams) {
+                if (b) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public int optionalOrdinal(int index) {
+            if (!isOptional(index)) {
+                return -1;
+            }
+            int ord = 0;
+            for (int i = 0; i < index; i++) {
+                if (optionalParams[i]) {
+                    ord++;
+                }
+            }
+            return ord;
+        }
+
+        public int jvmParamSlots() {
+            int slots = 0;
+            for (PrimitiveKind pk : parameterKinds) {
+                slots += pk.slots();
+            }
+            int opt = optionalCount();
+            if (opt > 0) {
+                slots += opt <= 32 ? 1 : 2;
+            }
+            return slots;
+        }
+
+        public boolean isLongOptionalMask() {
+            return optionalCount() > 32;
         }
 
         public boolean hasOptionalMask() {
-            return optionalParamBits != 0;
+            int opt = optionalCount();
+            return opt > 0 && opt <= MAX_OPTIONAL_MASK_PARAMS && jvmParamSlots() <= MAX_TYPED_SLOTS;
         }
 
         public boolean isOptional(int index) {
-            return index < 32 && (optionalParamBits & (1 << index)) != 0;
+            return index >= 0 && index < optionalParams.length && optionalParams[index];
         }
 
         public boolean isSpread() {
-            return parameterKinds.length <= 8;
+            return hasSpec();
         }
 
         public boolean hasSpec() {
-            return isSpread();
+            return jvmParamSlots() <= MAX_TYPED_SLOTS
+                    && optionalCount() <= MAX_OPTIONAL_MASK_PARAMS;
         }
     }
 
@@ -430,9 +594,30 @@ public final class LoweringTargets {
             int mask = 0;
             int optBit = 0;
             for (int p = 0; p < calleeParamCount; p++) {
-                if ((calleeOptionalParamBits & (1 << p)) != 0) {
+                if (p < 32 && (calleeOptionalParamBits & (1 << p)) != 0) {
                     if (p >= paramToArg.length || (p != restParam && paramToArg[p] < 0)) {
                         mask |= (1 << optBit);
+                    }
+                    optBit++;
+                }
+            }
+            return mask;
+        }
+
+        /**
+         * Computes the callee's ordinal optional-parameter mask (up to 64 optionals) from {@code
+         * calleeOptionalParams} ({@code BIP065-D4}).
+         */
+        public long specMaskFor(boolean[] calleeOptionalParams) {
+            if (calleeOptionalParams == null) {
+                return 0L;
+            }
+            long mask = 0L;
+            int optBit = 0;
+            for (int p = 0; p < calleeOptionalParams.length; p++) {
+                if (calleeOptionalParams[p]) {
+                    if (p >= paramToArg.length || (p != restParam && paramToArg[p] < 0)) {
+                        mask |= (1L << optBit);
                     }
                     optBit++;
                 }
@@ -927,7 +1112,17 @@ public final class LoweringTargets {
             String memberName,
             int overloadAltIndex,
             FunctionSignature signature,
-            boolean recordValue) {}
+            boolean recordValue,
+            String jvmMethodName) {
+        public DirectMethodTarget(
+                String classTypeId,
+                String memberName,
+                int overloadAltIndex,
+                FunctionSignature signature,
+                boolean recordValue) {
+            this(classTypeId, memberName, overloadAltIndex, signature, recordValue, null);
+        }
+    }
 
     /**
      * Converged ownership and static record-type metadata of a function parameter ({@code

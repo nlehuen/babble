@@ -868,11 +868,12 @@ public final class WasmMemberEmitter {
             }
         }
         if (slot.hasOptMask()) {
-            int mask =
-                    binding != null
-                            ? binding.specMaskFor(slot.sig().optionalParamBits(), pKinds.length)
-                            : 0;
-            c.i32Const(mask);
+            long mask = binding != null ? binding.specMaskFor(slot.sig().optionalParams()) : 0L;
+            if (slot.sig().isLongOptionalMask()) {
+                c.i64Const(mask);
+            } else {
+                c.i32Const((int) mask);
+            }
         }
         // Fetch funcref from recv.vtable.itables[ii.ifaceIdx].slotIdx
         c.localGet(recvLocal)
@@ -1796,9 +1797,12 @@ public final class WasmMemberEmitter {
         int paramCount = params.size();
         int srcCount = plainArgs != null ? plainArgs.size() : callArgs.size();
 
-        int optBits = 0;
-        for (int p = 0; p < paramCount && p < 32; p++) {
-            if (params.get(p).defaultValue() != null) optBits |= (1 << p);
+        boolean[] optFlags = null;
+        if (hasOptMask) {
+            optFlags = new boolean[paramCount];
+            for (int p = 0; p < paramCount; p++) {
+                optFlags[p] = params.get(p).defaultValue() != null;
+            }
         }
 
         if (binding == null || (binding.isIdentityPositional() && !binding.hasRest())) {
@@ -1876,7 +1880,7 @@ public final class WasmMemberEmitter {
             }
         }
         if (hasOptMask) {
-            c.i32Const(binding.specMaskFor(optBits, paramCount));
+            c.i32Const((int) binding.specMaskFor(optFlags));
         }
     }
 

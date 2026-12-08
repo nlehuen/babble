@@ -90,6 +90,7 @@ final class EnumClassGen {
                 JAVA_ENUM,
                 ifaces);
         writer.visitSource(emitter.sourceFile, emitter.debugEmitter.smap());
+        emitter.writerClassNames.put(writer, name);
         var typeIdAnn = writer.visitAnnotation("Lorg/babblelang/runtime/jvm/BabbleTypeId;", true);
         typeIdAnn.visit("value", shape.id());
         typeIdAnn.visitEnd();
@@ -188,10 +189,7 @@ final class EnumClassGen {
 
         emitBabbleFieldHooks(gen, writer, name, shape, hasValue, valKind, valDesc);
         ClassRuntimeHooksGen.emitCompiledObjectFieldGetters(writer, name, hasRtField);
-        gen.emitMethodAccessors();
-        if (shape.memberIndex("toString") >= 0) {
-            gen.emitToStringMethod();
-        }
+        gen.scheduleOwnMethods();
     }
 
     private static void emitCtor(
@@ -621,11 +619,7 @@ final class EnumClassGen {
         int rtSlot = hasRtField ? 3 : -1;
         if (hasRtField) {
             m.visitMethodInsn(
-                    INVOKESTATIC,
-                    SCRIPT_RUNTIME,
-                    "current",
-                    "()L" + SCRIPT_RUNTIME + ";",
-                    false);
+                    INVOKESTATIC, SCRIPT_RUNTIME, "current", "()L" + SCRIPT_RUNTIME + ";", false);
             m.visitVarInsn(ASTORE, rtSlot);
         }
         // Attach $babble$class (and $babble$rt when implementing Java interfaces) to constants.

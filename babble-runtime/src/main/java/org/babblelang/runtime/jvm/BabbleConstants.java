@@ -51,8 +51,7 @@ public final class BabbleConstants {
         return unpackStrings(packed);
     }
 
-    public static boolean[] booleanArray(
-            MethodHandles.Lookup lookup, String name, Class<boolean[]> type, String bits) {
+    public static boolean[] unpackBooleans(String bits) {
         if (bits == null || bits.isEmpty()) {
             return EMPTY_BOOLEANS;
         }
@@ -61,6 +60,11 @@ public final class BabbleConstants {
             out[i] = bits.charAt(i) == '1';
         }
         return out;
+    }
+
+    public static boolean[] booleanArray(
+            MethodHandles.Lookup lookup, String name, Class<boolean[]> type, String bits) {
+        return unpackBooleans(bits);
     }
 
     public static Class<?>[] classArray(
