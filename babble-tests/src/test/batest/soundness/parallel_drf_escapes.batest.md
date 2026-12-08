@@ -378,3 +378,38 @@ parallel (
 ```error
 Cannot move non-Send variable 'h' into parallel branch
 ```
+
+## Sibling parallel branches cannot concurrently mutate this (BIP032 round 27)
+
+```babble
+def C = class (var n: int) (
+    def race = fn mut (): int -> (
+        parallel (
+            def a = (this.n += 1; 1)
+            def b = (this.n += 1; 2)
+        ) then (a + b)
+    )
+)
+C(0).race()
+```
+
+```error
+Parallel branch must be threadsafe: mutates 'this' inside parallel branch
+```
+
+## Parallel branch binding cannot forge mut shared from const shared (BIP032 round 27)
+
+```babble
+def xs: const shared list of int = freeze(list(1, 2))
+parallel (
+    def m: mut shared list of int = xs
+    def k = 0
+) then (
+    m.add(99)
+    xs.size()
+)
+```
+
+```error
+Cannot transfer const shared to mut shared (parallel binding m)
+```

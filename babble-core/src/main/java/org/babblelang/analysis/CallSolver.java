@@ -1420,11 +1420,19 @@ final class CallSolver {
             if (bad != null) {
                 return bad.message();
             }
+            String nested = findNestedInstanceArrayError(p.type(), inferred);
+            if (nested != null) {
+                return nested;
+            }
         }
         TypeAlgebra.BadArraySubstitution badRes =
                 checker.algebra.findPrimitiveArraySubstitution(resultPattern, inferred);
         if (badRes != null) {
             return badRes.message();
+        }
+        String nestedRes = findNestedInstanceArrayError(resultPattern, inferred);
+        if (nestedRes != null) {
+            return nestedRes;
         }
         if (ctorNode != null) {
             List<Type> ordered = new ArrayList<>(solvingList.size());
@@ -1438,6 +1446,37 @@ final class CallSolver {
             }
         }
         return null;
+    }
+
+    private String findNestedInstanceArrayError(Type pattern, Map<Type.TypeVar, Type> inferred) {
+        if (pattern == null || inferred == null || inferred.isEmpty()) {
+            return null;
+        }
+        boolean anyPrimitive =
+                inferred.values().stream().anyMatch(v -> v != null && Type.isPrimitiveScalar(v));
+        if (!anyPrimitive) {
+            return null;
+        }
+        String[] found = new String[1];
+        Type.anyMatch(
+                pattern,
+                t -> {
+                    if (t instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
+                        List<Type> subArgs = new ArrayList<>(inst.typeArguments().size());
+                        for (Type a : inst.typeArguments()) {
+                            subArgs.add(checker.algebra.substitute(a, inferred));
+                        }
+                        JavaTypeBridge.BadJavaArrayTypeArg bad =
+                                checker.annotator.checkBabbleNodeArrayTypeArgs(
+                                        inst.descriptor(), subArgs);
+                        if (bad != null) {
+                            found[0] = bad.message();
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+        return found[0];
     }
 
     // ---------------------------------------------------------------- constraint helpers

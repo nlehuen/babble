@@ -208,9 +208,16 @@ final class TuplePackAlgebra {
             return isComparableTuple(algebra, inner, active);
         }
         if (et instanceof Type.Union union) {
-            for (Type m : union.members()) {
-                if (!isElementComparable(algebra, m, active)) {
+            List<Type> members = union.members();
+            for (int i = 0; i < members.size(); i++) {
+                Type mi = members.get(i);
+                if (!isElementComparable(algebra, mi, active)) {
                     return false;
+                }
+                for (int j = i + 1; j < members.size(); j++) {
+                    if (!OperatorTypes.comparable(mi, members.get(j), algebra)) {
+                        return false;
+                    }
                 }
             }
             return true;

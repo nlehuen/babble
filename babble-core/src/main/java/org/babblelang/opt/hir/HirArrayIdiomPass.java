@@ -268,7 +268,11 @@ public final class HirArrayIdiomPass implements HirPass {
             }
 
             // 3. Counted while loop: [Def(idx, 0) | VarAssign(idx, null, 0), While(idx < len, ...)]
-            if (i + 1 < n && stmts.get(i + 1) instanceof HirExpr.While w) {
+            // Only fuse when the while loop is not the final (value-producing) statement of the
+            // list; ArrayOp evaluates to null whereas a while loop evaluates to its last
+            // iteration's
+            // body expression (BIP032).
+            if (i + 1 < n - 1 && stmts.get(i + 1) instanceof HirExpr.While w) {
                 HirVar idxVar = extractZeroCounterInit(stmts.get(i), declaredInList, capturedIds);
                 if (idxVar != null && isVarDeadAfter(idxVar.id(), stmts, i + 2)) {
                     HirExpr fusedLoop = tryFuseWhileLoop(idxVar, w);

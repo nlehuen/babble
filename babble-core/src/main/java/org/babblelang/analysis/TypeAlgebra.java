@@ -644,7 +644,7 @@ final class TypeAlgebra {
             return callableSatisfies(sub, target);
         }
 
-        /** An overload set stands for another when each required alternative has a match. */
+        /** An overload set stands for another when each required alternative has a sound match. */
         private boolean toOverloaded(Type sub, Type.Overloaded target, RelateMode mode) {
             if (mode == RelateMode.RUNTIME_EXACT) {
                 return false;
@@ -657,12 +657,8 @@ final class TypeAlgebra {
             if (offered == null) {
                 return false;
             }
-            for (Type.Function required : target.alternatives()) {
-                if (!anyOf(offered, alt -> functionRelates(alt, required, effects))) {
-                    return false;
-                }
-            }
-            return true;
+            return OverloadSubtyping.satisfiesAll(
+                    offered, target.alternatives(), effects, this::functionRelates);
         }
 
         /**

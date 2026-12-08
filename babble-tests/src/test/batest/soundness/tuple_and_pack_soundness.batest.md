@@ -277,3 +277,26 @@ var s = 0
 for i in 0..<5 then (s += m(i))
 assert(s == 30 and (try (tuple(1, 2).get(s); "bad") catch _ then ("oob")) == "oob")
 ```
+
+## Union-element tuple is not Comparable across incompatible branches (BIP032 round 27)
+
+```babble
+def a: tuple of (int | string) = tuple(1)
+def b: tuple of (int | string) = tuple("x")
+a.compareTo(b)
+```
+
+```error
+No such name in tuple of (int | string): compareTo
+```
+
+## Variadic pack tuple rejects ordering against incompatible concrete tuple (BIP032 round 27)
+
+```babble
+def f = fn of (A...: int) (a: tuple of (A...), b: tuple of (string)): bool -> (a < b)
+f(tuple(1), tuple("x"))
+```
+
+```error
+Not comparable: a and b
+```

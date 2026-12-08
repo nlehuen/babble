@@ -1037,11 +1037,54 @@ final class JavaCallLowering {
         if (profile.fresh()
                 || profile.effects().uniqueResult()
                 || ("<init>".equals(methodName) && profile.effects().isHermetic())) {
+            checkConstContainerCopy(ec, w, argExprs, resType);
             return Capability.MUT_UNIQUE;
         }
-        return hasReceiver && (recvType == null || !ec.javaResolver.isDeeplyImmutable(recvType))
-                ? Capability.adapt(recvCap, Capability.MUT_SHARED)
-                : Capability.MUT_SHARED;
+        Capability outCap =
+                hasReceiver && (recvType == null || !ec.javaResolver.isDeeplyImmutable(recvType))
+                        ? Capability.adapt(recvCap, Capability.MUT_SHARED)
+                        : Capability.MUT_SHARED;
+        if (outCap.isMut()) {
+            checkConstContainerCopy(ec, w, argExprs, resType);
+        }
+        return outCap;
+    }
+
+    private static void checkConstContainerCopy(
+            EffectChecker ec, CoreEffectAnalyzer w, TypedExpr[] argExprs, Type resType) {
+        if (argExprs == null || !hasMutableElementCap(ec, resType)) {
+            return;
+        }
+        for (TypedExpr argExpr : argExprs) {
+            Type at = w.effectiveType(argExpr);
+            Capability ac = w.capOf(argExpr);
+            if (!ac.isMut() && hasMutableElementCap(ec, at)) {
+                w.reportOnce(
+                        "Cannot copy "
+                                + ac.display()
+                                + " container elements into mutable container with mut element"
+                                + " capability",
+                        argExpr);
+            }
+        }
+    }
+
+    private static boolean hasMutableElementCap(EffectChecker ec, Type type) {
+        if (type instanceof Type.Array arr) {
+            return arr.elementCapability().isMut()
+                    && !ec.javaResolver.isDeeplyImmutable(arr.element());
+        }
+        if (type instanceof Type.JavaInstance ji) {
+            List<Capability> caps = ji.typeArgCapabilities();
+            List<Type> args = ji.typeArguments();
+            int n = Math.min(caps.size(), args.size());
+            for (int i = 0; i < n; i++) {
+                if (caps.get(i).isMut() && !ec.javaResolver.isDeeplyImmutable(args.get(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean anyCandidateHasMutParam(

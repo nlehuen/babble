@@ -99,7 +99,22 @@ final class TupleEffectAnalyzer {
                 slotCap = resultTuple.elements().get(outSlot).capability();
             }
             if (paramArg.isSpread()) {
-                w.recordTargetRead(argRefs[i], argType, w.capOf(argExprs[i]));
+                Capability spreadCap = w.capOf(argExprs[i]);
+                w.recordTargetRead(argRefs[i], argType, spreadCap);
+                if (!spreadCap.isMut() && argType instanceof Type.Tuple inner) {
+                    for (Type.TupleElem elem : inner.elements()) {
+                        if (elem.capability().isMut()
+                                && !ec.javaResolver.isDeeplyImmutable(elem.type())) {
+                            w.reportOnce(
+                                    "Cannot spread "
+                                            + spreadCap.display()
+                                            + " tuple with mut element capability into mutable"
+                                            + " tuple",
+                                    argExprs[i]);
+                            break;
+                        }
+                    }
+                }
                 if (argType instanceof Type.Tuple inner && inner.isConcrete() && outSlot >= 0) {
                     outSlot += inner.size();
                 } else {

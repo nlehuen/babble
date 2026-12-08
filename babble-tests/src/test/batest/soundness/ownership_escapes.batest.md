@@ -651,3 +651,89 @@ println(frozenLeak!.v)
 ```error
 Borrowed parameter p escapes via outer variable frozenLeak: mark parameter as shared p
 ```
+
+## Object init cannot mutate non-this frozen field (BIP032 round 27)
+
+```babble
+def Box = class (var v: int) ()
+def evil = fn (): int -> (
+    def b = freeze(Box(1))
+    def o = object (init (b.v = 99))
+    b.v
+)
+evil()
+```
+
+```error
+Cannot assign to field .v through const unique reference
+```
+
+## Local class method throwing borrowed parameter is rejected (BIP032 round 27)
+
+```babble
+def leak = fn (p: java.lang.RuntimeException): int -> (
+    def C = class () (
+        def boom = fn () -> (throw p)
+    )
+    C().boom()
+    0
+)
+def ex = java.lang.RuntimeException("escaped")
+try (leak(ex)) catch e: java.lang.RuntimeException then (0)
+```
+
+```error
+Borrowed parameter p escapes via captured class: mark parameter as shared p
+```
+
+## array(from: xs) viewpoint-adapts elements of frozen array (BIP032 round 27)
+
+```babble
+def Box = class (var v: int) ()
+def xs = freeze((array of (mut shared Box)).of(Box(1)))
+def ys = array(from: xs)
+ys.get(0).v = 99
+```
+
+```error
+Cannot copy const unique elements into array with mut element capability
+```
+
+## list(from: xs) viewpoint-adapts elements of frozen list (BIP032 round 27)
+
+```babble
+def Box = class (var v: int) ()
+def xs = freeze(list of (mut shared Box) (Box(1)))
+def ys = list(from: xs)
+ys.get(0).v = 99
+```
+
+```error
+Cannot copy const unique elements into list with mut element capability
+```
+
+## tuple(...t) viewpoint-adapts elements of frozen tuple (BIP032 round 27)
+
+```babble
+def Box = class (var v: int) ()
+def t = freeze(tuple of (mut shared Box) (Box(1)))
+def t2 = tuple(...t)
+t2.get(0).v = 99
+```
+
+```error
+Cannot spread const unique tuple with mut element capability into mutable tuple
+```
+
+## ArrayList copy constructor viewpoint-adapts elements of frozen list (BIP032 round 27)
+
+```babble
+def Box = class (var v: int) ()
+def xs = freeze(list of (mut shared Box) (Box(1)))
+def ys = java.util.ArrayList of (mut shared Box) (xs)
+ys.get(0).v = 99
+```
+
+```error
+Cannot copy const unique container elements into mutable container with mut element capability
+```

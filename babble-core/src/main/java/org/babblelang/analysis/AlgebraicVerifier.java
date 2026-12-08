@@ -804,7 +804,7 @@ final class AlgebraicVerifier {
             Sign joined = Sign.join(t.sign(), e.sign());
             boolean isFloat =
                     ite.kind() == PrimitiveKind.FLOAT || ite.kind() == PrimitiveKind.DOUBLE;
-            if (isFloat && (joined != Sign.INC || !isFloatSoundMinIte(ite))) {
+            if (isFloat && (joined != Sign.INC || !isFloatSoundMinIte(ite, t.sign(), e.sign()))) {
                 return RelVal.TOP;
             }
             return new RelVal(joined, false);
@@ -812,20 +812,28 @@ final class AlgebraicVerifier {
         return RelVal.TOP;
     }
 
-    private static boolean isFloatSoundMinIte(Ite ite) {
-        // Under IEEE-754 + Double.compare total order, NaN makes any comparison false and takes
-        // the else branch. Min-patterns (`if a < b then a else b` / `if a > b then b else a`)
-        // remain monotone on NaN, whereas max-patterns (`if a > b then a else b`) drop from
-        // finite positive values down to 0.0 on NaN.
+    private static boolean isFloatSoundMinIte(Ite ite, Sign thenSign, Sign elseSign) {
+        // Under IEEE-754 + Double.compare total order:
+        // 1. NaN makes any comparison false and takes the else branch; min-patterns remain monotone
+        //    on NaN, whereas max-patterns drop from finite positive values down to 0.0 on NaN.
+        // 2. IEEE-754 treats -0.0 == +0.0 while Double.compare orders -0.0 < +0.0: if the branch
+        //    taken on equality (thenBranch for <=/>=, elseBranch for </>) varies with targetParam,
+        //    f(+0.0) can return +0.0 while f(+1.0) returns -0.0 (BIP032).
         if (!(ite.cond() instanceof Binary cmp)) {
             return false;
         }
-        return ((cmp.op() == ENode.Op.LT || cmp.op() == ENode.Op.LTE)
-                        && cmp.left().equals(ite.thenBranch())
-                        && cmp.right().equals(ite.elseBranch()))
-                || ((cmp.op() == ENode.Op.GT || cmp.op() == ENode.Op.GTE)
-                        && cmp.right().equals(ite.thenBranch())
-                        && cmp.left().equals(ite.elseBranch()));
+        boolean isMin =
+                ((cmp.op() == ENode.Op.LT || cmp.op() == ENode.Op.LTE)
+                                && cmp.left().equals(ite.thenBranch())
+                                && cmp.right().equals(ite.elseBranch()))
+                        || ((cmp.op() == ENode.Op.GT || cmp.op() == ENode.Op.GTE)
+                                && cmp.right().equals(ite.thenBranch())
+                                && cmp.left().equals(ite.elseBranch()));
+        if (!isMin) {
+            return false;
+        }
+        boolean equalityTakesThen = cmp.op() == ENode.Op.LTE || cmp.op() == ENode.Op.GTE;
+        return equalityTakesThen ? thenSign == Sign.CONST : elseSign == Sign.CONST;
     }
 
     private static boolean isMinMaxIte(Ite ite) {

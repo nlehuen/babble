@@ -974,7 +974,13 @@ final class ScpTerminationExtractor {
         TypedExpr e = StructuredFlow.unwrapTransparent(raw);
         if (e instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.NEGATE) {
             Long sub = evalIntConst(un.operand());
-            return sub != null && sub != Long.MIN_VALUE ? -sub : null;
+            if (sub == null) {
+                return null;
+            }
+            if (e.type() == Type.INT) {
+                return (long) (-(int) sub.longValue());
+            }
+            return sub != Long.MIN_VALUE ? -sub : null;
         }
         if (e instanceof TypedExpr.UnaryOp un && un.op() == TypedExpr.UnaryKind.BIT_NOT) {
             Long sub = evalIntConst(un.operand());

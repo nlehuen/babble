@@ -611,7 +611,11 @@ final class CallTargetResolver {
             return EvalResult.EMPTY_CONST_SHARED;
         }
         Type src = w.effectiveType(argExprs[0]);
-        w.applyEffects(ec.javaResolver.toStringProfile(src));
+        org.babblelang.analysis.model.EffectSet prof = ec.javaResolver.toStringProfile(src);
+        w.applyEffects(prof);
+        if (!prof.isNothrow()) {
+            w.accum.throwsJavaError = true;
+        }
         w.flow.recordActiveTryUnwinds();
         return EvalResult.EMPTY_CONST_SHARED;
     }

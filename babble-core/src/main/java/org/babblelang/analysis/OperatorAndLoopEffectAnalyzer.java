@@ -409,13 +409,21 @@ final class OperatorAndLoopEffectAnalyzer {
             case "+" -> {
                 if (res == Type.STRING && (lt == Type.STRING || rt == Type.STRING)) {
                     if (lt != Type.STRING) {
-                        w.applyEffects(ec.javaResolver.toStringProfile(lt));
+                        EffectSet prof = ec.javaResolver.toStringProfile(lt);
+                        w.applyEffects(prof);
+                        if (!prof.isNothrow()) {
+                            w.accum.throwsJavaError = true;
+                        }
                         if (lt instanceof Type.Array) {
                             w.recordTargetRead(leftRef, lt);
                         }
                     }
                     if (rt != Type.STRING) {
-                        w.applyEffects(ec.javaResolver.toStringProfile(rt));
+                        EffectSet prof = ec.javaResolver.toStringProfile(rt);
+                        w.applyEffects(prof);
+                        if (!prof.isNothrow()) {
+                            w.accum.throwsJavaError = true;
+                        }
                         if (rt instanceof Type.Array) {
                             w.recordTargetRead(rightRef, rt);
                         }
@@ -424,7 +432,11 @@ final class OperatorAndLoopEffectAnalyzer {
                 }
             }
             case "==", "!=", "<>" -> {
-                w.applyEffects(ec.javaResolver.equalityProfile(lt, rt));
+                EffectSet prof = ec.javaResolver.equalityProfile(lt, rt);
+                w.applyEffects(prof);
+                if (!prof.isNothrow()) {
+                    w.accum.throwsJavaError = true;
+                }
                 if (lt instanceof Type.Array) {
                     w.recordTargetRead(leftRef, lt);
                 }
@@ -434,7 +446,11 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.flow.recordActiveTryUnwinds();
             }
             case "<", "<=", ">", ">=" -> {
-                w.applyEffects(ec.javaResolver.comparisonProfile(lt, rt));
+                EffectSet prof = ec.javaResolver.comparisonProfile(lt, rt);
+                w.applyEffects(prof);
+                if (!prof.isNothrow()) {
+                    w.accum.throwsJavaError = true;
+                }
                 w.flow.recordActiveTryUnwinds();
             }
             case "mod", "//" -> {
