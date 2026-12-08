@@ -31,8 +31,8 @@ import org.junit.jupiter.api.parallel.Resources;
 
 /**
  * Direct HIR-level unit tests for {@link JvmBytecodeEstimator}, {@link JvmInlinePlanner}, and
- * {@link InlinePass} JVM C2 cost-model target gating and cliff regimes ({@code BIP063-P1}, {@code
- * BIP063-P2}).
+ * {@link InlinePass} JVM C2 cost-model target gating and cliff regimes ({@code BIP063-I1}, {@code
+ * BIP063-I2}).
  */
 class JvmBytecodeEstimatorTestCase {
     private static final ExprMeta INT_META = ExprMeta.of(1, PrimitiveKind.INT);

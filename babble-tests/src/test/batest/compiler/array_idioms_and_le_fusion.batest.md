@@ -1,6 +1,6 @@
-# `-O2` Bulk Array Copy/Fill & Little-Endian Multi-Byte Fusion (`BIP064-P4`)
+# `-O2` Bulk Array Copy/Fill & Little-Endian Multi-Byte Fusion (`BIP064-I4`)
 
-References: `BIP064-P4`, `HirArrayIdiomPass`, `ByteArrayLittleEndian`, `ArraySupport`, `WasmBulkArrayOpsGen`.
+References: `BIP064-I4`, `HirArrayIdiomPass`, `ByteArrayLittleEndian`, `ArraySupport`, `WasmBulkArrayOpsGen`.
 
 ```babble
 ;; babble preamble

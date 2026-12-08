@@ -1,4 +1,4 @@
-# Bulk Array Copy/Fill & Little-Endian Multi-Byte Fusion Soundness (`BIP064-P4`)
+# Bulk Array Copy/Fill & Little-Endian Multi-Byte Fusion Soundness (`BIP064-I4`)
 
 ```babble
 ;; babble preamble

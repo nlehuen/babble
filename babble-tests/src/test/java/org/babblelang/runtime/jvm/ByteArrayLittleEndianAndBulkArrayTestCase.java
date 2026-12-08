@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Unit tests for {@link ByteArrayLittleEndian}, {@link ArraySupport} bulk {@code fill*}/{@code
  * copyForward*} helpers, and {@code -O2} expression-position / statement-position JVM emission
- * ({@code BIP064-P4}).
+ * ({@code BIP064-I4}).
  */
 public class ByteArrayLittleEndianAndBulkArrayTestCase {
 
