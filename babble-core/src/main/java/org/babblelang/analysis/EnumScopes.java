@@ -11,6 +11,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.parser.BabbleParser;
 
@@ -467,6 +468,8 @@ final class EnumScopes {
                         enumCtx.getStart().getLine());
             }
             // Also check static block (sibling of CLASS_BODY) for references to enclosing locals.
+            // Its frame (constants, aliases, static defs, `this`) lives in the enclosing method,
+            // so judge a variable by where it is declared instead.
             if (enumCtx.staticBlock != null) {
                 for (Map.Entry<ParserRuleContext, Resolution.Variable> e :
                         resolution.bindings.entrySet()) {
@@ -474,6 +477,8 @@ final class EnumScopes {
                         Resolution.Variable v = e.getValue();
                         if (v != null
                                 && v.method() != null
+                                && v.kind() != VariableKind.THIS
+                                && !isDescendantOf(v.declaration(), enumCtx)
                                 && !isDescendantOf(v.method(), enumCtx)
                                 && !(v.method() instanceof BabbleParser.FileContext)) {
                             throw new AnalysisException(

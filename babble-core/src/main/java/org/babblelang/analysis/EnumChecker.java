@@ -201,11 +201,9 @@ final class EnumChecker {
             desc.enumValueOrder = TypeDescriptor.ValueOrder.NONE;
             desc.enumNeedsRuntimeDuplicateCheck = false;
             for (TypeNode.EnumConstAst c : node.enumConstAsts) {
-                checker.walk.types.put(c.declaration, self);
+                bindConstant(checker, c.declaration, self);
             }
-            for (BabbleParser.DefExpressionContext aliasDef : node.enumAliasDefs.values()) {
-                checker.walk.types.put(aliasDef, self);
-            }
+            bindAliases(checker, node, self);
             return;
         }
 
@@ -229,7 +227,7 @@ final class EnumChecker {
 
         for (int i = 0; i < node.enumConstAsts.size(); i++) {
             TypeNode.EnumConstAst c = node.enumConstAsts.get(i);
-            checker.walk.types.put(c.declaration, self);
+            bindConstant(checker, c.declaration, self);
             if (c.initExpr == null) {
                 continue;
             }
@@ -271,13 +269,29 @@ final class EnumChecker {
                                 c.name, c.ordinal, null, PrimitiveKind.NONE, false));
             }
         }
-        for (BabbleParser.DefExpressionContext aliasDef : node.enumAliasDefs.values()) {
-            checker.walk.types.put(aliasDef, self);
-        }
+        bindAliases(checker, node, self);
 
         desc.enumNeedsRuntimeDuplicateCheck = anyNonConst && desc.enumConstants.size() > 1;
         desc.enumValueOrder =
                 anyNonConst ? TypeDescriptor.ValueOrder.NONE : computeValueOrder(desc);
+    }
+
+    /**
+     * Records an enum constant or alias declaration as having the enum's own type, both as an
+     * expression and as a declaration: a {@code static} block's frame bindings look every constant
+     * and alias up by declaration, and an alias's value ({@code def GREY = GRAY}) is never scoped
+     * as an expression of its own ({@code BIP056-D2}).
+     */
+    private static void bindConstant(
+            TypeChecker checker, BabbleParser.DefExpressionContext def, Type self) {
+        checker.walk.types.put(def, self);
+        checker.walk.declarationTypes.put(def, self);
+    }
+
+    private static void bindAliases(TypeChecker checker, TypeNode node, Type self) {
+        for (BabbleParser.DefExpressionContext aliasDef : node.enumAliasDefs.values()) {
+            bindConstant(checker, aliasDef, self);
+        }
     }
 
     private static boolean validateBackingType(
