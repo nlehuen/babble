@@ -185,7 +185,7 @@ final class CollectionLookupChecker {
             return;
         }
         boolean intOrNumberList =
-                elemType == Type.INT
+                Type.unrefined(elemType) == Type.INT
                         || (elemType instanceof Type.JavaInstance ji
                                 && (ji.type() == Integer.class || ji.type() == Number.class));
         if (!intOrNumberList) {
@@ -201,7 +201,7 @@ final class CollectionLookupChecker {
         }
         if (paramClass == int.class
                 || (paramClass == Object.class
-                        && (argType == Type.INT
+                        && (Type.unrefined(argType) == Type.INT
                                 || (argType instanceof Type.JavaInstance ji
                                         && ji.type() == Integer.class)))) {
             String src = checker.pass.analysis.sourceName();

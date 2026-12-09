@@ -172,7 +172,7 @@ final class NumericAndBitwiseBugChecker {
             return;
         }
         Type promoted = OperatorTypes.integralUnaryResult(left);
-        int width = promoted == Type.INT ? 32 : 64;
+        int width = Type.unrefined(promoted) == Type.INT ? 32 : 64;
         ConstInt dist = evalConstIntegral(checker, rightAt, right);
         if (dist == null) {
             return;
@@ -212,7 +212,8 @@ final class NumericAndBitwiseBugChecker {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
                 || EqualityAndTestChecks.isInsideLiterally(ctx)
-                || (resultType != Type.INT && resultType != Type.LONG)
+                || (Type.unrefined(resultType) != Type.INT
+                        && Type.unrefined(resultType) != Type.LONG)
                 || !(ctx instanceof BabbleParser.BinaryOpContext
                         || ctx instanceof BabbleParser.BitOrOpContext)) {
             return;
@@ -378,14 +379,19 @@ final class NumericAndBitwiseBugChecker {
             Type constType) {
         long min;
         long max;
-        if (narrowType == Type.BYTE
-                && (constType == Type.SHORT || constType == Type.INT || constType == Type.LONG)) {
+        if (Type.unrefined(narrowType) == Type.BYTE
+                && (Type.unrefined(constType) == Type.SHORT
+                        || Type.unrefined(constType) == Type.INT
+                        || Type.unrefined(constType) == Type.LONG)) {
             min = Byte.MIN_VALUE;
             max = Byte.MAX_VALUE;
-        } else if (narrowType == Type.SHORT && (constType == Type.INT || constType == Type.LONG)) {
+        } else if (Type.unrefined(narrowType) == Type.SHORT
+                && (Type.unrefined(constType) == Type.INT
+                        || Type.unrefined(constType) == Type.LONG)) {
             min = Short.MIN_VALUE;
             max = Short.MAX_VALUE;
-        } else if (narrowType == Type.INT && constType == Type.LONG) {
+        } else if (Type.unrefined(narrowType) == Type.INT
+                && Type.unrefined(constType) == Type.LONG) {
             min = Integer.MIN_VALUE;
             max = Integer.MAX_VALUE;
         } else {
@@ -473,7 +479,8 @@ final class NumericAndBitwiseBugChecker {
             return false;
         }
         ConstInt m1 = leftConst != null ? leftConst : rightConst;
-        boolean useLong = maskType == Type.LONG || otherType == Type.LONG;
+        boolean useLong =
+                Type.unrefined(maskType) == Type.LONG || Type.unrefined(otherType) == Type.LONG;
         boolean impossible =
                 useLong
                         ? (m1.value() & m2.value()) != m2.value()
@@ -543,7 +550,7 @@ final class NumericAndBitwiseBugChecker {
 
     private static boolean isContainerSizeCall(
             TypeChecker checker, ParserRuleContext expr, Type exprType) {
-        if (exprType != Type.INT || expr == null) {
+        if (Type.unrefined(exprType) != Type.INT || expr == null) {
             return false;
         }
         ParserRuleContext cur = unwrapParensAndValue(expr);
@@ -610,7 +617,10 @@ final class NumericAndBitwiseBugChecker {
                     && (base.value() == 2L || base.value() == 10L)
                     && exp.value() >= 0L
                     && exp.value() <= Integer.MAX_VALUE) {
-                boolean useLong = left == Type.LONG || right == Type.LONG || base.isLong();
+                boolean useLong =
+                        Type.unrefined(left) == Type.LONG
+                                || Type.unrefined(right) == Type.LONG
+                                || base.isLong();
                 long b = base.value();
                 long k = exp.value();
                 long xorVal = b ^ k;
@@ -699,9 +709,9 @@ final class NumericAndBitwiseBugChecker {
     static void checkIntToLongWidening(
             TypeChecker checker, ParserRuleContext site, Type actual, Type target) {
         if (site == null
-                || actual != Type.INT
+                || Type.unrefined(actual) != Type.INT
                 || target == null
-                || Type.withoutNull(target) != Type.LONG) {
+                || Type.unrefined(Type.withoutNull(target)) != Type.LONG) {
             return;
         }
         ParserRuleContext expr = extractCoercedValueExpr(site);
@@ -759,7 +769,7 @@ final class NumericAndBitwiseBugChecker {
         ParserRuleContext cur = unwrapParensAndValue(expr);
         while (cur instanceof BabbleParser.BinaryOpContext bin) {
             Type t = checker.walk.types.get(bin);
-            if (t != null && t != Type.INT) {
+            if (t != null && Type.unrefined(t) != Type.INT) {
                 break;
             }
             int op = bin.op.getType();
@@ -936,7 +946,7 @@ final class NumericAndBitwiseBugChecker {
         }
         if (cur instanceof BabbleParser.IntegerContext lit) {
             try {
-                if (nodeType == Type.LONG) {
+                if (Type.unrefined(nodeType) == Type.LONG) {
                     return new ConstInt(Long.parseLong(lit.getText()), true);
                 }
                 return new ConstInt(Integer.parseInt(lit.getText()), false);
@@ -978,7 +988,7 @@ final class NumericAndBitwiseBugChecker {
             if (l == null || r == null) {
                 return null;
             }
-            boolean isLong = l.isLong() || r.isLong() || nodeType == Type.LONG;
+            boolean isLong = l.isLong() || r.isLong() || Type.unrefined(nodeType) == Type.LONG;
             return isLong
                     ? new ConstInt(l.value() | r.value(), true)
                     : new ConstInt(((int) l.value()) | ((int) r.value()), false);
@@ -991,7 +1001,7 @@ final class NumericAndBitwiseBugChecker {
             }
             int op = bin.op.getType();
             if (isShiftToken(op)) {
-                boolean isLong = l.isLong() || nodeType == Type.LONG;
+                boolean isLong = l.isLong() || Type.unrefined(nodeType) == Type.LONG;
                 return switch (op) {
                     case BabbleLexer.SHL ->
                             isLong
@@ -1008,7 +1018,7 @@ final class NumericAndBitwiseBugChecker {
                     default -> null;
                 };
             }
-            boolean isLong = l.isLong() || r.isLong() || nodeType == Type.LONG;
+            boolean isLong = l.isLong() || r.isLong() || Type.unrefined(nodeType) == Type.LONG;
             try {
                 if (isLong) {
                     long lv = l.value();

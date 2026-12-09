@@ -34,9 +34,10 @@ assert(sumChar('a', 'd') == 6 and narrow(byte(5), short(7)) == 6 and narrow(byte
 ## Range reversed, step, isEmpty, start, end, and contains refinement
 
 ```babble
+def rxi5 = fn (n: int) -> (5..<n)
 def checkRange = fn (x: int, n: int): int -> (
     def r = (1..10).step(2).reversed()
-    def b = (if (5..<5).isEmpty() then (1) else (0)) + (if r.isEmpty() then (0) else (r.start() + r.end()))
+    def b = (if rxi5(5).isEmpty() then (1) else (0)) + (if r.isEmpty() then (0) else (r.start() + r.end()))
     if (1..10).contains(x) then (b + 100 // x) else (b + (if (1..5).contains(n) then (n) else (0)))
 )
 assert(checkRange(5, 3) == 32 and checkRange(0, 3) == 15)
@@ -45,11 +46,12 @@ assert(checkRange(5, 3) == 32 and checkRange(0, 3) == 15)
 ## Long and char range methods in CVRP
 
 ```babble
+def rxl5 = fn (n: long) -> (5L..<n)
 def longRange = fn (x: long): long -> (
     def r = (1L..10L).step(2L)
     def hit = if r.contains(x) then (100L // x) else (0L)
     def rev = (1L..5L).reversed()
-    hit + rev.start() + rev.end() + (if (5L..<5L).isEmpty() then (1L) else (0L))
+    hit + rev.start() + rev.end() + (if rxl5(5L).isEmpty() then (1L) else (0L))
 )
 assert(longRange(5L) == 27L and longRange(0L) == 7L)
 assert(('a'..'f').contains('c') and not ('a'..'f').contains('z'))
@@ -305,10 +307,11 @@ assert(arr.size() == 4 and symEnd(arr, 2) == 30 and symEnd(arr, 4) == 0)
 ## Inclusive for-range up to a.size() - 1 and empty range contains
 
 ```babble
+def mkEmpty5 = fn (n: int) -> (5..<n)
 def sumIncl = fn (a: array of int, x: int): int -> (
     var s = 0
     for i in 0..(a.size() - 1) then (s += a.get(i))
-    def emptyHit = if (5..<5).contains(x) then (100) else (0)
+    def emptyHit = if mkEmpty5(5).contains(x) then (100) else (0)
     s + emptyHit
 )
 assert(sumIncl((array of int).of(3, 4, 5), 5) == 12)
@@ -359,10 +362,20 @@ def stepped = fn (x: int): int -> (
     for i in (1..1).step(2) then (s += i)
     for i in (-19..19).step(2) then (if i == 0 then (s += 999) else (s += 100 // i))
     for i in (-20..20).step(2) then (s += i)
-    for i in 0..<(-2147483648) then (s += i)
     s
 )
 assert(stepped(0) == -7)
+```
+
+## Dynamically empty half-open range down to INT_MIN runs zero iterations
+
+```babble
+def sumToMin = fn (hi: int): int -> (
+    var acc = 0
+    for i in 0..<hi then (acc += i)
+    acc
+)
+assert(sumToMin(-2147483648) == 0)
 ```
 
 ## Match always-matching or-pattern, stepped range pattern, and short singleton

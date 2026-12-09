@@ -888,6 +888,108 @@ public final class IntBounds {
         return IntBoundsArithmetic.forDiscreteRange(lo, hi, inclusive, step, elemKind);
     }
 
+    // ---------------------------------------------------------------- surface formatting
+    // (BIP047-D9)
+
+    /**
+     * Canonical Babble surface keyword for a discrete integral or character {@link PrimitiveKind}.
+     */
+    public static String surfaceKindName(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE -> "byte";
+            case SHORT -> "short";
+            case CHAR -> "char";
+            case INT -> "int";
+            case LONG -> "long";
+            default -> throw new IllegalArgumentException("Not a discrete integral kind: " + kind);
+        };
+    }
+
+    /** Formats a single scalar bound constant as a valid Babble {@code constScalarLit}. */
+    public static String formatBoundValue(long v, PrimitiveKind kind) {
+        if (kind == PrimitiveKind.CHAR) {
+            return switch ((int) v) {
+                case '\0' -> "'\\0'";
+                case '\b' -> "'\\b'";
+                case '\t' -> "'\\t'";
+                case '\n' -> "'\\n'";
+                case '\f' -> "'\\f'";
+                case '\r' -> "'\\r'";
+                case '\'' -> "'\\''";
+                case '\\' -> "'\\\\'";
+                default -> {
+                    if (v >= 32L && v <= 126L) {
+                        yield "'" + (char) v + "'";
+                    }
+                    yield String.format(java.util.Locale.ROOT, "'\\u%04x'", v & 0xFFFFL);
+                }
+            };
+        }
+        if (kind == PrimitiveKind.LONG && (v < Integer.MIN_VALUE || v > Integer.MAX_VALUE)) {
+            return Long.toString(v) + "L";
+        }
+        return Long.toString(v);
+    }
+
+    /**
+     * Formats {@code this} as canonical, round-trippable Babble surface syntax for {@code kind}
+     * (e.g. {@code int(> 0)}, {@code int(!= 0)}, {@code int(0..100)}, {@code int(> 0, != 5)},
+     * {@code int(!= 0..100)}, {@code char('a'..'z')}; {@code BIP047-D9}).
+     */
+    public String formatSurface(PrimitiveKind kind) {
+        String name = surfaceKindName(kind);
+        if (isFull(kind)) {
+            return name;
+        }
+        long kMin = minValue(kind);
+        long kMax = maxValue(kind);
+        StringBuilder sb = new StringBuilder(name).append('(');
+        boolean hasClause = false;
+        if (min > kMin || max < kMax) {
+            appendHullClause(sb, min, max, kMin, kMax, kind);
+            hasClause = true;
+        }
+        int k = intervalCount();
+        for (int i = 0; i < k - 1; i++) {
+            if (hasClause) {
+                sb.append(", ");
+            }
+            long gapLo = intervalMax(i) + 1L;
+            long gapHi = intervalMin(i + 1) - 1L;
+            sb.append("!= ").append(formatBoundValue(gapLo, kind));
+            if (gapLo < gapHi) {
+                sb.append("..").append(formatBoundValue(gapHi, kind));
+            }
+            hasClause = true;
+        }
+        return sb.append(')').toString();
+    }
+
+    private static void appendHullClause(
+            StringBuilder sb, long lo, long hi, long kMin, long kMax, PrimitiveKind kind) {
+        if (lo == hi) {
+            sb.append("== ").append(formatBoundValue(lo, kind));
+            return;
+        }
+        if (lo == kMin) {
+            if (kind != PrimitiveKind.CHAR && hi == -1L) {
+                sb.append("< 0");
+            } else {
+                sb.append("<= ").append(formatBoundValue(hi, kind));
+            }
+            return;
+        }
+        if (hi == kMax) {
+            if (kind != PrimitiveKind.CHAR && lo == 1L) {
+                sb.append("> 0");
+            } else {
+                sb.append(">= ").append(formatBoundValue(lo, kind));
+            }
+            return;
+        }
+        sb.append(formatBoundValue(lo, kind)).append("..").append(formatBoundValue(hi, kind));
+    }
+
     // ---------------------------------------------------------------- Object contract
 
     @Override

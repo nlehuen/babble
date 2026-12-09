@@ -705,7 +705,9 @@ final class MatchEffectAnalyzer {
                         && org.babblelang.runtime.jvm.Range.class.isAssignableFrom(ji.type())
                         && !ji.typeArguments().isEmpty()) {
                     Type elem = Type.withoutNull(ji.typeArguments().get(0));
-                    if (!Type.isNumericScalar(elem) && elem != Type.CHAR && elem != Type.STRING) {
+                    if (!Type.isNumericScalar(elem)
+                            && Type.unrefined(elem) != Type.CHAR
+                            && elem != Type.STRING) {
                         w.applyEffects(w.ec.javaResolver.comparisonProfile(elem, elem));
                     }
                 }

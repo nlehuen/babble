@@ -90,6 +90,7 @@ final class DispatchTargetDeriver {
         }
 
         static RangeOps of(Type elem) {
+            elem = Type.unrefined(elem);
             if (elem == Type.INT) {
                 return INT;
             }

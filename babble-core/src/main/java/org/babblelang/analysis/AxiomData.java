@@ -126,6 +126,8 @@ final class AxiomData {
             boolean fresh,
             boolean foldable,
             ReturnBound returnBound,
+            IntBounds[] paramScalarBounds,
+            IntBounds returnScalarBounds,
             boolean explicitNothrow,
             boolean readsReceiver,
             boolean[] readParams,
@@ -172,6 +174,8 @@ final class AxiomData {
                     false,
                     false,
                     ReturnBound.NONE,
+                    new IntBounds[0],
+                    null,
                     nothrow,
                     true,
                     new boolean[0],
@@ -186,6 +190,30 @@ final class AxiomData {
 
         boolean isConstructor() {
             return "new".equals(name);
+        }
+
+        boolean hasScalarBounds() {
+            if (returnScalarBounds != null) {
+                return true;
+            }
+            for (IntBounds b : paramScalarBounds) {
+                if (b != null) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        IntBounds effectiveReturnBounds(PrimitiveKind returnKind) {
+            if (!IntBounds.isDiscreteIntegral(returnKind)) {
+                return null;
+            }
+            IntBounds modBound = returnBound.toIntBounds(returnKind);
+            if (returnScalarBounds == null) {
+                return modBound;
+            }
+            IntBounds clamped = IntBounds.meet(returnScalarBounds, IntBounds.full(returnKind));
+            return modBound == null ? clamped : IntBounds.meet(modBound, clamped);
         }
 
         /** Whether this axiom matches the exact reflected {@link Executable}. */
@@ -1113,9 +1141,11 @@ final class AxiomData {
         boolean[] borrowParams = new boolean[0];
         boolean[] uniqueParams = new boolean[0];
         boolean[] sharedParams = new boolean[0];
+        IntBounds[] paramScalarBounds = new IntBounds[0];
         String returnDescriptor = null;
         JavaNullability.Nullness returnNullness = null;
         JavaNullability.Nullness returnElementNullness = null;
+        IntBounds returnScalarBounds = null;
         boolean anyParamMut = false;
         boolean anyParamEffectMod = false;
 
@@ -1125,6 +1155,7 @@ final class AxiomData {
             List<String> descs = new ArrayList<>(n);
             paramNullness = new JavaNullability.Nullness[n];
             paramElementNullness = new JavaNullability.Nullness[n];
+            paramScalarBounds = new IntBounds[n];
             mutParams = new boolean[n];
             borrowParams = new boolean[n];
             uniqueParams = new boolean[n];
@@ -1145,6 +1176,7 @@ final class AxiomData {
                 descs.add(te.descriptor());
                 paramNullness[i] = te.nullness();
                 paramElementNullness[i] = te.elementNullness();
+                paramScalarBounds[i] = te.scalarBounds();
             }
             paramDescriptors = List.copyOf(descs);
         }
@@ -1161,6 +1193,7 @@ final class AxiomData {
             returnDescriptor = ret.descriptor();
             returnNullness = ret.nullness();
             returnElementNullness = ret.elementNullness();
+            returnScalarBounds = ret.scalarBounds();
         }
 
         EffectSet effectSet;
@@ -1251,6 +1284,8 @@ final class AxiomData {
                 fresh,
                 foldable,
                 returnBound,
+                paramScalarBounds,
+                returnScalarBounds,
                 nothrow,
                 true,
                 readParams,
@@ -1317,9 +1352,10 @@ final class AxiomData {
             JavaNullability.Nullness nullness,
             boolean isTypeVar,
             JavaNullability.Nullness elementNullness,
-            boolean isNull) {
+            boolean isNull,
+            IntBounds scalarBounds) {
         TypeErasure(String descriptor, JavaNullability.Nullness nullness, boolean isTypeVar) {
-            this(descriptor, nullness, isTypeVar, null, false);
+            this(descriptor, nullness, isTypeVar, null, false, null);
         }
 
         TypeErasure(
@@ -1327,7 +1363,16 @@ final class AxiomData {
                 JavaNullability.Nullness nullness,
                 boolean isTypeVar,
                 JavaNullability.Nullness elementNullness) {
-            this(descriptor, nullness, isTypeVar, elementNullness, false);
+            this(descriptor, nullness, isTypeVar, elementNullness, false, null);
+        }
+
+        TypeErasure(
+                String descriptor,
+                JavaNullability.Nullness nullness,
+                boolean isTypeVar,
+                JavaNullability.Nullness elementNullness,
+                boolean isNull) {
+            this(descriptor, nullness, isTypeVar, elementNullness, isNull, null);
         }
     }
 
@@ -1406,7 +1451,8 @@ final class AxiomData {
                         JavaNullability.Nullness.NULLABLE,
                         false,
                         only.elementNullness(),
-                        only.isNull());
+                        only.isNull(),
+                        only.scalarBounds());
             }
             return only;
         }
@@ -1446,7 +1492,8 @@ final class AxiomData {
                             JavaNullability.Nullness.NULLABLE,
                             false,
                             inner.elementNullness(),
-                            inner.isNull());
+                            inner.isNull(),
+                            inner.scalarBounds());
                 }
                 if (inner.isNull()) {
                     errors.report("Cannot make null non-nullable: null", paren);
@@ -1576,12 +1623,39 @@ final class AxiomData {
                     errors.report(
                             "Primitive type does not take ! in axiom: " + single + "!", simple);
                 }
+                IntBounds parsedBounds = null;
+                if (simple.scalarBounds() != null) {
+                    PrimitiveKind pk =
+                            switch (single) {
+                                case "byte" -> PrimitiveKind.BYTE;
+                                case "short" -> PrimitiveKind.SHORT;
+                                case "int" -> PrimitiveKind.INT;
+                                case "long" -> PrimitiveKind.LONG;
+                                case "char" -> PrimitiveKind.CHAR;
+                                default -> PrimitiveKind.NONE;
+                            };
+                    IntBounds raw =
+                            ScalarBoundParser.parseBounds(
+                                    pk, simple.scalarBounds(), simple, errors::report);
+                    if (raw != null && !raw.isFull(pk)) {
+                        parsedBounds = raw;
+                    }
+                }
                 return new TypeErasure(
                         primitiveDesc,
                         nullable
                                 ? JavaNullability.Nullness.NULLABLE
                                 : JavaNullability.Nullness.NON_NULL,
-                        false);
+                        false,
+                        null,
+                        false,
+                        parsedBounds);
+            }
+            if (simple.scalarBounds() != null) {
+                errors.report(
+                        "Scalar bounds require a discrete scalar type (byte, short, char, int, long), got "
+                                + single,
+                        simple);
             }
             String refBuiltinDesc =
                     switch (single) {

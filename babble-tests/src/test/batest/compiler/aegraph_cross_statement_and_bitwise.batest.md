@@ -573,7 +573,7 @@ assert(narrowMulDiv(short(-7), 12, 3) == 17L)
 
 ```hir
 ;; hir -O0 fn=narrowMulDiv
-fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
+fn narrowMulDiv (s:short, n:int, nz:int) -> long {nothrow unique}
   (def a (//:int (*:int (convert[int] var(s)) 6:int) 6:int))
   (def b (//:long (*:long (convert[long] var(n)) 10:long) 10:long))
   (def c (+:int (+:int (+:int (+:int var(n) 5:int) -5:int) (-:int (+:int var(n) 5:int) 5:int)) (-:int (-:int 5:int var(n)) 5:int)))
@@ -583,7 +583,7 @@ fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
 
 ```hir
 ;; hir -O1 fn=narrowMulDiv
-fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
+fn narrowMulDiv (s:short, n:int, nz:int) -> long {nothrow unique}
   (def a (convert[int] var(s)))
   (def b (convert[long] var(n)))
   (def c var(n))
@@ -593,7 +593,7 @@ fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
 
 ```hir
 ;; hir -O2 fn=narrowMulDiv
-fn narrowMulDiv (s:short, n:int, nz:int) -> long {pure unique}
+fn narrowMulDiv (s:short, n:int, nz:int) -> long {nothrow unique}
   (def b (convert[long] var(n)))
   (+:long (+:long (convert[long] var(s)) var(b)) var(b))
 ```

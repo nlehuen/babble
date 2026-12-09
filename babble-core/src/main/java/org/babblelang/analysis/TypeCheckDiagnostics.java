@@ -396,19 +396,18 @@ final class TypeCheckDiagnostics {
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
             singleSimple = simple;
-            if ("void".equals(simple.typeName().getText())) {
+            String simpleName = ScopeAnalysis.simpleTypeNameText(simple);
+            if ("void".equals(simpleName)) {
                 warn("Type error: cannot test 'is void'", simple);
                 checker.walk.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
             if (simple.OF() != null
-                    && !"array".equals(simple.typeName().getText())
-                    && !"tuple".equals(simple.typeName().getText())
+                    && !"array".equals(simpleName)
+                    && !"tuple".equals(simpleName)
                     && !checker.annotator.resolvesToArrayAlias(simple, checker.scopeOf(ctx))) {
                 warn(
-                        "Cannot test erased type arguments with 'is': use 'is "
-                                + simple.typeName().getText()
-                                + "'",
+                        "Cannot test erased type arguments with 'is': use 'is " + simpleName + "'",
                         simple);
                 checker.walk.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
@@ -448,11 +447,15 @@ final class TypeCheckDiagnostics {
             return Type.ERROR;
         }
         if (singleSimple != null
-                && singleSimple.typeName().coreTypeKeyword() != null
+                && ScopeAnalysis.isCoreTypeKeyword(singleSimple)
+                && singleSimple.scalarBounds() == null
                 && (singleSimple.nullMod == null
                         || singleSimple.nullMod.getType() != BabbleLexer.QUESTION)
                 && singleSimple.OF() == null) {
-            checker.pass.analysis.lowering().setIsBuiltin(ctx, singleSimple.typeName().getText());
+            checker.pass
+                    .analysis
+                    .lowering()
+                    .setIsBuiltin(ctx, ScopeAnalysis.simpleTypeNameText(singleSimple));
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
         checker.walk.isTargetTypes.put(ctx, target);

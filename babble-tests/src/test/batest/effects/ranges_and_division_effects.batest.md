@@ -132,7 +132,7 @@ def bad = 1 + 2..5
 ```
 
 ```error
-Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2)..5
+Operator +: int and range of int(2..5). Parenthesize arithmetic range bounds: (1 + 2)..5
 ```
 
 ## Range arithmetic hint: range + number
@@ -142,7 +142,7 @@ def bad = 1..5 + 2
 ```
 
 ```error
-Operator +: range of int and int. Parenthesize arithmetic range bounds: 1..(5 + 2)
+Operator +: range of int(1..5) and int. Parenthesize arithmetic range bounds: 1..(5 + 2)
 ```
 
 ## Range arithmetic hint: range variable + number
@@ -153,7 +153,7 @@ def bad = r + 2
 ```
 
 ```error
-Operator +: range of int and int. Parenthesize arithmetic range bounds
+Operator +: range of int(1..5) and int. Parenthesize arithmetic range bounds
 ```
 
 ## Range arithmetic hint: parent +
@@ -163,7 +163,7 @@ def bad = 1 + 2..5 + 3
 ```
 
 ```error
-Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2)..(5 + 3)
+Operator +: int and range of int(2..5). Parenthesize arithmetic range bounds: (1 + 2)..(5 + 3)
 ```
 
 ## Range arithmetic hint: parent -
@@ -173,7 +173,7 @@ def bad = 1 + 2..5 - 3
 ```
 
 ```error
-Operator +: int and range of int. Parenthesize arithmetic range bounds: (1 + 2)..(5 - 3)
+Operator +: int and range of int(2..5). Parenthesize arithmetic range bounds: (1 + 2)..(5 - 3)
 ```
 
 ## Range arithmetic hint: parent *
@@ -183,7 +183,7 @@ def bad = 1 * 2..5 * 3
 ```
 
 ```error
-Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 * 3)
+Operator *: int and range of int(2..5). Parenthesize arithmetic range bounds: (1 * 2)..(5 * 3)
 ```
 
 ## Range arithmetic hint: parent /
@@ -193,7 +193,7 @@ def bad = 1 * 2..5 / 3
 ```
 
 ```error
-Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 / 3)
+Operator *: int and range of int(2..5). Parenthesize arithmetic range bounds: (1 * 2)..(5 / 3)
 ```
 
 ## Range arithmetic hint: parent //
@@ -203,7 +203,7 @@ def bad = 1 * 2..5 // 3
 ```
 
 ```error
-Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 // 3)
+Operator *: int and range of int(2..5). Parenthesize arithmetic range bounds: (1 * 2)..(5 // 3)
 ```
 
 ## Range arithmetic hint: parent mod
@@ -213,7 +213,7 @@ def bad = 1 * 2..5 mod 3
 ```
 
 ```error
-Operator *: int and range of int. Parenthesize arithmetic range bounds: (1 * 2)..(5 mod 3)
+Operator *: int and range of int(2..5). Parenthesize arithmetic range bounds: (1 * 2)..(5 mod 3)
 ```
 
 ## Range floor division hint
@@ -223,5 +223,5 @@ def bad = 1..5 // 2
 ```
 
 ```error
-Operator //: range of int and int. Parenthesize arithmetic range bounds: 1..(5 // 2)
+Operator //: range of int(1..5) and int. Parenthesize arithmetic range bounds: 1..(5 // 2)
 ```

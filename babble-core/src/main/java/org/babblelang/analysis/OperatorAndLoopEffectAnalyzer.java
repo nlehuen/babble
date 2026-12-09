@@ -1317,7 +1317,7 @@ final class OperatorAndLoopEffectAnalyzer {
         Type elem = Type.rangeElement(res);
         if (elem != null
                 && !Type.isNumericScalar(elem)
-                && elem != Type.CHAR
+                && Type.unrefined(elem) != Type.CHAR
                 && elem != Type.STRING) {
             w.applyEffects(w.ec.javaResolver.comparisonProfile(elem, elem));
             w.flow.recordActiveTryUnwinds();

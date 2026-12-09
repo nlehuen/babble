@@ -28,7 +28,7 @@ def a = 1..5
 assert(a.start() == 1 and a.end() == 5 and a.inclusive() and not a.isEmpty())
 assert(a.contains(1) and a.contains(3) and a.contains(5))
 assert(not a.contains(0) and not a.contains(6))
-assert(not (5..5).isEmpty() and (6..5).isEmpty())
+assert(not (5..5).isEmpty() and (fn (n: int) -> (n..5))(6).isEmpty())
 ```
 
 ## Half-open int range bounds, contains, and isEmpty
@@ -37,7 +37,8 @@ assert(not (5..5).isEmpty() and (6..5).isEmpty())
 def b = 1..<5
 assert(b.start() == 1 and b.end() == 5 and not b.inclusive() and not b.isEmpty())
 assert(b.contains(1) and b.contains(4) and not b.contains(5))
-assert((5..<5).isEmpty() and (6..<5).isEmpty())
+def rxi = fn (a: int, b: int) -> (a..<b)
+assert(rxi(5, 5).isEmpty() and rxi(6, 5).isEmpty())
 ```
 
 ## Stepped int progressions
@@ -54,7 +55,7 @@ expectEq(collectInt((3..<10).step(2).step(5)), list of int(3, 8))
 ```babble
 expectEq(collectInt((3..<10).step(5).reversed()), list of int(8, 3))
 expectEq(collectInt((1..6).step(2).reversed().reversed()), list of int(1, 3, 5))
-expectEq(collectInt((5..<5).step(3).reversed()), list of int())
+expectEq(collectInt((fn (n: int) -> (5..<n))(5).step(3).reversed()), list of int())
 ```
 
 ## Direct counted for loops with inclusive, exclusive, step, and reversed
@@ -270,26 +271,33 @@ assert(rn.contains(big.TWO) and not rn.contains("x"))
 ## Exhausted range iterators
 
 ```babble
-def it = ('e'..'a').iterator()
+def it = (fn (c: char) -> (c..'a'))('e').iterator()
 assert(not it.hasNext() and ('a'..'b').iterator().next() == 'a')
 def li = (1L..1L).iterator()
 expectEq(li.next(), 1L)
 assert(not li.hasNext())
 ```
 
-## Exhausted and empty range iterators throw NoSuchElementException
+## Exhausted range iterators throw NoSuchElementException
 
 ```babble
 def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
-    while it.hasNext() then ( it.next() )
-    try (
-        it.next()
-        false
-    ) catch: java.util.NoSuchElementException then (true)
+    while it.hasNext() then (it.next())
+    try (it.next(); false) catch: java.util.NoSuchElementException then (true)
 )
-assert(drained((5..<5).iterator()) and drained((1..3).iterator()))
-assert(drained(('c'..<'c').iterator()) and drained(('a'..'b').iterator()))
-assert(drained((3L..<3L).iterator()))
+assert(drained((1..3).iterator()) and drained(('a'..'b').iterator()) and drained((1L..2L).iterator()))
+```
+
+## Empty range iterators throw NoSuchElementException
+
+```babble
+def drained of T = fn io (it: mut java.util.Iterator of T): bool -> (
+    try (it.next(); false) catch: java.util.NoSuchElementException then (true)
+)
+def rxi = fn (n: int) -> (5..<n)
+def rxc = fn (c: char) -> ('c'..<c)
+def rxl = fn (n: long) -> (3L..<n)
+assert(drained(rxi(5).iterator()) and drained(rxc('c').iterator()) and drained(rxl(3L).iterator()))
 ```
 
 ## Bound precedence with arithmetic and closures capturing loop variable

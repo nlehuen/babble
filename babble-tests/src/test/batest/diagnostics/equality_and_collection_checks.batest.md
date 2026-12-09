@@ -138,7 +138,7 @@ assert((1..5) == ('a'..'e'))
 ```
 
 ```error
-Incompatible equality comparison: range of int and range of char can never be equal
+Incompatible equality comparison: range of int(1..5) and range of char('a'..'e') can never be equal
 ```
 
 ## Impossible null comparison on left and right reports E0234

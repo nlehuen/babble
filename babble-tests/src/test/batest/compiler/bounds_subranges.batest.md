@@ -66,7 +66,7 @@ assert(sumOutsideHundred(3, -10) == -300)
 
 ```hir
 ;; hir -O0 fn=sumOutsideHundred
-fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
+fn sumOutsideHundred (n:int, x:int) -> int {nothrow unique}
   (match var(x)
     (case (range-pat .. 0:int 100:int) (block var(x)))
     (else (block
@@ -80,7 +80,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=sumOutsideHundred
-fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
+fn sumOutsideHundred (n:int, x:int) -> int {nothrow unique}
   (match var(x)
     (case (range-pat .. 0:int 100:int) var(x))
     (else (block
@@ -94,7 +94,7 @@ fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=sumOutsideHundred
-fn sumOutsideHundred (n:int, x:int) -> int {pure unique}
+fn sumOutsideHundred (n:int, x:int) -> int {nothrow unique}
   (match var(x)
     (case (range-pat .. 0:int 100:int) var(x))
     (else (block
@@ -172,7 +172,7 @@ assert(wrapAddSafe(10) == 0)
 
 ```hir
 ;; hir -O0 fn=wrapAddSafe
-fn wrapAddSafe (x:int) -> int {pure unique}
+fn wrapAddSafe (x:int) -> int {nothrow unique}
   (if (>=:bool var(x) 2147483642:int)
     (block
       (def y (+:int var(x) 3:int))
@@ -183,7 +183,7 @@ fn wrapAddSafe (x:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=wrapAddSafe
-fn wrapAddSafe (x:int) -> int {pure unique}
+fn wrapAddSafe (x:int) -> int {nothrow unique}
   (if (>=:bool var(x) 2147483642:int)
     (block
       (def y (+:int var(x) 3:int))
@@ -194,7 +194,7 @@ fn wrapAddSafe (x:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=wrapAddSafe
-fn wrapAddSafe (x:int) -> int {pure unique}
+fn wrapAddSafe (x:int) -> int {nothrow unique}
   (if (>=:bool var(x) 2147483642:int)
     (block
       (def y (+:int var(x) 3:int))

@@ -2,6 +2,16 @@
 
 Covers `HirConstFolder.tryFoldRangeCall` across `start`, `end`, `inclusive`, `isEmpty`, `reversed`, `step`, and `contains` for `int`, `long`, `char`, and `double` ranges at `-O1`.
 
+```babble
+;; babble preamble
+def ri = fn (a: int, b: int) -> (a..b)
+def rxi = fn (a: int, b: int) -> (a..<b)
+def rl = fn (a: long, b: long) -> (a..b)
+def rxl = fn (a: long, b: long) -> (a..<b)
+def rc = fn (a: char, b: char) -> (a..b)
+def rxc = fn (a: char, b: char) -> (a..<b)
+```
+
 ## Range start, end, inclusive, and isEmpty folding across scalar kinds
 
 ```babble
@@ -19,8 +29,8 @@ assert(f(1) == 18)
 
 ```babble
 def f = fn (x: int): bool -> (
-    def a = (5..1).isEmpty() and not (1..5).isEmpty() and (1..<1).isEmpty() and not (1..<2).isEmpty()
-    def b = (5L..1L).isEmpty() and not (1L..5L).isEmpty() and (1L..<1L).isEmpty() and not (1L..<2L).isEmpty()
+    def a = ri(5, 1).isEmpty() and not (1..5).isEmpty() and rxi(1, 1).isEmpty() and not (1..<2).isEmpty()
+    def b = rl(5L, 1L).isEmpty() and not (1L..5L).isEmpty() and rxl(1L, 1L).isEmpty() and not (1L..<2L).isEmpty()
     a and b and not (x..5).isEmpty() and not (1..x).isEmpty()
 )
 assert(f(3))
@@ -29,7 +39,7 @@ assert(f(3))
 ## Char and double range isEmpty folding for inclusive and exclusive bounds
 
 ```babble
-def ok1 = ('z'..'a').isEmpty() and not ('a'..'z').isEmpty() and ('a'..<'a').isEmpty() and not ('a'..<'b').isEmpty()
+def ok1 = rc('z', 'a').isEmpty() and not ('a'..'z').isEmpty() and rxc('a', 'a').isEmpty() and not ('a'..<'b').isEmpty()
 def ok2 = (5.0..1.0).isEmpty() and not (1.0..5.0).isEmpty() and (1.0..<1.0).isEmpty() and not (1.0..<2.0).isEmpty()
 assert(ok1 and ok2)
 ```
@@ -53,7 +63,7 @@ assert(f(3, 4L) == 15 and f(2, 5L) == 0)
 def f = fn (x: int, y: long, c: char): int -> (
     def g = if ('a'..'f').reversed().contains(c) and ('a'..'z').step(2).contains(c) then (1) else (0)
     def b = if (x..9).step(2).contains(x) and (1..x).step(2).contains(1) then (2) else (0)
-    def d = if not (5..1).step(2).contains(x) and (-2000000000..2000000000).step(2).contains(0) then (4) else (0)
+    def d = if not ri(5, 1).step(2).contains(x) and (-2000000000..2000000000).step(2).contains(0) then (4) else (0)
     g + b + d
 )
 assert(f(3, 4L, 'c') == 7)
@@ -63,7 +73,7 @@ assert(f(3, 4L, 'c') == 7)
 
 ```babble
 def f = fn (y: long): bool -> (
-    def a = (-10L..10L).step(2L).contains(y) and not (10L..1L).step(2L).contains(y)
+    def a = (-10L..10L).step(2L).contains(y) and not rl(10L, 1L).step(2L).contains(y)
     def b = (y..10L).step(2L).contains(y) and (0L..y).step(2L).contains(0L)
     a and b
 )

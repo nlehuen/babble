@@ -190,6 +190,8 @@ public final class AxiomDumper {
         boolean fresh;
         boolean foldable;
         AxiomData.ReturnBound returnBound;
+        org.babblelang.analysis.model.IntBounds[] paramScalarBounds = null;
+        org.babblelang.analysis.model.IntBounds returnScalarBounds = null;
         JavaNullability.Nullness[] paramNulls;
         JavaNullability.Nullness retNull;
 
@@ -216,6 +218,8 @@ public final class AxiomDumper {
             fresh = prof.fresh();
             foldable = false;
             returnBound = AxiomData.ReturnBound.NONE;
+            paramScalarBounds = curated.hasSignature() ? curated.paramScalarBounds() : null;
+            returnScalarBounds = curated.returnScalarBounds();
             paramNulls = curated.hasSignature() ? curated.paramNullness() : null;
             retNull =
                     curated.returnNullness() != null
@@ -237,6 +241,8 @@ public final class AxiomDumper {
             fresh = prof.fresh();
             foldable = curated.foldable();
             returnBound = curated.returnBound();
+            paramScalarBounds = curated.hasSignature() ? curated.paramScalarBounds() : null;
+            returnScalarBounds = curated.returnScalarBounds();
             paramNulls = curated.hasSignature() ? curated.paramNullness() : null;
             retNull =
                     curated.returnNullness() != null
@@ -304,7 +310,9 @@ public final class AxiomDumper {
             if (shallow) words.add("shallow");
             if (fresh) words.add("fresh");
             if (foldable) words.add("foldable");
-            if (returnBound != null && returnBound.keyword() != null) {
+            if (returnBound != null
+                    && returnBound.keyword() != null
+                    && returnScalarBounds == null) {
                 words.add(returnBound.keyword());
             }
         }
@@ -326,18 +334,36 @@ public final class AxiomDumper {
             }
             JavaNullability.Nullness pn =
                     (paramNulls != null && i < paramNulls.length) ? paramNulls[i] : null;
-            sb.append(formatJavaType(pTypes[i], pn));
+            org.babblelang.analysis.model.IntBounds pb =
+                    (paramScalarBounds != null && i < paramScalarBounds.length)
+                            ? paramScalarBounds[i]
+                            : null;
+            sb.append(formatJavaType(pTypes[i], pn, pb));
         }
         sb.append(")");
         if (!isCtor) {
             Class<?> rt = ((Method) exec).getReturnType();
-            sb.append(": ").append(formatJavaType(rt, retNull));
+            sb.append(": ").append(formatJavaType(rt, retNull, returnScalarBounds));
         }
         sb.append("\n");
     }
 
     private static String formatJavaType(Class<?> cls, JavaNullability.Nullness nullness) {
+        return formatJavaType(cls, nullness, null);
+    }
+
+    private static String formatJavaType(
+            Class<?> cls,
+            JavaNullability.Nullness nullness,
+            org.babblelang.analysis.model.IntBounds scalarBounds) {
         if (cls == void.class) return "void";
+        if (cls.isPrimitive() && scalarBounds != null) {
+            org.babblelang.analysis.model.PrimitiveKind pk =
+                    org.babblelang.analysis.model.PrimitiveKind.ofJavaClass(cls);
+            if (org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(pk)) {
+                return scalarBounds.formatSurface(pk);
+            }
+        }
         if (cls == byte.class) return "byte";
         if (cls == short.class) return "short";
         if (cls == int.class) return "int";

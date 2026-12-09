@@ -671,7 +671,8 @@ final class ScpTerminationExtractor {
                     && iv.calleeExpr() instanceof TypedExpr.CoreTypeRef ctr
                     && ctr.refKind() == TypedExpr.CoreRefKind.SCALAR
                     && iv.args().size() == 1
-                    && (iv.type() == Type.INT || iv.type() == Type.LONG)) {
+                    && (Type.unrefined(iv.type()) == Type.INT
+                            || Type.unrefined(iv.type()) == Type.LONG)) {
                 TypedExpr inner = unwrapSingleBlock(iv.args().get(0).expr());
                 if (inner instanceof TypedExpr.BinaryOp bin && "/".equals(bin.op())) {
                     return describeDivDecrease(bin.left(), bin.right(), env, true);
@@ -722,7 +723,7 @@ final class ScpTerminationExtractor {
                 return new ParamDesc(
                         num.paramIdx(), SizeChangeTermination.Relation.DOWN, true, false);
             }
-            if (denom >= 1 && (!floatDiv || numExpr.type() != Type.LONG)) {
+            if (denom >= 1 && (!floatDiv || Type.unrefined(numExpr.type()) != Type.LONG)) {
                 return num;
             }
             return null;
@@ -951,6 +952,7 @@ final class ScpTerminationExtractor {
     }
 
     private static boolean isIntegerType(Type t) {
+        t = Type.unrefined(t);
         return t == Type.BYTE || t == Type.SHORT || t == Type.INT || t == Type.LONG;
     }
 
@@ -986,7 +988,7 @@ final class ScpTerminationExtractor {
             if (sub == null) {
                 return null;
             }
-            if (e.type() == Type.INT) {
+            if (Type.unrefined(e.type()) == Type.INT) {
                 return (long) (-(int) sub.longValue());
             }
             return sub != Long.MIN_VALUE ? -sub : null;

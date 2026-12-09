@@ -402,7 +402,7 @@ assert(run(0, 0) == 0 and run(2, 3) == 45)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (d:int, n:int) -> int {pure unique}
+fn run (d:int, n:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (while (<:bool var(i) var(n))
@@ -430,7 +430,7 @@ fn run (d:int, n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (d:int, n:int) -> int {pure unique}
+fn run (d:int, n:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (while (<:bool var(i) var(n))
@@ -458,7 +458,7 @@ fn run (d:int, n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (d:int, n:int) -> int {pure unique}
+fn run (d:int, n:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (while (<:bool var(i) var(n))

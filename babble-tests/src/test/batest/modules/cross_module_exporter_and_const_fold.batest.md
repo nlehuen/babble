@@ -87,13 +87,23 @@ assert(byte(i) == byte(65) and short(i) == short(65) and char(i) == 'A')
 assert(float(i) == 65.0f and double(i) == 65.0 and int(l) == 8 and double(f) == 1.5 and int(d) == 2)
 ```
 
-## Constant range method folding across int, long, char, and double
+## Constant range method folding across int and long
 
 ```babble
+def ri = fn (a: int, b: int) -> (a..b); def rxi = fn (a: int, b: int) -> (a..<b)
+def rl = fn (a: long, b: long) -> (a..b)
 assert((1..5).inclusive() and not (1..<5).inclusive())
-assert(not (1..5).reversed().step(2).isEmpty() and (5..1).isEmpty() and (1..<1).isEmpty())
-assert(not (1L..5L).isEmpty() and (5L..1L).isEmpty() and not ('a'..'z').isEmpty() and ('z'..'a').isEmpty())
-assert(not (1.0..2.0).isEmpty() and (2.0..1.0).isEmpty() and (1..5).step(2).contains(3) and not (1..5).step(2).contains(4))
+assert(not (1..5).reversed().step(2).isEmpty() and ri(5, 1).isEmpty() and rxi(1, 1).isEmpty())
+assert(not (1L..5L).isEmpty() and rl(5L, 1L).isEmpty())
+assert((1..5).step(2).contains(3) and not (1..5).step(2).contains(4))
+```
+
+## Constant range method folding across char and double
+
+```babble
+def rc = fn (a: char, b: char) -> (a..b)
+assert(not ('a'..'z').isEmpty() and rc('z', 'a').isEmpty())
+assert(not (1.0..2.0).isEmpty() and (2.0..1.0).isEmpty())
 ```
 
 ## Constant string comparisons, div-by-zero guards, and pruned if/convert chains

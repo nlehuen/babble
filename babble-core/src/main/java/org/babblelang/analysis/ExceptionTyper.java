@@ -354,16 +354,15 @@ final class ExceptionTyper {
                 && npt.nonParenNullableType()
                         instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
             BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-            if ("void".equals(simple.typeName().getText())) {
+            String typeName = ScopeAnalysis.simpleTypeNameText(simple);
+            if ("void".equals(typeName)) {
                 checker.warn("Cannot catch non-exception type: void", simple);
                 return false;
             }
             if (simple.OF() != null
-                    && !"array".equals(simple.typeName().getText())
+                    && !"array".equals(typeName)
                     && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
-                checker.warn(
-                        "Cannot catch erased type arguments: use " + simple.typeName().getText(),
-                        simple);
+                checker.warn("Cannot catch erased type arguments: use " + typeName, simple);
                 return false;
             }
             if (checker.annotator.resolvesToCapabilityAlias(simple, scope)) {

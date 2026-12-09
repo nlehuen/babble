@@ -1123,7 +1123,10 @@ final class TypeChecker {
                         // code, of type nothing; not recorded, so lowering sees no slot type.
                         return Type.NOTHING;
                     }
-                    type = inferred(valueType);
+                    type =
+                            (ScopeAnalysis.isVar(def) || isReassigned(def))
+                                    ? Type.unrefined(inferred(valueType))
+                                    : inferred(valueType);
                 }
             } else if (ScopeAnalysis.isParamDecl(declaration)
                     && ScopeAnalysis.paramDefault(declaration) != null) {

@@ -52,6 +52,119 @@ public sealed interface Type {
     /** Built-in erased structural marker interface for safe concurrent shared access (BIP043). */
     Simple SYNC = new Simple("Sync", Object.class);
 
+    /**
+     * A discrete integral or character scalar type refined by non-empty, non-full {@link IntBounds}
+     * ({@code BIP047-D9}, {@code BIP047-D10}). Normalized via {@link #bounded(Simple, IntBounds)}
+     * so full bounds collapse to {@code base} ({@link #BYTE}, {@link #SHORT}, {@link #CHAR}, {@link
+     * #INT}, {@link #LONG}).
+     */
+    record BoundedScalar(Simple base, PrimitiveKind kind, IntBounds bounds) implements Type {
+        public BoundedScalar {
+            if (!IntBounds.isDiscreteIntegral(kind)) {
+                throw new IllegalArgumentException("Not a discrete scalar kind: " + kind);
+            }
+            if (bounds == null || bounds.isFull(kind)) {
+                throw new IllegalArgumentException(
+                        "BoundedScalar requires non-null, non-full bounds for "
+                                + kind
+                                + ": "
+                                + bounds);
+            }
+            if (bounds.min() < IntBounds.minValue(kind)
+                    || bounds.max() > IntBounds.maxValue(kind)) {
+                throw new IllegalArgumentException("Bounds " + bounds + " exceed range of " + kind);
+            }
+        }
+
+        @Override
+        public String toString() {
+            return bounds.formatSurface(kind);
+        }
+    }
+
+    /** Returns the unrefined discrete scalar {@link Simple} type for {@code kind}. */
+    static Simple discreteSimpleOfKind(PrimitiveKind kind) {
+        return switch (kind) {
+            case BYTE -> BYTE;
+            case SHORT -> SHORT;
+            case CHAR -> CHAR;
+            case INT -> INT;
+            case LONG -> LONG;
+            default -> throw new IllegalArgumentException("Not a discrete scalar kind: " + kind);
+        };
+    }
+
+    /**
+     * Constructs a normalized bounded scalar over {@code base}: clamps {@code bounds} to {@code
+     * base}'s range, returning {@link #NOTHING} when empty and {@code base} when full.
+     */
+    static Type bounded(Simple base, IntBounds bounds) {
+        PrimitiveKind kind = PrimitiveKind.of(base);
+        if (!IntBounds.isDiscreteIntegral(kind)) {
+            throw new IllegalArgumentException("Not a discrete scalar base: " + base);
+        }
+        IntBounds clamped = IntBounds.meet(bounds, IntBounds.full(kind));
+        if (clamped == null) {
+            return NOTHING;
+        }
+        if (clamped.isFull(kind)) {
+            return base;
+        }
+        return new BoundedScalar(base, kind, clamped);
+    }
+
+    /** Constructs a normalized bounded scalar for {@code kind}. */
+    static Type bounded(PrimitiveKind kind, IntBounds bounds) {
+        return bounded(discreteSimpleOfKind(kind), bounds);
+    }
+
+    /** Strips top-level scalar bounds ({@code int(> 0) -> int}); leaves other types unchanged. */
+    static Type unrefined(Type type) {
+        return type instanceof BoundedScalar bs ? bs.base() : type;
+    }
+
+    /** Whether {@code type} is or recursively contains a {@link BoundedScalar}. */
+    static boolean containsBoundedScalar(Type type) {
+        return type != null && anyMatch(type, BoundedScalar.class::isInstance);
+    }
+
+    /**
+     * Exact {@link IntBounds} of {@code type} when {@code type} is a discrete scalar, a {@link
+     * BoundedScalar}, or a non-null {@link Union} of discrete scalars sharing one base kind;
+     * otherwise {@code null}.
+     */
+    static IntBounds effectiveIntBounds(Type type) {
+        if (type instanceof BoundedScalar bs) {
+            return bs.bounds();
+        }
+        if (type instanceof Simple) {
+            PrimitiveKind kind = PrimitiveKind.of(type);
+            return IntBounds.full(kind);
+        }
+        if (type instanceof Union u && !u.members().isEmpty()) {
+            PrimitiveKind shared = null;
+            IntBounds acc = null;
+            for (Type m : u.members()) {
+                PrimitiveKind mk =
+                        m instanceof BoundedScalar bs
+                                ? bs.kind()
+                                : (m instanceof Simple ? PrimitiveKind.of(m) : PrimitiveKind.NONE);
+                if (!IntBounds.isDiscreteIntegral(mk)) {
+                    return null;
+                }
+                if (shared == null) {
+                    shared = mk;
+                } else if (shared != mk) {
+                    return null;
+                }
+                IntBounds mb = m instanceof BoundedScalar bs ? bs.bounds() : IntBounds.full(mk);
+                acc = acc == null ? mb : IntBounds.join(acc, mb);
+            }
+            return acc;
+        }
+        return null;
+    }
+
     static boolean isParallelMarker(Type type) {
         return type == SEND || type == SYNC;
     }
@@ -85,6 +198,7 @@ public sealed interface Type {
      * -1.
      */
     static int numericRank(Type type) {
+        type = unrefined(type);
         if (type == BYTE) return 0;
         if (type == SHORT) return 1;
         if (type == INT) return 2;
@@ -111,10 +225,12 @@ public sealed interface Type {
     }
 
     static boolean isIntegralScalar(Type type) {
+        type = unrefined(type);
         return type == BYTE || type == SHORT || type == INT || type == LONG;
     }
 
     static boolean isDiscreteRangeElement(Type type) {
+        type = unrefined(type);
         return type == BYTE
                 || type == SHORT
                 || type == INT
@@ -132,10 +248,12 @@ public sealed interface Type {
     }
 
     static boolean isPrimitiveScalar(Type type) {
+        type = unrefined(type);
         return isNumericScalar(type) || type == BOOL || type == CHAR;
     }
 
     static boolean isCoreScalar(Type type) {
+        type = unrefined(type);
         return isNumericScalar(type) || type == BOOL || type == CHAR || type == STRING;
     }
 
@@ -477,6 +595,7 @@ public sealed interface Type {
         private static boolean isSimpleElement(Type t) {
             return switch (t) {
                 case Simple ignored -> true;
+                case BoundedScalar ignored -> true;
                 case TypeVar ignored -> true;
                 case Instance i -> i.typeArguments().isEmpty();
                 case JavaInstance j -> j.typeArguments().isEmpty();
@@ -1446,24 +1565,43 @@ public sealed interface Type {
     private static Set<Type> mergeSameShapeCapabilities(Set<Type> input) {
         List<Type> out = new ArrayList<>(input.size());
         for (Type t : input) {
-            boolean merged = false;
-            for (int i = 0; i < out.size(); i++) {
-                Type existing = out.get(i);
-                Type combined = tryMergeSameShapeCap(existing, t);
-                if (combined != null) {
-                    out.set(i, combined);
-                    merged = true;
-                    break;
+            Type cur = t;
+            boolean mergedAny;
+            do {
+                mergedAny = false;
+                for (int i = 0; i < out.size(); i++) {
+                    Type existing = out.get(i);
+                    Type combined = tryMergeSameShapeCap(existing, cur);
+                    if (combined != null) {
+                        out.remove(i);
+                        cur = combined;
+                        mergedAny = true;
+                        break;
+                    }
                 }
-            }
-            if (!merged) {
-                out.add(t);
-            }
+            } while (mergedAny);
+            out.add(cur);
         }
         return new LinkedHashSet<>(out);
     }
 
     private static Type tryMergeSameShapeCap(Type a, Type b) {
+        if (a instanceof BoundedScalar bsa && b == bsa.base()) {
+            return b;
+        }
+        if (b instanceof BoundedScalar bsb && a == bsb.base()) {
+            return a;
+        }
+        if (a instanceof BoundedScalar bsa
+                && b instanceof BoundedScalar bsb
+                && bsa.base() == bsb.base()) {
+            IntBounds joined = IntBounds.join(bsa.bounds(), bsb.bounds());
+            if (joined.intervalCount()
+                    < bsa.bounds().intervalCount() + bsb.bounds().intervalCount()) {
+                return bounded(bsa.base(), joined);
+            }
+            return null;
+        }
         if (a instanceof JavaInstance ja
                 && b instanceof JavaInstance jb
                 && ja.type() == jb.type()
@@ -1596,6 +1734,7 @@ public sealed interface Type {
             case JavaMethod jm -> anyMatchList(jm.typeArguments(), predicate);
             case ArrayOfFactory af -> af.element() != null && anyMatch(af.element(), predicate);
             case Simple ignored -> false;
+            case BoundedScalar ignored -> false;
             case TypeVar ignored -> false;
             case ClassValue ignored -> false;
             case TypeAlias ignored -> false;

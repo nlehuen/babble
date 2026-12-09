@@ -352,9 +352,10 @@ final class OperatorTypes {
     static Type integralUnaryResult(Type operand) {
         List<Type> results = new ArrayList<>();
         for (Type l : Type.membersOf(operand)) {
+            Type lu = Type.unrefined(l);
             boolean isLong =
-                    l == Type.LONG
-                            || (l instanceof Type.JavaInstance jl && jl.type() == Long.class);
+                    lu == Type.LONG
+                            || (lu instanceof Type.JavaInstance jl && jl.type() == Long.class);
             results.add(isLong ? Type.LONG : Type.INT);
         }
         return Type.union(results);
@@ -373,12 +374,14 @@ final class OperatorTypes {
     static Type integralDivisionResult(Type left, Type right) {
         List<Type> results = new ArrayList<>();
         for (Type l : Type.membersOf(left)) {
+            Type lu = Type.unrefined(l);
             for (Type r : Type.membersOf(right)) {
+                Type ru = Type.unrefined(r);
                 boolean isLong =
-                        l == Type.LONG
-                                || r == Type.LONG
-                                || (l instanceof Type.JavaInstance jl && jl.type() == Long.class)
-                                || (r instanceof Type.JavaInstance jr && jr.type() == Long.class);
+                        lu == Type.LONG
+                                || ru == Type.LONG
+                                || (lu instanceof Type.JavaInstance jl && jl.type() == Long.class)
+                                || (ru instanceof Type.JavaInstance jr && jr.type() == Long.class);
                 results.add(isLong ? Type.LONG : Type.INT);
             }
         }
@@ -421,19 +424,22 @@ final class OperatorTypes {
         if (rl < 0 || rr < 0) {
             return Type.DOUBLE;
         }
+        Type lu = Type.unrefined(l);
+        Type ru = Type.unrefined(r);
         // float / {byte, short, int, float} (either side) stays float; everything else is double.
-        boolean hasFloat = (l == Type.FLOAT || r == Type.FLOAT);
+        boolean hasFloat = (lu == Type.FLOAT || ru == Type.FLOAT);
         boolean hasWide =
-                (l == Type.DOUBLE || r == Type.DOUBLE || l == Type.LONG || r == Type.LONG);
+                (lu == Type.DOUBLE || ru == Type.DOUBLE || lu == Type.LONG || ru == Type.LONG);
         return hasFloat && !hasWide ? Type.FLOAT : Type.DOUBLE;
     }
 
     static Type negateResult(Type operand) {
-        int r = Type.numericRank(operand);
-        if (r < 0) {
-            return Type.DOUBLE;
+        List<Type> results = new ArrayList<>();
+        for (Type m : Type.membersOf(operand)) {
+            int r = Type.numericRank(m);
+            results.add(r < 0 ? Type.DOUBLE : (r <= 2 ? Type.INT : Type.unrefined(m)));
         }
-        return r <= 2 ? Type.INT : operand;
+        return Type.union(results);
     }
 
     static final EffectSet PURE_DET_NOTHROW =

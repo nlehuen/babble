@@ -221,7 +221,9 @@ final class ValueEqualityOverlap {
                     continue;
                 }
                 if (Type.isNumericScalar(am) && Type.isNumericScalar(bm)) {
-                    if (am.equals(bm)) {
+                    // Boxed equality needs the same scalar kind; scalar bounds (BIP047-P6) are
+                    // inferred, so bound-only disjointness stays silent.
+                    if (Type.unrefined(am).equals(Type.unrefined(bm))) {
                         return true;
                     }
                 } else if (overlapsSingleEquality(algebra, am, bm)) {

@@ -29,19 +29,19 @@ assert(ok(joinLR(true)) and ok(joinLR(false)) and ok(joinSub(true)))
 
 ```hir
 ;; hir -O0 fn=joinLR
-fn joinLR (f:bool) -> obj {pure unique}
+fn joinLR (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=joinLR
-fn joinLR (f:bool) -> obj {pure unique}
+fn joinLR (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=joinLR
-fn joinLR (f:bool) -> obj {pure unique}
+fn joinLR (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -56,19 +56,19 @@ assert(ok(joinSup(true)) and ok(joinAmbig(false)) and ok(joinDisj(true)))
 
 ```hir
 ;; hir -O0 fn=joinAmbig
-fn joinAmbig (f:bool) -> obj {pure unique}
+fn joinAmbig (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=joinAmbig
-fn joinAmbig (f:bool) -> obj {pure unique}
+fn joinAmbig (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=joinAmbig
-fn joinAmbig (f:bool) -> obj {pure unique}
+fn joinAmbig (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -109,19 +109,19 @@ assert(ok(implA(true)) and ok(implA(false)) and ok(implB(true)))
 
 ```hir
 ;; hir -O0 fn=implA
-fn implA (f:bool) -> obj {pure unique}
+fn implA (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=implA
-fn implA (f:bool) -> obj {pure unique}
+fn implA (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=implA
-fn implA (f:bool) -> obj {pure unique}
+fn implA (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -135,19 +135,19 @@ assert(ok(unrA(true)) and ok(unrA(false)) and ok(unrB(true)))
 
 ```hir
 ;; hir -O0 fn=unrA
-fn unrA (f:bool) -> obj {pure unique}
+fn unrA (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=unrA
-fn unrA (f:bool) -> obj {pure unique}
+fn unrA (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=unrA
-fn unrA (f:bool) -> obj {pure unique}
+fn unrA (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -161,19 +161,19 @@ assert(ok(acRec(true)) and ok(acIf(false)))
 
 ```hir
 ;; hir -O0 fn=acRec
-fn acRec (f:bool) -> obj {pure unique}
+fn acRec (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=acRec
-fn acRec (f:bool) -> obj {pure unique}
+fn acRec (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=acRec
-fn acRec (f:bool) -> obj {pure unique}
+fn acRec (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -187,19 +187,19 @@ assert(ok(runA(true)) and ok(runB(false)))
 
 ```hir
 ;; hir -O0 fn=runA
-fn runA (f:bool) -> obj {pure unique}
+fn runA (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=runA
-fn runA (f:bool) -> obj {pure unique}
+fn runA (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=runA
-fn runA (f:bool) -> obj {pure unique}
+fn runA (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -217,19 +217,19 @@ assert(ok(mixCh(true)) and ok(mixDisj(false)))
 
 ```hir
 ;; hir -O0 fn=mixCh
-fn mixCh (f:bool) -> obj {pure unique}
+fn mixCh (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=mixCh
-fn mixCh (f:bool) -> obj {pure unique}
+fn mixCh (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=mixCh
-fn mixCh (f:bool) -> obj {pure unique}
+fn mixCh (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -244,19 +244,19 @@ assert(ok(rw(true)) and ok(rw(false)))
 
 ```hir
 ;; hir -O0 fn=rw
-fn rw (f:bool) -> obj {pure unique}
+fn rw (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=rw
-fn rw (f:bool) -> obj {pure unique}
+fn rw (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=rw
-fn rw (f:bool) -> obj {pure unique}
+fn rw (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -272,19 +272,19 @@ assert(ok(bi(true)) and ok(cf(false)))
 
 ```hir
 ;; hir -O0 fn=bi
-fn bi (f:bool) -> obj {pure unique}
+fn bi (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=bi
-fn bi (f:bool) -> obj {pure unique}
+fn bi (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=bi
-fn bi (f:bool) -> obj {pure unique}
+fn bi (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
@@ -298,19 +298,19 @@ assert(ok(ci(true)) and ok(ic(false)))
 
 ```hir
 ;; hir -O0 fn=ci
-fn ci (f:bool) -> obj {pure unique}
+fn ci (f:bool) -> obj {nothrow unique}
   (if var(f) (block (array-new SIZE 0:int)) (block (array-new SIZE 0:int)))
 ```
 
 ```hir
 ;; hir -O1 fn=ci
-fn ci (f:bool) -> obj {pure unique}
+fn ci (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 
 ```hir
 ;; hir -O2 fn=ci
-fn ci (f:bool) -> obj {pure unique}
+fn ci (f:bool) -> obj {nothrow unique}
   (if var(f) (array-new SIZE 0:int) (array-new SIZE 0:int))
 ```
 

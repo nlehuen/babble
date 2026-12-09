@@ -9,6 +9,8 @@ def addInt = fn associative (a: int, b: int): int -> (a + b)
 def addL = fn associative (a: long, b: long): long -> (a + b)
 def addD = fn axiom pure threadsafe associative (a: double, b: double): double -> (a + b)
 def catStr = fn associative (a: string, b: string): string -> (a + b)
+def emptyInt = (fn (n: int) -> (5..<n))(2)
+def emptyLong = (fn (n: long) -> (5L..<n))(2L)
 ```
 
 ## map over ascending, inclusive, descending, and stepped int ranges
@@ -18,7 +20,7 @@ assert(par.map(0..<4, fn (i: int): int -> (i * i)) == list(0, 1, 4, 9))
 assert(par.map(1..3, fn (i: int): int -> (i + 10)) == list(11, 12, 13))
 assert(par.map((1..3).reversed(), fn (i: int): int -> (i)) == list(3, 2, 1))
 assert(par.map((0..6).step(2), fn (i: int): int -> (i)) == list(0, 2, 4, 6))
-assert(par.map(5..<2, fn (i: int): int -> (i)).isEmpty())
+assert(par.map(emptyInt, fn (i: int): int -> (i)).isEmpty())
 ```
 
 ## mapLong over long ranges
@@ -67,7 +69,7 @@ assert(par.filter(a, fn (x: int): bool -> (x >= 10)) == list(10, 20))
 ```babble
 assert(par.reduce(1..10, 0, addInt, threads: 2, chunkSize: 3) == 55)
 assert(par.reduce(list(1, 2, 3), 100, addInt) == 106)
-assert(par.reduce(5..<2, 42, addInt) == 42)
+assert(par.reduce(emptyInt, 42, addInt) == 42)
 def s = par.reduce(0..<5, "S:", fn (i: int): string -> ("" + i), catStr, threads: 2, chunkSize: 1)
 assert(s == "S:01234")
 ```
@@ -215,7 +217,7 @@ assert(par.map(array of int (0), fn (x: int): int -> (x)).isEmpty())
 ```babble
 assert(par.map(array of long (0), fn (x: long): long -> (x)).isEmpty())
 assert(par.map(array of double (0), fn (x: double): double -> (x)).isEmpty())
-assert(par.mapLong(5L..<2L, fn (x: long): long -> (x)).isEmpty())
+assert(par.mapLong(emptyLong, fn (x: long): long -> (x)).isEmpty())
 ```
 
 ## Stepped and reversed ranges for mapLong and filter
@@ -236,7 +238,7 @@ assert(par.reduce((1..3).reversed(), "R:", fn (i: int): string -> ("" + i), catS
 ## Empty inputs for filter on range, list, and reference array
 
 ```babble
-assert(par.filter(5..<2, fn (i: int): bool -> (true)).isEmpty())
+assert(par.filter(emptyInt, fn (i: int): bool -> (true)).isEmpty())
 assert(par.filter(list of int (), fn (x: int): bool -> (true)).isEmpty())
 assert(par.filter((array of string).of(), fn (x: string): bool -> (true)).isEmpty())
 ```
@@ -278,7 +280,7 @@ assert(par.reduce(array of double (0), 5, fn (x: double): int -> (int(x)), addIn
 ## Empty and stepped inputs for forEach on ranges and lists
 
 ```babble
-par.forEach(5..<2, fn (i: int): int -> (i))
+par.forEach(emptyInt, fn (i: int): int -> (i))
 par.forEach((0..4).step(2), fn (i: int): int -> (i), threads: 2)
 par.forEach((1..3).reversed(), fn (i: int): int -> (i), threads: 2)
 par.forEach(list of int (), fn (x: int): int -> (x))

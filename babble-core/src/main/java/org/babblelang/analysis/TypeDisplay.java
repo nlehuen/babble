@@ -218,6 +218,7 @@ final class TypeDisplay {
     private static boolean simple(Type type) {
         return switch (type) {
             case Type.Simple s -> true;
+            case Type.BoundedScalar ignored -> true;
             case Type.TypeVar v -> true;
             case Type.Instance i -> i.typeArguments().isEmpty();
             case Type.CoreCollection c -> c.typeArguments().isEmpty();

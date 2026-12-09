@@ -592,12 +592,14 @@ final class CallableTyper {
 
     void subsumes(
             ParserRuleContext errorSite, ParserRuleContext widenSite, Type actual, Type expected) {
-        if (actual != Type.ERROR
+        Type effActual =
+                StaticScalarBounds.refineForTarget(checker, errorSite, actual, expected, false);
+        if (effActual != Type.ERROR
                 && expected != Type.ERROR
-                && !checker.algebra.assignable(actual, expected)) {
+                && !checker.algebra.assignable(effActual, expected)) {
             reportTypeMismatch(actual, expected, errorSite);
         }
-        coerce(widenSite, actual, expected);
+        coerce(widenSite, effActual, expected);
     }
 
     void subsumesBorrow(ParserRuleContext site, Type actual, Type expected) {
@@ -606,12 +608,14 @@ final class CallableTyper {
 
     void subsumesBorrow(
             ParserRuleContext errorSite, ParserRuleContext widenSite, Type actual, Type expected) {
-        if (actual != Type.ERROR
+        Type effActual =
+                StaticScalarBounds.refineForTarget(checker, errorSite, actual, expected, true);
+        if (effActual != Type.ERROR
                 && expected != Type.ERROR
-                && !checker.algebra.borrowAssignable(actual, expected)) {
+                && !checker.algebra.borrowAssignable(effActual, expected)) {
             reportTypeMismatch(actual, expected, errorSite);
         }
-        coerce(widenSite, actual, expected);
+        coerce(widenSite, effActual, expected);
     }
 
     /**
@@ -1111,14 +1115,24 @@ final class CallableTyper {
     }
 
     void recordInferredDef(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
-        checker.slots.contribute(SlotInference.DEFS, decl, valueType, at);
+        // BIP047-D10: zero-friction widening on unannotated `var` / reassigned bindings.
+        Type slotValue =
+                (ScopeAnalysis.isVar(decl) || checker.isReassigned(decl))
+                        ? Type.unrefined(valueType)
+                        : valueType;
+        checker.slots.contribute(SlotInference.DEFS, decl, slotValue, at);
     }
 
     void recordInferredMember(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
-        checker.slots.contribute(SlotInference.MEMBERS, decl, valueType, at);
+        Type slotValue =
+                (ScopeAnalysis.isVar(decl) || checker.isReassigned(decl))
+                        ? Type.unrefined(valueType)
+                        : valueType;
+        checker.slots.contribute(SlotInference.MEMBERS, decl, slotValue, at);
     }
 
     void recordInferredParam(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
+        valueType = Type.unrefined(valueType);
         if (TypeChecker.isUnresolved(valueType)) {
             return;
         }

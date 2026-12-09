@@ -1955,7 +1955,7 @@ public class TypeCheckerTestCase {
                 "7:10 Not iterable: range of string is not discrete",
                 "8:10 Not an integer: 1.5",
                 "9:10 Not an integer: 1.5",
-                "10:10 Operator +: range of int and int. Parenthesize arithmetic range bounds",
+                "10:10 Operator +: range of int(1..5) and int. Parenthesize arithmetic range bounds",
                 "11:13 No such member: step. Parenthesize the range: (1..10).step(5)");
 
         // Literal-zero divisor warnings

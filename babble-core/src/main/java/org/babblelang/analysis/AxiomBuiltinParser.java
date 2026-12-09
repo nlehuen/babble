@@ -407,6 +407,11 @@ final class AxiomBuiltinParser {
                             }
                             default -> null;
                         };
+                if (base != null && simple.scalarBounds() != null) {
+                    base =
+                            ScalarBoundParser.parseType(
+                                    base, simple.scalarBounds(), simple, errors::report);
+                }
             }
             if (base == null) {
                 Class<?> cls = JavaTypeBridge.loadClass(String.join(".", path));

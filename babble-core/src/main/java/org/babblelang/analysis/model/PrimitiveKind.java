@@ -87,6 +87,7 @@ public enum PrimitiveKind {
     }
 
     public static PrimitiveKind of(Type type) {
+        type = Type.unrefined(type);
         if (type == Type.BYTE) {
             return BYTE;
         }

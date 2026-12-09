@@ -156,9 +156,10 @@ fn sumRevStep (n:int) -> int {nothrow unique}
 ## Inline range contains deforestation and metadata folding
 
 ```babble
+def mkExclInt = fn (a: int, b: int) -> (a..<b)
 def checkRange = fn (x: int): bool -> (
     def inc = (1..10).inclusive()
-    def empty = (10..<5).isEmpty()
+    def empty = mkExclInt(10, 5).isEmpty()
     inc and empty and (3..<20).step(5).contains(x)
 )
 assert(checkRange(3) and checkRange(18) and not checkRange(19) and not checkRange(20))
@@ -168,7 +169,7 @@ assert(checkRange(3) and checkRange(18) and not checkRange(19) and not checkRang
 ;; hir -O0 fn=checkRange
 fn checkRange (x:int) -> bool {nothrow unique}
   (def inc (jcall Range.inclusive (range .. 1:int 10:int)))
-  (def empty (jcall Range.isEmpty (range ..< 10:int 5:int)))
+  (def empty (jcall Range.isEmpty (call-fn mkExclInt 10:int 5:int)))
   (and (and var(inc) var(empty)) (jcall IntRange.containsInt (jcall IntRange.step (range ..< 3:int 20:int) 5:int) var(x)))
 ```
 
@@ -262,13 +263,14 @@ fn bounds () -> bool {nothrow unique}
   true:bool
 ```
 
-## Range isEmpty and stepped long contains folding
+## Int and long range isEmpty and stepped contains folding
 
 ```babble
+def rxi = fn (a: int, b: int) -> (a..<b)
+def rxl = fn (a: long, b: long) -> (a..<b)
 def checkEmpty = fn (x: long): bool -> (
-    def a = not (1..5).isEmpty() and (5..<5).isEmpty() and not (1L..5L).isEmpty() and (5L..<5L).isEmpty()
-    def b = not ('a'..'z').isEmpty() and ('z'..'a').isEmpty() and ('a'..<'a').isEmpty() and (2.0..1.0).isEmpty()
-    a and b and (0L..<100L).step(5L).contains(x)
+    def a = not (1..5).isEmpty() and rxi(5, 5).isEmpty() and not (1L..5L).isEmpty() and rxl(5L, 5L).isEmpty()
+    a and (0L..<100L).step(5L).contains(x)
 )
 assert(checkEmpty(15L) and not checkEmpty(14L))
 ```
@@ -276,9 +278,8 @@ assert(checkEmpty(15L) and not checkEmpty(14L))
 ```hir
 ;; hir -O0 fn=checkEmpty
 fn checkEmpty (x:long) -> bool {nothrow unique}
-  (def a (and (and (and (not (jcall Range.isEmpty (range .. 1:int 5:int))) (jcall Range.isEmpty (range ..< 5:int 5:int))) (not (jcall Range.isEmpty (range .. 1:long 5:long)))) (jcall Range.isEmpty (range ..< 5:long 5:long))))
-  (def b (and (and (and (not (jcall Range.isEmpty (range .. 'a' 'z'))) (jcall Range.isEmpty (range .. 'z' 'a'))) (jcall Range.isEmpty (range ..< 'a' 'a'))) (jcall Range.isEmpty (range .. 2.0:double 1.0:double))))
-  (and (and var(a) var(b)) (jcall LongRange.containsLong (jcall LongRange.step (range ..< 0:long 100:long) 5:long) var(x)))
+  (def a (and (and (and (not (jcall Range.isEmpty (range .. 1:int 5:int))) (jcall Range.isEmpty (call-fn rxi 5:int 5:int))) (not (jcall Range.isEmpty (range .. 1:long 5:long)))) (jcall Range.isEmpty (call-fn rxl 5:long 5:long))))
+  (and var(a) (jcall LongRange.containsLong (jcall LongRange.step (range ..< 0:long 100:long) 5:long) var(x)))
 ```
 
 ```hir
@@ -291,6 +292,35 @@ fn checkEmpty (x:long) -> bool {nothrow unique}
 ;; hir -O2 fn=checkEmpty
 fn checkEmpty (x:long) -> bool {nothrow unique}
   (and (and (<=:bool 0:long var(x)) (<:bool var(x) 100:long)) (==:bool (mod:long var(x) 5:long) 0:long))
+```
+
+## Char and double range isEmpty folding
+
+```babble
+def ric = fn (a: char, b: char) -> (a..b)
+def rxc = fn (a: char, b: char) -> (a..<b)
+def checkCharDoubleEmpty = fn (): bool -> (
+    not ('a'..'z').isEmpty() and ric('z', 'a').isEmpty() and rxc('a', 'a').isEmpty() and (2.0..1.0).isEmpty()
+)
+assert(checkCharDoubleEmpty())
+```
+
+```hir
+;; hir -O0 fn=checkCharDoubleEmpty
+fn checkCharDoubleEmpty () -> bool {nothrow unique}
+  (and (and (and (not (jcall Range.isEmpty (range .. 'a' 'z'))) (jcall Range.isEmpty (call-fn ric 'z' 'a'))) (jcall Range.isEmpty (call-fn rxc 'a' 'a'))) (jcall Range.isEmpty (range .. 2.0:double 1.0:double)))
+```
+
+```hir
+;; hir -O1 fn=checkCharDoubleEmpty
+fn checkCharDoubleEmpty () -> bool {nothrow unique}
+  true:bool
+```
+
+```hir
+;; hir -O2 fn=checkCharDoubleEmpty
+fn checkCharDoubleEmpty () -> bool {nothrow unique}
+  true:bool
 ```
 
 ## Long floored division folding and same-leaf if collapse

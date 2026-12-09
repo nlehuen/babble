@@ -163,7 +163,13 @@ final class CollectionEffectAnalyzer {
             List<TypedExpr.CallArg> paramsList,
             TypedExpr[] argExprs,
             ValueRef[] argRefs) {
-        EffectSet eff = ALLOC_THROWING;
+        EffectSet eff =
+                paramsList.size() == 1
+                                && paramsList.get(0).namedParam() == null
+                                && EffectEscapeRules.isNonNegativeIntegerExpr(
+                                        argExprs[0], w.effectiveType(argExprs[0]))
+                        ? ALLOC_NOTHROW
+                        : ALLOC_THROWING;
         boolean terminating = true;
         CallContract.SlotMode[] modes = new CallContract.SlotMode[paramsList.size()];
         List<CallTransfer.CallArg> callArgs = new ArrayList<>(paramsList.size());
@@ -1188,6 +1194,7 @@ final class CollectionEffectAnalyzer {
     }
 
     private static Class<?> rangeRuntimeClass(Type elemType) {
+        elemType = Type.unrefined(elemType);
         if (elemType == Type.BYTE || elemType == Type.SHORT || elemType == Type.INT) {
             return org.babblelang.runtime.jvm.IntRange.class;
         }

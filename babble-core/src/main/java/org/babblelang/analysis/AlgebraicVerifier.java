@@ -42,16 +42,36 @@ final class AlgebraicVerifier {
         PrimitiveKind kind();
     }
 
-    record Param(int index, Type type, PrimitiveKind kind) implements Term {}
+    record Param(int index, Type type, PrimitiveKind kind) implements Term {
+        Param {
+            type = Type.unrefined(type);
+        }
+    }
 
-    record Const(Object value, Type type, PrimitiveKind kind) implements Term {}
+    record Const(Object value, Type type, PrimitiveKind kind) implements Term {
+        Const {
+            type = Type.unrefined(type);
+        }
+    }
 
-    record Opaque(String id, Type type, PrimitiveKind kind) implements Term {}
+    record Opaque(String id, Type type, PrimitiveKind kind) implements Term {
+        Opaque {
+            type = Type.unrefined(type);
+        }
+    }
 
-    record Unary(ENode.Op op, Term operand, Type type, PrimitiveKind kind) implements Term {}
+    record Unary(ENode.Op op, Term operand, Type type, PrimitiveKind kind) implements Term {
+        Unary {
+            type = Type.unrefined(type);
+        }
+    }
 
     record Binary(ENode.Op op, Term left, Term right, Type type, PrimitiveKind kind)
-            implements Term {}
+            implements Term {
+        Binary {
+            type = Type.unrefined(type);
+        }
+    }
 
     record Call(
             String symbol,
@@ -62,6 +82,10 @@ final class AlgebraicVerifier {
             PrimitiveKind kind,
             boolean hasReceiver)
             implements Term {
+
+        Call {
+            type = Type.unrefined(type);
+        }
 
         int firstParamIndex() {
             return hasReceiver ? 1 : 0;
@@ -104,9 +128,18 @@ final class AlgebraicVerifier {
     }
 
     record Ite(Term cond, Term thenBranch, Term elseBranch, Type type, PrimitiveKind kind)
-            implements Term {}
+            implements Term {
+        Ite {
+            type = Type.unrefined(type);
+        }
+    }
 
-    record Cast(Term operand, Type srcType, Type type, PrimitiveKind kind) implements Term {}
+    record Cast(Term operand, Type srcType, Type type, PrimitiveKind kind) implements Term {
+        Cast {
+            srcType = Type.unrefined(srcType);
+            type = Type.unrefined(type);
+        }
+    }
 
     record Ctor(String symbol, List<Term> args, boolean injectiveValueCtor, Type type)
             implements Term {
@@ -204,6 +237,7 @@ final class AlgebraicVerifier {
     }
 
     static boolean isOrderedType(Type t) {
+        t = Type.unrefined(t);
         if (t == Type.ERROR) {
             return true;
         }
@@ -220,15 +254,7 @@ final class AlgebraicVerifier {
         if (type == null) {
             return PrimitiveKind.NONE;
         }
-        if (type == Type.BYTE) return PrimitiveKind.BYTE;
-        if (type == Type.SHORT) return PrimitiveKind.SHORT;
-        if (type == Type.INT) return PrimitiveKind.INT;
-        if (type == Type.LONG) return PrimitiveKind.LONG;
-        if (type == Type.FLOAT) return PrimitiveKind.FLOAT;
-        if (type == Type.DOUBLE) return PrimitiveKind.DOUBLE;
-        if (type == Type.BOOL) return PrimitiveKind.BOOL;
-        if (type == Type.CHAR) return PrimitiveKind.CHAR;
-        return PrimitiveKind.NONE;
+        return PrimitiveKind.of(type);
     }
 
     // ---------------------------------------------------------------- pure verification (E-graph +
@@ -912,6 +938,7 @@ final class AlgebraicVerifier {
     }
 
     private static boolean isLosslessToStringType(Type type) {
+        type = Type.unrefined(type);
         return type == Type.STRING
                 || type == Type.BYTE
                 || type == Type.SHORT
@@ -922,6 +949,8 @@ final class AlgebraicVerifier {
     }
 
     private static boolean isMonotoneNumericWidening(Type src, Type dst) {
+        src = Type.unrefined(src);
+        dst = Type.unrefined(dst);
         if (src == Type.CHAR) {
             return Type.isNumericScalar(dst) && Type.numericRank(dst) >= 2;
         }
@@ -931,6 +960,8 @@ final class AlgebraicVerifier {
     }
 
     private static boolean isLosslessWidening(Type src, Type dst) {
+        src = Type.unrefined(src);
+        dst = Type.unrefined(dst);
         if (src == Type.CHAR) {
             return Type.isNumericScalar(dst) && Type.numericRank(dst) >= 2;
         }

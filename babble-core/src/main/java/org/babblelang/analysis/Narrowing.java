@@ -72,6 +72,18 @@ final class Narrowing {
     }
 
     Type preferMoreSpecific(Type a, Type b) {
+        if (Type.unrefined(a) == Type.unrefined(b)
+                && Type.unrefined(a) instanceof Type.Simple simpleBase) {
+            org.babblelang.analysis.model.IntBounds ba = Type.effectiveIntBounds(a);
+            org.babblelang.analysis.model.IntBounds bb = Type.effectiveIntBounds(b);
+            if (ba != null && bb != null) {
+                org.babblelang.analysis.model.IntBounds met =
+                        org.babblelang.analysis.model.IntBounds.meet(ba, bb);
+                if (met != null) {
+                    return Type.bounded(simpleBase, met);
+                }
+            }
+        }
         return checker.algebra.runtimeSubtype(a, b) && !checker.algebra.runtimeSubtype(b, a)
                 ? a
                 : b;
@@ -120,7 +132,28 @@ final class Narrowing {
                     }
                 }
             }
-            return TypeEnv.Refinement.EMPTY;
+            return StaticScalarBounds.extractComparisonRefinement(checker, opCtx);
+        }
+        if (expr instanceof BabbleParser.BinaryOpContext opCtx) {
+            return StaticScalarBounds.extractComparisonRefinement(checker, opCtx);
+        }
+        if (expr instanceof BabbleParser.InExpressionContext inCtx) {
+            TypeEnv.Refinement ref =
+                    StaticScalarBounds.extractRangeMembershipRefinement(
+                            checker, inCtx.left, inCtx.right);
+            return inCtx.negated != null ? ref.invert() : ref;
+        }
+        if (expr instanceof BabbleParser.CallContext callCtx
+                && callCtx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
+                && sel.nonOrExpr() != null
+                && sel.safe == null
+                && "contains".equals(ScopeAnalysis.selectorName(sel))
+                && callCtx.callParameters().callParameter().size() == 1
+                && callCtx.callParameters().callParameter(0).spread == null) {
+            return StaticScalarBounds.extractRangeMembershipRefinement(
+                    checker,
+                    callCtx.callParameters().callParameter(0).expression(),
+                    sel.nonOrExpr());
         }
         if (expr instanceof BabbleParser.IsExpressionContext isCtx) {
             ParserRuleContext decl = narrowableDeclaration(isCtx.left);

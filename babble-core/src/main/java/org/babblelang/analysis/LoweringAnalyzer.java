@@ -901,6 +901,11 @@ final class LoweringAnalyzer {
 
     /** How the runtime checks a type ({@code Types}), or null when it needs no check. */
     static String descriptor(Type type) {
+        if (type instanceof Type.BoundedScalar bs) {
+            // Upgraded to "bounded|..." in BIP047-P7 across Interpreter, JVM, Wasm, and
+            // babblebabble.
+            return bs.base() + "|" + bs + "|";
+        }
         if (Type.isCoreScalar(type) || type == Type.NULL || type == Type.ANY) {
             return type + "|" + type + "|";
         }

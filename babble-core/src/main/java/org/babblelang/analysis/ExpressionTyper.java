@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
@@ -163,6 +164,20 @@ final class ExpressionTyper {
             elseEnv = baseEnv;
         }
         checker.walk.env = TypeEnv.joinBranches(baseEnv, thenEnv, elseEnv, checker.algebra);
+        if (thenType == Type.NOTHING && elseType != Type.NOTHING) {
+            Set<ParserRuleContext> assigned =
+                    otherwise != null ? checker.narrowing.assignedLocals(otherwise) : Set.of();
+            checker.walk.env =
+                    checker.walk.env.apply(
+                            StaticScalarBounds.filterScalarRefinements(
+                                    refinement.whenFalse(), assigned));
+        } else if (elseType == Type.NOTHING && thenType != Type.NOTHING) {
+            Set<ParserRuleContext> assigned = checker.narrowing.assignedLocals(ctx.thenBlock);
+            checker.walk.env =
+                    checker.walk.env.apply(
+                            StaticScalarBounds.filterScalarRefinements(
+                                    refinement.whenTrue(), assigned));
+        }
 
         boolean used = role.isUsed();
         if (expected != null && expected != Type.ERROR && used) {
@@ -773,7 +788,7 @@ final class ExpressionTyper {
                 }
             }
         }
-        return result;
+        return StaticScalarBounds.refineRangeStepCall(checker, ctx, result);
     }
 
     private boolean isUnshadowedImport(ParserRuleContext expression) {
@@ -1033,14 +1048,13 @@ final class ExpressionTyper {
         }
         if (Type.isNumericScalar(left) && Type.isNumericScalar(right)) {
             int rank = Math.max(Type.numericRank(left), Type.numericRank(right));
-            Type elem = Type.numericOfRank(rank);
+            Type.Simple elem = Type.numericOfRank(rank);
             checker.coerce(ctx.left, left, elem);
             checker.coerce(ctx.right, right, elem);
-            return new Type.JavaInstance(org.babblelang.runtime.jvm.Range.class, List.of(elem));
+            return StaticScalarBounds.refineDiscreteRangeType(checker, ctx, elem);
         }
-        if (left == Type.CHAR && right == Type.CHAR) {
-            return new Type.JavaInstance(
-                    org.babblelang.runtime.jvm.Range.class, List.of(Type.CHAR));
+        if (Type.unrefined(left) == Type.CHAR && Type.unrefined(right) == Type.CHAR) {
+            return StaticScalarBounds.refineDiscreteRangeType(checker, ctx, Type.CHAR);
         }
         if (left instanceof Type.Instance li
                 && right instanceof Type.Instance ri
@@ -1193,7 +1207,8 @@ final class ExpressionTyper {
         TypeEnv.Refinement leftRef = checker.narrowing.extractRefinement(ctx.left);
         Map<ParserRuleContext, Type> rightGuard =
                 ctx.op.getType() == BabbleLexer.AND ? leftRef.whenTrue() : leftRef.whenFalse();
-        if (!rightGuard.isEmpty() && checker.inFile(ctx)) {
+        if (!StaticScalarBounds.isBoundsOnlyRefinement(checker, rightGuard, saved)
+                && checker.inFile(ctx)) {
             checker.pass.analysis.lowering().markLogicRightNarrowed(ctx);
         }
         checker.walk.env = saved.apply(rightGuard);
@@ -1513,7 +1528,7 @@ final class ExpressionTyper {
         if (expected == null || expected == Type.ERROR) {
             return null;
         }
-        Type base = Type.withoutNull(expected);
+        Type base = Type.unrefined(Type.withoutNull(expected));
         return Type.isNumericScalar(base) ? base : null;
     }
 

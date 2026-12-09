@@ -1620,7 +1620,7 @@ final class CallSolver {
     }
 
     private static boolean isIntOrDouble(Type type) {
-        Type base = Type.withoutNull(type);
+        Type base = Type.unrefined(Type.withoutNull(type));
         return base == Type.INT || base == Type.DOUBLE;
     }
 

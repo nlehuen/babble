@@ -205,6 +205,69 @@ final class JavaNullability {
     }
 
     /**
+     * Scalar return {@link org.babblelang.analysis.model.IntBounds} of {@code method} from local or
+     * curated axioms ({@code BIP047}), or {@code null}.
+     */
+    static org.babblelang.analysis.model.IntBounds returnScalarBounds(
+            Method method, org.babblelang.analysis.model.PrimitiveKind returnKind) {
+        if (method == null
+                || !org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(returnKind)) {
+            return null;
+        }
+        AxiomData.AxiomTable local = LOCAL_AXIOMS.get();
+        if (local != null && !local.isEmpty()) {
+            AxiomData.MemberAxiom ax =
+                    AxiomData.lookupMethod(
+                            method.getDeclaringClass(),
+                            method.getName(),
+                            method,
+                            local::directMembers);
+            if (ax != null) {
+                org.babblelang.analysis.model.IntBounds b = ax.effectiveReturnBounds(returnKind);
+                if (b != null) {
+                    return b;
+                }
+            }
+        }
+        // Only refine surface Layer 2 return types when an axiom explicitly wrote `int(...)`
+        // (surface scalarBounds), OR for final/static methods with `nonneg`/`positive`/`nonzero`.
+        return BuiltinAxioms.current().returnBounds(method, returnKind);
+    }
+
+    /**
+     * Scalar parameter {@link org.babblelang.analysis.model.IntBounds} of {@code exec}'s parameter
+     * {@code index} from local or curated axioms ({@code BIP047}), or {@code null}.
+     */
+    static org.babblelang.analysis.model.IntBounds parameterScalarBounds(
+            Executable exec, int index, org.babblelang.analysis.model.PrimitiveKind paramKind) {
+        if (exec == null
+                || index < 0
+                || index >= exec.getParameterCount()
+                || !org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(paramKind)) {
+            return null;
+        }
+        AxiomData.AxiomTable local = LOCAL_AXIOMS.get();
+        if (local != null && !local.isEmpty()) {
+            AxiomData.MemberAxiom ax =
+                    exec instanceof Method m
+                            ? AxiomData.lookupMethod(
+                                    m.getDeclaringClass(), m.getName(), m, local::directMembers)
+                            : exec instanceof Constructor<?> c
+                                    ? AxiomData.lookupConstructor(
+                                            c.getDeclaringClass(), c, local::directMembers)
+                                    : null;
+            if (ax != null && ax.hasSignature() && index < ax.paramScalarBounds().length) {
+                org.babblelang.analysis.model.IntBounds raw = ax.paramScalarBounds()[index];
+                if (raw != null) {
+                    return org.babblelang.analysis.model.IntBounds.meet(
+                            raw, org.babblelang.analysis.model.IntBounds.full(paramKind));
+                }
+            }
+        }
+        return BuiltinAxioms.current().parameterScalarBounds(exec, index, paramKind);
+    }
+
+    /**
      * Nullness of a Java field's value (static-final constant inspection / annotations /
      * {@code @NullMarked}).
      */

@@ -1014,7 +1014,7 @@ final class TypeAnnotations {
             BabbleParser.SimpleTypeContext simple, ScopeNode scope, boolean allowRaw) {
         Type result = simpleType(simple, scope, allowRaw);
         if (result == null) {
-            checker.warn("Unknown type: " + simple.typeName().getText(), simple);
+            checker.warn("Unknown type: " + ScopeAnalysis.simpleTypeNameText(simple), simple);
             return Type.ERROR;
         }
         if (result == Type.ERROR) {
@@ -1259,7 +1259,7 @@ final class TypeAnnotations {
             }
         }
         Object resolved =
-                type.typeName().coreTypeKeyword() != null
+                ScopeAnalysis.isCoreTypeKeyword(type)
                         ? null
                         : TypeChecker.resolveName(null, path.get(0), scope);
         if (path.size() == 1 && resolved == null) {
@@ -1330,6 +1330,10 @@ final class TypeAnnotations {
                                 + simpleTypeArgCount(type),
                         type);
                 return Type.ERROR;
+            }
+            if (type.scalarBounds() != null) {
+                return ScalarBoundParser.parseType(
+                        builtin, type.scalarBounds(), type, checker::warn);
             }
             return builtin;
         }
@@ -1428,7 +1432,7 @@ final class TypeAnnotations {
 
     private Type.TypeAlias resolveTypeAlias(
             BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
-        if (simple == null || simple.typeName().coreTypeKeyword() != null) {
+        if (simple == null || ScopeAnalysis.isCoreTypeKeyword(simple)) {
             return null;
         }
         List<String> path = ScopeAnalysis.simpleTypePath(simple);

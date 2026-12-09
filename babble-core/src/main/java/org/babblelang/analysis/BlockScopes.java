@@ -1859,7 +1859,7 @@ public final class BlockScopes extends BabbleBaseVisitor<Void> {
 
     @Override
     public Void visitSimpleType(BabbleParser.SimpleTypeContext ctx) {
-        if (ctx.typeName() != null && ctx.typeName().coreTypeKeyword() == null) {
+        if (!ScopeAnalysis.isCoreTypeKeyword(ctx)) {
             List<String> path = ScopeAnalysis.simpleTypePath(ctx);
             if (path.size() == 1 && isPreludeAtomType(path.get(0)) && !scopes.isEmpty()) {
                 preludeAtomRefs.add(

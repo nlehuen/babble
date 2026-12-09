@@ -670,11 +670,11 @@ public class IntBoundsTestCase {
         assertNull(BuiltinAxioms.EMPTY.returnBounds(sbLen, PrimitiveKind.INT));
         assertNull(BuiltinAxioms.EMPTY.returnBounds(intRangeStep, PrimitiveKind.INT));
 
-        // AxiomDumper emits canonical `nonneg` and `positive` keywords.
+        // AxiomDumper emits canonical surface `int(>= 0)` and `nonneg`/`positive` keywords.
         String strDump = AxiomDumper.dumpClass(String.class, BuiltinAxioms.standard());
         assertTrue(
-                strDump.contains("def length: fn nothrow foldable nonneg (): int"),
-                "Expected nonneg on String.length:\n" + strDump);
+                strDump.contains("def length: fn nothrow foldable (): int(>= 0)"),
+                "Expected int(>= 0) on String.length:\n" + strDump);
         String rangeDump =
                 AxiomDumper.dumpClass(
                         org.babblelang.runtime.jvm.IntRange.class, BuiltinAxioms.standard());

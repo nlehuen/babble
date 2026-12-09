@@ -243,8 +243,26 @@ final class MatchTyper {
                             hasElse,
                             checker.algebra,
                             this::recordFieldTypesForExhaustiveness);
+            // Inferred scalar bounds (loop variables, narrowing) are not written by the user, so
+            // arms or an else made dead only by those bounds stay silent (BIP047-D4); -O2 CVRP
+            // prunes them instead.
+            // Interval reasoning over relational/range patterns is new too, so it only ever
+            // relaxes the else requirement; it never makes an else or an arm "redundant".
+            boolean intervalArms =
+                    exArms.stream()
+                            .anyMatch(a ->
+                                    a.pattern() instanceof MatchExhaustiveness.Pat.DiscreteBounds);
+            MatchExhaustiveness.Result rawRes =
+                    Type.containsBoundedScalar(scrutineeType) || intervalArms
+                            ? MatchExhaustiveness.check(
+                                    unrefinedMembers(scrutineeType),
+                                    withoutIntervalArms(exArms),
+                                    hasElse,
+                                    checker.algebra,
+                                    this::recordFieldTypesForExhaustiveness)
+                            : res;
             for (int idx : res.unreachableArms()) {
-                if (!armHadError[idx]) {
+                if (!armHadError[idx] && rawRes.unreachableArms().contains(idx)) {
                     checker.warn(
                             "Unreachable case: already matched by earlier case", clauses.get(idx));
                 }
@@ -256,7 +274,7 @@ final class MatchTyper {
                                     ? "Non-exhaustive match: missing " + res.missingWitness()
                                     : "Non-exhaustive match: add an else branch";
                     checker.warn(msg, ctx);
-                } else if (res.redundantElse()) {
+                } else if (res.redundantElse() && rawRes.redundantElse()) {
                     checker.analysisWarn(
                             "Redundant else: match is already exhaustive", ctx.elseClause());
                 }
@@ -396,6 +414,10 @@ final class MatchTyper {
                 Type subtracted = Type.withoutNull(remaining);
                 return new PatternTyping(Type.NULL, subtracted);
             }
+            PatternTyping scalarNarrowed = narrowDiscreteConstPattern(domain, remaining, constant);
+            if (scalarNarrowed != null) {
+                return scalarNarrowed;
+            }
         }
         Type narrowBase = remaining != Type.NOTHING ? remaining : domain;
         Type matched =
@@ -414,6 +436,7 @@ final class MatchTyper {
      * like {@code ArrayList.equals(LinkedList)}).
      */
     private static boolean isExactRuntimeEqualityType(Type patType) {
+        patType = Type.unrefined(patType);
         return patType == Type.BOOL
                 || patType == Type.STRING
                 || patType == Type.CHAR
@@ -538,7 +561,9 @@ final class MatchTyper {
             checker.coerce(r.left, loType, promoted);
             checker.coerce(r.right, hiType, promoted);
             elemKind = PrimitiveKind.of(promoted);
-        } else if (nonNullRem == Type.CHAR && loType == Type.CHAR && hiType == Type.CHAR) {
+        } else if (Type.unrefined(nonNullRem) == Type.CHAR
+                && Type.unrefined(loType) == Type.CHAR
+                && Type.unrefined(hiType) == Type.CHAR) {
             elemKind = PrimitiveKind.CHAR;
         } else if (nonNullRem == Type.STRING) {
             stringElem = true;
@@ -552,7 +577,7 @@ final class MatchTyper {
                 checker.warn("Not an integer: " + extracted.step().getText(), extracted.step());
                 return new PatternTyping(Type.ERROR, remaining);
             }
-            if (enumTypeId != null && stepType == Type.LONG) {
+            if (enumTypeId != null && Type.unrefined(stepType) == Type.LONG) {
                 checker.warn("Enum range step must be int, got long", extracted.step());
                 return new PatternTyping(Type.ERROR, remaining);
             }
@@ -578,6 +603,11 @@ final class MatchTyper {
             }
         }
         rangePatterns.put(vp, rps);
+        PatternTyping rangeScalar =
+                narrowDiscreteRangePattern(vp, domain, remaining, nonNullRem, rps);
+        if (rangeScalar != null) {
+            return rangeScalar;
+        }
         return new PatternTyping(nonNullRem, remaining);
     }
 
@@ -599,7 +629,9 @@ final class MatchTyper {
                 return new PatternTyping(Type.ERROR, remaining);
             }
             relationalKinds.put(rp, PrimitiveKind.of(active));
-            return new PatternTyping(active, remaining);
+            PatternTyping relScalar =
+                    narrowDiscreteRelationalPattern(rp, opType, domain, remaining, active);
+            return relScalar != null ? relScalar : new PatternTyping(active, remaining);
         }
         Type nonNullActive = Type.withoutNull(active);
         if (nonNullActive == Type.NOTHING
@@ -626,7 +658,9 @@ final class MatchTyper {
             }
         }
         relationalKinds.put(rp, PrimitiveKind.of(active));
-        return new PatternTyping(nonNullActive, remaining);
+        PatternTyping relScalar =
+                narrowDiscreteRelationalPattern(rp, opType, domain, remaining, nonNullActive);
+        return relScalar != null ? relScalar : new PatternTyping(nonNullActive, remaining);
     }
 
     // ---------------------------------------------------------------- membership (`in`) patterns
@@ -642,9 +676,13 @@ final class MatchTyper {
         if (ok == null) {
             return new PatternTyping(remaining, remaining);
         }
-        return ok
-                ? new PatternTyping(remaining != Type.NOTHING ? remaining : domain, remaining)
-                : new PatternTyping(Type.ERROR, remaining);
+        if (!ok) {
+            return new PatternTyping(Type.ERROR, remaining);
+        }
+        PatternTyping memScalar = narrowDiscreteMembershipPattern(mp, remaining, domain);
+        return memScalar != null
+                ? memScalar
+                : new PatternTyping(remaining != Type.NOTHING ? remaining : domain, remaining);
     }
 
     /**
@@ -923,7 +961,7 @@ final class MatchTyper {
     }
 
     private boolean checkSingleSimpleType(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
-        String name = simple.typeName().getText();
+        String name = ScopeAnalysis.simpleTypeNameText(simple);
         if ("void".equals(name)) {
             checker.warn("Type error: cannot test 'is void'", simple);
             return false;
@@ -968,10 +1006,11 @@ final class MatchTyper {
     private void recordBuiltinIfSimple(
             ParserRuleContext owner, BabbleParser.SimpleTypeContext simple) {
         if (simple != null
-                && simple.typeName().coreTypeKeyword() != null
+                && ScopeAnalysis.isCoreTypeKeyword(simple)
+                && simple.scalarBounds() == null
                 && (simple.nullMod == null || simple.nullMod.getType() != BabbleLexer.QUESTION)
                 && simple.OF() == null) {
-            patternBuiltins.put(owner, simple.typeName().getText());
+            patternBuiltins.put(owner, ScopeAnalysis.simpleTypeNameText(simple));
         }
     }
 
@@ -981,7 +1020,7 @@ final class MatchTyper {
         if (remaining == null || remaining == Type.ERROR || remaining == Type.NOTHING) {
             return null;
         }
-        Type base = Type.withoutNull(remaining);
+        Type base = Type.unrefined(Type.withoutNull(remaining));
         return Type.isNumericScalar(base) ? base : null;
     }
 
@@ -1245,8 +1284,7 @@ final class MatchTyper {
                 yield MatchExhaustiveness.Pat.Opaque.INSTANCE;
             }
             case BabbleParser.RelationalPatternContext rp -> toExhaustivenessRelational(rp);
-            case BabbleParser.MembershipPatternContext ignored ->
-                    MatchExhaustiveness.Pat.Opaque.INSTANCE;
+            case BabbleParser.MembershipPatternContext mp -> toExhaustivenessMembership(mp);
             case BabbleParser.TypeOrDestructurePatternContext tp ->
                     toExhaustivenessTypedOrDestructure(tp, tp.patternArgs());
             case BabbleParser.BindingPatternContext bp -> {
@@ -1387,19 +1425,312 @@ final class MatchTyper {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
         LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs, rhsType);
-        if (rhsConst == null || !rhsConst.isBabbleEnum()) {
+        if (rhsConst != null && rhsConst.isBabbleEnum()) {
+            TypeDescriptor ed = resolveBabbleEnumDescriptor(rp.rhs, rhsConst.babbleEnumTypeId());
+            if (ed == null || ed.enumConstants.isEmpty()) {
+                return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+            }
+            List<Integer> ords =
+                    enumRelationalOrdinals(
+                            rp.op.getType(), rhsConst.babbleEnumOrdinal(), ed.enumConstants.size());
+            return ords.isEmpty()
+                    ? MatchExhaustiveness.Pat.Opaque.INSTANCE
+                    : enumOrdinalsToPat(ed, ords);
+        }
+        MatchExhaustiveness.Pat discrete = discreteRelationalPat(rp);
+        return discrete != null ? discrete : MatchExhaustiveness.Pat.Opaque.INSTANCE;
+    }
+
+    private MatchExhaustiveness.Pat discreteRelationalPat(
+            BabbleParser.RelationalPatternContext rp) {
+        PrimitiveKind sk = relationalKinds.get(rp);
+        Type rhsType = checker.walk.types.get(rp.rhs);
+        PrimitiveKind kind =
+                org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(sk)
+                        ? sk
+                        : (rhsType != null ? PrimitiveKind.of(rhsType) : PrimitiveKind.NONE);
+        if (!org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(kind)) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds rhsB =
+                StaticScalarBounds.evalBounds(checker, rp.rhs, kind);
+        if (rhsB == null || !rhsB.isConstant()) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(rp.op.getType());
+        if (cmpOp == null) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds matched =
+                org.babblelang.analysis.model.IntBounds.refineLeft(
+                        cmpOp,
+                        org.babblelang.analysis.model.IntBounds.full(kind),
+                        rhsB,
+                        true,
+                        kind);
+        if (matched == null) {
+            // Empty relational pattern (e.g. `< -2147483648` on int): match nothing via empty
+            // range.
+            return new MatchExhaustiveness.Pat.ConstRange(
+                    1L, 0L, true, 1L, kind == PrimitiveKind.CHAR, false, 0, 0);
+        }
+        return new MatchExhaustiveness.Pat.DiscreteBounds(kind, matched);
+    }
+
+    private MatchExhaustiveness.Pat toExhaustivenessMembership(
+            BabbleParser.MembershipPatternContext mp) {
+        Type ct = checker.walk.types.get(mp.container);
+        Type rangeElem = ct != null ? Type.rangeElement(ct) : null;
+        if (rangeElem == null) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
-        TypeDescriptor ed = resolveBabbleEnumDescriptor(rp.rhs, rhsConst.babbleEnumTypeId());
-        if (ed == null || ed.enumConstants.isEmpty()) {
+        PrimitiveKind kind = PrimitiveKind.of(rangeElem);
+        if (!org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(kind)) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
-        List<Integer> ords =
-                enumRelationalOrdinals(
-                        rp.op.getType(), rhsConst.babbleEnumOrdinal(), ed.enumConstants.size());
-        return ords.isEmpty()
-                ? MatchExhaustiveness.Pat.Opaque.INSTANCE
-                : enumOrdinalsToPat(ed, ords);
+        long[] exact = StaticScalarBounds.exactUnsteppedRange(checker, mp.container, kind);
+        if (exact != null) {
+            return new MatchExhaustiveness.Pat.ConstRange(
+                    exact[0], exact[1], true, 1L, kind == PrimitiveKind.CHAR, false, 0, 0);
+        }
+        return MatchExhaustiveness.Pat.Opaque.INSTANCE;
+    }
+
+    private static org.babblelang.analysis.model.IntBounds.CmpOp relationalCmpOp(int opType) {
+        return switch (opType) {
+            case BabbleLexer.LT -> org.babblelang.analysis.model.IntBounds.CmpOp.LT;
+            case BabbleLexer.LTE -> org.babblelang.analysis.model.IntBounds.CmpOp.LTE;
+            case BabbleLexer.GT -> org.babblelang.analysis.model.IntBounds.CmpOp.GT;
+            case BabbleLexer.GTE -> org.babblelang.analysis.model.IntBounds.CmpOp.GTE;
+            case BabbleLexer.EQ -> org.babblelang.analysis.model.IntBounds.CmpOp.EQ;
+            case BabbleLexer.NEQ -> org.babblelang.analysis.model.IntBounds.CmpOp.NEQ;
+            default -> null;
+        };
+    }
+
+    private static List<MatchExhaustiveness.Arm> withoutIntervalArms(
+            List<MatchExhaustiveness.Arm> arms) {
+        List<MatchExhaustiveness.Arm> out = new ArrayList<>(arms.size());
+        for (MatchExhaustiveness.Arm a : arms) {
+            out.add(
+                    a.pattern() instanceof MatchExhaustiveness.Pat.DiscreteBounds
+                            ? new MatchExhaustiveness.Arm(
+                                    MatchExhaustiveness.Pat.Opaque.INSTANCE, a.guarded())
+                            : a);
+        }
+        return out;
+    }
+
+    private static Type unrefinedMembers(Type type) {
+        List<Type> members = new ArrayList<>();
+        for (Type m : Type.membersOf(type)) {
+            members.add(Type.unrefined(m));
+        }
+        return Type.union(members);
+    }
+
+    private PatternTyping narrowDiscreteConstPattern(
+            Type domain, Type remaining, LoweringTargets.PatternConst constant) {
+        Object val = constant.value();
+        boolean isChar = val instanceof Character;
+        boolean isIntNum =
+                val instanceof Byte
+                        || val instanceof Short
+                        || val instanceof Integer
+                        || val instanceof Long;
+        if (!isChar && !isIntNum) {
+            return null;
+        }
+        long cVal = isChar ? ((Character) val) : ((Number) val).longValue();
+        org.babblelang.analysis.model.IntBounds domB = Type.effectiveIntBounds(domain);
+        PrimitiveKind domKind = PrimitiveKind.of(domain);
+        if (domB != null
+                && org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(domKind)
+                && (isChar == (domKind == PrimitiveKind.CHAR))
+                && !domB.contains(cVal)) {
+            // Bound-only impossibility is legal (loop and narrowed bounds are inferred, not
+            // written): fall back to the unrefined typing and let -O2 CVRP prune the arm
+            // (BIP047-I2).
+            return null;
+        }
+        Type active = remaining != Type.NOTHING ? remaining : domain;
+        Type base = Type.unrefined(active);
+        PrimitiveKind kind = PrimitiveKind.of(base);
+        org.babblelang.analysis.model.IntBounds remB = Type.effectiveIntBounds(active);
+        if (!(base instanceof Type.Simple simpleBase)
+                || remB == null
+                || !org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(kind)
+                || (isChar != (kind == PrimitiveKind.CHAR))) {
+            return null;
+        }
+        Type matched =
+                remB.contains(cVal)
+                        ? Type.bounded(
+                                simpleBase, org.babblelang.analysis.model.IntBounds.exact(cVal))
+                        : active;
+        org.babblelang.analysis.model.IntBounds subB =
+                remaining != Type.NOTHING ? Type.effectiveIntBounds(remaining) : null;
+        Type subtracted = subB != null ? Type.bounded(simpleBase, subB.excluding(cVal)) : remaining;
+        return new PatternTyping(matched, subtracted);
+    }
+
+    private PatternTyping narrowDiscreteRangePattern(
+            ParserRuleContext patSite,
+            Type domain,
+            Type remaining,
+            Type nonNullRem,
+            LoweringMetadata.RangePatternSource rps) {
+        PrimitiveKind kind = rps.elemKind();
+        if (!org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(kind)) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds loB =
+                StaticScalarBounds.evalBounds(checker, rps.lo(), kind);
+        org.babblelang.analysis.model.IntBounds hiB =
+                StaticScalarBounds.evalBounds(checker, rps.hi(), kind);
+        org.babblelang.analysis.model.IntBounds stepB =
+                rps.step() != null
+                        ? StaticScalarBounds.evalBounds(
+                                checker,
+                                rps.step(),
+                                kind == PrimitiveKind.LONG ? PrimitiveKind.LONG : PrimitiveKind.INT)
+                        : org.babblelang.analysis.model.IntBounds.exact(1L);
+        if (loB == null || hiB == null || stepB == null || !stepB.isPositive()) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds rangeB =
+                org.babblelang.analysis.model.IntBounds.forDiscreteRange(
+                        loB, hiB, rps.inclusive(), stepB, kind);
+        if (rangeB == null) {
+            checker.warn("Empty discrete range: " + patSite.getText(), patSite);
+            return new PatternTyping(Type.ERROR, remaining);
+        }
+        org.babblelang.analysis.model.IntBounds domB = Type.effectiveIntBounds(domain);
+        if (domB != null
+                && PrimitiveKind.of(domain) == kind
+                && org.babblelang.analysis.model.IntBounds.meet(domB, rangeB) == null) {
+            // Bound-only impossibility is legal (loop and narrowed bounds are inferred, not
+            // written): fall back to the unrefined typing and let -O2 CVRP prune the arm
+            // (BIP047-I2).
+            return null;
+        }
+        Type base = Type.unrefined(nonNullRem);
+        org.babblelang.analysis.model.IntBounds remB = Type.effectiveIntBounds(nonNullRem);
+        if (!(base instanceof Type.Simple simpleBase)
+                || remB == null
+                || PrimitiveKind.of(simpleBase) != kind) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds met =
+                org.babblelang.analysis.model.IntBounds.meet(remB, rangeB);
+        Type matched = met != null ? Type.bounded(simpleBase, met) : nonNullRem;
+        Type subtracted = remaining;
+        if (rps.step() == null
+                && loB.isConstant()
+                && hiB.isConstant()
+                && !Type.containsNull(remaining)) {
+            org.babblelang.analysis.model.IntBounds subB = Type.effectiveIntBounds(remaining);
+            if (subB != null) {
+                long effHi = rps.inclusive() ? hiB.min() : hiB.min() - 1L;
+                org.babblelang.analysis.model.IntBounds exc = subB.excludingRange(loB.min(), effHi);
+                subtracted = exc != null ? Type.bounded(simpleBase, exc) : Type.NOTHING;
+            }
+        }
+        return new PatternTyping(matched, subtracted);
+    }
+
+    private PatternTyping narrowDiscreteRelationalPattern(
+            BabbleParser.RelationalPatternContext rp,
+            int opType,
+            Type domain,
+            Type remaining,
+            Type active) {
+        org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(opType);
+        if (cmpOp == null) {
+            return null;
+        }
+        Type nonNullActive = Type.withoutNull(active);
+        Type base = Type.unrefined(nonNullActive);
+        PrimitiveKind kind = PrimitiveKind.of(base);
+        if (!(base instanceof Type.Simple simpleBase)
+                || !org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(kind)) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds rhsB =
+                StaticScalarBounds.evalBounds(checker, rp.rhs, kind);
+        if (rhsB == null) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds domB = Type.effectiveIntBounds(domain);
+        if (domB != null
+                && PrimitiveKind.of(domain) == kind
+                && !(opType == BabbleLexer.NEQ && Type.containsNull(domain))) {
+            org.babblelang.analysis.model.IntBounds domMatch =
+                    org.babblelang.analysis.model.IntBounds.refineLeft(
+                            cmpOp, domB, rhsB, true, kind);
+            if (domMatch == null) {
+                // Bound-only impossibility is legal; see narrowDiscreteConstPattern.
+                return null;
+            }
+        }
+        org.babblelang.analysis.model.IntBounds actB = Type.effectiveIntBounds(nonNullActive);
+        if (actB == null) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds trueB =
+                org.babblelang.analysis.model.IntBounds.refineLeft(cmpOp, actB, rhsB, true, kind);
+        Type matched = trueB != null ? Type.bounded(simpleBase, trueB) : nonNullActive;
+        if (opType == BabbleLexer.NEQ && Type.containsNull(active)) {
+            matched = Type.nullable(matched);
+        }
+        Type subtracted = remaining;
+        if (!Type.containsNull(remaining) && rhsB.isConstant()) {
+            org.babblelang.analysis.model.IntBounds remB = Type.effectiveIntBounds(remaining);
+            if (remB != null) {
+                org.babblelang.analysis.model.IntBounds falseB =
+                        org.babblelang.analysis.model.IntBounds.refineLeft(
+                                cmpOp, remB, rhsB, false, kind);
+                subtracted = falseB != null ? Type.bounded(simpleBase, falseB) : Type.NOTHING;
+            }
+        }
+        return new PatternTyping(matched, subtracted);
+    }
+
+    private PatternTyping narrowDiscreteMembershipPattern(
+            BabbleParser.MembershipPatternContext mp, Type remaining, Type domain) {
+        Type ct = checker.walk.types.get(mp.container);
+        Type rangeElem = ct != null ? Type.rangeElement(ct) : null;
+        if (rangeElem == null) {
+            return null;
+        }
+        Type active = remaining != Type.NOTHING ? remaining : domain;
+        Type nonNullActive = Type.withoutNull(active);
+        Type base = Type.unrefined(nonNullActive);
+        PrimitiveKind kind = PrimitiveKind.of(base);
+        if (!(base instanceof Type.Simple simpleBase)
+                || !org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(kind)
+                || Type.unrefined(rangeElem) != base) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds actB = Type.effectiveIntBounds(nonNullActive);
+        org.babblelang.analysis.model.IntBounds elemB = Type.effectiveIntBounds(rangeElem);
+        if (actB == null || elemB == null) {
+            return null;
+        }
+        org.babblelang.analysis.model.IntBounds met =
+                org.babblelang.analysis.model.IntBounds.meet(actB, elemB);
+        Type matched = met != null ? Type.bounded(simpleBase, met) : nonNullActive;
+        Type subtracted = remaining;
+        long[] exact = StaticScalarBounds.exactUnsteppedRange(checker, mp.container, kind);
+        if (exact != null && !Type.containsNull(remaining)) {
+            org.babblelang.analysis.model.IntBounds remB = Type.effectiveIntBounds(remaining);
+            if (remB != null) {
+                org.babblelang.analysis.model.IntBounds exc =
+                        remB.excludingRange(exact[0], exact[1]);
+                subtracted = exc != null ? Type.bounded(simpleBase, exc) : Type.NOTHING;
+            }
+        }
+        return new PatternTyping(matched, subtracted);
     }
 
     private TypeDescriptor resolveBabbleEnumDescriptor(ParserRuleContext expr, String typeId) {

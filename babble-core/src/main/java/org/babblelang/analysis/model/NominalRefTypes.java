@@ -56,7 +56,7 @@ public final class NominalRefTypes {
         if (elem == null || depth > 16) {
             return OBJECT_DESC;
         }
-        Type unwrapped = unwrapAliasesOnly(elem);
+        Type unwrapped = Type.unrefined(unwrapAliasesOnly(elem));
         if (unwrapped instanceof Type.Simple s && Type.isPrimitiveScalar(s)) {
             return switch (s.name()) {
                 case "byte" -> "B";
@@ -104,7 +104,7 @@ public final class NominalRefTypes {
         if (elem == null) {
             return OBJECT_DESC;
         }
-        Type unwrapped = unwrapAliasesOnly(elem);
+        Type unwrapped = Type.unrefined(unwrapAliasesOnly(elem));
         if (unwrapped instanceof Type.Simple s && Type.isPrimitiveScalar(s)) {
             return OBJECT_DESC;
         }
