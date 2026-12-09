@@ -154,6 +154,7 @@ theorem Ty.Imm.of_isImm {t : Ty} (h : t.isImm = true) : t.Imm := by
   | exn => exact .exn
   | fn q a r => cases q <;> first | exact .fn | simp [Ty.isImm] at h
   | ref => simp [Ty.isImm] at h
+  | rref => simp [Ty.isImm] at h
   | cls q c => cases q <;> first | exact .cls | simp [Ty.isImm] at h
 
 /-- The implicit transfers that keep a binding live (`BIP053` §4.3): any reference or closure to
@@ -164,6 +165,10 @@ inductive Ty.Le : Ty → Ty → Prop where
   | borrow : Ty.Le (.cls q c) (.cls .constBorrowed c)
   | share : Ty.Le (.cls .mutUnique c) (.cls .constShared c)
   | fn : Ty.Le (.fn q a r) (.fn .constBorrowed a r)
+  /-- A cell is readable as a read-only view of any supertype of its contents: only views,
+  which never write, are covariant (`BIP044` Bridge 3). -/
+  | cell : Ty.Le t t' → Ty.Le (.ref t) (.rref t')
+  | rcell : Ty.Le t t' → Ty.Le (.rref t) (.rref t')
 
 /-- Whether a class with fields `fs` may be allocated with capability `q`: a `const shared`
 instance, or a `mut unique` one inside a `freeze` region, holds only deeply immutable values; a
@@ -179,6 +184,7 @@ the object's own capability, as a `const borrowed` view, or, for a `const shared
 current `freeze` region `W`, as `mut unique`. -/
 inductive LocTy (W : Option Loc) (l : Loc) : STy → Ty → Prop where
   | cell : LocTy W l (.cell t) (.ref t)
+  | rcell : t.Le t' → LocTy W l (.cell t) (.rref t')
   | own : q = .constShared ∨ q = .mutShared → LocTy W l (.obj q c) (.cls q c)
   | borrow : LocTy W l (.obj q c) (.cls .constBorrowed c)
   | unique : W = some n → n ≤ l → LocTy W l (.obj .constShared c) (.cls .mutUnique c)
@@ -210,6 +216,8 @@ inductive HasType (CT : ClassTable) : Option Loc → StoreTy → Ctx → Expr �
   /-- A cell never holds a `mut unique` reference. -/
   | ref : t.isMu = false → HasType CT W S Γ e t → HasType CT W S Γ (.ref e) (.ref t)
   | deref : HasType CT W S Γ e (.ref t) → HasType CT W S Γ (.deref e) t
+  /-- Reading through a read-only view. -/
+  | rderef : HasType CT W S Γ e (.rref t) → HasType CT W S Γ (.deref e) t
   | assign : HasType CT W S Γ r (.ref t) → HasType CT W S Γ v t →
       HasType CT W S Γ (.assign r v) t
   /-- The arguments are typed by the fields adapted to the new instance's capability. -/
@@ -286,6 +294,7 @@ theorem HasType.weakenStore {CT W S Γ e t} (T : StoreTy) :
   | .letE hv hb => .letE (hv.weakenStore T) (hb.weakenStore T)
   | .ref hm h => .ref hm (h.weakenStore T)
   | .deref h => .deref (h.weakenStore T)
+  | .rderef h => .rderef (h.weakenStore T)
   | .assign hr hv => .assign (hr.weakenStore T) (hv.weakenStore T)
   | .new hc hq hs => .new hc hq (hs.weakenStore T)
   | .get h hc hf => .get (h.weakenStore T) hc hf
@@ -322,6 +331,7 @@ theorem HasType.weakenCtx {CT W S Γ e t} {Γ' : Ctx} (hs : Γ.Sub Γ') :
   | .letE hv hb => .letE (hv.weakenCtx hs) (hb.weakenCtx (hs.ext _ _))
   | .ref hm h => .ref hm (h.weakenCtx hs)
   | .deref h => .deref (h.weakenCtx hs)
+  | .rderef h => .rderef (h.weakenCtx hs)
   | .assign hr hv => .assign (hr.weakenCtx hs) (hv.weakenCtx hs)
   | .new hc hq hts => .new hc hq (hts.weakenCtx hs)
   | .get h hc hf => .get (h.weakenCtx hs) hc hf
@@ -360,6 +370,7 @@ theorem HasType.regionFree {W W' S Γ v t} (hv : Value v) (h : HasType CT W S Γ
     | loc hs hl =>
       cases hl with
       | cell => exact .loc hs .cell
+      | rcell hle => exact .loc hs (.rcell hle)
       | own hq => exact .loc hs (.own hq)
       | borrow => exact .loc hs .borrow
       | unique => simp [Ty.isMu] at ht
@@ -389,6 +400,7 @@ theorem imm_locs {W S Γ v t} (hv : Value v) (h : HasType CT W S Γ v t) (hi : t
     | loc hs hlt =>
       cases hlt with
       | cell => cases hi
+      | rcell => cases hi
       | own => cases hi; exact ⟨_, hs⟩
       | borrow => cases hi
       | unique => cases hi
@@ -396,6 +408,26 @@ theorem imm_locs {W S Γ v t} (hv : Value v) (h : HasType CT W S Γ v t) (hi : t
     cases h with
     | lamMut hq => cases hi; rcases hq with h | h <;> cases h
     | lamConst _ _ hfz _ => exact hfz l hl
+
+/-- Transfers compose. -/
+theorem Ty.Le.trans {t u w : Ty} (h1 : t.Le u) (h2 : u.Le w) : t.Le w := by
+  induction h1 generalizing w with
+  | refl => exact h2
+  | borrow => cases h2 with
+    | refl => exact .borrow
+    | borrow => exact .borrow
+  | share => cases h2 with
+    | refl => exact .share
+    | borrow => exact .borrow
+  | fn => cases h2 with
+    | refl => exact .fn
+    | fn => exact .fn
+  | cell _ ih => cases h2 with
+    | refl => exact .cell ‹_›
+    | rcell h => exact .cell (ih h)
+  | rcell _ ih => cases h2 with
+    | refl => exact .rcell ‹_›
+    | rcell h => exact .rcell (ih h)
 
 /-- **Subsumption of values**: a value of type `T` has every type `T` transfers to. -/
 theorem HasType.le {W S Γ v t t'} (hv : Value v) (h : HasType CT W S Γ v t) (hle : t.Le t') :
@@ -414,6 +446,14 @@ theorem HasType.le {W S Γ v t t'} (hv : Value v) (h : HasType CT W S Γ v t) (h
         cases hl with
         | own hq => rcases hq with h | h <;> cases h
         | unique => exact .loc hs (.own (.inl rfl))
+    | _ => cases h
+  | cell hle =>
+    cases hv with
+    | loc => cases h with | loc hs hl => cases hl; exact .loc hs (.rcell hle)
+    | _ => cases h
+  | rcell hle =>
+    cases hv with
+    | loc => cases h with | loc hs hl => cases hl with | rcell h0 => exact .loc hs (.rcell (h0.trans hle))
     | _ => cases h
   | fn =>
     cases hv with
@@ -588,6 +628,7 @@ theorem HasType.absent {W S Γ e t} {x : String} {v : Expr} :
     · rename_i hyx; rw [hb.absent (by simp [Ctx.ext, Ne.symm hyx, hx])]
   | .ref _ h, hx => by simp only [Expr.subst, h.absent hx]
   | .deref h, hx => by simp only [Expr.subst, h.absent hx]
+  | .rderef h, hx => by simp only [Expr.subst, h.absent hx]
   | .assign hr hv, hx => by simp only [Expr.subst, hr.absent hx, hv.absent hx]
   | .new _ _ hts, hx => by simp only [Expr.subst, hts.absent hx]
   | .get h _ _, hx => by simp only [Expr.subst, h.absent hx]
@@ -668,6 +709,7 @@ theorem HasType.subst {W S Γ e t} {Γ0 : Ctx} {x : String} {u : Ty} {v : Expr} 
       exact .letE (he.subst hb hval hv) (hbody.subst (hb.ext y _ hyx) hval hv)
   | .ref hm h, hb, hval, hv => .ref hm (h.subst hb hval hv)
   | .deref h, hb, hval, hv => .deref (h.subst hb hval hv)
+  | .rderef h, hb, hval, hv => .rderef (h.subst hb hval hv)
   | .assign hr hw, hb, hval, hv => .assign (hr.subst hb hval hv) (hw.subst hb hval hv)
   | .new hc hq hts, hb, hval, hv => .new hc hq (hts.subst hb hval hv)
   | .get h hc hf, hb, hval, hv => .get (h.subst hb hval hv) hc hf
