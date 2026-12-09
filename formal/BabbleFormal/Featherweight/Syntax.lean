@@ -8,6 +8,10 @@
   Java's wrapping and a floored `//` that throws on zero, comparisons, `if`, single-parameter
   functions, `def x = v; body`, cells, `new C(args)`, field reads and writes, `throw` and
   `try`/`catch`.
+
+  Step 2.1 adds two of `BIP053`'s reference capabilities to classes: `const shared` (deeply
+  immutable) and `mut shared` (an aliased mutable reference). An object's capability is fixed when
+  it is allocated, and a field read through a `const shared` base reads as `const shared`.
 -/
 import BabbleFormal.Core.Num
 
@@ -15,6 +19,13 @@ namespace BabbleFormal.Featherweight
 
 abbrev ClassId := Nat
 abbrev Loc := Nat
+
+/-- The `BIP053` capabilities of step 2.1: `const shared` references reach only deeply immutable
+objects, `mut shared` references may write. -/
+inductive Cap where
+  | constShared
+  | mutShared
+  deriving DecidableEq, Repr, Inhabited
 
 inductive Ty where
   | int
@@ -24,9 +35,20 @@ inductive Ty where
   | fn (a r : Ty)
   /-- A mutable cell holding a `T`: what a `var` of type `T` elaborates to. -/
   | ref (t : Ty)
-  /-- An instance of a class of the class table. -/
-  | cls (c : ClassId)
+  /-- A reference with capability `q` to an instance of a class of the class table. -/
+  | cls (q : Cap) (c : ClassId)
   deriving DecidableEq, Repr, Inhabited
+
+/-- The type a value of type `t` has when read through a `const shared` base: class references
+become `const shared` (`BIP053` §4.4). -/
+def Ty.frozen : Ty → Ty
+  | .cls _ c => .cls .constShared c
+  | t => t
+
+/-- Viewpoint adaptation: the type of a field of type `t` read through a base of capability `q`. -/
+def Cap.adapt : Cap → Ty → Ty
+  | .constShared, t => t.frozen
+  | .mutShared, t => t
 
 /-- A field of a class: its type, and whether it is a `var` (assignable). -/
 structure Field where
@@ -66,7 +88,8 @@ inductive Expr where
   | ref (e : Expr)
   | deref (e : Expr)
   | assign (r v : Expr)
-  | new (c : ClassId) (args : Exprs)
+  /-- Allocate an instance with capability `q`. -/
+  | new (q : Cap) (c : ClassId) (args : Exprs)
   | get (e : Expr) (i : Nat)
   | set (e : Expr) (i : Nat) (v : Expr)
   | throw (e : Expr)
@@ -108,7 +131,7 @@ def Expr.subst : Expr → String → Expr → Expr
   | .ref e, x, v => .ref (e.subst x v)
   | .deref e, x, v => .deref (e.subst x v)
   | .assign r e, x, v => .assign (r.subst x v) (e.subst x v)
-  | .new c args, x, v => .new c (args.subst x v)
+  | .new q c args, x, v => .new q c (args.subst x v)
   | .get e i, x, v => .get (e.subst x v) i
   | .set e i w, x, v => .set (e.subst x v) i (w.subst x v)
   | .throw e, x, v => .throw (e.subst x v)
@@ -157,7 +180,7 @@ inductive Frame where
   | deref
   | assignL (v : Expr)
   | assignR (r : Expr)
-  | new (c : ClassId) (vs es : Exprs)
+  | new (q : Cap) (c : ClassId) (vs es : Exprs)
   | get (i : Nat)
   | setL (i : Nat) (v : Expr)
   | setR (r : Expr) (i : Nat)
@@ -174,7 +197,7 @@ def Frame.plug : Frame → Expr → Expr
   | .deref, e => .deref e
   | .assignL v, e => .assign e v
   | .assignR r, e => .assign r e
-  | .new c vs es, e => .new c (vs.append (.cons e es))
+  | .new q c vs es, e => .new q c (vs.append (.cons e es))
   | .get i, e => .get e i
   | .setL i v, e => .set e i v
   | .setR r i, e => .set r i e
@@ -192,7 +215,7 @@ inductive Frame.Ok : Frame → Prop where
   | deref : Frame.Ok .deref
   | assignL : Frame.Ok (.assignL v)
   | assignR : Value r → Frame.Ok (.assignR r)
-  | new : Values vs → Frame.Ok (.new c vs es)
+  | new : Values vs → Frame.Ok (.new q c vs es)
   | get : Frame.Ok (.get i)
   | setL : Frame.Ok (.setL i v)
   | setR : Value r → Frame.Ok (.setR r i)
@@ -219,7 +242,7 @@ inductive Step : Heap → Expr → Heap → Expr → Prop where
   | deref : μ[l]? = some (.cell v) → Step μ (.deref (.loc l)) μ v
   | assign : Value v → μ[l]? = some (.cell w) →
       Step μ (.assign (.loc l) v) (μ.set l (.cell v)) v
-  | new : Values vs → Step μ (.new c vs) (μ ++ [.obj c vs.toList]) (.loc μ.length)
+  | new : Values vs → Step μ (.new q c vs) (μ ++ [.obj c vs.toList]) (.loc μ.length)
   | get : μ[l]? = some (.obj c fs) → fs[i]? = some v → Step μ (.get (.loc l) i) μ v
   | set : Value v → μ[l]? = some (.obj c fs) → i < fs.length →
       Step μ (.set (.loc l) i v) (μ.set l (.obj c (fs.set i v))) v

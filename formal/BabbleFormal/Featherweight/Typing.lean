@@ -15,15 +15,32 @@ def Ctx.empty : Ctx := fun _ => none
 
 def Ctx.ext (Γ : Ctx) (x : String) (t : Ty) : Ctx := fun y => if y = x then some t else Γ y
 
-/-- What the store typing says of a location: a cell holding a `T`, or an instance of `C`. -/
+/-- What the store typing says of a location: a cell holding a `T`, or an instance of `C`
+allocated with capability `q`. An object keeps its capability for ever, and every reference to it
+is typed with that capability. -/
 inductive STy where
   | cell (t : Ty)
-  | obj (c : ClassId)
+  | obj (q : Cap) (c : ClassId)
   deriving DecidableEq
 
 def STy.ty : STy → Ty
   | .cell t => .ref t
-  | .obj c => .cls c
+  | .obj q c => .cls q c
+
+/-- Deeply immutable types: scalars and `const shared` class references. Cells and functions are
+not, since a cell can be written and a closure may capture one. -/
+inductive Ty.Imm : Ty → Prop where
+  | int : Ty.Imm .int
+  | bool : Ty.Imm .bool
+  | exn : Ty.Imm .exn
+  | cls : Ty.Imm (.cls .constShared c)
+
+/-- Whether a class with fields `fs` may be allocated with capability `q`: a `const shared`
+instance must hold only deeply immutable values (the implicit `freeze` of a temporary whose
+arguments are already deeply immutable, `BIP053` §4.5). -/
+def Cap.Admits : Cap → List Field → Prop
+  | .constShared, fs => ∀ f ∈ fs, (f.ty.frozen).Imm
+  | .mutShared, _ => True
 
 abbrev StoreTy := List STy
 
@@ -45,13 +62,15 @@ inductive HasType (CT : ClassTable) : StoreTy → Ctx → Expr → Ty → Prop w
   | ref : HasType CT S Γ e t → HasType CT S Γ (.ref e) (.ref t)
   | deref : HasType CT S Γ e (.ref t) → HasType CT S Γ (.deref e) t
   | assign : HasType CT S Γ r (.ref t) → HasType CT S Γ v t → HasType CT S Γ (.assign r v) t
-  | new : CT c = some fs → HasTypes CT S Γ args (fs.map (·.ty)) →
-      HasType CT S Γ (.new c args) (.cls c)
-  | get : HasType CT S Γ e (.cls c) → CT c = some fs → fs[i]? = some f →
-      HasType CT S Γ (.get e i) f.ty
-  /-- Only a `var` field may be assigned. -/
-  | set : HasType CT S Γ e (.cls c) → CT c = some fs → fs[i]? = some f → f.mutable = true →
-      HasType CT S Γ v f.ty → HasType CT S Γ (.set e i v) f.ty
+  /-- The arguments are typed by the fields adapted to the new instance's capability. -/
+  | new : CT c = some fs → q.Admits fs → HasTypes CT S Γ args (fs.map (q.adapt ·.ty)) →
+      HasType CT S Γ (.new q c args) (.cls q c)
+  /-- A field reads through the base's capability. -/
+  | get : HasType CT S Γ e (.cls q c) → CT c = some fs → fs[i]? = some f →
+      HasType CT S Γ (.get e i) (q.adapt f.ty)
+  /-- Only a `var` field may be assigned, and only through a `mut shared` reference. -/
+  | set : HasType CT S Γ e (.cls .mutShared c) → CT c = some fs → fs[i]? = some f →
+      f.mutable = true → HasType CT S Γ v f.ty → HasType CT S Γ (.set e i v) f.ty
   | throw : HasType CT S Γ e .exn → HasType CT S Γ (.throw e) t
   | tryE : HasType CT S Γ b t → HasType CT S (Γ.ext x .exn) h t →
       HasType CT S Γ (.tryE b x h) t
@@ -62,17 +81,19 @@ inductive HasTypes (CT : ClassTable) : StoreTy → Ctx → Exprs → List Ty →
 
 end
 
-/-- Field values typed by their fields. -/
-inductive FieldsOk (CT : ClassTable) (S : StoreTy) : List Expr → List Field → Prop where
+/-- Field values typed by their (adapted) field types. -/
+inductive FieldsOk (CT : ClassTable) (S : StoreTy) : List Expr → List Ty → Prop where
   | nil : FieldsOk CT S [] []
-  | cons : Value v → HasType CT S .empty v f.ty → FieldsOk CT S vs fs →
-      FieldsOk CT S (v :: vs) (f :: fs)
+  | cons : Value v → HasType CT S .empty v t → FieldsOk CT S vs ts →
+      FieldsOk CT S (v :: vs) (t :: ts)
 
 /-- A heap object agrees with its store type: a cell holds a value of its type, an instance
-holds a value of each field's type. -/
+holds a value of each field's type adapted to its capability, and a `const shared` instance is
+of a class that admits it. -/
 def ObjOk (CT : ClassTable) (S : StoreTy) : HObj → STy → Prop
   | .cell v, .cell t => Value v ∧ HasType CT S .empty v t
-  | .obj c vs, .obj c' => c = c' ∧ ∃ fs, CT c = some fs ∧ FieldsOk CT S vs fs
+  | .obj c vs, .obj q c' =>
+    c = c' ∧ ∃ fs, CT c = some fs ∧ q.Admits fs ∧ FieldsOk CT S vs (fs.map (q.adapt ·.ty))
   | _, _ => False
 
 /-- `S ⊢ μ`: the heap has a typed object at every location the store typing knows. -/
@@ -102,7 +123,7 @@ theorem HasType.weakenStore {CT S Γ e t} (T : StoreTy) :
   | .ref h => .ref (h.weakenStore T)
   | .deref h => .deref (h.weakenStore T)
   | .assign hr hv => .assign (hr.weakenStore T) (hv.weakenStore T)
-  | .new hc hs => .new hc (hs.weakenStore T)
+  | .new hc hq hs => .new hc hq (hs.weakenStore T)
   | .get h hc hf => .get (h.weakenStore T) hc hf
   | .set h hc hf hm hv => .set (h.weakenStore T) hc hf hm (hv.weakenStore T)
   | .throw h => .throw (h.weakenStore T)
@@ -148,7 +169,7 @@ theorem HasType.weakenCtx {CT S Γ e t} {Γ' : Ctx} (hs : Γ.Sub Γ') :
   | .ref h => .ref (h.weakenCtx hs)
   | .deref h => .deref (h.weakenCtx hs)
   | .assign hr hv => .assign (hr.weakenCtx hs) (hv.weakenCtx hs)
-  | .new hc hts => .new hc (hts.weakenCtx hs)
+  | .new hc hq hts => .new hc hq (hts.weakenCtx hs)
   | .get h hc hf => .get (h.weakenCtx hs) hc hf
   | .set h hc hf hm hv => .set (h.weakenCtx hs) hc hf hm (hv.weakenCtx hs)
   | .throw h => .throw (h.weakenCtx hs)
@@ -218,7 +239,7 @@ theorem HasType.subst {CT S Γ e t} {Γ0 : Ctx} {x : String} {u : Ty} {v : Expr}
   | .ref h, hb, hv => .ref (h.subst hb hv)
   | .deref h, hb, hv => .deref (h.subst hb hv)
   | .assign hr hw, hb, hv => .assign (hr.subst hb hv) (hw.subst hb hv)
-  | .new hc hts, hb, hv => .new hc (hts.subst hb hv)
+  | .new hc hq hts, hb, hv => .new hc hq (hts.subst hb hv)
   | .get h hc hf, hb, hv => .get (h.subst hb hv) hc hf
   | .set h hc hf hm hw, hb, hv => .set (h.subst hb hv) hc hf hm (hw.subst hb hv)
   | .throw h, hb, hv => .throw (h.subst hb hv)
