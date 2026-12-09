@@ -1,9 +1,12 @@
 /-
   BabbleFormal.Featherweight.Examples
   Checks that type safety is not vacuous (`BIP046-P3`): values do not step, an ill-typed term
-  really is stuck, and a program with a closure sharing a captured `var` cell is well typed.
+  really is stuck, and a program with a closure sharing a captured `var` cell is well typed. For
+  deep immutability (step 2.1): `const shared` objects can be built and read, a `mut` field reads
+  as `const shared` through them, `mut shared` objects really are written, and the type system
+  rejects writing through a `const shared` reference and freezing an object over a `mut` one.
 -/
-import BabbleFormal.Featherweight.Safety
+import BabbleFormal.Featherweight.Immutability
 
 namespace BabbleFormal.Featherweight
 
@@ -50,5 +53,57 @@ theorem counter_typed (CT : ClassTable) : HasType CT [] .empty counter .int :=
 theorem counter_safe (CT : ClassTable) {μ e'} (hs : Steps [] counter μ e') :
     Value e' ∨ (∃ v, Value v ∧ e' = .throw v) ∨ ∃ μ'' e'', Step μ e' μ'' e'' :=
   type_safety (counter_typed CT) hs
+
+/-! ### Deep immutability -/
+
+/-- `Box` (class 0) has one `var` field of type `int`; `Holder` (class 1) has one `def` field
+holding a `mut shared Box`. -/
+def boxes : ClassTable
+  | 0 => some [⟨.int, true⟩]
+  | 1 => some [⟨.cls .mutShared 0, false⟩]
+  | _ => none
+
+/-- `Box(n)` allocated with capability `q`. -/
+def box (q : Cap) (n : Int) : Expr := .new q 0 (.cons (.int n) .nil)
+
+theorem frozen_box_typed {S Γ} : HasType boxes S Γ (box .constShared 1) (.cls .constShared 0) :=
+  .new (q := .constShared) (fs := [⟨.int, true⟩]) rfl
+    (by intro f hf; simp at hf; subst hf; exact .int) (.cons .int .nil)
+
+/-- `Holder(Box(1))` frozen: reading its `mut shared Box` field through the `const shared`
+holder yields a `const shared Box` (`BIP053` §4.4). -/
+theorem frozen_read_is_const {S Γ} :
+    HasType boxes S Γ (.get (.new .constShared 1 (.cons (box .constShared 1) .nil)) 0)
+      (.cls .constShared 0) :=
+  .get (q := .constShared) (f := ⟨.cls .mutShared 0, false⟩)
+    (.new (q := .constShared) (fs := [⟨.cls .mutShared 0, false⟩]) rfl
+      (by intro f hf; simp at hf; subst hf; exact .cls) (.cons frozen_box_typed .nil))
+    rfl rfl
+
+/-- `mut shared` objects really are written, so deep immutability is not a property of every
+object. -/
+theorem mutable_box_written :
+    Step [.obj 0 [.int 1]] (.set (.loc 0) 0 (.int 2)) [.obj 0 [.int 2]] (.int 2) :=
+  .set (c := 0) (fs := [.int 1]) .int rfl (by decide)
+
+/-- `Box(1).0 = 2` through a `const shared` box is ill typed, although the field is a `var`. -/
+theorem write_through_const_rejected {S Γ t} :
+    ¬ HasType boxes S Γ (.set (box .constShared 1) 0 (.int 2)) t := by
+  intro h; cases h with | set he _ _ _ _ => cases he
+
+/-- `def b = mut Box(1); const Holder(b)` is ill typed: a `const shared` holder cannot reach a
+`mut shared` box (Babble's "Cannot freeze: field reaches a shared mutable Box"). -/
+theorem freeze_over_mut_rejected {S t} :
+    ¬ HasType boxes S .empty
+      (.letE "b" (box .mutShared 1) (.new .constShared 1 (.cons (.var "b") .nil))) t := by
+  intro h
+  cases h with
+  | letE hv hb =>
+    cases hv
+    cases hb with
+    | new hc _ hts =>
+      simp only [boxes, Option.some.injEq] at hc; subst hc
+      cases hts with
+      | cons hx _ => cases hx with | var hx => simp [Ctx.ext, Cap.adapt, Ty.frozen] at hx
 
 end BabbleFormal.Featherweight

@@ -86,6 +86,12 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.type_safety
 #print axioms BabbleFormal.Featherweight.stuck_int_app
 #print axioms BabbleFormal.Featherweight.counter_safe
+#print axioms BabbleFormal.Featherweight.Frozen.reaches
+#print axioms BabbleFormal.Featherweight.deep_immutability_invariant
+#print axioms BabbleFormal.Featherweight.Steps.frozen_unchanged
+#print axioms BabbleFormal.Featherweight.deep_immutability
+#print axioms BabbleFormal.Featherweight.write_through_const_rejected
+#print axioms BabbleFormal.Featherweight.freeze_over_mut_rejected
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in

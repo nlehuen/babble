@@ -46,14 +46,14 @@ theorem canon_ref {S Γ v t} (hv : Value v) (h : HasType CT S Γ v (.ref t)) :
     | obj => cases hs
   | _ => cases h
 
-theorem canon_cls {S Γ v c} (hv : Value v) (h : HasType CT S Γ v (.cls c)) :
-    ∃ l, v = .loc l ∧ S[l]? = some (.obj c) := by
+theorem canon_cls {S Γ v q c} (hv : Value v) (h : HasType CT S Γ v (.cls q c)) :
+    ∃ l, v = .loc l ∧ S[l]? = some (.obj q c) := by
   cases hv with
   | loc =>
     obtain ⟨s, hl, hs⟩ := h.loc_inv
     cases s with
     | cell => cases hs
-    | obj c' => cases hs; exact ⟨_, rfl, hl⟩
+    | obj => cases hs; exact ⟨_, rfl, hl⟩
   | _ => cases h
 
 /-! ### Argument lists and fields -/
@@ -78,8 +78,8 @@ theorem FieldsOk.weaken {S vs fs} (T : StoreTy) :
   | .nil => .nil
   | .cons hv ht h => .cons hv (ht.weakenStore T) (h.weaken T)
 
-theorem FieldsOk.get {S} : ∀ {vs fs} {i : Nat} {f : Field}, FieldsOk CT S vs fs →
-    fs[i]? = some f → ∃ v, vs[i]? = some v ∧ Value v ∧ HasType CT S .empty v f.ty
+theorem FieldsOk.get {S} : ∀ {vs ts} {i : Nat} {t : Ty}, FieldsOk CT S vs ts →
+    ts[i]? = some t → ∃ v, vs[i]? = some v ∧ Value v ∧ HasType CT S .empty v t
   | [], [], _, _, .nil, hf => by simp at hf
   | _ :: _, _ :: _, 0, _, .cons hv ht _, hf => by
     simp only [List.getElem?_cons_zero, Option.some.injEq] at hf; subst hf
@@ -91,8 +91,8 @@ theorem FieldsOk.length {S} : ∀ {vs fs}, FieldsOk CT S vs fs → vs.length = f
   | _, _, .nil => rfl
   | _, _, .cons _ _ h => by simp [h.length]
 
-theorem FieldsOk.set {S} : ∀ {vs fs} {i : Nat} {f : Field} {v}, FieldsOk CT S vs fs →
-    fs[i]? = some f → Value v → HasType CT S .empty v f.ty → FieldsOk CT S (vs.set i v) fs
+theorem FieldsOk.set {S} : ∀ {vs ts} {i : Nat} {t : Ty} {v}, FieldsOk CT S vs ts →
+    ts[i]? = some t → Value v → HasType CT S .empty v t → FieldsOk CT S (vs.set i v) ts
   | [], [], _, _, _, .nil, hf, _, _ => by simp at hf
   | _ :: _, _ :: _, 0, _, _, .cons _ _ h, hf, hv, ht => by
     simp only [List.getElem?_cons_zero, Option.some.injEq] at hf; subst hf
@@ -101,17 +101,22 @@ theorem FieldsOk.set {S} : ∀ {vs fs} {i : Nat} {f : Field} {v}, FieldsOk CT S 
     simp only [List.getElem?_cons_succ] at hf
     exact .cons hv' ht' (h.set hf hv ht)
 
-theorem FieldsOk.ofArgs {S} : ∀ {args fs}, Values args →
-    HasTypes CT S .empty args (fs.map (·.ty)) → FieldsOk CT S args.toList fs
-  | .nil, [], _, _ => .nil
-  | .cons _ _, _ :: _, .cons hv hvs, .cons ht hts => .cons hv ht (FieldsOk.ofArgs hvs hts)
+theorem FieldsOk.ofArgs {S} : ∀ {args ts}, Values args →
+    HasTypes CT S .empty args ts → FieldsOk CT S args.toList ts
+  | .nil, _, _, .nil => .nil
+  | .cons _ _, _, .cons hv hvs, .cons ht hts => .cons hv ht (FieldsOk.ofArgs hvs hts)
+
+/-- The `i`-th adapted field type. -/
+theorem adapt_get {fs : List Field} {i : Nat} {f : Field} (q : Cap) (hf : fs[i]? = some f) :
+    (fs.map (q.adapt ·.ty))[i]? = some (q.adapt f.ty) := by
+  simp [hf]
 
 /-! ### Heap typing -/
 
 theorem ObjOk.weaken {S o s} (T : StoreTy) (h : ObjOk CT S o s) : ObjOk CT (S ++ T) o s := by
   cases o <;> cases s <;> simp only [ObjOk] at h ⊢
   · exact ⟨h.1, h.2.weakenStore T⟩
-  · obtain ⟨hc, fs, hfs, hok⟩ := h; exact ⟨hc, fs, hfs, hok.weaken T⟩
+  · obtain ⟨hc, fs, hfs, hq, hok⟩ := h; exact ⟨hc, fs, hfs, hq, hok.weaken T⟩
 
 theorem HeapOk.empty : HeapOk CT [] [] :=
   ⟨rfl, fun _ _ h => by simp at h⟩
@@ -174,10 +179,10 @@ theorem Frame.inv {S Γ e t} {F : Frame} (h : HasType CT S Γ (F.plug e) t) :
     | assign hr hv => exact ⟨_, hr, fun T _ h' => .assign h' (hv.weakenStore T)⟩
   | assignR r => cases h with
     | assign hr hv => exact ⟨_, hv, fun T _ h' => .assign (hr.weakenStore T) h'⟩
-  | new c vs es => cases h with
-    | new hc hts =>
+  | new q c vs es => cases h with
+    | new hc hq hts =>
       obtain ⟨ts1, u, ts2, heq, h1, he, h2⟩ := HasTypes.append_inv hts
-      exact ⟨u, he, fun T _ h' => .new hc (by
+      exact ⟨u, he, fun T _ h' => .new hc hq (by
         rw [heq]; exact HasTypes.append (h1.weakenStore T) h' (h2.weakenStore T))⟩
   | get i => cases h with | get he hc hf => exact ⟨_, he, fun _ _ h' => .get h' hc hf⟩
   | setL i v => cases h with
@@ -272,11 +277,11 @@ theorem HasType.progress {S Γ e t μ} (hΓ : Γ = Ctx.empty) (hμ : HeapOk CT S
         cases o with
         | cell _ => exact .inr (.inr ⟨_, _, .assign vw ho⟩)
         | obj => simp [ObjOk] at hok
-  | .new (c := c) _ hts =>
+  | .new (q := q) (c := c) _ _ hts =>
     match hts.progress hΓ hμ with
     | .inl vs => .inr (.inr ⟨_, _, .new vs⟩)
     | .inr ⟨vs, _, rest, heq, hvs, ha⟩ => by
-      rw [heq]; exact Active.lift (F := .new c vs rest) (.new hvs) ha
+      rw [heq]; exact Active.lift (F := .new q c vs rest) (.new hvs) ha
   | .get (i := i) he hc hf =>
     match he.progress hΓ hμ with
     | .inr he' => Active.lift (F := .get i) .get he'
@@ -286,9 +291,9 @@ theorem HasType.progress {S Γ e t μ} (hΓ : Γ = Ctx.empty) (hμ : HeapOk CT S
       cases o with
       | cell => simp [ObjOk] at hok
       | obj c' vs =>
-        obtain ⟨rfl, fs', hc', hfs⟩ := hok
+        obtain ⟨rfl, fs', hc', _, hfs⟩ := hok
         rw [hc] at hc'; cases hc'
-        obtain ⟨v, hv, _, _⟩ := hfs.get hf
+        obtain ⟨v, hv, _, _⟩ := hfs.get (adapt_get _ hf)
         exact .inr (.inr ⟨_, _, .get ho hv⟩)
   | .set (i := i) (v := w) he hc hf _ hw =>
     match he.progress hΓ hμ with
@@ -302,9 +307,9 @@ theorem HasType.progress {S Γ e t μ} (hΓ : Γ = Ctx.empty) (hμ : HeapOk CT S
         cases o with
         | cell => simp [ObjOk] at hok
         | obj c' vs =>
-          obtain ⟨rfl, fs', hc', hfs⟩ := hok
+          obtain ⟨rfl, fs', hc', _, hfs⟩ := hok
           rw [hc] at hc'; cases hc'
-          obtain ⟨v, hv, _, _⟩ := hfs.get hf
+          obtain ⟨v, hv, _, _⟩ := hfs.get (adapt_get _ hf)
           exact .inr (.inr ⟨_, _, .set vw ho (List.getElem?_eq_some_iff.mp hv).1⟩)
   | .throw he =>
     match he.progress hΓ hμ with
@@ -361,11 +366,12 @@ theorem loc_cell {S Γ l t} (h : HasType CT S Γ (.loc l) (.ref t)) : S[l]? = so
   | cell t' => cases hs; exact hl
   | obj => cases hs
 
-theorem loc_obj {S Γ l c} (h : HasType CT S Γ (.loc l) (.cls c)) : S[l]? = some (.obj c) := by
+theorem loc_obj {S Γ l q c} (h : HasType CT S Γ (.loc l) (.cls q c)) :
+    S[l]? = some (.obj q c) := by
   obtain ⟨s, hl, hs⟩ := h.loc_inv
   cases s with
   | cell => cases hs
-  | obj c' => cases hs; exact hl
+  | obj => cases hs; exact hl
 
 theorem loc_fresh {S μ s} (hμ : HeapOk CT S μ) :
     HasType CT (S ++ [s]) .empty (.loc μ.length) s.ty :=
@@ -407,17 +413,17 @@ theorem preservation {S μ e μ' e' t} (hs : Step μ e μ' e') (hμ : HeapOk CT 
       exact stay hμ' hw
   | new hvs =>
     cases h with
-    | new hc hts =>
-      exact ⟨_, hμ.alloc (s := .obj _) ⟨rfl, _, hc, (FieldsOk.ofArgs hvs hts).weaken _⟩,
+    | new hc hq hts =>
+      exact ⟨_, hμ.alloc (s := .obj _ _) ⟨rfl, _, hc, hq, (FieldsOk.ofArgs hvs hts).weaken _⟩,
         loc_fresh hμ⟩
   | get hl hv =>
     cases h with
     | get he hc hf =>
       obtain ⟨o, ho, hok⟩ := hμ.lookup (loc_obj he)
       rw [hl] at ho; cases ho
-      obtain ⟨rfl, fs', hc', hfs⟩ := hok
+      obtain ⟨rfl, fs', hc', _, hfs⟩ := hok
       rw [hc] at hc'; cases hc'
-      obtain ⟨v', hv', _, ht⟩ := hfs.get hf
+      obtain ⟨v', hv', _, ht⟩ := hfs.get (adapt_get _ hf)
       rw [hv] at hv'; cases hv'
       exact stay hμ ht
   | set hv hl _ =>
@@ -426,9 +432,9 @@ theorem preservation {S μ e μ' e' t} (hs : Step μ e μ' e') (hμ : HeapOk CT 
       have hlo := loc_obj he
       obtain ⟨o, ho, hok⟩ := hμ.lookup hlo
       rw [hl] at ho; cases ho
-      obtain ⟨rfl, fs', hc', hfs⟩ := hok
+      obtain ⟨rfl, fs', hc', hq, hfs⟩ := hok
       rw [hc] at hc'; cases hc'
-      have hμ' := hμ.update (o := .obj _ _) hlo ⟨rfl, _, hc, hfs.set hf hv hw⟩
+      have hμ' := hμ.update (o := .obj _ _) hlo ⟨rfl, _, hc, hq, hfs.set (adapt_get _ hf) hv hw⟩
       exact stay hμ' hw
   | tryVal _ => cases h with | tryE hb _ => exact stay hμ hb
   | tryThrow _ =>
