@@ -111,6 +111,11 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.const_closure_non_interference
 #print axioms BabbleFormal.Featherweight.bumper_writes
 #print axioms BabbleFormal.Featherweight.bumper_non_interference
+#print axioms BabbleFormal.Featherweight.Ty.Le.trans
+#print axioms BabbleFormal.Featherweight.no_heap_pollution
+#print axioms BabbleFormal.Featherweight.cell_never_polluted
+#print axioms BabbleFormal.Featherweight.covariant_reads_typed
+#print axioms BabbleFormal.Featherweight.covariant_write_rejected
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in

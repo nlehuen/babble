@@ -42,6 +42,9 @@ inductive Ty where
   | fn (q : Cap) (a r : Ty)
   /-- A mutable cell holding a `T`: what a `var` of type `T` elaborates to. -/
   | ref (t : Ty)
+  /-- A read-only view of a cell whose contents are some subtype of `T`: covariant, like
+  Babble's `const borrowed` containers (`BIP044` Bridge 3). -/
+  | rref (t : Ty)
   /-- A reference with capability `q` to an instance of a class of the class table. -/
   | cls (q : Cap) (c : ClassId)
   deriving DecidableEq, Repr, Inhabited

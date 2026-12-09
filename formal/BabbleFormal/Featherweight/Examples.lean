@@ -174,6 +174,7 @@ theorem const_closure_over_cell_rejected {W S} :
       | lamConst _ _ _ hb =>
         cases hb with
         | deref hb => cases hb with | var hx => simp [Ctx.ext, Ctx.imm, Ctx.only, Ty.isImm] at hx
+        | rderef hb => cases hb with | var hx => simp [Ctx.ext, Ctx.imm, Ctx.only, Ty.isImm] at hx
       | lamMut hq => rcases hq with h | h <;> cases h
 
 /-- The same closure is well typed as `mut shared`: it shares the cell. -/
@@ -275,5 +276,43 @@ theorem bumper_writes : Steps [] (.app bumper (.int 1)) [.obj 0 [.int 2]] (.int 
 theorem bumper_non_interference {S μ μ' e'} {n : Int} (hμ : HeapOk boxes S μ)
     (hs : Steps μ (.app bumper (.int n)) μ' e') : ∀ l < μ.length, μ'[l]? = μ[l]? :=
   const_closure_non_interference hμ .lam bumper_typed .int .int .int hs
+
+/-! ### No heap pollution -/
+
+/-- `fn (r: rref const borrowed Box) -> r.0`: reads a box through a read-only cell view. -/
+def reader : Expr := .lam "r" (.rref (.cls .constBorrowed 0)) (.get (.deref (.var "r")) 0)
+
+theorem reader_typed {W S Γ} :
+    HasType boxes W S Γ reader (.fn .constShared (.rref (.cls .constBorrowed 0)) .int) :=
+  .lamConst rfl rfl (by simp [Expr.locs])
+    (.get (q := .constBorrowed) (c := 0) (f := ⟨.int, true⟩) (.rderef (.var (by simp [Ctx.ext])))
+      rfl rfl)
+
+/-- `var c = Box(1); reader(c)`, for a `mut shared` or a `const shared` box: views of cells are
+covariant, so the same reader takes both. -/
+theorem covariant_reads_typed (q : Cap) (hq : q = .constShared ∨ q = .mutShared) :
+    HasType boxes none [] .empty
+      (.letE "c" (.ref (box q 1)) (.app reader (.view (.var "c")))) .int := by
+  have hb : HasType boxes none [] .empty (box q 1) (.cls q 0) := by
+    rcases hq with rfl | rfl
+    · exact frozen_box_typed
+    · exact .new (q := .mutShared) (fs := [⟨.int, true⟩]) rfl
+        (by intro f hf; simp at hf; subst hf; rfl) (.cons .int .nil)
+  have hm : (Ty.cls q 0).isMu = false := by rcases hq with rfl | rfl <;> rfl
+  exact .letE (.ref hm hb)
+    (.app reader_typed (.view (.var (t := .ref (.cls q 0)) (by simp [Ctx.ext])) (.cell .borrow)))
+
+/-- `var c = mut Box(1); (view c) := const Box(2)` is ill typed: a cell of `mut shared Box`
+never receives a `const shared Box`, which its other readers would then write. Only invariant
+`ref T` references write (Java's `ArrayStoreException`, ruled out statically). -/
+theorem covariant_write_rejected {W S Γ t} :
+    ¬ HasType boxes W S Γ (.assign (.view (.ref (box .mutShared 1))) (box .constShared 2)) t := by
+  intro h
+  cases h with
+  | assign hr hv =>
+    cases hr with
+    | view he hle =>
+      cases he with
+      | ref _ hb => cases hb; cases hle; cases hv
 
 end BabbleFormal.Featherweight

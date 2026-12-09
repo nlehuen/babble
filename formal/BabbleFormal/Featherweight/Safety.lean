@@ -15,6 +15,7 @@ variable {CT : ClassTable}
 
 theorem LocTy.ofNone {W l s t} : LocTy none l s t → LocTy W l s t
   | .cell => .cell
+  | .rcell h => .rcell h
   | .own hq => .own hq
   | .borrow => .borrow
   | .unique h _ => nomatch h
@@ -42,6 +43,7 @@ theorem HasType.ofNone {W S Γ e t} : HasType CT none S Γ e t → HasType CT W 
   | .letE hv hb => .letE hv.ofNone hb.ofNone
   | .ref hm h => .ref hm h.ofNone
   | .deref h => .deref h.ofNone
+  | .rderef h => .rderef h.ofNone
   | .assign hr hv => .assign hr.ofNone hv.ofNone
   | .new hc hq hs => .new hc hq.ofNone hs.ofNone
   | .get h hc hf => .get h.ofNone hc hf
@@ -67,6 +69,7 @@ theorem HasType.none_not_mu {S Γ v t} (hv : Value v) (h : HasType CT none S Γ 
     | loc _ hl =>
       cases hl with
       | cell => rfl
+      | rcell => rfl
       | own hq => rcases hq with rfl | rfl <;> rfl
       | borrow => rfl
       | unique hW => cases hW
@@ -114,14 +117,18 @@ theorem canon_fn {W S Γ v q a r} (hv : Value v) (h : HasType CT W S Γ v (.fn q
   | _ => cases h
 
 theorem canon_loc {W S Γ v t} (hv : Value v) (h : HasType CT W S Γ v t)
-    (ht : (∃ u, t = .ref u) ∨ ∃ q c, t = .cls q c) : ∃ l, v = .loc l := by
+    (ht : (∃ u, t = .ref u ∨ t = .rref u) ∨ ∃ q c, t = .cls q c) : ∃ l, v = .loc l := by
   cases hv with
   | loc => exact ⟨_, rfl⟩
-  | _ => rcases ht with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> cases h
+  | _ => rcases ht with ⟨_, rfl | rfl⟩ | ⟨_, _, rfl⟩ <;> cases h
 
 theorem loc_cell {W S Γ l t} (h : HasType CT W S Γ (.loc l) (.ref t)) :
     S[l]? = some (.cell t) := by
   cases h with | loc hs hl => cases hl; exact hs
+
+theorem loc_rcell {W S Γ l t} (h : HasType CT W S Γ (.loc l) (.rref t)) :
+    ∃ t0, S[l]? = some (.cell t0) ∧ t0.Le t := by
+  cases h with | loc hs hl => cases hl with | rcell h0 => exact ⟨_, hs, h0⟩
 
 theorem loc_cls {W S Γ l q c} (h : HasType CT W S Γ (.loc l) (.cls q c)) :
     ∃ s, S[l]? = some s ∧ LocTy W l s (.cls q c) := by
@@ -264,7 +271,9 @@ theorem Frame.inv {W S Γ e t} {F : Frame} (h : HasType CT W S Γ (F.plug e) t) 
   | letE x b => cases h with
     | letE hv hb => exact ⟨_, hv, fun T _ h' => .letE h' (hb.weakenStore T)⟩
   | ref => cases h with | ref hm he => exact ⟨_, he, fun _ _ h' => .ref hm h'⟩
-  | deref => cases h with | deref he => exact ⟨_, he, fun _ _ h' => .deref h'⟩
+  | deref => cases h with
+    | deref he => exact ⟨_, he, fun _ _ h' => .deref h'⟩
+    | rderef he => exact ⟨_, he, fun _ _ h' => .rderef h'⟩
   | assignL v => cases h with
     | assign hr hv => exact ⟨_, hr, fun T _ h' => .assign h' (hv.weakenStore T)⟩
   | assignR r => cases h with
@@ -354,8 +363,18 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
     match he.progress hΓ hμ with
     | .inr he' => Active.lift (F := .deref) .deref he'
     | .inl ve => by
-      obtain ⟨l, rfl⟩ := canon_loc ve he (.inl ⟨_, rfl⟩)
+      obtain ⟨l, rfl⟩ := canon_loc ve he (.inl ⟨_, .inl rfl⟩)
       obtain ⟨o, ho, hok⟩ := hμ.lookup (loc_cell he)
+      cases o with
+      | cell v => exact .inr (.inr ⟨_, _, .deref ho⟩)
+      | obj => simp [ObjOk] at hok
+  | .rderef he =>
+    match he.progress hΓ hμ with
+    | .inr he' => Active.lift (F := .deref) .deref he'
+    | .inl ve => by
+      obtain ⟨l, rfl⟩ := canon_loc ve he (.inl ⟨_, .inr rfl⟩)
+      obtain ⟨_, hl, _⟩ := loc_rcell he
+      obtain ⟨o, ho, hok⟩ := hμ.lookup hl
       cases o with
       | cell v => exact .inr (.inr ⟨_, _, .deref ho⟩)
       | obj => simp [ObjOk] at hok
@@ -366,7 +385,7 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
       match hw.progress hΓ hμ with
       | .inr hw' => Active.lift (F := .assignR _) (.assignR vr) hw'
       | .inl vw => by
-        obtain ⟨l, rfl⟩ := canon_loc vr hr (.inl ⟨_, rfl⟩)
+        obtain ⟨l, rfl⟩ := canon_loc vr hr (.inl ⟨_, .inl rfl⟩)
         obtain ⟨o, ho, hok⟩ := hμ.lookup (loc_cell hr)
         cases o with
         | cell _ => exact .inr (.inr ⟨_, _, .assign vw ho⟩)
@@ -525,6 +544,11 @@ theorem preservation {W S μ e μ' e' t} (hs : Step μ e μ' e') (hμ : HeapOk C
       obtain ⟨o, ho, hok⟩ := hμ.lookup (loc_cell he)
       rw [hl] at ho; cases ho
       exact stay hμ hok.2.ofNone
+    | rderef he =>
+      obtain ⟨t0, hc, hle⟩ := loc_rcell he
+      obtain ⟨o, ho, hok⟩ := hμ.lookup hc
+      rw [hl] at ho; cases ho
+      exact stay hμ (hok.2.ofNone.le hok.1 hle)
   | assign hv hl =>
     cases h with
     | assign hr hw =>
@@ -631,5 +655,30 @@ theorem type_safety {e t μ e'} (h : HasType CT none [] .empty e t) (hs : Steps 
     Value e' ∨ (∃ v, Value v ∧ e' = .throw v) ∨ ∃ μ'' e'', Step μ e' μ'' e'' := by
   obtain ⟨T, hμ, h'⟩ := preservation_steps hs HeapOk.empty (by intro _ h; cases h) h
   exact progress hμ h'
+
+/-! ### No heap pollution -/
+
+/-- **No heap pollution** (`BIP044` Bridge 3): however long a well-typed program runs, every
+location keeps an object of the type it was allocated with. A cell holds a value of its own
+content type, and an instance holds values of its fields' types adapted to its capability, even
+though references to them may have been read through covariant views. -/
+theorem no_heap_pollution {W S μ e t μ' e'} (hμ : HeapOk CT S μ)
+    (hW : ∀ n, W = some n → n ≤ S.length) (h : HasType CT W S .empty e t)
+    (hs : Steps μ e μ' e') :
+    ∃ T, ∀ {l : Loc} {s : STy}, S[l]? = some s → ∃ o, μ'[l]? = some o ∧ ObjOk CT (S ++ T) o s := by
+  obtain ⟨T, hμ', _⟩ := preservation_steps hs hμ hW h
+  exact ⟨T, fun hl => hμ'.lookup (getElem?_append_of_some hl)⟩
+
+/-- In particular a cell allocated for a `T` holds a `T` for ever: writes go only through
+invariant `ref T` references. -/
+theorem cell_never_polluted {W S μ e t μ' e'} (hμ : HeapOk CT S μ)
+    (hW : ∀ n, W = some n → n ≤ S.length) (h : HasType CT W S .empty e t)
+    (hs : Steps μ e μ' e') {l : Loc} {u : Ty} (hl : S[l]? = some (.cell u)) :
+    ∃ T v, μ'[l]? = some (.cell v) ∧ Value v ∧ HasType CT none (S ++ T) .empty v u := by
+  obtain ⟨T, hT⟩ := no_heap_pollution hμ hW h hs
+  obtain ⟨o, ho, hok⟩ := hT hl
+  cases o with
+  | cell v => exact ⟨T, v, ho, hok⟩
+  | obj => simp [ObjOk] at hok
 
 end BabbleFormal.Featherweight
