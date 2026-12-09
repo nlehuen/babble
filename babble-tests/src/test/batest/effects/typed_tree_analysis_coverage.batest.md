@@ -42,14 +42,14 @@ Unreachable case: already matched by earlier case
 ;; skip babblebabble: a range pattern matches a double scalar
 ;; skip interpreter-lean: unsupported: 'match'
 ;; skip wasm: not portable: range of Comparable
-def f = fn (x: int | double): int -> (
+def f = fn (x: int | double, hi: int): int -> (
     match x
     case 0..10 then (1)
     case 5.5 then (2)
-    case 10..0 then (3)
+    case 10..hi then (3)
     else (0)
 )
-println(f(4) + f(5.5))
+println(f(4, 0) + f(5.5, 0))
 ```
 
 ```stdout

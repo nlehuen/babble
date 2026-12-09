@@ -542,6 +542,7 @@ final class EnumChecker {
     }
 
     private static ConstEval widenIntegralConst(int v, PrimitiveKind srcKind, Type backingType) {
+        backingType = Type.unrefined(backingType);
         if (backingType == Type.BYTE && v >= Byte.MIN_VALUE && v <= Byte.MAX_VALUE) {
             return new ConstEval((byte) v, PrimitiveKind.BYTE, false);
         }

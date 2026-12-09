@@ -583,6 +583,14 @@ public final class DiagnosticHints {
         if (message.contains("type argument") && message.contains("expected")) {
             return DiagnosticCode.E0204;
         }
+        if (startsWithAny(
+                message,
+                "Empty scalar bound:",
+                "Empty discrete range:",
+                "Invalid scalar bound:",
+                "Scalar bounds ")) {
+            return DiagnosticCode.E0239;
+        }
         if (containsAny(message, "bound", "does not satisfy")) {
             return DiagnosticCode.E0205;
         }

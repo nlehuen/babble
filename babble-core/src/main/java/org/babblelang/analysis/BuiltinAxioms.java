@@ -339,7 +339,8 @@ public final class BuiltinAxioms {
 
     /**
      * Returns curated scalar return {@link IntBounds} ({@code nonneg}/{@code positive}/{@code
-     * nonzero}, {@code BIP047-D14}) for {@code method}, or {@code null} when unspecified.
+     * nonzero} or Layer 2 surface {@code int(...)}, {@code BIP047-D14}, {@code BIP047-D9}) for
+     * {@code method}, or {@code null} when unspecified.
      */
     public IntBounds returnBounds(Method method, PrimitiveKind returnKind) {
         if (isEmpty() || method == null || !IntBounds.isDiscreteIntegral(returnKind)) {
@@ -347,7 +348,32 @@ public final class BuiltinAxioms {
         }
         AxiomData.MemberAxiom ax =
                 methodAxiom(method.getDeclaringClass(), method.getName(), method);
-        return ax != null ? ax.returnBound().toIntBounds(returnKind) : null;
+        return ax != null ? ax.effectiveReturnBounds(returnKind) : null;
+    }
+
+    /**
+     * Returns curated scalar parameter {@link IntBounds} for parameter {@code index} of {@code
+     * exec}, or {@code null} when unspecified.
+     */
+    public IntBounds parameterScalarBounds(Executable exec, int index, PrimitiveKind paramKind) {
+        if (isEmpty()
+                || exec == null
+                || index < 0
+                || index >= exec.getParameterCount()
+                || !IntBounds.isDiscreteIntegral(paramKind)) {
+            return null;
+        }
+        AxiomData.MemberAxiom ax =
+                exec instanceof Method m
+                        ? methodAxiom(m.getDeclaringClass(), m.getName(), m)
+                        : exec instanceof Constructor<?> c
+                                ? constructorAxiom(c.getDeclaringClass(), c)
+                                : null;
+        if (ax == null || !ax.hasSignature() || index >= ax.paramScalarBounds().length) {
+            return null;
+        }
+        IntBounds raw = ax.paramScalarBounds()[index];
+        return raw != null ? IntBounds.meet(raw, IntBounds.full(paramKind)) : null;
     }
 
     /**

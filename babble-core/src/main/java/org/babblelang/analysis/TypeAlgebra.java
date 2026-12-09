@@ -480,11 +480,23 @@ final class TypeAlgebra {
                 }
                 return ID;
             }
+            if (sub instanceof Type.BoundedScalar subBs) {
+                if (sup == subBs.base()) {
+                    return ID;
+                }
+                if (sup instanceof Type.BoundedScalar supBs && subBs.base() == supBs.base()) {
+                    return id(subBs.bounds().isSubsetOf(supBs.bounds()));
+                }
+            }
             if (mode == RelateMode.ASSIGNABLE
                     && Type.isNumericScalar(sub)
                     && Type.isNumericScalar(sup)
                     && Type.numericRank(sub) < Type.numericRank(sup)) {
-                return new Coercion.Widen((Type.Simple) sub, (Type.Simple) sup);
+                return BoundedScalarAlgebra.allowsNumericWidening(sub, sup)
+                        ? new Coercion.Widen(
+                                (Type.Simple) Type.unrefined(sub),
+                                (Type.Simple) Type.unrefined(sup))
+                        : null;
             }
             return switch (sup) {
                 case Type.JavaInstance java -> toJava(sub, java, mode, borrow);
@@ -1117,6 +1129,7 @@ final class TypeAlgebra {
     }
 
     static boolean isErasedToObjectArray(Type base) {
+        base = Type.unrefined(base);
         if (base instanceof Type.Simple s) {
             return s == Type.ANY || s == Type.NULL || s == Type.NOTHING || s == Type.ERROR;
         }
@@ -1140,12 +1153,14 @@ final class TypeAlgebra {
             case Type.JavaInstance ji -> ji.typeArguments().isEmpty();
             case Type.Simple s ->
                     s != Type.ANY && s != Type.NULL && s != Type.NOTHING && s != Type.ERROR;
+            case Type.BoundedScalar ignored -> true;
             case Type.Array a -> Type.isPrimitiveScalar(a.element());
             default -> false;
         };
     }
 
     private static Class<?> jvmRefElemClass(Type base) {
+        base = Type.unrefined(base);
         if (base instanceof Type.Simple simple) {
             return simple.javaClass();
         }
@@ -1186,7 +1201,7 @@ final class TypeAlgebra {
             Class<?> sc = jvmRefElemClass(sBase);
             return sc != null && tJava.type().isAssignableFrom(sc);
         }
-        if (tBase instanceof Type.Simple tSimple && tSimple.javaClass() != null) {
+        if (Type.unrefined(tBase) instanceof Type.Simple tSimple && tSimple.javaClass() != null) {
             Class<?> sc = jvmRefElemClass(sBase);
             return sc != null && tSimple.javaClass().isAssignableFrom(sc);
         }
@@ -1252,11 +1267,15 @@ final class TypeAlgebra {
         if (a instanceof Type.Tuple ta && b instanceof Type.Tuple tb) {
             return TuplePackAlgebra.overlapsErasedTuple(this, ta, tb);
         }
+        Boolean scalarOverlap = BoundedScalarAlgebra.overlapsErasedScalar(a, b);
+        if (scalarOverlap != null) {
+            return scalarOverlap;
+        }
         if (a instanceof Type.Array aa && b instanceof Type.Array ba) {
             Type ae = aa.element();
             Type be = ba.element();
             if (Type.isPrimitiveScalar(ae) || Type.isPrimitiveScalar(be)) {
-                return ae.equals(be);
+                return Type.unrefined(ae).equals(Type.unrefined(be));
             }
             Type aBase = Type.withoutNull(ae);
             Type bBase = Type.withoutNull(be);
@@ -1402,38 +1421,12 @@ final class TypeAlgebra {
 
     /** What {@code x is target} narrows {@code current} to ({@code BIP053-D5}). */
     Type narrowTarget(Type current, Type target) {
-        List<Type> narrowed = new ArrayList<>();
-        for (Type member : alternatives(current)) {
-            if (member == Type.NULL) {
-                if (Type.containsNull(target)) {
-                    narrowed.add(Type.NULL);
-                }
-                continue;
-            }
-            if (runtimeSubtype(member, target)) {
-                narrowed.add(member);
-            } else if (overlapsErased(member, target)) {
-                // An interface tested against an interface keeps what it was: Shape is Named gives
-                // Shape & Named (BIP022-D5).
-                Type learned = Narrowing.rigidRawArguments(target);
-                narrowed.add(
-                        isInterfaceLike(member) && isInterfaceLike(target)
-                                ? Type.intersection(member, learned)
-                                : learned);
-            }
-        }
-        return narrowed.isEmpty() ? Narrowing.rigidRawArguments(target) : Type.union(narrowed);
+        return BoundedScalarAlgebra.narrowTarget(this, current, target);
     }
 
     /** What remains of {@code current} when {@code x is target} fails. */
     Type subtractType(Type current, Type target) {
-        List<Type> remaining = new ArrayList<>();
-        for (Type member : alternatives(current)) {
-            if (!runtimeSubtype(member, target)) {
-                remaining.add(member);
-            }
-        }
-        return remaining.isEmpty() ? Type.NOTHING : Type.union(remaining);
+        return BoundedScalarAlgebra.subtractType(this, current, target);
     }
 
     // ---------------------------------------------------------------- joins
@@ -1466,7 +1459,8 @@ final class TypeAlgebra {
             Type joined = Type.numericOfRank(Math.max(ra, rb));
             return (Type.containsNull(a) || Type.containsNull(b)) ? Type.nullable(joined) : joined;
         }
-        return Type.union(a, b);
+        Type rangeJoin = BoundedScalarAlgebra.joinRanges(a, b);
+        return rangeJoin != null ? rangeJoin : Type.union(a, b);
     }
 
     /**
@@ -1834,7 +1828,7 @@ final class TypeAlgebra {
             }
             return null;
         }
-        if (source instanceof Type.Simple simple && simple.javaClass() != null) {
+        if (Type.unrefined(source) instanceof Type.Simple simple && simple.javaClass() != null) {
             return projectToJava(new Type.JavaInstance(simple.javaClass()), targetClass);
         }
         if (source instanceof Type.Tuple tup) {

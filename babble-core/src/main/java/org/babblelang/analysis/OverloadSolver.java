@@ -56,6 +56,23 @@ final class OverloadSolver {
         return null;
     }
 
+    private static Type stripScalarBounds(Type type) {
+        return Type.mapTypes(type, t -> t instanceof Type.BoundedScalar bs ? bs.base() : null);
+    }
+
+    private static boolean differOnlyInScalarBounds(List<Type> paramsA, List<Type> paramsB) {
+        boolean anyBounded = false;
+        for (int i = 0; i < paramsA.size(); i++) {
+            Type ta = paramsA.get(i);
+            Type tb = paramsB.get(i);
+            anyBounded |= Type.containsBoundedScalar(ta) || Type.containsBoundedScalar(tb);
+            if (!stripScalarBounds(ta).equals(stripScalarBounds(tb))) {
+                return false;
+            }
+        }
+        return anyBounded;
+    }
+
     private static String checkPair(
             TypeAlgebra algebra,
             String setName,
@@ -70,6 +87,15 @@ final class OverloadSolver {
             List<Type> paramsB = effectiveParamTypes(b, shape);
             if (paramsA == null || paramsB == null || paramsA.size() != paramsB.size()) {
                 continue;
+            }
+            // BIP047-D10: reject alternatives whose parameter types at a common call shape differ
+            // only in scalar bounds (matching JVM primitive/array erasure hygiene).
+            if (differOnlyInScalarBounds(paramsA, paramsB)) {
+                List<Type> erasedWitness = new ArrayList<>(paramsA.size());
+                for (Type p : paramsA) {
+                    erasedWitness.add(stripScalarBounds(p));
+                }
+                return formatAmbiguity(setName, shape, erasedWitness, a, b);
             }
             if (!allOverlap(algebra, paramsA, paramsB)) {
                 continue;
@@ -562,7 +588,14 @@ final class OverloadSolver {
         // Numeric widening along byte < short < int < long < float < double (BIP011-D4).
         int rArg = Type.numericRank(argType);
         int rParam = Type.numericRank(paramType);
-        return rArg >= 0 && rParam >= 0 && rArg <= rParam;
+        if (rArg < 0 || rParam < 0 || rArg > rParam) {
+            return false;
+        }
+        if (paramType instanceof Type.BoundedScalar paramBs) {
+            org.babblelang.analysis.model.IntBounds argB = Type.effectiveIntBounds(argType);
+            return argB != null && argB.isSubsetOf(paramBs.bounds());
+        }
+        return true;
     }
 
     // ---------------------------------------------------------------- static overlap & meet
@@ -622,11 +655,34 @@ final class OverloadSolver {
             return intersectionOverlaps(algebra, ib, a, active);
         }
         // Numeric scalars overlap along the widening chain byte -> short -> int -> long -> float ->
-        // double.
+        // double (accounting for discrete scalar bounds when present).
         if (Type.isNumericScalar(a) && Type.isNumericScalar(b)) {
+            if (a instanceof Type.BoundedScalar || b instanceof Type.BoundedScalar) {
+                org.babblelang.analysis.model.IntBounds ba = Type.effectiveIntBounds(a);
+                org.babblelang.analysis.model.IntBounds bb = Type.effectiveIntBounds(b);
+                if (ba != null && bb != null) {
+                    int minRank = Math.min(Type.numericRank(a), Type.numericRank(b));
+                    org.babblelang.analysis.model.PrimitiveKind minKind =
+                            org.babblelang.analysis.model.PrimitiveKind.ofNumericRank(minRank);
+                    return org.babblelang.analysis.model.IntBounds.meet(
+                                    org.babblelang.analysis.model.IntBounds.meet(ba, bb),
+                                    org.babblelang.analysis.model.IntBounds.full(minKind))
+                            != null;
+                }
+            }
             return true;
         }
         if (Type.isPrimitiveScalar(a) && Type.isPrimitiveScalar(b)) {
+            if (Type.unrefined(a) != Type.unrefined(b)) {
+                return false;
+            }
+            if (a instanceof Type.BoundedScalar || b instanceof Type.BoundedScalar) {
+                org.babblelang.analysis.model.IntBounds ba = Type.effectiveIntBounds(a);
+                org.babblelang.analysis.model.IntBounds bb = Type.effectiveIntBounds(b);
+                return ba != null
+                        && bb != null
+                        && org.babblelang.analysis.model.IntBounds.meet(ba, bb) != null;
+            }
             return a.equals(b);
         }
         // Function types overlap iff they share a reachable arity and have overlapping results.
@@ -863,7 +919,28 @@ final class OverloadSolver {
             return nullWitness;
         }
         if (Type.isNumericScalar(a) && Type.isNumericScalar(b)) {
+            if (a instanceof Type.BoundedScalar || b instanceof Type.BoundedScalar) {
+                org.babblelang.analysis.model.IntBounds ba = Type.effectiveIntBounds(a);
+                org.babblelang.analysis.model.IntBounds bb = Type.effectiveIntBounds(b);
+                if (ba != null && bb != null) {
+                    int minRank = Math.min(Type.numericRank(a), Type.numericRank(b));
+                    org.babblelang.analysis.model.PrimitiveKind minKind =
+                            org.babblelang.analysis.model.PrimitiveKind.ofNumericRank(minRank);
+                    org.babblelang.analysis.model.IntBounds met =
+                            org.babblelang.analysis.model.IntBounds.meet(
+                                    org.babblelang.analysis.model.IntBounds.meet(ba, bb),
+                                    org.babblelang.analysis.model.IntBounds.full(minKind));
+                    return met == null ? null : Type.bounded(minKind, met);
+                }
+            }
             return Type.numericRank(a) <= Type.numericRank(b) ? a : b;
+        }
+        if (Type.unrefined(a) == Type.CHAR && Type.unrefined(b) == Type.CHAR) {
+            org.babblelang.analysis.model.IntBounds ba = Type.effectiveIntBounds(a);
+            org.babblelang.analysis.model.IntBounds bb = Type.effectiveIntBounds(b);
+            org.babblelang.analysis.model.IntBounds met =
+                    org.babblelang.analysis.model.IntBounds.meet(ba, bb);
+            return met == null ? null : Type.bounded(Type.CHAR, met);
         }
         if (paramAccepts(algebra, b, a)) {
             return a;

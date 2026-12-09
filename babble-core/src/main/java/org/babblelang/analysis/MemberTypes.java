@@ -304,9 +304,10 @@ final class MemberTypes {
 
     private Type rangeMember(Type.JavaInstance range, String name, ParserRuleContext at) {
         Type elem = range.typeArguments().isEmpty() ? Type.ANY : range.typeArguments().get(0);
-        boolean scalar = Type.isNumericScalar(elem) || elem == Type.CHAR;
-        boolean discrete = Type.isDiscreteRangeElement(elem);
-        boolean nothrowElem = scalar || elem == Type.STRING;
+        Type unrefinedElem = Type.unrefined(elem);
+        boolean scalar = Type.isNumericScalar(unrefinedElem) || unrefinedElem == Type.CHAR;
+        boolean discrete = Type.isDiscreteRangeElement(unrefinedElem);
+        boolean nothrowElem = scalar || unrefinedElem == Type.STRING;
         EffectSet pureNothrow = OperatorTypes.PURE_DET_NOTHROW;
         EffectSet pureMayThrow =
                 EffectSet.ofInferred(
@@ -322,14 +323,18 @@ final class MemberTypes {
         EffectSet elemEffect = nothrowElem ? pureNothrow : pureMayThrow;
         switch (name) {
             case "start", "end":
-                return new Type.Function(List.of(), elem, pureNothrow);
+                // BIP047-D5: endpoint bounds differ from element bounds (e.g. (0..<10).end() == 10,
+                // (1..n).end() == -5 when n = -5), so start()/end() return unrefined(elem).
+                return new Type.Function(List.of(), unrefinedElem, pureNothrow);
             case "inclusive":
                 return new Type.Function(List.of(), Type.BOOL, pureNothrow);
             case "isEmpty":
                 return new Type.Function(List.of(), Type.BOOL, elemEffect);
             case "contains":
                 return new Type.Function(
-                        List.of(new Type.Parameter("value", elem, false, false, true, false)),
+                        List.of(
+                                new Type.Parameter(
+                                        "value", unrefinedElem, false, false, true, false)),
                         Type.BOOL,
                         elemEffect);
             case "step":
@@ -338,7 +343,7 @@ final class MemberTypes {
                             "Not iterable: " + TypeDisplay.display(range) + " is not discrete", at);
                     return Type.ERROR;
                 }
-                Type stepParam = elem == Type.LONG ? Type.LONG : Type.INT;
+                Type stepParam = unrefinedElem == Type.LONG ? Type.LONG : Type.INT;
                 return new Type.Function(
                         List.of(new Type.Parameter("k", stepParam, false, false, true, false)),
                         range,
