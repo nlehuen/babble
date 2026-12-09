@@ -11,7 +11,7 @@
   a mutable cell, a `mut unique` allocation outside any `freeze`, a `mut unique` reference stored
   in a cell, and writing to what a `freeze` returns.
 -/
-import BabbleFormal.Featherweight.Immutability
+import BabbleFormal.Featherweight.NonInterference
 
 namespace BabbleFormal.Featherweight
 
@@ -233,5 +233,47 @@ theorem write_to_frozen_rejected {W S Γ t} :
   intro h
   cases h with
   | set he hq _ _ _ _ => cases he; rcases hq with h | h <;> cases h
+
+/-! ### Non-interference -/
+
+/-- `const fn (n: int) -> (def b = mut Box(n); b.0 = b.0 + 1; b.0)`: a `const shared` closure
+that builds a fresh box and writes it (`BIP044` Bridge 4). -/
+def bumper : Expr :=
+  .lam "n" .int
+    (.letE "b" (box' (.var "n"))
+      (.letE "_" (.set (.var "b") 0 (.bin .add (.get (.var "b") 0) (.int 1))) (.get (.var "b") 0)))
+where
+  box' (n : Expr) : Expr := .new .mutShared 0 (.cons n .nil)
+
+set_option linter.unusedSimpArgs false in
+theorem bumper_typed {S} : HasType boxes none S .empty bumper (.fn .constShared .int .int) :=
+  .lamConst rfl rfl (by simp [bumper, bumper.box', Expr.locs, Exprs.locs])
+    (.letE (.new (q := .mutShared) (fs := [⟨.int, true⟩]) rfl
+        (by intro f hf; simp at hf; subst hf; rfl)
+        (.cons (.var (by simp [Ctx.ext, Ctx.imm, Ctx.only, Ty.isImm, Cap.adapt])) .nil))
+      (.letE
+        (.set (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) (.inl rfl)
+          rfl rfl rfl
+          (.bin (.get (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext]))
+            rfl rfl) .int))
+        (.get (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) rfl rfl)))
+
+/-- `bumper` really writes: from the empty heap, `bumper(1)` builds `Box(1)`, bumps it to
+`Box(2)` and returns `2`. -/
+theorem bumper_writes : Steps [] (.app bumper (.int 1)) [.obj 0 [.int 2]] (.int 2) :=
+  .step (.app .int) <|
+  .step (.frame (F := .letE "b" _) .letE (.new (.cons .int .nil))) <|
+  .step (.letE .loc) <|
+  .step (.frame (F := .letE "_" _) .letE (.frame (F := .setR (.loc 0) 0) (.setR .loc)
+    (.frame (F := .binL .add (.int 1)) .binL (.get rfl rfl)))) <|
+  .step (.frame (F := .letE "_" _) .letE (.frame (F := .setR (.loc 0) 0) (.setR .loc) .bin)) <|
+  .step (.frame (F := .letE "_" _) .letE (.set (c := 0) (fs := [.int 1]) .int rfl (by decide))) <|
+  .step (.letE .int) <|
+  .step (.get rfl rfl) .refl
+
+/-- Yet calling `bumper` on any `int` changes no location that existed before the call. -/
+theorem bumper_non_interference {S μ μ' e'} {n : Int} (hμ : HeapOk boxes S μ)
+    (hs : Steps μ (.app bumper (.int n)) μ' e') : ∀ l < μ.length, μ'[l]? = μ[l]? :=
+  const_closure_non_interference hμ .lam bumper_typed .int .int .int hs
 
 end BabbleFormal.Featherweight

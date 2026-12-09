@@ -9,4 +9,5 @@ import BabbleFormal.Featherweight.Syntax
 import BabbleFormal.Featherweight.Typing
 import BabbleFormal.Featherweight.Safety
 import BabbleFormal.Featherweight.Immutability
+import BabbleFormal.Featherweight.NonInterference
 import BabbleFormal.Featherweight.Examples
