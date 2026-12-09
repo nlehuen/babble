@@ -961,6 +961,11 @@ final class OverloadCallResolver {
             }
             return new ConcreteArgOutcome(adapt, spreadRank(adapt.kind()));
         }
+        if (Type.containsBoundedScalar(paramType)) {
+            argType =
+                    StaticScalarBounds.refineForTarget(
+                            checker, arg.expression(), argType, paramType, borrowReadOnly);
+        }
         boolean ok =
                 checker.algebra.relate(
                         argType,

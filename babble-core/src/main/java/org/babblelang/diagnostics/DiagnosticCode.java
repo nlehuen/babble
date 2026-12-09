@@ -95,6 +95,7 @@ public enum DiagnosticCode {
             Severity.ERROR,
             DiagnosticCategory.TYPE,
             "Out-of-range comparison or constant integer overflow"),
+    E0239(Severity.ERROR, DiagnosticCategory.TYPE, "Invalid or empty scalar bound"),
 
     // ---------------------------------------------------------------- E0300–E0399: Effects,
     // Capabilities, Ownership, Termination

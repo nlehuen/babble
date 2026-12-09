@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -40,6 +41,7 @@ final class MatchExhaustiveness {
                     Pat.BabbleEnumConst,
                     Pat.ScalarConst,
                     Pat.ConstRange,
+                    Pat.DiscreteBounds,
                     Pat.TypePat,
                     Pat.RecordPat,
                     Pat.SeqPat,
@@ -81,6 +83,9 @@ final class MatchExhaustiveness {
                 double dLo,
                 double dHi)
                 implements Pat {}
+
+        /** Exact discrete scalar interval set (e.g. relational {@code < 0}, {@code != 5}). */
+        record DiscreteBounds(PrimitiveKind kind, IntBounds bounds) implements Pat {}
 
         record TypePat(Type target) implements Pat {}
 
@@ -359,6 +364,11 @@ final class MatchExhaustiveness {
             return false;
         }
 
+        // 4c. Bounded discrete scalar (or open discrete scalar with discrete patterns)
+        if (shouldPartitionDiscreteScalar(base0, expandedP, q0)) {
+            return isUsefulDiscreteScalar(expandedP, q0, restQ, base0, restTypes);
+        }
+
         // 5. Babble or Java record
         if (isRecordType(base0)
                 && (q0 instanceof Pat.RecordPat || hasRecordPatInCol0(expandedP, base0))) {
@@ -598,6 +608,11 @@ final class MatchExhaustiveness {
             return null;
         }
 
+        // 4c. Bounded discrete scalar (or open discrete scalar with discrete patterns)
+        if (shouldPartitionDiscreteScalar(base0, expandedP, null)) {
+            return findMissingDiscreteScalarWitness(expandedP, base0, restTypes, depth);
+        }
+
         // 5. Babble or Java record (only decompose into fields if at least one row destructures it)
         if (isRecordType(base0) && hasRecordPatInCol0(expandedP, base0)) {
             List<Type> fieldTypes = fieldResolver.recordFieldTypes(col0);
@@ -707,6 +722,7 @@ final class MatchExhaustiveness {
                             : null;
             case Pat.ScalarConst sc -> scalarOverlapsType(sc, leafBase) ? sc : null;
             case Pat.ConstRange cr -> rangeOverlapsType(cr, leafBase) ? cr : null;
+            case Pat.DiscreteBounds db -> discreteBoundsOverlapsType(db, leafBase) ? db : null;
             case Pat.TypePat tp -> {
                 if (typeCovers(tp.target(), leafBase)) {
                     yield Pat.Wildcard.INSTANCE;
@@ -1357,9 +1373,269 @@ final class MatchExhaustiveness {
             return true;
         }
         if (cr.isChar()) {
-            return leafBase == Type.CHAR;
+            return Type.unrefined(leafBase) == Type.CHAR;
         }
         return Type.isNumericScalar(leafBase);
+    }
+
+    private static boolean discreteBoundsOverlapsType(Pat.DiscreteBounds db, Type leafBase) {
+        if (leafBase == Type.ANY) {
+            return true;
+        }
+        if (db.kind() == PrimitiveKind.CHAR) {
+            return Type.unrefined(leafBase) == Type.CHAR;
+        }
+        return Type.isIntegralScalar(leafBase);
+    }
+
+    // ---------------------------------------------------------------- bounded discrete scalar
+    // elementary-interval partitioning (BIP047-D10)
+
+    private static boolean shouldPartitionDiscreteScalar(
+            Type base0, List<List<Pat>> expandedP, Pat q0) {
+        if (base0 instanceof Type.BoundedScalar) {
+            return true;
+        }
+        if (!(base0 instanceof Type.Simple)) {
+            return false;
+        }
+        PrimitiveKind kind = PrimitiveKind.of(base0);
+        if (!IntBounds.isDiscreteIntegral(kind)) {
+            return false;
+        }
+        if (q0 != null && isDiscreteScalarPat(q0)) {
+            return true;
+        }
+        for (List<Pat> row : expandedP) {
+            if (isDiscreteScalarPat(row.get(0))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isDiscreteScalarPat(Pat p) {
+        return p instanceof Pat.ScalarConst
+                || p instanceof Pat.ConstRange
+                || p instanceof Pat.DiscreteBounds
+                || (p instanceof Pat.TypePat tp && Type.containsBoundedScalar(tp.target()));
+    }
+
+    private IntBounds exactDiscretePatBounds(Pat p, PrimitiveKind kind, Type base0) {
+        return switch (p) {
+            case Pat.Wildcard ignored -> IntBounds.full(kind);
+            case Pat.TypePat tp -> {
+                if (typeCovers(tp.target(), base0)) {
+                    yield IntBounds.full(kind);
+                }
+                Type narrowed = algebra.narrowTarget(Type.discreteSimpleOfKind(kind), tp.target());
+                yield narrowed != null ? Type.effectiveIntBounds(narrowed) : null;
+            }
+            case Pat.DiscreteBounds db -> {
+                boolean charMatch =
+                        (db.kind() == PrimitiveKind.CHAR) == (kind == PrimitiveKind.CHAR);
+                yield charMatch ? IntBounds.meet(db.bounds(), IntBounds.full(kind)) : null;
+            }
+            case Pat.ScalarConst sc -> {
+                Long v = discreteScalarVal(sc, kind == PrimitiveKind.CHAR);
+                yield (v != null && v >= IntBounds.minValue(kind) && v <= IntBounds.maxValue(kind))
+                        ? IntBounds.exact(v)
+                        : null;
+            }
+            case Pat.ConstRange cr -> {
+                if (cr.isDouble()
+                        || cr.isChar() != (kind == PrimitiveKind.CHAR)
+                        || cr.step() <= 0L) {
+                    yield null;
+                }
+                long hi = effectiveDiscreteHi(cr);
+                if (hi < cr.lo()) {
+                    yield null;
+                }
+                if (cr.step() == 1L) {
+                    yield IntBounds.meet(IntBounds.of(cr.lo(), hi), IntBounds.full(kind));
+                }
+                // Stepped range is exact in IntBounds iff its yielded count <= MAX_INTERVALS.
+                long clampedLo = Math.max(cr.lo(), IntBounds.minValue(kind));
+                long clampedHi = Math.min(hi, IntBounds.maxValue(kind));
+                if (clampedLo > clampedHi) {
+                    yield null;
+                }
+                long totalCount = Long.divideUnsigned(hi - cr.lo(), cr.step()) + 1L;
+                if (Long.compareUnsigned(totalCount, IntBounds.MAX_INTERVALS) <= 0) {
+                    IntBounds exact =
+                            IntBounds.forDiscreteRange(
+                                    IntBounds.exact(cr.lo()),
+                                    IntBounds.exact(cr.hi()),
+                                    cr.inclusive(),
+                                    IntBounds.exact(cr.step()),
+                                    kind);
+                    yield exact != null ? IntBounds.meet(exact, IntBounds.full(kind)) : null;
+                }
+                yield null;
+            }
+            default -> null;
+        };
+    }
+
+    private List<long[]> partitionDiscreteDomain(
+            IntBounds domain, PrimitiveKind kind, Type base0, List<List<Pat>> expandedP, Pat q0) {
+        List<Long> splitStarts = new ArrayList<>();
+        for (int i = 0; i < domain.intervalCount(); i++) {
+            long lo = domain.intervalMin(i);
+            long hi = domain.intervalMax(i);
+            splitStarts.add(lo);
+            if (hi < Long.MAX_VALUE) {
+                splitStarts.add(hi + 1L);
+            }
+        }
+        for (List<Pat> row : expandedP) {
+            collectPatSplits(exactDiscretePatBounds(row.get(0), kind, base0), splitStarts);
+        }
+        if (q0 != null) {
+            collectPatSplits(exactDiscretePatBounds(q0, kind, base0), splitStarts);
+        }
+        long[] sorted = new long[splitStarts.size()];
+        for (int i = 0; i < splitStarts.size(); i++) {
+            sorted[i] = splitStarts.get(i);
+        }
+        java.util.Arrays.sort(sorted);
+        int uniq = 0;
+        for (int i = 0; i < sorted.length; i++) {
+            if (i == 0 || sorted[i] != sorted[i - 1]) {
+                sorted[uniq++] = sorted[i];
+            }
+        }
+        List<long[]> elementary = new ArrayList<>();
+        int sIdx = 0;
+        for (int i = 0; i < domain.intervalCount(); i++) {
+            long dLo = domain.intervalMin(i);
+            long dHi = domain.intervalMax(i);
+            while (sIdx < uniq && sorted[sIdx] <= dLo) {
+                sIdx++;
+            }
+            long cur = dLo;
+            while (sIdx < uniq && sorted[sIdx] <= dHi) {
+                long nextStart = sorted[sIdx++];
+                elementary.add(new long[] {cur, nextStart - 1L});
+                cur = nextStart;
+            }
+            if (cur <= dHi) {
+                elementary.add(new long[] {cur, dHi});
+            }
+        }
+        return elementary;
+    }
+
+    private static void collectPatSplits(IntBounds b, List<Long> out) {
+        if (b == null) {
+            return;
+        }
+        for (int i = 0; i < b.intervalCount(); i++) {
+            out.add(b.intervalMin(i));
+            long hi = b.intervalMax(i);
+            if (hi < Long.MAX_VALUE) {
+                out.add(hi + 1L);
+            }
+        }
+    }
+
+    private boolean isUsefulDiscreteScalar(
+            List<List<Pat>> expandedP, Pat q0, List<Pat> restQ, Type base0, List<Type> restTypes) {
+        PrimitiveKind kind = PrimitiveKind.of(base0);
+        IntBounds domain = Type.effectiveIntBounds(base0);
+        if (domain == null || !IntBounds.isDiscreteIntegral(kind)) {
+            return isUsefulOpen(expandedP, q0, restQ, base0, base0, restTypes);
+        }
+        IntBounds qExact = exactDiscretePatBounds(q0, kind, base0);
+        boolean qIsSteppedInexact =
+                qExact == null
+                        && q0 instanceof Pat.ConstRange cr
+                        && !cr.isDouble()
+                        && cr.isChar() == (kind == PrimitiveKind.CHAR)
+                        && cr.step() > 1L;
+        if (qExact == null && !qIsSteppedInexact && !(q0 instanceof Pat.Opaque)) {
+            return false;
+        }
+        List<long[]> parts = partitionDiscreteDomain(domain, kind, base0, expandedP, q0);
+        for (long[] iv : parts) {
+            long a = iv[0];
+            long b = iv[1];
+            boolean qMatchesPart;
+            if (q0 instanceof Pat.Opaque) {
+                qMatchesPart = true;
+            } else if (qExact != null) {
+                qMatchesPart = qExact.contains(a);
+            } else {
+                qMatchesPart = steppedRangeOverlapsInterval((Pat.ConstRange) q0, a, b);
+            }
+            if (!qMatchesPart) {
+                continue;
+            }
+            List<List<Pat>> pSub = specializeDiscreteInterval(expandedP, kind, base0, a, b);
+            if (isUseful(pSub, restQ, restTypes)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<String> findMissingDiscreteScalarWitness(
+            List<List<Pat>> expandedP, Type base0, List<Type> restTypes, int depth) {
+        PrimitiveKind kind = PrimitiveKind.of(base0);
+        IntBounds domain = Type.effectiveIntBounds(base0);
+        if (domain == null || !IntBounds.isDiscreteIntegral(kind)) {
+            return null;
+        }
+        List<long[]> parts = partitionDiscreteDomain(domain, kind, base0, expandedP, null);
+        for (long[] iv : parts) {
+            List<List<Pat>> pSub = specializeDiscreteInterval(expandedP, kind, base0, iv[0], iv[1]);
+            List<String> w = findMissingWitness(pSub, restTypes, depth);
+            if (w != null) {
+                String head =
+                        base0 instanceof Type.BoundedScalar
+                                ? IntBounds.formatBoundValue(iv[0], kind)
+                                : (depth == 0 ? OPEN_SENTINEL : "_");
+                return prependStr(head, w);
+            }
+        }
+        return null;
+    }
+
+    private List<List<Pat>> specializeDiscreteInterval(
+            List<List<Pat>> expandedP, PrimitiveKind kind, Type base0, long a, long b) {
+        List<List<Pat>> out = new ArrayList<>();
+        for (List<Pat> row : expandedP) {
+            Pat h = row.get(0);
+            IntBounds exact = exactDiscretePatBounds(h, kind, base0);
+            if (exact != null && exact.contains(a)) {
+                out.add(row.subList(1, row.size()));
+            } else if (a == b
+                    && h instanceof Pat.ConstRange cr
+                    && !cr.isDouble()
+                    && cr.isChar() == (kind == PrimitiveKind.CHAR)
+                    && discreteContains(cr, a)) {
+                out.add(row.subList(1, row.size()));
+            }
+        }
+        return out;
+    }
+
+    private static boolean steppedRangeOverlapsInterval(Pat.ConstRange cr, long a, long b) {
+        long hi = effectiveDiscreteHi(cr);
+        long lo = cr.lo();
+        if (lo > hi || b < lo || a > hi || cr.step() <= 0L) {
+            return false;
+        }
+        if (a <= lo) {
+            return true;
+        }
+        long rem = Long.remainderUnsigned(a - lo, cr.step());
+        if (rem == 0L) {
+            return true;
+        }
+        long stepToNext = cr.step() - rem;
+        return Long.compareUnsigned(stepToNext, b - a) <= 0;
     }
 
     private static String formatTypeWitness(Type type) {

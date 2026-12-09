@@ -526,6 +526,31 @@ public final class AxiomChecker {
         if (t == Type.NULL) {
             return null;
         }
+        if (t instanceof Type.BoundedScalar bs) {
+            org.babblelang.analysis.model.IntBounds b = bs.bounds();
+            long v =
+                    switch (sampleIdx) {
+                        case 0 -> b.min();
+                        case 1 -> b.max();
+                        default -> {
+                            int idx = rng.nextInt(b.intervalCount());
+                            long lo = b.intervalMin(idx);
+                            long hi = b.intervalMax(idx);
+                            if (lo == hi) {
+                                yield lo;
+                            }
+                            long span = Math.min(200L, hi - lo);
+                            yield lo + rng.nextLong(span + 1L);
+                        }
+                    };
+            return switch (bs.kind()) {
+                case BYTE -> (byte) v;
+                case SHORT -> (short) v;
+                case CHAR -> (char) v;
+                case LONG -> v;
+                default -> (int) v;
+            };
+        }
         if (t == Type.BOOL) {
             return sampleIdx == 0
                     ? Boolean.FALSE

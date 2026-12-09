@@ -574,14 +574,27 @@ public final class ScopeAnalysis {
         return ctx.memberName() != null ? ctx.memberName().getText() : null;
     }
 
+    /** Whether {@code ctx} begins with a core type keyword rather than a user identifier path. */
+    public static boolean isCoreTypeKeyword(BabbleParser.SimpleTypeContext ctx) {
+        return ctx.scalar != null || (ctx.typeName() != null && ctx.typeName().ident() == null);
+    }
+
+    /** Raw type head text of {@code ctx} (without bounds, type arguments, or nullability). */
+    public static String simpleTypeNameText(BabbleParser.SimpleTypeContext ctx) {
+        return ctx.scalar != null ? ctx.scalar.getText() : ctx.typeName().getText();
+    }
+
     /**
      * Path segments of a {@code simpleType} ({@code coreTypeKeyword} or {@code ID ('.'
      * memberName)*}).
      */
     public static List<String> simpleTypePath(BabbleParser.SimpleTypeContext ctx) {
+        if (ctx.scalar != null) {
+            return List.of(ctx.scalar.getText());
+        }
         BabbleParser.TypeNameContext name = ctx.typeName();
-        if (name.coreTypeKeyword() != null) {
-            return List.of(name.coreTypeKeyword().getText());
+        if (name.ident() == null) {
+            return List.of(name.getText());
         }
         List<String> path = new ArrayList<>();
         path.add(name.ident().getText());

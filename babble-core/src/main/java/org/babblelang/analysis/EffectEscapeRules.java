@@ -955,12 +955,36 @@ final class EffectEscapeRules {
 
     static boolean isNonZeroIntegerConstant(org.babblelang.analysis.typed.TypedExpr expr) {
         Long v = tryEvalIntegerConstant(expr);
-        return v != null && v != 0L;
+        if (v != null && v != 0L) {
+            return true;
+        }
+        org.babblelang.analysis.model.IntBounds b =
+                expr != null ? Type.effectiveIntBounds(expr.type()) : null;
+        return b != null && b.isNonZero();
     }
 
     static boolean isPositiveIntegerConstant(org.babblelang.analysis.typed.TypedExpr expr) {
         Long v = tryEvalIntegerConstant(expr);
-        return v != null && v > 0L;
+        if (v != null && v > 0L) {
+            return true;
+        }
+        org.babblelang.analysis.model.IntBounds b =
+                expr != null ? Type.effectiveIntBounds(expr.type()) : null;
+        return b != null && b.isPositive();
+    }
+
+    static boolean isNonNegativeIntegerExpr(
+            org.babblelang.analysis.typed.TypedExpr expr, Type effectiveType) {
+        Long v = tryEvalIntegerConstant(expr);
+        if (v != null && v >= 0L) {
+            return true;
+        }
+        org.babblelang.analysis.model.IntBounds b =
+                effectiveType != null ? Type.effectiveIntBounds(effectiveType) : null;
+        if (b == null && expr != null) {
+            b = Type.effectiveIntBounds(expr.type());
+        }
+        return b != null && b.isNonNegative();
     }
 
     static boolean mayMutateArrayList(Type targetType, boolean shallow) {

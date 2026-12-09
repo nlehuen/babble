@@ -81,7 +81,7 @@ assert(guardedLoop(5, 4) == 125)
 
 ```hir
 ;; hir -O0 fn=guardedLoop
-fn guardedLoop (n:int, d:int) -> int {pure unique}
+fn guardedLoop (n:int, d:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range _ ..< 0:int var(n)
     (block
@@ -91,7 +91,7 @@ fn guardedLoop (n:int, d:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=guardedLoop
-fn guardedLoop (n:int, d:int) -> int {pure unique}
+fn guardedLoop (n:int, d:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range _ ..< 0:int var(n)
     (block
@@ -101,7 +101,7 @@ fn guardedLoop (n:int, d:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=guardedLoop
-fn guardedLoop (n:int, d:int) -> int {pure unique}
+fn guardedLoop (n:int, d:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range _ ..< 0:int var(n)
     (block
@@ -220,14 +220,16 @@ fn classify (x:int) -> int {pure unique}
 
 ```babble
 ;; skip interpreter-lean: unsupported: member end of range
-def emptyLoop = fn (): int -> (
+def emptyLoopAt = fn (hi: int): int -> (
     var s = 0
-    for i in 5..<5 then (s += i)
+    for i in 5..<hi then (s += i)
     s
 )
+def emptyLoop = fn (): int -> (emptyLoopAt(5))
+def mkIncl = fn (lo: int, hi: int) -> (lo..hi)
 def rangeEnds = fn (): int -> (
     def r1 = 0..<10
-    def r2 = 1..(-5)
+    def r2 = mkIncl(1, -5)
     r1.end() + r2.end()
 )
 assert(emptyLoop() == 0)
@@ -237,21 +239,18 @@ assert(rangeEnds() == 5)
 ```hir
 ;; hir -O0 fn=emptyLoop
 fn emptyLoop () -> int {nothrow unique}
-  (def s 0:int)
-  (for-range i ..< 5:int 5:int
-    (block
-      (set s += var(i))))
-  var(s)
+  (call-fn emptyLoopAt 5:int)
 ```
 
 ```hir
 ;; hir -O1 fn=emptyLoop
 fn emptyLoop () -> int {nothrow unique}
-  (def s 0:int)
-  (for-range i ..< 5:int 5:int
-    (block
-      (set s += var(i))))
-  var(s)
+  (block
+    (def s 0:int)
+    (for-range i ..< 5:int 5:int
+      (block
+        (set s += var(i))))
+    var(s))
 ```
 
 ```hir
@@ -277,7 +276,7 @@ assert(oddStepDiv(-2) == 0)
 
 ```hir
 ;; hir -O0 fn=oddStepDiv
-fn oddStepDiv (n:int) -> int {pure unique}
+fn oddStepDiv (n:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range x ..< -1:int var(n) step 2:int
     (block
@@ -287,7 +286,7 @@ fn oddStepDiv (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=oddStepDiv
-fn oddStepDiv (n:int) -> int {pure unique}
+fn oddStepDiv (n:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range x ..< -1:int var(n) step 2:int
     (block
@@ -297,7 +296,7 @@ fn oddStepDiv (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=oddStepDiv
-fn oddStepDiv (n:int) -> int {pure unique}
+fn oddStepDiv (n:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range x ..< -1:int var(n) step 2:int
     (block
@@ -641,19 +640,19 @@ assert(fastDivMod(-1, 5) == 0)
 
 ```hir
 ;; hir -O0 fn=fastDivMod
-fn fastDivMod (x:int, d:int) -> int {pure unique}
+fn fastDivMod (x:int, d:int) -> int {nothrow unique}
   (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (block (+:int (//:int var(x) var(d)) (mod:int var(x) var(d)))) (block 0:int))
 ```
 
 ```hir
 ;; hir -O1 fn=fastDivMod
-fn fastDivMod (x:int, d:int) -> int {pure unique}
+fn fastDivMod (x:int, d:int) -> int {nothrow unique}
   (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (mod:int var(x) var(d))) 0:int)
 ```
 
 ```hir
 ;; hir -O2 fn=fastDivMod
-fn fastDivMod (x:int, d:int) -> int {pure unique}
+fn fastDivMod (x:int, d:int) -> int {nothrow unique}
   (if (and (>=:bool var(x) 0:int) (>:bool var(d) 0:int)) (+:int (//:int var(x) var(d)) (mod:int var(x) var(d))) 0:int)
 ```
 
@@ -684,7 +683,7 @@ assert(fastStep(10, 0) == 0)
 
 ```hir
 ;; hir -O0 fn=fastStep
-fn fastStep (n:int, k:int) -> int {pure unique}
+fn fastStep (n:int, k:int) -> int {nothrow unique}
   (if (>:bool var(k) 0:int)
     (block
       (def s 0:int)
@@ -697,7 +696,7 @@ fn fastStep (n:int, k:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=fastStep
-fn fastStep (n:int, k:int) -> int {pure unique}
+fn fastStep (n:int, k:int) -> int {nothrow unique}
   (if (>:bool var(k) 0:int)
     (block
       (def s 0:int)
@@ -710,7 +709,7 @@ fn fastStep (n:int, k:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=fastStep
-fn fastStep (n:int, k:int) -> int {pure unique}
+fn fastStep (n:int, k:int) -> int {nothrow unique}
   (if (>:bool var(k) 0:int)
     (block
       (def s 0:int)

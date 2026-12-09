@@ -476,3 +476,20 @@ isAllOnes(byte(-1))
 def isAllOnes = fn (b: byte): bool -> ( (int(b) & 255) == 255 )
 isAllOnes(byte(-1))
 ```
+
+## E0239: Invalid or empty scalar bound
+
+A scalar bound annotation (such as `int(> 10, < 5)` or `byte(0..300)`) or a discrete range literal (such as `5..<5` or `10..5`) defines an empty set of values, uses a literal outside the base scalar's range, or applies scalar bounds to a non-discrete type.
+
+### Failing example
+
+```babble fail=E0239
+def x: int(> 10, < 5) = 7
+```
+
+### Fixed example
+
+```babble ok
+def x: int(>= 5, <= 10) = 7
+x
+```

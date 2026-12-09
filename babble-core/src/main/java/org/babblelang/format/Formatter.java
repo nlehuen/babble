@@ -194,7 +194,9 @@ public final class Formatter {
             if (token.getType() == BabbleLexer.NL) {
                 newlines[index] = newline(parent);
             } else if (token.getType() == BabbleLexer.MINUS) {
-                unaryMinus[index] = parent instanceof BabbleParser.NegateContext;
+                unaryMinus[index] =
+                        parent instanceof BabbleParser.NegateContext
+                                || parent instanceof BabbleParser.ConstScalarLitContext;
             } else if (token.getType() == BabbleLexer.ELLIPSIS
                     || token.getType() == BabbleLexer.Q_ELLIPSIS) {
                 restEllipsis[index] =
@@ -217,7 +219,8 @@ public final class Formatter {
                 callParentheses[index] =
                         (parent instanceof BabbleParser.CallParametersContext && !isTypeApplyCall)
                                 || parent instanceof BabbleParser.SuperExpressionContext
-                                || parent instanceof BabbleParser.PatternArgsContext;
+                                || parent instanceof BabbleParser.PatternArgsContext
+                                || parent instanceof BabbleParser.ScalarBoundsContext;
                 // What a block of an "if", a function, a class, a try/catch/finally... encloses is
                 // indented from
                 // the line where that expression starts, wherever its parenthesis is.
@@ -283,7 +286,8 @@ public final class Formatter {
                 || parent instanceof BabbleParser.OverloadExpressionContext
                 || parent instanceof BabbleParser.OverloadTypeContext
                 || parent instanceof BabbleParser.AxiomValueHeadContext
-                || parent instanceof BabbleParser.PatternArgsContext) {
+                || parent instanceof BabbleParser.PatternArgsContext
+                || parent instanceof BabbleParser.ScalarBoundsContext) {
             return IN_LIST;
         }
         // In these, a newline can only come before a block, "else", "static", "catch" or "finally".

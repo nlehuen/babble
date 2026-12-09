@@ -105,15 +105,15 @@ final class CollectionCallChecker {
             for (int i = 0; i < exprs.size(); i++) {
                 checker.subsumes(exprs.get(i), actuals.get(i), elem);
             }
-        } else if (expectedElem != null && allAssignable(actuals, expectedElem)) {
+        } else if (expectedElem != null && allAssignable(exprs, actuals, expectedElem)) {
             elem = expectedElem;
             for (int i = 0; i < exprs.size(); i++) {
                 checker.coerce(exprs.get(i), actuals.get(i), elem);
             }
         } else {
-            elem = actuals.get(0);
+            elem = Type.unrefined(actuals.get(0));
             for (int i = 1; i < actuals.size(); i++) {
-                elem = checker.algebra.join(elem, actuals.get(i));
+                elem = checker.algebra.join(elem, Type.unrefined(actuals.get(i)));
                 if (elem == null) {
                     return Type.ERROR;
                 }
@@ -221,6 +221,9 @@ final class CollectionCallChecker {
     }
 
     private static boolean hasDefaultElement(Type elem) {
+        if (elem instanceof Type.BoundedScalar bs) {
+            return bs.bounds().contains(0L);
+        }
         return Type.isPrimitiveScalar(elem) || Type.containsNull(elem);
     }
 
@@ -322,9 +325,11 @@ final class CollectionCallChecker {
                 return Type.ERROR;
             }
             if (!TypeChecker.isUnresolved(elem) && !hasDefaultElement(elem)) {
-                checker.warn(
-                        "No default element: " + new Type.Array(elem) + " has non-null elements",
-                        ctx);
+                String reason =
+                        elem instanceof Type.BoundedScalar
+                                ? "does not include 0"
+                                : "has non-null elements";
+                checker.warn("No default element: " + new Type.Array(elem) + " " + reason, ctx);
                 return Type.ERROR;
             }
             return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
@@ -335,9 +340,10 @@ final class CollectionCallChecker {
         return Type.ERROR;
     }
 
-    private boolean allAssignable(List<Type> actuals, Type target) {
-        for (Type a : actuals) {
-            if (TypeChecker.isUnresolved(a) || !checker.algebra.assignable(a, target)) {
+    private boolean allAssignable(
+            List<BabbleParser.ExpressionContext> exprs, List<Type> actuals, Type target) {
+        for (int i = 0; i < actuals.size(); i++) {
+            if (!StaticScalarBounds.isAssignable(checker, exprs.get(i), actuals.get(i), target)) {
                 return false;
             }
         }
@@ -602,10 +608,19 @@ final class CollectionCallChecker {
             for (int i = 0; i < count; i++) {
                 checker.subsumes(exprs.get(i), actuals.get(i), elemType);
             }
+        } else if (hintT != null
+                && Type.containsBoundedScalar(hintT)
+                && allAssignable(exprs, actuals, hintT)) {
+            // BIP047-D10: a bounded element hint (`list of int(> 0)`) types constant elements;
+            // other hints (including unsolved type variables) keep the join below.
+            elemType = hintT;
+            for (int i = 0; i < count; i++) {
+                checker.coerce(exprs.get(i), actuals.get(i), elemType);
+            }
         } else {
-            elemType = actuals.get(0);
+            elemType = Type.unrefined(actuals.get(0));
             for (int i = 1; i < count; i++) {
-                elemType = checker.algebra.join(elemType, actuals.get(i));
+                elemType = checker.algebra.join(elemType, Type.unrefined(actuals.get(i)));
                 if (elemType == null) {
                     return null;
                 }
@@ -763,6 +778,7 @@ final class CollectionCallChecker {
         if (Type.containsNull(type)) {
             return false;
         }
+        type = Type.unrefined(type);
         if (type == Type.BYTE
                 || type == Type.SHORT
                 || type == Type.INT

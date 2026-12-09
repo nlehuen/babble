@@ -1417,19 +1417,20 @@ final class TypedTreeEmitter {
         if (val instanceof Double) {
             return TypedExpr.LiteralKind.DOUBLE;
         }
-        if (t == Type.BYTE) {
+        Type tu = Type.unrefined(t);
+        if (tu == Type.BYTE) {
             return TypedExpr.LiteralKind.BYTE;
         }
-        if (t == Type.SHORT) {
+        if (tu == Type.SHORT) {
             return TypedExpr.LiteralKind.SHORT;
         }
-        if (t == Type.LONG) {
+        if (tu == Type.LONG) {
             return TypedExpr.LiteralKind.LONG;
         }
-        if (t == Type.FLOAT) {
+        if (tu == Type.FLOAT) {
             return TypedExpr.LiteralKind.FLOAT;
         }
-        if (t == Type.DOUBLE) {
+        if (tu == Type.DOUBLE) {
             return TypedExpr.LiteralKind.DOUBLE;
         }
         return TypedExpr.LiteralKind.INT;

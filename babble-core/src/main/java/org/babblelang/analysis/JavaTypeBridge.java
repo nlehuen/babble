@@ -916,9 +916,35 @@ final class JavaTypeBridge {
                         false,
                         JavaNullability.returnNullness(method),
                         JavaNullability.isNullMarked(method));
-        return makeAccessible(
-                withArrayElementNullness(raw, JavaNullability.returnElementNullness(method)),
-                algebra);
+        Type accessible =
+                makeAccessible(
+                        withArrayElementNullness(
+                                raw, JavaNullability.returnElementNullness(method)),
+                        algebra);
+        return applyAxiomScalarBounds(
+                accessible, pk -> JavaNullability.returnScalarBounds(method, pk));
+    }
+
+    private static Type applyAxiomScalarBounds(
+            Type type,
+            java.util.function.Function<
+                            org.babblelang.analysis.model.PrimitiveKind,
+                            org.babblelang.analysis.model.IntBounds>
+                    lookup) {
+        boolean nullable = Type.containsNull(type);
+        Type base = Type.withoutNull(type);
+        if (base instanceof Type.Simple simple) {
+            org.babblelang.analysis.model.PrimitiveKind pk =
+                    org.babblelang.analysis.model.PrimitiveKind.of(simple);
+            if (org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(pk)) {
+                org.babblelang.analysis.model.IntBounds bounds = lookup.apply(pk);
+                if (bounds != null && !bounds.isFull(pk)) {
+                    Type refined = Type.bounded(simple, bounds);
+                    return nullable ? Type.nullable(refined) : refined;
+                }
+            }
+        }
+        return type;
     }
 
     /**
@@ -972,7 +998,8 @@ final class JavaTypeBridge {
                 param = Type.containsNull(param) ? Type.nullable(rebuilt) : rebuilt;
             }
         }
-        return param;
+        return applyAxiomScalarBounds(
+                param, pk -> JavaNullability.parameterScalarBounds(exec, index, pk));
     }
 
     /**
@@ -1246,14 +1273,16 @@ final class JavaTypeBridge {
             params.add(new Type.Parameter("p" + i, javaExecutableParamType(method, i, env), false));
         }
         Type returnType =
-                fromJavaType(
-                        method.getGenericReturnType(),
-                        method.getAnnotatedReturnType(),
-                        env,
-                        false,
-                        false,
-                        JavaNullability.returnNullness(method),
-                        JavaNullability.isNullMarked(method));
+                applyAxiomScalarBounds(
+                        fromJavaType(
+                                method.getGenericReturnType(),
+                                method.getAnnotatedReturnType(),
+                                env,
+                                false,
+                                false,
+                                JavaNullability.returnNullness(method),
+                                JavaNullability.isNullMarked(method)),
+                        pk -> JavaNullability.returnScalarBounds(method, pk));
         return new Type.Function(params, returnType);
     }
 
@@ -1274,6 +1303,7 @@ final class JavaTypeBridge {
     }
 
     static boolean supportedStaticJavaArg(Class<?> paramType, Type argType) {
+        argType = Type.unrefined(argType);
         if (paramType.isPrimitive()) {
             if (paramType == int.class) {
                 return argType == Type.INT;
@@ -1533,6 +1563,7 @@ final class JavaTypeBridge {
     }
 
     private static Class<?> checkedArrayClassForElement(Type elem) {
+        elem = Type.unrefined(elem);
         if (elem == Type.BYTE) return byte[].class;
         if (elem == Type.SHORT) return short[].class;
         if (elem == Type.INT) return int[].class;
@@ -1541,7 +1572,7 @@ final class JavaTypeBridge {
         if (elem == Type.DOUBLE) return double[].class;
         if (elem == Type.BOOL) return boolean[].class;
         if (elem == Type.CHAR) return char[].class;
-        Type base = Type.withoutNull(elem);
+        Type base = Type.unrefined(Type.withoutNull(elem));
         if (base == Type.BYTE) return Byte[].class;
         if (base == Type.SHORT) return Short[].class;
         if (base == Type.INT) return Integer[].class;
@@ -1561,6 +1592,7 @@ final class JavaTypeBridge {
     }
 
     static Class<?> javaClassOf(Type type) {
+        type = Type.unrefined(type);
         if (type instanceof Type.Simple simple) {
             return simple.javaClass();
         }

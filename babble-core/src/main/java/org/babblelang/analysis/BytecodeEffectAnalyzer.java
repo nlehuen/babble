@@ -356,7 +356,9 @@ public final class BytecodeEffectAnalyzer {
             return true;
         }
         // Foldable, return bounds, and algebraic properties cannot be inferred from bytecode alone.
-        if (curated.foldable() || curated.returnBound() != AxiomData.ReturnBound.NONE) {
+        if (curated.foldable()
+                || curated.returnBound() != AxiomData.ReturnBound.NONE
+                || curated.hasScalarBounds()) {
             return false;
         }
         for (Effect e : req.effects()) {

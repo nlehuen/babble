@@ -242,13 +242,35 @@ nonParenNullableType: simpleType                                                
                     | NULL                                                            # nullType
                     ;
 
-simpleType: typeName ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')' nullMod=('?' | '!')?
-                          | capPrefix? nonParenNullableType )
-                     | nullMod=('?' | '!')? );
+simpleType
+    : scalar=coreScalarKeyword ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')' nullMod=('?' | '!')?
+                                    | capPrefix? nonParenNullableType )
+                               | scalarBounds? nullMod=('?' | '!')? )
+    | typeName ( OF ( '(' NL* (typeArg (NL* ',' NL* typeArg)*)? NL* ')' nullMod=('?' | '!')?
+                    | capPrefix? nonParenNullableType )
+               | nullMod=('?' | '!')? )
+    ;
 
-typeName: coreTypeKeyword
+typeName: coreCollectionKeyword
+        | RANGE_KW
+        | EXCEPTION
+        | ANY
+        | VOID
         | ident ('.' memberName)*
         ;
+
+scalarBounds: '(' NL* scalarConstraint (NL* ',' NL* scalarConstraint)* NL* ')';
+
+scalarConstraint
+    : NEQ NL* lo=constScalarLit (rangeOp=(RANGE | RANGE_EXCL) NL* hi=constScalarLit)?
+    | op=('<' | '<=' | '>' | '>=' | '==') NL* bound=constScalarLit
+    | lo=constScalarLit rangeOp=(RANGE | RANGE_EXCL) NL* hi=constScalarLit
+    ;
+
+constScalarLit
+    : '-'? (INT | LONG_LIT)
+    | CHAR_LIT
+    ;
 
 // Tokens
 LONG_LIT: [0-9]+ 'L';
