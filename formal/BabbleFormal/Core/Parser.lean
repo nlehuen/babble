@@ -254,7 +254,11 @@ def parseNullableType : Nat → P Ty
       if ← atKw "of" then
         discard advance
         if ← atOp "(" then skipParens
-        else discard (parseNullableType f)
+        else
+          for _ in [0:2] do
+            let t ← peek
+            if ["const", "mut", "unique", "borrowed", "shared"].any (isKw t ·) then discard advance
+          discard (parseNullableType f)
         ty := .other name
       if (← atOp "?") || (← atOp "!") then discard advance
       pure ty
@@ -278,7 +282,7 @@ def parseExpr : Nat → P Expr
         discard advance; skipNL
         let v ← parseExpr f
         let v := match v with
-          | .fn d => Expr.fn { d with name := some n.text }
+          | .fn d => Expr.fn { d with name := some n.text }.markTailCalls
           | v => v
         pure (.decl (isKw t "var") n.text ty (some v))
       else pure (.decl (isKw t "var") n.text ty none)
@@ -567,7 +571,7 @@ def parseFn : Nat → P Expr
     let ret ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
     expectOp "->"; skipNL
     let body ← parseBlock f
-    pure (.fn { name := none, params, ret, body })
+    pure (.fn (FnDef.markTailCalls { name := none, params, ret, body }))
 
 def parseParams : Nat → List Param → P (List Param)
   | 0, _ => fail "too many parameters"

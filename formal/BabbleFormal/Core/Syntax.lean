@@ -84,6 +84,8 @@ inductive Expr where
   | block (decls : List String) (stmts : List Expr)
   | fn (f : FnDef)
   | call (callee : Expr) (args : List Arg) (site : Site)
+  /-- A self call in tail position (`BIP024-D1`, `D3`): it reuses the caller's stack frame. -/
+  | selfCall (args : List Arg) (site : Site)
   | recurse
   | ret (e : Expr)
   | brk (e : Option Expr)
@@ -120,5 +122,56 @@ structure Catch where
   deriving Repr, Inhabited
 
 end
+
+/-- Whether `callee` names the function itself: `recurse`, or the `def` it initializes. -/
+def Expr.isSelf (self : Option String) : Expr → Bool
+  | .recurse => true
+  | .var n => self == some n
+  | _ => false
+
+/-- Mark the self calls in tail position (`BIP024-D3`): the last statement of a block, both
+branches of an `if`, the handlers of a `try` without `finally`, and the operand of a `return`
+that no `try` protects. Nested function literals are left alone (they have their own `recurse`).
+`prot` is set under a `try` body or anywhere in a `try` with `finally`. -/
+def markTail : Nat → Option String → Bool → Bool → Expr → Expr
+  | 0, _, _, _, e => e
+  | f + 1, self, tail, prot, e =>
+    let go := markTail f self
+    let sub := go false prot
+    match e with
+    | .call callee args site =>
+      if tail && callee.isSelf self then .selfCall args site
+      else .call (sub callee) (args.map fun a => { a with value := sub a.value }) site
+    | .ret v => .ret (go (!prot) prot v)
+    | .block ds ss =>
+      let n := ss.length
+      .block ds (ss.zipIdx.map fun (s, i) => go (tail && i + 1 == n) prot s)
+    | .ite c t el => .ite (sub c) (go tail prot t) (el.map (go tail prot))
+    | .tryCatch b cs fin =>
+      let hasFin := fin.isSome
+      .tryCatch (go false true b)
+        (cs.map fun c => { c with handler := go (tail && !hasFin) (prot || hasFin) c.handler })
+        (fin.map (go false true))
+    | .decl m n ty v => .decl m n ty (v.map sub)
+    | .assign n op v => .assign n op (sub v)
+    | .unary op a => .unary op (sub a)
+    | .binary op a b => .binary op (sub a) (sub b)
+    | .and a b => .and (sub a) (sub b)
+    | .or a b => .or (sub a) (sub b)
+    | .range a b i => .range (sub a) (sub b) i
+    | .isIn x r neg => .isIn (sub x) (sub r) neg
+    | .while c b => .while (sub c) (sub b)
+    | .forIn n it b => .forIn n (sub it) (sub b)
+    | .brk v => .brk (v.map sub)
+    | .throw v => .throw (sub v)
+    | e => e
+
+/-- Mark the tail self calls of a function literal; a parameter named like the function hides
+it. -/
+def FnDef.markTailCalls (d : FnDef) : FnDef :=
+  let self := match d.name with
+    | some n => if d.params.any (·.name == n) then none else some n
+    | none => none
+  { d with body := markTail 100000 self true false d.body }
 
 end BabbleFormal.Core

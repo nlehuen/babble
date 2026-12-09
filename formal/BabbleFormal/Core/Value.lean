@@ -34,6 +34,17 @@ structure ExnVal where
 /-- `org.babblelang.runtime.jvm.BabbleException`, the class of `exception(...)`. -/
 def babbleExceptionClass : String := "org.babblelang.runtime.jvm.BabbleException"
 
+/-- `java.lang.StackOverflowError`: a call nesting deeper than `maxCallDepth`. -/
+def stackOverflowClass : String := "java.lang.StackOverflowError"
+
+/-- The superclasses of the throwables Babble Core raises, nearest first. -/
+def superclasses (cls : String) : List String :=
+  if cls == babbleExceptionClass || cls == "java.lang.ArithmeticException" then
+    ["java.lang.RuntimeException", "java.lang.Exception", "java.lang.Throwable"]
+  else if cls == stackOverflowClass then
+    ["java.lang.VirtualMachineError", "java.lang.Error", "java.lang.Throwable"]
+  else ["java.lang.Throwable"]
+
 inductive Builtin where
   | print | println | assert | discard | exception
   deriving Repr, Inhabited, BEq, DecidableEq
@@ -74,6 +85,8 @@ inductive Signal where
   | ret (v : Value)
   | brk (v : Value)
   | cont
+  /-- A self tail call (`Expr.selfCall`) with its arguments, run by the enclosing invocation. -/
+  | tailCall (args : Array (Option String × Value))
   /-- A thrown exception, catchable by `try`. -/
   | exn (e : ExnVal)
   /-- The fuel ran out (a step bound, not a Babble behaviour). -/

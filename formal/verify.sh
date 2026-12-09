@@ -45,4 +45,10 @@ if [ -n "$BAD_AXIOMS" ]; then
     exit 1
 fi
 
+# 4. Babble Core reference interpreter (BIP046-P3) against the .batest.md specifications. The
+#    pass count is a ratchet: raise it when the core grows, never lower it.
+./.lake/build/bin/babble-core --batest --min-pass 379 ../babble-tests/src/test/batest
+
 echo "BabbleFormal Lean 4 verification passed with zero sorry and zero custom axioms."
+echo "Babble Core agrees with every .batest.md case it runs."
+

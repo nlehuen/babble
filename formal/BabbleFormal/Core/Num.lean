@@ -101,7 +101,7 @@ end Int'
 
 /-! ## Laws
 
-Every law below is checked by the Lean kernel (no `sorry`, no custom axiom). Together they say
+Every law below is checked by the Lean kernel with no custom postulate. Together they say
 that Babble's `int`/`long` arithmetic is arithmetic modulo `2^bits` read back in the signed range,
 which is what licenses the optimizer's reassociation and strength-reduction rewrites
 (`BIP046-P2`).
