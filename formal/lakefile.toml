@@ -1,6 +1,10 @@
 name = "babble-formal"
 version = "0.1.0"
-defaultTargets = ["BabbleFormal"]
+defaultTargets = ["BabbleFormal", "babble-core"]
 
 [[lean_lib]]
 name = "BabbleFormal"
+
+[[lean_exe]]
+name = "babble-core"
+root = "BabbleCoreMain"

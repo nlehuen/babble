@@ -1,0 +1,6 @@
+;; An uncaught exception ends the program after its output so far.
+def check = fn (n: int): int -> (
+    if n > 2 then ( throw exception("too big: " + n) )
+    n
+)
+for i in 0..5 then ( println(check(i)) )

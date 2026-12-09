@@ -1,0 +1,35 @@
+;; Blocks, shadowing, declarations and assignments as expressions.
+def x = 1
+def inner = (
+    def x = 2
+    def y = (
+        def x = 3
+        x * 10
+    )
+    x + y
+)
+println(x, " ", inner)
+var v = 0
+def assigned = (v = 5)
+println(assigned, " ", v, " ", (v += 2), " ", v)
+def d = (def z = 9)
+println(d)
+println(())
+var t = 10
+def shadow = fn (): int -> ( def t = 1; t )
+println(shadow(), " ", t)
+println("discarded")
+var a = 1
+var b = 2
+a = b = 7
+println(a, " ", b)
+var w: long = 3
+w += 1
+w = 5
+println(w * 2147483647, " ", w)
+var dd: double = 2
+dd = dd / 4
+println(dd)
+def late = fn (): int -> ( later + 1 )
+def later = 41
+println(late())
