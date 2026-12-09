@@ -114,7 +114,7 @@ jobs:
         else
           "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
         fi
-    - name: Verify Lean 4 proofs and kernel axiom audit
+    - name: Verify Lean 4 proofs, kernel axiom audit, and Babble Core specs
       run: ./formal/verify.sh
 
   build:

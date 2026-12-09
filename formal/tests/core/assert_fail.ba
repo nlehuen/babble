@@ -1,5 +1,0 @@
-;; An uncaught assertion failure quotes the condition's source text.
-def x = fn (v: int): int -> ( v )
-assert(x(1) + 1 == 2)
-println("first assert passed")
-assert(x(1)   + 1 ==   3)

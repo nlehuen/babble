@@ -1,6 +1,6 @@
 # Babble Formal Verification Workspace (`formal/`, Lean 4)
 
-Isolated Lean 4 (`v4.36.0`, `Lake`) formal verification workspace for Babble (`BIP046`, `BIP043`, `BIP053`), kept outside `babble-runtime.jar` and Maven compilation while enforced in GitHub Actions (`Lean 4 Formal Proofs` job in `.github/workflows/maven.yml`).
+Isolated Lean 4 (`v4.36.0`, `Lake`) formal verification workspace for Babble (`BIP046`, `BIP043`, `BIP053`), including an executable reference interpreter for Babble Core, kept outside `babble-runtime.jar` and Maven compilation while enforced in GitHub Actions (`Lean 4 Formal Proofs` job in `.github/workflows/maven.yml`).
 
 ## Modules
 
@@ -15,7 +15,41 @@ Isolated Lean 4 (`v4.36.0`, `Lake`) formal verification workspace for Babble (`B
   - Necessity counterexample proving why `AliasHeap.isDeeplyUnique` cannot be weakened to shallow root inequality (`shallow_unique_without_deep_unique_races`).
   - Arbitrary binary fork-join partition-tree associative reduction determinism (`ReduceTree`, `arbitrary_tree_reduce_eq_foldl`, `two_tree_topologies_agree`, `parallel_reduce_chunks_eq_foldl`).
 - `BabbleFormal/ParallelProtocol.lean` — Unbounded interleaving verification of `PlatformRuntime.java`'s actual two-step non-atomic chunk-claiming loop (`!cancelled.get()` → `.checkedCancel` → unclamped `nextIdx.getAndAdd(step)`), CAS-once `firstError` + `suppressedErrors`, and parent-interrupt propagation: invariant preservation (`protoInv_reachable`), no premature worker termination (`no_premature_termination`), exact `[0, n)` partition coverage without assuming `nextIdx = n` (`normal_completion_exact_coverage`), fail-fast exception reporting (`failure_never_silently_succeeds`, `firstError_cas_immutable`), post-cancellation bound (`cancel_monotonic_and_bounded_claims`), and an explicit trace witness showing non-atomic post-cancel `nextIdx` advancement (`nonatomic_post_cancel_claim_witness`).
+- `BabbleFormal/Core/` — **Babble Core**, an executable reference interpreter in Lean 4 for Babble's scalar and functional fragment (`BIP046-P3`), described below.
 - `BabbleFormal/Audit.lean` — Prints `#print axioms` for every headline theorem and runs an exhaustive compile-time Lean 4 kernel `Environment` audit across every declaration in `BabbleFormal`, failing if any declaration is `unsafe` or transitively depends on any postulate outside `{propext, Quot.sound, Classical.choice}` (`sorryAx`, `Lean.ofReduceBool`, `Lean.trustCompiler`, or custom axioms).
+
+## Babble Core: a reference interpreter in Lean 4
+
+`BabbleFormal.Core` runs Babble programs with a definitional interpreter that mirrors the Java `Interpreter`, so that it can serve as an independent oracle for the JVM and Wasm backends (`BIP046-P3`, `BIP032`). It covers `int`/`long`/`double`/`bool`/`string`/`null` values; `def`/`var` with hoisted block scopes; assignment and compound assignment; every scalar operator; `if`/`while`/`for` over ranges with `break`/`continue`; `in` on ranges; closures with shared captured cells, `recurse`, positional/named/default arguments, and constant-stack self tail calls (`BIP024`); `throw`/`try`/`catch`/`finally`; and the `print`, `println`, `assert`, `discard` and `exception` built-ins. Programs are assumed to have passed the Java front end: the core has no type checker, and keeps type annotations only where they change run-time values (`int → long → double` widening).
+
+```mermaid
+flowchart LR
+    SRC["Babble source"] --> LEX["Lexer.lean"] --> PARSE["Parser.lean\n(Babble.g4 precedence, hoisting,\ntail-call marking)"]
+    PARSE --> EVAL["Eval.lean\n(fuel-indexed big-step evaluator)"]
+    NUM["Num.lean\n(wrapping int/long, floored // and mod,\nkernel-checked laws)"] --> EVAL
+    DBL["Double.lean\n(correctly rounded literals,\nJava Double.toString)"] --> EVAL
+    EVAL --> RUN["Run.lean / Batest.lean"]
+```
+
+- `Num.lean` — `int`/`long` as mathematical integers wrapped into range, with kernel-checked laws: wrapping is the identity in range and idempotent, `+` and `*` are commutative, associative and distributive despite overflow, `x - x == 0`, `~~x == x`, `x << 1 == x * 2`, `b * (a // b) + a mod b == a`, `0 ≤ a mod b < b` for `b > 0`, and `MIN_VALUE // -1 == MIN_VALUE`.
+- `Double.lean` — correctly rounded decimal literals and `long` → `double` conversion, and Java's shortest-decimal `Double.toString` (JDK 19+), on exact `Nat` arithmetic over the binary64 bit pattern.
+- `Syntax.lean`, `Lexer.lean`, `Parser.lean` — the abstract syntax and a total parser following `Babble.g4`'s precedence and newline rules. Anything outside the core (classes, member selection, collections, `match`, `char`, `float`, generics, ...) is reported as `unsupported in Babble Core`.
+- `Value.lean`, `Eval.lean` — values, the operators of `Operators.java`, and the evaluator. It is total: it recurses structurally on a fuel argument, so running out of fuel is an explicit outcome, never a hang. Invocations nest at most `maxCallDepth` deep before `Stack overflow`.
+- `Batest.lean` — runs the `.batest.md` specifications (see below). `Tests.lean` holds build-time `#guard` checks of `Double.toString` against JVM output.
+
+Like the rest of `BabbleFormal`, the interpreter has no `partial` or `unsafe` definition and no custom axiom: the kernel audit covers it.
+
+### Running programs and specifications
+
+```bash
+cd formal
+lake build
+./.lake/build/bin/babble-core script.ba                     # run a program
+./.lake/build/bin/babble-core --batest ../babble-tests/src/test/batest   # run the specs
+./.lake/build/bin/babble-core --batest --verbose ../babble-tests/src/test/batest/control/while_loops.batest.md
+```
+
+`--batest` runs every case the core can judge against the expected `stdout` and `error` blocks that every JVM and Wasm backend already satisfies. Cases are skipped, with a reason, when they use features outside the core, sessions, virtual modules or regex expectations, or when they expect a diagnostic of the Java front end. The summary lists the most frequent reasons, which is the roadmap for growing the core. `verify.sh` requires zero failures and at least `--min-pass` passing cases. That number is a ratchet: raise it when the core grows. When the core disagrees with a spec, find which side is wrong: a bug in the Java backends is a `BIP032` jailbreak.
 
 ## Running
 

@@ -1,7 +1,7 @@
 /-
   BabbleFormal.Audit
   Exhaustive Lean 4 kernel declaration & axiom audit (`BIP046`):
-    1. Prints `#print axioms` for every headline theorem across all five `BabbleFormal` modules.
+    1. Prints `#print axioms` for every headline theorem across the `BabbleFormal` modules.
     2. Walks EVERY constant in the `BabbleFormal` namespace inside the compiled Lean kernel
        `Environment` (`SMap.fold` over imported and local constants), rejecting any unsafe
        declaration or any transitive dependency on an axiom outside
@@ -62,6 +62,21 @@ import BabbleFormal
 #print axioms BabbleFormal.firstError_cas_immutable
 #print axioms BabbleFormal.cancel_monotonic_and_bounded_claims
 #print axioms BabbleFormal.nonatomic_post_cancel_claim_witness
+
+-- 6. Core (Babble Core reference interpreter, BIP046-P3)
+#print axioms BabbleFormal.Core.wrap_inRange
+#print axioms BabbleFormal.Core.wrap_of_inRange
+#print axioms BabbleFormal.Core.wrap_add_wrap_left
+#print axioms BabbleFormal.Core.wrap_mul_wrap_left
+#print axioms BabbleFormal.Core.Int'.add_assoc
+#print axioms BabbleFormal.Core.Int'.mul_assoc
+#print axioms BabbleFormal.Core.Int'.mul_add
+#print axioms BabbleFormal.Core.Int'.sub_eq_add_neg
+#print axioms BabbleFormal.Core.Int'.bitNot_bitNot
+#print axioms BabbleFormal.Core.Int'.shl_one
+#print axioms BabbleFormal.Core.Int'.fdiv_fmod_reconstruct
+#print axioms BabbleFormal.Core.Int'.floorMod_pos_range
+#print axioms BabbleFormal.Core.Int'.floorDiv_min_neg_one
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in

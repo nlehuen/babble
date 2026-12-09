@@ -11,3 +11,5 @@ import BabbleFormal.Core.Parser
 import BabbleFormal.Core.Value
 import BabbleFormal.Core.Eval
 import BabbleFormal.Core.Run
+import BabbleFormal.Core.Batest
+import BabbleFormal.Core.Tests

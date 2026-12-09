@@ -28,7 +28,14 @@ structure World where
   heap : Array Cell := #[]
   out : String := ""
   nextId : Nat := 1
+  /-- Nesting of function invocations (self tail calls do not nest). -/
+  depth : Nat := 0
   deriving Inhabited
+
+/-- Invocations may nest this deep before `StackOverflowError`, as the JVM's stack bounds
+Babble's. Programs in the specifications nest at most a few hundred calls outside of self tail
+calls (`BIP024`), and overflow tests recurse a million times. -/
+def maxCallDepth : Nat := 3000
 
 abbrev EvalM := ExceptT Signal (StateM World)
 
@@ -84,13 +91,15 @@ end EvalM
 
 open EvalM
 
-/-- Whether a `catch` clause of type `ty` catches `e` (`Throwables.matchesCatch`). -/
+/-- Whether a `catch` clause of type `ty` catches `e` (`Throwables.matchesCatch`): without a type
+(or `any`), every non-`Error`; `exception`, a `BabbleException`; a Java class name, its
+subclasses. -/
 def catches (ty : Option Ty) (e : ExnVal) : Bool :=
   match ty with
   | none => !e.isError
   | some .exception => e.cls == babbleExceptionClass
   | some (.other "any") => !e.isError
-  | some (.other n) => e.cls == n || e.cls.endsWith ("." ++ n)
+  | some (.other n) => (e.cls :: superclasses e.cls).any fun c => c == n || c.endsWith ("." ++ n)
   | some _ => false
 
 /-- The integral bounds of a range value. -/
@@ -115,6 +124,11 @@ def eval : Nat → Env → Expr → EvalM Value
       | .str s => pure (.str s)
     | .var x => lookup env x
     | .recurse => lookup env "recurse"
+    | .selfCall args _ => do
+      let mut vals : Array (Option String × Value) := #[]
+      for arg in args do
+        vals := vals.push (arg.name, ← eval n env arg.value)
+      throw (.tailCall vals)
     | .decl _ name ty value => do
       let v ← match value with
         | some ve => eval n env ve
@@ -226,29 +240,23 @@ def eval : Nat → Env → Expr → EvalM Value
         vals := vals.push (arg.name, ← eval n env arg.value)
       match fv with
       | .closure _ f cenv =>
-        let positional := vals.toList.filterMap fun (nm, v) => if nm.isNone then some v else none
-        let named := vals.toList.filterMap fun (nm, v) => nm.map (·, v)
-        if positional.length > f.params.length then
-          stuck s!"too many arguments: {positional.length} for {f.params.length}"
-        let self ← alloc { val := some fv }
-        let mut fenv : Env := ("recurse", self) :: cenv
-        let mut idx := 0
-        for p in f.params do
-          let v ← match positional[idx]?, named.lookup p.name with
-            | some v, _ => pure v
-            | none, some v => pure v
-            | none, none =>
-              match p.default with
-              | some dflt => eval n fenv dflt
-              | none => stuck s!"missing argument {p.name}"
-          let a ← alloc { val := some (v.widen p.ty), ty := p.ty }
-          fenv := (p.name, a) :: fenv
-          idx := idx + 1
-        match ← observe (eval n fenv f.body) with
-        | .ok v => pure (v.widen f.ret)
-        | .error (.ret v) => pure (v.widen f.ret)
-        | .error .cont | .error (.brk _) => stuck "break or continue outside of a loop"
-        | .error s => throw s
+        let w ← get
+        if w.depth ≥ maxCallDepth then throwExn stackOverflowClass none (isError := true)
+        set { w with depth := w.depth + 1 }
+        -- Self tail calls (`Signal.tailCall`) loop here with fresh activations (`BIP024-D5`).
+        let mut args := vals
+        let mut result : Option (Except Signal Value) := none
+        for _ in [0:n] do
+          let r ← observe (invoke n fv f cenv args)
+          match r with
+          | .error (.tailCall next) => args := next
+          | r =>
+            result := some r
+            break
+        modify fun w => { w with depth := w.depth - 1 }
+        match result with
+        | some r => liftExcept r
+        | none => throw .outOfFuel
       | .builtin b =>
         if vals.any (·.1.isSome) then stuck s!"unsupported in Babble Core: named arguments to {b.name}"
         let vs := vals.toList.map (·.2)
@@ -264,7 +272,11 @@ def eval : Nat → Env → Expr → EvalM Value
                 (some s!"Assertion failed at line {site.line}: {site.argTexts.headD ""}")
             pure (.bool true)
           | [c, m] => do
-            unless c.truthy do throwExn babbleExceptionClass (some m.format)
+            unless c.truthy do
+              let msg := match m with
+                | .null => s!"Assertion failed at line {site.line}: {site.argTexts.headD ""}"
+                | m => m.format
+              throwExn babbleExceptionClass (some msg)
             pure (.bool true)
           | _ => stuck "assert takes 1 or 2 arguments"
         | .exception =>
@@ -314,6 +326,35 @@ where
     match r with
     | .ok v => pure v
     | .error s => throw s
+  /-- One activation of closure `fv` (`f` over `cenv`) on `vals`: binds the parameters (named
+  arguments by name, defaults evaluated in order), runs the body, and widens the result. -/
+  invoke (n : Nat) (fv : Value) (f : FnDef) (cenv : Env) (vals : Array (Option String × Value)) :
+      EvalM Value := do
+    let positional := vals.toList.filterMap fun (nm, v) => if nm.isNone then some v else none
+    let named := vals.toList.filterMap fun (nm, v) => nm.map (·, v)
+    if positional.length > f.params.length then
+      stuck s!"too many arguments: {positional.length} for {f.params.length}"
+    if named.any (fun (nm, _) => !f.params.any (·.name == nm)) then
+      stuck "unsupported in Babble Core: named argument resolved through a function type"
+    let self ← alloc { val := some fv }
+    let mut fenv : Env := ("recurse", self) :: cenv
+    let mut idx := 0
+    for p in f.params do
+      let v ← match positional[idx]?, named.lookup p.name with
+        | some v, _ => pure v
+        | none, some v => pure v
+        | none, none =>
+          match p.default with
+          | some dflt => eval n fenv dflt
+          | none => stuck s!"missing argument {p.name}"
+      let a ← alloc { val := some (v.widen p.ty), ty := p.ty }
+      fenv := (p.name, a) :: fenv
+      idx := idx + 1
+    match ← observe (eval n fenv f.body) with
+    | .ok v => pure (v.widen f.ret)
+    | .error (.ret v) => pure (v.widen f.ret)
+    | .error .cont | .error (.brk _) => stuck "break or continue outside of a loop"
+    | .error s => throw s
 
 /-- How a program ends. -/
 inductive Outcome where
@@ -328,7 +369,9 @@ inductive Outcome where
 /-- The message the Babble CLI prints for an uncaught throwable: a `BabbleException`'s own
 message, otherwise the throwable's `toString()`. -/
 def uncaughtMessage (e : ExnVal) : String :=
-  if e.cls == babbleExceptionClass then e.msg.getD e.cls else (Value.exn e).format
+  if e.cls == babbleExceptionClass then e.msg.getD e.cls
+  else if e.cls == stackOverflowClass then "Stack overflow"
+  else (Value.exn e).format
 
 /-- Evaluate a program; returns its standard output and how it ended. -/
 def runExpr (fuel : Nat) (prog : Expr) : String × Outcome :=
@@ -340,6 +383,7 @@ def runExpr (fuel : Nat) (prog : Expr) : String × Outcome :=
     | .error (.stuck m) => .stuck m
     | .error (.ret _) => .stuck "return outside of a function"
     | .error (.brk _) | .error .cont => .stuck "break or continue outside of a loop"
+    | .error (.tailCall _) => .stuck "tail call outside of a function"
   (w.out, outcome)
 
 end BabbleFormal.Core
