@@ -337,7 +337,7 @@ theorem aliasedFreeze_throws :
     .refl
 
 /-- `def b = mut Box(1); def h = mut Holder(b); freeze(move(b))`: the holder, outside the box's
-graph, still points into it, so the freeze throws (`AliasHeap`'s "mutable alias"). -/
+graph, still points into it, so the deep-uniqueness check fails and the freeze throws. -/
 def heldFreeze : Expr :=
   .letE "b" (box .mutShared 1) (.letE "h" (.new .mutShared 1 (.cons (.var "b") .nil))
     (.freezeObj (.var "b")))
