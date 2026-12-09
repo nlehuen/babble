@@ -78,6 +78,15 @@ inductive Value where
   | closure (id : Nat) (f : FnDef) (env : Env)
   | builtin (b : Builtin)
   | exn (e : ExnVal)
+  /-- A class, record or interface (the evaluator's `World.classes[id]`). -/
+  | cls (id : Nat)
+  /-- An instance of a class, record or object (`World.objs[id]`). -/
+  | obj (id : Nat)
+  /-- Method `name` bound to its receiver: an instance, or a class for a static method. -/
+  | bound (recv : Value) (name : String) (fid : Nat) (f : FnDef) (env : Env)
+  /-- A built-in method of `recv`: an enum constant's `toString` and `compareTo`, an enum's
+  `valueOf` and `fromValue`. -/
+  | native (recv : Value) (name : String)
   deriving Repr, Inhabited
 
 /-- What the evaluator can stop with, besides a value. -/
@@ -108,6 +117,9 @@ def typeName : Value → String
   | .range .. => "range"
   | .closure .. | .builtin _ => "function"
   | .exn _ => "exception"
+  | .cls _ => "class"
+  | .obj _ => "object"
+  | .bound .. | .native .. => "function"
 
 /-- `ErrorFormat.format`, i.e. `String.valueOf`. -/
 def format : Value → String
@@ -124,6 +136,10 @@ def format : Value → String
   | .exn e => match e.msg with
     | some m => s!"{e.cls}: {m}"
     | none => e.cls
+  -- Classes and instances are formatted by the evaluator, which sees their names and members.
+  | .cls _ => "class"
+  | .obj _ => "object"
+  | .bound _ n .. | .native _ n => s!"bound function {n}"
 
 /-- `Truth.test`: a boolean is itself, a number is true when non-zero, anything else when
 non-null. -/
@@ -194,7 +210,8 @@ def integral (op : String) (a b : Value) : Except Signal (IntKind × Int × IntK
   | .long x, .long y => .ok (.i64, x, .i64, y)
   | _, _ => stuck s!"Not an integer: {a.typeName} {op} {b.typeName}"
 
-/-- Babble scalar equality (`Operators.equal`). -/
+/-- Babble scalar equality (`Operators.equal`); instances compare by identity here, records
+structurally in the evaluator. -/
 def valueEq : Value → Value → Bool
   | .null, .null => true
   | .null, _ | _, .null => false
@@ -204,6 +221,10 @@ def valueEq : Value → Value → Bool
   | .closure x .., .closure y .. => x == y
   | .builtin x, .builtin y => x == y
   | .exn x, .exn y => x.id == y.id
+  | .cls x, .cls y => x == y
+  | .obj x, .obj y => x == y
+  | .bound r _ f .., .bound r' _ f' .. => f == f' && valueEq r r'
+  | .native r m, .native r' m' => m == m' && valueEq r r'
   | a, b => match a.num?, b.num? with
     | some (.i _ x), some (.i _ y) => x == y
     | some x, some y => x.toDouble == y.toDouble

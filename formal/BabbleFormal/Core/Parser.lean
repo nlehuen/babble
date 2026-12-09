@@ -275,7 +275,10 @@ def parseExpr : Nat → P Expr
       let n ← advance
       unless n.kind == .ident || ["mod", "io", "map", "set", "any", "and", "or"].any (isKw n ·) do
         fail s!"expected a name after '{t.text}'"
-      if ← atKw "of" then unsupported "generic definitions"
+      -- Type parameters only matter to the front end.
+      if ← atKw "of" then
+        discard advance
+        if ← atOp "(" then skipParens else discard advance
       let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
       declare n.text
       if ← atOp "=" then
@@ -283,6 +286,7 @@ def parseExpr : Nat → P Expr
         let v ← parseExpr f
         let v := match v with
           | .fn d => Expr.fn { d with name := some n.text }.markTailCalls
+          | .classE c => .classE { c with name := n.text }
           | v => v
         pure (.decl (isKw t "var") n.text ty (some v))
       else pure (.decl (isKw t "var") n.text ty none)
@@ -308,7 +312,10 @@ def parseExpr : Nat → P Expr
         | .var name =>
           discard advance; skipNL
           pure (.assign name op (← parseExpr f))
-        | _ => unsupported "assignment to a member"
+        | .member o name false =>
+          discard advance; skipNL
+          pure (.setMember o name op (← parseExpr f))
+        | _ => unsupported "assignment to this target"
       | none => pure lhs
 
 /-- `or` (level 0), `and` (level 1), `|` (level 2), all left-associative. -/
@@ -392,7 +399,8 @@ def parseUnary : Nat → P Expr
       let p ← parsePrimary f
       parsePostfixRest f p
 
-/-- Calls `f(args)`; member selection, `!` and `of` are outside Babble Core. -/
+/-- Calls `f(args)`, member selection `.name`/`?.name` (a newline may precede the dot), and
+explicit type arguments `of T` (which only the front end needs); `!` is outside Babble Core. -/
 def parsePostfixRest : Nat → Expr → P Expr
   | 0, _ => fail "expression nested too deeply"
   | f + 1, e => do
@@ -401,10 +409,22 @@ def parsePostfixRest : Nat → Expr → P Expr
       let args ← parseArgs f
       parsePostfixRest f (.call e args.1 { line := t.line, argTexts := args.2 })
     else if isOp t "!" then unsupported "non-null assertion '!'"
-    else if isKw t "of" then unsupported "explicit type arguments"
+    else if isKw t "of" then
+      discard advance
+      if ← atOp "(" then skipParens
+      else
+        for _ in [0:3] do
+          let t ← peek
+          if ["const", "mut", "unique", "borrowed", "shared"].any (isKw t ·) then discard advance
+        discard (parseNullableType f)
+      parsePostfixRest f e
     else
       let n ← peekPastNL
-      if isOp n "." || isOp n "?." then unsupported "member selection"
+      if isOp n "." || isOp n "?." then
+        skipNL; discard advance
+        let m ← advance
+        unless m.kind == .ident || m.kind == .kw do fail "expected a member name"
+        parsePostfixRest f (.member e m.text (isOp n "?."))
       else pure e
 
 /-- `callParameters`: positional and named arguments, with their source texts. -/
@@ -480,6 +500,11 @@ def parsePrimary : Nat → P Expr
       | "forever" | "literally" => discard advance; skipNL; parseBlock f
       | "try" => parseTry f
       | "fn" => parseFn f
+      | "this" => discard advance; pure (.var "this")
+      | "super" => parseSuper f
+      | "class" | "record" => parseClass f
+      | "object" | "interface" => parseObjectOrInterface f
+      | "enum" => parseEnum f
       | w => unsupported s!"'{w}'"
     | .nl => fail "unexpected newline"
     | .eof => fail "unexpected end of input"
@@ -589,6 +614,186 @@ def parseParams : Nat → List Param → P (List Param)
       discard advance; skipNL
       parseParams f acc
     else pure acc
+
+/-- `super.name(args)` or `super(Qualifier).name(args)`. -/
+def parseSuper : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    expectKw "super"
+    let qual ← if ← atOp "(" then do
+        discard advance; skipNL
+        let q ← advance
+        unless q.kind == .ident do unsupported "qualified super interface"
+        if ← atKw "of" then
+          discard advance
+          if ← atOp "(" then skipParens else discard (parseNullableType f)
+        skipNL; expectOp ")"
+        pure (some q.text)
+      else pure none
+    skipNL; expectOp "."
+    let m ← advance
+    let t ← peek
+    unless isOp t "(" do unsupported "super without a call"
+    let args ← parseArgs f
+    parsePostfixRest f (.superCall qual m.text args.1 { line := t.line, argTexts := args.2 })
+
+/-- `typeList`: the Babble interfaces a class implements (type arguments are skipped). -/
+def parseTypeList : Nat → List String → P (List String)
+  | 0, _ => fail "too many interfaces"
+  | f + 1, acc => do
+    let t ← advance
+    unless t.kind == .ident do unsupported s!"interface '{t.text}'"
+    if ← atOp "." then unsupported "Java interfaces"
+    if ← atKw "of" then
+      discard advance
+      if ← atOp "(" then skipParens else discard (parseNullableType f)
+    let acc := acc ++ [t.text]
+    if isOp (← peekPastNL) "," then
+      skipNL; discard advance; skipNL
+      parseTypeList f acc
+    else pure acc
+
+/-- `classParam (, classParam)*`: `private? (def | var)? name (: T)? (= default)?`. -/
+def parseClassParams : Nat → List ClassParam → P (List ClassParam)
+  | 0, _ => fail "too many parameters"
+  | f + 1, acc => do
+    if ← atOp "..." then unsupported "keyword-only parameters"
+    let priv ← if ← atKw "private" then do discard advance; pure true else pure false
+    let member ← if ← atKw "def" then do discard advance; pure (some false)
+      else if ← atKw "var" then do discard advance; pure (some true)
+      else pure none
+    let n ← advance
+    unless n.kind == .ident || isKw n "io" do fail "expected a parameter name"
+    let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+    if (← atOp "...") || (← atOp "?...") then unsupported "variadic parameters"
+    let dflt ← if ← atOp "=" then do discard advance; skipNL; some <$> parseExpr f else pure none
+    let acc := acc ++ [{ name := n.text, member, priv, ty, default := dflt }]
+    skipNL
+    if ← atOp "," then
+      discard advance; skipNL
+      parseClassParams f acc
+    else pure acc
+
+/-- The members of a class, object, interface or `static` block, up to its `)`: `private? def|var`
+definitions and (in a class or object body, `allowInit`) a parameterless `init` block. A method
+of a class calls itself in tail position as `this.m` (`selfMethods`). -/
+def parseMembers : Nat → Bool → Bool → List Member → Option Expr →
+    P (List Member × Option Expr)
+  | 0, _, _, _, _ => fail "too many members"
+  | f + 1, allowInit, selfMethods, acc, init => do
+    discard skipSep
+    let t ← peek
+    if isOp t ")" then return (acc, init)
+    let priv ← if isKw t "private" then do discard advance; pure true else pure false
+    let t ← peek
+    if isKw t "def" || isKw t "var" then
+      discard advance
+      let n ← advance
+      unless n.kind == .ident || n.kind == .kw do fail "expected a member name"
+      if ← atKw "of" then
+        discard advance
+        if ← atOp "(" then skipParens else discard advance
+      let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+      let value ← if ← atOp "=" then do
+          discard advance; skipNL
+          let v ← parseExpr f
+          pure (some (match v with
+            | .fn d => Expr.fn (d.markTailCalls (if selfMethods && isKw t "def" then some n.text else none))
+            | .classE c => .classE { c with name := n.text }
+            | v => v))
+        else pure none
+      let sep ← skipSep
+      unless sep || (← atOp ")") do fail s!"expected a newline or ';' but found '{(← peek).text}'"
+      parseMembers f allowInit selfMethods
+        (acc ++ [{ name := n.text, mutable := isKw t "var", priv, ty, value }]) init
+    else if isKw t "init" && allowInit then
+      discard advance
+      for _ in [0:(← read).size] do
+        let t ← peek
+        if effectWords.any (isKw t ·) then discard advance else break
+      if ← atKw "calling" then
+        discard advance
+        if ← atOp "(" then skipParens else discard advance
+      -- `init (params) -> (...)` is an explicit constructor; `init (...)` the primary one's body.
+      let save ← get
+      skipParens
+      let explicitCtor ← atOp "->"
+      set save
+      if explicitCtor then unsupported "explicit init constructors"
+      if init.isSome then unsupported "several init blocks"
+      skipNL
+      let b ← parseBlock f
+      parseMembers f allowInit selfMethods acc (some b)
+    else unsupported s!"'{t.text}' in a class body"
+
+/-- A `( members )` body. -/
+def parseBody : Nat → Bool → Bool → P (List Member × Option Expr)
+  | 0, _, _ => fail "class nested too deeply"
+  | f + 1, allowInit, selfMethods => do
+    expectOp "("
+    let r ← parseMembers f allowInit selfMethods [] none
+    expectOp ")"
+    pure r
+
+/-- An optional `static ( members )` block. -/
+def parseStatics : Nat → P (List Member)
+  | 0 => fail "class nested too deeply"
+  | f + 1 => do
+    if isKw (← peekPastNL) "static" then
+      skipNL; discard advance; skipNL
+      pure (← parseBody f false true).1
+    else pure []
+
+/-- `(class | record) (params) (implements types)? ( body ) (static ( statics ))?`. -/
+def parseClass : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    let t ← advance
+    let kind := if isKw t "record" then ClassKind.record else .cls
+    expectOp "("; skipNL
+    let params ← if ← atOp ")" then pure [] else parseClassParams f []
+    skipNL; expectOp ")"
+    let parents ← if ← atKw "implements" then do
+        discard advance; skipNL; parseTypeList f []
+      else pure []
+    skipNL
+    let (members, init) ← parseBody f true true
+    let statics ← parseStatics f
+    pure (.classE { kind, name := "", params, parents, members, init, statics })
+
+/-- `object (implements types)? ( body )` and `interface (extends types)? ( body ) (static ...)?`. -/
+def parseObjectOrInterface : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    let t ← advance
+    let isObject := isKw t "object"
+    let parents ← if (← atKw "implements") || (← atKw "extends") then do
+        discard advance; skipNL; parseTypeList f []
+      else pure []
+    skipNL
+    let (members, init) ← parseBody f isObject isObject
+    let statics ← if isObject then pure [] else parseStatics f
+    let kind := if isObject then ClassKind.object else .iface
+    pure (.classE { kind, name := "", params := [], parents, members, init, statics })
+
+/-- `enum (of T)? (implements types)? ( constants and methods ) (static ( statics ))?`
+(`BIP056-D1`). -/
+def parseEnum : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    expectKw "enum"
+    let valued ← if ← atKw "of" then do
+        discard advance; skipNL; discard (parseType f); pure true
+      else pure false
+    let parents ← if ← atKw "implements" then do
+        discard advance; skipNL; parseTypeList f []
+      else pure []
+    skipNL
+    let (members, _) ← parseBody f false true
+    let statics ← parseStatics f
+    let c : ClassDef := { kind := .enum, name := "", params := [], parents, members,
+                          init := none, statics, valued }
+    pure (.classE c)
 
 end
 

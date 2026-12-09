@@ -189,7 +189,10 @@ def runCase (f : File) (c : Case) (fuel : Nat := batestFuel) : Verdict :=
       let m := normalizeError m
       match c.error with
       | some e =>
-        if e.text == m then (if stdoutOk then .pass else .fail stdoutWhy)
+        -- A front end rejecting the program prints nothing: the core can only judge the message.
+        if e.text == m then
+          (if stdoutOk then .pass else if frontEnd then .skip "expects a front-end error"
+           else .fail stdoutWhy)
         else if frontEnd then .skip "expects a front-end error"
         else .fail s!"error mismatch: expected <{e.text}> but was <{m}>"
       | none =>
