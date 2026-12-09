@@ -7,7 +7,8 @@
   fragment: `int`/`long`/`double`/`bool`/`string`/`null` values, `def`/`var` block scoping with
   hoisted declarations, assignment and compound assignment, every scalar operator, `if`/`while`/
   `for` over ranges, `break`/`continue`/`return`, first-class closures with `recurse`, positional,
-  named and default arguments, and `throw`/`try`/`catch`/`finally`. Type annotations are kept only
+  named and default arguments, `throw`/`try`/`catch`/`finally`, and the object model of `BIP002`
+and `BIP056` (classes, records, singleton objects, interfaces, enums). Type annotations are kept only
   where they change run-time values (numeric widening, `BIP008`); the static checks of the Java
   front end are assumed to have accepted the program.
 -/
@@ -57,6 +58,12 @@ structure Site where
   argTexts : List String
   deriving Repr, Inhabited
 
+/-- The kinds of class expressions: `class`, `record` (a value class), `object` (a singleton) and
+`interface` (`BIP002`), and `enum` (`BIP056`). -/
+inductive ClassKind where
+  | cls | record | object | iface | enum
+  deriving Repr, Inhabited, BEq, DecidableEq
+
 mutual
 
 /-- Babble Core expressions. Everything is an expression; a block's value is its last
@@ -92,6 +99,52 @@ inductive Expr where
   | cont
   | throw (e : Expr)
   | tryCatch (body : Expr) (catches : List Catch) (fin : Option Expr)
+  /-- A class, record, object or interface expression. -/
+  | classE (c : ClassDef)
+  /-- `obj.name`, or `obj?.name` (`safe`). -/
+  | member (obj : Expr) (name : String) (safe : Bool)
+  /-- `obj.name = value`, or `obj.name op= value`. -/
+  | setMember (obj : Expr) (name : String) (op : Option BinOp) (value : Expr)
+  /-- `super.name(args)` or `super(qual).name(args)`. -/
+  | superCall (qual : Option String) (name : String) (args : List Arg) (site : Site)
+  deriving Repr, Inhabited
+
+/-- A class expression. Its body holds only member definitions and an optional parameterless
+`init` block (the front end rejects other statements); `this` is the instance in the body and
+the class itself in the `static` block. -/
+structure ClassDef where
+  kind : ClassKind
+  /-- The `def` it initializes (the class's name), or empty. -/
+  name : String
+  params : List ClassParam
+  /-- The interfaces it implements (an interface: extends). -/
+  parents : List String
+  members : List Member
+  init : Option Expr
+  statics : List Member
+  /-- An `enum of T`, whose constants carry a `value`. -/
+  valued : Bool := false
+  deriving Repr, Inhabited
+
+/-- A class parameter: plain (a constructor-local name) or, with `def`/`var` or in a `record`,
+a member. -/
+structure ClassParam where
+  name : String
+  /-- `some mutable` for a `def`/`var` parameter; `none` for a plain one. -/
+  member : Option Bool
+  priv : Bool
+  ty : Option Ty
+  default : Option Expr
+  deriving Repr, Inhabited
+
+/-- A member (or static) `private? def|var name: T = value`; an interface's abstract
+requirement and an uninitialized field have no value. -/
+structure Member where
+  name : String
+  mutable : Bool
+  priv : Bool
+  ty : Option Ty
+  value : Option Expr
   deriving Repr, Inhabited
 
 /-- A function literal `fn (params): ret -> body`; `name` is the `def` it initializes, if any. -/
@@ -123,24 +176,59 @@ structure Catch where
 
 end
 
-/-- Whether `callee` names the function itself: `recurse`, or the `def` it initializes. -/
-def Expr.isSelf (self : Option String) : Expr → Bool
+/-- What a class's instances hold, slot by slot (`ClassShape`): the member parameters, then the
+body's members, in order. A method is a member a function literal initializes. -/
+structure MemberInfo where
+  name : String
+  mutable : Bool
+  priv : Bool
+  ty : Option Ty
+  isMethod : Bool
+  deriving Repr, Inhabited
+
+def Member.isMethod (m : Member) : Bool :=
+  -- A `var` initialized by a function literal is a mutable field (`BIP002`).
+  match m.value with
+  | some (.fn _) => !m.mutable
+  | _ => false
+
+def ClassDef.layout (c : ClassDef) : List MemberInfo :=
+  let field (n : String) : MemberInfo :=
+    { name := n, mutable := false, priv := false, ty := none, isMethod := false }
+  -- An enum constant holds its built-in fields, then the enum's methods (`BIP056-D5`).
+  if c.kind == .enum then
+    [field "name", field "ordinal"] ++ (if c.valued then [field "value"] else [])
+      ++ (c.members.filter (·.isMethod)).map fun m =>
+        { name := m.name, mutable := false, priv := m.priv, ty := none, isMethod := true }
+  else
+  let params := c.params.filterMap fun p =>
+    if c.kind == .record then
+      some { name := p.name, mutable := false, priv := p.priv, ty := p.ty, isMethod := false }
+    else p.member.map fun m =>
+      { name := p.name, mutable := m, priv := p.priv, ty := p.ty, isMethod := false }
+  params ++ c.members.map fun m =>
+    { name := m.name, mutable := m.mutable, priv := m.priv, ty := m.ty, isMethod := m.isMethod }
+
+/-- Whether `callee` names the function itself: `recurse`, the `def` it initializes, or, for a
+method (`method`), `this.name`. -/
+def Expr.isSelf (self : Option String) (method : Bool) : Expr → Bool
   | .recurse => true
-  | .var n => self == some n
+  | .var n => !method && self == some n
+  | .member (.var "this") n false => method && self == some n
   | _ => false
 
 /-- Mark the self calls in tail position (`BIP024-D3`): the last statement of a block, both
 branches of an `if`, the handlers of a `try` without `finally`, and the operand of a `return`
 that no `try` protects. Nested function literals are left alone (they have their own `recurse`).
 `prot` is set under a `try` body or anywhere in a `try` with `finally`. -/
-def markTail : Nat → Option String → Bool → Bool → Expr → Expr
-  | 0, _, _, _, e => e
-  | f + 1, self, tail, prot, e =>
-    let go := markTail f self
+def markTail : Nat → Option String → Bool → Bool → Bool → Expr → Expr
+  | 0, _, _, _, _, e => e
+  | f + 1, self, method, tail, prot, e =>
+    let go := markTail f self method
     let sub := go false prot
     match e with
     | .call callee args site =>
-      if tail && callee.isSelf self then .selfCall args site
+      if tail && callee.isSelf self method then .selfCall args site
       else .call (sub callee) (args.map fun a => { a with value := sub a.value }) site
     | .ret v => .ret (go (!prot) prot v)
     | .block ds ss =>
@@ -167,11 +255,14 @@ def markTail : Nat → Option String → Bool → Bool → Expr → Expr
     | e => e
 
 /-- Mark the tail self calls of a function literal; a parameter named like the function hides
-it. -/
-def FnDef.markTailCalls (d : FnDef) : FnDef :=
-  let self := match d.name with
-    | some n => if d.params.any (·.name == n) then none else some n
-    | none => none
-  { d with body := markTail 100000 self true false d.body }
+it. The literal of a class's method `m` calls itself as `this.m` (`BIP024`). -/
+def FnDef.markTailCalls (d : FnDef) (method : Option String := none) : FnDef :=
+  match method with
+  | some m => { d with body := markTail 100000 (some m) true true false d.body }
+  | none =>
+    let self := match d.name with
+      | some n => if d.params.any (·.name == n) then none else some n
+      | none => none
+    { d with body := markTail 100000 self false true false d.body }
 
 end BabbleFormal.Core
