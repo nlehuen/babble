@@ -4,3 +4,4 @@ import BabbleFormal.ModalKind
 import BabbleFormal.ParallelDRF
 import BabbleFormal.ParallelProtocol
 import BabbleFormal.Core
+import BabbleFormal.Featherweight
