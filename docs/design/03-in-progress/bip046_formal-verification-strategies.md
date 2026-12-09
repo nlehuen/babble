@@ -529,7 +529,28 @@ Exact ordering depends on settling `BIP046-Q1` and `BIP046-Q2`; the tool-agnosti
     - *Theorems:* **Progress** (a well-typed closed term is a value, an uncaught `throw v`, or steps) and **Preservation** (a step keeps the term's type under an extended store typing `Σ ⊆ Σ'` that types the new heap), hence **type safety**: a well-typed program never gets stuck.
     - *Status:* done in [`formal/BabbleFormal/Featherweight/`](../../../formal/README.md). `progress`, `preservation` and `type_safety` are kernel-checked with no axiom beyond `propext` and `Quot.sound`, and `Examples.lean` shows they are not vacuous (an ill-typed application is stuck; a counter closure over a shared cell is well typed and safe).
     - *Next steps:* `BIP053` capabilities and the `BIP044` bridge properties (deep immutability, heap-frame non-interference, no heap pollution, closure-capture soundness), then an executable form checked against Babble Core on their shared fragment.
+    - *Not proven:* the Babble Core interpreter is **not** proven correct and is **not** connected to Featherweight Babble; §9.3 states exactly what is and is not proven.
 - **`BIP046-I4` — Pre-Implementation Data-Race Freedom & Runtime Protocol Verification for Draft `BIP043`:** Extend the core calculus with structured fork-join (`parallel (...)`), `Send`/`Sync` (`PORTABILITY`/`CONTENTION`), `@THREADSAFE`, scoped `unique` read-only borrowing, and disjoint `move(...)`, proving Data-Race Freedom before `BIP043`'s multi-threaded runtime and compiler implementation lands, and (optionally) model-check `BIP043`'s adaptive chunk-claiming and fail-fast cancellation runtime protocol in TLA+ / PlusCal.
+
+### 9.3 What Is Proven and What Is Not (December 2026)
+
+Everything in `formal/` is checked by `./formal/verify.sh`: the Lean kernel accepts every theorem, no proof uses `sorry`, and no theorem depends on an axiom outside `propext`, `Quot.sound` and `Classical.choice`. A kernel-checked theorem is only as relevant as the model it is about. None of the models below is mechanically connected to the Java code, and the two artifacts of `BIP046-P3` are not connected to each other.
+
+**Proven (kernel-checked theorems about Lean models):**
+
+- *Lattices and capability rules* (`Capability.lean`, `Effect.lean`, `ModalKind.lean`, `BIP046-P1`): algebraic laws of Lean transcriptions of `Capability`, `Purity`, `EffectSet` and `ModalKindTable`. The transcriptions are written by hand to match the Java classes; nothing checks that they still do.
+- *Parallelism* (`ParallelDRF.lean`, `ParallelProtocol.lean`, `BIP046-I4`): data-race freedom of a model of `parallel (...)`, and invariants of a model of `PlatformRuntime`'s chunk-claiming protocol. These are models too, not the Java runtime.
+- *Babble Core integer arithmetic* (`Core/Num.lean`): the wrapping `int`/`long` operations and floored `//`/`mod` satisfy their algebraic laws (associativity, distributivity, `a == (a // b) * b + a mod b`, range bounds).
+- *Featherweight Babble type safety* (`Featherweight/`, `BIP046-P3` step 1): Progress, Preservation and type safety for a small calculus with `int`, `bool`, closures, mutable cells, classes with `def`/`var` fields and `throw`/`try`/`catch`. This proves the *design* of that calculus sound: a well-typed Featherweight term never gets stuck.
+
+**Not proven:**
+
+- **The Babble Core interpreter is not proven correct.** It is a total Lean program, so every run terminates (recursion is bounded by fuel), but no theorem states what it computes. Its only evidence of correctness is testing: it agrees with the expected output of the 898 `.batest.md` cases it can run, the same cases that the Java and Wasm backends pass. When the interpreter and a spec agree, the agreement is the result of mirroring the Java `Interpreter`, not of a proof (for example, its enum runtime follows `EnumInterpreter`).
+- **Babble Core and Featherweight Babble are not connected.** No theorem relates the interpreter's results to Featherweight's semantics, and there is no translation from Babble source to Featherweight terms. They share only the `Int'` arithmetic of `Core/Num.lean`. Other similarities (a `var` as a shared cell, propagation of `throw`) are design choices made to match, not proven facts. They also differ: Featherweight's `//` by zero throws an exception value, while Babble Core throws an `ArithmeticException` with Java's message, and Featherweight has no `finally`, strings, doubles, loops, methods or constructors.
+- **Featherweight Babble's typing rules are not Babble's type checker.** Type safety holds for Featherweight's own typing judgment. Nothing proves that `TypeChecker`, `EffectChecker` or `CapabilityVerifier` accept only programs that Featherweight would type, and the calculus has no capabilities, generics, unions, nullables, interfaces or enums yet.
+- **No Java or Wasm code is verified.** The parser, front end, HIR optimizer, JVM and Wasm backends and runtime are outside every proof. Their correctness still rests on the `.batest.md` specifications and `BIP032` adversarial testing.
+
+**Closing the gaps:** step 2 adds `BIP053` capabilities and the `BIP044` bridge properties to Featherweight Babble. Step 3 connects the two artifacts: first by an executable form of Featherweight's step relation, proven equal to it, and run differentially against Babble Core on their shared fragment of the `.batest.md` specifications; then, if worthwhile, by a simulation theorem stating that a Babble Core result is reached by the translated term in Featherweight.
 
 ---
 
