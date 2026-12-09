@@ -193,6 +193,57 @@ true
 false
 ```
 
+## Enum `static` block alongside aliases
+
+A `static` block sees aliases too, typed as the enum itself, in symbolic and value-backed enums.
+
+```babble
+def Color = enum (
+    def RED
+    def GRAY
+    def GREY = GRAY
+) static (
+    def DEFAULT = GRAY
+    def SPELLED: Color = GREY
+)
+def Size = enum of int (
+    def S = 1
+    def M = 2
+    def MEDIUM = M
+) static ( def total = fn (): int -> ( S.value + MEDIUM.value ) )
+println(Color.DEFAULT == Color.GREY)
+println(Color.SPELLED.name)
+println(Size.total())
+```
+
+```stdout
+true
+GRAY
+3
+```
+
+## Enum declared in a function reads its own names from its `static` block
+
+Constants, aliases, and `this` belong to the enum, not to the enclosing function, so they are not
+captures; a file-level name is not a capture either.
+
+```babble
+def outer = 5
+def f = fn volatile (k: int): int -> (
+    def K = enum of int ( def X = 1; def Y = X ) static (
+        def a = Y.value
+        def b = this.a + this.X.value
+        def c = fn (x: int): int -> ( x + outer )
+    )
+    K.c(K.b) + k
+)
+println(f(10))
+```
+
+```stdout
+17
+```
+
 ## Discrete `EnumRange` (`..`, `..<`, `in`, `.step`, `.reversed`, `for`)
 
 ```babble

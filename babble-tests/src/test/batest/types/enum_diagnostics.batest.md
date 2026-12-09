@@ -305,3 +305,21 @@ def make = fn (x: int) -> (
 ```error
 Enum cannot capture enclosing variable: x
 ```
+
+## Enum `static` block lambda cannot capture enclosing parameter
+
+Reading the enum's own constants and aliases is fine; the parameter `k` is still a capture.
+
+```babble
+def f = fn (k: int): int -> (
+    def K = enum ( def X; def Y = X ) static (
+        def first = Y
+        def g = fn (): int -> ( k )
+    )
+    K.g()
+)
+```
+
+```error
+Enum cannot capture enclosing variable: k
+```
