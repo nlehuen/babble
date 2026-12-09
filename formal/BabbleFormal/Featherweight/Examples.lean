@@ -1,10 +1,15 @@
 /-
   BabbleFormal.Featherweight.Examples
-  Checks that type safety is not vacuous (`BIP046-P3`): values do not step, an ill-typed term
-  really is stuck, and a program with a closure sharing a captured `var` cell is well typed. For
-  deep immutability (step 2.1): `const shared` objects can be built and read, a `mut` field reads
-  as `const shared` through them, `mut shared` objects really are written, and the type system
-  rejects writing through a `const shared` reference and freezing an object over a `mut` one.
+  Checks that the theorems are not vacuous (`BIP046-P3`): values do not step, an ill-typed term
+  really is stuck, and a program with a closure sharing a captured `var` cell is well typed.
+  `const shared` objects can be built and read, a `mut` field reads as `const shared` through
+  them, and `mut shared` objects really are written. A `mut shared` object can be lent as a
+  `const borrowed` view and read through it. A `const shared` closure over an `int` is well typed.
+  A `freeze` builds and writes a box through a `mut unique` reference, runs to completion and
+  returns a `const shared` object. The type system rejects writing through a `const shared` or
+  `const borrowed` reference, freezing an object over a `mut` one, a `const shared` closure over
+  a mutable cell, a `mut unique` allocation outside any `freeze`, a `mut unique` reference stored
+  in a cell, and writing to what a `freeze` returns.
 -/
 import BabbleFormal.Featherweight.Immutability
 
@@ -42,12 +47,14 @@ def counter : Expr :=
       (.app (.var "inc") (.int 0)))
 
 set_option linter.unusedSimpArgs false in
-theorem counter_typed (CT : ClassTable) : HasType CT [] .empty counter .int :=
-  .letE (.ref .int)
+theorem counter_typed (CT : ClassTable) : HasType CT none [] .empty counter .int :=
+  .letE (.ref rfl .int)
     (.letE
-      (.lam (.assign (.var (by simp [Ctx.ext, BinOp.result]))
-        (.bin (.deref (.var (by simp [Ctx.ext, BinOp.result]))) .int)))
-      (.app (.var (by simp [Ctx.ext, BinOp.result])) .int))
+      (.lamMut (q := .mutShared) (.inl rfl) rfl rfl
+        (.assign (.var (by simp [Ctx.ext, Ctx.noMu, Ctx.only, Ty.isMu, BinOp.result]))
+          (.bin (.deref (.var (by simp [Ctx.ext, Ctx.noMu, Ctx.only, Ty.isMu, BinOp.result])))
+            .int)))
+      (.app (q := .mutShared) (.var (by simp [Ctx.ext, BinOp.result])) .int))
 
 /-- `counter` never gets stuck. -/
 theorem counter_safe (CT : ClassTable) {μ e'} (hs : Steps [] counter μ e') :
@@ -66,14 +73,15 @@ def boxes : ClassTable
 /-- `Box(n)` allocated with capability `q`. -/
 def box (q : Cap) (n : Int) : Expr := .new q 0 (.cons (.int n) .nil)
 
-theorem frozen_box_typed {S Γ} : HasType boxes S Γ (box .constShared 1) (.cls .constShared 0) :=
+theorem frozen_box_typed {W S Γ} :
+    HasType boxes W S Γ (box .constShared 1) (.cls .constShared 0) :=
   .new (q := .constShared) (fs := [⟨.int, true⟩]) rfl
     (by intro f hf; simp at hf; subst hf; exact .int) (.cons .int .nil)
 
 /-- `Holder(Box(1))` frozen: reading its `mut shared Box` field through the `const shared`
 holder yields a `const shared Box` (`BIP053` §4.4). -/
-theorem frozen_read_is_const {S Γ} :
-    HasType boxes S Γ (.get (.new .constShared 1 (.cons (box .constShared 1) .nil)) 0)
+theorem frozen_read_is_const {W S Γ} :
+    HasType boxes W S Γ (.get (.new .constShared 1 (.cons (box .constShared 1) .nil)) 0)
       (.cls .constShared 0) :=
   .get (q := .constShared) (f := ⟨.cls .mutShared 0, false⟩)
     (.new (q := .constShared) (fs := [⟨.cls .mutShared 0, false⟩]) rfl
@@ -87,14 +95,16 @@ theorem mutable_box_written :
   .set (c := 0) (fs := [.int 1]) .int rfl (by decide)
 
 /-- `Box(1).0 = 2` through a `const shared` box is ill typed, although the field is a `var`. -/
-theorem write_through_const_rejected {S Γ t} :
-    ¬ HasType boxes S Γ (.set (box .constShared 1) 0 (.int 2)) t := by
-  intro h; cases h with | set he _ _ _ _ => cases he
+theorem write_through_const_rejected {W S Γ t} :
+    ¬ HasType boxes W S Γ (.set (box .constShared 1) 0 (.int 2)) t := by
+  intro h
+  cases h with
+  | set he hq _ _ _ _ => cases he; rcases hq with h | h <;> cases h
 
 /-- `def b = mut Box(1); const Holder(b)` is ill typed: a `const shared` holder cannot reach a
 `mut shared` box (Babble's "Cannot freeze: field reaches a shared mutable Box"). -/
-theorem freeze_over_mut_rejected {S t} :
-    ¬ HasType boxes S .empty
+theorem freeze_over_mut_rejected {W S t} :
+    ¬ HasType boxes W S .empty
       (.letE "b" (box .mutShared 1) (.new .constShared 1 (.cons (.var "b") .nil))) t := by
   intro h
   cases h with
@@ -105,5 +115,123 @@ theorem freeze_over_mut_rejected {S t} :
       simp only [boxes, Option.some.injEq] at hc; subst hc
       cases hts with
       | cons hx _ => cases hx with | var hx => simp [Ctx.ext, Cap.adapt, Ty.frozen] at hx
+
+/-! ### `const borrowed` views -/
+
+/-- `(fn (b: const borrowed Box) -> b.0)(mut Box(1))`: a `mut shared` box is lent as a read-only
+view. -/
+theorem borrowed_read_typed :
+    HasType boxes none [] .empty
+      (.app (.lam "b" (.cls .constBorrowed 0) (.get (.var "b") 0)) (.view (box .mutShared 1)))
+      .int :=
+  .app (.lamMut (q := .mutShared) (.inl rfl) rfl rfl
+      (.get (q := .constBorrowed) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) rfl rfl))
+    (.view (.new (q := .mutShared) (fs := [⟨.int, true⟩]) rfl
+      (by intro f hf; simp at hf; subst hf; rfl) (.cons .int .nil)) .borrow)
+
+/-- `fn (b: const borrowed Box) -> (b.0 = 2)` is ill typed: a view cannot write. -/
+theorem write_through_borrowed_rejected {W S Γ t} :
+    ¬ HasType boxes W S Γ (.lam "b" (.cls .constBorrowed 0) (.set (.var "b") 0 (.int 2))) t := by
+  intro h
+  cases h with
+  | lamMut _ _ _ hb =>
+    cases hb with
+    | set he hq _ _ _ _ =>
+      cases he with
+      | var hx =>
+        simp only [Ctx.ext, ite_true, Option.some.injEq] at hx; cases hx
+        rcases hq with h | h <;> cases h
+  | lamConst _ _ _ hb =>
+    cases hb with
+    | set he hq _ _ _ _ =>
+      cases he with
+      | var hx =>
+        simp only [Ctx.ext, ite_true, Option.some.injEq] at hx; cases hx
+        rcases hq with h | h <;> cases h
+
+/-! ### Closure capabilities -/
+
+/-- `fn (x: int) -> x + k` over `k: int` is a `const shared` closure. -/
+theorem const_closure_typed :
+    HasType boxes none [] (Ctx.empty.ext "k" .int)
+      (.lam "x" .int (.bin .add (.var "x") (.var "k"))) (.fn .constShared .int .int) :=
+  .lamConst rfl rfl (by simp [Expr.locs])
+    (.bin (.var (by simp [Ctx.ext])) (.var (by simp [Ctx.ext, Ctx.imm, Ctx.only, Ty.isImm])))
+
+/-- `var c = 0; const fn (_: int) -> c` is ill typed: a `const shared` closure cannot capture
+a mutable cell (`BIP053` §4.8, case 7). -/
+theorem const_closure_over_cell_rejected {W S} :
+    ¬ HasType boxes W S .empty
+      (.letE "c" (.ref (.int 0)) (.lam "_" .int (.deref (.var "c"))))
+      (.fn .constShared .int .int) := by
+  intro h
+  cases h with
+  | letE hv hb =>
+    cases hv with
+    | ref _ hv =>
+      cases hv
+      cases hb with
+      | lamConst _ _ _ hb =>
+        cases hb with
+        | deref hb => cases hb with | var hx => simp [Ctx.ext, Ctx.imm, Ctx.only, Ty.isImm] at hx
+      | lamMut hq => rcases hq with h | h <;> cases h
+
+/-- The same closure is well typed as `mut shared`: it shares the cell. -/
+theorem mut_closure_over_cell_typed :
+    HasType boxes none [] .empty
+      (.letE "c" (.ref (.int 0)) (.lam "_" .int (.deref (.var "c"))))
+      (.fn .mutShared .int .int) :=
+  .letE (.ref rfl .int)
+    (.lamMut (.inl rfl) rfl rfl (.deref (.var (by simp [Ctx.ext, Ctx.noMu, Ctx.only, Ty.isMu]))))
+
+/-! ### `mut unique` and `freeze` -/
+
+/-- `freeze(def b = mut unique Box(1); b.0 = 2; b)`: a box is built and written through a
+`mut unique` reference, then returned `const shared`. -/
+def freezeBox : Expr :=
+  .freeze (.letE "b" (box .mutUnique 1) (.letE "_" (.set (.var "b") 0 (.int 2)) (.var "b")))
+
+theorem freezeBox_typed {W S Γ} : HasType boxes W S Γ freezeBox (.cls .constShared 0) :=
+  .freeze fun _ =>
+    .letE (.new (q := .mutUnique) (fs := [⟨.int, true⟩]) rfl
+        ⟨rfl, by intro f hf; simp at hf; subst hf; exact .int⟩ (.cons .int .nil))
+      (.letE (.set (q := .mutUnique) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext]))
+          (.inr rfl)
+          rfl rfl rfl .int)
+        (.var (t := .cls .mutUnique 0) (by simp [Ctx.ext])))
+
+/-- `freezeBox` runs: it allocates the box, writes it, and returns it. -/
+theorem freezeBox_runs : Steps [] freezeBox [.obj 0 [.int 2]] (.loc 0) :=
+  .step .freeze <|
+  .step (.freezingStep (.frame (F := .letE "b" _) .letE (.new (.cons .int .nil)))) <|
+  .step (.freezingStep (.letE .loc)) <|
+  .step (.freezingStep (.frame (F := .letE "_" _) .letE
+    (.set (c := 0) (fs := [.int 1]) .int rfl (by decide)))) <|
+  .step (.freezingStep (.letE .int)) <|
+  .step (.freezingVal .loc) .refl
+
+/-- What `freezeBox` returns is a `const shared` object: by `deep_immutability`, no well-typed
+program run on the resulting heap ever changes it. -/
+theorem freezeBox_frozen : ∃ S, HeapOk boxes S [.obj 0 [.int 2]] ∧ Frozen S 0 := by
+  obtain ⟨T, hμ, h⟩ :=
+    preservation_steps freezeBox_runs HeapOk.empty (by intro _ h; cases h)
+      (freezeBox_typed (W := none))
+  exact ⟨_, hμ, Frozen.of_type h⟩
+
+/-- `mut unique Box(1)` outside any `freeze` is ill typed. -/
+theorem unique_outside_freeze_rejected {S Γ t} : ¬ HasType boxes none S Γ (box .mutUnique 1) t := by
+  intro h; cases h with | new _ hq _ => exact absurd hq.1 (by simp)
+
+/-- `var c = mut unique Box(1)` is ill typed: a `mut unique` reference cannot be stored where it
+would outlive its region. -/
+theorem unique_in_cell_rejected {W S Γ t} : ¬ HasType boxes W S Γ (.ref (box .mutUnique 1)) t := by
+  intro h; cases h with | ref hm he => cases he; simp [Ty.isMu] at hm
+
+/-- `freeze(...).0 = 3` is ill typed: what `freeze` returns is `const shared`. -/
+theorem write_to_frozen_rejected {W S Γ t} :
+    ¬ HasType boxes W S Γ (.set freezeBox 0 (.int 3)) t := by
+  intro h
+  cases h with
+  | set he hq _ _ _ _ => cases he; rcases hq with h | h <;> cases h
 
 end BabbleFormal.Featherweight

@@ -78,7 +78,7 @@ import BabbleFormal
 #print axioms BabbleFormal.Core.Int'.floorMod_pos_range
 #print axioms BabbleFormal.Core.Int'.floorDiv_min_neg_one
 
--- 7. Featherweight (Featherweight Babble type safety, BIP046-P3)
+-- 7. Featherweight (Featherweight Babble type safety and capabilities, BIP046-P3)
 #print axioms BabbleFormal.Featherweight.HasType.substTop
 #print axioms BabbleFormal.Featherweight.progress
 #print axioms BabbleFormal.Featherweight.preservation
@@ -92,6 +92,20 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.deep_immutability
 #print axioms BabbleFormal.Featherweight.write_through_const_rejected
 #print axioms BabbleFormal.Featherweight.freeze_over_mut_rejected
+#print axioms BabbleFormal.Featherweight.HasType.le
+#print axioms BabbleFormal.Featherweight.HasType.ofNone
+#print axioms BabbleFormal.Featherweight.Step.freezes_sub
+#print axioms BabbleFormal.Featherweight.borrowed_read_typed
+#print axioms BabbleFormal.Featherweight.write_through_borrowed_rejected
+#print axioms BabbleFormal.Featherweight.const_closure_typed
+#print axioms BabbleFormal.Featherweight.const_closure_over_cell_rejected
+#print axioms BabbleFormal.Featherweight.mut_closure_over_cell_typed
+#print axioms BabbleFormal.Featherweight.freezeBox_typed
+#print axioms BabbleFormal.Featherweight.freezeBox_runs
+#print axioms BabbleFormal.Featherweight.freezeBox_frozen
+#print axioms BabbleFormal.Featherweight.unique_outside_freeze_rejected
+#print axioms BabbleFormal.Featherweight.unique_in_cell_rejected
+#print axioms BabbleFormal.Featherweight.write_to_frozen_rejected
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in

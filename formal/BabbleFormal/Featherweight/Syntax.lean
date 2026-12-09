@@ -1,6 +1,7 @@
 /-
   BabbleFormal.Featherweight.Syntax
-  Featherweight Babble, step 1 (`BIP046-P3`): a small-step heap calculus for type safety.
+  Featherweight Babble (`BIP046-P3`): a small-step heap calculus for type safety and for
+  `BIP053`'s reference capabilities.
 
   Types are `int`, `bool`, `exn`, functions, `ref T` (the cell a Babble `var` elaborates to, so
   closures share captured cells) and nominal classes over a class table whose fields are `def`
@@ -9,9 +10,11 @@
   functions, `def x = v; body`, cells, `new C(args)`, field reads and writes, `throw` and
   `try`/`catch`.
 
-  Step 2.1 adds two of `BIP053`'s reference capabilities to classes: `const shared` (deeply
-  immutable) and `mut shared` (an aliased mutable reference). An object's capability is fixed when
-  it is allocated, and a field read through a `const shared` base reads as `const shared`.
+  Class and function types carry a `BIP053` capability: `const shared`, `mut shared`,
+  `const borrowed` or `mut unique`. `view e` is the transfer to `const borrowed` (and from
+  `mut unique` to `const shared`) that Babble applies implicitly. `freeze e` runs `e` as a region
+  in which `mut unique` objects are built, and returns its result as `const shared`;
+  `freezing n e` is the region at run time, `n` being the first location it may allocate.
 -/
 import BabbleFormal.Core.Num
 
@@ -20,11 +23,14 @@ namespace BabbleFormal.Featherweight
 abbrev ClassId := Nat
 abbrev Loc := Nat
 
-/-- The `BIP053` capabilities of step 2.1: `const shared` references reach only deeply immutable
-objects, `mut shared` references may write. -/
+/-- `BIP053` capabilities. `const shared` references reach only deeply immutable objects,
+`mut shared` references may write, `const borrowed` references are read-only views of either, and
+`mut unique` references write the objects a `freeze` region is building. -/
 inductive Cap where
   | constShared
   | mutShared
+  | constBorrowed
+  | mutUnique
   deriving DecidableEq, Repr, Inhabited
 
 inductive Ty where
@@ -32,23 +38,52 @@ inductive Ty where
   | bool
   /-- The type of thrown values. -/
   | exn
-  | fn (a r : Ty)
+  /-- A closure with capability `q`. -/
+  | fn (q : Cap) (a r : Ty)
   /-- A mutable cell holding a `T`: what a `var` of type `T` elaborates to. -/
   | ref (t : Ty)
   /-- A reference with capability `q` to an instance of a class of the class table. -/
   | cls (q : Cap) (c : ClassId)
   deriving DecidableEq, Repr, Inhabited
 
-/-- The type a value of type `t` has when read through a `const shared` base: class references
-become `const shared` (`BIP053` §4.4). -/
+/-- The type a value of type `t` has in a deeply immutable graph: references and closures become
+`const shared`. -/
 def Ty.frozen : Ty → Ty
   | .cls _ c => .cls .constShared c
+  | .fn _ a r => .fn .constShared a r
   | t => t
 
-/-- Viewpoint adaptation: the type of a field of type `t` read through a base of capability `q`. -/
+/-- The read-only view of a type: references and closures that are not `const shared` become
+`const borrowed`. -/
+def Ty.view : Ty → Ty
+  | .cls .constShared c => .cls .constShared c
+  | .cls _ c => .cls .constBorrowed c
+  | .fn .constShared a r => .fn .constShared a r
+  | .fn _ a r => .fn .constBorrowed a r
+  | t => t
+
+/-- Viewpoint adaptation (`BIP053` §4.4): the type of a field of type `t` read through a base of
+capability `q`. The fields of an object being built by `freeze` already hold deeply immutable
+values, so they read as through a `const shared` base. -/
 def Cap.adapt : Cap → Ty → Ty
   | .constShared, t => t.frozen
   | .mutShared, t => t
+  | .constBorrowed, t => t.view
+  | .mutUnique, t => t.frozen
+
+/-- Deeply immutable types: scalars, `const shared` references and `const shared` closures. -/
+def Ty.isImm : Ty → Bool
+  | .int => true
+  | .bool => true
+  | .exn => true
+  | .cls .constShared _ => true
+  | .fn .constShared _ _ => true
+  | _ => false
+
+/-- `mut unique` references, which never leave their `freeze` region. -/
+def Ty.isMu : Ty → Bool
+  | .cls .mutUnique _ => true
+  | _ => false
 
 /-- A field of a class: its type, and whether it is a `var` (assignable). -/
 structure Field where
@@ -95,6 +130,12 @@ inductive Expr where
   | throw (e : Expr)
   /-- `try body catch x then handler`. -/
   | tryE (body : Expr) (x : String) (handler : Expr)
+  /-- A transfer to a weaker capability, which Babble applies implicitly. -/
+  | view (e : Expr)
+  /-- Build a `mut unique` graph and return it as `const shared`. -/
+  | freeze (e : Expr)
+  /-- A `freeze` in progress, whose region starts at location `n`. -/
+  | freezing (n : Loc) (e : Expr)
   deriving Inhabited
 
 /-- Argument lists. -/
@@ -136,10 +177,77 @@ def Expr.subst : Expr → String → Expr → Expr
   | .set e i w, x, v => .set (e.subst x v) i (w.subst x v)
   | .throw e, x, v => .throw (e.subst x v)
   | .tryE b y h, x, v => .tryE (b.subst x v) y (if y = x then h else h.subst x v)
+  | .view e, x, v => .view (e.subst x v)
+  | .freeze e, x, v => .freeze (e.subst x v)
+  | .freezing n e, x, v => .freezing n (e.subst x v)
 
 def Exprs.subst : Exprs → String → Expr → Exprs
   | .nil, _, _ => .nil
   | .cons e es, x, v => .cons (e.subst x v) (es.subst x v)
+
+end
+
+mutual
+
+/-- The locations a term mentions, including those a closure has captured. -/
+def Expr.locs : Expr → List Loc
+  | .var _ => []
+  | .int _ => []
+  | .bool _ => []
+  | .exn _ => []
+  | .loc l => [l]
+  | .bin _ a b => a.locs ++ b.locs
+  | .ite c t e => c.locs ++ t.locs ++ e.locs
+  | .lam _ _ b => b.locs
+  | .app f a => f.locs ++ a.locs
+  | .letE _ v b => v.locs ++ b.locs
+  | .ref e => e.locs
+  | .deref e => e.locs
+  | .assign r v => r.locs ++ v.locs
+  | .new _ _ args => args.locs
+  | .get e _ => e.locs
+  | .set e _ v => e.locs ++ v.locs
+  | .throw e => e.locs
+  | .tryE b _ h => b.locs ++ h.locs
+  | .view e => e.locs
+  | .freeze e => e.locs
+  | .freezing _ e => e.locs
+
+def Exprs.locs : Exprs → List Loc
+  | .nil => []
+  | .cons e es => e.locs ++ es.locs
+
+end
+
+mutual
+
+/-- The regions of the `freeze`s in progress in a term. -/
+def Expr.freezes : Expr → List Loc
+  | .var _ => []
+  | .int _ => []
+  | .bool _ => []
+  | .exn _ => []
+  | .loc _ => []
+  | .bin _ a b => a.freezes ++ b.freezes
+  | .ite c t e => c.freezes ++ t.freezes ++ e.freezes
+  | .lam _ _ b => b.freezes
+  | .app f a => f.freezes ++ a.freezes
+  | .letE _ v b => v.freezes ++ b.freezes
+  | .ref e => e.freezes
+  | .deref e => e.freezes
+  | .assign r v => r.freezes ++ v.freezes
+  | .new _ _ args => args.freezes
+  | .get e _ => e.freezes
+  | .set e _ v => e.freezes ++ v.freezes
+  | .throw e => e.freezes
+  | .tryE b _ h => b.freezes ++ h.freezes
+  | .view e => e.freezes
+  | .freeze e => e.freezes
+  | .freezing n e => n :: e.freezes
+
+def Exprs.freezes : Exprs → List Loc
+  | .nil => []
+  | .cons e es => e.freezes ++ es.freezes
 
 end
 
@@ -185,6 +293,7 @@ inductive Frame where
   | setL (i : Nat) (v : Expr)
   | setR (r : Expr) (i : Nat)
   | throw
+  | view
 
 def Frame.plug : Frame → Expr → Expr
   | .binL op b, e => .bin op e b
@@ -202,6 +311,7 @@ def Frame.plug : Frame → Expr → Expr
   | .setL i v, e => .set e i v
   | .setR r i, e => .set r i e
   | .throw, e => .throw e
+  | .view, e => .view e
 
 /-- Frames whose evaluated operands are values (left-to-right evaluation). -/
 inductive Frame.Ok : Frame → Prop where
@@ -220,8 +330,10 @@ inductive Frame.Ok : Frame → Prop where
   | setL : Frame.Ok (.setL i v)
   | setR : Value r → Frame.Ok (.setR r i)
   | throw : Frame.Ok .throw
+  | view : Frame.Ok .view
 
-/-- Heap objects: a cell, or an instance with its field values. -/
+/-- Heap objects: a cell, or an instance with its field values. Capabilities are static: the
+heap does not record them. -/
 inductive HObj where
   | cell (v : Expr)
   | obj (c : ClassId) (fields : List Expr)
@@ -249,5 +361,12 @@ inductive Step : Heap → Expr → Heap → Expr → Prop where
   | tryVal : Value v → Step μ (.tryE v x h) μ v
   | tryThrow : Value v → Step μ (.tryE (.throw v) x h) μ (h.subst x v)
   | tryStep : Step μ e μ' e' → Step μ (.tryE e x h) μ' (.tryE e' x h)
+  | view : Value v → Step μ (.view v) μ v
+  /-- A `freeze` opens a region at the next free location. Freezing costs nothing at run time:
+  the heap is not touched. -/
+  | freeze : Step μ (.freeze e) μ (.freezing μ.length e)
+  | freezingStep : Step μ e μ' e' → Step μ (.freezing n e) μ' (.freezing n e')
+  | freezingVal : Value v → Step μ (.freezing n v) μ v
+  | freezingThrow : Value v → Step μ (.freezing n (.throw v)) μ (.throw v)
 
 end BabbleFormal.Featherweight
