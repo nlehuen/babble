@@ -11,16 +11,6 @@ namespace BabbleFormal.Featherweight
 
 variable {CT : ClassTable}
 
-/-- `l` points to `l'`: the object or cell at `l` holds a value that mentions `l'`. -/
-inductive PointsTo (μ : Heap) : Loc → Loc → Prop where
-  | field : μ[l]? = some (.obj c vs) → v ∈ vs → l' ∈ v.locs → PointsTo μ l l'
-  | cell : μ[l]? = some (.cell v) → l' ∈ v.locs → PointsTo μ l l'
-
-/-- `l'` is in the object graph of `l`. -/
-inductive Reaches (μ : Heap) : Loc → Loc → Prop where
-  | refl : Reaches μ l l
-  | tail : Reaches μ l l₁ → PointsTo μ l₁ l' → Reaches μ l l'
-
 /-! ### The graph of a `const shared` object is `const shared` -/
 
 theorem FieldsOk.mem {S} : ∀ {vs ts} {v : Expr}, FieldsOk CT S vs ts → v ∈ vs →
@@ -45,7 +35,7 @@ theorem Frozen.points {S μ} {l l' : Loc} (hμ : HeapOk CT S μ) (hl : Frozen S 
   cases hp with
   | field ho' hv hl' =>
     rw [ho] at ho'; cases ho'
-    obtain ⟨rfl, fs, _, hq, hfs⟩ := hok
+    obtain ⟨rfl, rfl, fs, _, hq, hfs⟩ := hok
     obtain ⟨t, ht, hval, hty⟩ := hfs.mem hv
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ht
     exact imm_locs hval hty (hq f hf) _ hl'
@@ -102,8 +92,9 @@ theorem HeapOk.cell_freezes {S μ} {l : Loc} {v : Expr} (hμ : HeapOk CT S μ)
   | cell t => rw [hs] at hok; exact hok.2.value_freezes hok.1
   | obj => rw [hs] at hok; simp [ObjOk] at hok
 
-theorem HeapOk.field_freezes {S μ} {l : Loc} {c vs} {v : Expr} (hμ : HeapOk CT S μ)
-    (ho : μ[l]? = some (.obj c vs)) (hv : v ∈ vs) : v.freezes = [] := by
+theorem HeapOk.field_freezes {S μ} {l : Loc} {q : Cap} {c : ClassId} {vs : List Expr} {v : Expr}
+    (hμ : HeapOk CT S μ)
+    (ho : μ[l]? = some (.obj q c vs)) (hv : v ∈ vs) : v.freezes = [] := by
   have hlt : l < S.length := by rw [← hμ.1]; exact (List.getElem?_eq_some_iff.mp ho).1
   obtain ⟨o, ho', hok⟩ := hμ.lookup (List.getElem?_eq_getElem hlt)
   rw [ho] at ho'; cases ho'
@@ -111,7 +102,7 @@ theorem HeapOk.field_freezes {S μ} {l : Loc} {c vs} {v : Expr} (hμ : HeapOk CT
   | cell => rw [hs] at hok; simp [ObjOk] at hok
   | obj =>
     rw [hs] at hok
-    obtain ⟨_, _, _, _, hfs⟩ := hok
+    obtain ⟨_, _, _, _, _, hfs⟩ := hok
     obtain ⟨_, _, hval, ht⟩ := hfs.mem hv
     exact ht.value_freezes hval
 
@@ -235,7 +226,7 @@ theorem Steps.frozen_unchanged {W S μ e μ' e' t} {l : Loc} (hs : Steps μ e μ
 
 /-- **Deep immutability** (`BIP053` §4.8): however long a well-typed program with no `freeze` in
 progress runs, no object in the graph of a `const shared` object changes. -/
-theorem deep_immutability {S μ e μ' e' t} {l l' : Loc} (hμ : HeapOk CT S μ)
+theorem Steps.deep_immutability {S μ e μ' e' t} {l l' : Loc} (hμ : HeapOk CT S μ)
     (h : HasType CT none S .empty e t) (hfz : e.freezes = []) (hl : Frozen S l)
     (hr : Reaches μ l l') (hs : Steps μ e μ' e') : μ'[l']? = μ[l']? :=
   hs.frozen_unchanged hμ (by intro _ h; cases h) h (Frozen.reaches hμ hl hr)

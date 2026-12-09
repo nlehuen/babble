@@ -7,41 +7,11 @@
   a `const shared` closure on a deeply immutable argument leaves every existing location as it
   was, even when the closure builds and writes fresh objects of its own.
 -/
-import BabbleFormal.Featherweight.Immutability
+import BabbleFormal.Featherweight.Freeze
 
 namespace BabbleFormal.Featherweight
 
 variable {CT : ClassTable}
-
-/-! ### Locations of frames -/
-
-theorem Exprs.locs_append : ∀ (vs es : Exprs), (vs.append es).locs = vs.locs ++ es.locs
-  | .nil, _ => by simp [Exprs.append, Exprs.locs]
-  | .cons _ vs, es => by simp [Exprs.append, Exprs.locs, Exprs.locs_append vs es]
-
-theorem Exprs.locs_toList : ∀ {es : Exprs} {v : Expr} {l : Loc}, v ∈ es.toList → l ∈ v.locs →
-    l ∈ es.locs
-  | .nil, _, _, hv, _ => by simp [Exprs.toList] at hv
-  | .cons e es, v, l, hv, hl => by
-    simp only [Exprs.toList, List.mem_cons] at hv
-    simp only [Exprs.locs, List.mem_append]
-    rcases hv with rfl | hv
-    · exact .inl hl
-    · exact .inr (Exprs.locs_toList hv hl)
-
-/-- The locations of a frame's hole are locations of the frame. -/
-theorem Frame.locs_hole (F : Frame) {e : Expr} {l : Loc} (h : l ∈ e.locs) :
-    l ∈ (F.plug e).locs := by
-  cases F <;> simp [Frame.plug, Expr.locs, Exprs.locs, Exprs.locs_append, h]
-
-/-- The locations of a frame are those of its hole or of the frame itself. -/
-theorem Frame.locs_plug (F : Frame) (e e' : Expr) {l : Loc} (h : l ∈ (F.plug e').locs) :
-    l ∈ e'.locs ∨ l ∈ (F.plug e).locs := by
-  cases F <;> simp only [Frame.plug, Expr.locs, Exprs.locs, Exprs.locs_append,
-    List.mem_append] at h ⊢ <;> grind
-
-theorem BinOp.eval_locs (op : BinOp) (a b : Int) : (op.eval a b).locs = [] := by
-  cases op <;> simp only [BinOp.eval] <;> (try split) <;> rfl
 
 /-! ### The frame property -/
 
@@ -149,7 +119,7 @@ theorem Step.frame_prop {μ e μ' e'} (hs : Step μ e μ' e') {R : Loc → Prop}
     · intro l' hp
       cases hp with
       | field h hv hl' =>
-        simp at h; obtain ⟨rfl, rfl⟩ := h
+        simp at h; obtain ⟨rfl, rfl, rfl⟩ := h
         exact he l' (by simpa [Expr.locs] using Exprs.locs_toList hv hl')
       | cell h => simp at h
   | deref ho =>
@@ -166,14 +136,14 @@ theorem Step.frame_prop {μ e μ' e'} (hs : Step μ e μ' e') {R : Loc → Prop}
     cases hp with
     | field h => simp at h
     | cell h hl' => simp at h; subst h; exact he l' (by simp [Expr.locs, hl'])
-  | @set v μ0 l0 c fs i hv ho hi =>
+  | @set v μ0 l0 i q c fs hv ho hi =>
     have hR : R l0 := he l0 (by simp [Expr.locs])
     refine ⟨fun l hl _ => List.getElem?_set_ne (fun h => hl (by subst h; exact hR)), by simp,
       fun l hl => .inl (he l (by simp [Expr.locs, hl])), hc.update ?_⟩
     intro l' hp
     cases hp with
     | field h hw hl' =>
-      simp at h; obtain ⟨rfl, rfl⟩ := h
+      simp at h; obtain ⟨rfl, rfl, rfl⟩ := h
       rcases List.mem_or_eq_of_mem_set hw with hw | rfl
       · exact hc l0 l' hR (.field ho hw hl')
       · exact he l' (by simp [Expr.locs, hl'])
@@ -191,10 +161,67 @@ theorem Step.frame_prop {μ e μ' e'} (hs : Step μ e μ' e') {R : Loc → Prop}
   | _ => exact ⟨fun _ _ _ => rfl, Nat.le_refl _,
       fun l hl => .inl (he l (by simp_all [Expr.locs])), hc.stay⟩
 
-/-- **Heap-frame non-interference** (`BIP044` Bridge 4): however long a term runs, a location
-outside every set that holds its locations and is closed under the heap's pointers keeps its
-object. The semantics alone guarantees it; the term need not be well typed. -/
-theorem Steps.frame {μ e μ' e'} (hs : Steps μ e μ' e') :
+/-- A freeze only retags objects: whatever the frozen heap points to, the heap did. -/
+theorem FreezeHeap.points {μ μ' : Heap} {P : Loc → Prop} (hf : FreezeHeap μ P μ') {l l' : Loc}
+    (hp : PointsTo μ' l l') : PointsTo μ l l' := by
+  by_cases hP : P l
+  · have h := (hf.2 l).1 hP
+    cases hp with
+    | field ho hv hl' =>
+      rw [h] at ho
+      cases hμ : μ[l]? with
+      | none => rw [hμ] at ho; cases ho
+      | some o =>
+        rw [hμ] at ho
+        cases o with
+        | cell => cases ho
+        | obj q c vs => simp only [Option.map, HObj.freeze] at ho; cases ho; exact .field hμ hv hl'
+    | cell ho hl' =>
+      rw [h] at ho
+      cases hμ : μ[l]? with
+      | none => rw [hμ] at ho; cases ho
+      | some o =>
+        rw [hμ] at ho
+        cases o with
+        | cell => simp only [Option.map, HObj.freeze] at ho; cases ho; exact .cell hμ hl'
+        | obj => cases ho
+  · have h := (hf.2 l).2 hP
+    cases hp with
+    | field ho hv hl' => rw [h] at ho; exact .field ho hv hl'
+    | cell ho hl' => rw [h] at ho; exact .cell ho hl'
+
+/-- The frame property of `Run`: a freeze retags only the graph of a location of the term. -/
+theorem Run.frame_prop {μ e μ' e'} (hs : Run μ e μ' e') {R : Loc → Prop}
+    (he : ∀ l ∈ e.locs, R l) (hc : Closed μ R) :
+    (∀ l, ¬ R l → l < μ.length → μ'[l]? = μ[l]?) ∧ μ.length ≤ μ'.length ∧
+      (∀ l ∈ e'.locs, Closed.ext R μ.length l) ∧ Closed μ' (Closed.ext R μ.length) := by
+  cases hs with
+  | step hs => exact hs.frame_prop he hc
+  | @freeze E μ0 l0 μ1 _ _ hf =>
+    have hR : ∀ {l'}, Reaches μ l0 l' → R l' := by
+      intro l' hr
+      induction hr with
+      | refl => exact he l0 (ECtx.locs_sub' E (by simp [Expr.locs]))
+      | tail _ hp ih => exact hc _ _ ih hp
+    refine ⟨fun l hl _ => (hf.2 l).2 (fun hg => hl (hR hg.1)), Nat.le_of_eq hf.1.symm,
+      fun l hl => .inl ?_, fun l l' hl hp => ?_⟩
+    · rcases E.locs_swap _ (.freezeObj (.loc l0)) hl with h | h
+      · simp only [Expr.locs, List.mem_singleton] at h; subst h
+        exact he _ (ECtx.locs_sub' E (by simp [Expr.locs]))
+      · exact he l h
+    · rcases hl with hl | hl
+      · exact .inl (hc l l' hl (hf.points hp))
+      · exact absurd ((hf.points hp).lt) (Nat.not_lt.mpr hl)
+  | freezeFail =>
+    refine ⟨fun _ _ _ => rfl, Nat.le_refl _, fun l hl => .inl ?_, hc.stay⟩
+    rcases ECtx.locs_swap _ _ (.freezeObj (.loc _)) hl with h | h
+    · simp [Expr.locs] at h
+    · exact he l h
+
+/-- **Heap-frame non-interference** (`BIP044` Bridge 4): however long a term runs, freezes
+included, a location outside every set that holds its locations and is closed under the heap's
+pointers keeps its object. The semantics alone guarantees it; the term need not be well typed. -/
+theorem Runs.frame {μ e μ' e'} (hs : Runs μ e μ' e') :
     ∀ {R : Loc → Prop}, (∀ l ∈ e.locs, R l) → Closed μ R →
       ∀ l, ¬ R l → l < μ.length → μ'[l]? = μ[l]? := by
   induction hs with
@@ -208,7 +235,7 @@ theorem Steps.frame {μ e μ' e'} (hs : Steps μ e μ' e') :
 
 /-- **Heap-frame non-interference**, by reachability: a run changes no location that no
 location of its term reaches. -/
-theorem heap_frame_non_interference {μ e μ' e'} (hs : Steps μ e μ' e') {l : Loc}
+theorem heap_frame_non_interference {μ e μ' e'} (hs : Runs μ e μ' e') {l : Loc}
     (hl : l < μ.length) (hr : ¬ ∃ r ∈ e.locs, Reaches μ r l) : μ'[l]? = μ[l]? :=
   hs.frame (R := fun l => ∃ r ∈ e.locs, Reaches μ r l) (fun l hl => ⟨l, hl, .refl⟩)
     (fun _ _ ⟨r, hr, hrl⟩ hp => ⟨r, hr, .tail hrl hp⟩) l hr hl
@@ -217,12 +244,12 @@ theorem heap_frame_non_interference {μ e μ' e'} (hs : Steps μ e μ' e') {l : 
 
 /-- **Closure-capture soundness** (`BIP044` Bridge 6): a `const shared` closure captures only
 deeply immutable values, so calling it on a deeply immutable argument changes no location that
-existed before the call. It may still allocate objects and write them (`BIP044` Bridge 4: a
-pure function mutates only its own fresh graphs). -/
+existed before the call. It may still allocate objects, write them and freeze them (`BIP044`
+Bridge 4: a pure function mutates only its own fresh graphs). -/
 theorem const_closure_non_interference {S μ f v a r μ' e'} (hμ : HeapOk CT S μ)
     (hfv : Value f) (hf : HasType CT none S .empty f (.fn .constShared a r))
     (hvv : Value v) (hv : HasType CT none S .empty v a) (ha : a.Imm)
-    (hs : Steps μ (.app f v) μ' e') : ∀ l < μ.length, μ'[l]? = μ[l]? := by
+    (hs : Runs μ (.app f v) μ' e') : ∀ l < μ.length, μ'[l]? = μ[l]? := by
   obtain ⟨x, b, rfl⟩ := canon_fn hfv hf
   have hfz : ∀ r ∈ (Expr.app (.lam x a b) v).locs, Frozen S r := by
     intro r hr

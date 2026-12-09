@@ -89,6 +89,7 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.Frozen.reaches
 #print axioms BabbleFormal.Featherweight.deep_immutability_invariant
 #print axioms BabbleFormal.Featherweight.Steps.frozen_unchanged
+#print axioms BabbleFormal.Featherweight.Steps.deep_immutability
 #print axioms BabbleFormal.Featherweight.deep_immutability
 #print axioms BabbleFormal.Featherweight.write_through_const_rejected
 #print axioms BabbleFormal.Featherweight.freeze_over_mut_rejected
@@ -106,7 +107,8 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.unique_outside_freeze_rejected
 #print axioms BabbleFormal.Featherweight.unique_in_cell_rejected
 #print axioms BabbleFormal.Featherweight.write_to_frozen_rejected
-#print axioms BabbleFormal.Featherweight.Steps.frame
+#print axioms BabbleFormal.Featherweight.Run.frame_prop
+#print axioms BabbleFormal.Featherweight.Runs.frame
 #print axioms BabbleFormal.Featherweight.heap_frame_non_interference
 #print axioms BabbleFormal.Featherweight.const_closure_non_interference
 #print axioms BabbleFormal.Featherweight.bumper_writes
@@ -116,6 +118,21 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.cell_never_polluted
 #print axioms BabbleFormal.Featherweight.covariant_reads_typed
 #print axioms BabbleFormal.Featherweight.covariant_write_rejected
+#print axioms BabbleFormal.Featherweight.ECtx.inv
+#print axioms BabbleFormal.Featherweight.freeze_preservation
+#print axioms BabbleFormal.Featherweight.run_preservation
+#print axioms BabbleFormal.Featherweight.run_progress
+#print axioms BabbleFormal.Featherweight.preservation_runs
+#print axioms BabbleFormal.Featherweight.Run.frozen_unchanged
+#print axioms BabbleFormal.Featherweight.Runs.frozen_unchanged
+#print axioms BabbleFormal.Featherweight.freeze_sound
+#print axioms BabbleFormal.Featherweight.realFreeze_typed
+#print axioms BabbleFormal.Featherweight.realFreeze_runs
+#print axioms BabbleFormal.Featherweight.realFreeze_frozen
+#print axioms BabbleFormal.Featherweight.aliasedFreeze_typed
+#print axioms BabbleFormal.Featherweight.aliasedFreeze_throws
+#print axioms BabbleFormal.Featherweight.heldFreeze_throws
+#print axioms BabbleFormal.Featherweight.freeze_cell_holder_rejected
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in

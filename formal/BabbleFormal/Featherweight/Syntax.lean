@@ -15,6 +15,9 @@
   `mut unique` to `const shared`) that Babble applies implicitly. `freeze e` runs `e` as a region
   in which `mut unique` objects are built, and returns its result as `const shared`;
   `freezing n e` is the region at run time, `n` being the first location it may allocate.
+  `freezeObj e` is Babble's `freeze(move(x))` on an existing `mut shared` graph: `Run` performs
+  it only when the graph passes `AliasHeap`'s deep-uniqueness criterion, which it checks against
+  the rest of the program, and throws otherwise.
 -/
 import BabbleFormal.Core.Num
 
@@ -139,6 +142,8 @@ inductive Expr where
   | freeze (e : Expr)
   /-- A `freeze` in progress, whose region starts at location `n`. -/
   | freezing (n : Loc) (e : Expr)
+  /-- Freeze the existing `mut shared` graph of `e` in place (`freeze(move(x))`). -/
+  | freezeObj (e : Expr)
   deriving Inhabited
 
 /-- Argument lists. -/
@@ -183,6 +188,7 @@ def Expr.subst : Expr → String → Expr → Expr
   | .view e, x, v => .view (e.subst x v)
   | .freeze e, x, v => .freeze (e.subst x v)
   | .freezing n e, x, v => .freezing n (e.subst x v)
+  | .freezeObj e, x, v => .freezeObj (e.subst x v)
 
 def Exprs.subst : Exprs → String → Expr → Exprs
   | .nil, _, _ => .nil
@@ -215,6 +221,7 @@ def Expr.locs : Expr → List Loc
   | .view e => e.locs
   | .freeze e => e.locs
   | .freezing _ e => e.locs
+  | .freezeObj e => e.locs
 
 def Exprs.locs : Exprs → List Loc
   | .nil => []
@@ -247,6 +254,7 @@ def Expr.freezes : Expr → List Loc
   | .view e => e.freezes
   | .freeze e => e.freezes
   | .freezing n e => n :: e.freezes
+  | .freezeObj e => e.freezes
 
 def Exprs.freezes : Exprs → List Loc
   | .nil => []
@@ -297,6 +305,7 @@ inductive Frame where
   | setR (r : Expr) (i : Nat)
   | throw
   | view
+  | freezeObj
 
 def Frame.plug : Frame → Expr → Expr
   | .binL op b, e => .bin op e b
@@ -315,6 +324,7 @@ def Frame.plug : Frame → Expr → Expr
   | .setR r i, e => .set r i e
   | .throw, e => .throw e
   | .view, e => .view e
+  | .freezeObj, e => .freezeObj e
 
 /-- Frames whose evaluated operands are values (left-to-right evaluation). -/
 inductive Frame.Ok : Frame → Prop where
@@ -334,12 +344,25 @@ inductive Frame.Ok : Frame → Prop where
   | setR : Value r → Frame.Ok (.setR r i)
   | throw : Frame.Ok .throw
   | view : Frame.Ok .view
+  | freezeObj : Frame.Ok .freezeObj
 
-/-- Heap objects: a cell, or an instance with its field values. Capabilities are static: the
-heap does not record them. -/
+/-- Heap objects: a cell, or an instance with its field values and its capability. The
+capability is ghost state, erased at run time: only `freeze`'s deep-uniqueness check reads it,
+to skip subgraphs that are already frozen, as `AliasHeap` does. -/
 inductive HObj where
   | cell (v : Expr)
-  | obj (c : ClassId) (fields : List Expr)
+  | obj (q : Cap) (c : ClassId) (fields : List Expr)
+
+/-- The capability an allocation records: the objects of a `freeze` region are `const shared`
+from the start. -/
+def Cap.stored : Cap → Cap
+  | .mutUnique => .constShared
+  | q => q
+
+/-- The object once frozen. -/
+def HObj.freeze : HObj → HObj
+  | .obj _ c vs => .obj .constShared c vs
+  | o => o
 
 abbrev Heap := List HObj
 
@@ -357,10 +380,10 @@ inductive Step : Heap → Expr → Heap → Expr → Prop where
   | deref : μ[l]? = some (.cell v) → Step μ (.deref (.loc l)) μ v
   | assign : Value v → μ[l]? = some (.cell w) →
       Step μ (.assign (.loc l) v) (μ.set l (.cell v)) v
-  | new : Values vs → Step μ (.new q c vs) (μ ++ [.obj c vs.toList]) (.loc μ.length)
-  | get : μ[l]? = some (.obj c fs) → fs[i]? = some v → Step μ (.get (.loc l) i) μ v
-  | set : Value v → μ[l]? = some (.obj c fs) → i < fs.length →
-      Step μ (.set (.loc l) i v) (μ.set l (.obj c (fs.set i v))) v
+  | new : Values vs → Step μ (.new q c vs) (μ ++ [.obj q.stored c vs.toList]) (.loc μ.length)
+  | get : μ[l]? = some (.obj q c fs) → fs[i]? = some v → Step μ (.get (.loc l) i) μ v
+  | set : Value v → μ[l]? = some (.obj q c fs) → i < fs.length →
+      Step μ (.set (.loc l) i v) (μ.set l (.obj q c (fs.set i v))) v
   | tryVal : Value v → Step μ (.tryE v x h) μ v
   | tryThrow : Value v → Step μ (.tryE (.throw v) x h) μ (h.subst x v)
   | tryStep : Step μ e μ' e' → Step μ (.tryE e x h) μ' (.tryE e' x h)
@@ -371,5 +394,72 @@ inductive Step : Heap → Expr → Heap → Expr → Prop where
   | freezingStep : Step μ e μ' e' → Step μ (.freezing n e) μ' (.freezing n e')
   | freezingVal : Value v → Step μ (.freezing n v) μ v
   | freezingThrow : Value v → Step μ (.freezing n (.throw v)) μ (.throw v)
+
+/-! ### Freezing an existing graph -/
+
+/-- `l` points to `l'`: the object or cell at `l` holds a value that mentions `l'`. -/
+inductive PointsTo (μ : Heap) : Loc → Loc → Prop where
+  | field : μ[l]? = some (.obj q c vs) → v ∈ vs → l' ∈ v.locs → PointsTo μ l l'
+  | cell : μ[l]? = some (.cell v) → l' ∈ v.locs → PointsTo μ l l'
+
+/-- `l'` is in the object graph of `l`. -/
+inductive Reaches (μ : Heap) : Loc → Loc → Prop where
+  | refl : Reaches μ l l
+  | tail : Reaches μ l l₁ → PointsTo μ l₁ l' → Reaches μ l l'
+
+/-- The mutable part of the graph of `l`: the `mut shared` objects it reaches. -/
+def MutGraph (μ : Heap) (l l' : Loc) : Prop :=
+  Reaches μ l l' ∧ ∃ c vs, μ[l']? = some (.obj .mutShared c vs)
+
+/-- `AliasHeap.isDeeplyUnique` (`BIP053` §4.5), checked at run time: no location `K` of the rest
+of the program (a live binding, a captured variable, a pending operand) mentions the mutable part
+of `l`'s graph, and nothing outside that part points into it. Frozen subgraphs may be shared. -/
+def DeeplyUnique (μ : Heap) (K : List Loc) (l : Loc) : Prop :=
+  ∀ l', MutGraph μ l l' → l' ∉ K ∧ ∀ l'', PointsTo μ l'' l' → MutGraph μ l l''
+
+/-- `μ'` is `μ` with the objects at the locations `P` frozen. -/
+def FreezeHeap (μ : Heap) (P : Loc → Prop) (μ' : Heap) : Prop :=
+  μ'.length = μ.length ∧
+    ∀ l, (P l → μ'[l]? = (μ[l]?).map HObj.freeze) ∧ (¬ P l → μ'[l]? = μ[l]?)
+
+/-- Evaluation contexts: a term with a hole in evaluation position. -/
+inductive ECtx where
+  | hole
+  | frame (F : Frame) (E : ECtx)
+  | tryE (E : ECtx) (x : String) (h : Expr)
+  | freezing (n : Loc) (E : ECtx)
+
+def ECtx.plug : ECtx → Expr → Expr
+  | .hole, e => e
+  | .frame F E, e => F.plug (E.plug e)
+  | .tryE E x h, e => .tryE (E.plug e) x h
+  | .freezing n E, e => .freezing n (E.plug e)
+
+inductive ECtx.Ok : ECtx → Prop where
+  | hole : ECtx.Ok .hole
+  | frame : Frame.Ok F → ECtx.Ok E → ECtx.Ok (.frame F E)
+  | tryE : ECtx.Ok E → ECtx.Ok (.tryE E x h)
+  | freezing : ECtx.Ok E → ECtx.Ok (.freezing n E)
+
+/-- The locations the rest of the program mentions. -/
+def ECtx.locs (E : ECtx) : List Loc := (E.plug (.int 0)).locs
+
+/-- The exception a `freeze` throws when its graph is not deeply unique. -/
+def freezeError : Nat := 1
+
+/-- The semantics with `freeze(move(x))`: a step, or a freeze in evaluation position. A freeze
+checks the deep-uniqueness criterion against the rest of the program and freezes the mutable part
+of the graph in place (a no-op at run time but for ghost capabilities), or throws. -/
+inductive Run : Heap → Expr → Heap → Expr → Prop where
+  | step : Step μ e μ' e' → Run μ e μ' e'
+  | freeze : ECtx.Ok E → DeeplyUnique μ E.locs l → FreezeHeap μ (MutGraph μ l) μ' →
+      Run μ (E.plug (.freezeObj (.loc l))) μ' (E.plug (.loc l))
+  | freezeFail : ECtx.Ok E → ¬ DeeplyUnique μ E.locs l →
+      Run μ (E.plug (.freezeObj (.loc l))) μ (E.plug (.throw (.exn freezeError)))
+
+/-- The reflexive-transitive closure of `Run`. -/
+inductive Runs : Heap → Expr → Heap → Expr → Prop where
+  | refl : Runs μ e μ e
+  | step : Run μ e μ₁ e₁ → Runs μ₁ e₁ μ' e' → Runs μ e μ' e'
 
 end BabbleFormal.Featherweight

@@ -6,10 +6,12 @@
   them, and `mut shared` objects really are written. A `mut shared` object can be lent as a
   `const borrowed` view and read through it. A `const shared` closure over an `int` is well typed.
   A `freeze` builds and writes a box through a `mut unique` reference, runs to completion and
-  returns a `const shared` object. The type system rejects writing through a `const shared` or
+  returns a `const shared` object. Babble's real freeze of an existing `mut shared` box checks
+  that nothing else holds it and retags it `const shared` in place, and throws when the program
+  or another object still holds it. The type system rejects writing through a `const shared` or
   `const borrowed` reference, freezing an object over a `mut` one, a `const shared` closure over
   a mutable cell, a `mut unique` allocation outside any `freeze`, a `mut unique` reference stored
-  in a cell, and writing to what a `freeze` returns.
+  in a cell, writing to what a `freeze` returns, and freezing an object that holds a cell.
 -/
 import BabbleFormal.Featherweight.NonInterference
 
@@ -57,17 +59,18 @@ theorem counter_typed (CT : ClassTable) : HasType CT none [] .empty counter .int
       (.app (q := .mutShared) (.var (by simp [Ctx.ext, BinOp.result])) .int))
 
 /-- `counter` never gets stuck. -/
-theorem counter_safe (CT : ClassTable) {μ e'} (hs : Steps [] counter μ e') :
-    Value e' ∨ (∃ v, Value v ∧ e' = .throw v) ∨ ∃ μ'' e'', Step μ e' μ'' e'' :=
+theorem counter_safe (CT : ClassTable) {μ e'} (hs : Runs [] counter μ e') :
+    Value e' ∨ (∃ v, Value v ∧ e' = .throw v) ∨ ∃ μ'' e'', Run μ e' μ'' e'' :=
   type_safety (counter_typed CT) hs
 
 /-! ### Deep immutability -/
 
 /-- `Box` (class 0) has one `var` field of type `int`; `Holder` (class 1) has one `def` field
-holding a `mut shared Box`. -/
+holding a `mut shared Box`; `Celled` (class 2) has one `def` field holding a mutable cell. -/
 def boxes : ClassTable
   | 0 => some [⟨.int, true⟩]
   | 1 => some [⟨.cls .mutShared 0, false⟩]
+  | 2 => some [⟨.ref .int, false⟩]
   | _ => none
 
 /-- `Box(n)` allocated with capability `q`. -/
@@ -91,8 +94,9 @@ theorem frozen_read_is_const {W S Γ} :
 /-- `mut shared` objects really are written, so deep immutability is not a property of every
 object. -/
 theorem mutable_box_written :
-    Step [.obj 0 [.int 1]] (.set (.loc 0) 0 (.int 2)) [.obj 0 [.int 2]] (.int 2) :=
-  .set (c := 0) (fs := [.int 1]) .int rfl (by decide)
+    Step [.obj .mutShared 0 [.int 1]] (.set (.loc 0) 0 (.int 2)) [.obj .mutShared 0 [.int 2]]
+      (.int 2) :=
+  .set (q := .mutShared) (c := 0) (fs := [.int 1]) .int rfl (by decide)
 
 /-- `Box(1).0 = 2` through a `const shared` box is ill typed, although the field is a `var`. -/
 theorem write_through_const_rejected {W S Γ t} :
@@ -202,18 +206,19 @@ theorem freezeBox_typed {W S Γ} : HasType boxes W S Γ freezeBox (.cls .constSh
         (.var (t := .cls .mutUnique 0) (by simp [Ctx.ext])))
 
 /-- `freezeBox` runs: it allocates the box, writes it, and returns it. -/
-theorem freezeBox_runs : Steps [] freezeBox [.obj 0 [.int 2]] (.loc 0) :=
+theorem freezeBox_runs : Steps [] freezeBox [.obj .constShared 0 [.int 2]] (.loc 0) :=
   .step .freeze <|
   .step (.freezingStep (.frame (F := .letE "b" _) .letE (.new (.cons .int .nil)))) <|
   .step (.freezingStep (.letE .loc)) <|
   .step (.freezingStep (.frame (F := .letE "_" _) .letE
-    (.set (c := 0) (fs := [.int 1]) .int rfl (by decide)))) <|
+    (.set (q := .constShared) (c := 0) (fs := [.int 1]) .int rfl (by decide)))) <|
   .step (.freezingStep (.letE .int)) <|
   .step (.freezingVal .loc) .refl
 
 /-- What `freezeBox` returns is a `const shared` object: by `deep_immutability`, no well-typed
 program run on the resulting heap ever changes it. -/
-theorem freezeBox_frozen : ∃ S, HeapOk boxes S [.obj 0 [.int 2]] ∧ Frozen S 0 := by
+theorem freezeBox_frozen :
+    ∃ S, HeapOk boxes S [.obj .constShared 0 [.int 2]] ∧ Frozen S 0 := by
   obtain ⟨T, hμ, h⟩ :=
     preservation_steps freezeBox_runs HeapOk.empty (by intro _ h; cases h)
       (freezeBox_typed (W := none))
@@ -234,6 +239,145 @@ theorem write_to_frozen_rejected {W S Γ t} :
   intro h
   cases h with
   | set he hq _ _ _ _ => cases he; rcases hq with h | h <;> cases h
+
+/-! ### Freezing an existing graph -/
+
+/-- `Box` may be frozen in place: its only field is an `int`. -/
+theorem box_freezable : Freezable boxes 0 :=
+  ⟨(· = 0), rfl, by
+    intro c hc; subst hc; exact ⟨_, rfl, by intro f hf; simp at hf; subst hf; trivial⟩⟩
+
+/-- `def b = mut Box(1); b.0 = 2; freeze(move(b))`: Babble's freeze of an existing `mut` graph. -/
+def realFreeze : Expr :=
+  .letE "b" (box .mutShared 1) (.letE "_" (.set (.var "b") 0 (.int 2)) (.freezeObj (.var "b")))
+
+theorem realFreeze_typed {S} : HasType boxes none S .empty realFreeze (.cls .constShared 0) :=
+  .letE (.new (q := .mutShared) (fs := [⟨.int, true⟩]) rfl
+      (by intro f hf; simp at hf; subst hf; rfl) (.cons .int .nil))
+    (.letE (.set (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext]))
+        (.inl rfl) rfl rfl rfl .int)
+      (.freezeObj (.var (by simp [Ctx.ext])) box_freezable))
+
+/-- The box, written, before the freeze. -/
+abbrev boxHeap : Heap := [.obj .mutShared 0 [.int 2]]
+
+/-- The box reaches only itself. -/
+theorem boxHeap_reaches {l : Loc} (h : Reaches boxHeap 0 l) : l = 0 := by
+  induction h with
+  | refl => rfl
+  | tail _ hp ih =>
+    subst ih
+    cases hp with
+    | field ho hv hl' =>
+      simp at ho; obtain ⟨rfl, rfl, rfl⟩ := ho
+      simp at hv; subst hv; simp [Expr.locs] at hl'
+    | cell ho => simp at ho
+
+/-- Nothing points into the box: it is deeply unique. -/
+theorem boxHeap_unique : DeeplyUnique boxHeap [] 0 := by
+  intro l' _
+  refine ⟨by simp, fun l'' hp => ?_⟩
+  cases hp with
+  | field ho hv hl' =>
+    have hl'' : l'' = 0 := by
+      cases l'' with
+      | zero => rfl
+      | succ => simp at ho
+    subst hl''; simp at ho; obtain ⟨rfl, rfl, rfl⟩ := ho
+    simp at hv; subst hv; simp [Expr.locs] at hl'
+  | cell ho =>
+    cases l'' with
+    | zero => simp at ho
+    | succ => simp at ho
+
+/-- `realFreeze` runs: it allocates the box, writes it, checks that nothing else holds it, and
+retags it `const shared` in place. -/
+theorem realFreeze_runs : Runs [] realFreeze [.obj .constShared 0 [.int 2]] (.loc 0) :=
+  .step (.step (.frame (F := .letE "b" _) .letE (.new (.cons .int .nil)))) <|
+  .step (.step (.letE .loc)) <|
+  .step (.step (.frame (F := .letE "_" _) .letE
+    (.set (q := .mutShared) (c := 0) (fs := [.int 1]) .int rfl (by decide)))) <|
+  .step (.step (.letE .int)) <|
+  .step (.freeze (E := .hole) (l := 0) (μ := boxHeap) (μ' := [.obj .constShared 0 [.int 2]])
+    .hole boxHeap_unique
+    ⟨rfl, fun l => by
+      cases l with
+      | zero => exact ⟨fun _ => rfl, fun h => absurd ⟨.refl, _, _, rfl⟩ h⟩
+      | succ => exact ⟨fun _ => by simp, fun _ => by simp⟩⟩) .refl
+
+/-- What `realFreeze` returns is `const shared`: by `freeze_sound`, no well-typed program run on
+the resulting heap ever changes it. -/
+theorem realFreeze_frozen : ∃ S, HeapOk boxes S [.obj .constShared 0 [.int 2]] ∧ Frozen S 0 := by
+  obtain ⟨S, _, hμ, h⟩ :=
+    preservation_runs realFreeze_runs HeapOk.empty (by intro _ h; cases h) realFreeze_typed
+  exact ⟨_, hμ, Frozen.of_type h⟩
+
+/-- `def b = mut Box(1); freeze(b).0 + b.0` is well typed, but the program still uses `b` after
+the freeze, so the uniqueness check fails and the freeze throws (Babble's static check rejects
+the program; the formal check runs when the freeze does). -/
+def aliasedFreeze : Expr :=
+  .letE "b" (box .mutShared 1) (.bin .add (.get (.freezeObj (.var "b")) 0) (.get (.var "b") 0))
+
+theorem aliasedFreeze_typed {S} : HasType boxes none S .empty aliasedFreeze .int :=
+  .letE (.new (q := .mutShared) (fs := [⟨.int, true⟩]) rfl
+      (by intro f hf; simp at hf; subst hf; rfl) (.cons .int .nil))
+    (.bin (.get (q := .constShared) (c := 0) (f := ⟨.int, true⟩)
+        (.freezeObj (.var (by simp [Ctx.ext])) box_freezable) rfl rfl)
+      (.get (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) rfl rfl))
+
+theorem aliasedFreeze_throws :
+    Runs [] aliasedFreeze [.obj .mutShared 0 [.int 1]]
+      (.bin .add (.get (.throw (.exn freezeError)) 0) (.get (.loc 0) 0)) :=
+  .step (.step (.frame (F := .letE "b" _) .letE (.new (.cons .int .nil)))) <|
+  .step (.step (.letE .loc)) <|
+  .step (.freezeFail (l := 0)
+    (E := .frame (.binL .add (.get (.loc 0) 0)) (.frame (.get 0) .hole))
+    (.frame .binL (.frame .get .hole))
+    (fun hu => (hu 0 ⟨.refl, _, _, rfl⟩).1 (by simp [ECtx.locs, ECtx.plug, Frame.plug, Expr.locs])))
+    .refl
+
+/-- `def b = mut Box(1); def h = mut Holder(b); freeze(move(b))`: the holder, outside the box's
+graph, still points into it, so the freeze throws (`AliasHeap`'s "mutable alias"). -/
+def heldFreeze : Expr :=
+  .letE "b" (box .mutShared 1) (.letE "h" (.new .mutShared 1 (.cons (.var "b") .nil))
+    (.freezeObj (.var "b")))
+
+theorem heldFreeze_throws :
+    Runs [] heldFreeze [.obj .mutShared 0 [.int 1], .obj .mutShared 1 [.loc 0]]
+      (.throw (.exn freezeError)) :=
+  .step (.step (.frame (F := .letE "b" _) .letE (.new (.cons .int .nil)))) <|
+  .step (.step (.letE .loc)) <|
+  .step (.step (.frame (F := .letE "h" _) .letE (.new (.cons .loc .nil)))) <|
+  .step (.step (.letE .loc)) <|
+  .step (.freezeFail (E := .hole) (l := 0)
+    (μ := [.obj .mutShared 0 [.int 1], .obj .mutShared 1 [.loc 0]]) .hole (fun hu => by
+    have hg := (hu 0 ⟨.refl, _, _, rfl⟩).2 1 (.field rfl (.head _) (by simp [Expr.locs]))
+    have hr : ∀ {l}, Reaches [.obj .mutShared 0 [.int 1], .obj .mutShared 1 [.loc 0]] 0 l →
+        l = 0 := by
+      intro l h
+      induction h with
+      | refl => rfl
+      | tail _ hp ih =>
+        subst ih
+        cases hp with
+        | field ho hv hl' =>
+          simp at ho; obtain ⟨rfl, rfl, rfl⟩ := ho
+          simp at hv; subst hv; simp [Expr.locs] at hl'
+        | cell ho => simp at ho
+    exact absurd (hr hg.1) (by decide))) .refl
+
+/-- `freeze(move(mut Celled(var 0)))` is ill typed: an object holding a mutable cell cannot be
+frozen in place. -/
+theorem freeze_cell_holder_rejected {W S Γ t} :
+    ¬ HasType boxes W S Γ (.freezeObj (.new .mutShared 2 (.cons (.ref (.int 0)) .nil))) t := by
+  intro h
+  cases h with
+  | freezeObj he hc =>
+    cases he
+    obtain ⟨C, h2, hC⟩ := hc
+    obtain ⟨fs, hfs, hf⟩ := hC 2 h2
+    simp only [boxes, Option.some.injEq] at hfs; subst hfs
+    exact hf _ (.head _)
 
 /-! ### Non-interference -/
 
@@ -261,20 +405,22 @@ theorem bumper_typed {S} : HasType boxes none S .empty bumper (.fn .constShared 
 
 /-- `bumper` really writes: from the empty heap, `bumper(1)` builds `Box(1)`, bumps it to
 `Box(2)` and returns `2`. -/
-theorem bumper_writes : Steps [] (.app bumper (.int 1)) [.obj 0 [.int 2]] (.int 2) :=
+theorem bumper_writes :
+    Steps [] (.app bumper (.int 1)) [.obj .mutShared 0 [.int 2]] (.int 2) :=
   .step (.app .int) <|
   .step (.frame (F := .letE "b" _) .letE (.new (.cons .int .nil))) <|
   .step (.letE .loc) <|
   .step (.frame (F := .letE "_" _) .letE (.frame (F := .setR (.loc 0) 0) (.setR .loc)
     (.frame (F := .binL .add (.int 1)) .binL (.get rfl rfl)))) <|
   .step (.frame (F := .letE "_" _) .letE (.frame (F := .setR (.loc 0) 0) (.setR .loc) .bin)) <|
-  .step (.frame (F := .letE "_" _) .letE (.set (c := 0) (fs := [.int 1]) .int rfl (by decide))) <|
+  .step (.frame (F := .letE "_" _) .letE
+    (.set (q := .mutShared) (c := 0) (fs := [.int 1]) .int rfl (by decide))) <|
   .step (.letE .int) <|
   .step (.get rfl rfl) .refl
 
 /-- Yet calling `bumper` on any `int` changes no location that existed before the call. -/
 theorem bumper_non_interference {S μ μ' e'} {n : Int} (hμ : HeapOk boxes S μ)
-    (hs : Steps μ (.app bumper (.int n)) μ' e') : ∀ l < μ.length, μ'[l]? = μ[l]? :=
+    (hs : Runs μ (.app bumper (.int n)) μ' e') : ∀ l < μ.length, μ'[l]? = μ[l]? :=
   const_closure_non_interference hμ .lam bumper_typed .int .int .int hs
 
 /-! ### No heap pollution -/
