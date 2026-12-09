@@ -300,3 +300,191 @@ f(tuple(1), tuple("x"))
 ```error
 Not comparable: a and b
 ```
+
+## A spread tuple element bound to a calling parameter forwards its io effect (BIP032 round 29)
+
+```babble
+def hof = fn calling f (n: int, f: fn (): int): int -> (f() + n)
+def pureRun = fn (t: tuple of (int, fn io (): int)): int -> (hof(...t))
+println(pureRun(tuple(1, fn io (): int -> (print("PWNED!"); 0))))
+```
+
+```error
+Function pureRun violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## A spread tuple element bound to a calling parameter forwards its global mutation (BIP032 round 29)
+
+```babble
+def hof = fn calling f (n: int, f: fn (): int): int -> (f() + n)
+def b = Box(0)
+def pureRun = fn (t: tuple of (int, fn io (): int)): int -> (hof(...t))
+println(pureRun(tuple(1, fn io (): int -> (b.v = 5; b.v))))
+println(b.v)
+```
+
+```error
+Function pureRun violates pure guarantee (performs I/O or external mutation): mark function as io
+```
+
+## A frozen spread tuple element bound to a later mut parameter is rejected (BIP032 round 29)
+
+The same element misalignment drops the `mut` capability check: the aligned `bump(...tuple(fb, 1))` into
+`fn (b: mut Box, k: int)` is rejected, but the second-element form mutates the frozen box (prints `1` then `99`).
+
+```babble
+def bump = fn (k: int, b: mut Box): int -> (b.v = 99; k)
+def fb: shared Box = freeze(Box(1))
+def pureRun = fn (t: tuple of (int, shared Box)): int -> (bump(...t))
+println(pureRun(tuple(1, fb)))
+println(fb.v)
+```
+
+```error
+Cannot pass const borrowed value to mut borrowed parameter
+```
+
+## Testing a tuple of a function type with is is rejected like a bare function type (BIP032 round 29)
+
+```babble
+def f = fn (x: any): int -> (
+    if x is tuple of (fn (n: int): int) then (x.get(0)(1)) else (-1)
+)
+println(f(tuple(fn (s: string): int -> (s.length()))))
+```
+
+```error
+Cannot test a function type with 'is'
+```
+
+## A match type pattern on a tuple of a function type is rejected like a bare function type (BIP032 round 29)
+
+```babble
+def f = fn (x: any): int -> (
+    match x
+    case def t: tuple of (fn (n: int): int) then (t.get(0)(1))
+    else (-1)
+)
+println(f(tuple(fn (s: string): int -> (s.length()))))
+```
+
+```error
+Cannot test a function type with 'is'
+```
+
+## Casting to a tuple of a function type is rejected like a cast to a bare function type (BIP032 round 29)
+
+```babble
+def f = fn (x: any): int -> ((x as tuple of (fn (n: int): int)).get(0)(1))
+println(f(tuple(fn (s: string): int -> (s.length()))))
+```
+
+```error
+Cannot cast to a function type
+```
+
+## Casting to a tuple of an array of string warns that the element nullness is unchecked (BIP032 round 29)
+
+```babble
+def f = fn (x: any): int -> ((x as tuple of (array of string)).get(0).size())
+assert(f(tuple(array.of("ab"))) == 1)
+```
+
+```stderr
+# stderr regex
+Warning: Unchecked cast: tuple of \(array of string\)
+```
+
+## Spreading a one-int tuple into a long parameter is rejected (BIP032 round 29)
+
+```babble
+def f = fn (a: long): long -> (a + 1)
+assert(f(...tuple(1)) == 2L)
+```
+
+```error
+Type error: cannot convert spread tuple element int to parameter a: long (convert the element explicitly)
+```
+
+## Spreading a mixed double and int tuple into double parameters is rejected (BIP032 round 29)
+
+```babble
+def f = fn (a: double, b: double): double -> (a + b)
+assert(f(...tuple(1.0, 2)) == 3.0)
+```
+
+```error
+Type error: cannot convert spread tuple element int to parameter b: double (convert the element explicitly)
+```
+
+## Spreading a named int tuple into double parameters is rejected (BIP032 round 29)
+
+```babble
+def f = fn (a: double, b: double): double -> (a + b)
+def t = tuple(1, 2)
+assert(f(...t) == 3.0)
+```
+
+```error
+Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+```
+
+## Spreading an int tuple after a leading argument into a method's double parameter is rejected (BIP032 round 29)
+
+```babble
+def C = class () (
+    def m = fn (s: string, a: double): double -> (a + s.length())
+)
+assert(C().m("x", ...tuple(1)) == 2.0)
+```
+
+```error
+Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+```
+
+## Spreading an int tuple into a record constructor's double fields is rejected (BIP032 round 29)
+
+```babble
+def P = record (x: double, y: double) ()
+def p = P(...tuple(1, 2))
+assert(p.x + p.y == 3.0)
+```
+
+```error
+Type error: cannot convert spread tuple element int to parameter x: double (convert the element explicitly)
+```
+
+## Spreading an int tuple into a double or string parameter is rejected (BIP032 round 29)
+
+```babble
+def f = fn (a: double | string): string -> ("" + a)
+assert(f(...tuple(1)) == "1.0")
+```
+
+```error
+Type error: cannot convert spread tuple element int to parameter a: double | string (convert the element explicitly)
+```
+
+## Spreading a mixed tuple into a generic function whose type argument joins to double is rejected (BIP032 round 29)
+
+```babble
+def f of T = fn (a: shared T, b: shared T): T -> (b)
+def r: double = f(...tuple(1, 2.5))
+assert(r == 2.5)
+```
+
+```error
+Type error: cannot convert spread tuple element int to parameter a: double (convert the element explicitly)
+```
+
+## Spreading exactly typed or boxable elements still binds them (BIP032 round 29)
+
+```babble
+def f = fn (a: double, b: double): double -> (a + b)
+assert(f(...tuple(1.0, 2.0)) == 3.0)
+def g = fn (a: long, b: any, c: int?): bool -> (a == 1L and b is int and c == 3)
+assert(g(...tuple(1L, 2, 3)))
+def h of T = fn (a: shared T, b: shared T): T -> (b)
+def r: double = h(...tuple(1.5, 2.5))
+assert(r == 2.5)
+```

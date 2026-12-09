@@ -275,6 +275,7 @@ fn run (vi:obj) -> int {io}
 ;; hir -O1 fn=run
 fn run (vi:obj) -> int {io}
   (call (select (record-new R 1:int).b))
+  (call-iface (record-new R 3:int).a)
   (call-iface var(vi).imp)
   1:int
 ```
@@ -283,6 +284,7 @@ fn run (vi:obj) -> int {io}
 ;; hir -O2 fn=run
 fn run (vi:obj) -> int {io}
   (call (select (record-new R 1:int).b))
+  (call-iface (record-new R 3:int).a)
   (call-iface var(vi).imp)
   1:int
 ```

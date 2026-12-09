@@ -616,3 +616,30 @@ println(f())
 # error regex
 .*(Type error|Cannot pass|No applicable overload).*
 ```
+
+## ArrayDeque of string cannot be copied from a list of int (BIP032 round 29)
+
+```babble
+def s = java.util.ArrayList of int ()
+s.add(1)
+def t = java.util.ArrayDeque of string (s)
+def x = t.peek()
+if x != null then ( println(x.length()) )
+```
+
+```error
+No applicable overload of java.util.ArrayDeque for (java.util.ArrayList(int))
+```
+
+## PriorityQueue of string cannot be copied from a PriorityQueue of int (BIP032 round 29)
+
+```babble
+def s = java.util.PriorityQueue of int ()
+s.add(1)
+def t = java.util.PriorityQueue of string (s)
+println(t.peek()!.length())
+```
+
+```error
+No applicable overload of java.util.PriorityQueue for (java.util.PriorityQueue(int))
+```

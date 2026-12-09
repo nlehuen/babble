@@ -118,7 +118,7 @@ public final class WasmCollectionEmitter {
                             .call(rt.fnIntToStr)
                             .call(rt.fnStrConcat)
                             .i32Const(line)
-                            .call(rt.fnThrowMsg)
+                            .call(rt.fnThrowJavaRuntime)
                             .unreachable()
                             .end();
                     c.localGet(cap).call(cols.fnListNew);

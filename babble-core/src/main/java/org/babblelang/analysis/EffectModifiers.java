@@ -841,6 +841,15 @@ final class EffectModifiers {
                         checker.effectDiagnostic(
                                 "Parameter in calling clause must be a function: " + name,
                                 effectPrefix.callingClause());
+                    } else {
+                        // A shared or unique callback may be stored anywhere, so naming it does
+                        // not bound where it runs (BIP032).
+                        EffectChecker.ParamMods mods = parseParamMods(captured, false);
+                        if (mods.shared() || mods.unique()) {
+                            checker.effectDiagnostic(
+                                    "Parameter in calling clause must be borrowed: " + name,
+                                    effectPrefix.callingClause());
+                        }
                     }
                 }
                 continue;

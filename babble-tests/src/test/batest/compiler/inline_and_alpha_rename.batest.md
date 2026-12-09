@@ -262,7 +262,7 @@ assert(run(4, true) == 56 and run(4, false) == 57)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (n:int, fl:bool) -> int {nothrow unique}
+fn run (n:int, fl:bool) -> int {pure unique}
   (def p (record-new Pair var(n) 0:int))
   (def cap (fn-ref cap))
   (def x var(n))
@@ -276,7 +276,7 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (n:int, fl:bool) -> int {nothrow unique}
+fn run (n:int, fl:bool) -> int {pure unique}
   (def p (record-new Pair var(n) 0:int))
   (def cap (fn-ref cap))
   (def x var(n))
@@ -296,7 +296,7 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (n:int, fl:bool) -> int {nothrow unique}
+fn run (n:int, fl:bool) -> int {pure unique}
   (def p (record-new Pair var(n) 0:int))
   (def cap (fn-ref cap))
   (def r1
@@ -546,7 +546,7 @@ assert(run(3, true) == 9 and run(3, false) == 10)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (n:int, fl:bool) -> int {nothrow unique}
+fn run (n:int, fl:bool) -> int {pure unique}
   (def loc (fn-ref loc))
   (def g (if false:bool (block (call-fn cond var(n))) (block 0:int)))
   (def cond (fn-ref cond))
@@ -555,14 +555,14 @@ fn run (n:int, fl:bool) -> int {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (n:int, fl:bool) -> int {nothrow unique}
+fn run (n:int, fl:bool) -> int {pure unique}
   (def cond (fn-ref cond))
   (+:int (+:int var(n) 1:int) (call-fn cond var(n)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
-fn run (n:int, fl:bool) -> int {nothrow unique}
+fn run (n:int, fl:bool) -> int {pure unique}
   (def cond (fn-ref cond))
   (+:int (+:int var(n) 1:int) (call-fn cond var(n)))
 ```

@@ -329,7 +329,7 @@ assert(run(true) == 4.0 and run(false) == 2.0)
 
 ```hir
 ;; hir -O0 fn=run
-fn run (fl:bool) -> double {nothrow unique}
+fn run (fl:bool) -> double {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 0.0:double 0.0:double))
   (def cap (fn-ref cap))
@@ -340,7 +340,7 @@ fn run (fl:bool) -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (fl:bool) -> double {nothrow unique}
+fn run (fl:bool) -> double {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 0.0:double 0.0:double))
   (def cap (fn-ref cap))
@@ -351,7 +351,7 @@ fn run (fl:bool) -> double {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (fl:bool) -> double {nothrow unique}
+fn run (fl:bool) -> double {pure unique}
   (def a (record-new Vec3 1.0:double 2.0:double 3.0:double))
   (def b (record-new Vec3 1.0:double 0.0:double 0.0:double))
   (def cap (fn-ref cap))

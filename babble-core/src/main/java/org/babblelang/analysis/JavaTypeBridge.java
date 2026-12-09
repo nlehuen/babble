@@ -1764,7 +1764,12 @@ final class JavaTypeBridge {
         if (genericParam instanceof Class<?> && !rawParam.isArray()) {
             return true;
         }
-        Map<TypeVariable<?>, Type.TypeVar> tvToSyn = candidateSolvingVars(candidate);
+        Map<TypeVariable<?>, Type.TypeVar> tvToSyn = new HashMap<>(candidateSolvingVars(candidate));
+        // Explicit class type arguments (`ArrayList of string (xs)`) are not re-solved for a
+        // value argument (BIP032); a callback's effects are checked by its SAM contract instead.
+        if (!TypeAlgebra.isCallable(argument)) {
+            tvToSyn.keySet().removeAll(receiverEnv.keySet());
+        }
         Map<TypeVariable<?>, Type> env = new HashMap<>(receiverEnv);
         env.putAll(tvToSyn);
         Type paramPattern =

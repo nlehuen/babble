@@ -570,6 +570,7 @@ final class TypeCheckDiagnostics {
                     u.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
             case Type.Intersection i ->
                     i.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
+            case Type.Tuple t -> t.elements().stream().anyMatch(e -> containsErasedArray(e.type()));
             default -> false;
         };
     }

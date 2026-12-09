@@ -210,7 +210,7 @@ assert(initAndSwap(true) == 32)
 
 ```hir
 ;; hir -O0 fn=initAndSwap
-fn initAndSwap (flag:bool) -> int {nothrow unique}
+fn initAndSwap (flag:bool) -> int {pure unique}
   (def r (if var(flag) (block 0:int) (block (+:int var(u) (jcall String.length var(t))))))
   (def u 2:int)
   (def t "xyz")
@@ -228,7 +228,7 @@ fn initAndSwap (flag:bool) -> int {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=initAndSwap
-fn initAndSwap (flag:bool) -> int {nothrow unique}
+fn initAndSwap (flag:bool) -> int {pure unique}
   (def r (if var(flag) 0:int (+:int var(u) (jcall String.length var(t)))))
   (def u 2:int)
   (def t "xyz")
@@ -246,7 +246,7 @@ fn initAndSwap (flag:bool) -> int {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=initAndSwap
-fn initAndSwap (flag:bool) -> int {nothrow unique}
+fn initAndSwap (flag:bool) -> int {pure unique}
   (def r (if var(flag) 0:int (+:int var(u) (jcall String.length var(t)))))
   (def a 2:int)
   (def b 3:int)

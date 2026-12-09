@@ -47,7 +47,7 @@ s(0, 123)
 ```
 
 ```error
-java.lang.ArrayStoreException: java.lang.Integer
+java.lang.ArrayStoreException: int
 ```
 
 ## Storing Babble instance into string array throws formatted ArrayStoreException
@@ -71,7 +71,7 @@ s(0, "str")
 ```
 
 ```error
-java.lang.ArrayStoreException: java.lang.String
+java.lang.ArrayStoreException: string
 ```
 
 ## Storing unrelated Babble class into Babble class array throws ArrayStoreException
@@ -96,7 +96,7 @@ s(0, "str")
 ```
 
 ```error
-java.lang.ArrayStoreException: java.lang.String
+java.lang.ArrayStoreException: string
 ```
 
 ## Storing string array into nested Babble array throws ArrayStoreException
@@ -108,7 +108,7 @@ s(0, (array of string).of("a"))
 ```
 
 ```error
-java.lang.ArrayStoreException: [Ljava.lang.String;
+java.lang.ArrayStoreException: array of string
 ```
 
 ## Storing wrong-depth Babble array into nested Babble array throws ArrayStoreException

@@ -358,7 +358,16 @@ final class ScpTerminationExtractor {
                                 && walkExpr(bo.right(), assume(bo.left(), bo.isAnd(), env));
                 case TypedExpr.CallBabble cb -> walkCallBabble(cb, env);
                 case TypedExpr.CallMethod cm -> walkCallMethod(cm, env);
-                case TypedExpr.InvokeValue iv -> walkInvokeValue(iv, env);
+                case TypedExpr.InvokeValue iv ->
+                        // string(x) calls x.toString, as "" + x does (BIP032).
+                        !(iv.calleeExpr() instanceof TypedExpr.CoreTypeRef ctr
+                                        && "string".equals(ctr.name())
+                                        && iv.args().stream()
+                                                .anyMatch(a ->
+                                                        a.expr() != null
+                                                                && typeToStringInComponent(
+                                                                        a.expr().type())))
+                                && walkInvokeValue(iv, env);
                 case TypedExpr.CallJava cj -> walkGenericCall(cj.receiver(), cj.args(), env);
                 case TypedExpr.CallCollection cc -> walkGenericCall(cc.receiver(), cc.args(), env);
                 case TypedExpr.CallSuper cs -> walkGenericCall(cs.superRef(), cs.args(), env);

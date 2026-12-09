@@ -58,14 +58,14 @@ fn run (m:obj, b:obj, n:int) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (m:obj, b:obj, n:int) -> int {nothrow unique}
+  (call-iface var(m).score)
   (def i 0:int)
   (def s 0:int)
   (block
-    (def $licm0 (call-iface var(m).score))
-    (def $licm1 (get-field var(b).v))
+    (def $licm0 (get-field var(b).v))
     (while (<:bool var(i) var(n))
       (block
-        (set s (+:int (+:int (+:int var(s) var($licm0)) var($licm1)) var(i)))
+        (set s (+:int (+:int (+:int var(s) (call-iface var(m).score)) var($licm0)) var(i)))
         (set i (+:int var(i) 1:int)))))
   var(s)
 ```

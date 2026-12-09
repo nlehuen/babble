@@ -118,7 +118,9 @@ final class MemberReadEffectAnalyzer {
                         || (isFunctionType
                                 && !(sel instanceof TypedExpr.FieldRead fr
                                         && fr.fieldIndex() >= 0));
-        if (!isFunctionType && mayThrowFieldTdz(w, recvType, fieldName)) {
+        if (isFunctionType
+                ? mayThrowMethodTdz(w, recvType, fieldName)
+                : mayThrowFieldTdz(w, recvType, fieldName)) {
             w.accum.nothrow = false;
             w.flow.recordActiveTryUnwinds();
         }
@@ -279,6 +281,24 @@ final class MemberReadEffectAnalyzer {
             EffectChecker.JavaCallProfile prof =
                     w.ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name());
             return prof.shallow();
+        }
+        return false;
+    }
+
+    /** Whether a method selected on {@code recvType} may not be defined yet ({@code BIP032}). */
+    static boolean mayThrowMethodTdz(CoreEffectAnalyzer w, Type recvType, String name) {
+        if (recvType == null || name == null) {
+            return false;
+        }
+        for (Type m : Type.membersOf(Type.withoutNull(recvType))) {
+            if (m instanceof Type.Instance inst) {
+                TypedTypeDecl td = w.tree.typeDeclByNodeId(inst.descriptor().id);
+                if (td != null
+                        && td.inFile()
+                        && FieldInitAnalysis.methodMayBeUndefined(w.tree, td, name)) {
+                    return true;
+                }
+            }
         }
         return false;
     }

@@ -189,11 +189,15 @@ assert(loud(2) == 6)
 in 2
 ```
 
-## Case 16
+## A shared callback cannot be named in a returned calling clause, since it may be stored anywhere
 
 ```babble
 def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
 assert(composeShared(inc, fn (x: int): string -> ("v" + x))(41) == "v42")
+```
+
+```error
+Parameter in calling clause must be borrowed: f
 ```
 
 ## A calling callback may be passed to compose, whose result aliases it (BIP017-D6) and is only called

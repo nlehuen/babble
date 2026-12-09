@@ -28,6 +28,20 @@ import org.babblelang.runtime.jvm.JavaTypes;
  * CallTransfer#apply} ({@code BIP052-D1}, {@code BIP052-I3}, {@code BIP053-I1}).
  */
 final class JavaCallLowering {
+    private static final java.util.Set<String> HASH_ORDER_METHODS =
+            java.util.Set.of(
+                    "iterator",
+                    "keySet",
+                    "values",
+                    "entrySet",
+                    "forEach",
+                    "toArray",
+                    "stream",
+                    "parallelStream",
+                    "spliterator",
+                    "keys",
+                    "elements");
+
     private JavaCallLowering() {}
 
     static boolean hasResolvedMethod(TypedExpr.CallJava cj) {
@@ -476,6 +490,14 @@ final class JavaCallLowering {
                     CallContract.joinEffects(
                             effects,
                             ec.javaResolver.containerElementsProfile(recvType, methodName));
+        }
+        Type unorderedKey =
+                recvType != null ? JavaEffectResolver.unorderedHashKeyType(recvType) : null;
+        if (unorderedKey != null && HASH_ORDER_METHODS.contains(methodName)) {
+            // These expose hash-bucket order, as a for loop over the container does (BIP032 J2).
+            effects =
+                    CallContract.joinEffects(
+                            effects, ec.javaResolver.hashCodeProfile(unorderedKey));
         }
         effects = applyStringCharSequenceEffects(ec, w, owner, methodName, argExprs, effects);
         boolean throwsJavaError =

@@ -321,7 +321,7 @@ public final class WasmArrayOpsGen {
                 .call(rt.fnIntToStr)
                 .call(rt.fnStrConcat)
                 .localGet(1)
-                .call(rt.fnThrowMsg)
+                .call(rt.fnThrowJavaRuntime)
                 .unreachable()
                 .end();
         c.localGet(0);
@@ -345,7 +345,7 @@ public final class WasmArrayOpsGen {
                 .call(rt.fnIntToStr)
                 .call(rt.fnStrConcat)
                 .localGet(2)
-                .call(rt.fnThrowMsg)
+                .call(rt.fnThrowJavaRuntime)
                 .unreachable()
                 .end();
     }
@@ -612,7 +612,7 @@ public final class WasmArrayOpsGen {
                 .call(ops.fnDescribeType)
                 .call(rt.fnStrConcat)
                 .localGet(2)
-                .call(rt.fnThrowMsg)
+                .call(rt.fnThrowJavaRuntime)
                 .unreachable()
                 .end();
     }

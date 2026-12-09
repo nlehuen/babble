@@ -765,6 +765,7 @@ final class MatchTyper {
                 !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
+        warnUncheckedArrayPattern(narrowBase, target, tp);
         patternTargetTypes.put(tp, target);
         return new PatternTyping(matched, subtracted);
     }
@@ -823,9 +824,19 @@ final class MatchTyper {
                 !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
+        warnUncheckedArrayPattern(narrowBase, target, bp);
         checker.walk.declarationTypes.put(bp, matched);
         patternTargetTypes.put(bp, target);
         return new PatternTyping(matched, subtracted);
+    }
+
+    /** A type pattern narrowing to an element-erased array is unchecked, as {@code is} (BIP032). */
+    private void warnUncheckedArrayPattern(Type source, Type target, ParserRuleContext at) {
+        if (!TypeChecker.isUnresolved(source)
+                && source != Type.ERROR
+                && checker.diag.isUncheckedArrayCheck(source, target)) {
+            checker.analysisWarn("Unchecked cast: " + target, at);
+        }
     }
 
     // ---------------------------------------------------------------- record & sequence

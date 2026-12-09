@@ -164,6 +164,60 @@ public final class ErrorFormat {
      * {@code raw} with the JVM names of compiled Babble classes and arrays of them as Babble names
      * them: {@code Square}, {@code array of Square}.
      */
+    /**
+     * The Babble name of a built-in value class an {@link ArrayStoreException} message names (a
+     * primitive array, a box, a string or a range), as Wasm names it (BIP032); {@code null} when
+     * {@code jvmName} names no such class.
+     */
+    static String builtinValueName(String jvmName) {
+        if (jvmName == null || jvmName.isEmpty()) {
+            return null;
+        }
+        if (jvmName.charAt(0) == '[') {
+            String elem =
+                    switch (jvmName.substring(1)) {
+                        case "B" -> "byte";
+                        case "S" -> "short";
+                        case "I" -> "int";
+                        case "J" -> "long";
+                        case "F" -> "float";
+                        case "D" -> "double";
+                        case "Z" -> "bool";
+                        case "C" -> "char";
+                        case "Ljava.lang.String;" -> "string";
+                        case "Ljava.lang.Object;" -> "any";
+                        default -> null;
+                    };
+            if (elem == null && jvmName.length() > 1 && jvmName.charAt(1) == '[') {
+                String inner = builtinValueName(jvmName.substring(1));
+                return inner != null ? "array of (" + inner + ")" : null;
+            }
+            return elem != null ? "array of " + elem : null;
+        }
+        return switch (jvmName) {
+            case "java.lang.Byte" -> "byte";
+            case "java.lang.Short" -> "short";
+            case "java.lang.Integer" -> "int";
+            case "java.lang.Long" -> "long";
+            case "java.lang.Float" -> "float";
+            case "java.lang.Double" -> "double";
+            case "java.lang.Boolean" -> "bool";
+            case "java.lang.Character" -> "char";
+            case "java.lang.String" -> "string";
+            default ->
+                    jvmName.startsWith(Range.class.getPackageName() + ".")
+                                    && jvmName.endsWith("Range")
+                            ? "range"
+                            : null;
+        };
+    }
+
+    /** {@link #babbleClassNames} of an array store message, naming built-in values too. */
+    static String arrayStoreMessage(String message) {
+        String builtin = builtinValueName(message);
+        return builtin != null ? builtin : babbleClassNames(message);
+    }
+
     static String babbleClassNames(String raw) {
         Matcher arrMatcher = COMPILED_ARRAY_CLASS.matcher(raw);
         StringBuilder sb = new StringBuilder();
@@ -185,7 +239,9 @@ public final class ErrorFormat {
             return BabbleException.class.getName() + ": " + format(te.value());
         }
         if (t instanceof ArrayStoreException) {
-            return babbleClassNames(t.toString());
+            return t.getMessage() != null
+                    ? t.getClass().getName() + ": " + arrayStoreMessage(t.getMessage())
+                    : t.toString();
         }
         if (t instanceof ArrayIndexOutOfBoundsException
                 || t instanceof NegativeArraySizeException) {

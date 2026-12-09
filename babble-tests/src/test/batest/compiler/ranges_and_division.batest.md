@@ -62,8 +62,7 @@ fn divZero (x:int) -> int {pure unique}
 ```hir
 ;; hir -O1 fn=divZero
 fn divZero (x:int) -> int {pure unique}
-  (def q (throw (jnew ArithmeticException "/ by zero")))
-  (+:int var(q) 999:int)
+  (throw (jnew ArithmeticException "/ by zero"))
 ```
 
 ```hir

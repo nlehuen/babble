@@ -152,6 +152,10 @@ final class HirConstFolder {
 
     static HirExpr tryFoldUnary(HirExpr.Unary u) {
         HirExpr op = HirRewriter.unwrapTransparent(u.operand());
+        if (op instanceof HirExpr.Throw) {
+            // A throwing operand makes the operation throw (BIP032).
+            return op;
+        }
         if (!(op instanceof HirExpr.Const c)) {
             return null;
         }
@@ -191,6 +195,17 @@ final class HirConstFolder {
         }
         HirExpr l = HirRewriter.unwrapTransparent(b.left());
         HirExpr r = HirRewriter.unwrapTransparent(b.right());
+        // A throwing operand makes the operation throw, after the left operand (BIP032): HirDce
+        // then sees a def of it as a jump, as HirLiveness does.
+        if (l instanceof HirExpr.Throw) {
+            return l;
+        }
+        if (r instanceof HirExpr.Throw) {
+            return HirPurity.isPureNothrowTerminating(b.left(), module)
+                    ? r
+                    : new HirExpr.Block(
+                            List.of(b.left(), r), false, new String[0], List.of(), -1, r.meta());
+        }
         // Zero-divisor throw folding: a mod 0 / a // 0 -> (eval a if impure; throw
         // ArithmeticException("/ by zero"))
         if ((b.op() == HirExpr.BinaryOp.MOD || b.op() == HirExpr.BinaryOp.FLOOR_DIV)

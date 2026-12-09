@@ -968,7 +968,8 @@ final class TypeAlgebra {
                             == null) {
                 return false;
             }
-            return !withEffects || effectsRelate(from, to);
+            return !withEffects
+                    || (effectsRelate(from, to) && DependentCallings.preserved(from, to));
         }
 
         boolean defersCapabilityTransfer(Type a, Type b) {
@@ -1887,8 +1888,10 @@ final class TypeAlgebra {
         if (type instanceof Type.Function || type instanceof Type.Overloaded) {
             return true;
         }
-        return type instanceof Type.Union union
-                && union.members().stream().anyMatch(TypeAlgebra::containsFunction);
+        return (type instanceof Type.Union union
+                        && union.members().stream().anyMatch(TypeAlgebra::containsFunction))
+                || (type instanceof Type.Tuple t
+                        && t.elements().stream().anyMatch(e -> containsFunction(e.type())));
     }
 
     /** Whether a class or interface is {@code target} or has it among its ancestors. */

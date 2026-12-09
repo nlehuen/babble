@@ -363,13 +363,13 @@ assert(r() == 10)
 
 ```hir
 ;; hir -O0 fn=r
-fn r () -> int {nothrow unique}
+fn r () -> int {pure unique}
   (+:int (call-method (direct-new Safe 4:int).get) (call-method (call name(Leak) 5:int).get))
 ```
 
 ```hir
 ;; hir -O1 fn=r
-fn r () -> int {nothrow unique}
+fn r () -> int {pure unique}
   (+:int (block
       (def $this (direct-new Safe 4:int))
       (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))
@@ -377,7 +377,7 @@ fn r () -> int {nothrow unique}
 
 ```hir
 ;; hir -O2 fn=r
-fn r () -> int {nothrow unique}
+fn r () -> int {pure unique}
   (+:int (block
       (def $this (direct-new Safe 4:int))
       (get-field var($this).y)) (call-method (call name(Leak) 5:int).get))

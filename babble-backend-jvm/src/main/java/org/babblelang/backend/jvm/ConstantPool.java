@@ -132,7 +132,7 @@ final class ConstantPool {
                     H_INVOKESTATIC,
                     SITE_CONSTANTS,
                     "interfaceDefaultMethod",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;Ljava/lang/Class;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + COMPILED_METHOD
                             + ";",
                     false);
@@ -492,6 +492,7 @@ final class ConstantPool {
                         "L" + COMPILED_METHOD + ";",
                         INTERFACE_DEFAULT_METHOD_BSM,
                         targetHandle,
+                        Type.getObjectType(ifaceJvmName),
                         flags,
                         fn.requiredParams(),
                         fn.keywordOnlyStart(),

@@ -66,7 +66,7 @@ public final class Throwables {
      */
     public static Object caught(Object value) {
         if (value instanceof ArrayStoreException e && e.getMessage() != null) {
-            String message = ErrorFormat.babbleClassNames(e.getMessage());
+            String message = ErrorFormat.arrayStoreMessage(e.getMessage());
             if (!message.equals(e.getMessage())) {
                 ArrayStoreException renamed = new ArrayStoreException(message);
                 renamed.setStackTrace(e.getStackTrace());

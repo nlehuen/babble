@@ -337,7 +337,9 @@ public final class HirPurity {
                 }
                 if (c.targetFunctionId() >= 0) {
                     HirFunction fn = module.function(c.targetFunctionId());
+                    // BIP032: a method selected before its def runs throws at the call site.
                     yield fn != null
+                            && c.meta().effects().isNothrow()
                             && isCallSitePure(fn, c.meta().effects())
                             && isFunctionPureNothrowTerminating(
                                     fn, c.meta().effects(), module, visitingFns);

@@ -383,3 +383,82 @@ println(f(P(1, 42)) + f(P(2, 0)) + f(P(5, 6)))
 ```stdout
 152
 ```
+
+## A binding type pattern from any warns that the array element nullness is unchecked (BIP032 round 29)
+
+```babble
+def f = fn (x: any): int -> (
+    match x
+    case def a: array of string then (a.get(0).length())
+    else (-1)
+)
+assert(f(array.of("ab")) == 2)
+```
+
+```stderr
+Warning: Unchecked cast: array of string
+```
+
+## An is pattern from any warns that the array element nullness is unchecked (BIP032 round 29)
+
+```babble
+def f = fn (x: any): int -> (
+    match x
+    case is array of string then (x.get(0).length())
+    else (-1)
+)
+assert(f(array.of("ab")) == 2)
+```
+
+```stderr
+Warning: Unchecked cast: array of string
+```
+
+## A binding type pattern on an array of string? scrutinee warns that the narrowing is unchecked (BIP032 round 29)
+
+```babble
+def f = fn (x: array of string?): int -> (
+    match x
+    case def a: array of string then (a.get(0).length())
+    else (-1)
+)
+assert(f((array of string?).of("ab")) == 2)
+```
+
+```stderr
+Warning: Unchecked cast: array of string
+```
+
+## A nested binding in a record destructuring pattern warns that the narrowing is unchecked (BIP032 round 29)
+
+```babble
+def R = record (v: any) ()
+def f = fn (r: R): int -> (
+    match r
+    case is R(def a: array of string) then (a.get(0).length())
+    else (-1)
+)
+assert(f(R(array.of("ab"))) == 2)
+```
+
+```stderr
+Warning: Unchecked cast: array of string
+```
+
+## A binding type pattern to array of any warns that the element nullness is unchecked (BIP032 round 29)
+
+Unchecked, `g(a.get(0))` on `array of string? (1)` would pass a `null` as `any`: interpret failed with "Type error: expected any, got null" while O0/O1/O2 and Wasm returned `"o"`.
+
+```babble
+def g = fn (v: any): string -> (match v case is string then ("s") else ("o"))
+def f = fn (x: any): string -> (
+    match x
+    case def a: array of any then (g(a.get(0)))
+    else ("n")
+)
+assert(f(array.of("ab")) == "s")
+```
+
+```stderr
+Warning: Unchecked cast: array of any
+```

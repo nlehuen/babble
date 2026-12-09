@@ -184,7 +184,7 @@ Name used before definition: b
 
 ```hir
 ;; hir -O0,-O1 fn=f
-fn f () -> obj {nothrow unique}
+fn f () -> obj {pure unique}
   (def r (fn-ref r))
   (def g (call-fn r))
   (def b true:bool)
@@ -234,7 +234,7 @@ Name used before definition: d
 
 ```hir
 ;; hir -O0,-O1 fn=f
-fn f () -> obj {nothrow unique}
+fn f () -> obj {pure unique}
   (def r (fn-ref r))
   (def g (call-fn r))
   (def d 1.5:double)
@@ -308,7 +308,7 @@ Name used before definition: s
 
 ```hir
 ;; hir -O0 fn=readRef
-fn readRef () -> obj {nothrow unique}
+fn readRef () -> obj {pure unique}
   (def x var(s))
   (def s "hi")
   var(x)
@@ -316,7 +316,7 @@ fn readRef () -> obj {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=readRef
-fn readRef () -> obj {nothrow unique}
+fn readRef () -> obj {pure unique}
   (def x var(s))
   var(x)
 ```
@@ -427,7 +427,7 @@ Name used before definition: x
 
 ```hir
 ;; hir -O0 fn=badDouble
-fn badDouble (flag:bool) -> double {nothrow unique}
+fn badDouble (flag:bool) -> double {pure unique}
   (def a (if var(flag) (block var(x)) (block 0.0:double)))
   (def x 2.5:double)
   (+:double var(a) var(x))
@@ -435,7 +435,7 @@ fn badDouble (flag:bool) -> double {nothrow unique}
 
 ```hir
 ;; hir -O1 fn=badDouble
-fn badDouble (flag:bool) -> double {nothrow unique}
+fn badDouble (flag:bool) -> double {pure unique}
   (def a (if var(flag) var(x) 0.0:double))
   (def x 2.5:double)
   (+:double var(a) var(x))
@@ -458,7 +458,7 @@ Name used before definition: x
 
 ```hir
 ;; hir -O0 fn=badBool
-fn badBool (flag:bool) -> bool {nothrow idempotent unique}
+fn badBool (flag:bool) -> bool {pure unique}
   (def a (if var(flag) (block var(x)) (block false:bool)))
   (def x true:bool)
   (or var(a) var(x))
@@ -466,7 +466,7 @@ fn badBool (flag:bool) -> bool {nothrow idempotent unique}
 
 ```hir
 ;; hir -O1 fn=badBool
-fn badBool (flag:bool) -> bool {nothrow idempotent unique}
+fn badBool (flag:bool) -> bool {pure unique}
   (def a (if var(flag) var(x) false:bool))
   (def x true:bool)
   (or var(a) var(x))
