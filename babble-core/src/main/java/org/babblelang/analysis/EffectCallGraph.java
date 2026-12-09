@@ -143,6 +143,15 @@ final class EffectCallGraph {
                             out.add(bound);
                         }
                     }
+                    if (iv.calleeExpr() instanceof TypedExpr.CoreTypeRef ctr
+                            && "string".equals(ctr.name())) {
+                        // string(x) calls x.toString, as "" + x does (BIP032).
+                        for (TypedExpr.CallArg arg : iv.args()) {
+                            if (arg.expr() != null) {
+                                addToStringTargets(ctx, arg.expr().type(), callableSet, out);
+                            }
+                        }
+                    }
                 }
                 addArgFunctionTargets(ctx, iv.args(), callableSet, out);
             }

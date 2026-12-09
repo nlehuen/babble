@@ -313,6 +313,48 @@ final class FieldInitAnalysis {
         return false;
     }
 
+    /**
+     * Whether method {@code name} of {@code decl} may be read before its {@code def} has run: some
+     * earlier body statement (or a primary constructor default) lets {@code this} escape before the
+     * method's definition ({@code BIP032}).
+     */
+    static boolean methodMayBeUndefined(TypedProgramTree tree, TypedTypeDecl decl, String name) {
+        if (tree == null || decl == null || decl.isInterface() || decl.isObject()) {
+            return false;
+        }
+        FieldMap fm = FieldMap.of(decl);
+        BitSet initialized = initialParamFields(decl, fm);
+        boolean unsafe = false;
+        for (TypedCallable init : decl.inits()) {
+            if (init.isPrimaryConstructor()) {
+                for (TypedParam p : init.params()) {
+                    unsafe |=
+                            p.defaultValue() != null
+                                    && exprUsesUnsafeThisStatic(
+                                            tree, p.defaultValue(), fm, new BitSet(fm.count));
+                }
+            }
+        }
+        for (TypedExpr stmt : decl.bodyStatements()) {
+            if (stmt instanceof TypedExpr.LocalDecl def) {
+                if (def.init() != null && isMethodInitializer(def.init())) {
+                    if (unsafe && def.name().equals(name)) {
+                        return true;
+                    }
+                    continue;
+                }
+                unsafe |= exprUsesUnsafeThisStatic(tree, def.init(), fm, initialized);
+                Integer slot = fm.fieldBit.get(def.name());
+                if (slot != null) {
+                    initialized.set(slot);
+                }
+            } else if (!(stmt instanceof TypedExpr.NoOp)) {
+                unsafe |= exprUsesUnsafeThisStatic(tree, stmt, fm, initialized);
+            }
+        }
+        return false;
+    }
+
     private static BitSet initialParamFields(TypedTypeDecl decl, FieldMap fm) {
         BitSet initialized = new BitSet(fm.count);
         for (int i = 0; i < fm.count; i++) {

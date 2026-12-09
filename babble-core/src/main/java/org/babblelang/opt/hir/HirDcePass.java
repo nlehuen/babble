@@ -300,10 +300,13 @@ public final class HirDcePass implements HirPass {
                 rewrites[0]++;
                 continue;
             }
-            out.add(nw);
+            // A def or assignment whose value throws or returns jumps too: liveness already treats
+            // the statements after it as unreachable, so a def they read may be gone (BIP032).
+            HirExpr divergent = isLast ? null : divergentValue(nw);
+            out.add(divergent != null ? divergent : nw);
             // Truncate unreachable statements after unconditional jump (return / break / continue /
             // throw)
-            if (!isLast && isUnconditionalJump(nw)) {
+            if (!isLast && (divergent != null || isUnconditionalJump(nw))) {
                 changed = true;
                 rewrites[0] += (stmts.size() - 1 - i);
                 break;
@@ -540,6 +543,23 @@ public final class HirDcePass implements HirPass {
             }
         }
         return false;
+    }
+
+    private static HirExpr divergentValue(HirExpr stmt) {
+        HirExpr value =
+                switch (stmt) {
+                    case HirExpr.Def d -> d.value();
+                    case HirExpr.VarAssign a -> a.value();
+                    default -> null;
+                };
+        return isJumpValue(value) ? value : null;
+    }
+
+    private static boolean isJumpValue(HirExpr value) {
+        if (value instanceof HirExpr.Block b && !b.statements().isEmpty()) {
+            return isJumpValue(b.statements().get(b.statements().size() - 1));
+        }
+        return value instanceof HirExpr.Throw || value instanceof HirExpr.Return;
     }
 
     private static boolean isUnconditionalJump(HirExpr expr) {

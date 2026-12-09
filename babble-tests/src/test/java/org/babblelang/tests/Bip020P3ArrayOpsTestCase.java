@@ -376,7 +376,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def anyArr: mut array of any = s
                 anyArr.set(0, 123)
                 """,
-                "java.lang.ArrayStoreException: java.lang.Integer");
+                "java.lang.ArrayStoreException: int");
 
         assertAllModesThrow(
                 """

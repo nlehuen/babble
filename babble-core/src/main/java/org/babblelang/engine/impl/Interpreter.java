@@ -1655,6 +1655,24 @@ public class Interpreter extends BabbleBaseVisitor<Object> {
                     scopes.lowering().checkedType(ctx));
         }
         LoweringTargets.JavaCallTarget javaCall = scopes.lowering().javaCallTarget(ctx);
+        if (javaCall != null && javaCall.isStatic()) {
+            // The overload the type checker chose, as compiled code calls it: a null argument
+            // must not pick another one at run time (BIP032 round 29).
+            visit(ctx.nonOrExpr());
+            Object[] args = arguments(ctx);
+            setLast(ctx);
+            java.lang.reflect.Method m = javaCall.method();
+            Object[] java =
+                    org.babblelang.runtime.jvm.Overloads.toJavaArguments(
+                            m, javaCall.varArgs(), args, runtime);
+            Object result;
+            try {
+                result = m.invoke(null, java);
+            } catch (Throwable t) {
+                throw org.babblelang.runtime.jvm.Throwables.unwrapReflection(t);
+            }
+            return Types.check(Values.fromJava(result), scopes.lowering().checkedType(ctx));
+        }
         if (javaCall != null
                 && !javaCall.isStatic()
                 && javaCall.unwrapReceiver()

@@ -82,7 +82,7 @@ Name used before definition: x
 
 ```hir
 ;; hir -O0,-O1 fn=run
-fn run () -> byte {nothrow unique}
+fn run () -> byte {pure unique}
   (def f (fn-ref f))
   (def r (call-fn f))
   (def x 1:byte)
@@ -132,7 +132,7 @@ Name used before definition: x
 
 ```hir
 ;; hir -O0,-O1 fn=run
-fn run () -> short {nothrow unique}
+fn run () -> short {pure unique}
   (def f (fn-ref f))
   (def r (call-fn f))
   (def x 1:short)
@@ -182,7 +182,7 @@ Name used before definition: x
 
 ```hir
 ;; hir -O0,-O1 fn=run
-fn run () -> long {nothrow unique}
+fn run () -> long {pure unique}
   (def f (fn-ref f))
   (def r (call-fn f))
   (def x 1:long)
@@ -232,7 +232,7 @@ Name used before definition: x
 
 ```hir
 ;; hir -O0,-O1 fn=run
-fn run () -> float {nothrow unique}
+fn run () -> float {pure unique}
   (def f (fn-ref f))
   (def r (call-fn f))
   (def x 1.0:float)
@@ -282,7 +282,7 @@ Name used before definition: x
 
 ```hir
 ;; hir -O0,-O1 fn=run
-fn run () -> char {nothrow unique}
+fn run () -> char {pure unique}
   (def f (fn-ref f))
   (def r (call-fn f))
   (def x 'a')

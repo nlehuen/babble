@@ -754,3 +754,43 @@ t()
 ```error
 Exclusivity error: mut target tp aliases argument tp
 ```
+
+## Non-mut method calling a mut default through super is rejected (BIP032 round 29)
+
+```babble
+def I = interface (
+    def bump: fn mut (): int
+    def poke = fn mut (): int -> ( this.bump() )
+)
+def C = class (var v: int) implements I (
+    def bump = fn mut (): int -> ( this.v += 1; this.v )
+    def peek = fn (): int -> ( super.poke() )
+)
+def f: shared C = freeze(C(1))
+def _ = f.peek()
+println(f.v)
+```
+
+```error
+Cannot call mut method on const borrowed value
+```
+
+## Non-mut override calling the mut default it replaces through super is rejected (BIP032 round 29)
+
+```babble
+def I = interface (
+    def bump: fn mut (): int
+    def poke = fn mut (): int -> ( this.bump() )
+)
+def C = class (var v: int) implements I (
+    def bump = fn mut (): int -> ( this.v += 1; this.v )
+    def poke = fn (): int -> ( super.poke() )
+)
+def f: shared C = freeze(C(1))
+def _ = f.poke()
+println(f.v)
+```
+
+```error
+Cannot call mut method on const borrowed value
+```

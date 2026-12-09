@@ -540,7 +540,7 @@ public final class WasmRuntimeOpsGen {
         int q = fn.addLocal("q", WasmValType.I32, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I32_EQZ).if_();
         rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
-        c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
+        c.localGet(2).call(rt.fnThrowJavaRuntime).unreachable().end();
         c.localGet(0)
                 .i32Const(Integer.MIN_VALUE)
                 .op(WasmInstr.SimpleOp.I32_EQ)
@@ -578,7 +578,7 @@ public final class WasmRuntimeOpsGen {
         int r = fn.addLocal("r", WasmValType.I32, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I32_EQZ).if_();
         rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
-        c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
+        c.localGet(2).call(rt.fnThrowJavaRuntime).unreachable().end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I32_REM_S).localSet(r);
         c.localGet(r)
                 .i32Const(0)
@@ -603,7 +603,7 @@ public final class WasmRuntimeOpsGen {
         int q = fn.addLocal("q", WasmValType.I64, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I64_EQZ).if_();
         rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
-        c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
+        c.localGet(2).call(rt.fnThrowJavaRuntime).unreachable().end();
         c.localGet(0)
                 .i64Const(Long.MIN_VALUE)
                 .op(WasmInstr.SimpleOp.I64_EQ)
@@ -641,7 +641,7 @@ public final class WasmRuntimeOpsGen {
         int r = fn.addLocal("r", WasmValType.I64, 3);
         c.localGet(1).op(WasmInstr.SimpleOp.I64_EQZ).if_();
         rt.emitStringLit(c, "java.lang.ArithmeticException: / by zero");
-        c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
+        c.localGet(2).call(rt.fnThrowJavaRuntime).unreachable().end();
         c.localGet(0).localGet(1).op(WasmInstr.SimpleOp.I64_REM_S).localSet(r);
         c.localGet(r)
                 .i64Const(0L)

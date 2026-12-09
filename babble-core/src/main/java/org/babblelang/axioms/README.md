@@ -31,7 +31,7 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `java/nio/curated.ba` — `CharBuffer`
 - `java/nio/file/curated.ba` — `DirectoryStream` (`iterator` performs OS directory I/O), `Files`, `Path`
 - `java/time/curated.ba` — `LocalDate`
-- `java/util/curated.ba` — core collections, maps, entries, iterators, `Comparator`, `Optional`, `Arrays`, `Collections`, `IdentityHashMap`, `Scanner`, `ServiceLoader`, `StringTokenizer`, `WeakHashMap`, and collection/entry constructors
+- `java/util/curated.ba` — core collections, maps, entries, iterators (including `PrimitiveIterator` `nextInt` / `nextLong` / `nextDouble`, which the inherited `Iterator.next` default calls), `Comparator`, `Optional`, `Arrays`, `Collections`, `IdentityHashMap`, `Scanner`, `ServiceLoader`, `StringTokenizer`, `WeakHashMap`, and collection/entry constructors
 - `java/util/concurrent/curated.ba` — `ConcurrentHashMap`, `CopyOnWriteArrayList`
 - `java/util/concurrent/atomic/curated.ba` — `AtomicBoolean`, `AtomicInteger`, `AtomicLong`, `AtomicReference`
 - `java/util/function/curated.ba` — null-marked `java.util.function` functional interfaces, whose generic abstract methods declare their type variables parametric (`fn ... (t: T): R`, as JSpecify bounds them `T extends @Nullable Object`)

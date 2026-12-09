@@ -94,12 +94,10 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
   (def a 0:int)
   (def i 0:int)
-  (block
-    (def $licm0 (call-iface var(fvi).m var(n)))
-    (while (<:bool var(i) var(n))
-      (block
-        (set a += (+:int (+:int (call-iface var(vi).m var(n)) var($licm0)) (call (select var(pr).m) var(n))))
-        (set i += 1:int))))
+  (while (<:bool var(i) var(n))
+    (block
+      (set a += (+:int (+:int (call-iface var(vi).m var(n)) (call-iface var(fvi).m var(n))) (call (select var(pr).m) var(n))))
+      (set i += 1:int)))
   var(a)
 ```
 
@@ -108,12 +106,10 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
   (def a 0:int)
   (def i 0:int)
-  (block
-    (def $licm0 (call-iface var(fvi).m var(n)))
-    (while (<:bool var(i) var(n))
-      (block
-        (set a += (+:int (+:int (call-iface var(vi).m var(n)) var($licm0)) (call (select var(pr).m) var(n))))
-        (set i += 1:int))))
+  (while (<:bool var(i) var(n))
+    (block
+      (set a += (+:int (+:int (call-iface var(vi).m var(n)) (call-iface var(fvi).m var(n))) (call (select var(pr).m) var(n))))
+      (set i += 1:int)))
   var(a)
 ```
 

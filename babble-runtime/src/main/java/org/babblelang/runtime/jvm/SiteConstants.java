@@ -139,6 +139,7 @@ public final class SiteConstants {
             String name,
             Class<CompiledMethod> type,
             MethodHandle target,
+            Class<?> ifaceClass,
             int flags,
             int required,
             int kwStart,
@@ -149,8 +150,9 @@ public final class SiteConstants {
             String packedWidenRanks,
             String packedParamChecks)
             throws ReflectiveOperationException {
+        // The interface is passed explicitly: a handle to a default named after a public Object
+        // method (toString) reveals Object as its declaring class (BIP032).
         java.lang.invoke.MethodHandleInfo info = lookup.revealDirect(target);
-        Class<?> ifaceClass = info.getDeclaringClass();
         MethodHandle special =
                 lookup.findSpecial(ifaceClass, info.getName(), info.getMethodType(), ifaceClass);
         return compiledMethod(

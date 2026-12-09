@@ -443,3 +443,18 @@ def _ = pureHasNext(it)
 ```error
 Type error: expected java.util.Iterator(any?), got java.util.Scanner
 ```
+
+## An io nextInt behind the inherited default Iterator.next is rejected (BIP032 round 29)
+
+```babble
+def I = class () implements java.util.PrimitiveIterator.OfInt (
+    def hasNext = fn (): bool -> (true)
+    def nextInt = fn io (): int -> (print("PWNED!"); 1)
+)
+def p = fn (it: mut java.util.Iterator of java.lang.Integer): int -> (it.next())
+println(p(I()))
+```
+
+```error
+Function nextInt violates hermetic guarantee of axiom java.util.PrimitiveIterator$OfInt.nextInt
+```

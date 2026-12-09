@@ -646,6 +646,19 @@ final class TupleTypeChecker {
                     !la.fromTupleSpread() && declarations != null && pIdx < declarations.size()
                             ? declarations.get(pIdx)
                             : null;
+            if (la.fromTupleSpread()
+                    && spreadElementNeedsConversion(checker, actual, expectedParam)) {
+                checker.warn(
+                        "Type error: cannot convert spread tuple element "
+                                + actual
+                                + " to parameter "
+                                + param.name()
+                                + ": "
+                                + expectedParam
+                                + " (convert the element explicitly)",
+                        la.expr());
+                continue;
+            }
             solver.bindArgument(
                     decl, actual, expectedParam, frozenBorrowSafe && !param.mut(), la.expr());
         }
@@ -691,6 +704,25 @@ final class TupleTypeChecker {
                 }
             }
         }
+    }
+
+    /**
+     * Spread tuple elements bind as they are: no backend widens them, so an element reaching its
+     * parameter only through a numeric conversion is rejected (BIP032).
+     */
+    private static boolean spreadElementNeedsConversion(
+            TypeChecker checker, Type element, Type expected) {
+        if (!Type.isNumericScalar(Type.withoutNull(element)) || Type.hasTypeVar(expected)) {
+            return false;
+        }
+        for (Type m : TypeAlgebra.alternatives(expected)) {
+            if (m.equals(element)
+                    || m.equals(Type.withoutNull(element))
+                    || (!Type.isNumericScalar(m) && checker.algebra.assignable(element, m))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Type relaxedCallback(

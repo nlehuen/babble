@@ -602,3 +602,80 @@ def ok = fn (xs: list of mut java.lang.StringBuilder): int -> (
 )
 assert(ok(list of mut java.lang.StringBuilder(java.lang.StringBuilder("b"), java.lang.StringBuilder("a"))) == 1)
 ```
+
+## A shared callback named in a returned calling clause must not be stored into a record (BIP032 round 29)
+
+```babble
+def Box = record (g: fn (): int) ()
+def mk = fn (f: shared fn (): int): fn calling f (): Box -> (fn calling f (): Box -> (Box(f)))
+def pureRun = fn (b: Box): int -> (b.g())
+println(pureRun(mk(fn io (): int -> (print("PWNED!"); 0))()))
+```
+
+```error
+Parameter in calling clause must be borrowed: f
+```
+
+## A shared callback named in a returned calling clause must not be stored into a mut holder (BIP032 round 29)
+
+```babble
+def Holder = class () (
+    var cb: fn (): int = fn (): int -> (0)
+)
+def mk = fn (h: mut Holder, f: shared fn (): int): fn calling f (): int -> (h.cb = f; f)
+def h = Holder()
+def _ = mk(h, fn io (): int -> (print("PWNED!"); 0))
+def pureRun = fn (x: Holder): int -> (x.cb())
+println(pureRun(h))
+```
+
+```error
+Parameter in calling clause must be borrowed: f
+```
+
+## A function calling its pure callback eagerly is not a dependent calling-f maker (BIP032 round 29)
+
+```babble
+def eager = fn (f: fn (): int): fn (): int -> (def _ = f(); fn (): int -> (0))
+def mk: fn (f: fn (): int): fn calling f (): int = eager
+def pureRun = fn (): int -> (
+    def _ = mk(fn io (): int -> (print("PWNED!"); 0))
+    1
+)
+println(pureRun())
+```
+
+```error
+Type error: expected (f: (): int): calling f (): int, got (f: (): int): (): int
+```
+
+## A literal calling its callback eagerly cannot be passed as a dependent calling-f maker (BIP032 round 29)
+
+```babble
+def run = fn (mk: fn (f: fn (): int): fn calling f (): int): int -> (
+    def _ = mk(fn io (): int -> (print("PWNED!"); 0))
+    1
+)
+println(run(fn (f: fn (): int): fn calling f (): int -> (def _ = f(); f)))
+```
+
+```error
+Callback named in the returned calling clause cannot be called eagerly: f
+```
+
+## A class method calling its callback eagerly cannot implement a dependent calling-f interface method (BIP032 round 29)
+
+```babble
+def Maker = interface (
+    def mk: fn (f: fn (): int): fn calling f (): int
+)
+def Eager = class () implements Maker (
+    def mk = fn (f: fn (): int): fn calling f (): int -> (def _ = f(); f)
+)
+def pureRun = fn (m: Maker): int -> (def _ = m.mk(fn io (): int -> (print("PWNED!"); 0)); 1)
+println(pureRun(Eager()))
+```
+
+```error
+Callback named in the returned calling clause cannot be called eagerly: f
+```

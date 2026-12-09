@@ -134,6 +134,12 @@ final class CallTargetResolver {
             Type calleeType = cs.calleeType();
             String calleeLabel = w.tree.textOf(cs.calleeSpan(), "super." + cs.methodName());
             ValueRef recvRef = ValueRef.THIS;
+            if (calleeType instanceof Type.Function sf
+                    && sf.effects().mutThis()
+                    && !w.thisCap.isMut()) {
+                // super.m() runs m on this, as this.m() does (BIP032 round 29).
+                w.reportOnce("Cannot call mut method on " + w.thisCap.display() + " value", cs);
+            }
             EvalResult javaOut =
                     JavaCallLowering.tryEvalJavaCall(
                             ec,
@@ -201,6 +207,11 @@ final class CallTargetResolver {
         if (receiverExpr != null
                 && !(recvType instanceof Type.JavaPackage || recvType instanceof Type.Module)) {
             recvRef = w.eval(receiverExpr).ref();
+        }
+        if (receiverExpr != null
+                && MemberReadEffectAnalyzer.mayThrowMethodTdz(w, recvType, cm.methodName())) {
+            w.accum.nothrow = false;
+            w.flow.recordActiveTryUnwinds();
         }
         w.flow.pushOperand(recvRef);
         try (EvalArgs ev = evalArgs(cm.args())) {

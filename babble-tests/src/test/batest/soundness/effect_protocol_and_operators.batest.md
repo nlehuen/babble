@@ -712,3 +712,106 @@ f()
 ```error
 Function f declared nothrow violates nothrow guarantee
 ```
+
+## Iterating a HashSet of identity-hashed objects is not deterministic (BIP032 round 29)
+
+```babble
+def C = class (def n: int) ()
+def f = fn (): int -> (
+    def s = java.util.HashSet of C ()
+    for i in 0..<32 then ( s.add(C(i)) )
+    s.iterator().next().n
+)
+println(f() == f() and f() == f())
+```
+
+```error
+Function f violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## Iterating the key set of a HashMap of identity-hashed keys is not deterministic (BIP032 round 29)
+
+```babble
+def C = class (def n: int) ()
+def f = fn (): int -> (
+    def m = java.util.HashMap of (C, int) ()
+    for i in 0..<32 then ( m.put(C(i), i) )
+    var r = 0
+    for k in m.keySet() then ( r = r * 31 + k.n )
+    r
+)
+println(f() == f() and f() == f())
+```
+
+```error
+Function f violates deterministic guarantee: mark function as volatile (or io)
+```
+
+## Interface default certified terminating must not let a recursive class override be deleted by DCE (BIP032 round 29)
+
+```babble
+def I = interface ( def m = fn nothrow (n: int): int -> (n) )
+def C = class () implements I ( def m = fn nothrow (n: int): int -> (1 + this.m(n + 1)) )
+def run = fn (i: I): int -> (
+    def _ = i.m(1)
+    42
+)
+println(run(C()))
+```
+
+```error
+Stack overflow
+```
+
+## Interface default certified terminating must not let a recursive object literal override be deleted by DCE (BIP032 round 29)
+
+```babble
+def I = interface ( def m = fn nothrow (n: int): int -> (n) )
+def mk = fn (): I -> (object implements I ( def m = fn nothrow (n: int): int -> (1 + this.m(n + 1)) ))
+def run = fn (i: I): int -> (
+    def _ = i.m(1)
+    42
+)
+println(run(mk()))
+```
+
+```error
+Stack overflow
+```
+
+## Recursive toString via string(this) conversion must not be certified terminating and deleted by DCE (BIP032 round 29)
+
+```babble
+def Bomb = class () (
+    def toString = fn nothrow (): string -> (string(this))
+)
+def run = fn (): int -> (
+    def b = Bomb()
+    def _ = b.toString()
+    42
+)
+println(run())
+```
+
+```error
+Stack overflow
+```
+
+(BIP032 round 29)
+
+## Iterating a HashSet of enum constants is not deterministic
+
+```babble
+def E = enum ( def A; def B; def C; def D; def F; def G; def H; def J )
+def f = fn (): string -> (
+    def s = java.util.HashSet of E ()
+    s.add(E.A); s.add(E.B); s.add(E.C); s.add(E.D)
+    s.add(E.F); s.add(E.G); s.add(E.H); s.add(E.J)
+    string(s.iterator().next())
+)
+println(f())
+```
+
+```error
+Function f violates deterministic guarantee: mark function as volatile (or io)
+```

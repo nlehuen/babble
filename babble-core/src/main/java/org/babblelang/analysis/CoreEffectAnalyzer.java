@@ -1633,6 +1633,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
     EvalResult evalVarRef(TypedExpr.VarRef ref) {
         BindingId decl = ref.binding();
+        int frame = DefinitionTdz.frame(ownerKind, ownerCallableId);
+        if (DefinitionTdz.mayBeUndefinedAt(tree, frame, decl, ref.span())) {
+            accum.nothrow = false;
+            flow.recordActiveTryUnwinds();
+        }
         if (decl != null) {
             Type declType = ref.type();
             boolean imm = ec.javaResolver.isDeeplyImmutable(declType);

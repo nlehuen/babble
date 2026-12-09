@@ -904,6 +904,7 @@ final class EffectChecker {
             if (c.isFunction()) {
                 ParsedEffectPrefix prefix = c.declaredEffects();
                 SymbolicEffectSummary rawSym = symbolicSummaries.get(cid);
+                DependentCallings.reportEagerCalls(host, c, rawSym);
                 boolean locked =
                         c.isInterfaceDefault()
                                 || prefix.axiom()
@@ -1640,7 +1641,8 @@ final class EffectChecker {
                         ? prefix.uniqueReturn()
                         : (prefix.uniqueReturn()
                                 || (!prefix.io() && internal.effects().uniqueResult()));
-        boolean terminating = !prefix.io() && internal.effects().terminating();
+        // An override need not terminate where the default does (BIP032).
+        boolean terminating = !prefix.io() && !ifaceDefault && internal.effects().terminating();
         if (prefix.io()) {
             effs.remove(Effect.PURE);
             effs.remove(Effect.HERMETIC);

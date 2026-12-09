@@ -780,3 +780,80 @@ def rows: mut array of (array of any?) = mat
 def e = try (rows.set(0, (array of Square?).of(Square(2))); "none") catch e then (string(e))
 assert(e == "java.lang.ArrayStoreException: array of Square")
 ```
+
+## Storing an array of int through a covariant any array reports array of int in every mode (BIP032 round 29)
+
+```babble
+def strs = array.of("a", "b")
+def anys: mut array of any = strs
+def e = try (anys.set(0, array.of(1)); "none") catch e then (string(e))
+assert(e == "java.lang.ArrayStoreException: array of int")
+```
+
+## Storing a range through a covariant any array reports range in every mode (BIP032 round 29)
+
+```babble
+def strs = array.of("a", "b")
+def anys: mut array of any = strs
+def e = try (anys.set(0, 0..<2); "none") catch e then (string(e))
+assert(e == "java.lang.ArrayStoreException: range")
+```
+
+## Interface default toString is used by string concatenation on a non-overriding class (BIP032 round 29)
+
+```babble
+def I = interface ( def toString = fn (): string -> ("i") )
+def C = class () implements I ()
+def i: I = C()
+assert(("" + i) == "i")
+```
+
+## Interface default toString is callable directly on a non-overriding class (BIP032 round 29)
+
+```babble
+def I = interface ( def toString = fn (): string -> ("i") )
+def C = class () implements I ()
+assert(C().toString() == "i")
+```
+
+## catch: exception lets an integer division by zero through to an outer catch-all (BIP032 round 29)
+
+```babble
+def g = fn (z: int): int -> ( 10 // z )
+def inner = fn (z: int): string -> ( try ("" + g(z)) catch: exception then ("core") )
+def r = try (inner(0)) catch then ("outer")
+assert(r == "outer")
+```
+
+## catch: exception lets an array index out of bounds through to an outer catch-all (BIP032 round 29)
+
+```babble
+def g = fn (a: array of int): int -> ( a.get(5) )
+def inner = fn (a: array of int): string -> ( try ("" + g(a)) catch: exception then ("core") )
+def r = try (inner(array.of(1))) catch then ("outer")
+assert(r == "outer")
+```
+
+## String.valueOf of a null any? calls valueOf(Object) in every mode (BIP032 round 29)
+
+```babble
+def f = fn volatile (x: any?): string -> (java.lang.String.valueOf(x))
+println(f(null))
+println(f(1))
+```
+
+```stdout
+null
+1
+```
+
+## String.valueOf of a null string? calls valueOf(Object) in every mode (BIP032 round 29)
+
+```babble
+def x: string? = null
+println(java.lang.String.valueOf(x))
+```
+
+```stdout
+null
+```

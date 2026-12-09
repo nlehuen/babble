@@ -1194,8 +1194,23 @@ public final class WasmObjectSystem {
                 }
             }
         }
+        boolean viaDefault = false;
+        if (tsMfi == null && !ci.hir.isEnum()) {
+            // An interface default toString prints a class that defines none (BIP032).
+            WasmProgramLinker.FuncInfo dflt =
+                    itableGen.findClassOrDefaultImpl(ci, null, "toString", -1, null);
+            if (dflt != null
+                    && dflt.hir.ownerClassId() < 0
+                    && WasmObjectOpHooks.acceptsArity(dflt, 0)) {
+                tsMfi = dflt;
+                viaDefault = true;
+            }
+        }
         if (tsMfi != null) {
-            c.localGet(0).refCast(ci.structTypeIdx);
+            c.localGet(0);
+            if (!viaDefault) {
+                c.refCast(ci.structTypeIdx);
+            }
             WasmObjectOpHooks.emitTrailingMissingParams(ts, rt, c, tsMfi, 0);
             c.call(tsMfi.directFuncIdx);
             if (tsMfi.hir.returnKind().isPrimitive()) {

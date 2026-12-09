@@ -425,6 +425,17 @@ final class BabbleCallContracts {
                             candidates));
             if (args.get(i).isSpread() && argType instanceof Type.Tuple tup && pIdx >= 0) {
                 checkTupleSpreadExclusivity(calleeParams, pIdx, tup, argRefs[i], argExprs[i]);
+                addTupleSpreadComponentArgs(
+                        out,
+                        calleeParams,
+                        forwardedEffectParams,
+                        parametricSym,
+                        pIdx,
+                        tup,
+                        i,
+                        argExprs,
+                        argLabels,
+                        argRefs);
             }
         }
         return out;
@@ -476,6 +487,64 @@ final class BabbleCallContracts {
                     return;
                 }
             }
+        }
+    }
+
+    /**
+     * A tuple spread is one call argument bound to several parameters: the components after the
+     * first get their own argument, so a {@code calling} callback or a {@code mut} / {@code unique}
+     * parameter they bind is checked like a direct argument (BIP032 round 29).
+     */
+    private void addTupleSpreadComponentArgs(
+            List<CallTransfer.CallArg> out,
+            List<Type.Parameter> calleeParams,
+            Set<Integer> forwardedEffectParams,
+            SymbolicEffectSummary parametricSym,
+            int firstParam,
+            Type.Tuple tup,
+            int i,
+            TypedExpr[] argExprs,
+            String[] argLabels,
+            AliasHeap.ValueRef[] argRefs) {
+        if (!tup.isConcrete()) {
+            return;
+        }
+        int n = Math.min(tup.size(), calleeParams.size() - firstParam);
+        Set<AliasHeap.NodeId> pinned = w.pinnedNodesAt(argExprs[i]);
+        for (int k = 1; k < n; k++) {
+            int pIdx = firstParam + k;
+            Type.Parameter param = calleeParams.get(pIdx);
+            boolean cbSlot =
+                    forwardedEffectParams.contains(pIdx)
+                            || (parametricSym != null && parametricSym.calledCallbacks.get(pIdx));
+            if (!cbSlot && !exclusiveParam(param)) {
+                continue;
+            }
+            Type elemType = tup.elements().get(k).type();
+            Set<AliasHeap.NodeId> exact =
+                    argRefs[i] == null || argRefs[i].isEmpty()
+                            ? null
+                            : w.flow.heap.exactIndexedElements(
+                                    argRefs[i], "[lit:i:" + k + "]", pinned);
+            AliasHeap.ValueRef ref =
+                    exact != null ? AliasHeap.ValueRef.of(exact) : AliasHeap.ValueRef.EMPTY;
+            out.add(
+                    new CallTransfer.CallArg(
+                            pIdx,
+                            param.name(),
+                            argLabels[i],
+                            argExprs[i],
+                            elemType,
+                            ref,
+                            ref,
+                            false,
+                            false,
+                            false,
+                            w.capOf(argExprs[i]),
+                            param.capability(),
+                            false,
+                            -1,
+                            cbSlot ? buildBabbleCallbackCandidates(elemType, ref) : List.of()));
         }
     }
 

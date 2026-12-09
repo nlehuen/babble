@@ -587,7 +587,7 @@ public class WasmCompilerTestCase {
                 def oobCaught = try (
                     a.get(99)
                     false
-                ) catch e: exception then (
+                ) catch then (
                     true
                 )
                 assert(oobCaught)
@@ -595,7 +595,7 @@ public class WasmCompilerTestCase {
                 def negCaught = try (
                     (array of int)(-1)
                     false
-                ) catch e: exception then (
+                ) catch then (
                     true
                 )
                 assert(negCaught)

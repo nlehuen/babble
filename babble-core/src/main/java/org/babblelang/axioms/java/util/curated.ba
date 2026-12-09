@@ -294,6 +294,20 @@ axiom java.util.Optional of T: class notnull immutable (
     def ofNullable: fn of T ... (value: T?): (java.util.Optional of T)!
 )
 
+;; The default Iterator.next of a primitive iterator calls nextInt / nextLong / nextDouble, which
+;; therefore carry its contract (BIP032 round 29).
+axiom java.util.PrimitiveIterator.OfDouble: class notnull (
+    def nextDouble: fn mut shallow (): double
+)
+
+axiom java.util.PrimitiveIterator.OfInt: class notnull (
+    def nextInt: fn mut shallow (): int
+)
+
+axiom java.util.PrimitiveIterator.OfLong: class notnull (
+    def nextLong: fn mut shallow (): long
+)
+
 axiom java.util.PriorityQueue of E: class (
 ) static (
     def new: fn shared

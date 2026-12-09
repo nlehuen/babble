@@ -2,6 +2,15 @@
 
 <!-- Surface: interop (J3) | Severity: S2 (a pure function calling Iterator.hasNext prints PWNED! through Spliterators.iterator, StreamSupport.stream(...).iterator() or Enumeration.asIterator, interpret/O0/O1/O2) | Repro: POST /crib?modes=all&fresh=true -->
 
+**Open design trade-off (BIP032 round 29), not remediated:** rejecting the adapting call only
+catches the direct form. Once the object is upcast (`def s: shared java.util.Spliterator of string
+= S()`) the keeper sees an opaque Java interface. Requiring hermetic methods on every Babble class
+that implements `Spliterator` or `Enumeration` would reject ordinary spliterators, because
+`tryAdvance` calls its `Consumer` argument, which is inferred `io`
+(`runtime/proxy_fallback.batest.md`). Closing the gap needs effects that are parametric in a
+callback parameter, so that `tryAdvance` is hermetic apart from the consumer it forwards to.
+Tracked in `BIP032` §9.
+
 ## An io Spliterator kept by Spliterators.iterator must not reach a pure hasNext
 
 ```babble
@@ -33,7 +42,7 @@ println(p(java.util.stream.StreamSupport.stream(S(), false).iterator()))
 ```
 
 ```error
-Callback kept by java.util.stream.StreamSupport.stream violates pure guarantee of axiom java.util.Iterator.hasNext
+Callback kept by java.util.stream.StreamSupport.stream violates pure guarantee of axiom java.lang.Iterable.iterator
 ```
 
 ## An io Enumeration adapted by its inherited asIterator must not reach a pure hasNext
