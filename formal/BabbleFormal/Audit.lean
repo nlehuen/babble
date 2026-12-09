@@ -78,6 +78,15 @@ import BabbleFormal
 #print axioms BabbleFormal.Core.Int'.floorMod_pos_range
 #print axioms BabbleFormal.Core.Int'.floorDiv_min_neg_one
 
+-- 7. Featherweight (Featherweight Babble type safety, BIP046-P3)
+#print axioms BabbleFormal.Featherweight.HasType.substTop
+#print axioms BabbleFormal.Featherweight.progress
+#print axioms BabbleFormal.Featherweight.preservation
+#print axioms BabbleFormal.Featherweight.preservation_steps
+#print axioms BabbleFormal.Featherweight.type_safety
+#print axioms BabbleFormal.Featherweight.stuck_int_app
+#print axioms BabbleFormal.Featherweight.counter_safe
+
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in
 #eval show CommandElabM Unit from do

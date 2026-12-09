@@ -16,6 +16,7 @@ Isolated Lean 4 (`v4.36.0`, `Lake`) formal verification workspace for Babble (`B
   - Arbitrary binary fork-join partition-tree associative reduction determinism (`ReduceTree`, `arbitrary_tree_reduce_eq_foldl`, `two_tree_topologies_agree`, `parallel_reduce_chunks_eq_foldl`).
 - `BabbleFormal/ParallelProtocol.lean` — Unbounded interleaving verification of `PlatformRuntime.java`'s actual two-step non-atomic chunk-claiming loop (`!cancelled.get()` → `.checkedCancel` → unclamped `nextIdx.getAndAdd(step)`), CAS-once `firstError` + `suppressedErrors`, and parent-interrupt propagation: invariant preservation (`protoInv_reachable`), no premature worker termination (`no_premature_termination`), exact `[0, n)` partition coverage without assuming `nextIdx = n` (`normal_completion_exact_coverage`), fail-fast exception reporting (`failure_never_silently_succeeds`, `firstError_cas_immutable`), post-cancellation bound (`cancel_monotonic_and_bounded_claims`), and an explicit trace witness showing non-atomic post-cancel `nextIdx` advancement (`nonatomic_post_cancel_claim_witness`).
 - `BabbleFormal/Core/` — **Babble Core**, an executable reference interpreter in Lean 4 for Babble's scalar, functional and object fragment (`BIP046-P3`), described below.
+- `BabbleFormal/Featherweight/` — **Featherweight Babble**, a typed small-step heap calculus with kernel-checked Progress, Preservation and type safety (`BIP046-P3`, step 1), described below.
 - `BabbleFormal/Audit.lean` — Prints `#print axioms` for every headline theorem and runs an exhaustive compile-time Lean 4 kernel `Environment` audit across every declaration in `BabbleFormal`, failing if any declaration is `unsafe` or transitively depends on any postulate outside `{propext, Quot.sound, Classical.choice}` (`sorryAx`, `Lean.ofReduceBool`, `Lean.trustCompiler`, or custom axioms).
 
 ## Babble Core: a reference interpreter in Lean 4
@@ -50,6 +51,15 @@ lake build
 ```
 
 `--batest` runs every case the core can judge against the expected `stdout` and `error` blocks that every JVM and Wasm backend already satisfies. Cases are skipped, with a reason, when they use features outside the core, sessions, virtual modules or regex expectations, or when they expect a diagnostic of the Java front end. The summary lists the most frequent reasons, which is the roadmap for growing the core. `verify.sh` requires zero failures and at least `--min-pass` passing cases. That number is a ratchet: raise it when the core grows. When the core disagrees with a spec, find which side is wrong: a bug in the Java backends is a `BIP032` jailbreak.
+
+## Featherweight Babble: type safety of a heap calculus
+
+`BabbleFormal.Featherweight` is a calculus for proofs, beside Babble Core: Babble Core is big-step, fuel-indexed and untyped, which cannot state Progress. Step 1 covers `int` (with Java wrapping and a floored `//` that throws on zero), `bool`, exception values, single-parameter closures, `def x = v; body`, mutable cells (a Babble `var` elaborates to a cell, so closures share captured cells), classes with `def` and `var` fields over a class table, and `throw`/`try`/`catch`. Capabilities, generics, interfaces and enums are left for later steps (`BIP046`).
+
+- `Syntax.lean` — types, terms, values, substitution, evaluation frames, heaps, and the small-step relation `Step μ e μ' e'`. One `raise` rule propagates `throw v` through any frame; `try` catches it.
+- `Typing.lean` — the typing judgment `HasType CT S Γ e t` under a store typing `S` (each location is a cell or an object of a class), heap typing `HeapOk`, weakening of the store and of the context, and the substitution lemma (`HasType.substTop`).
+- `Safety.lean` — canonical forms, **Progress** (`progress`: a well-typed closed term is a value, an uncaught `throw v`, or steps), **Preservation** (`preservation`: a step keeps the type under an extended store typing `S ++ T` that types the new heap), and **type safety** over any number of steps (`type_safety`).
+- `Examples.lean` — evidence that the theorems are not vacuous: values do not step, the ill-typed `1(2)` is stuck (`stuck_int_app`), and a counter closure that increments a captured cell is well typed and therefore never gets stuck (`counter_safe`).
 
 ## Running
 
