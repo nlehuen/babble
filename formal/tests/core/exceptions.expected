@@ -1,0 +1,25 @@
+caught java.lang.ArithmeticException: / by zero
+caught org.babblelang.runtime.jvm.BabbleException: boom
+2
+outer java.lang.ArithmeticException: / by zero
+body
+finally
+1
+handler
+finally
+2
+inner finally
+outer caught org.babblelang.runtime.jvm.BabbleException: first
+3
+org.babblelang.runtime.jvm.BabbleException: a
+got org.babblelang.runtime.jvm.BabbleException: two
+finally after return
+1
+iteration 1
+iteration 2
+iteration 3
+3
+org.babblelang.runtime.jvm.BabbleException: kept true false
+org.babblelang.runtime.jvm.BabbleException: Assertion failed at line 43: 1>2
+org.babblelang.runtime.jvm.BabbleException: custom 7
+#error: java.lang.ArithmeticException: / by zero

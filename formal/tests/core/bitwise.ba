@@ -1,0 +1,17 @@
+;; Bitwise operators and shifts on int and long.
+def id = fn (x: int): int -> ( x )
+def idL = fn (x: long): long -> ( x )
+println(5 & 3, " ", 5 | 3, " ", 5 ^ 3, " ", ~5, " ", ~id(-1))
+println(id(-8) >> 1, " ", id(-8) >>> 28, " ", id(-1) >>> 0, " ", 1 << 31)
+println(1 << id(33), " ", id(-1) >>> id(33), " ", 1 << id(-1))
+println(1L << 63, " ", idL(-1L) >>> 60, " ", idL(-1L) >> id(70), " ", 1L << id(65))
+println(id(-1) & 255L, " ", 6 ^ 3L, " ", ~idL(0L))
+println(true & false, " ", true | false, " ", true ^ true, " ", false ^ true)
+var flags = 0
+flags |= 4
+flags |= 1
+flags &= ~1
+flags ^= 16
+flags <<= 2
+flags >>= 1
+println("flags ", flags)

@@ -1,0 +1,607 @@
+/-
+  BabbleFormal.Core.Parser
+  A total recursive-descent parser for Babble Core (`BIP046-P3`), following the precedence,
+  associativity and newline rules of `Babble.g4`:
+
+  * statements are separated by `;` or newlines; a newline may follow an operator, `,`, `=`,
+    `->`, `then`, `else`, `in`, `(`, and may precede `else`, `catch`, `finally` and `)`;
+  * `nonOrExpr` binary operators, tightest first: range (`..`, `..<`), `* / // mod`, `+ -`,
+    `<< >> >>>`, `in`/`not in`, comparisons, `&`, `^`; prefix `-` and `~` bind tighter than all of
+    them, prefix `not` looser;
+  * then `|`, `and`, `or`, and right-associative (compound) assignment;
+  * `return`, `break`, `throw` take a whole expression.
+
+  Each block records the names its own statements declare (`def`/`var`), which the evaluator
+  hoists, as `BlockScopes` does. Recursion is bounded by an explicit fuel (proportional to the
+  token count) so that the parser is a total function.
+-/
+import BabbleFormal.Core.Syntax
+import BabbleFormal.Core.Lexer
+import BabbleFormal.Core.Double
+
+namespace BabbleFormal.Core
+
+structure PState where
+  pos : Nat := 0
+  /-- Names declared so far in each enclosing scope, innermost first. -/
+  scopes : List (Array String) := [#[]]
+
+abbrev P := ReaderT (Array Token) (StateT PState (Except String))
+
+namespace Parse
+
+def peekAt (k : Nat) : P Token := do
+  let ts ← read
+  let i := (← get).pos + k
+  pure (ts[i]?.getD (ts.back?.getD default))
+
+def peek : P Token := peekAt 0
+
+def advance : P Token := do
+  let t ← peek
+  modify fun s => { s with pos := s.pos + 1 }
+  pure t
+
+def fail (msg : String) : P α := do
+  let t ← peek
+  throw s!"{t.line}:{t.col + 1}: {msg}"
+
+def unsupported (what : String) : P α := fail s!"unsupported in Babble Core: {what}"
+
+def isOp (t : Token) (o : String) : Bool := t.kind == .op && t.text == o
+def isKw (t : Token) (k : String) : Bool := t.kind == .kw && t.text == k
+
+def atOp (o : String) : P Bool := return isOp (← peek) o
+def atKw (k : String) : P Bool := return isKw (← peek) k
+
+def expectOp (o : String) : P Unit := do
+  if ← atOp o then discard advance else fail s!"expected '{o}' but found '{(← peek).text}'"
+
+def expectKw (k : String) : P Unit := do
+  if ← atKw k then discard advance else fail s!"expected '{k}' but found '{(← peek).text}'"
+
+/-- Skip `NL*`. -/
+def skipNL : P Unit := do
+  let ts ← read
+  let s ← get
+  let mut i := s.pos
+  for _ in [0:ts.size] do
+    match ts[i]? with
+    | some t => if t.kind == .nl then i := i + 1 else break
+    | none => break
+  set { s with pos := i }
+
+/-- The first token after `NL*`, without consuming anything. -/
+def peekPastNL : P Token := do
+  let s ← get
+  skipNL
+  let t ← peek
+  set s
+  pure t
+
+/-- Skip a separator `(';' | NL)+`; returns whether there was one. -/
+def skipSep : P Bool := do
+  let ts ← read
+  let s ← get
+  let mut i := s.pos
+  for _ in [0:ts.size] do
+    match ts[i]? with
+    | some t => if t.kind == .nl || isOp t ";" then i := i + 1 else break
+    | none => break
+  set { s with pos := i }
+  pure (i != s.pos)
+
+/-- `getText()` of the tokens in `[start, stop)`. -/
+def textBetween (start stop : Nat) : P String := do
+  let ts ← read
+  pure (String.join ((ts.extract start stop).toList.map (·.text)))
+
+def pushScope : P Unit := modify fun s => { s with scopes := #[] :: s.scopes }
+
+def popScope : P (List String) := do
+  let s ← get
+  match s.scopes with
+  | top :: rest => set { s with scopes := rest }; pure top.toList
+  | [] => pure []
+
+def declare (name : String) : P Unit :=
+  if name == "_" then pure ()
+  else modify fun s => match s.scopes with
+    | top :: rest => { s with scopes := (if top.contains name then top else top.push name) :: rest }
+    | [] => s
+
+/-- Words allowed after `fn` before its parameters (`effectPrefix`). -/
+def effectWords : List String :=
+  ["pure", "volatile", "io", "const", "mut", "borrowed", "shared", "nothrow", "threadsafe",
+   "idempotent", "commutative", "associative", "monotone", "injective", "axiom"]
+
+/-- The binary operator at the current token, with its precedence (higher binds tighter) and the
+number of tokens it spans. `in` and `not in` are encoded as `none` operators. -/
+def binOpAt : P (Option (Option BinOp × Bool × Nat × Nat)) := do
+  let t ← peek
+  if t.kind == .op then
+    return match t.text with
+      | "*" => some (some .mul, false, 7, 1)
+      | "/" => some (some .div, false, 7, 1)
+      | "//" => some (some .floorDiv, false, 7, 1)
+      | "+" => some (some .add, false, 6, 1)
+      | "-" => some (some .sub, false, 6, 1)
+      | "<<" => some (some .shl, false, 5, 1)
+      | ">>" => some (some .shr, false, 5, 1)
+      | ">>>" => some (some .ushr, false, 5, 1)
+      | "<" => some (some .lt, false, 2, 1)
+      | "<=" => some (some .le, false, 2, 1)
+      | "==" => some (some .eq, false, 2, 1)
+      | "!=" | "<>" => some (some .ne, false, 2, 1)
+      | ">=" => some (some .ge, false, 2, 1)
+      | ">" => some (some .gt, false, 2, 1)
+      | "&" => some (some .bitAnd, false, 1, 1)
+      | "^" => some (some .bitXor, false, 0, 1)
+      | _ => none
+  else if isKw t "mod" then return some (some .mod, false, 7, 1)
+  else if isKw t "in" then return some (none, false, 3, 1)
+  else if isKw t "not" && isKw (← peekAt 1) "in" then return some (none, true, 3, 2)
+  else return none
+
+/-- Compound assignment operators. -/
+def compoundOp (o : String) : Option (Option BinOp) :=
+  match o with
+  | "=" => some none
+  | "+=" => some (some .add)
+  | "-=" => some (some .sub)
+  | "*=" => some (some .mul)
+  | "/=" => some (some .div)
+  | "//=" => some (some .floorDiv)
+  | "&=" => some (some .bitAnd)
+  | "|=" => some (some .bitOr)
+  | "^=" => some (some .bitXor)
+  | "<<=" => some (some .shl)
+  | ">>=" => some (some .shr)
+  | ">>>=" => some (some .ushr)
+  | _ => none
+
+/-- Skip a balanced `( ... )` group (types the evaluator does not need). -/
+def skipParens : P Unit := do
+  expectOp "("
+  let ts ← read
+  let mut depth := 1
+  for _ in [0:ts.size] do
+    if depth == 0 then break
+    let t ← advance
+    if t.kind == .eof then fail "unbalanced parentheses"
+    if isOp t "(" then depth := depth + 1
+    else if isOp t ")" then depth := depth - 1
+
+def tyOfName (name : String) : P Ty :=
+  match name with
+  | "int" => pure .int
+  | "long" => pure .long
+  | "double" => pure .double
+  | "bool" => pure .bool
+  | "string" => pure .string
+  | "exception" => pure .exception
+  | "byte" | "short" | "float" | "char" => unsupported s!"type {name}"
+  | n => pure (.other n)
+
+/-- The value a decimal literal token denotes. -/
+def natOfDigits (s : String) : Nat :=
+  s.foldl (fun acc c => if c.isDigit then acc * 10 + (c.toNat - '0'.toNat) else acc) 0
+
+mutual
+
+/-- `type`: only a bare scalar keyword (optionally nullable) is significant. -/
+def parseType : Nat → P Ty
+  | 0 => fail "type nested too deeply"
+  | f + 1 => do
+    -- capPrefix
+    for _ in [0:3] do
+      let t ← peek
+      if ["const", "mut", "unique", "borrowed", "shared"].any (isKw t ·) then discard advance
+    let first ← parseNullableType f
+    let mut union := false
+    for _ in [0:(← read).size] do
+      let t ← peek
+      if isOp t "|" || isOp t "&" then
+        discard advance; skipNL
+        for _ in [0:3] do
+          let t ← peek
+          if ["const", "mut", "unique", "borrowed", "shared"].any (isKw t ·) then discard advance
+        discard (parseNullableType f)
+        union := true
+      else break
+    pure (if union then .other "union" else first)
+
+def parseNullableType : Nat → P Ty
+  | 0 => fail "type nested too deeply"
+  | f + 1 => do
+    let t ← peek
+    if isOp t "(" then
+      discard advance; skipNL
+      let inner ← parseType f
+      skipNL; expectOp ")"
+      if (← atOp "?") || (← atOp "!") then discard advance
+      pure inner
+    else if isKw t "fn" then
+      discard advance
+      if ← atKw "of" then
+        discard advance
+        if ← atOp "(" then skipParens else discard advance
+      for _ in [0:(← read).size] do
+        let t ← peek
+        if effectWords.any (isKw t ·) || isKw t "unique" || isOp t "..." then discard advance
+        else break
+      if ← atKw "calling" then
+        discard advance
+        if ← atOp "(" then skipParens else discard advance
+      skipParens
+      if ← atOp ":" then
+        discard advance
+        discard (parseType f)
+      pure (.other "fn")
+    else if isKw t "null" then
+      discard advance; pure (.other "null")
+    else if isKw t "overload" then
+      discard advance; skipParens; pure (.other "overload")
+    else if t.kind == .kw || t.kind == .ident then
+      discard advance
+      let mut name := t.text
+      for _ in [0:(← read).size] do
+        if ← atOp "." then
+          discard advance
+          name := name ++ "." ++ (← advance).text
+        else break
+      let mut ty ← if t.kind == .kw then tyOfName name else pure (.other name)
+      if ← atKw "of" then
+        discard advance
+        if ← atOp "(" then skipParens
+        else discard (parseNullableType f)
+        ty := .other name
+      if (← atOp "?") || (← atOp "!") then discard advance
+      pure ty
+    else fail s!"expected a type but found '{t.text}'"
+
+/-- `expression` (a statement): declarations, `return`/`break`/`continue`/`throw`, and
+assignment over `or`/`and`/`|`. -/
+def parseExpr : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    let t ← peek
+    if isKw t "def" || isKw t "var" then
+      discard advance
+      let n ← advance
+      unless n.kind == .ident || ["mod", "io", "map", "set", "any", "and", "or"].any (isKw n ·) do
+        fail s!"expected a name after '{t.text}'"
+      if ← atKw "of" then unsupported "generic definitions"
+      let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+      declare n.text
+      if ← atOp "=" then
+        discard advance; skipNL
+        let v ← parseExpr f
+        let v := match v with
+          | .fn d => Expr.fn { d with name := some n.text }
+          | v => v
+        pure (.decl (isKw t "var") n.text ty (some v))
+      else pure (.decl (isKw t "var") n.text ty none)
+    else if isKw t "return" then
+      discard advance; pure (.ret (← parseExpr f))
+    else if isKw t "throw" then
+      discard advance; pure (.throw (← parseExpr f))
+    else if isKw t "break" then
+      discard advance
+      let n ← peek
+      if n.kind == .nl || n.kind == .eof || isOp n ";" || isOp n ")" then pure (.brk none)
+      else pure (.brk (some (← parseExpr f)))
+    else if isKw t "continue" then
+      discard advance; pure .cont
+    else if ["export", "private", "init", "axiom", "type"].any (isKw t ·) then
+      unsupported s!"'{t.text}'"
+    else
+      let lhs ← parseLogic f 0
+      let o ← peek
+      match (if o.kind == .op then compoundOp o.text else none) with
+      | some op =>
+        match lhs with
+        | .var name =>
+          discard advance; skipNL
+          pure (.assign name op (← parseExpr f))
+        | _ => unsupported "assignment to a member"
+      | none => pure lhs
+
+/-- `or` (level 0), `and` (level 1), `|` (level 2), all left-associative. -/
+def parseLogic : Nat → Nat → P Expr
+  | 0, _ => fail "expression nested too deeply"
+  | f + 1, lvl => do
+    if lvl ≥ 3 then parseBin f 0
+    else
+      let lhs ← parseLogic f (lvl + 1)
+      parseLogicRest f lvl lhs
+
+def parseLogicRest : Nat → Nat → Expr → P Expr
+  | 0, _, _ => fail "expression nested too deeply"
+  | f + 1, lvl, lhs => do
+    let t ← peek
+    let isHere := match lvl with
+      | 0 => isKw t "or"
+      | 1 => isKw t "and"
+      | _ => isOp t "|"
+    if isHere then
+      discard advance; skipNL
+      let rhs ← parseLogic f (lvl + 1)
+      let e := match lvl with
+        | 0 => Expr.or lhs rhs
+        | 1 => Expr.and lhs rhs
+        | _ => Expr.binary .bitOr lhs rhs
+      parseLogicRest f lvl e
+    else pure lhs
+
+/-- `nonOrExpr` binary operators by precedence climbing. -/
+def parseBin : Nat → Nat → P Expr
+  | 0, _ => fail "expression nested too deeply"
+  | f + 1, minPrec => do
+    let lhs ← parseUnary f
+    parseBinRest f minPrec lhs
+
+def parseBinRest : Nat → Nat → Expr → P Expr
+  | 0, _, _ => fail "expression nested too deeply"
+  | f + 1, minPrec, lhs => do
+    -- Range operators bind tightest of all binary operators.
+    let t ← peek
+    if (isOp t ".." || isOp t "..<") && 8 ≥ minPrec then
+      discard advance; skipNL
+      let rhs ← parseBin f 9
+      parseBinRest f minPrec (.range lhs rhs (isOp t ".."))
+    else if (isKw t "as" || isKw t "is") then unsupported s!"'{t.text}'"
+    else match ← binOpAt with
+      | some (op, negated, prec, width) =>
+        if prec ≥ minPrec then
+          for _ in [0:width] do discard advance
+          skipNL
+          let rhs ← parseBin f (prec + 1)
+          let e := match op with
+            | some op => Expr.binary op lhs rhs
+            | none => Expr.isIn lhs rhs negated
+          parseBinRest f minPrec e
+        else pure lhs
+      | none => pure lhs
+
+/-- Prefix `-`, `~` (tightest) and `not` (loosest of `nonOrExpr`). -/
+def parseUnary : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    let t ← peek
+    if isOp t "-" then
+      discard advance
+      let n ← peek
+      -- `-2147483648` and `-9223372036854775808L` are literals (`resolvedLiteral`).
+      if n.kind == .int then
+        discard advance
+        parsePostfixRest f (.lit (.int (-(natOfDigits n.text : Int))))
+      else if n.kind == .long then
+        discard advance
+        parsePostfixRest f (.lit (.long (-(natOfDigits n.text : Int))))
+      else pure (.unary .neg (← parseUnary f))
+    else if isOp t "~" then
+      discard advance; pure (.unary .bitNot (← parseUnary f))
+    else if isKw t "not" then
+      discard advance; pure (.unary .not (← parseBin f 0))
+    else
+      let p ← parsePrimary f
+      parsePostfixRest f p
+
+/-- Calls `f(args)`; member selection, `!` and `of` are outside Babble Core. -/
+def parsePostfixRest : Nat → Expr → P Expr
+  | 0, _ => fail "expression nested too deeply"
+  | f + 1, e => do
+    let t ← peek
+    if isOp t "(" then
+      let args ← parseArgs f
+      parsePostfixRest f (.call e args.1 { line := t.line, argTexts := args.2 })
+    else if isOp t "!" then unsupported "non-null assertion '!'"
+    else if isKw t "of" then unsupported "explicit type arguments"
+    else
+      let n ← peekPastNL
+      if isOp n "." || isOp n "?." then unsupported "member selection"
+      else pure e
+
+/-- `callParameters`: positional and named arguments, with their source texts. -/
+def parseArgs : Nat → P (List Arg × List String)
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    expectOp "("
+    skipNL
+    if ← atOp ")" then
+      discard advance; pure ([], [])
+    else parseArgList f [] []
+
+def parseArgList : Nat → List Arg → List String → P (List Arg × List String)
+  | 0, _, _ => fail "too many arguments"
+  | f + 1, acc, texts => do
+    let t ← peek
+    let named := (t.kind == .ident || t.kind == .kw) && isOp (← peekAt 1) ":"
+    let name ← if named then do discard advance; discard advance; pure (some t.text) else pure none
+    if ← atOp "..." then unsupported "spread arguments"
+    let start := (← get).pos
+    let v ← parseExpr f
+    let text ← textBetween start (← get).pos
+    let acc := acc ++ [{ name, value := v }]
+    let texts := texts ++ [text]
+    skipNL
+    if ← atOp "," then
+      discard advance; skipNL
+      parseArgList f acc texts
+    else
+      expectOp ")"
+      pure (acc, texts)
+
+def parsePrimary : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    let t ← peek
+    match t.kind with
+    | .int => discard advance; pure (.lit (.int (natOfDigits t.text)))
+    | .long => discard advance; pure (.lit (.long (natOfDigits t.text)))
+    | .double =>
+      discard advance
+      match Double.parseLiteral t.text with
+      | some d => pure (.lit (.double d))
+      | none => fail s!"bad floating-point literal {t.text}"
+    | .str => discard advance; pure (.lit (.str t.value))
+    | .ident => discard advance; pure (.var t.text)
+    | .op =>
+      if t.text == "(" then parseBlock f
+      else fail s!"unexpected '{t.text}'"
+    | .kw =>
+      match t.text with
+      | "true" => discard advance; pure (.lit (.bool true))
+      | "false" => discard advance; pure (.lit (.bool false))
+      | "null" => discard advance; pure (.lit .null)
+      | "recurse" => discard advance; pure .recurse
+      | "exception" => discard advance; pure (.var "exception")
+      | "if" => parseIf f
+      | "while" =>
+        discard advance
+        let c ← parseExpr f
+        expectKw "then"; skipNL
+        pure (.while c (← parseBlock f))
+      | "for" =>
+        discard advance
+        let n ← advance
+        unless n.kind == .ident || isKw n "io" do fail "expected a loop variable"
+        if ← atOp ":" then
+          discard advance; discard (parseType f)
+        expectKw "in"; skipNL
+        let it ← parseExpr f
+        expectKw "then"; skipNL
+        pure (.forIn n.text it (← parseBlock f))
+      | "forever" | "literally" => discard advance; skipNL; parseBlock f
+      | "try" => parseTry f
+      | "fn" => parseFn f
+      | w => unsupported s!"'{w}'"
+    | .nl => fail "unexpected newline"
+    | .eof => fail "unexpected end of input"
+
+/-- `block`: `( sep? (expression (sep expression)* sep?)? )`, opening a scope. -/
+def parseBlock : Nat → P Expr
+  | 0 => fail "block nested too deeply"
+  | f + 1 => do
+    expectOp "("
+    pushScope
+    discard skipSep
+    let stmts ← parseStmts f []
+    expectOp ")"
+    let decls ← popScope
+    pure (.block decls stmts)
+
+/-- Statements up to `)` or the end of the input. -/
+def parseStmts : Nat → List Expr → P (List Expr)
+  | 0, _ => fail "too many statements"
+  | f + 1, acc => do
+    let t ← peek
+    if isOp t ")" || t.kind == .eof then pure acc
+    else
+      let s ← parseExpr f
+      let sep ← skipSep
+      let t ← peek
+      if sep || isOp t ")" || t.kind == .eof then parseStmts f (acc ++ [s])
+      else fail s!"expected a newline or ';' but found '{t.text}'"
+
+/-- `if test then (...) (else if ... | else (...))?`. -/
+def parseIf : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    expectKw "if"
+    let c ← parseExpr f
+    expectKw "then"; skipNL
+    let thenB ← parseBlock f
+    if isKw (← peekPastNL) "else" then
+      skipNL; discard advance; skipNL
+      if ← atKw "if" then pure (.ite c thenB (some (← parseIf f)))
+      else pure (.ite c thenB (some (← parseBlock f)))
+    else pure (.ite c thenB none)
+
+/-- `try (...) (catch name: T then (...))* (finally (...))?`. -/
+def parseTry : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    expectKw "try"; skipNL
+    let body ← parseBlock f
+    let catches ← parseCatches f []
+    let fin ← if isKw (← peekPastNL) "finally" then do
+        skipNL; discard advance; skipNL
+        some <$> parseBlock f
+      else pure none
+    if catches.isEmpty && fin.isNone then fail "expected 'catch' or 'finally'"
+    pure (.tryCatch body catches fin)
+
+def parseCatches : Nat → List Catch → P (List Catch)
+  | 0, _ => fail "too many catch clauses"
+  | f + 1, acc => do
+    if isKw (← peekPastNL) "catch" then
+      skipNL; discard advance; skipNL
+      let t ← peek
+      let name ← if t.kind == .ident || isKw t "io" then do discard advance; pure (some t.text)
+        else pure none
+      let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+      expectKw "then"; skipNL
+      let handler ← parseBlock f
+      parseCatches f (acc ++ [{ name, ty, handler }])
+    else pure acc
+
+/-- `fn (of T)? effects? (params) (: T)? -> (...)`. -/
+def parseFn : Nat → P Expr
+  | 0 => fail "expression nested too deeply"
+  | f + 1 => do
+    expectKw "fn"
+    if ← atKw "of" then
+      discard advance
+      if ← atOp "(" then skipParens else discard advance
+    for _ in [0:(← read).size] do
+      let t ← peek
+      if effectWords.any (isKw t ·) then discard advance else break
+    if ← atKw "calling" then
+      discard advance
+      if ← atOp "(" then skipParens else discard advance
+    expectOp "("; skipNL
+    let params ← if ← atOp ")" then pure [] else parseParams f []
+    expectOp ")"
+    let ret ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+    expectOp "->"; skipNL
+    let body ← parseBlock f
+    pure (.fn { name := none, params, ret, body })
+
+def parseParams : Nat → List Param → P (List Param)
+  | 0, _ => fail "too many parameters"
+  | f + 1, acc => do
+    if ← atOp "..." then unsupported "keyword-only parameters"
+    if ← atKw "var" then discard advance
+    let n ← advance
+    unless n.kind == .ident || isKw n "io" do fail "expected a parameter name"
+    let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+    if (← atOp "...") || (← atOp "?...") then unsupported "variadic parameters"
+    let dflt ← if ← atOp "=" then do discard advance; skipNL; some <$> parseExpr f else pure none
+    let acc := acc ++ [{ name := n.text, ty, default := dflt }]
+    skipNL
+    if ← atOp "," then
+      discard advance; skipNL
+      parseParams f acc
+    else pure acc
+
+end
+
+end Parse
+
+/-- Parse a Babble Core program: the file is a block whose declarations are hoisted. -/
+def parseProgram (src : String) : Except String Expr := do
+  let toks ← lex src
+  let fuel := 64 * (toks.size + 1)
+  let prog : P Expr := do
+    discard Parse.skipSep
+    let stmts ← Parse.parseStmts fuel []
+    let t ← Parse.peek
+    unless t.kind == .eof do Parse.fail s!"unexpected '{t.text}'"
+    let decls ← Parse.popScope
+    pure (.block decls stmts)
+  let (e, _) ← (prog.run toks).run {}
+  pure e
+
+end BabbleFormal.Core

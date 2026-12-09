@@ -1,0 +1,49 @@
+;; Small complete programs.
+def gcd = fn (a: int, b: int): int -> ( if b == 0 then ( a ) else ( gcd(b, a mod b) ) )
+println("gcd ", gcd(1071, 462), " ", gcd(17, 5))
+def isPrime = fn (n: int): bool -> (
+    if n < 2 then ( return false )
+    var d = 2
+    while d * d <= n then (
+        if n mod d == 0 then ( return false )
+        d += 1
+    )
+    true
+)
+var primes = ""
+for i in 0..50 then ( if isPrime(i) then ( primes += "" + i + " " ) )
+println(primes)
+def collatz = fn (start: long): int -> (
+    var n = start
+    var steps = 0
+    while n != 1 then (
+        n = if n mod 2 == 0 then ( n // 2 ) else ( 3 * n + 1 )
+        steps += 1
+    )
+    steps
+)
+println("collatz ", collatz(27L), " ", collatz(837799L))
+for i in 1..15 then (
+    println(if i mod 15 == 0 then ( "FizzBuzz" ) else if i mod 3 == 0 then ( "Fizz" ) else if i mod 5 == 0 then ( "Buzz" ) else ( "" + i ))
+)
+def fibL = fn (n: int): long -> (
+    var a = 0L
+    var b = 1L
+    for i in 0..<n then (
+        def t = a + b
+        a = b
+        b = t
+    )
+    a
+)
+println("fib(90) ", fibL(90), " fib(93) wraps ", fibL(93))
+def power = fn (base: double, e: int): double -> (
+    if e == 0 then ( 1.0 ) else if e mod 2 == 0 then ( def h = recurse(base, e // 2); h * h ) else ( base * recurse(base, e - 1) )
+)
+println(power(2.0, 10), " ", power(1.5, 3), " ", power(10.0, 22), " ", power(10.0, 23))
+def sqrt = fn (x: double): double -> (
+    var g = x / 2
+    for i in 0..<30 then ( g = (g + x / g) / 2 )
+    g
+)
+println(sqrt(2.0), " ", sqrt(144.0))

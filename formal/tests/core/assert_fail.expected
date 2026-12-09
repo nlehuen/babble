@@ -1,0 +1,2 @@
+first assert passed
+#error: Assertion failed at line 5: x(1)+1==3
