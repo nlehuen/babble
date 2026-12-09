@@ -106,6 +106,11 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.unique_outside_freeze_rejected
 #print axioms BabbleFormal.Featherweight.unique_in_cell_rejected
 #print axioms BabbleFormal.Featherweight.write_to_frozen_rejected
+#print axioms BabbleFormal.Featherweight.Steps.frame
+#print axioms BabbleFormal.Featherweight.heap_frame_non_interference
+#print axioms BabbleFormal.Featherweight.const_closure_non_interference
+#print axioms BabbleFormal.Featherweight.bumper_writes
+#print axioms BabbleFormal.Featherweight.bumper_non_interference
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in
