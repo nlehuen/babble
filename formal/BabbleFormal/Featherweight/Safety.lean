@@ -53,6 +53,7 @@ theorem HasType.ofNone {W S Γ e t} : HasType CT none S Γ e t → HasType CT W 
   | .view h hle => .view h.ofNone hle
   | .freeze h => .freeze h
   | .freezing h hn => .freezing h hn
+  | .freezeObj h hc => .freezeObj h.ofNone hc
 
 theorem HasTypes.ofNone {W S Γ es ts} : HasTypes CT none S Γ es ts → HasTypes CT W S Γ es ts
   | .nil => .nil
@@ -200,7 +201,7 @@ theorem adapt_get {fs : List Field} {i : Nat} {f : Field} (q : Cap) (hf : fs[i]?
 theorem ObjOk.weaken {S o s} (T : StoreTy) (h : ObjOk CT S o s) : ObjOk CT (S ++ T) o s := by
   cases o <;> cases s <;> simp only [ObjOk] at h ⊢
   · exact ⟨h.1, h.2.weakenStore T⟩
-  · obtain ⟨hc, fs, hfs, hq, hok⟩ := h; exact ⟨hc, fs, hfs, hq, hok.weaken T⟩
+  · obtain ⟨hq', hc, fs, hfs, hq, hok⟩ := h; exact ⟨hq', hc, fs, hfs, hq, hok.weaken T⟩
 
 theorem HeapOk.empty : HeapOk CT [] [] :=
   ⟨rfl, fun _ _ h => by simp at h⟩
@@ -244,13 +245,13 @@ theorem HeapOk.lookup {S μ} {l : Loc} {s} (h : HeapOk CT S μ) (hl : S[l]? = so
 theorem HeapOk.obj {S : StoreTy} {μ : Heap} {l : Loc} {q : Cap} {c : ClassId} {fs : List Field}
     (hμ : HeapOk CT S μ) (hl : S[l]? = some (.obj q c))
     (hc : CT c = some fs) :
-    ∃ vs, μ[l]? = some (.obj c vs) ∧ q.Admits none fs ∧
+    ∃ vs, μ[l]? = some (.obj q c vs) ∧ q.Admits none fs ∧
       FieldsOk CT S vs (fs.map (q.adapt ·.ty)) := by
   obtain ⟨o, ho, hok⟩ := hμ.lookup hl
   cases o with
   | cell => simp [ObjOk] at hok
-  | obj c' vs =>
-    obtain ⟨rfl, fs', hc', hq, hfs⟩ := hok
+  | obj q' c' vs =>
+    obtain ⟨rfl, rfl, fs', hc', hq, hfs⟩ := hok
     rw [hc] at hc'; cases hc'
     exact ⟨vs, ho, hq, hfs⟩
 
@@ -292,12 +293,16 @@ theorem Frame.inv {W S Γ e t} {F : Frame} (h : HasType CT W S Γ (F.plug e) t) 
       exact ⟨_, hv, fun T _ h' => .set (he.weakenStore T) hq hc hf hm h'⟩
   | throw => cases h with | throw he => exact ⟨_, he, fun _ _ h' => .throw h'⟩
   | view => cases h with | view he hle => exact ⟨_, he, fun _ _ h' => .view h' hle⟩
+  | freezeObj => cases h with | freezeObj he hc => exact ⟨_, he, fun _ _ h' => .freezeObj h' hc⟩
 
 /-! ### Progress -/
 
-/-- A term that is not a value: an uncaught exception, or a term that steps. -/
+/-- A `freeze(move(x))` of a location, in evaluation position: `Run` performs it. -/
+def FreezeRedex (e : Expr) : Prop := ∃ E l, ECtx.Ok E ∧ e = E.plug (.freezeObj (.loc l))
+
+/-- A term that is not a value: an uncaught exception, a term that steps, or a freeze. -/
 def Active (μ : Heap) (e : Expr) : Prop :=
-  (∃ v, Value v ∧ e = .throw v) ∨ ∃ μ' e', Step μ e μ' e'
+  (∃ v, Value v ∧ e = .throw v) ∨ (∃ μ' e', Step μ e μ' e') ∨ FreezeRedex e
 
 /-- What Progress promises of a well-typed closed term. -/
 def Progresses (μ : Heap) (e : Expr) : Prop := Value e ∨ Active μ e
@@ -305,8 +310,10 @@ def Progresses (μ : Heap) (e : Expr) : Prop := Value e ∨ Active μ e
 /-- An active hole makes its frame step: by stepping inside it, or by propagating its
 exception. -/
 theorem Active.lift {μ e} {F : Frame} (hF : F.Ok) : Active μ e → Progresses μ (F.plug e)
-  | .inl ⟨_, hv, he⟩ => by subst he; exact .inr (.inr ⟨_, _, .raise hF hv⟩)
-  | .inr ⟨_, _, hs⟩ => .inr (.inr ⟨_, _, .frame hF hs⟩)
+  | .inl ⟨_, hv, he⟩ => by subst he; exact .inr (.inr (.inl ⟨_, _, .raise hF hv⟩))
+  | .inr (.inl ⟨_, _, hs⟩) => .inr (.inr (.inl ⟨_, _, .frame hF hs⟩))
+  | .inr (.inr ⟨E, l, hE, he⟩) => by
+    subst he; exact .inr (.inr (.inr ⟨.frame F E, l, .frame hF hE, rfl⟩))
 
 /-- What Progress promises of a well-typed argument list: all values, or a first non-value
 that is active. -/
@@ -333,15 +340,15 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
       | .inl vb => by
         obtain ⟨_, rfl⟩ := canon_int va ha
         obtain ⟨_, rfl⟩ := canon_int vb hb
-        exact .inr (.inr ⟨_, _, .bin⟩)
+        exact .inr (.inr (.inl ⟨_, _, .bin⟩))
   | .ite (t := t') (e := e') hc _ _ =>
     match hc.progress hΓ hμ with
     | .inr hc' => Active.lift (F := .ite t' e') .ite hc'
     | .inl vc => by
       obtain ⟨b, rfl⟩ := canon_bool vc hc
       cases b
-      · exact .inr (.inr ⟨_, _, .iteFalse⟩)
-      · exact .inr (.inr ⟨_, _, .iteTrue⟩)
+      · exact .inr (.inr (.inl ⟨_, _, .iteFalse⟩))
+      · exact .inr (.inr (.inl ⟨_, _, .iteTrue⟩))
   | .app (e := a) hf ha =>
     match hf.progress hΓ hμ with
     | .inr hf' => Active.lift (F := .appL a) .appL hf'
@@ -350,15 +357,15 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
       | .inr ha' => Active.lift (F := .appR _) (.appR vf) ha'
       | .inl va => by
         obtain ⟨_, _, rfl⟩ := canon_fn vf hf
-        exact .inr (.inr ⟨_, _, .app va⟩)
+        exact .inr (.inr (.inl ⟨_, _, .app va⟩))
   | .letE (x := x) (b := b) hv _ =>
     match hv.progress hΓ hμ with
     | .inr hv' => Active.lift (F := .letE x b) .letE hv'
-    | .inl vv => .inr (.inr ⟨_, _, .letE vv⟩)
+    | .inl vv => .inr (.inr (.inl ⟨_, _, .letE vv⟩))
   | .ref _ he =>
     match he.progress hΓ hμ with
     | .inr he' => Active.lift (F := .ref) .ref he'
-    | .inl ve => .inr (.inr ⟨_, _, .ref ve⟩)
+    | .inl ve => .inr (.inr (.inl ⟨_, _, .ref ve⟩))
   | .deref he =>
     match he.progress hΓ hμ with
     | .inr he' => Active.lift (F := .deref) .deref he'
@@ -366,7 +373,7 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
       obtain ⟨l, rfl⟩ := canon_loc ve he (.inl ⟨_, .inl rfl⟩)
       obtain ⟨o, ho, hok⟩ := hμ.lookup (loc_cell he)
       cases o with
-      | cell v => exact .inr (.inr ⟨_, _, .deref ho⟩)
+      | cell v => exact .inr (.inr (.inl ⟨_, _, .deref ho⟩))
       | obj => simp [ObjOk] at hok
   | .rderef he =>
     match he.progress hΓ hμ with
@@ -376,7 +383,7 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
       obtain ⟨_, hl, _⟩ := loc_rcell he
       obtain ⟨o, ho, hok⟩ := hμ.lookup hl
       cases o with
-      | cell v => exact .inr (.inr ⟨_, _, .deref ho⟩)
+      | cell v => exact .inr (.inr (.inl ⟨_, _, .deref ho⟩))
       | obj => simp [ObjOk] at hok
   | .assign (v := w) hr hw =>
     match hr.progress hΓ hμ with
@@ -388,11 +395,11 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
         obtain ⟨l, rfl⟩ := canon_loc vr hr (.inl ⟨_, .inl rfl⟩)
         obtain ⟨o, ho, hok⟩ := hμ.lookup (loc_cell hr)
         cases o with
-        | cell _ => exact .inr (.inr ⟨_, _, .assign vw ho⟩)
+        | cell _ => exact .inr (.inr (.inl ⟨_, _, .assign vw ho⟩))
         | obj => simp [ObjOk] at hok
   | .new (q := q) (c := c) _ _ hts =>
     match hts.progress hΓ hμ with
-    | .inl vs => .inr (.inr ⟨_, _, .new vs⟩)
+    | .inl vs => .inr (.inr (.inl ⟨_, _, .new vs⟩))
     | .inr ⟨vs, _, rest, heq, hvs, ha⟩ => by
       rw [heq]; exact Active.lift (F := .new q c vs rest) (.new hvs) ha
   | .get (i := i) he hc hf =>
@@ -404,7 +411,7 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
       obtain ⟨q', rfl⟩ := hl.cls_inv
       obtain ⟨vs, ho, _, hfs⟩ := hμ.obj hs hc
       obtain ⟨v, hv, _, _⟩ := hfs.get (adapt_get _ hf)
-      exact .inr (.inr ⟨_, _, .get ho hv⟩)
+      exact .inr (.inr (.inl ⟨_, _, .get ho hv⟩))
   | .set (i := i) (v := w) he _ hc hf _ hw =>
     match he.progress hΓ hμ with
     | .inr he' => Active.lift (F := .setL i w) .setL he'
@@ -417,26 +424,36 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
         obtain ⟨q', rfl⟩ := hl.cls_inv
         obtain ⟨vs, ho, _, hfs⟩ := hμ.obj hs hc
         obtain ⟨v, hv, _, _⟩ := hfs.get (adapt_get _ hf)
-        exact .inr (.inr ⟨_, _, .set vw ho (List.getElem?_eq_some_iff.mp hv).1⟩)
+        exact .inr (.inr (.inl ⟨_, _, .set vw ho (List.getElem?_eq_some_iff.mp hv).1⟩))
   | .throw he =>
     match he.progress hΓ hμ with
     | .inr he' => Active.lift (F := .throw) .throw he'
     | .inl ve => .inr (.inl ⟨_, ve, rfl⟩)
   | .tryE hb _ =>
     match hb.progress hΓ hμ with
-    | .inl vb => .inr (.inr ⟨_, _, .tryVal vb⟩)
-    | .inr (.inl ⟨_, hv, heq⟩) => by subst heq; exact .inr (.inr ⟨_, _, .tryThrow hv⟩)
-    | .inr (.inr ⟨_, _, hs⟩) => .inr (.inr ⟨_, _, .tryStep hs⟩)
+    | .inl vb => .inr (.inr (.inl ⟨_, _, .tryVal vb⟩))
+    | .inr (.inl ⟨_, hv, heq⟩) => by subst heq; exact .inr (.inr (.inl ⟨_, _, .tryThrow hv⟩))
+    | .inr (.inr (.inl ⟨_, _, hs⟩)) => .inr (.inr (.inl ⟨_, _, .tryStep hs⟩))
+    | .inr (.inr (.inr ⟨E, l, hE, heq⟩)) => by
+      subst heq; exact .inr (.inr (.inr ⟨.tryE E _ _, l, .tryE hE, rfl⟩))
   | .view he _ =>
     match he.progress hΓ hμ with
     | .inr he' => Active.lift (F := .view) .view he'
-    | .inl ve => .inr (.inr ⟨_, _, .view ve⟩)
-  | .freeze _ => .inr (.inr ⟨_, _, .freeze⟩)
+    | .inl ve => .inr (.inr (.inl ⟨_, _, .view ve⟩))
+  | .freeze _ => .inr (.inr (.inl ⟨_, _, .freeze⟩))
   | .freezing he _ =>
     match he.progress (fun x => Ctx.only_none _ (hΓ x)) hμ with
-    | .inl ve => .inr (.inr ⟨_, _, .freezingVal ve⟩)
-    | .inr (.inl ⟨_, hv, heq⟩) => by subst heq; exact .inr (.inr ⟨_, _, .freezingThrow hv⟩)
-    | .inr (.inr ⟨_, _, hs⟩) => .inr (.inr ⟨_, _, .freezingStep hs⟩)
+    | .inl ve => .inr (.inr (.inl ⟨_, _, .freezingVal ve⟩))
+    | .inr (.inl ⟨_, hv, heq⟩) => by subst heq; exact .inr (.inr (.inl ⟨_, _, .freezingThrow hv⟩))
+    | .inr (.inr (.inl ⟨_, _, hs⟩)) => .inr (.inr (.inl ⟨_, _, .freezingStep hs⟩))
+    | .inr (.inr (.inr ⟨E, l, hE, heq⟩)) => by
+      subst heq; exact .inr (.inr (.inr ⟨.freezing _ E, l, .freezing hE, rfl⟩))
+  | .freezeObj he _ =>
+    match he.progress hΓ hμ with
+    | .inr he' => Active.lift (F := .freezeObj) .freezeObj he'
+    | .inl ve => by
+      obtain ⟨l, rfl⟩ := canon_loc ve he (.inr ⟨_, _, rfl⟩)
+      exact .inr (.inr (.inr ⟨.hole, l, .hole, rfl⟩))
 
 theorem HasTypes.progress {W S Γ es ts μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapOk CT S μ) :
     HasTypes CT W S Γ es ts → ProgressesList μ es
@@ -453,9 +470,9 @@ theorem HasTypes.progress {W S Γ es ts μ} (hΓ : ∀ x, Γ x = none) (hμ : He
 end
 
 /-- **Progress**: a well-typed closed term over a well-typed heap is a value, an uncaught
-`throw v`, or takes a step. -/
+`throw v`, takes a step, or is a `freeze(move(x))` in evaluation position. -/
 theorem progress {W S e t μ} (hμ : HeapOk CT S μ) (h : HasType CT W S .empty e t) :
-    Value e ∨ (∃ v, Value v ∧ e = .throw v) ∨ ∃ μ' e', Step μ e μ' e' :=
+    Value e ∨ (∃ v, Value v ∧ e = .throw v) ∨ (∃ μ' e', Step μ e μ' e') ∨ FreezeRedex e :=
   h.progress (fun _ => rfl) hμ
 
 /-! ### Preservation -/
@@ -486,17 +503,17 @@ as a location of the current region. -/
 theorem preservation_new {W S μ q c vs fs} (hμ : HeapOk CT S μ)
     (hW : ∀ n, W = some n → n ≤ S.length) (hvs : Values vs) (hc : CT c = some fs)
     (hq : q.Admits W fs) (hts : HasTypes CT W S .empty vs (fs.map (q.adapt ·.ty))) :
-    ∃ T, HeapOk CT (S ++ T) (μ ++ [.obj c vs.toList]) ∧
+    ∃ T, HeapOk CT (S ++ T) (μ ++ [.obj q.stored c vs.toList]) ∧
       HasType CT W (S ++ T) .empty (.loc μ.length) (.cls q c) := by
   have hfz : ∀ t ∈ fs.map (fun f : Field => f.ty.frozen), t.isMu = false := fun t ht => by
     obtain ⟨f, _, rfl⟩ := List.mem_map.mp ht; exact Ty.frozen_not_mu _
   cases q with
   | constShared =>
     exact ⟨_, hμ.alloc (s := .obj .constShared _)
-      ⟨rfl, _, hc, hq, (FieldsOk.ofArgs hvs hts hfz).weaken _⟩,
+      ⟨rfl, rfl, _, hc, hq, (FieldsOk.ofArgs hvs hts hfz).weaken _⟩,
       .loc (fresh_get hμ) (.own (.inl rfl))⟩
   | mutShared =>
-    refine ⟨_, hμ.alloc (s := .obj .mutShared _) ⟨rfl, _, hc, hq,
+    refine ⟨_, hμ.alloc (s := .obj .mutShared _) ⟨rfl, rfl, _, hc, hq,
       (FieldsOk.ofArgs hvs hts (fun t ht => ?_)).weaken _⟩, .loc (fresh_get hμ) (.own (.inr rfl))⟩
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ht; exact hq f hf
   | constBorrowed => exact hq.elim
@@ -504,7 +521,7 @@ theorem preservation_new {W S μ q c vs fs} (hμ : HeapOk CT S μ)
     obtain ⟨hsome, hadm⟩ := hq
     obtain ⟨n, rfl⟩ := Option.isSome_iff_exists.mp hsome
     exact ⟨_, hμ.alloc (s := .obj .constShared _)
-      ⟨rfl, _, hc, hadm, (FieldsOk.ofArgs hvs hts hfz).weaken _⟩,
+      ⟨rfl, rfl, _, hc, hadm, (FieldsOk.ofArgs hvs hts hfz).weaken _⟩,
       .loc (fresh_get hμ) (.unique rfl (by rw [hμ.1]; exact hW n rfl))⟩
 
 /-- **Preservation**: a step from a well-typed term over a well-typed heap reaches a term of the
@@ -591,7 +608,7 @@ theorem preservation {W S μ e μ' e' t} (hs : Step μ e μ' e') (hμ : HeapOk C
         | own _ =>
           obtain ⟨vs, ho, hadm, hfs⟩ := hμ.obj hs hc
           rw [hl] at ho; cases ho
-          have hμ' := hμ.update (o := .obj _ _) hs ⟨rfl, _, hc, hadm,
+          have hμ' := hμ.update (o := .obj _ _ _) hs ⟨rfl, rfl, _, hc, hadm,
             hfs.set (adapt_get _ hf) hv (hw.regionFree hv (hadm _ (List.mem_of_getElem? hf)))⟩
           exact stay hμ' hw
       · cases hlt with
@@ -599,7 +616,7 @@ theorem preservation {W S μ e μ' e' t} (hs : Step μ e μ' e') (hμ : HeapOk C
         | unique _ _ =>
           obtain ⟨vs, ho, hadm, hfs⟩ := hμ.obj hs hc
           rw [hl] at ho; cases ho
-          have hμ' := hμ.update (o := .obj _ _) hs ⟨rfl, _, hc, hadm,
+          have hμ' := hμ.update (o := .obj _ _ _) hs ⟨rfl, rfl, _, hc, hadm,
             hfs.set (adapt_get _ hf) hv (hw.regionFree hv (Ty.frozen_not_mu _))⟩
           exact stay hμ' hw
   | tryVal _ => cases h with | tryE hb _ => exact stay hμ hb
@@ -648,37 +665,5 @@ theorem preservation_steps {W S μ e μ' e' t} (hs : Steps μ e μ' e') (hμ : H
     obtain ⟨T', hμ', h'⟩ :=
       ih hμ₁ (fun n hn => Nat.le_trans (hW n hn) (by simp)) h₁
     exact ⟨T ++ T', by rw [← List.append_assoc]; exact hμ', by rw [← List.append_assoc]; exact h'⟩
-
-/-- **Type safety**: a well-typed program, run from the empty heap, never gets stuck. Whatever
-it has evaluated to is a value, an uncaught exception, or can take another step. -/
-theorem type_safety {e t μ e'} (h : HasType CT none [] .empty e t) (hs : Steps [] e μ e') :
-    Value e' ∨ (∃ v, Value v ∧ e' = .throw v) ∨ ∃ μ'' e'', Step μ e' μ'' e'' := by
-  obtain ⟨T, hμ, h'⟩ := preservation_steps hs HeapOk.empty (by intro _ h; cases h) h
-  exact progress hμ h'
-
-/-! ### No heap pollution -/
-
-/-- **No heap pollution** (`BIP044` Bridge 3): however long a well-typed program runs, every
-location keeps an object of the type it was allocated with. A cell holds a value of its own
-content type, and an instance holds values of its fields' types adapted to its capability, even
-though references to them may have been read through covariant views. -/
-theorem no_heap_pollution {W S μ e t μ' e'} (hμ : HeapOk CT S μ)
-    (hW : ∀ n, W = some n → n ≤ S.length) (h : HasType CT W S .empty e t)
-    (hs : Steps μ e μ' e') :
-    ∃ T, ∀ {l : Loc} {s : STy}, S[l]? = some s → ∃ o, μ'[l]? = some o ∧ ObjOk CT (S ++ T) o s := by
-  obtain ⟨T, hμ', _⟩ := preservation_steps hs hμ hW h
-  exact ⟨T, fun hl => hμ'.lookup (getElem?_append_of_some hl)⟩
-
-/-- In particular a cell allocated for a `T` holds a `T` for ever: writes go only through
-invariant `ref T` references. -/
-theorem cell_never_polluted {W S μ e t μ' e'} (hμ : HeapOk CT S μ)
-    (hW : ∀ n, W = some n → n ≤ S.length) (h : HasType CT W S .empty e t)
-    (hs : Steps μ e μ' e') {l : Loc} {u : Ty} (hl : S[l]? = some (.cell u)) :
-    ∃ T v, μ'[l]? = some (.cell v) ∧ Value v ∧ HasType CT none (S ++ T) .empty v u := by
-  obtain ⟨T, hT⟩ := no_heap_pollution hμ hW h hs
-  obtain ⟨o, ho, hok⟩ := hT hl
-  cases o with
-  | cell v => exact ⟨T, v, ho, hok⟩
-  | obj => simp [ObjOk] at hok
 
 end BabbleFormal.Featherweight

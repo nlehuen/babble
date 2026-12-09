@@ -189,6 +189,36 @@ inductive LocTy (W : Option Loc) (l : Loc) : STy → Ty → Prop where
   | borrow : LocTy W l (.obj q c) (.cls .constBorrowed c)
   | unique : W = some n → n ≤ l → LocTy W l (.obj .constShared c) (.cls .mutUnique c)
 
+/-- What a field of a class whose instances `freeze` may freeze in place can hold, given the
+classes `C` that may be frozen: scalars, `const shared` closures and references, and references
+to instances of `C` (`BIP053` §4.5). A cell or a closure that is not `const shared` cannot be
+frozen. -/
+def Ty.FreezesIn (C : ClassId → Prop) : Ty → Prop
+  | .int => True
+  | .bool => True
+  | .exn => True
+  | .fn .constShared _ _ => True
+  | .cls .constShared _ => True
+  | .cls .mutShared c => C c
+  | .cls .constBorrowed c => C c
+  | _ => False
+
+/-- The instances of `c` may be frozen in place: `c` is in a set of classes whose fields all
+freeze within the set (a greatest fixpoint, so recursive classes qualify). -/
+def Freezable (CT : ClassTable) (c : ClassId) : Prop :=
+  ∃ C : ClassId → Prop, C c ∧ ∀ c', C c' → ∃ fs, CT c' = some fs ∧ ∀ f ∈ fs, f.ty.FreezesIn C
+
+theorem Ty.FreezesIn.frozen_imm {C : ClassId → Prop} {t : Ty} (h : t.FreezesIn C) :
+    t.frozen.Imm := by
+  cases t with
+  | int => exact .int
+  | bool => exact .bool
+  | exn => exact .exn
+  | fn q a r => cases q <;> first | exact .fn | exact h.elim
+  | cls q c => exact .cls
+  | ref => exact h.elim
+  | rref => exact h.elim
+
 mutual
 
 /-- `W; S; Γ ⊢ e : T`. -/
@@ -241,6 +271,9 @@ inductive HasType (CT : ClassTable) : Option Loc → StoreTy → Ctx → Expr �
       HasType CT W S Γ (.freeze e) (.cls .constShared c)
   | freezing : HasType CT (some n) S Γ.noMu e (.cls .mutUnique c) → n ≤ S.length →
       HasType CT W S Γ (.freezing n e) (.cls .constShared c)
+  /-- `freeze(move(x))` on a `mut shared` instance of a class that may be frozen in place. -/
+  | freezeObj : HasType CT W S Γ e (.cls .mutShared c) → Freezable CT c →
+      HasType CT W S Γ (.freezeObj e) (.cls .constShared c)
 
 inductive HasTypes (CT : ClassTable) : Option Loc → StoreTy → Ctx → Exprs → List Ty → Prop where
   | nil : HasTypes CT W S Γ .nil []
@@ -260,8 +293,9 @@ holds a value of each field's type adapted to its capability, and is of a class 
 capability. -/
 def ObjOk (CT : ClassTable) (S : StoreTy) : HObj → STy → Prop
   | .cell v, .cell t => Value v ∧ HasType CT none S .empty v t
-  | .obj c vs, .obj q c' =>
-    c = c' ∧ ∃ fs, CT c = some fs ∧ q.Admits none fs ∧ FieldsOk CT S vs (fs.map (q.adapt ·.ty))
+  | .obj q c vs, .obj q' c' =>
+    q = q' ∧ c = c' ∧ ∃ fs, CT c = some fs ∧ q.Admits none fs ∧
+      FieldsOk CT S vs (fs.map (q.adapt ·.ty))
   | _, _ => False
 
 /-- `S ⊢ μ`: the heap has a typed object at every location the store typing knows. -/
@@ -304,6 +338,7 @@ theorem HasType.weakenStore {CT W S Γ e t} (T : StoreTy) :
   | .view h hle => .view (h.weakenStore T) hle
   | .freeze h => .freeze (fun n => (h n).weakenStore T)
   | .freezing h hn => .freezing (h.weakenStore T) (Nat.le_trans hn (by simp))
+  | .freezeObj h hc => .freezeObj (h.weakenStore T) hc
 
 theorem HasTypes.weakenStore {CT W S Γ es ts} (T : StoreTy) :
     HasTypes CT W S Γ es ts → HasTypes CT W (S ++ T) Γ es ts
@@ -341,11 +376,67 @@ theorem HasType.weakenCtx {CT W S Γ e t} {Γ' : Ctx} (hs : Γ.Sub Γ') :
   | .view h hle => .view (h.weakenCtx hs) hle
   | .freeze h => .freeze (fun n => (h n).weakenCtx (hs.only _))
   | .freezing h hn => .freezing (h.weakenCtx (hs.only _)) hn
+  | .freezeObj h hc => .freezeObj (h.weakenCtx hs) hc
 
 theorem HasTypes.weakenCtx {CT W S Γ es ts} {Γ' : Ctx} (hs : Γ.Sub Γ') :
     HasTypes CT W S Γ es ts → HasTypes CT W S Γ' es ts
   | .nil => .nil
   | .cons h hts => .cons (h.weakenCtx hs) (hts.weakenCtx hs)
+
+end
+
+/-! ### Changing the store typing -/
+
+mutual
+
+/-- A term keeps its type under any store typing that agrees on the locations it mentions and
+is no shorter. -/
+theorem HasType.retype {CT W S Γ e t} {S' : StoreTy} (hlen : S.length ≤ S'.length) :
+    HasType CT W S Γ e t → (∀ l ∈ e.locs, S'[l]? = S[l]?) → HasType CT W S' Γ e t
+  | .var h, _ => .var h
+  | .int, _ => .int
+  | .bool, _ => .bool
+  | .exn, _ => .exn
+  | .loc h hl, ha => .loc (by rw [ha _ (by simp [Expr.locs])]; exact h) hl
+  | .bin ha hb, hg => .bin (ha.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (hb.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .ite hc ht he, hg => .ite (hc.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (ht.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (he.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .lamMut hq ha hf hb, hg =>
+    .lamMut hq ha hf (hb.retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .lamConst ha hf hl hb, hg =>
+    .lamConst ha hf (fun l h => by
+        obtain ⟨c, hc⟩ := hl l h; exact ⟨c, by rw [hg l (by simpa [Expr.locs])]; exact hc⟩)
+      (hb.retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .app hf ha, hg => .app (hf.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (ha.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .letE hv hb, hg => .letE (hv.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (hb.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .ref hm h, hg => .ref hm (h.retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .deref h, hg => .deref (h.retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .rderef h, hg => .rderef (h.retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .assign hr hv, hg => .assign (hr.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (hv.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .new hc hq hs, hg => .new hc hq (hs.retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .get h hc hf, hg => .get (h.retype hlen (fun l h => hg l (by simpa [Expr.locs]))) hc hf
+  | .set h hq hc hf hm hv, hg =>
+    .set (h.retype hlen (fun l h => hg l (by simp [Expr.locs, h]))) hq hc hf hm
+      (hv.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .throw h, hg => .throw (h.retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .tryE hb hh, hg => .tryE (hb.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (hh.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .view h hle, hg => .view (h.retype hlen (fun l h => hg l (by simpa [Expr.locs]))) hle
+  | .freeze h, hg => .freeze (fun n => (h n).retype hlen (fun l h => hg l (by simpa [Expr.locs])))
+  | .freezing h hn, hg =>
+    .freezing (h.retype hlen (fun l h => hg l (by simpa [Expr.locs]))) (Nat.le_trans hn hlen)
+  | .freezeObj h hc, hg => .freezeObj (h.retype hlen (fun l h => hg l (by simpa [Expr.locs]))) hc
+
+theorem HasTypes.retype {CT W S Γ es ts} {S' : StoreTy} (hlen : S.length ≤ S'.length) :
+    HasTypes CT W S Γ es ts → (∀ l ∈ es.locs, S'[l]? = S[l]?) → HasTypes CT W S' Γ es ts
+  | .nil, _ => .nil
+  | .cons h hs, hg => .cons (h.retype hlen (fun l h => hg l (by simp [Exprs.locs, h])))
+      (hs.retype hlen (fun l h => hg l (by simp [Exprs.locs, h])))
 
 end
 
@@ -453,7 +544,9 @@ theorem HasType.le {W S Γ v t t'} (hv : Value v) (h : HasType CT W S Γ v t) (h
     | _ => cases h
   | rcell hle =>
     cases hv with
-    | loc => cases h with | loc hs hl => cases hl with | rcell h0 => exact .loc hs (.rcell (h0.trans hle))
+    | loc =>
+      cases h with
+      | loc hs hl => cases hl with | rcell h0 => exact .loc hs (.rcell (h0.trans hle))
     | _ => cases h
   | fn =>
     cases hv with
@@ -518,6 +611,8 @@ theorem Expr.locs_subst : ∀ (e : Expr) {x : String} {v : Expr} {l : Loc},
     have := @Expr.locs_subst e x v l; simp only [Expr.subst, Expr.locs]; grind
   | .freezing _ e, x, v, l => by
     have := @Expr.locs_subst e x v l; simp only [Expr.subst, Expr.locs]; grind
+  | .freezeObj e, x, v, l => by
+    have := @Expr.locs_subst e x v l; simp only [Expr.subst, Expr.locs]; grind
 
 theorem Exprs.locs_subst : ∀ (es : Exprs) {x : String} {v : Expr} {l : Loc},
     l ∈ (es.subst x v).locs → l ∈ es.locs ∨ l ∈ v.locs
@@ -580,6 +675,8 @@ theorem Expr.freezes_subst : ∀ (e : Expr) {x : String} {v : Expr} {n : Loc},
   | .freezing _ e, x, v, n => by
     have := @Expr.freezes_subst e x v n
     simp only [Expr.subst, Expr.freezes, List.mem_cons]; grind
+  | .freezeObj e, x, v, n => by
+    have := @Expr.freezes_subst e x v n; simp only [Expr.subst, Expr.freezes]; grind
 
 theorem Exprs.freezes_subst : ∀ (es : Exprs) {x : String} {v : Expr} {n : Loc},
     n ∈ (es.subst x v).freezes → n ∈ es.freezes ∨ n ∈ v.freezes
@@ -642,6 +739,7 @@ theorem HasType.absent {W S Γ e t} {x : String} {v : Expr} :
   | .freeze h, hx => by
     simp only [Expr.subst, (h 0).absent (Ctx.only_none _ hx)]
   | .freezing h _, hx => by simp only [Expr.subst, h.absent (Ctx.only_none _ hx)]
+  | .freezeObj h _, hx => by simp only [Expr.subst, h.absent hx]
 
 theorem HasTypes.absent {W S Γ es ts} {x : String} {v : Expr} :
     HasTypes CT W S Γ es ts → Γ x = none → es.subst x v = es
@@ -744,6 +842,7 @@ theorem HasType.subst {W S Γ e t} {Γ0 : Ctx} {x : String} {u : Ty} {v : Expr} 
       obtain ⟨hx, hsub⟩ := hb.only_drop (p := fun t : Ty => !t.isMu) hp
       rw [h.absent hx]
       exact .freezing (h.weakenCtx hsub) hn
+  | .freezeObj h hc, hb, hval, hv => .freezeObj (h.subst hb hval hv) hc
 
 theorem HasTypes.subst {W S Γ es ts} {Γ0 : Ctx} {x : String} {u : Ty} {v : Expr} :
     HasTypes CT W S Γ es ts → Γ.Binds Γ0 x u → Value v → HasType CT W S .empty v u →
