@@ -294,7 +294,7 @@ public final class BatestV2Parser {
 
     private static String commentTokenFor(String kind) {
         return switch (kind) {
-            case "babble", "hir", "wat" -> ";;";
+            case "babble", "hir", "wat", "jvm" -> ";;";
             case "stdout", "stderr", "error", "diagnostic", "stacktrace" -> "#";
             default -> null;
         };
@@ -443,7 +443,7 @@ public final class BatestV2Parser {
                 }
                 c.stacktraceExpectations.add(st);
             }
-            case "hir", "wat" -> {
+            case "hir", "wat", "jvm" -> {
                 IrTier tier = IrTier.parse(kind);
                 BatestFile.IrExpectation ir =
                         parseIrBlock(
@@ -1112,7 +1112,7 @@ public final class BatestV2Parser {
                 boolean hasHirO1 = false;
                 boolean hasHirO2 = false;
                 for (BatestFile.IrExpectation ir : irExpectations) {
-                    if (ir.tier() == IrTier.HIR) {
+                    if (ir.tier() == IrTier.HIR || ir.tier() == IrTier.JVM) {
                         if (ir.appliesTo(0)) hasHirO0 = true;
                         if (ir.appliesTo(1)) hasHirO1 = true;
                         if (ir.appliesTo(2)) hasHirO2 = true;
@@ -1136,8 +1136,8 @@ public final class BatestV2Parser {
                                     + name
                                     + "' is missing required IR assertion(s): "
                                     + String.join(", ", missing)
-                                    + " (a 'hir' block or a 'babble equivalent' block applying"
-                                    + " to each level)");
+                                    + " (a 'hir' or 'jvm' block or a 'babble equivalent' block"
+                                    + " applying to each level)");
                 }
             }
             String combinedSummary =

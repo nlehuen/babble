@@ -22,7 +22,7 @@ All three readability budgets are **enforced automatically by [`BatestParser`](.
 - **Preamble** (`;; babble preamble`) and each **virtual module** (`;; babble module=<path>`): strictly **< 800 characters** of Babble code (comments excluded).
 - **Each test case** (combined `babble` / `;; babble session` code inside a `##` section): strictly **< 400 characters** of Babble code (comments excluded).
 
-**Markdown prose outside fences, non-Babble blocks (`stdout`, `stderr`, `error`, `hir`, `wat`), and Babble comments (`;; ...` and `;;( ... ;;)`) do not count toward the character budgets** (though all lines in the file count toward the 1,000-line file limit).
+**Markdown prose outside fences, non-Babble blocks (`stdout`, `stderr`, `error`, `hir`, `wat`, `jvm`), and Babble comments (`;; ...` and `;;( ... ;;)`) do not count toward the character budgets** (though all lines in the file count toward the 1,000-line file limit).
 
 When you hit a limit:
 - **File > 1,000 lines**: split the file into cohesive, descriptively named feature files (each `< 1,000` lines).
@@ -145,7 +145,7 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
 - **Fenced blocks and first-line option directives** ([`BatestV2Parser`](../../../../babble-crib/src/main/java/org/babblelang/batest/BatestV2Parser.java)):
   - Open with 3+ backticks and **only the block kind** (```` ```<kind> ````) and close with at least the same number of backticks. Use 4+ backticks if a block body contains ```` ``` ````.
   - Because Markdown renderers (GitHub, Antigravity) hide text after the language name on the opening fence line, **block options are placed on the first line inside the block** as `<comment> <kind> <options>` (options on the opening fence line are rejected):
-    - `;; <kind> <options>` for Babble-family blocks (`babble`, `hir`, `wat`).
+    - `;; <kind> <options>` for Babble-family blocks (`babble`, `hir`, `wat`, `jvm`).
     - `# <kind> <options>` for output/error blocks (`stdout`, `stderr`, `error`).
   - `babble` with `;; babble preamble [large="..."]` (file header only, at most one).
   - `babble` with `;; babble module=<path> [large="..."]` (file header or case-scoped; overrides file-level module of the same path).
@@ -162,6 +162,10 @@ Instead of printing colon-delimited strings and pinning a `stdout` block, assert
   - Default mode compares exact canonical IR (`HirCanonicalPrinter` / `WatPrinter`, preamble-independent and locally renumbered). `check` mode evaluates line predicates (`contains <s>`, `!contains <s>`, `count <N> <s>`, `regex <pat>`) and is only allowed when the actual canonical IR dump has at least `batest.minDumpSizeForUsingPartialChecks` lines (default `30`, `0` disables); shorter dumps must use exact goldens for readability.
   - Every non-error, non-session case under `babble-tests/src/test/batest/compiler/` must include at least one `hir` expectation applicable to `-O0`, at least one `hir` applicable to `-O1`, and at least one `hir` applicable to `-O2` (enforced by `BatestV2Parser` and `BatestV2HarnessTestCase`; combined headers such as `hir -O0,-O1` or `hir -O1,-O2` are allowed when canonical HIR is identical across levels).
   - Update stale exact-golden IR blocks safely after intentional optimizer/printer changes with `-Dbatest.updateIr=true` (rewrites only exact IR block bodies below their `;; hir` directive on behaviorally-passing verified cases and fails loudly afterward so CI can never pass with blessing enabled).
+- **JVM names blocks (`jvm`, `BIP065-D7`)**: ```` ```jvm ```` with `;; jvm <opt-levels> <target> [in=<module.ba>] [regex|check]` lists the Java package, classes, fields, and method signatures the JVM backend generated for the module, `javap`-style and without bytecode (`JvmNamesListing`), so a spec can pin how Babble entities are named on the JVM ([`compiler/jvm_naming.batest.md`](compiler/jvm_naming.batest.md)).
+  - Targets: `module` (everything), `top-level` (the package, its nest, and one header line per class), and `class=<JVM simple name>` (`class=GeoBa`, `class=Square$0`).
+  - The listing omits the runtime's own `$babble$*` hooks and marker interfaces, writes types of the listed package, `java.lang`, and the Babble runtime by their simple names, and writes an anonymous script's numbered package as `script_N`.
+  - Only the compiled JVM modes check `jvm` blocks (interpret and Wasm skip them); like `hir` blocks they are blessed with `-Dbatest.updateIr=true`, and under `compiler/` a `jvm` block counts as the IR assertion of each level it applies to.
 - **`babble equivalent` blocks (`BIP029-D12`)**: a `babble` block whose first line is `;; babble equivalent [-O<levels>] [<target>...] [large="..."]` holds a program that must compile to the same canonical HIR as the case at each listed level (default `-O2`), on each listed target (default `module`), and print and fail like it in every JVM mode. Prefer one to an exact `hir` golden when the optimized code is easier to review as Babble (`def foo = fn (): int -> (6)` rather than `6:int` under a header):
   - The comparison renames locals by first occurrence (write `def m = k * k` where the compiler makes `$licm0`), dissolves statement blocks and discarded `box`es, and ignores the effects of function headers; parameters, fields, constants, operators, conversions and calls must match exactly, and so must exports.
   - The program is compiled with the case's preamble and modules; narrow the targets (`fn=total`) when the case's asserts differ from the program's, or repeat the asserts so `module` compares everything.

@@ -9,7 +9,7 @@ This file is the authoritative guide for authoring, organizing, and verifying te
 A single `.batest.md` case automatically verifies:
 
 1. **All 4 JVM execution modes** (`interpret`, `compile -O0`, `compile -O1`, and `compile -O2` under `-PO2`/`-Pbatest`) with `HirVerifier` and ASM `CheckClassAdapter`.
-2. **WebAssembly 3.0 parity** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`) for every portable case, plus optional `wat` golden checks (`BIP025-I5`, `BIP039`).
+2. **WebAssembly 3.0 parity** (`WasmBatestTestCase`, `wasm-js -O1` and `-O2`) for every portable case, plus optional `wat` golden checks (`BIP025-I5`, `BIP039`); compiled JVM runs also check optional `jvm` blocks, the JVM names (packages, classes, members) a module compiles to (`BIP065-D7`).
 3. **Canonical compiler IR invariants** (`hir -O0`, `hir -O1`, `hir -O2` `before`/`final`/`after:<Pass>`) verifying inferred types, effects, algebraic properties, optimizations, and lowering (`BIP029`, `BIP039`).
 4. **Grammar & formatter hygiene** — pure `PredictionMode.SLL` parsing (`ParserGrammarTestCase`) and idempotent formatting (`FormatterTestCase`).
 5. **7-scope JaCoCo coverage gating** (`>= 80%` line and `>= 80%` branch from `.batest.md` alone across interpreter, `-O0`, `-O1`, `-O2`, shared front end, shared runtime, and stdlib via `mvn -q verify -Pbatest`, and `>= 90%` combined with the Java unit tests).
