@@ -2,7 +2,8 @@
   `babble-core`: run Babble programs with the Lean reference interpreter (`BIP046-P3`).
 
     lake exe babble-core [--fuel N] script.ba
-    lake exe babble-core --batest [--verbose] [--min-pass N] (file.batest.md | dir)...
+    lake exe babble-core --batest [--verbose] [--min-pass N]
+      [--featherweight [--min-agree N]] (file.batest.md | dir)...
 
   Script mode prints the program's standard output. An uncaught exception is reported on
   standard error as `error: <message>` (exit code 1); a program outside Babble Core, or one that
@@ -11,15 +12,22 @@
   `--batest` runs the `.batest.md` specifications (directories recursively, except the
   quarantined `jailbreaks/`) and prints every failing case, then a summary with the reasons for
   skipped cases. It exits with code 1 if a case fails or if fewer than `--min-pass` cases pass.
+
+  `--featherweight` also runs every case that Babble Core passes through the translation to
+  Featherweight Babble and its executable semantics (`BIP046-P3`), and compares the two
+  interpreters' standard output and uncaught exceptions. It exits with code 1 if they disagree
+  on a case, or if they agree on fewer than `--min-agree` cases.
 -/
 import BabbleFormal.Core
+import BabbleFormal.Featherweight.FromCore
 import Std.Data.HashMap
 
 open BabbleFormal.Core
 
 def usage : String :=
   "usage: babble-core [--fuel N] script.ba\n" ++
-  "       babble-core --batest [--verbose] [--min-pass N] (file.batest.md | dir)..."
+  "       babble-core --batest [--verbose] [--min-pass N] [--featherweight [--min-agree N]] " ++
+    "(file.batest.md | dir)..."
 
 /-- `.batest.md` files under `path`, sorted, without `jailbreaks/`. -/
 def batestFiles (path : System.FilePath) : IO (Array System.FilePath) := do
@@ -29,7 +37,9 @@ def batestFiles (path : System.FilePath) : IO (Array System.FilePath) := do
     return fs.qsort (fun a b => a.toString < b.toString)
   else return #[path]
 
-def runBatest (paths : List String) (verbose : Bool) (minPass : Nat) (fuel : Nat) : IO UInt32 := do
+open BabbleFormal.Featherweight in
+def runBatest (paths : List String) (verbose : Bool) (minPass : Nat) (fuel : Nat)
+    (fw : Bool) (minAgree : Nat) (fwFuel : Nat) : IO UInt32 := do
   let mut files : Array System.FilePath := #[]
   for p in paths do
     files := files ++ (← batestFiles p)
@@ -37,6 +47,10 @@ def runBatest (paths : List String) (verbose : Bool) (minPass : Nat) (fuel : Nat
   let mut fail := 0
   let mut skip := 0
   let mut reasons : Std.HashMap String Nat := {}
+  let mut agree := 0
+  let mut disagree := 0
+  let mut fwSkip := 0
+  let mut fwReasons : Std.HashMap String Nat := {}
   for path in files do
     let f := Batest.parseFile (← IO.FS.readFile path)
     let mut filePass := 0
@@ -45,6 +59,24 @@ def runBatest (paths : List String) (verbose : Bool) (minPass : Nat) (fuel : Nat
       | .pass =>
         pass := pass + 1
         filePass := filePass + 1
+        if fw then
+          let src := c.source f
+          let (out, outcome) := run src fuel
+          let t0 ← IO.monoMsNow
+          let verdict := FromCore.compare src out outcome fwFuel
+          if let .agree := verdict then pure () else pure ()
+          let dt := (← IO.monoMsNow) - t0
+          if verbose && dt > 1000 then IO.println s!"slow {path}:{c.line} ## {c.name}: {dt} ms"
+          match verdict with
+          | .agree => agree := agree + 1
+          | .disagree why =>
+            disagree := disagree + 1
+            IO.println s!"DISAGREE {path}:{c.line} ## {c.name}\n  {why}"
+          | .skip r =>
+            fwSkip := fwSkip + 1
+            let key := " ".intercalate ((r.splitOn " ").take 8)
+            fwReasons := fwReasons.insert key (fwReasons.getD key 0 + 1)
+            if verbose then IO.println s!"fw skip {path}:{c.line} ## {c.name}: {r}"
       | .fail why =>
         fail := fail + 1
         IO.println s!"FAIL {path}:{c.line} ## {c.name}\n  {why}"
@@ -61,7 +93,17 @@ def runBatest (paths : List String) (verbose : Bool) (minPass : Nat) (fuel : Nat
   let shown := if verbose then sorted else sorted.extract 0 15
   for (r, n) in shown do
     IO.println s!"  skipped {n}: {r}"
-  if fail > 0 then return 1
+  if fw then
+    IO.println s!"featherweight: {agree} agree, {disagree} disagree, {fwSkip} skipped \
+      (of {pass} cases Babble Core passes)"
+    let sorted := fwReasons.toArray.qsort (fun a b => a.2 > b.2 || (a.2 == b.2 && a.1 < b.1))
+    let shown := if verbose then sorted else sorted.extract 0 15
+    for (r, n) in shown do
+      IO.println s!"  skipped {n}: {r}"
+  if fail > 0 || disagree > 0 then return 1
+  if fw && agree < minAgree then
+    IO.println s!"error: {agree} cases agree, fewer than --min-agree {minAgree}"
+    return 1
   if pass < minPass then
     IO.println s!"error: {pass} cases passed, fewer than --min-pass {minPass}"
     return 1
@@ -71,6 +113,9 @@ def main (args : List String) : IO UInt32 := do
   let mut batest := false
   let mut verbose := false
   let mut minPass := 0
+  let mut fw := false
+  let mut minAgree := 0
+  let mut fwFuel := BabbleFormal.Featherweight.FromCore.defaultFuel
   let mut fuel : Option Nat := none
   let mut files : Array String := #[]
   let mut rest := args
@@ -78,6 +123,15 @@ def main (args : List String) : IO UInt32 := do
     match rest with
     | "--batest" :: r => batest := true; rest := r
     | "--verbose" :: r => verbose := true; rest := r
+    | "--featherweight" :: r => fw := true; rest := r
+    | "--fw-fuel" :: n :: r =>
+      match n.toNat? with
+      | some k => fwFuel := k; rest := r
+      | none => IO.eprintln usage; return 64
+    | "--min-agree" :: n :: r =>
+      match n.toNat? with
+      | some k => minAgree := k; rest := r
+      | none => IO.eprintln usage; return 64
     | "--min-pass" :: n :: r =>
       match n.toNat? with
       | some k => minPass := k; rest := r
@@ -90,7 +144,8 @@ def main (args : List String) : IO UInt32 := do
     | [] => break
   if batest then
     if files.isEmpty then IO.eprintln usage; return 64
-    return ← runBatest files.toList verbose minPass (fuel.getD Batest.batestFuel)
+    return ← runBatest files.toList verbose minPass (fuel.getD Batest.batestFuel) fw minAgree
+      fwFuel
   let #[path] := files | do IO.eprintln usage; return 64
   let (out, outcome) := run (← IO.FS.readFile path) (fuel.getD defaultFuel)
   IO.print out
