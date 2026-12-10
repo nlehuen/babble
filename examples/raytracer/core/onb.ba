@@ -1,0 +1,22 @@
+;; Orthonormal basis (u, v, w) around a normal, for sampling directions in a surface's local
+;; frame (Ray Tracing: The Rest of Your Life, chapter 8).
+
+def math = import("std/math")
+def Vec3 = import("vec3.ba").Vec3
+
+export def Onb = record (u: Vec3, v: Vec3, w: Vec3) (
+    ;; Maps local coordinates on the (u, v, w) axes to world space.
+    def transform = fn (a: Vec3): Vec3 -> (
+        this.u * a.x + this.v * a.y + this.w * a.z
+    )
+) static (
+    ;; Basis whose w axis is the direction of n; u and v complete it right-handed (u × v = w).
+    ;; The book's u = w × v is left-handed, which a cosine distribution symmetric in φ hides.
+    def fromNormal = fn (n: Vec3): Onb -> (
+        def w: Vec3 = n.unit()
+        def a: Vec3 = if math.abs(w.x) > 0.9 then (Vec3(0.0, 1.0, 0.0)) else (Vec3(1.0, 0.0, 0.0))
+        def v: Vec3 = w.cross(a).unit()
+        def u: Vec3 = v.cross(w)
+        this(u, v, w)
+    )
+)

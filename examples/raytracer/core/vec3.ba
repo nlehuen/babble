@@ -130,6 +130,14 @@ export def Vec3 = record (x: double, y: double, z: double) (
         )
     )
 
+    ;; Direction around +z with density cos θ / π (Ray Tracing: The Rest of Your Life, chapter 7).
+    def randomCosineDirection = fn (rng: mut Rng): Vec3 -> (
+        def phi: double = math.TAU * rng.nextDouble()
+        def r2: double = rng.nextDouble()
+        def s: double = math.sqrt(r2)
+        this(math.cos(phi) * s, math.sin(phi) * s, math.sqrt(1.0 - r2))
+    )
+
     def randomInUnitDisk = fn (rng: mut Rng): Vec3 -> (
         while true then (
             def p: Vec3 = this(

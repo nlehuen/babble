@@ -99,7 +99,7 @@ def runTests = fn () -> (
     def boxHit: core.HitRecord? = movedBox.hit(r, 0.001, math.INFINITY)
     assert(boxHit != null and math.abs(boxHit.t - (3.0 - math.sqrt(0.5))) < 0.000001, "Translate/RotateY box hit failed")
 
-    ;; 4. All 5 core materials: Lambertian, Metal, Dielectric, Emissive, Toon
+    ;; 4. All 6 core materials: Lambertian, Metal, Dielectric, Emissive, Toon, CosineLambertian
     def rng = Rng(99)
     def sLam: core.Scatter? = lamMat.scatter(r, hit, rng)
     assert(sLam != null and sLam.attenuation == Vec3(0.8, 0.3, 0.3) and sLam.scattered != null, "Lambertian scatter failed")
@@ -119,6 +119,34 @@ def runTests = fn () -> (
     def toonMat = core.Toon(Vec3(0.9, 0.5, 0.7), Vec3(0.4, 0.2, 0.3), Vec3(0.0, 0.0, 1.0), 0.0)
     def sToon: core.Scatter? = toonMat.scatter(r, hit, rng)
     assert(sToon != null and sToon.scattered == null and sToon.emission == Vec3(0.9, 0.5, 0.7), "Toon scatter failed")
+
+    def cosMat = core.CosineLambertian(Vec3(0.8, 0.3, 0.3))
+    def sCos: core.Scatter? = cosMat.scatter(r, hit, rng)
+    def cosRay: Ray? = sCos?.scattered
+    assert(sCos != null and sCos.isDiffuse and sCos.attenuation == Vec3(0.8, 0.3, 0.3), "CosineLambertian scatter failed")
+    assert(cosRay != null and cosRay.dir.dot(hit.normal) >= 0.0, "CosineLambertian scattered below the surface")
+
+    ;; 4b. Orthonormal basis and cosine-weighted directions (Ray Tracing: The Rest of Your Life)
+    for n in list(Vec3(0.0, 0.0, 2.0), Vec3(1.0, 0.0, 0.0), Vec3(-0.3, 0.8, 0.5)) then (
+        def uvw: core.Onb = core.Onb.fromNormal(n)
+        def eps: double = 0.000000000001
+        assert(math.abs(uvw.u.length() - 1.0) < eps and math.abs(uvw.v.length() - 1.0) < eps, "Onb unit axes failed")
+        assert(math.abs(uvw.u.dot(uvw.v)) < eps and math.abs(uvw.v.dot(uvw.w)) < eps and math.abs(uvw.w.dot(uvw.u)) < eps, "Onb orthogonality failed")
+        assert((uvw.u.cross(uvw.v) - uvw.w).length() < eps, "Onb handedness failed")
+        assert((uvw.transform(Vec3(0.0, 0.0, 1.0)) - n.unit()).length() < eps, "Onb.transform of +z failed")
+    )
+    ;; Under the cos θ / π density, E[cos θ] = 2/3 and π cos²θ estimates ∫ cos³θ dω = π/2.
+    def cosRng = Rng(7)
+    var cosSum: double = 0.0
+    var cubeSum: double = 0.0
+    for _ in 0..<20000 then (
+        def d: Vec3 = Vec3.randomCosineDirection(cosRng)
+        assert(d.z >= 0.0 and math.abs(d.length() - 1.0) < 0.000000000001, "randomCosineDirection left the unit upper hemisphere")
+        cosSum += d.z
+        cubeSum += math.PI * d.z * d.z
+    )
+    assert(math.abs(cosSum / 20000 - 2.0 / 3.0) < 0.01, "randomCosineDirection mean cosine failed")
+    assert(math.abs(cubeSum / 20000 - math.PI / 2.0) < 0.02, "randomCosineDirection cosine-cubed integral failed")
 
     ;; 5. HittableList, iterables, std/func pipelines, and BVHNode parity
     def sceneList = freeze(threeSpheres.buildList())

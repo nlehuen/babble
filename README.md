@@ -753,7 +753,7 @@ Ray tracing demo
 
 [examples/raytracer](examples/raytracer/README.md) is a unified ray tracer written maximally in
 **pure Babble** — using the standard library (`std/math`, `std/sys.Lcg32` deterministic per-scanline RNG), vectors,
-rays, flat AABBs, BVH, five immutable `record` materials (`Lambertian`, `Metal`, `Dielectric`,
+rays, flat AABBs, BVH, six immutable `record` materials (`Lambertian`, `CosineLambertian`, `Metal`, `Dielectric`,
 `Emissive`, `Toon`), analytic and implicit 3D geometries (`Sphere`, `Quad` & `Box` with `Translate` /
 `RotateY` transforms, oriented `Ellipsoid`, tapered `RoundCone` + Bezier tubes, Fourier-contoured
 `SculptedLobe`, and Signed Distance Fields with sphere-tracing `RaymarchedSdf` & 3D cartoon
