@@ -398,7 +398,23 @@ def evalDefExpr = fn io (rtId: int, d: shared ast.DefExpr, env: Env): shared Val
         )
     )
     env.defineLocal(d.name, v, not d.isVar, d.visibility == ast.Visibility.EXPORT)
+    if d.isVar and d.typeAnn != null then (
+        def slot = env.findSlot(d.name)
+        if slot != null then (
+            slot.declType = d.typeAnn
+            slot.declEnvId = env.id
+        )
+    )
     v
+)
+
+;; A value assigned to a `var` widens to the variable's declared type, as at its declaration.
+def widenToVar = fn io (env: Env, name: string, v: shared Val): shared Val -> (
+    def slot = env.findSlot(name)
+    if slot == null then (return v)
+    def t = slot.declType
+    if t == null then (return v)
+    objs.maybeWidenAnnotated(v, t, envMod.Env(slot.declEnvId))
 )
 
 def evalExpr = fn io (rtId: int, e: shared ast.Expr, env: Env, nameHint: string?): shared Val -> (
@@ -913,13 +929,14 @@ def evalAssignExpr = fn io (rtId: int, a: shared ast.AssignExpr, env: Env): shar
         if baseOp == null then (
             def rv = evalExpr(rtId, a.value, env, null)
             if rt.state.sig != vals.FlowSignal.NONE then (return rv)
-            env.setVal(name, rv)
-            return rv
+            def wv = widenToVar(env, name, rv)
+            env.setVal(name, wv)
+            return wv
         )
         def cur = env.getVal(name)
         def rv = evalExpr(rtId, a.value, env, null)
         if rt.state.sig != vals.FlowSignal.NONE then (return rv)
-        def res = ops.evalBinary(baseOp, cur, rv, hook)
+        def res = widenToVar(env, name, ops.evalBinary(baseOp, cur, rv, hook))
         env.setVal(name, res)
         return res
     )

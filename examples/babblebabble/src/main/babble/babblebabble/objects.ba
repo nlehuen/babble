@@ -1069,7 +1069,11 @@ export def setInstanceMember = fn io (
         )
         vals.runtimeError("Cannot assign to immutable member: " + name)
     )
-    vals.instSetField(inst, idx, v)
+    ;; A value assigned to a typed member widens to its type, as at construction.
+    def wv = if fd.typeAnn != null then (
+        maybeWidenAnnotated(v, fd.typeAnn!, envMod.asEnv(inst.cls.closure))
+    ) else (v)
+    vals.instSetField(inst, idx, wv)
     null
 )
 
