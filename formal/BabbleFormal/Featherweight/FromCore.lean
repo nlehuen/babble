@@ -12,11 +12,19 @@
   `continue` outside tail position record the jump in a cell and throw `null`, which the
   enclosing function or loop catches; user `catch` clauses and `finally` let it through.
 
+  Classes, records and singleton objects are objects of the heap (see *Objects* below): each
+  instance carries the dispatchers that read and write its members, with Babble Core's run-time
+  checks, so a member access needs no static knowledge of its receiver's class. A class is an
+  object too, holding its static members and its constructor. Operator methods and record
+  equality apply to operands known to be instances: constructed in place, `this`, or annotated
+  with a class's name.
+
   Output is a chain of objects in the heap: the cell at location 0 holds the latest piece
   printed, which links to the previous one. A piece is a value, rendered as `String.valueOf`
   renders it, or a string literal of the program, by index. `exception("m")` and a failing
   `assert` throw an exception value whose code indexes the message Babble Core reports; code 0
-  is Featherweight's `// by zero`, Java's `ArithmeticException`.
+  is Featherweight's `// by zero`, Java's `ArithmeticException`. A record prints its fields as
+  Babble Core's `showV` does, and a class its name.
 
   The translation is not proven: it is checked by running both interpreters on every
   `.batest.md` case that Babble Core passes and that the translation accepts, and comparing their
@@ -24,8 +32,8 @@
   function literal outside the fragment, have no effect when evaluated: they become an opaque
   value, on which any operation is stuck, so a program that uses them is not judged. What the
   translation rejects is outside the shared fragment: strings other than printed literals,
-  `long`, `double`, bitwise operators, class members, comparisons with `null`, typed `catch`
-  clauses, named and default arguments.
+  `long`, `double`, bitwise operators, enums, interfaces with default members and `super`,
+  safe navigation, comparisons with `null`, typed `catch` clauses, named and default arguments.
 -/
 import BabbleFormal.Core.Run
 import BabbleFormal.Featherweight.Exec
@@ -38,9 +46,22 @@ abbrev FE := BabbleFormal.Featherweight.Expr
 /-- What the translation knows statically of a value. -/
 inductive Kind where
   | int | bool | null | unknown
+  /-- The class the translation defined `k`-th. -/
+  | cls (k : Nat)
+  /-- An instance of a class, or `null`. -/
+  | obj
   deriving BEq, Inhabited
 
 abbrev Scope := List (String × Kind)
+
+/-- What the output decoder needs of a class: instances of the `k`-th class are objects of
+Featherweight class `2k + 1`, and the class itself an object of class `2k + 2`. -/
+structure ClassMeta where
+  name : String
+  kind : Core.ClassKind
+  layout : List Core.MemberInfo
+  /-- An interface with default members. -/
+  hasDefaults : Bool
 
 structure TState where
   fresh : Nat := 0
@@ -50,6 +71,9 @@ structure TState where
   messages : Array String := #["java.lang.ArithmeticException: / by zero"]
   /-- Why each opaque value is outside the fragment. -/
   opaques : Array String := #[]
+  /-- Member names: a member access passes its name's index to the receiver's dispatcher. -/
+  names : Array String := #[]
+  classes : Array ClassMeta := #[]
 
 abbrev TM := StateT TState (Except String)
 
@@ -65,8 +89,22 @@ def strIdx (str : String) : TM Int := do
 
 def msgCode (m : String) : TM Int := do
   let s ← get
-  set { s with messages := s.messages.push m }
-  pure s.messages.size
+  match s.messages.findIdx? (· == m) with
+  | some i => pure i
+  | none =>
+    set { s with messages := s.messages.push m }
+    pure s.messages.size
+
+/-- The exception value of a Babble exception with message `m`. -/
+def raise (m : String) : TM FE := do pure (.throw (.exn (← msgCode m)))
+
+def nameKey (name : String) : TM Int := do
+  let s ← get
+  match s.names.findIdx? (· == name) with
+  | some i => pure i
+  | none =>
+    set { s with names := s.names.push name }
+    pure s.names.size
 
 /-- `null`. -/
 def nullE : FE := .exn (-1)
@@ -114,12 +152,14 @@ def lamE (x : String) (b : FE) : FE := .lam x .int b
 def truth (k : Kind) (e : FE) : TM FE :=
   match k with
   | .int => pure (notE (.bin .eq e (.int 0)))
-  | .bool | .unknown => pure e
+  | .bool | .unknown | .cls _ | .obj => pure e
   | .null => throw "a condition on null"
 
 def merge : Kind → Kind → Kind
   | .int, .int => .int
   | .bool, .bool => .bool
+  | .cls a, .cls b => if a == b then .cls a else .unknown
+  | .obj, .obj => .obj
   | _, _ => .unknown
 
 def checkTy : Option Core.Ty → TM Unit
@@ -128,35 +168,15 @@ def checkTy : Option Core.Ty → TM Unit
   | some .string => throw "strings"
   | _ => pure ()
 
-def kindOfTy : Option Core.Ty → Kind
+/-- What a type annotation tells of a value: a class name in scope types its instances. -/
+def kindOfTy (sc : Scope) : Option Core.Ty → Kind
   | some .int => .int
   | some .bool => .bool
+  | some (.other name) =>
+    match sc.lookup name with
+    | some (.cls _) => .obj
+    | _ => .unknown
   | _ => .unknown
-
-/-- `a op b` on translated operands, evaluated left to right. -/
-def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) := do
-  let two (f : FE → FE → FE) : TM FE := do
-    let x ← fresh "a"
-    let y ← fresh "b"
-    pure (.letE x a.1 (.letE y b.1 (f (.var x) (.var y))))
-  match op with
-  | .add => pure (.bin .add a.1 b.1, .int)
-  | .sub => pure (.bin .sub a.1 b.1, .int)
-  | .mul => pure (.bin .mul a.1 b.1, .int)
-  | .floorDiv => pure (.bin .floorDiv a.1 b.1, .int)
-  | .mod => pure (← two fun x y => .bin .sub x (.bin .mul (.bin .floorDiv x y) y), .int)
-  | .lt => pure (.bin .lt a.1 b.1, .bool)
-  | .gt => pure (← two fun x y => .bin .lt y x, .bool)
-  | .le => pure (← two fun x y => notE (.bin .lt y x), .bool)
-  | .ge => pure (← two fun x y => notE (.bin .lt x y), .bool)
-  | .eq | .ne =>
-    let neg (e : FE) : FE := if op == .ne then notE e else e
-    match a.2, b.2 with
-    | .null, _ | _, .null => throw "comparison with null"
-    | .bool, _ | _, .bool => pure (neg (← two fun x y => .ite x y (notE y)), .bool)
-    | _, _ => pure (neg (.bin .eq a.1 b.1), .bool)
-  | .div => throw "floating-point division"
-  | _ => throw "bitwise and shift operators"
 
 /-- Whether a term is a string: a literal, or a concatenation with one. -/
 def isStr : Nat → CE → Bool
@@ -190,6 +210,168 @@ def iterate (mech : Bool) (body next : FE) : TM FE := do
 def hoist (ds : List String) (body : FE) : FE :=
   ds.foldr (fun d acc => .letE d (.ref nullE) acc) body
 
+/-! ### Objects
+
+An instance, or a class with its static members, is an object whose fields are its getter and
+setter dispatchers, whether its constructor is still running, its constructor (for a class),
+and then, for each member slot, its value and whether its definition has run. A member access
+calls the receiver's dispatcher with the member name's index, so it needs no static knowledge
+of the receiver's class, and the dispatcher makes Babble Core's checks: private members, members
+used before their definition, read-only record and `def` members, and methods. -/
+
+def fGet : Nat := 0
+def fSet : Nat := 1
+def fInit : Nat := 2
+def fCtor : Nat := 3
+def fId : Nat := 4
+def fEq : Nat := 5
+def fCls : Nat := 6
+def slotVal (i : Nat) : Nat := 7 + 2 * i
+def slotDef (i : Nat) : Nat := 8 + 2 * i
+
+/-- The fields of a new object with `slots` undefined slots: its dispatchers, whether its
+constructor runs, its class's constructor, its identity, its equality, and its class's
+identity. -/
+def newFields (getD setD eqD : FE) (init : Bool) (ctor id cls : FE) (slots : Nat) : Exprs :=
+  let rest := (List.replicate slots [nullE, .bool false]).flatten
+  ([getD, setD, .bool init, ctor, id, eqD, cls] ++ rest).foldr .cons .nil
+
+/-- The counter of object identities. -/
+def oidVar : String := "%oid"
+
+/-- Bind `x` to a fresh object identity in `body`. -/
+def withId (x : String) (body : FE) : FE :=
+  .letE x (.deref (.var oidVar))
+    (seqE (.assign (.var oidVar) (.bin .add (.var x) (.int 1))) body)
+
+def apps (f : FE) (args : List FE) : FE := args.foldl .app f
+
+/-- A term that is stuck, with the reason: Featherweight cannot judge a run that reaches it. -/
+def stuckE (why : String) : TM FE := do pure (.app (← opaqueV why) nullE)
+
+/-- `fn (a, b)`: `Operators.equal` of instance `a` and value `b`. A record equals an instance of
+the same class whose slots are structurally equal (`kinds` gives the kind of each slot, `none`
+for a method); other instances are equal only to themselves. -/
+def eqDispatch (record : Bool) (kinds : List (Option Kind)) : TM FE := do
+  let a : FE := .var "%ea"
+  let b : FE := .var "%eb"
+  if !record then
+    return lamE "%ea" (lamE "%eb" (.bin .eq (.get a fId) (.get b fId)))
+  let mut same : FE := .bool true
+  for (k, i) in kinds.zipIdx.reverse do
+    let some k := k | continue
+    let u : FE := .get a (slotVal i)
+    let v : FE := .get b (slotVal i)
+    let cmp ← match k with
+      | .int => pure (.bin .eq u v)
+      | .bool => pure (.ite u v (notE v))
+      | .obj => pure (apps (.get u fEq) [u, v])
+      | _ => stuckE "record equality on a field of unknown type"
+    let da : FE := .get a (slotDef i)
+    let db : FE := .get b (slotDef i)
+    same := .ite (.ite da (.ite db cmp (.bool false)) (notE db)) same (.bool false)
+  pure (lamE "%ea" (lamE "%eb" (.ite (.bin .eq (.get a fCls) (.get b fCls)) same (.bool false))))
+
+/-- A member slot: `MemberInfo`, or a static member. -/
+structure Slot where
+  name : String
+  priv : Bool
+  mutable : Bool
+  isMethod : Bool
+
+/-- `fn (key, own, miss, self)`: the value of member `key` of `self`, read from outside
+(`own` false) or through `this`; `miss` is the exception of a missing member. -/
+def getDispatch (slots : List Slot) : TM FE := do
+  let mut body : FE := .throw (.var "%miss")
+  for (sl, i) in slots.zipIdx.reverse do
+    let undef ← raise s!"Member used before definition: {sl.name}"
+    let read : FE := .ite (.get (.var "%self") (slotDef i)) (.get (.var "%self") (slotVal i)) undef
+    let entry ← if sl.priv then do pure (.ite (.var "%own") read (← raise s!"{sl.name} is private"))
+      else pure read
+    body := .ite (.bin .eq (.var "%key") (.int (← nameKey sl.name))) entry body
+  pure (lamE "%key" (lamE "%own" (lamE "%miss" (lamE "%self" body))))
+
+/-- `fn (key, own, miss, self, v)`: write `v` to member `key` of `self`. An instance's own
+members are writable while its constructor runs. -/
+def setDispatch (slots : List Slot) (record : Bool) : TM FE := do
+  let mut body : FE := .throw (.var "%miss")
+  let self : FE := .var "%self"
+  for (sl, i) in slots.zipIdx.reverse do
+    let write : FE := seqE (.set self (slotDef i) (.bool true)) (.set self (slotVal i) (.var "%v"))
+    let checked ← if record then raise s!"Value members are read-only: {sl.name}"
+      else if !sl.mutable then raise s!"Cannot assign to def member: {sl.name}"
+      else do pure (.ite (.get self (slotDef i)) write
+        (← raise s!"Member used before definition: {sl.name}"))
+    let main : FE := .ite (.ite (.var "%own") (.get self fInit) (.bool false)) write checked
+    let entry ← if sl.isMethod then raise s!"Cannot assign method: {sl.name}" else pure main
+    let entry ← if sl.priv then do
+        pure (.ite (.var "%own") entry (← raise s!"{sl.name} is private"))
+      else pure entry
+    body := .ite (.bin .eq (.var "%key") (.int (← nameKey sl.name))) entry body
+  pure (lamE "%key" (lamE "%own" (lamE "%miss" (lamE "%self" (lamE "%v" body)))))
+
+/-- Read member `name` of the object `recv` evaluates to. -/
+def getMember (recv : FE) (name : String) (own : Bool) : TM FE := do
+  let r ← fresh "r"
+  let key ← nameKey name
+  let miss ← msgCode s!"No such member: {name}"
+  pure (.letE r recv
+    (apps (.get (.var r) fGet) [.int key, .bool own, .exn miss, .var r]))
+
+/-- Write `v` to member `name` of the object the variable `r` holds. -/
+def setMember (r : String) (name : String) (own : Bool) (v : FE) : TM FE := do
+  let key ← nameKey name
+  let miss ← msgCode s!"No such member: {name}"
+  pure (apps (.get (.var r) fSet) [.int key, .bool own, .exn miss, .var r, v])
+
+/-- `a op b` on translated operands, evaluated left to right. -/
+def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) := do
+  let two (f : FE → FE → FE) : TM FE := do
+    let x ← fresh "a"
+    let y ← fresh "b"
+    pure (.letE x a.1 (.letE y b.1 (f (.var x) (.var y))))
+  if a.2 == .obj then
+    -- An arithmetic or bitwise operator on an instance calls its operator method.
+    if let some m := op.method? then
+      let x ← fresh "a"
+      let y ← fresh "b"
+      return (.letE x a.1 (.letE y b.1 (.app (← getMember (.var x) m false) (.var y))), .unknown)
+  let isObj := a.2 == .obj || b.2 == .obj
+  match op with
+  | .eq | .ne =>
+    if isObj then
+      let neg (e : FE) : FE := if op == .ne then notE e else e
+      match a.2, b.2 with
+      | .null, _ | _, .null => throw "comparison with null"
+      | .int, _ | .bool, _ | _, .int | _, .bool =>
+        -- An instance never equals a scalar.
+        return (seqE a.1 (seqE b.1 (neg (.bool false))), .bool)
+      | _, _ =>
+        let x ← fresh "a"
+        let y ← fresh "b"
+        return (.letE x a.1 (.letE y b.1 (neg (apps (.get (.var x) fEq) [.var x, .var y]))),
+          .bool)
+  | .lt | .le | .gt | .ge => if isObj then throw "comparison of instances"
+  | _ => pure ()
+  match op with
+  | .add => pure (.bin .add a.1 b.1, .int)
+  | .sub => pure (.bin .sub a.1 b.1, .int)
+  | .mul => pure (.bin .mul a.1 b.1, .int)
+  | .floorDiv => pure (.bin .floorDiv a.1 b.1, .int)
+  | .mod => pure (← two fun x y => .bin .sub x (.bin .mul (.bin .floorDiv x y) y), .int)
+  | .lt => pure (.bin .lt a.1 b.1, .bool)
+  | .gt => pure (← two fun x y => .bin .lt y x, .bool)
+  | .le => pure (← two fun x y => notE (.bin .lt y x), .bool)
+  | .ge => pure (← two fun x y => notE (.bin .lt x y), .bool)
+  | .eq | .ne =>
+    let neg (e : FE) : FE := if op == .ne then notE e else e
+    match a.2, b.2 with
+    | .null, _ | _, .null => throw "comparison with null"
+    | .bool, _ | _, .bool => pure (neg (← two fun x y => .ite x y (notE y)), .bool)
+    | _, _ => pure (neg (.bin .eq a.1 b.1), .bool)
+  | .div => throw "floating-point division"
+  | _ => throw "bitwise and shift operators"
+
 mutual
 
 /-- Translate a Babble Core term in `scope`. `tail` marks the tail position of a function body,
@@ -215,8 +397,13 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       else throw "recurse outside a function"
     | .decl _ name ty value => do
       checkTy ty
+      -- A class's own methods construct it by the name its definition initializes.
+      let sc' ← match value with
+        | some (.classE c) =>
+          if c.name == name then do pure ((name, Kind.cls (← get).classes.size) :: sc) else pure sc
+        | _ => pure sc
       let (v, k) ← match value with
-        | some ve => tr n sc false ve
+        | some ve => tr n sc' false ve
         | none => pure (nullE, .null)
       if name == "_" then pure (v, k)
       else if (sc.lookup name).isSome then pure (.assign (.var name) v, k)
@@ -231,6 +418,10 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         pure (.assign (.var name) r, k')
     | .unary op a => do
       let (a', k) ← tr n sc false a
+      match op, k with
+      | .neg, .obj => pure (.app (← getMember a' "neg" false) nullE, .unknown)
+      | .bitNot, .obj => pure (.app (← getMember a' "bitNot" false) nullE, .unknown)
+      | _, _ =>
       match op with
       | .neg => pure (.bin .sub (.int 0) a', .int)
       | .bitNot => pure (.bin .sub (.bin .sub (.int 0) a') (.int 1), .int)
@@ -370,12 +561,32 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         pure (seqE (.assign (.var "%bk") (.int 2)) (.throw nullE), .unknown)
       else throw "continue"
     | .classE c =>
-      -- Defining a class without static members has no effect: it is opaque until it is used.
-      if c.statics.isEmpty && c.kind != .enum then do pure (← opaqueV "classes", .unknown)
-      else throw "classes"
-    | .member .. => throw "members"
-    | .setMember .. => throw "members"
-    | .superCall .. => throw "members"
+      orElse (trClass n sc c) fun why => do
+        -- Defining a class with no static member, no instance and no default member value
+        -- other than a function has no effect: it is opaque until it is used.
+        let inert := c.statics.isEmpty && c.kind != .enum && c.kind != .object &&
+          (c.kind != .iface || c.members.all fun m => match m.value with
+            | none | some (.fn _) => true
+            | _ => false)
+        if inert then pure (← opaqueV why, .unknown) else throw why
+    | .member o name safe => do
+      if safe then throw "safe navigation"
+      let (o', _) ← tr n sc false o
+      pure (← getMember o' name o.isThis, .unknown)
+    | .setMember o name op value => do
+      -- The receiver is evaluated first, and for `op=` the member is read before the value.
+      let (o', _) ← tr n sc false o
+      let r ← fresh "r"
+      let own := o.isThis
+      let (v', k) ← tr n sc false value
+      match op with
+      | none => pure (.letE r o' (← setMember r name own v'), k)
+      | some bop =>
+        let cur ← fresh "cur"
+        let (nv, k') ← binop bop (.var cur, .unknown) (v', k)
+        pure (.letE r o' (.letE cur (← getMember (.var r) name own) (← setMember r name own nv)),
+          k')
+    | .superCall .. => throw "super calls"
 
 /-- A loop body, and whether it needs the `break`/`continue` cell `%bk`. -/
 def trLoopBody : Nat → Scope → CE → TM (Bool × FE)
@@ -396,7 +607,7 @@ def trStmts : Nat → Scope → Bool → List CE → TM (FE × Kind)
     let (s', k) ← tr n sc false s
     let sc' := match s with
       | .decl m name ty _ =>
-        let k' := match kindOfTy ty with
+        let k' := match kindOfTy sc ty with
           | .unknown => if m && k == .null then .unknown else k
           | k' => k'
         (name, k') :: sc
@@ -418,7 +629,7 @@ def trStmtsRet : Nat → Scope → List CE → TM (FE × Kind)
         pure (s', k, true)
     let sc' := match s with
       | .decl m name ty _ =>
-        let k' := match kindOfTy ty with
+        let k' := match kindOfTy sc ty with
           | .unknown => if m && k == .null then .unknown else k
           | k' => k'
         (name, k') :: sc
@@ -444,7 +655,7 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
     let ps := f.params.map (·.name)
     -- A function body is not inside the loops and functions around it.
     let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk"
-    let sc' := f.params.reverse.map (fun p => (p.name, kindOfTy p.ty)) ++
+    let sc' := f.params.reverse.map (fun p => (p.name, kindOfTy sc p.ty)) ++
       ("recurse", Kind.unknown) :: outer
     let body ← orElse (do let (b, _) ← tr n sc' true f.body; pure b) fun why => do
       if why != "return outside tail position" then throw why
@@ -515,13 +726,108 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
         body := seqE a' body
       pure (body, .null)
     | none => do
-      let (f, _) ← tr n sc false callee
-      let mut call := f
+      let (f, kf) ← tr n sc false callee
+      -- Calling a class runs its constructor.
+      let mut call := match kf with
+        | .cls _ => .get f fCtor
+        | _ => f
       for a in args do
         let (a', _) ← tr n sc false a.value
         call := .app call a'
       if args.isEmpty then call := .app call nullE
-      pure (call, .unknown)
+      pure (call, match kf with
+        | .cls _ => .obj
+        | _ => .unknown)
+
+/-- A class expression (`defineClass`): the class object with its static members, then, for an
+`object`, its single instance. The constructor (`instantiate`) allocates the instance, binds the
+parameters (member parameters to their slots, plain ones to cells), runs the member definitions
+in order and the `init` block, and marks the instance constructed, even when it throws. -/
+def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
+  | 0, _, _ => throw "too deep"
+  | n + 1, sc, c => do
+    if c.kind == .enum then throw "enums"
+    let classes := (← get).classes
+    for p in c.parents do
+      match sc.lookup p with
+      | some (.cls k) =>
+        if classes[k]?.any (·.hasDefaults) then throw "interface default members"
+      | _ => throw "interfaces"
+    let hasDefaults := c.kind == .iface && c.members.any (·.value.isSome)
+    if hasDefaults then throw "interface default members"
+    for p in c.params do
+      checkTy p.ty
+      if p.default.isSome then throw "default arguments"
+    for m in c.members ++ c.statics do checkTy m.ty
+    let k := classes.size
+    let layout := if c.kind == .iface then [] else c.layout
+    let info : ClassMeta := { name := c.name, kind := c.kind, layout, hasDefaults }
+    modify fun s => { s with classes := s.classes.push info }
+    -- A class body is not inside the loops and functions around it.
+    let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk"
+    let instSlots := layout.map fun m =>
+      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod } : Slot)
+    let staticSlots := c.statics.map fun m =>
+      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod } : Slot)
+    let cid ← fresh "cid"
+    let ctor ← if c.kind == .iface then pure nullE else do
+      let o ← fresh "o"
+      let slot (name : String) : Option Nat := (layout.zipIdx.find? (·.1.name == name)).map (·.2)
+      let initSlot (i : Nat) (v : FE) : FE :=
+        seqE (.set (.var o) (slotVal i) v) (.set (.var o) (slotDef i) (.bool true))
+      let mut scope : Scope := ("this", .obj) :: outer
+      let mut binders : List String := []
+      let mut steps : Array (FE → FE) := #[]
+      for p in c.params do
+        let a ← fresh "a"
+        binders := binders ++ [a]
+        if c.kind == .record || p.member.isSome then
+          let some i := slot p.name | throw s!"no slot for {p.name}"
+          steps := steps.push (seqE (initSlot i (.var a)))
+        else if p.name != "_" then
+          steps := steps.push (.letE p.name (.ref (.var a)))
+          scope := (p.name, kindOfTy outer p.ty) :: scope
+      for m in c.members do
+        match m.value with
+        | some e =>
+          let some i := slot m.name | throw s!"no slot for {m.name}"
+          let (v, _) ← tr n scope false e
+          steps := steps.push (seqE (initSlot i v))
+        | none => pure ()
+      let initB ← match c.init with
+        | some b => do let (b', _) ← tr n scope false b; pure (seqE b' nullE)
+        | none => pure nullE
+      let body := steps.foldr (fun st acc => st acc) initB
+      let x ← fresh "x"
+      let id ← fresh "id"
+      let done : FE := .set (.var o) fInit (.bool false)
+      let kinds := layout.map fun m =>
+        if m.isMethod then none else some (kindOfTy outer m.ty)
+      let newE : FE := .new .mutShared (2 * k + 1) (newFields (← getDispatch instSlots)
+        (← setDispatch instSlots (c.kind == .record)) (← eqDispatch (c.kind == .record) kinds)
+        true nullE (.var id) (.var cid) instSlots.length)
+      let ctorBody : FE := withId id (.letE o newE (.letE "this" (.ref (.var o))
+        (seqE (.tryE body x (seqE done (.throw (.var x)))) (seqE done (.var o)))))
+      pure (match binders with
+        | [] => lamE "%u" ctorBody
+        | _ => binders.foldr lamE ctorBody)
+    let cv ← fresh "C"
+    let newC : FE := .new .mutShared (2 * k + 2) (newFields (← getDispatch staticSlots)
+      (← setDispatch staticSlots false) (← eqDispatch false []) false
+      (if c.kind == .object then nullE else ctor) (.var cid) (.var cid) staticSlots.length)
+    let sscope : Scope := ("this", .cls k) :: outer
+    let mut statics : Array FE := #[]
+    for (m, i) in c.statics.zipIdx do
+      match m.value with
+      | some e =>
+        let (v, _) ← tr n sscope false e
+        statics := statics.push
+          (seqE (.set (.var cv) (slotVal i) v) (.set (.var cv) (slotDef i) (.bool true)))
+      | none => pure ()
+    let result : FE := if c.kind == .object then .app ctor nullE else .var cv
+    let kind : Kind := if c.kind == .object then .unknown else .cls k
+    pure (withId cid (.letE cv newC (.letE "this" (.ref (.var cv)) (statics.foldr seqE result))),
+      kind)
 
 /-- The pieces a printed argument prints: string literals and values, in order. -/
 def trPieces : Nat → Scope → CE → TM (Array Piece)
@@ -547,20 +853,43 @@ structure Program where
   strings : Array String
   messages : Array String
   opaques : Array String
+  classes : Array ClassMeta
 
 def translate (prog : CE) (fuel : Nat := 100000) : Except String Program := do
   let ((e, _), st) ← (tr fuel [] false prog).run {}
-  pure { term := .letE outVar (.ref nullE) e, strings := st.strings, messages := st.messages,
-         opaques := st.opaques }
+  pure { term := .letE outVar (.ref nullE) (.letE oidVar (.ref (.int 0)) e),
+         strings := st.strings, messages := st.messages, opaques := st.opaques,
+         classes := st.classes }
 
 /-! ### Running the translation -/
 
-/-- `String.valueOf` of a Featherweight value of the fragment. -/
-def render : FE → Option String
-  | .int i => some (toString i)
-  | .bool b => some (if b then "true" else "false")
-  | .exn c => if c = -1 then some "null" else none
-  | _ => none
+/-- `String.valueOf` of a Featherweight value of the fragment, as Babble Core's `showV` renders
+it: a class by its name, and a record without a `toString` member by its public fields. -/
+def render (p : Program) (μ : AHeap) : Nat → FE → Option String
+  | 0, _ => none
+  | f + 1, v =>
+    match v with
+    | .int i => some (toString i)
+    | .bool b => some (if b then "true" else "false")
+    | .exn c => if c = -1 then some "null" else none
+    | .loc l =>
+      match μ[l]? with
+      | some (.obj _ c fs) => do
+        if c = 0 then none
+        let m ← p.classes[(c - 1) / 2]?
+        if m.name.isEmpty then none
+        if c % 2 = 0 then
+          return (if m.kind == .iface then "interface " else "class ") ++ m.name
+        if m.kind != .record || m.layout.any (·.name == "toString") then none
+        let mut fields : List String := []
+        for (mi, i) in m.layout.zipIdx do
+          if !mi.isMethod && !mi.priv then
+            let .bool true ← fs[slotDef i]? | none
+            let fv ← fs[slotVal i]?
+            fields := fields ++ [mi.name ++ ": " ++ (← render p μ f fv)]
+        return m.name ++ "(" ++ ", ".intercalate fields ++ ")"
+      | _ => none
+    | _ => none
 
 /-- The standard output a heap records: the pieces chained from location 0, oldest first. -/
 def output (p : Program) (μ : AHeap) : Option String := Id.run do
@@ -572,7 +901,7 @@ def output (p : Program) (μ : AHeap) : Option String := Id.run do
     | .loc l =>
       match μ[l]? with
       | some (.obj _ _ [.int k, payload, next]) =>
-        let piece := if k = 0 then render payload
+        let piece := if k = 0 then render p μ 1000 payload
           else match payload with
             | .int i => p.strings[i.toNat]?
             | _ => none
