@@ -6,7 +6,9 @@
   freeze of an existing `mut` graph after a run-time uniqueness check), and exceptions, with
   kernel-checked Progress, Preservation, type safety, deep immutability, freeze soundness, no
   heap pollution, heap-frame non-interference and closure-capture soundness (`BIP046-P3`,
-  `BIP044` Bridges 3 to 6). See `formal/README.md`.
+  `BIP044` Bridges 3 to 6). An executable step function is proven equal to the step relation,
+  and a translation of Babble Core's shared fragment runs `.batest.md` cases against Babble
+  Core. See `formal/README.md`.
 -/
 import BabbleFormal.Featherweight.Syntax
 import BabbleFormal.Featherweight.Typing
@@ -14,4 +16,6 @@ import BabbleFormal.Featherweight.Safety
 import BabbleFormal.Featherweight.Immutability
 import BabbleFormal.Featherweight.Freeze
 import BabbleFormal.Featherweight.NonInterference
+import BabbleFormal.Featherweight.Exec
+import BabbleFormal.Featherweight.FromCore
 import BabbleFormal.Featherweight.Examples

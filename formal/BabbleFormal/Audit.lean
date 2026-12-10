@@ -133,6 +133,14 @@ import BabbleFormal
 #print axioms BabbleFormal.Featherweight.aliasedFreeze_throws
 #print axioms BabbleFormal.Featherweight.heldFreeze_throws
 #print axioms BabbleFormal.Featherweight.freeze_cell_holder_rejected
+#print axioms BabbleFormal.Featherweight.step_sound
+#print axioms BabbleFormal.Featherweight.step_complete
+#print axioms BabbleFormal.Featherweight.step_iff
+#print axioms BabbleFormal.Featherweight.Step.deterministic
+#print axioms BabbleFormal.Featherweight.eval_sound
+#print axioms BabbleFormal.Featherweight.counter_evaluates
+#print axioms BabbleFormal.Featherweight.bumper_evaluates
+#print axioms BabbleFormal.Featherweight.counter_runs
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in

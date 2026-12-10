@@ -12,8 +12,11 @@
   `const borrowed` reference, freezing an object over a `mut` one, a `const shared` closure over
   a mutable cell, a `mut unique` allocation outside any `freeze`, a `mut unique` reference stored
   in a cell, writing to what a `freeze` returns, and freezing an object that holds a cell.
+  The executable `eval` computes, inside the kernel, the values of `counter` and `bumper(1)`, and
+  `eval_sound` turns each computation into a `Runs` derivation.
 -/
 import BabbleFormal.Featherweight.NonInterference
+import BabbleFormal.Featherweight.Exec
 
 namespace BabbleFormal.Featherweight
 
@@ -460,5 +463,17 @@ theorem covariant_write_rejected {W S Γ t} :
     | view he hle =>
       cases he with
       | ref _ hb => cases hb; cases hle; cases hv
+
+/-- The kernel runs `counter` with the executable semantics: it evaluates to `1`. -/
+theorem counter_evaluates : ∃ μ, eval 100 #[] counter = .value μ (.int 1) := ⟨_, rfl⟩
+
+/-- The kernel runs `bumper(1)`: it evaluates to `2`. -/
+theorem bumper_evaluates : ∃ μ, eval 100 #[] (.app bumper (.int 1)) = .value μ (.int 2) :=
+  ⟨_, rfl⟩
+
+/-- What `eval` computes, `Runs` derives: `counter` runs to `1`. -/
+theorem counter_runs : ∃ μ, Runs [] counter μ (.int 1) := by
+  obtain ⟨μ, h⟩ := counter_evaluates
+  exact ⟨μ.toList, ((eval_sound 100 (μ := #[]) (e := counter)).1 h).1⟩
 
 end BabbleFormal.Featherweight
