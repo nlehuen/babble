@@ -19,5 +19,6 @@ import BabbleFormal.Featherweight.Immutability
 import BabbleFormal.Featherweight.Freeze
 import BabbleFormal.Featherweight.NonInterference
 import BabbleFormal.Featherweight.Exec
+import BabbleFormal.Featherweight.Check
 import BabbleFormal.Featherweight.FromCore
 import BabbleFormal.Featherweight.Examples
