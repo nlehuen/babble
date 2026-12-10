@@ -81,11 +81,23 @@ theorem Ty.leb_sound : ∀ {t u : Ty}, t.leb u = true → t.Le u
   | .rref _, .int, h | .rref _, .bool, h | .rref _, .prim _, h | .rref _, .exn, h
   | .rref _, .cls .., h | .rref _, .fn .., h | .rref _, .ref _, h => by simp [Ty.leb] at h
 
+/-- The read-only view of a function: `const borrowed`, the capability every closure can be
+viewed at. -/
+def Ty.viewFn : Ty → Ty
+  | .fn _ a r => .fn .constBorrowed a r
+  | t => t
+
+theorem Ty.le_viewFn (t : Ty) : t.Le t.viewFn := by
+  cases t with
+  | fn q a r => exact .fn
+  | _ => exact .refl
+
 mutual
 
 /-- Infer the type of `e` under `Γ` (`exp = none`), or check it against `exp`. A function literal
 is `const shared` when it captures deeply immutable values only, unless `mut shared` is
-expected. -/
+expected. `view e` infers the `const borrowed` view of a function, so that closures of either
+capability share one type. -/
 def tc (CT : ClassTable) : Ctx → Expr → Option Ty → Option Ty
   | Γ, .var x, exp => (Γ x).bind (guardTy exp)
   | _, .int _, exp => guardTy exp .int
@@ -218,7 +230,7 @@ def tc (CT : ClassTable) : Ctx → Expr → Option Ty → Option Ty
     match tc CT Γ e none with
     | some t =>
       match exp with
-      | none => some t
+      | none => some t.viewFn
       | some u => if t.leb u then some u else none
     | none => none
   | _, .freeze _, _ => none
@@ -458,7 +470,7 @@ theorem tc_sound {CT : ClassTable} {S : StoreTy} : ∀ (e : Expr) {Γ : Ctx} {ex
     split at h
     · rename_i t0 he
       split at h
-      · cases h; exact ⟨.view (tc_sound e he).1 .refl, by simp⟩
+      · cases h; exact ⟨.view (tc_sound e he).1 (Ty.le_viewFn _), by simp⟩
       · split at h
         · rename_i u hle; cases h
           exact ⟨.view (tc_sound e he).1 (Ty.leb_sound hle), fun _ h => by cases h; rfl⟩

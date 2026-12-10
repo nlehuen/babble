@@ -223,7 +223,8 @@ def parseNullableType : Nat → P Ty
       pure inner
     else if isKw t "fn" then
       discard advance
-      if ← atKw "of" then
+      let generic ← atKw "of"
+      if generic then
         discard advance
         if ← atOp "(" then skipParens else discard advance
       for _ in [0:(← read).size] do
@@ -233,11 +234,13 @@ def parseNullableType : Nat → P Ty
       if ← atKw "calling" then
         discard advance
         if ← atOp "(" then skipParens else discard advance
-      skipParens
-      if ← atOp ":" then
-        discard advance
-        discard (parseType f)
-      pure (.other "fn")
+      -- The parameters' types, when they are plain (`(x: T, ...)` or `(T, ...)`).
+      let ps ← tryCatch (do pure (some (← parseFnTypeParams f))) fun _ => do
+        skipParens; pure none
+      let ret ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+      match ps with
+      | some ps => pure (if generic then .other "fn" else .fn ps ret)
+      | none => pure (.other "fn")
     else if isKw t "null" then
       discard advance; pure (.other "null")
     else if isKw t "overload" then
@@ -263,6 +266,23 @@ def parseNullableType : Nat → P Ty
       if (← atOp "?") || (← atOp "!") then discard advance
       pure ty
     else fail s!"expected a type but found '{t.text}'"
+
+/-- The parenthesized parameter types of a function type: `(x: T, ...)` or `(T, ...)`. -/
+def parseFnTypeParams : Nat → P (List Ty)
+  | 0 => fail "type nested too deeply"
+  | f + 1 => do
+    expectOp "("; skipNL
+    let mut ps : List Ty := []
+    for _ in [0:(← read).size] do
+      if ← atOp ")" then break
+      if (← peek).kind == .ident && isOp (← peekAt 1) ":" then
+        discard advance; discard advance
+      ps := ps ++ [← parseType f]
+      skipNL
+      if ← atOp "," then discard advance; skipNL
+      else if !(← atOp ")") then fail "a function type parameter"
+    expectOp ")"
+    pure ps
 
 /-- `expression` (a statement): declarations, `return`/`break`/`continue`/`throw`, and
 assignment over `or`/`and`/`|`. -/
@@ -581,7 +601,8 @@ def parseFn : Nat → P Expr
   | 0 => fail "expression nested too deeply"
   | f + 1 => do
     expectKw "fn"
-    if ← atKw "of" then
+    let generic ← atKw "of"
+    if generic then
       discard advance
       if ← atOp "(" then skipParens else discard advance
     for _ in [0:(← read).size] do
@@ -596,7 +617,7 @@ def parseFn : Nat → P Expr
     let ret ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
     expectOp "->"; skipNL
     let body ← parseBlock f
-    pure (.fn (FnDef.markTailCalls { name := none, params, ret, body }))
+    pure (.fn (FnDef.markTailCalls { name := none, params, ret, body, generic }))
 
 def parseParams : Nat → List Param → P (List Param)
   | 0, _ => fail "too many parameters"

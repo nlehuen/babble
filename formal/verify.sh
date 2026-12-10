@@ -46,10 +46,11 @@ if [ -n "$BAD_AXIOMS" ]; then
 fi
 
 # 4. Babble Core reference interpreter (BIP046-P3) against the .batest.md specifications, and
-#    Featherweight Babble against Babble Core on the cases they share (--featherweight). Both
-#    counts are ratchets: raise them when the core or the translation grows, never lower them.
+#    Featherweight Babble against Babble Core on the cases they share (--featherweight), whose
+#    translations the verified type checker must accept (--min-typed). The counts are ratchets:
+#    raise them when the core or the translation grows, never lower them.
 ./.lake/build/bin/babble-core --batest --min-pass 951 \
-    --featherweight --min-agree 794 ../babble-tests/src/test/batest
+    --featherweight --min-agree 795 --min-typed 314 ../babble-tests/src/test/batest
 
 echo "BabbleFormal Lean 4 verification passed with zero sorry and zero custom axioms."
 echo "Babble Core agrees with every .batest.md case it runs."

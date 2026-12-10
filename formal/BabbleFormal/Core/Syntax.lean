@@ -24,6 +24,9 @@ inductive Ty where
   | string
   /-- `exception`, the type of `exception(...)` values. -/
   | exception
+  /-- A function type with its parameters' types and its result's, if annotated; a generic
+  one is `other "fn"`. Babble Core does not use it, Featherweight's translation does. -/
+  | fn (params : List Ty) (ret : Option Ty)
   /-- Any other type: annotations of this kind never convert values. -/
   | other (name : String)
   deriving Repr, Inhabited, BEq
@@ -153,6 +156,8 @@ structure FnDef where
   params : List Param
   ret : Option Ty
   body : Expr
+  /-- Whether the function has type parameters (`fn of T`), whose names may shadow types. -/
+  generic : Bool := false
   deriving Repr, Inhabited
 
 structure Param where
