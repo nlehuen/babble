@@ -10,9 +10,17 @@
   and `and`/`or`/`not` become `if`. Scalar operators are Featherweight's, which are Babble Core's;
   `-x` is `x * -1` and `~x` is `x ^ -1`, in `x`'s kind. A value annotated `long` or `double` (at a
   declaration, an assignment, a parameter, a return or a member) is widened by multiplying it by
-  one of that kind, as `Value.widen` does. `null` is the exception value `-1`, which the fragment never throws. `return`, `break` and
-  `continue` outside tail position record the jump in a cell and throw `null`, which the
-  enclosing function or loop catches; user `catch` clauses and `finally` let it through.
+  one of that kind, as `Value.widen` does. `null` is the exception value `-1`, which the
+  fragment never throws. `return`, `break` and `continue` outside tail position record the jump
+  in a cell and throw `null`, which the enclosing function or loop catches; user `catch` clauses
+  and `finally` let it through.
+
+  The translation is typed for programs without objects, so that `Check.lean`'s verified checker
+  accepts it and type safety covers it: parameters carry the types their declarations give,
+  every function is viewed `const borrowed` and one of no parameter takes `null`, cells start
+  with a default of their kind, arguments are widened at calls, statements whose value is
+  discarded need no `null` of the type of their other values, and output is a string cell when
+  every printed value is a scalar.
 
   Classes, records, singleton objects, interfaces and enums are objects of the heap (see
   *Objects* below): each instance carries the dispatchers that read and write its members, with
@@ -43,6 +51,7 @@
 -/
 import BabbleFormal.Core.Run
 import BabbleFormal.Featherweight.Exec
+import BabbleFormal.Featherweight.Check
 
 namespace BabbleFormal.Featherweight.FromCore
 
@@ -54,6 +63,11 @@ inductive Kind where
   | int | bool | long | double | string | null | unknown
   /-- A number or a string, whatever its kind: its truth value is that it is not zero. -/
   | num
+  /-- An exception value. -/
+  | exn
+  /-- A function of parameters of kinds `ps` (none for a function without parameters), curried,
+  returning `r`. -/
+  | fn (ps : List Kind) (r : Kind)
   /-- The class the translation defined `k`-th. -/
   | cls (k : Nat)
   /-- An instance of a class, or `null`. -/
@@ -61,6 +75,41 @@ inductive Kind where
   deriving BEq, Inhabited
 
 abbrev Scope := List (String × Kind)
+
+/-- The Featherweight type of a value of kind `k`, if the kind is precise enough. Functions are
+`const borrowed`: every closure can be viewed at that capability. -/
+def Kind.toTy? : Kind → Option Ty
+  | .int => some .int
+  | .bool => some .bool
+  | .long => some (.prim .long)
+  | .double => some (.prim .double)
+  | .string => some (.prim .string)
+  | .exn | .null => some .exn
+  | .fn ps r => do
+    let r' ← r.toTy?
+    if ps.isEmpty then pure (.fn .constBorrowed .exn r') else
+    ps.attach.foldr (fun ⟨p, _⟩ acc => do pure (.fn .constBorrowed (← p.toTy?) (← acc)))
+      (pure r')
+  | _ => none
+
+/-- The annotation of a parameter of kind `k`: its type, or `int` when it is unknown (the term
+is then not well typed, which only the checker sees). -/
+def Kind.annot (k : Kind) : Ty := k.toTy?.getD .int
+
+/-- A value of kind `k` that a cell may hold until it is written: Babble Core never reads a
+variable before its definition writes it. A function's is a function returning its result's
+default, each of its curried layers viewed `const borrowed`. -/
+def Kind.default : Kind → FE
+  | .int => .int 0
+  | .bool => .bool false
+  | .long => .lit (.long 0)
+  | .double => .lit (.double 0.0)
+  | .string => .lit (.str "")
+  | .fn ps r =>
+    match ps with
+    | [] => .view (.lam "%u" .exn r.default)
+    | _ => ps.foldr (fun p acc => .view (.lam "%d" p.annot acc)) r.default
+  | _ => .exn (-1)
 
 def Kind.sk? : Kind → Option SK
   | .int => some .int
@@ -109,6 +158,9 @@ structure TState where
   /-- Member names: a member access passes its name's index to the receiver's dispatcher. -/
   names : Array String := #[]
   classes : Array ClassMeta := #[]
+  /-- Whether the output is a string cell, which needs every printed value to be a scalar;
+  otherwise it is a chain of objects. -/
+  strOut : Bool := true
 
 abbrev TM := StateT TState (Except String)
 
@@ -147,12 +199,16 @@ def opaqueV (why : String) : TM FE := do
   set { s with opaques := s.opaques.push why }
   pure (.exn (-2 - s.opaques.size))
 
-/-- Translate with `act`, or, if it fails, roll back and run `alt` with the reason. -/
+/-- Why a translation with string output restarts with an object chain. -/
+def chainMsg : String := "%chain"
+
+/-- Translate with `act`, or, if it fails, roll back and run `alt` with the reason. A restart
+with an object chain is not a failure that `alt` handles. -/
 def orElse (act : TM α) (alt : String → TM α) : TM α := do
   let st ← get
   match act.run st with
   | .ok (r, st') => set st'; pure r
-  | .error why => alt why
+  | .error why => if why == chainMsg then throw why else alt why
 
 /-- The cells that signal a `return` (`%rf`, `%rv`) or a `break`/`continue` (`%bk`) in flight.
 They are bound only in functions and loops that need them, and an exception carries the jump. -/
@@ -167,22 +223,35 @@ def pending (sc : Scope) : Option FE :=
 
 def outVar : String := "%out"
 
-/-- Print a value. -/
-def emit (payload : FE) : FE :=
-  .assign (.var outVar) (.new .mutShared 0 (.cons payload (.cons (.deref (.var outVar)) .nil)))
+/-- Print a value: append it to the string cell, or to the chain of objects. -/
+def emit (str : Bool) (payload : FE) : FE :=
+  if str then .assign (.var outVar) (.bin .add (.deref (.var outVar)) payload)
+  else .assign (.var outVar) (.new .mutShared 0 (.cons payload (.cons (.deref (.var outVar)) .nil)))
 
-def seqE (a b : FE) : FE := .letE "%_" a b
+/-- Whether `e` throws once its bindings are evaluated. -/
+def throws : FE → Bool
+  | .throw _ => true
+  | .letE _ _ b => throws b
+  | _ => false
+
+/-- `a; b`, or `a` alone when it always throws: `b` never runs then, and the checker needs no
+type for a `throw` in a binding. -/
+def seqE (a b : FE) : FE := if throws a then a else .letE "%_" a b
 
 def notE (a : FE) : FE := .ite a (.bool false) (.bool true)
 
 def lamE (x : String) (b : FE) : FE := .lam x .int b
+
+/-- A function of no parameter takes `null`, an exception value. -/
+def lamU (b : FE) : FE := .lam "%u" .exn b
 
 /-- The truth value of a translated term, as `Truth.test` gives it. -/
 def truth (k : Kind) (e : FE) : TM FE :=
   match k with
   | .int | .long | .double | .string | .num => pure (notE (.bin .eq e (.int 0)))
   | .bool | .unknown | .cls _ | .obj => pure e
-  | .null => throw "a condition on null"
+  | .null | .exn => throw "a condition on null"
+  | .fn .. => throw "a condition on a function"
 
 def merge (a b : Kind) : Kind :=
   if a == b then a else if a.isNum && b.isNum then .num else .unknown
@@ -217,18 +286,38 @@ def declTypes (stmts : List CE) : List (String × Kind) :=
     | .decl _ name ty _ => some (tyKey name, tyKind ty)
     | _ => none
 
+mutual
+
 /-- What a type annotation tells of a value: a class name in scope types its instances. -/
-def kindOfTy (sc : Scope) : Option Core.Ty → Kind
-  | some .int => .int
-  | some .bool => .bool
-  | some .long => .long
-  | some .double => .double
-  | some .string => .string
-  | some (.other name) =>
+def kindOfT (sc : Scope) : Core.Ty → Kind
+  | .int => .int
+  | .bool => .bool
+  | .long => .long
+  | .double => .double
+  | .string => .string
+  | .exception => .exn
+  | .fn ps r => .fn (kindsOfTs sc ps) (kindOfTy sc r)
+  | .other name =>
     match sc.lookup name with
     | some (.cls _) => .obj
     | _ => .unknown
-  | _ => .unknown
+
+def kindsOfTs (sc : Scope) : List Core.Ty → List Kind
+  | [] => []
+  | t :: ts => kindOfT sc t :: kindsOfTs sc ts
+
+def kindOfTy (sc : Scope) : Option Core.Ty → Kind
+  | some t => kindOfT sc t
+  | none => .unknown
+
+end
+
+/-- Widen an argument to the kind of its parameter, as `widen` does to the declared type. -/
+def widenTo (k : Option Kind) (x : FE × Kind) : FE × Kind :=
+  match k with
+  | some .long => widen (some .long) x
+  | some .double => widen (some .double) x
+  | _ => x
 
 /-- Whether a term is a string: a literal, or a concatenation with one. -/
 def isStr : Nat → CE → Bool
@@ -237,25 +326,41 @@ def isStr : Nat → CE → Bool
   | n + 1, .binary .add a _ => isStr n a
   | _, _ => false
 
+/-- The scope after statement `s` of kind `k`: a declaration records its kind, the declared
+type's or its value's. -/
+def declared (sc : Scope) (s : CE) (k : Kind) : Scope :=
+  match s with
+  | .decl m name ty _ =>
+    let k' := match kindOfTy sc ty with
+      | .unknown => if m && k == .null then .unknown else k
+      | k' => k'
+    (name, k') :: sc
+  | _ => sc
+
 /-- The cells of a loop: its result `%lr`, and `%bk` if a `break` or `continue` needs it. -/
 def loopCells (mech : Bool) (body : FE) : FE :=
   .letE "%lr" (.ref nullE) (if mech then .letE "%bk" (.ref (.int 0)) body else body)
 
+/-- The initial value of the cell a loop ties its knot through. -/
+def loopDefault : FE := (Kind.fn [] .null).default
+
 /-- One iteration: run the body into `%lr`, then `next`. With `%bk`, a `break` stops the loop
 and a `continue` goes on to `next`. -/
-def iterate (mech : Bool) (body next : FE) : TM FE := do
-  if !mech then return seqE (.assign (.var "%lr") body) next
+def iterate (mech keep : Bool) (body next : FE) : TM FE := do
+  let body := if keep then .assign (.var "%lr") body else body
+  if !mech then return seqE body next
   let s ← fresh "s"
   let x ← fresh "x"
   let c ← fresh "c"
   let handler : FE := .letE c (.deref (.var "%bk")) (seqE (.assign (.var "%bk") (.int 0))
     (.ite (.bin .eq (.var c) (.int 0)) (.throw (.var x)) (.var c)))
-  pure (.letE s (.tryE (seqE (.assign (.var "%lr") body) (.int 0)) x handler)
+  pure (.letE s (.tryE (seqE body (.int 0)) x handler)
     (.ite (.bin .eq (.var s) (.int 1)) (.deref (.var "%lr")) next))
 
-/-- Wrap `body` in the cells of the declarations `ds`. -/
-def hoist (ds : List String) (body : FE) : FE :=
-  ds.foldr (fun d acc => .letE d (.ref nullE) acc) body
+/-- Wrap `body` in the cells of the declarations `ds`, each holding the default of the kind its
+declaration gives it in `sc` until the declaration runs. -/
+def hoist (sc : Scope) (ds : List String) (body : FE) : FE :=
+  ds.foldr (fun d acc => .letE d (.ref ((sc.lookup d).getD .unknown).default) acc) body
 
 /-! ### Objects
 
@@ -553,41 +658,12 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         | some ee => tr n sc tail ee
         | none => pure (nullE, .null)
       pure (.ite (← truth kc c') t' e', merge kt ke)
-    | .while c body => do
-      let (c', kc) ← tr n sc false c
-      let (mech, b') ← trLoopBody n sc body
-      let w ← fresh "w"
-      let again : FE := .app (.deref (.var w)) nullE
-      let loop : FE := lamE "%u" (.ite (← truth kc c') (← iterate mech b' again)
-        (.deref (.var "%lr")))
-      pure (loopCells mech (.letE w (.ref nullE) (seqE (.assign (.var w) loop) again)), .unknown)
-    | .forIn name (.range a b incl) body => do
-      let (a', ka) ← tr n sc false a
-      let (b', kb) ← tr n sc false b
-      let kv : Kind := if ka == .long || kb == .long then .long else .int
-      let (mech, body') ← trLoopBody n ((name, kv) :: (tyKey name, .unknown) :: sc) body
-      let lo ← fresh "lo"
-      let hi ← fresh "hi"
-      let i ← fresh "i"
-      let w ← fresh "w"
-      let again : FE := .app (.deref (.var w)) nullE
-      let more : FE :=
-        if incl then notE (.bin .lt (.var hi) (.deref (.var i)))
-        else .bin .lt (.deref (.var i)) (.var hi)
-      -- Babble Core's counter is unbounded: an inclusive range stops at its end before the
-      -- counter would wrap.
-      let incr : FE := seqE (.assign (.var i) (.bin .add (.deref (.var i)) (.int 1))) again
-      let next : FE :=
-        if incl then .ite (.bin .eq (.deref (.var i)) (.var hi)) (.deref (.var "%lr")) incr
-        else incr
-      let iter ← iterate mech (.letE name (.ref (.deref (.var i))) body') next
-      let loop : FE := lamE "%u" (.ite more iter (.deref (.var "%lr")))
-      pure (.letE lo a' (.letE hi b' (.letE i (.ref (.var lo))
-        (loopCells mech (.letE w (.ref nullE) (seqE (.assign (.var w) loop) again))))), .unknown)
+    | .while .. => trLoop n sc true e
+    | .forIn _ (.range ..) _ => trLoop n sc true e
     | .block decls stmts => do
       let sc' := decls.map (·, Kind.unknown) ++ declTypes stmts ++ sc
-      let (b, k) ← trStmts n sc' tail stmts
-      pure (hoist decls b, k)
+      let (b, k, sc'') ← trStmts n sc' tail false stmts
+      pure (hoist sc'' decls b, k)
     | .fn f => do
       -- Creating a closure has no effect: one outside the fragment is opaque until it is used.
       orElse (trFn n sc f) fun why => do pure (← opaqueV why, .unknown)
@@ -629,13 +705,14 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       match fin with
       | none => pure (caught, k)
       | some fe => do
-        -- An exception from `finally` replaces a value, but not a primary exception.
-        let (f', _) ← tr n sc false fe
+        -- An exception from `finally` replaces a value, but not a primary exception. Its value
+        -- is discarded.
+        let (f', _) ← trD n sc fe
         let v ← fresh "v"
         let x ← fresh "x"
         let y ← fresh "y"
         -- A jump in flight runs `finally` without suppressing its exceptions.
-        let primary : FE := seqE (.tryE f' y nullE) (.throw (.var x))
+        let primary : FE := seqE (.tryE (seqE f' nullE) y nullE) (.throw (.var x))
         let onThrow := match pending sc with
           | some p => .ite p (seqE f' (.throw (.var x))) primary
           | none => primary
@@ -648,8 +725,10 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         let (v', _) ← match v with
           | some ve => tr n sc false ve
           | none => pure (nullE, .null)
-        pure (seqE (.assign (.var "%lr") v') (seqE (.assign (.var "%bk") (.int 1))
-          (.throw nullE)), .unknown)
+        -- A loop whose value is discarded does not keep it.
+        let keep := sc.lookup "%lrd" != some .bool
+        pure (seqE (if keep then .assign (.var "%lr") v' else v')
+          (seqE (.assign (.var "%bk") (.int 1)) (.throw nullE)), .unknown)
       else throw "break"
     | .cont =>
       if (sc.lookup "%bk").isSome then
@@ -721,59 +800,119 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       pure (call, .unknown)
 
 /-- A loop body, and whether it needs the `break`/`continue` cell `%bk`. -/
-def trLoopBody : Nat → Scope → CE → TM (Bool × FE)
-  | 0, _, _ => throw "too deep"
-  | n + 1, sc, body =>
-    orElse (do let (b, _) ← tr n sc false body; pure (false, b)) fun why => do
+def trLoopBody : Nat → Scope → Bool → CE → TM (Bool × FE)
+  | 0, _, _, _ => throw "too deep"
+  | n + 1, sc, keep, body =>
+    let sc := ("%lrd", if keep then Kind.null else .bool) :: sc
+    let trB (sc : Scope) : TM FE := do
+      if keep then do let (b, _) ← tr n sc false body; pure b
+      else do let (b, _) ← trD n sc body; pure b
+    orElse (do pure (false, ← trB sc)) fun why => do
       if why != "break" && why != "continue" then throw why
-      let (b, _) ← tr n (("%bk", .unknown) :: sc) false body
-      pure (true, b)
+      pure (true, ← trB (("%bk", .unknown) :: sc))
+
+/-- A `while` loop, or a `for` over a range: a function tied through the cell `w` that runs one
+iteration and calls itself. Its value, the last iteration's or a `break`'s, is kept in `%lr`
+unless it is discarded (`keep` false). -/
+def trLoop : Nat → Scope → Bool → CE → TM (FE × Kind)
+  | 0, _, _, _ => throw "too deep"
+  | n + 1, sc, keep, e =>
+    match e with
+    | .while c body => do
+      let (c', kc) ← tr n sc false c
+      let (mech, b') ← trLoopBody n sc keep body
+      let w ← fresh "w"
+      let again : FE := .app (.deref (.var w)) nullE
+      let loop : FE := lamU (.ite (← truth kc c') (← iterate mech keep b' again)
+        (.deref (.var "%lr")))
+      pure (loopCells mech (.letE w (.ref loopDefault) (seqE (.assign (.var w) loop) again)),
+        if keep then .unknown else .null)
+    | .forIn name (.range a b incl) body => do
+      let (a', ka) ← tr n sc false a
+      let (b', kb) ← tr n sc false b
+      let kv : Kind := if ka == .long || kb == .long then .long else .int
+      let (mech, body') ← trLoopBody n ((name, kv) :: (tyKey name, .unknown) :: sc) keep body
+      let lo ← fresh "lo"
+      let hi ← fresh "hi"
+      let i ← fresh "i"
+      let w ← fresh "w"
+      let again : FE := .app (.deref (.var w)) nullE
+      let more : FE :=
+        if incl then notE (.bin .lt (.var hi) (.deref (.var i)))
+        else .bin .lt (.deref (.var i)) (.var hi)
+      -- Babble Core's counter is unbounded: an inclusive range stops at its end before the
+      -- counter would wrap.
+      let incr : FE := seqE (.assign (.var i) (.bin .add (.deref (.var i)) (.int 1))) again
+      let next : FE :=
+        if incl then .ite (.bin .eq (.deref (.var i)) (.var hi)) (.deref (.var "%lr")) incr
+        else incr
+      let iter ← iterate mech keep (.letE name (.ref (.deref (.var i))) body') next
+      let loop : FE := lamU (.ite more iter (.deref (.var "%lr")))
+      pure (.letE lo a' (.letE hi b' (.letE i (.ref (.var lo))
+        (loopCells mech (.letE w (.ref loopDefault) (seqE (.assign (.var w) loop) again))))),
+        if keep then .unknown else .null)
+    | _ => throw "not a loop"
+
+/-- A statement whose value is discarded: an `if` without `else` and a loop then need no
+`null` of the type of their other values. Its value may be of any type. -/
+def trD : Nat → Scope → CE → TM (FE × Kind)
+  | 0, _, _ => throw "too deep"
+  | n + 1, sc, e =>
+    match e with
+    | .ite c t el => do
+      let (c', kc) ← tr n sc false c
+      let (t', _) ← trD n sc t
+      let e' ← match el with
+        | some ee => do let (e', _) ← trD n sc ee; pure (seqE e' nullE)
+        | none => pure nullE
+      pure (.ite (← truth kc c') (seqE t' nullE) e', .null)
+    | .block decls stmts => do
+      let sc' := decls.map (·, Kind.unknown) ++ declTypes stmts ++ sc
+      let (b, _, sc'') ← trStmts n sc' false true stmts
+      pure (hoist sc'' decls b, .null)
+    | .while .. => trLoop n sc false e
+    | .forIn _ (.range ..) _ => trLoop n sc false e
+    | _ => tr n sc false e
 
 /-- A block's statements: their values in sequence, the last one's being the block's. A
 declaration's kind is recorded for the statements after it. -/
-def trStmts : Nat → Scope → Bool → List CE → TM (FE × Kind)
-  | 0, _, _, _ => throw "too deep"
-  | _ + 1, _, _, [] => pure (nullE, .null)
-  | n + 1, sc, tail, [s] => tr n sc tail s
-  | n + 1, sc, tail, s :: rest => do
-    let (s', k) ← tr n sc false s
-    let sc' := match s with
-      | .decl m name ty _ =>
-        let k' := match kindOfTy sc ty with
-          | .unknown => if m && k == .null then .unknown else k
-          | k' => k'
-        (name, k') :: sc
-      | _ => sc
-    let (r, kr) ← trStmts n sc' tail rest
-    pure (seqE s' r, kr)
+def trStmts : Nat → Scope → Bool → Bool → List CE → TM (FE × Kind × Scope)
+  | 0, _, _, _, _ => throw "too deep"
+  | _ + 1, sc, _, _, [] => pure (nullE, .null, sc)
+  | n + 1, sc, tail, discard, s :: rest => do
+    let last := rest.isEmpty
+    let (s', k) ← if last && !discard then tr n sc tail s else trD n sc s
+    let sc' := declared sc s k
+    if last then return (s', k, sc')
+    let (r, kr, sc'') ← trStmts n sc' tail discard rest
+    pure (seqE s' r, kr, sc'')
 
 /-- The statements of a function body with early returns: each statement that returns early
 runs under a handler, and the function returns `%rv` after it if `%rf` is set. -/
-def trStmtsRet : Nat → Scope → List CE → TM (FE × Kind)
+def trStmtsRet : Nat → Scope → List CE → TM (FE × Kind × Scope)
   | 0, _, _ => throw "too deep"
-  | _ + 1, _, [] => pure (nullE, .null)
+  | _ + 1, sc, [] => pure (nullE, .null, sc)
   | n + 1, sc, s :: rest => do
     let last := rest.isEmpty
-    let (s', k, jumps) ← orElse (do let (s', k) ← tr n sc last s; pure (s', k, false))
+    -- A statement before the last is discarded.
+    let trS (sc : Scope) : TM (FE × Kind) := if last then tr n sc true s else trD n sc s
+    let (s', k, jumps) ← orElse (do let (s', k) ← trS sc; pure (s', k, false))
       fun why => do
         if why != "return outside tail position" then throw why
-        let (s', k) ← tr n (("%ret", .unknown) :: sc) last s
+        let (s', k) ← trS (("%ret", .unknown) :: sc)
         pure (s', k, true)
-    let sc' := match s with
-      | .decl m name ty _ =>
-        let k' := match kindOfTy sc ty with
-          | .unknown => if m && k == .null then .unknown else k
-          | k' => k'
-        (name, k') :: sc
-      | _ => sc
-    let (r, kr) ← if last then pure (s', k) else trStmtsRet n sc' rest
+    let sc' := declared sc s k
+    let (r, kr, sc'') ← if last then pure (s', k, sc') else trStmtsRet n sc' rest
     if !jumps then
-      return (if last then (s', k) else (seqE s' r, kr))
+      return (if last then (s', k, sc') else (seqE s' r, kr, sc''))
     let v ← fresh "v"
     let x ← fresh "x"
-    let caught : FE := .tryE s' x (.ite (.deref (.var "%rf")) nullE (.throw (.var x)))
+    -- The value of a statement left by a `return`, which is never used: the last statement's
+    -- is the result's type.
+    let left : FE := if last then .deref (.var "%rv") else k.default
+    let caught : FE := .tryE s' x (.ite (.deref (.var "%rf")) left (.throw (.var x)))
     let after : FE := if last then .var v else r
-    pure (.letE v caught (.ite (.deref (.var "%rf")) (.deref (.var "%rv")) after), .unknown)
+    pure (.letE v caught (.ite (.deref (.var "%rf")) (.deref (.var "%rv")) after), .unknown, sc'')
 
 /-- A function literal: curried parameters, each a cell, and `recurse` a cell holding the
 function. -/
@@ -782,33 +921,46 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
   | n + 1, sc, f => do
     for p in f.params do
       if p.default.isSome then throw "default arguments"
-    let ps := f.params.map (·.name)
+    -- A type parameter may shadow a class: a generic function's types say nothing of kinds.
+    let kindOfTy (sc : Scope) := kindOfTy (if f.generic then [] else sc)
+    let pks := f.params.map fun p => kindOfTy sc p.ty
+    -- The kind of `recurse` needs the declared result.
+    let declared : Kind := match f.ret with
+      | some _ => .fn pks (kindOfTy sc f.ret)
+      | none => .unknown
     -- A function body is not inside the loops and functions around it.
-    let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk"
-    let sc' := f.params.reverse.map (fun p => (p.name, kindOfTy sc p.ty)) ++
-      f.params.map (fun p => (tyKey p.name, tyKind p.ty)) ++ ("recurse", Kind.unknown) :: outer
-    let body ← orElse (do let (b, _) ← tr n sc' true f.body; pure b) fun why => do
+    let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk" && x != "%lrd"
+    let sc' := (f.params.zip pks).reverse.map (fun (p, k) => (p.name, k)) ++
+      f.params.map (fun p => (tyKey p.name, tyKind p.ty)) ++ ("recurse", declared) :: outer
+    let retDefault : FE := match f.ret with
+      | some _ => (kindOfTy sc f.ret).default
+      | none => nullE
+    let (body, kb) ← orElse (tr n sc' true f.body) fun why => do
       if why != "return outside tail position" then throw why
       -- An early `return` sets `%rf`, stores its value in `%rv`, and throws to the end of the
       -- statement of the body that contains it: the statements after it, and a self tail call
       -- among them, stay outside any handler.
       let b ← match f.body with
         | .block ds ss => do
-          let (b, _) ← trStmtsRet n (ds.map (·, Kind.unknown) ++ declTypes ss ++ sc') ss
-          pure (hoist ds b)
+          let (b, _, sc'') ← trStmtsRet n (ds.map (·, Kind.unknown) ++ declTypes ss ++ sc') ss
+          pure (hoist sc'' ds b)
         | e => do
           let (b, _) ← tr n (("%ret", .unknown) :: sc') true e
           let x ← fresh "x"
           pure (.tryE b x (.ite (.deref (.var "%rf")) (.deref (.var "%rv")) (.throw (.var x))))
-      pure (.letE "%rf" (.ref (.bool false)) (.letE "%rv" (.ref nullE) b))
+      pure (.letE "%rf" (.ref (.bool false)) (.letE "%rv" (.ref retDefault) b), Kind.unknown)
     let self ← fresh "self"
-    let body := (widen f.ret (body, .unknown)).1
+    let (body, kr) := widen f.ret (body, kb)
+    let kr := match f.ret with
+      | some _ => kindOfTy sc f.ret
+      | none => kr
+    let fk : Kind := .fn pks kr
     let body := .letE "recurse" (.var self) (f.params.foldr (fun p acc =>
       .letE p.name (.ref (widen p.ty (.var p.name, .unknown)).1) acc) body)
-    let lam := match ps with
-      | [] => lamE "%u" body
-      | _ => ps.foldr (fun p acc => lamE p acc) body
-    pure (.letE self (.ref nullE) (seqE (.assign (.var self) lam) (.deref (.var self))), .unknown)
+    let lam := match f.params with
+      | [] => lamU body
+      | ps => (ps.zip pks).foldr (fun (p, k) acc => .lam p.name k.annot acc) body
+    pure (.letE self (.ref fk.default) (seqE (.assign (.var self) lam) (.deref (.var self))), fk)
 
 /-- A call: a built-in, or a function applied to its arguments one at a time. -/
 def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × Kind)
@@ -828,8 +980,9 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
       for e in pieces do
         let t ← fresh "p"
         temps := temps.push (t, e)
-        emits := emits.push (emit (.var t))
-      if builtin == some .println then emits := emits.push (emit (.lit (.str "\n")))
+        emits := emits.push (emit (← get).strOut (.var t))
+      if builtin == some .println then
+        emits := emits.push (emit (← get).strOut (.lit (.str "\n")))
       let body := emits.foldr seqE nullE
       pure (temps.foldr (fun (t, e) acc => .letE t e acc) body, .null)
     | some .assert => do
@@ -859,12 +1012,18 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
       let mut call := match kf with
         | .cls _ => .get f fCtor
         | _ => f
-      for a in args do
-        let (a', _) ← tr n sc false a.value
-        call := .app call a'
+      -- A function of known kind takes its arguments widened to its parameters' kinds, and
+      -- returns its result's.
+      let pks := match kf with
+        | .fn ps _ => if ps.length == args.length then ps.map some else args.map fun _ => none
+        | _ => args.map fun _ => none
+      for (a, pk) in args.zip pks do
+        let a' ← tr n sc false a.value
+        call := .app call (widenTo pk a').1
       if args.isEmpty then call := .app call nullE
       pure (call, match kf with
         | .cls _ => .obj
+        | .fn ps r => if ps.length == args.length then r else .unknown
         | _ => .unknown)
 
 /-- A class expression (`defineClass`): the class object with its static members (and an
@@ -1070,16 +1229,17 @@ its operands one after the other, so that an instance among them is rendered by 
 def trPieces : Nat → Scope → CE → TM (Array FE)
   | 0, _, _ => throw "too deep"
   | n + 1, sc, e =>
+    -- A printed value; string output needs a scalar.
+    let piece : TM (Array FE) := do
+      let (e', k) ← tr n sc false e
+      if (← get).strOut && k.sk?.isNone then throw chainMsg
+      pure #[e']
     match e with
     | .binary .add a b =>
       if isStr n a then do
         pure ((← trPieces n sc a) ++ (← trPieces n sc b))
-      else do
-        let (e', _) ← tr n sc false e
-        pure #[e']
-    | _ => do
-      let (e', _) ← tr n sc false e
-      pure #[e']
+      else piece
+    | _ => piece
 
 end
 
@@ -1091,8 +1251,14 @@ structure Program where
   classes : Array ClassMeta
 
 def translate (prog : CE) (fuel : Nat := 100000) : Except String Program := do
-  let ((e, _), st) ← (tr fuel [] false prog).run {}
-  pure { term := .letE outVar (.ref nullE) (.letE oidVar (.ref (.int 0)) e),
+  -- String output first, then an object chain if a printed value is not a scalar.
+  let first := (trD fuel [] prog).run {}
+  let ((e, _), st) ← match first with
+    | .error why =>
+      if why == chainMsg then (trD fuel [] prog).run { strOut := false } else first
+    | .ok r => pure r
+  let out : FE := if st.strOut then .lit (.str "") else nullE
+  pure { term := .letE outVar (.ref out) (.letE oidVar (.ref (.int 0)) e),
          messages := st.messages, opaques := st.opaques,
          classes := st.classes }
 
@@ -1132,9 +1298,11 @@ def render (p : Program) (μ : AHeap) : Nat → FE → Option String
       | _ => none
     | _ => none
 
-/-- The standard output a heap records: the pieces chained from location 0, oldest first. -/
+/-- The standard output a heap records at location 0: a string, or pieces chained from there,
+oldest first. -/
 def output (p : Program) (μ : AHeap) : Option String := Id.run do
   let some (HObj.cell v) := μ[0]? | return none
+  if let .lit (.str s) := v then return some s
   let mut cur := v
   let mut pieces : List String := []
   for _ in [0:μ.size + 1] do
@@ -1159,6 +1327,100 @@ def operandMessage (p : Program) (μ : AHeap) : FE → Option String
     let m ← p.messages[c.toNat]?
     pure (m ++ (← render p μ 1000 x))
   | _ => none
+
+/-- The class table of a translated program: none yet, so a program with objects is not typed. -/
+def Program.classTable (_ : Program) : ClassTable := fun _ => none
+
+/-- Whether the checker types the translated term, closed and outside any region. -/
+def Program.typed (p : Program) : Bool := (tc p.classTable Ctx.empty p.term none).isSome
+
+/-- A short rendering of a type, for diagnostics. -/
+def tyBrief : Ty → String
+  | .int => "int"
+  | .bool => "bool"
+  | .prim .long => "long"
+  | .prim .double => "double"
+  | .prim .string => "string"
+  | .exn => "exn"
+  | .fn _ a r => s!"({tyBrief a} -> {tyBrief r})"
+  | .ref t => s!"ref {tyBrief t}"
+  | .rref t => s!"rref {tyBrief t}"
+  | .cls _ c => s!"cls {c}"
+
+/-- A short rendering of a term, `d` levels deep, for diagnostics. -/
+def brief : Nat → FE → String
+  | 0, _ => "…"
+  | d + 1, e =>
+    let b := brief d
+    match e with
+    | .var x => x
+    | .int n => toString n
+    | .bool v => toString v
+    | .lit (.long n) => s!"{n}L"
+    | .lit (.double f) => toString f
+    | .lit (.str s) => s!"\"{s}\""
+    | .exn c => s!"exn {c}"
+    | .loc l => s!"loc {l}"
+    | .bin op x y => s!"({b x} {repr op} {b y})"
+    | .ite c t f => s!"(if {b c} then {b t} else {b f})"
+    | .lam x a body => s!"(fn {x}: {tyBrief a} => {b body})"
+    | .app f x => s!"({b f} {b x})"
+    | .letE x v body => s!"(let {x} = {b v}; {b body})"
+    | .ref x => s!"ref {b x}"
+    | .deref x => s!"!{b x}"
+    | .assign r v => s!"({b r} := {b v})"
+    | .new _ c _ => s!"new {c}"
+    | .get x i => s!"{b x}.{i}"
+    | .set x i v => s!"({b x}.{i} := {b v})"
+    | .throw x => s!"throw {b x}"
+    | .tryE x y h => s!"(try {b x} catch {y} => {b h})"
+    | .view x => s!"view {b x}"
+    | _ => "freeze…"
+
+/-- Why the checker rejects `e` under `Γ` against `exp`: the innermost subterm it rejects
+although it accepts that subterm's own subterms, with their types. A diagnostic only; it
+follows `tc`'s modes and contexts loosely. -/
+def blame (CT : ClassTable) : Nat → Ctx → FE → Option Ty → Option String
+  | 0, _, _, _ => none
+  | n + 1, Γ, e, exp =>
+    if (tc CT Γ e exp).isSome then none else
+    let inf (x : FE) := tc CT Γ x none
+    let kids : List (Ctx × FE × Option Ty) := match e, exp with
+      | .bin _ x y, _ => [(Γ, x, none), (Γ, y, none)]
+      | .ite c t f, _ => [(Γ, c, some .bool), (Γ, t, exp), (Γ, f, exp.orElse fun _ => inf t)]
+      | .lam x a body, some (.fn _ _ r) => [(Γ.noMu.ext x a, body, some r)]
+      | .lam x a body, _ => [(Γ.noMu.ext x a, body, none)]
+      | .app f x, _ => [(Γ, f, none)] ++ match inf f with
+        | some (.fn _ a _) => [(Γ, x, some a)]
+        | _ => [(Γ, x, none)]
+      | .letE x v body, _ =>
+        [(Γ, v, none)] ++ match inf v with
+          | some t => [(Γ.ext x t, body, exp)]
+          | none => []
+      | .ref x, some (.ref t) => [(Γ, x, some t)]
+      | .assign r v, _ => [(Γ, r, none)] ++ match inf r with
+        | some (.ref t) => [(Γ, v, some t)]
+        | _ => [(Γ, v, none)]
+      | .ref x, _ | .deref x, _ | .view x, _ | .get x _, _ => [(Γ, x, none)]
+      | .throw x, _ => [(Γ, x, some .exn)]
+      | .set r _ v, _ => [(Γ, r, none), (Γ, v, none)]
+      | .tryE x y h, _ => [(Γ, x, exp), (Γ.ext y .exn, h, exp.orElse fun _ => inf x)]
+      | _, _ => []
+    match kids.findSome? (fun (Γ', x, ex) => blame CT n Γ' x ex) with
+    | some why => some why
+    | none =>
+      let sh (o : Option Ty) := (o.map tyBrief).getD "?"
+      let tys := ", ".intercalate (kids.map fun (Γ', x, _) => sh (tc CT Γ' x none))
+      some s!"{brief 4 e} [{tys}] against {sh exp}"
+
+/-- Why the translation of `src` is not well typed, if it translates. -/
+def untypedWhy (src : String) : String :=
+  match Core.parseProgram src with
+  | .error _ => "parse error"
+  | .ok prog =>
+    match translate prog with
+    | .error why => why
+    | .ok p => (blame p.classTable 10000 Ctx.empty p.term none).getD "typed"
 
 /-- How a run of the translation ends, in Babble Core's terms. -/
 inductive Ending where
@@ -1272,7 +1534,9 @@ def runProgram (p : Program) (fuel : Nat) : String × Ending :=
 
 /-- The verdict of a differential run. -/
 inductive Verdict where
-  | agree
+  /-- The two agree; `typed` when the checker types the translated term, which type safety then
+  covers. -/
+  | agree (typed : Bool)
   | disagree (why : String)
   | skip (reason : String)
 
@@ -1301,7 +1565,7 @@ def compare (src : String) (coreOut : String) (core : Core.Outcome)
         | .ok =>
           match core with
           | .ok _ =>
-            if out == coreOut then .agree
+            if out == coreOut then .agree (p.typed)
             else .disagree s!"stdout: Featherweight <{out}>, Babble Core <{coreOut}>"
           | .uncaught m =>
             .disagree s!"Featherweight succeeded (stdout <{out}>), Babble Core threw <{m}>"
@@ -1312,7 +1576,7 @@ def compare (src : String) (coreOut : String) (core : Core.Outcome)
             if m != m' then .disagree s!"exception: Featherweight <{m}>, Babble Core <{m'}>"
             else if out != coreOut then
               .disagree s!"stdout: Featherweight <{out}>, Babble Core <{coreOut}>"
-            else .agree
+            else .agree (p.typed)
           | _ => .disagree s!"Featherweight threw <{m}>, Babble Core succeeded"
   | _ => .skip "Babble Core does not finish"
 
