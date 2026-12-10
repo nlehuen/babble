@@ -1,0 +1,397 @@
+# Bounded Scalar Types
+
+Layer 2 surface bounded scalars (`BIP047-P6`, `BIP047-D9`, `BIP047-D10`): `int(> 0)`, `byte(0..<128)`, `char('a'..'z')`, `long(>= 0, != 3)`, unions of disjoint bounded scalars, bound-erasure overload collisions, array default elements, zero-friction widening of `var` bindings, the scalar conversion bound evaluator, and `E0239` for invalid or empty bounds. References: `ScalarBoundParser`, `StaticScalarBounds`, `BoundedScalarAlgebra`, `TypeAlgebra`, `OverloadSolver`, `CollectionCallChecker`.
+
+## Every constraint form accepts its satisfying constants
+
+```babble
+def a: int(> 0) = 1
+def b: int(>= 0, < 10) = 9
+def c: int(<= -1) = -1
+def d: int(== 4) = 4
+def e: int(!= 0) = -3
+def f: int(!= 3..5) = 6
+def g: int(0..<100) = 99
+def h: long(>= 0, != 3) = 4L
+assert(a + b + c + d + e + f + g == 115 and h == 4L)
+```
+
+## Byte, short, and char bounds
+
+```babble
+def b: byte(0..<128) = 127
+def s: short(-10..10) = -10
+def c: char('a'..'z') = 'q'
+assert(int(b) + int(s) == 117 and c == 'q')
+```
+
+## Type aliases name bounded scalars
+
+```babble
+def Pos = type int(> 0)
+def Percent = type int(0..100)
+def half = fn (p: Percent): Pos -> (p // 2 + 1)
+assert(half(100) == 51 and half(0) == 1)
+```
+
+## A constant outside the bound is rejected
+
+```babble
+def x: int(> 0) = 0
+```
+
+```error
+Type error: expected int(> 0), got int
+```
+
+## Contradictory constraints are an empty bound
+
+```babble
+def x: int(> 10, < 5) = 7
+```
+
+```error
+Empty scalar bound: int(> 10, < 5)
+```
+
+## Bound literals must fit the base scalar
+
+```babble
+def x: byte(0..300) = 1
+```
+
+```error
+Invalid scalar bound: literal 300 is out of range for byte (-128..127)
+```
+
+## Scalar bounds require a discrete scalar
+
+```babble
+def x: float(0..10) = 1.0f
+```
+
+```error
+Scalar bounds require a discrete scalar type (byte, short, char, int, long), got float
+```
+
+## Statically empty discrete range literals are rejected
+
+```babble
+def z = 5..<5
+```
+
+```error
+Empty discrete range: 5..<5
+```
+
+## Reversed inclusive range literal is empty
+
+```babble
+def z = 'z'..'a'
+```
+
+```error
+Empty discrete range: 'z'..'a'
+```
+
+## Unconstrained arguments do not satisfy a bounded parameter
+
+```babble
+def f = fn (x: int(> 0)): int -> (x)
+def g = fn (n: int): int -> (f(n))
+```
+
+```error
+Type error: expected int(> 0), got int
+```
+
+## Narrowing satisfies a bounded parameter
+
+```babble
+def f = fn (x: int(> 0)): int -> (x * 2)
+def g = fn (n: int): int -> (if n > 0 then (f(n)) else (0))
+assert(g(4) == 8 and g(-4) == 0)
+```
+
+## Immutable definitions carry their constant value
+
+```babble
+def f = fn (x: int(> 0)): int -> (x)
+def n: int = 3
+assert(f(n) == 3)
+```
+
+## Bounded byte widens to an equally bounded int
+
+```babble
+def f = fn (x: int(> 0)): int -> (x)
+def b: byte(> 0) = byte(3)
+assert(f(b) == 3)
+```
+
+## Unbounded byte does not widen to a bounded int
+
+```babble
+def f = fn (x: int(> 0)): int -> (x)
+def g = fn (b: byte): int -> (f(b))
+```
+
+```error
+Type error: expected int(> 0), got byte
+```
+
+## Narrower bounds are subtypes of wider bounds
+
+```babble
+def wide = fn (x: int(0..100)): int -> (x)
+def narrow = fn (y: int(10..20)): int -> (wide(y))
+assert(narrow(15) == 15)
+```
+
+## Wider bounds are not subtypes of narrower bounds
+
+```babble
+def narrow = fn (y: int(10..20)): int -> (y)
+def wide = fn (x: int(0..100)): int -> (narrow(x))
+```
+
+```error
+Type error: expected int(10..20), got int(0..100)
+```
+
+## Disjoint bounded scalars form a union
+
+```babble
+def Code = type int(0..9) | int(20..29)
+def bucket = fn (c: Code): int -> (if c < 10 then (1) else (2))
+assert(bucket(3) == 1 and bucket(25) == 2)
+```
+
+## Overloads differing only in scalar bounds collide
+
+```babble
+def f = fn (x: int(> 0)): int -> (1)
+def g = fn (x: int(< 0)): int -> (2)
+def o = overload (f, g)
+```
+
+```error
+Ambiguous overloads of o: o(int) fits fn (x: int(> 0)): int and fn (x: int(< 0)): int
+```
+
+## Arrays of bounded scalars need 0 as default element
+
+```babble
+def a = array of int(> 0) (3)
+```
+
+```error
+No default element: array of int(> 0) does not include 0
+```
+
+## Arrays of bounded scalars including 0 zero-fill
+
+```babble
+def a = array of int(>= 0) (3)
+a.set(1, 7)
+assert(a.get(0) == 0 and a.get(1) == 7)
+```
+
+## Var bindings widen to the unbounded base type
+
+```babble
+def x: int(0..9) = 3
+var w = x
+w = -5
+var v: int = 0
+v = x
+assert(v + w == -2)
+```
+
+## String length is a non-negative int
+
+```babble
+def n: int(>= 0) = "hello".length()
+assert(n == 5)
+```
+
+## Masked expressions satisfy their bound at assignment
+
+```babble
+def low = fn (n: int): int(0..255) -> (n & 255)
+def m: int(0..9) = 1234 mod 10
+assert(low(-1) == 255 and low(256) == 0 and m == 4)
+```
+
+## Scalar conversions of constants carry their bounds
+
+```babble
+def b: byte(<= -1) = byte(-100)
+def c: char('A'..'Z') = char(65 + 2)
+assert(int(b) == -100 and c == 'C')
+```
+
+## Bitwise and shift expressions satisfy their bounds
+
+```babble
+def ops = fn (n: int): int -> (
+    def a: int(0..15) = n & 15
+    def b: int(0..31) = a ^ 16
+    def c: int(0..60) = a << 2
+    def d: int(0..7) = a >> 1
+    def e: int(-16..-1) = ~a
+    def g: int(-15..0) = -a
+    def h: int(16..31) = a | 16
+    a + b + c + d + e + g + h
+)
+assert(ops(5) == 58)
+```
+
+## Conditional expressions and conversions satisfy their bounds
+
+```babble
+def pick = fn (f: bool, n: int): int -> (
+    def i: int(1..2) = if f then (1) else (2)
+    def j: int(0..3) = if f then (n & 1) else (n & 3)
+    def l: long(0..15) = long(n & 15)
+    def s: byte(0..15) = byte(n & 15)
+    i + j + int(l) + int(s)
+)
+assert(pick(true, 5) == 12 and pick(false, 7) == 19)
+```
+
+## Overloads mixing a bounded scalar and another type
+
+```babble
+def f = fn (x: int(> 0)): int -> (1)
+def g = fn (s: string): int -> (2)
+def o = overload (f, g)
+assert(o(5) + o("a") == 3)
+```
+
+## Overloads mixing a bounded int and a long
+
+```babble
+def f = fn (x: int(> 0)): int -> (1)
+def g = fn (x: long): int -> (2)
+def o = overload (f, g)
+assert(o(5) + o(5L) == 3)
+```
+
+## Unannotated conditional definitions carry both branch values
+
+```babble
+def g = fn (x: int(1..2)): int -> (x * 10)
+def h = fn (f: bool): int -> (
+    def i = if f then (1) else (2)
+    g(i)
+)
+assert(h(true) == 10 and h(false) == 20)
+```
+
+## Overloads with disjoint bounded scalars of different widths
+
+```babble
+def f = fn (x: int(> 0)): int -> (1)
+def g = fn (x: long(< 0)): int -> (2)
+def o = overload (f, g)
+assert(o(5) + o(-5L) == 3)
+```
+
+## Overloads differing only in char bounds collide
+
+```babble
+def f = fn (c: char('a'..'m')): int -> (1)
+def g = fn (c: char('n'..'z')): int -> (2)
+def o = overload (f, g)
+```
+
+```error
+Ambiguous overloads of o: o(char) fits fn (c: char('a'..'m')): int and fn (c: char('n'..'z')): int
+```
+
+## Overloads accept a bounded byte argument
+
+```babble
+def f = fn (x: byte(> 0)): int -> (1)
+def g = fn (s: string): int -> (2)
+def o = overload (f, g)
+def b: byte(> 0) = byte(4)
+assert(o(b) + o("z") == 3)
+```
+
+## Conversion from double carries no bound
+
+```babble
+def x: int(0..9) = int(2.5)
+```
+
+```error
+Type error: expected int(0..9), got int
+```
+
+## Chained conditional definitions carry every branch value
+
+```babble
+def g = fn (x: int(1..3)): int -> (x)
+def h = fn (n: int): int -> (
+    def i = if n < 0 then (1) else if n == 0 then (2) else (3)
+    g(i)
+)
+assert(h(-5) == 1 and h(0) == 2 and h(9) == 3)
+```
+
+## Overloads widen an int argument to a bounded long
+
+```babble
+def f = fn (x: long(> 0L)): int -> (1)
+def g = fn (s: string): int -> (2)
+def o = overload (f, g)
+assert(o(5) + o(5L) + o("a") == 4)
+```
+
+## Collection literals take bounded element hints
+
+```babble
+def xs: list of int(> 0) = list(1, 2, 3)
+def ys = list of int(0..9)(4, 5)
+def zs: set of int(0..9) = set(1, 2)
+assert(xs.size() + ys.size() + zs.size() == 7)
+```
+
+## Bounded operands mix with long arithmetic
+
+```babble
+def f = fn (x: int(0..9)): long -> (long(x) & 255L)
+def g = fn (x: long(0L..9L)): long -> (x << 2)
+def h = fn (x: int(0..9)): long -> (x * 1000000L)
+assert(f(3) + g(3L) == 15L and h(9) == 9000000L)
+```
+
+## Out-of-range equality on a bounded int is false
+
+```babble
+def f = fn (x: int(0..9)): bool -> (x == 300)
+assert(not f(3))
+```
+
+## Out-of-range equality on a bounded byte is reported
+
+```babble
+def f = fn (b: byte(0..9)): bool -> (b == 300)
+```
+
+```error
+Out-of-range comparison: byte(0..9) (range -128..127) compared with 300 using '==' is always false
+```
+
+## A string argument does not satisfy a bounded parameter
+
+```babble
+def f = fn (x: int(> 0)): int -> (x)
+f("a")
+```
+
+```error
+Type error: expected int(> 0), got string
+```

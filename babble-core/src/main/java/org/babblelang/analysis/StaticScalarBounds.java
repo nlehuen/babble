@@ -108,16 +108,6 @@ final class StaticScalarBounds {
         return clamped != null ? clamped : IntBounds.full(targetKind);
     }
 
-    /**
-     * Evaluates static {@link IntBounds} of {@code expr} in its own discrete scalar kind, or null.
-     */
-    static IntBounds evalBounds(TypeChecker checker, ParserRuleContext expr) {
-        if (expr == null) {
-            return null;
-        }
-        return evalBoundsRec(checker, expr, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
-    }
-
     private static IntBounds evalBoundsRec(
             TypeChecker checker,
             ParserRuleContext rawExpr,
@@ -147,48 +137,19 @@ final class StaticScalarBounds {
             PrimitiveKind kind,
             Set<ParserRuleContext> activeDefs,
             int depth) {
-        if (expr instanceof BabbleParser.IntegerContext lit) {
-            Object resolved = checker.walk.resolvedLiterals.get(lit);
-            if (resolved instanceof Number n) {
-                return IntBounds.exact(n.longValue());
-            }
-            try {
-                return IntBounds.exact(Long.parseLong(lit.getText()));
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
-        if (expr instanceof BabbleParser.LongLiteralContext lit) {
-            String t = lit.getText();
-            try {
-                return IntBounds.exact(Long.parseLong(t.substring(0, t.length() - 1)));
-            } catch (NumberFormatException e) {
-                return null;
-            }
+        if (expr instanceof BabbleParser.IntegerContext
+                || expr instanceof BabbleParser.LongLiteralContext) {
+            return literalBounds(expr.getText(), false);
         }
         if (expr instanceof BabbleParser.CharLiteralContext lit) {
             return IntBounds.exact(StringLiterals.decodeChar(lit.getText()));
         }
         if (expr instanceof BabbleParser.NegateContext neg) {
             ParserRuleContext op = unwrapParens(neg.operand);
-            if (op instanceof BabbleParser.IntegerContext intLit) {
-                Object resolved = checker.walk.resolvedLiterals.get(intLit);
-                if (resolved instanceof Number n) {
-                    return IntBounds.exact(n.longValue());
-                }
-                try {
-                    return IntBounds.exact(Long.parseLong("-" + intLit.getText()));
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-            }
-            if (op instanceof BabbleParser.LongLiteralContext longLit) {
-                String t = longLit.getText();
-                try {
-                    return IntBounds.exact(Long.parseLong("-" + t.substring(0, t.length() - 1)));
-                } catch (NumberFormatException e) {
-                    return null;
-                }
+            if (op instanceof BabbleParser.IntegerContext
+                    || op instanceof BabbleParser.LongLiteralContext) {
+                // Negated literals such as -2147483648 only fit once the sign is applied.
+                return literalBounds(op.getText(), true);
             }
             PrimitiveKind effKind = IntBounds.isDiscreteIntegral(kind) ? kind : PrimitiveKind.INT;
             IntBounds inner = evalBoundsRec(checker, op, activeDefs, depth + 1);
@@ -263,6 +224,21 @@ final class StaticScalarBounds {
             Type recv = lookupType(checker, sel.nonOrExpr());
             if (recv instanceof Type.Array) {
                 return IntBounds.NON_NEGATIVE_INT;
+            }
+        }
+        if (expr instanceof BabbleParser.CallContext conv
+                && conv.nonOrExpr() instanceof BabbleParser.CoreScalarRefContext
+                && conv.callParameters().callParameter().size() == 1
+                && conv.callParameters().callParameter().get(0).memberName() == null
+                && conv.callParameters().callParameter().get(0).spread == null
+                && IntBounds.isDiscreteIntegral(kind)) {
+            // Scalar conversions such as byte(3) or char(i + 1) wrap like Java casts.
+            ParserRuleContext arg = conv.callParameters().callParameter().get(0).expression();
+            Type argType = lookupType(checker, arg);
+            PrimitiveKind from = argType != null ? PrimitiveKind.of(argType) : PrimitiveKind.NONE;
+            if (IntBounds.isDiscreteIntegral(from)) {
+                IntBounds inner = evalBoundsRec(checker, arg, activeDefs, depth + 1);
+                return inner != null ? IntBounds.convert(inner, from, kind) : null;
             }
         }
         if (expr instanceof BabbleParser.IfExprContext ifCtx) {
@@ -599,12 +575,30 @@ final class StaticScalarBounds {
         return checker.walk.types.get(unwrapped);
     }
 
+    /** Exact bounds of a decimal {@code INT} or {@code LONG_LIT} token, or null on overflow. */
+    private static IntBounds literalBounds(String text, boolean negate) {
+        String digits = text.endsWith("L") ? text.substring(0, text.length() - 1) : text;
+        try {
+            return IntBounds.exact(Long.parseLong(negate ? "-" + digits : digits));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private static ParserRuleContext unwrapParens(ParserRuleContext expr) {
         ParserRuleContext cur = ScopeAnalysis.unwrap(expr);
-        while (cur instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            cur = ScopeAnalysis.unwrap(b.block().expression(0));
+        while (true) {
+            if (cur instanceof BabbleParser.BlockExpressionContext b
+                    && b.block().expression().size() == 1) {
+                cur = ScopeAnalysis.unwrap(b.block().expression(0));
+            } else if (cur instanceof BabbleParser.BlockContext b && b.expression().size() == 1) {
+                // `if` branches are bare blocks: `if f then (1) else (2)`.
+                cur = ScopeAnalysis.unwrap(b.expression(0));
+            } else if (cur instanceof BabbleParser.IfExpressionContext ie) {
+                cur = ie.ifExpr();
+            } else {
+                return cur;
+            }
         }
-        return cur;
     }
 }

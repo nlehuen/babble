@@ -1335,9 +1335,13 @@ final class JavaCallSolver {
                     }
                     continue;
                 }
-                if (!Type.containsNull(paramType)
-                        && Type.containsNull(argType)
-                        && !TypeChecker.isUnresolved(argType)) {
+                if ((!Type.containsNull(paramType)
+                                && Type.containsNull(argType)
+                                && !TypeChecker.isUnresolved(argType))
+                        || (Type.containsBoundedScalar(paramType)
+                                && !TypeChecker.isUnresolved(argType))) {
+                    // Axiom parameter bounds (`fn (i: int(!= 0))`) are preconditions the axiom's
+                    // return bounds may rely on, so callers must satisfy them (BIP047-P6).
                     checker.subsumes(argExpr, argType, paramType);
                 }
                 checker.coerce(argExpr, argType, paramType);
