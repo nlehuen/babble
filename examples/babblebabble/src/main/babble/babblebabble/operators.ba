@@ -336,8 +336,9 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
     if v is vals.RangeVal then (
         return formatRange(v, hook)
     )
-    if v is vals.ClassVal then (return v.name)
-    if v is vals.InterfaceVal then (return v.name)
+    ;; `BabbleClass.toString` and `BabbleInterface.toString`.
+    if v is vals.ClassVal then (return "class " + v.name)
+    if v is vals.InterfaceVal then (return "interface " + v.name)
     if v is vals.FnVal then (return if v.name != null then ("function " + v.name) else ("function"))
     if v is vals.ModuleVal then (return "module(" + v.path + ")")
     describeVal(v)
