@@ -6,6 +6,7 @@ import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
 
@@ -179,6 +180,55 @@ final class WasmITableGen {
         return null;
     }
 
+    /**
+     * Returns the {@code $ITable_I} slot signature that class method {@code fn} matches exactly
+     * (same parameter and return kinds, no optional, rest, overload or unboxed-companion
+     * adaptation), or {@code -1}. Such a method is declared with the slot's signature, receiver
+     * erased to {@code (ref $Object)}, so the itable holds it directly instead of a {@code
+     * thunk_C*} adapter ({@code BIP025-D7}).
+     */
+    int exactSlotSig(WasmObjectSystem.ClassInfo ci, HirFunction fn) {
+        String member = fn.memberName();
+        Integer own = member != null ? ci.hir.methodFunctionIds().get(member) : null;
+        if (own == null
+                || own != fn.id()
+                || ci.hir.overloadMethodFunctionIds().containsKey(member)
+                || fn.effectiveRestIndex() >= 0
+                || fn.packRestIndex() >= 0) {
+            return -1;
+        }
+        for (HirParam p : fn.params()) {
+            if (p.defaultValue() != null) {
+                return -1;
+            }
+        }
+        for (WasmObjectSystem.IfaceInfo ii : ci.implementedIfaces) {
+            WasmObjectSystem.ITableSlot slot = ii.slotByName.get(member);
+            if (slot != null
+                    && slot.unboxedCompanion() == null
+                    && slot.overloadAltIndex() < 0
+                    && !slot.hasOptMask()
+                    && slot.sig().restIndex() < 0
+                    && slot.sig().returnKind() == fn.returnKind()
+                    && sameKinds(slot.sig().parameterKinds(), fn.params())) {
+                return slot.wasmSigTypeIdx();
+            }
+        }
+        return -1;
+    }
+
+    private static boolean sameKinds(PrimitiveKind[] slotParams, List<HirParam> params) {
+        if (slotParams.length != params.size()) {
+            return false;
+        }
+        for (int p = 0; p < slotParams.length; p++) {
+            if (slotParams[p] != params.get(p).kind()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void emitITableArray(WasmCodeBuilder c, WasmObjectSystem.ClassInfo ci) {
         List<WasmObjectSystem.IfaceInfo> allIfaces = objects.allIfaces();
         int ifaceCount = allIfaces.size();
@@ -187,8 +237,7 @@ final class WasmITableGen {
                 WasmObjectSystem.IfaceInfo ii = allIfaces.get(idx);
                 if (ci.implementedIfaces.contains(ii)) {
                     for (WasmObjectSystem.ITableSlot slot : ii.slots) {
-                        int thunkIdx = emitITableThunk(ci, ii, slot);
-                        c.refFunc(thunkIdx);
+                        c.refFunc(itableEntry(ci, ii, slot));
                     }
                     c.structNew(ii.itableStructType);
                 } else {
@@ -199,6 +248,28 @@ final class WasmITableGen {
         } else {
             c.refNull(ts.itableArrType);
         }
+    }
+
+    /**
+     * The function an itable slot holds: the class method itself when it was declared with the
+     * slot's exact signature ({@link #exactSlotSig}), otherwise an adapting thunk.
+     */
+    private int itableEntry(
+            WasmObjectSystem.ClassInfo ci,
+            WasmObjectSystem.IfaceInfo ii,
+            WasmObjectSystem.ITableSlot slot) {
+        if (slot.unboxedCompanion() == null) {
+            WasmProgramLinker.FuncInfo impl =
+                    findClassOrDefaultImpl(
+                            ci, ii, slot.memberName(), slot.overloadAltIndex(), slot.sig());
+            if (impl != null
+                    && impl.ownerClass == ci
+                    && impl.erasedSlotSig == slot.wasmSigTypeIdx()) {
+                mod.declareFuncRef(impl.directFuncIdx);
+                return impl.directFuncIdx;
+            }
+        }
+        return emitITableThunk(ci, ii, slot);
     }
 
     /**

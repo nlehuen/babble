@@ -143,6 +143,143 @@ contains _compute
 !contains call_ref
 ```
 
+## Exact-match interface methods need no itable thunk (BIP025-D7)
+
+A method whose parameter and return kinds match its interface slot is declared with the slot's signature: it receives `(ref $Object)`, casts `this` once on entry, and the itable holds it directly.
+
+```babble
+def Tree = interface (
+    def sum: fn (depth: int): int
+)
+def Leaf = record (v: int) implements Tree (
+    def sum = fn (depth: int): int -> (this.v * depth)
+)
+def Node = class (def l: Tree, def r: Tree) implements Tree (
+    def sum = fn (depth: int): int -> (this.l.sum(depth + 1) + this.r.sum(depth + 1))
+)
+def t = Node(Node(Leaf(1), Leaf(2)), Leaf(3))
+assert(t.sum(0) == 9)
+```
+
+```hir
+;; hir -O0,-O1 fn=Node.sum
+fn Node.sum (depth:int) -> int {pure unique}
+  (+:int (call-iface (get-this-field l).sum (+:int var(depth) 1:int)) (call-iface (get-this-field r).sum (+:int var(depth) 1:int)))
+```
+
+```hir
+;; hir -O2 fn=Node.sum
+fn Node.sum (depth:int) -> int {pure unique}
+  (block
+    (def $cse0 (+:int var(depth) 1:int))
+    (+:int (call-iface (get-this-field l).sum var($cse0)) (call-iface (get-this-field r).sum var($cse0))))
+```
+
+```wat
+;; wat -O1,-O2 check fn=sum
+count 2 (param $$thisObj (ref $Object))
+contains ref.cast (ref $C1_Node)
+count 2 call_ref
+!contains thunk_
+```
+
+## Generic interface methods keep a boxing thunk (BIP025-D7)
+
+```babble
+def Fold of T = interface (
+    def go: fn (x: T): T
+)
+def Leaf = record (k: int) implements Fold of int (
+    def go = fn (x: int): int -> (x + this.k)
+)
+def Node = class (def a: Fold of int, def b: Fold of int) implements Fold of int (
+    def go = fn (x: int): int -> (this.b.go(this.a.go(x * 2)))
+)
+def t: Fold of int = Node(Node(Leaf(1), Leaf(2)), Leaf(3))
+assert(t.go(5) == 26)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=Node.go
+fn Node.go (x:int) -> int {pure unique}
+  (call-iface (get-this-field b).go (call-iface (get-this-field a).go (*:int var(x) 2:int)))
+```
+
+```wat
+;; wat -O1 check fn=go
+contains func $thunk_C1_I0_go
+contains call $unbox_int
+!contains $thisObj
+```
+
+## Default parameters keep an adapting thunk (BIP025-D7)
+
+```babble
+def D = interface (
+    def f: fn (n: int): int
+)
+def Z = record (q: int) implements D (
+    def f = fn (n: int): int -> (n)
+)
+def N = class (def c: D) implements D (
+    def f = fn (n: int, k: int = 3): int -> (this.c.f(n + k))
+)
+assert(N(N(Z(0))).f(1) == 7)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=N.f
+fn N.f (n:int, k:int=3:int) -> int {pure unique}
+  (call-iface (get-this-field c).f (+:int var(n) var(k)))
+```
+
+```wat
+;; wat -O1 check fn=f
+contains func $thunk_C1_I0_f
+!contains func $thunk_C0_I0_f
+```
+
+## One exact-match method fills slots of two interfaces (BIP025-D7)
+
+```babble
+def Area = interface (
+    def area: fn (): double
+)
+def Shape = interface extends Area (
+    def sides: fn (): int
+)
+def Sized = interface (
+    def area: fn (): double
+)
+def Sq = record (s: double) implements Shape, Sized (
+    def area = fn (): double -> (this.s * this.s)
+    def sides = fn (): int -> (4)
+)
+def a: Area = Sq(3.0)
+def z: Sized = Sq(2.0)
+assert(a.area() + z.area() == 13.0)
+```
+
+```hir
+;; hir -O0,-O1 fn=Sq.area
+fn Sq.area () -> double {nothrow unique}
+  (*:double (get-this-field s) (get-this-field s))
+```
+
+```hir
+;; hir -O2 fn=Sq.area
+fn Sq.area () -> double {nothrow unique}
+  (block
+    (def $cse0 (get-this-field s))
+    (*:double var($cse0) var($cse0)))
+```
+
+```wat
+;; wat -O1 check fn=area
+!contains thunk_
+contains (param $$thisObj (ref $Object))
+```
+
 ## Nothrow finally elides inner suppression handler (BIP025-D13, BIP028-D5)
 
 ```babble

@@ -295,6 +295,16 @@ public final class WasmFuncEmitter {
         try {
             WasmCodeBuilder c = ctx.code;
 
+            // A method declared with its itable slot's signature receives (ref $Object): cast
+            // `this` once on entry (BIP025-D7).
+            if (fi.erasedSlotSig >= 0 && thisLocal >= 0) {
+                int typedThis =
+                        ctx.newLocal("$this", WasmValType.refNull(fi.ownerClass.structTypeIdx));
+                c.localGet(thisLocal).refCast(fi.ownerClass.structTypeIdx).localSet(typedThis);
+                thisLocal = typedThis;
+                ctx.thisLocal = typedThis;
+            }
+
             // 0. A method reached before its def ran in the constructor fails as on the JVM,
             // whichever dispatch reached it (interface, dynamic, bound value; BIP032 round 18).
             if (fi.ownerClass != null && fi.ownerClass.mdefFieldIdx >= 0 && thisLocal >= 0) {
