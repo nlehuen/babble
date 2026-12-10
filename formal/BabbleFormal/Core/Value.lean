@@ -188,7 +188,8 @@ def stuck (msg : String) : Except Signal α := .error (.stuck msg)
 /-- `java.lang.ArithmeticException: / by zero` (its id is assigned by the evaluator). -/
 def divByZero : Signal := .exn { id := 0, cls := "java.lang.ArithmeticException", msg := "/ by zero" }
 
-private def numOperands (op : String) (a b : Value) : Except Signal (Num × Num) :=
+/-- The numeric operands of `op`, or `stuck` naming the first that is not a number. -/
+def numOperands (op : String) (a b : Value) : Except Signal (Num × Num) :=
   match a.num?, b.num? with
   | some x, some y => .ok (x, y)
   | none, _ => stuck s!"Not a number: {a.typeName} operand of {op}"

@@ -56,10 +56,11 @@ theorem counter_typed (CT : ClassTable) : HasType CT none [] .empty counter .int
   .letE (.ref rfl .int)
     (.letE
       (.lamMut (q := .mutShared) (.inl rfl) rfl rfl
-        (.assign (.var (by simp [Ctx.ext, Ctx.noMu, Ctx.only, Ty.isMu, BinOp.result]))
-          (.bin (.deref (.var (by simp [Ctx.ext, Ctx.noMu, Ctx.only, Ty.isMu, BinOp.result])))
-            .int)))
-      (.app (q := .mutShared) (.var (by simp [Ctx.ext, BinOp.result])) .int))
+        (.assign (.var (by simp [Ctx.ext, Ctx.noMu, Ctx.only, Ty.isMu]))
+          (.bin (ta := .int) (tb := .int) (t := .int)
+            (.deref (.var (by simp [Ctx.ext, Ctx.noMu, Ctx.only, Ty.isMu])))
+            .int rfl)))
+      (.app (q := .mutShared) (.var (by simp [Ctx.ext])) .int))
 
 /-- `counter` never gets stuck. -/
 theorem counter_safe (CT : ClassTable) {μ e'} (hs : Runs [] counter μ e') :
@@ -163,7 +164,8 @@ theorem const_closure_typed :
     HasType boxes none [] (Ctx.empty.ext "k" .int)
       (.lam "x" .int (.bin .add (.var "x") (.var "k"))) (.fn .constShared .int .int) :=
   .lamConst rfl rfl (by simp [Expr.locs])
-    (.bin (.var (by simp [Ctx.ext])) (.var (by simp [Ctx.ext, Ctx.imm, Ctx.only, Ty.isImm])))
+    (.bin (ta := .int) (tb := .int) (.var (by simp [Ctx.ext]))
+      (.var (by simp [Ctx.ext, Ctx.imm, Ctx.only, Ty.isImm])) rfl)
 
 /-- `var c = 0; const fn (_: int) -> c` is ill typed: a `const shared` closure cannot capture
 a mutable cell (`BIP053` §4.8, case 7). -/
@@ -326,7 +328,8 @@ theorem aliasedFreeze_typed {S} : HasType boxes none S .empty aliasedFreeze .int
       (by intro f hf; simp at hf; subst hf; rfl) (.cons .int .nil))
     (.bin (.get (q := .constShared) (c := 0) (f := ⟨.int, true⟩)
         (.freezeObj (.var (by simp [Ctx.ext])) box_freezable) rfl rfl)
-      (.get (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) rfl rfl))
+      (.get (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) rfl rfl)
+      rfl)
 
 theorem aliasedFreeze_throws :
     Runs [] aliasedFreeze [.obj .mutShared 0 [.int 1]]
@@ -403,7 +406,7 @@ theorem bumper_typed {S} : HasType boxes none S .empty bumper (.fn .constShared 
         (.set (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) (.inl rfl)
           rfl rfl rfl
           (.bin (.get (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext]))
-            rfl rfl) .int))
+            rfl rfl) .int rfl))
         (.get (q := .mutShared) (c := 0) (f := ⟨.int, true⟩) (.var (by simp [Ctx.ext])) rfl rfl)))
 
 /-- `bumper` really writes: from the empty heap, `bumper(1)` builds `Box(1)`, bumps it to
@@ -415,7 +418,8 @@ theorem bumper_writes :
   .step (.letE .loc) <|
   .step (.frame (F := .letE "_" _) .letE (.frame (F := .setR (.loc 0) 0) (.setR .loc)
     (.frame (F := .binL .add (.int 1)) .binL (.get rfl rfl)))) <|
-  .step (.frame (F := .letE "_" _) .letE (.frame (F := .setR (.loc 0) 0) (.setR .loc) .bin)) <|
+  .step (.frame (F := .letE "_" _) .letE
+    (.frame (F := .setR (.loc 0) 0) (.setR .loc) (.bin rfl))) <|
   .step (.frame (F := .letE "_" _) .letE
     (.set (q := .mutShared) (c := 0) (fs := [.int 1]) .int rfl (by decide))) <|
   .step (.letE .int) <|

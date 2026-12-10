@@ -41,8 +41,6 @@ theorem Frame.locs_plug (F : Frame) (e e' : Expr) {l : Loc} (h : l ∈ (F.plug e
   cases F <;> simp only [Frame.plug, Expr.locs, Exprs.locs, Exprs.locs_append,
     List.mem_append] at h ⊢ <;> grind
 
-theorem BinOp.eval_locs (op : BinOp) (a b : Int) : (op.eval a b).locs = [] := by
-  cases op <;> simp only [BinOp.eval] <;> (try split) <;> rfl
 
 
 /-! ### Evaluation contexts -/
@@ -113,11 +111,11 @@ theorem Frame.inv' {W S Γ e t} {F : Frame} (h : HasType CT W S Γ (F.plug e) t)
       HasType CT W S' Γ (F.plug e') t := by
   cases F with
   | binL op b => cases h with
-    | bin ha hb => exact ⟨_, ha, fun _ _ hl hg h' =>
-        .bin h' (hb.retype hl (fun l h => hg l (by simp [Frame.plug, Expr.locs, h])))⟩
+    | bin ha hb ho => exact ⟨_, ha, fun _ _ hl hg h' =>
+        .bin h' (hb.retype hl (fun l h => hg l (by simp [Frame.plug, Expr.locs, h]))) ho⟩
   | binR op a => cases h with
-    | bin ha hb => exact ⟨_, hb, fun _ _ hl hg h' =>
-        .bin (ha.retype hl (fun l h => hg l (by simp [Frame.plug, Expr.locs, h]))) h'⟩
+    | bin ha hb ho => exact ⟨_, hb, fun _ _ hl hg h' =>
+        .bin (ha.retype hl (fun l h => hg l (by simp [Frame.plug, Expr.locs, h]))) h' ho⟩
   | ite t' e'' => cases h with
     | ite hc ht he => exact ⟨_, hc, fun _ _ hl hg h' =>
         .ite h' (ht.retype hl (fun l h => hg l (by simp [Frame.plug, Expr.locs, h])))
@@ -289,6 +287,7 @@ theorem field_target {S Γ v t} {C : ClassId → Prop} {μ} (hμ : HeapOk CT S �
   cases hv with
   | int => simp [Expr.locs] at hl
   | bool => simp [Expr.locs] at hl
+  | lit => simp [Expr.locs] at hl
   | exn => simp [Expr.locs] at hl
   | lam =>
     cases h with
@@ -342,6 +341,7 @@ theorem freeze_value {S S' : StoreTy} {Γ v t} {C : ClassId → Prop} {G : Loc �
   cases hv with
   | int => cases h; exact .int
   | bool => cases h; exact .bool
+  | lit => cases h <;> first | exact .long | exact .double | exact .str
   | exn => cases h; exact .exn
   | lam =>
     cases h with

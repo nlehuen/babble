@@ -33,9 +33,12 @@ theorem HasType.ofNone {W S Γ e t} : HasType CT none S Γ e t → HasType CT W 
   | .var h => .var h
   | .int => .int
   | .bool => .bool
+  | .long => .long
+  | .double => .double
+  | .str => .str
   | .exn => .exn
   | .loc h hl => .loc h hl.ofNone
-  | .bin ha hb => .bin ha.ofNone hb.ofNone
+  | .bin ha hb ho => .bin ha.ofNone hb.ofNone ho
   | .ite hc ht he => .ite hc.ofNone ht.ofNone he.ofNone
   | .lamMut hq ha hf hb => .lamMut hq ha hf hb
   | .lamConst ha hf hl hb => .lamConst ha hf hl hb
@@ -109,6 +112,29 @@ theorem canon_bool {W S Γ v} (hv : Value v) (h : HasType CT W S Γ v .bool) :
   | bool => exact ⟨_, rfl⟩
   | loc => cases h with | loc _ hl => cases hl
   | _ => cases h
+
+/-- A value of a scalar type is a literal of its kind. -/
+theorem canon_scalar {W S Γ v t k} (hv : Value v) (h : HasType CT W S Γ v t)
+    (hk : t.sk? = some k) : ∃ x, v.scalar? = some x ∧ scalarKind? x = some k := by
+  cases hv with
+  | loc => cases h with | loc _ hl => cases hl <;> simp [Ty.sk?] at hk
+  | lam => cases h <;> simp [Ty.sk?] at hk
+  | exn => cases h; simp [Ty.sk?] at hk
+  | _ => cases h <;> simp [Ty.sk?] at hk <;> subst hk <;> exact ⟨_, rfl, rfl⟩
+
+/-- A literal has the type of its kind. -/
+theorem HasType.scalar_kind {W S Γ e t x} (h : HasType CT W S Γ e t) (hx : e.scalar? = some x) :
+    ∃ k, scalarKind? x = some k ∧ t.sk? = some k := by
+  cases h <;> simp [Expr.scalar?] at hx <;> subst hx <;> exact ⟨_, rfl, rfl⟩
+
+theorem ofScalar?_typed {W S Γ v r k} (h : Expr.ofScalar? v = some r)
+    (hk : scalarKind? v = some k) : HasType CT W S Γ r k.ty := by
+  cases v <;> simp [Expr.ofScalar?] at h <;> simp [scalarKind?] at hk <;> subst h hk
+  · exact .bool
+  · exact .int
+  · exact .long
+  · exact .double
+  · exact .str
 
 theorem canon_fn {W S Γ v q a r} (hv : Value v) (h : HasType CT W S Γ v (.fn q a r)) :
     ∃ x b, v = .lam x a b := by
@@ -263,8 +289,10 @@ theorem Frame.inv {W S Γ e t} {F : Frame} (h : HasType CT W S Γ (F.plug e) t) 
     ∃ u, HasType CT W S Γ e u ∧ ∀ (T : StoreTy) e', HasType CT W (S ++ T) Γ e' u →
       HasType CT W (S ++ T) Γ (F.plug e') t := by
   cases F with
-  | binL op b => cases h with | bin ha hb => exact ⟨_, ha, fun T _ h' => .bin h' (hb.weakenStore T)⟩
-  | binR op a => cases h with | bin ha hb => exact ⟨_, hb, fun T _ h' => .bin (ha.weakenStore T) h'⟩
+  | binL op b => cases h with
+    | bin ha hb ho => exact ⟨_, ha, fun T _ h' => .bin h' (hb.weakenStore T) ho⟩
+  | binR op a => cases h with
+    | bin ha hb ho => exact ⟨_, hb, fun T _ h' => .bin (ha.weakenStore T) h' ho⟩
   | ite t' e'' => cases h with
     | ite hc ht he => exact ⟨_, hc, fun T _ h' => .ite h' (ht.weakenStore T) (he.weakenStore T)⟩
   | appL a => cases h with | app hf ha => exact ⟨_, hf, fun T _ h' => .app h' (ha.weakenStore T)⟩
@@ -327,20 +355,25 @@ theorem HasType.progress {W S Γ e t μ} (hΓ : ∀ x, Γ x = none) (hμ : HeapO
   | .var (x := x) h => by rw [hΓ x] at h; cases h
   | .int => .inl .int
   | .bool => .inl .bool
+  | .long => .inl .lit
+  | .double => .inl .lit
+  | .str => .inl .lit
   | .exn => .inl .exn
   | .loc _ _ => .inl .loc
   | .lamMut _ _ _ _ => .inl .lam
   | .lamConst _ _ _ _ => .inl .lam
-  | .bin (op := op) (b := b) ha hb =>
+  | .bin (op := op) (b := b) ha hb ho =>
     match ha.progress hΓ hμ with
     | .inr ha' => Active.lift (F := .binL op b) .binL ha'
     | .inl va =>
       match hb.progress hΓ hμ with
       | .inr hb' => Active.lift (F := .binR op _) (.binR va) hb'
       | .inl vb => by
-        obtain ⟨_, rfl⟩ := canon_int va ha
-        obtain ⟨_, rfl⟩ := canon_int vb hb
-        exact .inr (.inr (.inl ⟨_, _, .bin⟩))
+        obtain ⟨_, _, _, hka, hkb, hk, rfl⟩ := BinOp.sig_some ho
+        obtain ⟨_, hx, hkx⟩ := canon_scalar va ha hka
+        obtain ⟨_, hy, hky⟩ := canon_scalar vb hb hkb
+        obtain ⟨_, hr, _⟩ := BinOp.apply_spec hx hy hkx hky hk
+        exact .inr (.inr (.inl ⟨_, _, .bin hr⟩))
   | .ite (t := t') (e := e') hc _ _ =>
     match hc.progress hΓ hμ with
     | .inr hc' => Active.lift (F := .ite t' e') .ite hc'
@@ -477,17 +510,21 @@ theorem progress {W S e t μ} (hμ : HeapOk CT S μ) (h : HasType CT W S .empty 
 
 /-! ### Preservation -/
 
-theorem BinOp.eval_typed {W S Γ} (op : BinOp) (a b : Int) :
-    HasType CT W S Γ (op.eval a b) op.result := by
-  cases op <;> simp only [BinOp.eval, BinOp.result]
-  · exact .int
-  · exact .int
-  · exact .int
-  · split
-    · exact .int
-    · exact .throw .exn
-  · exact .bool
-  · exact .bool
+/-- A well-typed operator's result has its type. -/
+theorem BinOp.apply_typed {W S Γ op a b r ta tb t} (ha : HasType CT W S Γ a ta)
+    (hb : HasType CT W S Γ b tb) (ho : BinOp.sig op ta tb = some t)
+    (h : BinOp.apply op a b = some r) : HasType CT W S Γ r t := by
+  obtain ⟨_, _, _, hka, hkb, hk, rfl⟩ := BinOp.sig_some ho
+  obtain ⟨_, _, hx, hy⟩ := BinOp.apply_scalars h
+  obtain ⟨_, hkx, hka'⟩ := ha.scalar_kind hx
+  obtain ⟨_, hky, hkb'⟩ := hb.scalar_kind hy
+  rw [hka] at hka'; cases hka'
+  rw [hkb] at hkb'; cases hkb'
+  obtain ⟨_, hr, hres⟩ := BinOp.apply_spec hx hy hkx hky hk
+  rw [h] at hr; cases hr
+  rcases hres with rfl | ⟨_, hkv, hv⟩
+  · exact .throw .exn
+  · exact ofScalar?_typed hv hkv
 
 /-- A step that leaves the store typing as it is. -/
 theorem stay {W S μ e t} (hμ : HeapOk CT S μ) (h : HasType CT W S .empty e t) :
@@ -538,7 +575,7 @@ theorem preservation {W S μ e μ' e' t} (hs : Step μ e μ' e') (hμ : HeapOk C
   | raise _ _ =>
     obtain ⟨u, he, _⟩ := Frame.inv h
     cases he with | throw hv => exact stay hμ (.throw hv)
-  | bin => cases h with | bin => exact stay hμ (BinOp.eval_typed _ _ _)
+  | bin hr => cases h with | bin ha hb ho => exact stay hμ (BinOp.apply_typed ha hb ho hr)
   | iteTrue => cases h with | ite _ ht _ => exact stay hμ ht
   | iteFalse => cases h with | ite _ _ he => exact stay hμ he
   | app hv =>
