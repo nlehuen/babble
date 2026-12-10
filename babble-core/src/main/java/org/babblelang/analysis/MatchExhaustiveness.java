@@ -1592,11 +1592,41 @@ final class MatchExhaustiveness {
             List<List<Pat>> pSub = specializeDiscreteInterval(expandedP, kind, base0, iv[0], iv[1]);
             List<String> w = findMissingWitness(pSub, restTypes, depth);
             if (w != null) {
-                String head =
+                Long missing =
                         base0 instanceof Type.BoundedScalar
-                                ? IntBounds.formatBoundValue(iv[0], kind)
+                                ? firstValueOutsideSteppedRows(expandedP, kind, iv[0], iv[1])
+                                : null;
+                String head =
+                        missing != null
+                                ? IntBounds.formatBoundValue(missing, kind)
                                 : (depth == 0 ? OPEN_SENTINEL : "_");
                 return prependStr(head, w);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A value of the elementary interval {@code [a, b]} that no stepped range row matches, so the
+     * reported witness is really missing; null when none is found within a small search window (the
+     * match is then reported without a concrete witness).
+     */
+    private static Long firstValueOutsideSteppedRows(
+            List<List<Pat>> expandedP, PrimitiveKind kind, long a, long b) {
+        long last = b - a > 64L ? a + 64L : b;
+        for (long v = a; v <= last; v++) {
+            boolean matched = false;
+            for (List<Pat> row : expandedP) {
+                if (row.get(0) instanceof Pat.ConstRange cr
+                        && !cr.isDouble()
+                        && cr.isChar() == (kind == PrimitiveKind.CHAR)
+                        && discreteContains(cr, v)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                return v;
             }
         }
         return null;

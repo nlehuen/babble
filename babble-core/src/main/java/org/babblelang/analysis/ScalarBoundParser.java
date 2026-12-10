@@ -209,8 +209,8 @@ final class ScalarBoundParser {
                     lit);
             return null;
         }
-        // Warning-free exclusive upper bound convenience: e.g. byte(0..<128), short(0..<32768),
-        // int(0..<2147483648) — wait: only allow kMax + 1 when this literal is `hi` of `..<`!
+        // The exclusive upper bound of `..<` may be one past the base maximum: byte(0..<128),
+        // short(0..<32768), int(0..<2147483648).
         long kMin = IntBounds.minValue(kind);
         long kMax = IntBounds.maxValue(kind);
         if (value < kMin || value > kMax) {

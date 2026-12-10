@@ -1454,13 +1454,10 @@ final class MatchTyper {
         }
         org.babblelang.analysis.model.IntBounds rhsB =
                 StaticScalarBounds.evalBounds(checker, rp.rhs, kind);
-        if (rhsB == null || !rhsB.isConstant()) {
+        if (!rhsB.isConstant()) {
             return null;
         }
         org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(rp.op.getType());
-        if (cmpOp == null) {
-            return null;
-        }
         org.babblelang.analysis.model.IntBounds matched =
                 org.babblelang.analysis.model.IntBounds.refineLeft(
                         cmpOp,
@@ -1504,7 +1501,8 @@ final class MatchTyper {
             case BabbleLexer.GTE -> org.babblelang.analysis.model.IntBounds.CmpOp.GTE;
             case BabbleLexer.EQ -> org.babblelang.analysis.model.IntBounds.CmpOp.EQ;
             case BabbleLexer.NEQ -> org.babblelang.analysis.model.IntBounds.CmpOp.NEQ;
-            default -> null;
+            // The grammar's relational patterns use exactly the six operators above.
+            default -> throw new IllegalStateException("Not a relational pattern operator");
         };
     }
 
@@ -1646,9 +1644,6 @@ final class MatchTyper {
             Type remaining,
             Type active) {
         org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(opType);
-        if (cmpOp == null) {
-            return null;
-        }
         Type nonNullActive = Type.withoutNull(active);
         Type base = Type.unrefined(nonNullActive);
         PrimitiveKind kind = PrimitiveKind.of(base);
@@ -1658,9 +1653,6 @@ final class MatchTyper {
         }
         org.babblelang.analysis.model.IntBounds rhsB =
                 StaticScalarBounds.evalBounds(checker, rp.rhs, kind);
-        if (rhsB == null) {
-            return null;
-        }
         org.babblelang.analysis.model.IntBounds domB = Type.effectiveIntBounds(domain);
         if (domB != null
                 && PrimitiveKind.of(domain) == kind
