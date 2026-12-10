@@ -12,19 +12,23 @@
   `continue` outside tail position record the jump in a cell and throw `null`, which the
   enclosing function or loop catches; user `catch` clauses and `finally` let it through.
 
-  Classes, records and singleton objects are objects of the heap (see *Objects* below): each
-  instance carries the dispatchers that read and write its members, with Babble Core's run-time
-  checks, so a member access needs no static knowledge of its receiver's class. A class is an
-  object too, holding its static members and its constructor. Operator methods and record
-  equality apply to operands known to be instances: constructed in place, `this`, or annotated
-  with a class's name.
+  Classes, records, singleton objects, interfaces and enums are objects of the heap (see
+  *Objects* below): each instance carries the dispatchers that read and write its members, with
+  Babble Core's run-time checks, so a member access needs no static knowledge of its receiver's
+  class. A class is an object too, holding its static members (an enum's constants among them)
+  and its constructor; an interface's object holds makers of its default methods, which bind
+  `this` to the receiver they are read from, as an enum's methods do. Operator methods, record
+  equality and enum ordering apply to operands known to be instances: constructed in place,
+  `this`, an enum's constant, or annotated with a class's name.
 
   Output is a chain of objects in the heap: the cell at location 0 holds the latest piece
   printed, which links to the previous one. A piece is a value, rendered as `String.valueOf`
   renders it, or a string literal of the program, by index. `exception("m")` and a failing
   `assert` throw an exception value whose code indexes the message Babble Core reports; code 0
-  is Featherweight's `// by zero`, Java's `ArithmeticException`. A record prints its fields as
-  Babble Core's `showV` does, and a class its name.
+  is Featherweight's `// by zero`, Java's `ArithmeticException`; a message with an operand
+  (`Duplicate enum value: 7`) is an object holding the code and the operand. A record prints its
+  fields as Babble Core's `showV` does, a class its name, and an enum's constant its name, a
+  string object of class 0.
 
   The translation is not proven: it is checked by running both interpreters on every
   `.batest.md` case that Babble Core passes and that the translation accepts, and comparing their
@@ -32,8 +36,8 @@
   function literal outside the fragment, have no effect when evaluated: they become an opaque
   value, on which any operation is stuck, so a program that uses them is not judged. What the
   translation rejects is outside the shared fragment: strings other than printed literals,
-  `long`, `double`, bitwise operators, enums, interfaces with default members and `super`,
-  safe navigation, comparisons with `null`, typed `catch` clauses, named and default arguments.
+  `long`, `double`, bitwise operators, safe navigation, comparisons with `null`, typed `catch`
+  clauses, named and default arguments.
 -/
 import BabbleFormal.Core.Run
 import BabbleFormal.Featherweight.Exec
@@ -60,8 +64,17 @@ structure ClassMeta where
   name : String
   kind : Core.ClassKind
   layout : List Core.MemberInfo
-  /-- An interface with default members. -/
-  hasDefaults : Bool
+  /-- The default methods its instances inherit from its interfaces. -/
+  inherited : List String := []
+  /-- An interface's default methods, its own and inherited ones (`collectDefaults`): the class
+  object holds a maker of each from field `defBase` on. -/
+  defaults : List String := []
+  defBase : Nat := 0
+  /-- The variables bound to its interfaces while it is defined, with their classes. -/
+  parents : List (String × Nat) := []
+  /-- An enum's constants, aliases included. -/
+  constants : List String := []
+  statics : List String := []
 
 structure TState where
   fresh : Nat := 0
@@ -229,12 +242,21 @@ def fCls : Nat := 6
 def slotVal (i : Nat) : Nat := 7 + 2 * i
 def slotDef (i : Nat) : Nat := 8 + 2 * i
 
-/-- The fields of a new object with `slots` undefined slots: its dispatchers, whether its
-constructor runs, its class's constructor, its identity, its equality, and its class's
-identity. -/
-def newFields (getD setD eqD : FE) (init : Bool) (ctor id cls : FE) (slots : Nat) : Exprs :=
-  let rest := (List.replicate slots [nullE, .bool false]).flatten
-  ([getD, setD, .bool init, ctor, id, eqD, cls] ++ rest).foldr .cons .nil
+/-- The fields of a new object: its dispatchers, whether its constructor runs, its class's
+constructor, its identity, its equality, its class's identity, its slots (a value and whether
+it is defined), and, for an interface, the makers of its default methods. -/
+def newFields (getD setD eqD : FE) (init : Bool) (ctor id cls : FE) (slots : List (FE × Bool))
+    (extra : List FE := []) : Exprs :=
+  let rest := (slots.map fun (v, d) => [v, .bool d]).flatten
+  ([getD, setD, .bool init, ctor, id, eqD, cls] ++ rest ++ extra).foldr .cons .nil
+
+/-- `n` undefined slots. -/
+def undefSlots (n : Nat) : List (FE × Bool) := List.replicate n (nullE, false)
+
+/-- A string, which only an enum constant's `name` produces: an object of class 0 with the
+index of its text. -/
+def strObj (str : String) : TM FE := do
+  pure (.new .constShared 0 (.cons (.int (← strIdx str)) .nil))
 
 /-- The counter of object identities. -/
 def oidVar : String := "%oid"
@@ -272,31 +294,47 @@ def eqDispatch (record : Bool) (kinds : List (Option Kind)) : TM FE := do
     same := .ite (.ite da (.ite db cmp (.bool false)) (notE db)) same (.bool false)
   pure (lamE "%ea" (lamE "%eb" (.ite (.bin .eq (.get a fCls) (.get b fCls)) same (.bool false))))
 
-/-- A member slot: `MemberInfo`, or a static member. -/
+/-- A member slot: `MemberInfo`, a static member, or an enum constant (`constant`, which only the
+class's getter knows). An enum's methods are makers (`bound`): the getter applies them to the
+receiver, which binds `this` as Babble Core's bound methods do. -/
 structure Slot where
   name : String
   priv : Bool
   mutable : Bool
   isMethod : Bool
+  bound : Bool := false
+  constant : Bool := false
+
+/-- Dispatch on the member name's key: `entries` in order, then `miss`. -/
+def dispatch (entries : List (String × FE)) : TM FE := do
+  let mut body : FE := .throw (.var "%miss")
+  for (name, entry) in entries.reverse do
+    body := .ite (.bin .eq (.var "%key") (.int (← nameKey name))) entry body
+  pure body
 
 /-- `fn (key, own, miss, self)`: the value of member `key` of `self`, read from outside
-(`own` false) or through `this`; `miss` is the exception of a missing member. -/
-def getDispatch (slots : List Slot) : TM FE := do
-  let mut body : FE := .throw (.var "%miss")
-  for (sl, i) in slots.zipIdx.reverse do
+(`own` false) or through `this`; `miss` is the exception of a missing member. `pre` and `post`
+are the built-in members before and after the slots (an enum's natives, inherited defaults). -/
+def getDispatch (slots : List Slot) (pre post : List (String × FE) := []) : TM FE := do
+  let self : FE := .var "%self"
+  let mut entries : Array (String × FE) := #[]
+  for (sl, i) in slots.zipIdx do
     let undef ← raise s!"Member used before definition: {sl.name}"
-    let read : FE := .ite (.get (.var "%self") (slotDef i)) (.get (.var "%self") (slotVal i)) undef
+    let v : FE := .get self (slotVal i)
+    let read : FE := .ite (.get self (slotDef i)) (if sl.bound then .app v self else v) undef
     let entry ← if sl.priv then do pure (.ite (.var "%own") read (← raise s!"{sl.name} is private"))
       else pure read
-    body := .ite (.bin .eq (.var "%key") (.int (← nameKey sl.name))) entry body
-  pure (lamE "%key" (lamE "%own" (lamE "%miss" (lamE "%self" body))))
+    entries := entries.push (sl.name, entry)
+  pure (lamE "%key" (lamE "%own" (lamE "%miss" (lamE "%self"
+    (← dispatch (pre ++ entries.toList ++ post))))))
 
 /-- `fn (key, own, miss, self, v)`: write `v` to member `key` of `self`. An instance's own
-members are writable while its constructor runs. -/
-def setDispatch (slots : List Slot) (record : Bool) : TM FE := do
-  let mut body : FE := .throw (.var "%miss")
+members are writable while its constructor runs; `methods` are inherited default methods. -/
+def setDispatch (slots : List Slot) (record : Bool) (methods : List String := []) : TM FE := do
   let self : FE := .var "%self"
-  for (sl, i) in slots.zipIdx.reverse do
+  let mut entries : Array (String × FE) := #[]
+  for (sl, i) in slots.zipIdx do
+    if sl.constant then continue
     let write : FE := seqE (.set self (slotDef i) (.bool true)) (.set self (slotVal i) (.var "%v"))
     let checked ← if record then raise s!"Value members are read-only: {sl.name}"
       else if !sl.mutable then raise s!"Cannot assign to def member: {sl.name}"
@@ -307,8 +345,11 @@ def setDispatch (slots : List Slot) (record : Bool) : TM FE := do
     let entry ← if sl.priv then do
         pure (.ite (.var "%own") entry (← raise s!"{sl.name} is private"))
       else pure entry
-    body := .ite (.bin .eq (.var "%key") (.int (← nameKey sl.name))) entry body
-  pure (lamE "%key" (lamE "%own" (lamE "%miss" (lamE "%self" (lamE "%v" body)))))
+    entries := entries.push (sl.name, entry)
+  for m in methods do
+    entries := entries.push (m, ← raise s!"Cannot assign method: {m}")
+  pure (lamE "%key" (lamE "%own" (lamE "%miss" (lamE "%self" (lamE "%v"
+    (← dispatch entries.toList))))))
 
 /-- Read member `name` of the object `recv` evaluates to. -/
 def getMember (recv : FE) (name : String) (own : Bool) : TM FE := do
@@ -351,7 +392,21 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
         let y ← fresh "b"
         return (.letE x a.1 (.letE y b.1 (neg (apps (.get (.var x) fEq) [.var x, .var y]))),
           .bool)
-  | .lt | .le | .gt | .ge => if isObj then throw "comparison of instances"
+  | .lt | .le | .gt | .ge =>
+    if a.2 == .obj then
+      -- `compareTo`: enum constants compare by ordinal, Babble Core's slot 1 (`BIP056-D6`).
+      let d ← fresh "d"
+      let x ← fresh "a"
+      let y ← fresh "b"
+      let dv : FE := .var d
+      let cmp : FE := match op with
+        | .lt => .bin .lt dv (.int 0)
+        | .gt => .bin .lt (.int 0) dv
+        | .le => notE (.bin .lt (.int 0) dv)
+        | _ => notE (.bin .lt dv (.int 0))
+      return (.letE x a.1 (.letE y b.1
+        (.letE d (.bin .sub (.get (.var x) (slotVal 1)) (.get (.var y) (slotVal 1))) cmp)), .bool)
+    if isObj then throw "comparison of instances"
   | _ => pure ()
   match op with
   | .add => pure (.bin .add a.1 b.1, .int)
@@ -571,8 +626,14 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         if inert then pure (← opaqueV why, .unknown) else throw why
     | .member o name safe => do
       if safe then throw "safe navigation"
-      let (o', _) ← tr n sc false o
-      pure (← getMember o' name o.isThis, .unknown)
+      let (o', ko) ← tr n sc false o
+      -- An enum's constant is an instance.
+      let k ← match ko with
+        | .cls kc => do
+          let some m := (← get).classes[kc]? | pure Kind.unknown
+          pure (if m.constants.contains name && !m.statics.contains name then .obj else .unknown)
+        | _ => pure .unknown
+      pure (← getMember o' name o.isThis, k)
     | .setMember o name op value => do
       -- The receiver is evaluated first, and for `op=` the member is read before the value.
       let (o', _) ← tr n sc false o
@@ -586,7 +647,38 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         let (nv, k') ← binop bop (.var cur, .unknown) (v', k)
         pure (.letE r o' (.letE cur (← getMember (.var r) name own) (← setMember r name own nv)),
           k')
-    | .superCall .. => throw "super calls"
+    | .superCall qual name args _ => do
+      -- `super.m(args)` calls the default `m` of the one interface of the enclosing class that
+      -- provides it, `super(I).m(args)` that of `I`, bound to `this`.
+      let some (.cls k) := sc.lookup "$class" | throw "super outside a class"
+      if (sc.lookup "this").isNone then throw "super outside a class"
+      if args.any (·.name.isSome) then throw "named arguments"
+      let classes := (← get).classes
+      let some m := classes[k]? | throw "super"
+      let (target, fld) ← match qual with
+        | some q =>
+          match sc.lookup q with
+          | some (.cls t) =>
+            match classes[t]? with
+            | some pm =>
+              match pm.defaults.idxOf? name with
+              | some j => pure ((.deref (.var q) : FE), pm.defBase + j)
+              | none => throw "super without a default"
+            | none => throw "super"
+          | _ => throw "super of an unknown interface"
+        | none =>
+          let cands := m.parents.filterMap fun (pv, kp) =>
+            classes[kp]?.bind fun pm =>
+              (pm.defaults.idxOf? name).map fun j => ((.var pv : FE), pm.defBase + j)
+          match cands with
+          | [c] => pure c
+          | _ => throw "ambiguous super"
+      let mut call : FE := .app (.get target fld) (.deref (.var "this"))
+      for a in args do
+        let (a', _) ← tr n sc false a.value
+        call := .app call a'
+      if args.isEmpty then call := .app call nullE
+      pure (call, .unknown)
 
 /-- A loop body, and whether it needs the `break`/`continue` cell `%bk`. -/
 def trLoopBody : Nat → Scope → CE → TM (Bool × FE)
@@ -739,43 +831,85 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
         | .cls _ => .obj
         | _ => .unknown)
 
-/-- A class expression (`defineClass`): the class object with its static members, then, for an
-`object`, its single instance. The constructor (`instantiate`) allocates the instance, binds the
-parameters (member parameters to their slots, plain ones to cells), runs the member definitions
-in order and the `init` block, and marks the instance constructed, even when it throws. -/
+/-- A class expression (`defineClass`): the class object with its static members (and an
+enum's constants), then, for an `object`, its single instance. The constructor (`instantiate`)
+allocates the instance, binds the parameters (member parameters to their slots, plain ones to
+cells), runs the member definitions in order and the `init` block, and marks the instance
+constructed, even when it throws. An interface's default methods, and an enum's methods, are
+makers that bind `this` to the receiver they are read from. -/
 def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
   | 0, _, _ => throw "too deep"
   | n + 1, sc, c => do
-    if c.kind == .enum then throw "enums"
     let classes := (← get).classes
+    let isEnum := c.kind == .enum
+    let isIface := c.kind == .iface
+    -- The interfaces, read when the class is defined, and the defaults they provide.
+    let mut parents : List (String × String × Nat) := []
     for p in c.parents do
       match sc.lookup p with
-      | some (.cls k) =>
-        if classes[k]?.any (·.hasDefaults) then throw "interface default members"
+      | some (.cls kp) => parents := parents ++ [(← fresh "P", p, kp)]
       | _ => throw "interfaces"
-    let hasDefaults := c.kind == .iface && c.members.any (·.value.isSome)
-    if hasDefaults then throw "interface default members"
+    let mut inh : List (String × FE) := []
+    for (pv, _, kp) in parents do
+      let some pm := classes[kp]? | throw "interfaces"
+      for (d, j) in pm.defaults.zipIdx do
+        unless inh.any (·.1 == d) do inh := inh ++ [(d, .get (.var pv) (pm.defBase + j))]
     for p in c.params do
       checkTy p.ty
       if p.default.isSome then throw "default arguments"
-    for m in c.members ++ c.statics do checkTy m.ty
+    -- A type annotation widens only the value a member is given.
+    for m in c.members ++ c.statics do
+      if m.value.isSome then checkTy m.ty
+    let layout := if isIface then [] else c.layout
+    -- An interface's own defaults are function literals; it hides the defaults it redeclares.
+    let ownDefaults ← if isIface then c.members.filterMapM fun m => do
+        match m.value with
+        | some (.fn f) => pure (some (m.name, f))
+        | some _ => throw "interface default values"
+        | none => pure none
+      else pure []
+    let ifaceInh := inh.filter fun (d, _) => !c.members.any (·.name == d)
+    let classInh := inh.filter fun (d, _) => !layout.any (·.name == d)
+    let constMembers := if isEnum then c.members.filter (!·.isMethod) else []
+    let constants := constMembers.map (·.name)
+    let nStatic := c.statics.length + constants.length
     let k := classes.size
-    let layout := if c.kind == .iface then [] else c.layout
-    let info : ClassMeta := { name := c.name, kind := c.kind, layout, hasDefaults }
+    let inhNames : List String := if isIface then [] else classInh.map (·.1)
+    let defNames : List String :=
+      if isIface then ifaceInh.map (·.1) ++ ownDefaults.map (·.1) else []
+    let parentInfo : List (String × Nat) := parents.map fun (pv, _, kp) => (pv, kp)
+    let info : ClassMeta := ⟨c.name, c.kind, layout, inhNames, defNames, slotVal nStatic,
+      parentInfo, constants, c.statics.map (·.name)⟩
     modify fun s => { s with classes := s.classes.push info }
     -- A class body is not inside the loops and functions around it.
     let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk"
+    let inClass : Scope := ("$class", .cls k) :: outer
+    let maker (f : Core.FnDef) : TM FE := do
+      let t ← fresh "t"
+      let (fn', _) ← tr n (("this", .obj) :: inClass) false (.fn f)
+      pure (lamE t (.letE "this" (.ref (.var t)) fn'))
     let instSlots := layout.map fun m =>
-      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod } : Slot)
-    let staticSlots := c.statics.map fun m =>
-      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod } : Slot)
+      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod,
+         bound := isEnum && m.isMethod } : Slot)
+    let self : FE := .var "%self"
+    let natives : List (String × FE) := if !isEnum then [] else
+      (if layout.any (·.name == "toString") then [] else
+        [("toString", lamE "%u" (.get self (slotVal 0)))]) ++
+      (if layout.any (·.name == "compareTo") then [] else
+        [("compareTo", lamE "%ca" (.bin .sub (.get self (slotVal 1))
+          (.get (.var "%ca") (slotVal 1))))])
+    let inherited := classInh.map fun (d, src) => (d, (.app src self : FE))
+    let getI ← getDispatch instSlots [] (natives ++ inherited)
+    let setI ← setDispatch instSlots (c.kind == .record) (classInh.map (·.1))
+    let kinds := layout.map fun m => if m.isMethod then none else some (kindOfTy outer m.ty)
+    let eqI ← eqDispatch (c.kind == .record) kinds
     let cid ← fresh "cid"
-    let ctor ← if c.kind == .iface then pure nullE else do
+    let ctor ← if isIface || isEnum then pure nullE else do
       let o ← fresh "o"
       let slot (name : String) : Option Nat := (layout.zipIdx.find? (·.1.name == name)).map (·.2)
       let initSlot (i : Nat) (v : FE) : FE :=
         seqE (.set (.var o) (slotVal i) v) (.set (.var o) (slotDef i) (.bool true))
-      let mut scope : Scope := ("this", .obj) :: outer
+      let mut scope : Scope := ("this", .obj) :: inClass
       let mut binders : List String := []
       let mut steps : Array (FE → FE) := #[]
       for p in c.params do
@@ -801,21 +935,91 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       let x ← fresh "x"
       let id ← fresh "id"
       let done : FE := .set (.var o) fInit (.bool false)
-      let kinds := layout.map fun m =>
-        if m.isMethod then none else some (kindOfTy outer m.ty)
-      let newE : FE := .new .mutShared (2 * k + 1) (newFields (← getDispatch instSlots)
-        (← setDispatch instSlots (c.kind == .record)) (← eqDispatch (c.kind == .record) kinds)
-        true nullE (.var id) (.var cid) instSlots.length)
+      let newE : FE := .new .mutShared (2 * k + 1)
+        (newFields getI setI eqI true nullE (.var id) (.var cid) (undefSlots instSlots.length))
       let ctorBody : FE := withId id (.letE o newE (.letE "this" (.ref (.var o))
         (seqE (.tryE body x (seqE done (.throw (.var x)))) (seqE done (.var o)))))
       pure (match binders with
         | [] => lamE "%u" ctorBody
         | _ => binders.foldr lamE ctorBody)
+    -- The class object: statics, then an enum's constants, then an interface's default makers.
     let cv ← fresh "C"
-    let newC : FE := .new .mutShared (2 * k + 2) (newFields (← getDispatch staticSlots)
-      (← setDispatch staticSlots false) (← eqDispatch false []) false
-      (if c.kind == .object then nullE else ctor) (.var cid) (.var cid) staticSlots.length)
-    let sscope : Scope := ("this", .cls k) :: outer
+    let staticSlots := c.statics.map fun m =>
+      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod } : Slot)
+    let constSlots := constants.map fun nm =>
+      ({ name := nm, priv := false, mutable := false, isMethod := false, constant := true } : Slot)
+    -- An enum's constants, in order: an alias names an earlier one; a value-backed enum's value
+    -- is evaluated with the earlier constants in scope, and throws `Duplicate enum value` when
+    -- it equals an earlier one (`Operators.structuralEqual`).
+    let mut created : Array (FE → FE) := #[]
+    let mut canonical : List (Nat × Kind) := []
+    let mut ordinal : Int := 0
+    let mut constScope : Scope := []
+    let cvE : FE := .var cv
+    let valueOf (j : Nat) : FE := .get (.get cvE (slotVal (c.statics.length + j))) (slotVal 2)
+    let sameValue (k : Kind) (u v : FE) : FE := match k with
+      | .bool => .ite u v (notE v)
+      | _ => .bin .eq u v
+    let dupCode ← msgCode "Duplicate enum value: "
+    for (m, j) in constMembers.zipIdx do
+      let target := match m.value with
+        | some (.var t) => if constants.take j |>.contains t then some t else none
+        | _ => none
+      let cst ← fresh "k"
+      let make : FE → FE ← match target with
+        | some t => pure (fun (rest : FE) => .letE cst (.deref (.var t)) rest)
+        | none => do
+          let vscope : Scope := ("this", .cls k) :: constScope ++ inClass
+          let val : Option (FE × Kind) ← if c.valued then
+              match m.value with
+              | some e => some <$> tr n vscope false e
+              | none => throw "an enum constant without a value"
+            else pure none
+          let vv ← fresh "v"
+          let mut methods : List FE := []
+          for mm in c.members do
+            if mm.isMethod then
+              match mm.value with
+              | some (.fn f) => methods := methods ++ [← maker f]
+              | _ => throw "enum methods"
+          let valE : List FE := if val.isSome then [.var vv] else []
+          let slots := ([← strObj m.name, .int ordinal] ++ valE ++ methods).map (·, true)
+          ordinal := ordinal + 1
+          let id ← fresh "id"
+          let mk : FE := withId id (.letE cst (.new .constShared (2 * k + 1)
+            (newFields getI setI eqI false nullE (.var id) (.var cid) slots)) (.var cst))
+          match val with
+          | none => pure (fun (rest : FE) => .letE cst mk rest)
+          | some (ve, vk) =>
+            let dupE : FE :=
+              .throw (.new .constShared 0 (.cons (.int dupCode) (.cons (.var vv) .nil)))
+            let checked := canonical.foldr (fun (i, ki) acc =>
+              .ite (sameValue (merge vk ki) (.var vv) (valueOf i)) dupE acc) mk
+            canonical := canonical ++ [(j, vk)]
+            pure (fun (rest : FE) => .letE vv ve (.letE cst checked rest))
+      let i := c.statics.length + j
+      let record : FE := seqE (.set cvE (slotVal i) (.var cst))
+        (.set cvE (slotDef i) (.bool true))
+      created := created.push fun rest =>
+        make (seqE record (.letE m.name (.ref (.var cst)) rest))
+      constScope := (m.name, .obj) :: constScope
+    -- `fromValue(v)`: the first constant whose value equals `v`, or `null`.
+    let fromValue ← if isEnum && c.valued then do
+        let mut body : FE := nullE
+        for (j, kj) in canonical.reverse do
+          let cj : FE := .get self (slotVal (c.statics.length + j))
+          body := .ite (sameValue kj (.var "%fv") (.get cj (slotVal 2))) cj body
+        pure [("fromValue", lamE "%fv" body)]
+      else pure []
+    let makers ← if isIface then do
+        let own ← ownDefaults.mapM fun (_, f) => maker f
+        pure (ifaceInh.map (·.2) ++ own)
+      else pure []
+    let newC : FE := .new .mutShared (2 * k + 2) (newFields
+      (← getDispatch (staticSlots ++ constSlots) fromValue []) (← setDispatch staticSlots false)
+      (← eqDispatch false []) false (if c.kind == .object then nullE else ctor) (.var cid)
+      (.var cid) (undefSlots nStatic) makers)
+    let sscope : Scope := ("this", .cls k) :: constScope ++ inClass
     let mut statics : Array FE := #[]
     for (m, i) in c.statics.zipIdx do
       match m.value with
@@ -826,8 +1030,9 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       | none => pure ()
     let result : FE := if c.kind == .object then .app ctor nullE else .var cv
     let kind : Kind := if c.kind == .object then .unknown else .cls k
-    pure (withId cid (.letE cv newC (.letE "this" (.ref (.var cv)) (statics.foldr seqE result))),
-      kind)
+    let body := created.foldr (fun mk acc => mk acc) (statics.foldr seqE result)
+    let defn := withId cid (.letE cv newC (.letE "this" (.ref (.var cv)) body))
+    pure (parents.foldr (fun (pv, p, _) acc => .letE pv (.deref (.var p)) acc) defn, kind)
 
 /-- The pieces a printed argument prints: string literals and values, in order. -/
 def trPieces : Nat → Scope → CE → TM (Array Piece)
@@ -864,7 +1069,8 @@ def translate (prog : CE) (fuel : Nat := 100000) : Except String Program := do
 /-! ### Running the translation -/
 
 /-- `String.valueOf` of a Featherweight value of the fragment, as Babble Core's `showV` renders
-it: a class by its name, and a record without a `toString` member by its public fields. -/
+it: a class by its name, an enum constant by its name, and a record without a `toString` member
+by its public fields. -/
 def render (p : Program) (μ : AHeap) : Nat → FE → Option String
   | 0, _ => none
   | f + 1, v =>
@@ -875,12 +1081,16 @@ def render (p : Program) (μ : AHeap) : Nat → FE → Option String
     | .loc l =>
       match μ[l]? with
       | some (.obj _ c fs) => do
-        if c = 0 then none
+        if c = 0 then
+          let [.int i] := fs | none
+          return ← p.strings[i.toNat]?
         let m ← p.classes[(c - 1) / 2]?
         if m.name.isEmpty then none
         if c % 2 = 0 then
           return (if m.kind == .iface then "interface " else "class ") ++ m.name
-        if m.kind != .record || m.layout.any (·.name == "toString") then none
+        if m.layout.any (·.name == "toString") || m.inherited.contains "toString" then none
+        if m.kind == .enum then return ← render p μ f (← fs[slotVal 0]?)
+        if m.kind != .record then none
         let mut fields : List String := []
         for (mi, i) in m.layout.zipIdx do
           if !mi.isMethod && !mi.priv then
@@ -913,6 +1123,15 @@ def output (p : Program) (μ : AHeap) : Option String := Id.run do
     | .exn c => if c = -1 then return some (String.join pieces) else return none
     | _ => return none
   return none
+
+/-- The message of a thrown message with an operand (`Duplicate enum value: 1`): an object of
+class 0 holding the code of the message's prefix and the operand. -/
+def operandMessage (p : Program) (μ : AHeap) : FE → Option String
+  | .loc l => do
+    let some (.obj _ 0 [.int c, x]) := μ[l]? | none
+    let m ← p.messages[c.toNat]?
+    pure (m ++ (← render p μ 1000 x))
+  | _ => none
 
 /-- How a run of the translation ends, in Babble Core's terms. -/
 inductive Ending where
@@ -998,6 +1217,9 @@ def runProgram (p : Program) (fuel : Nat) : String × Ending :=
   | .thrown μ v =>
     match output p μ with
     | some out =>
+      match operandMessage p μ v with
+      | some msg => (out, .uncaught msg)
+      | none =>
       match v with
       | .exn c =>
         match p.messages[c.toNat]? with

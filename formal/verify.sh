@@ -48,8 +48,8 @@ fi
 # 4. Babble Core reference interpreter (BIP046-P3) against the .batest.md specifications, and
 #    Featherweight Babble against Babble Core on the cases they share (--featherweight). Both
 #    counts are ratchets: raise them when the core or the translation grows, never lower them.
-./.lake/build/bin/babble-core --batest --min-pass 917 \
-    --featherweight --min-agree 490 ../babble-tests/src/test/batest
+./.lake/build/bin/babble-core --batest --min-pass 933 \
+    --featherweight --min-agree 540 ../babble-tests/src/test/batest
 
 echo "BabbleFormal Lean 4 verification passed with zero sorry and zero custom axioms."
 echo "Babble Core agrees with every .batest.md case it runs."
