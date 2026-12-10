@@ -1,10 +1,11 @@
 ;; Book 2 Chapter 8 scene: classic Cornell Box with green/red walls, ceiling area light,
-;; and two rotated matte boxes (tall box back-left, short box front-right).
+;; and two rotated matte boxes (tall box back-left, short box front-right). Matte surfaces sample
+;; their bounces in an orthonormal basis (`CosineLambertian`, Ray Tracing: The Rest of Your Life).
 
 def Vec3 = import("../core/vec3.ba").Vec3
 def AreaLight = import("../core/interfaces.ba").AreaLight
 def SolidBackground = import("../core/background.ba").SolidBackground
-def Lambertian = import("../core/materials.ba").Lambertian
+def CosineLambertian = import("../core/materials.ba").CosineLambertian
 def Quad = import("../core/geometry/quad.ba").Quad
 def Box = import("../core/geometry/quad.ba").Box
 def Translate = import("../core/geometry/transforms.ba").Translate
@@ -24,9 +25,9 @@ export def ceilingLight: AreaLight = AreaLight(
 export def buildList = fn (): mut unique HittableList -> (
     def world = HittableList()
 
-    def red = Lambertian(Vec3(0.65, 0.05, 0.05))
-    def white = Lambertian(Vec3(0.73, 0.73, 0.73))
-    def green = Lambertian(Vec3(0.12, 0.45, 0.15))
+    def red = CosineLambertian(Vec3(0.65, 0.05, 0.05))
+    def white = CosineLambertian(Vec3(0.73, 0.73, 0.73))
+    def green = CosineLambertian(Vec3(0.12, 0.45, 0.15))
 
     ;; Room walls & ceiling area light (555 x 555 x 555 cube)
     world.add(Quad(Vec3(555.0, 0.0, 0.0), Vec3(0.0, 555.0, 0.0), Vec3(0.0, 0.0, 555.0), green))

@@ -1,8 +1,10 @@
-;; Core material library: immutable record materials (Lambertian, Metal, Dielectric, Emissive, Toon).
+;; Core material library: immutable record materials (Lambertian, CosineLambertian, Metal, Dielectric,
+;; Emissive, Toon).
 
 def math = import("std/math")
 def Rng = import("std/sys").Lcg32
 def Vec3 = import("vec3.ba").Vec3
+def Onb = import("onb.ba").Onb
 def Ray = import("ray.ba").Ray
 def HitRecord = import("interfaces.ba").HitRecord
 def Material = import("interfaces.ba").Material
@@ -18,6 +20,22 @@ export def Lambertian = record (albedo: Vec3) implements Material (
     )
 
     def kind = fn (): string -> ("lambertian")
+
+    def describe = fn (): string -> (
+        super.describe() + "(" + this.albedo + ")"
+    )
+)
+
+;; Lambertian scattering sampled in the surface's orthonormal basis (Ray Tracing: The Rest of Your
+;; Life, chapter 8): the same cos θ / π distribution as `Lambertian`, drawn with different math.
+export def CosineLambertian = record (albedo: Vec3) implements Material (
+    def scatter = fn (rIn: Ray, rec: HitRecord, rng: mut Rng): Scatter? -> (
+        def uvw: Onb = Onb.fromNormal(rec.normal)
+        def direction: Vec3 = uvw.transform(Vec3.randomCosineDirection(rng))
+        Scatter(this.albedo, Ray(rec.p, direction), Vec3.zero, true)
+    )
+
+    def kind = fn (): string -> ("cosine-lambertian")
 
     def describe = fn (): string -> (
         super.describe() + "(" + this.albedo + ")"
