@@ -1283,6 +1283,11 @@ public final class WasmCallEmitter {
         return overloads.getOrCreateOverloadGenericCall();
     }
 
+    /** The function index of the shared {@code overload_generic_call} dispatcher. */
+    int overloadGenericCallFn() {
+        return overloads.getOrCreateOverloadGenericCall();
+    }
+
     public void emitOverloadSelect(HirExpr.OverloadSelect s) {
         overloads.emitOverloadSelect(s);
     }

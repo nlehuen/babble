@@ -154,6 +154,19 @@ public final class WasmObjectSystem {
 
         public final Map<String, Integer> boundMethodGenericFns = new LinkedHashMap<>();
 
+        /**
+         * Per overloaded method name: one bound-method trampoline per alternative, in source order,
+         * so {@code obj.m} reads as the whole overload set (and {@code OverloadSelect} can pick its
+         * alternative by index) rather than a single alternative.
+         */
+        public final Map<String, List<Integer>> overloadBoundMethodFns = new LinkedHashMap<>();
+
+        /**
+         * The overload set metas of {@link #overloadBoundMethodFns}, alternative for alternative.
+         */
+        public final Map<String, List<LoweringTargets.OverloadAltMetaInfo>> overloadAltMetas =
+                new LinkedHashMap<>();
+
         ClassInfo(
                 int classId,
                 WasmProgramLinker.ModuleLinkInfo modInfo,
@@ -912,6 +925,7 @@ public final class WasmObjectSystem {
     public void emitAll(WasmFuncEmitter fe, WasmCallEmitter ce) {
         for (ClassInfo ci : allClasses) {
             emitClassBoundMethods(ci, ce);
+            WasmOverloadMembers.emitBoundAlternatives(mod, ts, ci, ce);
             fe.constructors().emitClassConstructors(ci);
             fe.constructors().emitGenericCtorTrampoline(ci);
             emitEqualsHook(ci);
@@ -920,7 +934,7 @@ public final class WasmObjectSystem {
             }
             emitHashCodeHook(ci);
             emitToStringHook(ci);
-            emitGetMemberHook(ci);
+            emitGetMemberHook(ci, ce);
             emitSetMemberHook(ci);
             WasmObjectOpHooks.emitOpHook(ts, rt, ci);
         }
@@ -1256,7 +1270,7 @@ public final class WasmObjectSystem {
         c.call(rt.fnStrConcat);
     }
 
-    private void emitGetMemberHook(ClassInfo ci) {
+    private void emitGetMemberHook(ClassInfo ci, WasmCallEmitter ce) {
         WasmCodeBuilder c = ci.getMemberDef.code();
         int self = ci.getMemberDef.addLocal("s", WasmValType.refNull(ci.structTypeIdx), 2);
         int tmp = ci.getMemberDef.addLocal("v", ts.anyRef(), 2);
@@ -1297,7 +1311,11 @@ public final class WasmObjectSystem {
             } else {
                 WasmConstructorEmitter.emitMethodTdzCheck(rt, c, ci, self, i, ci.hir.line());
                 Integer bmFn = ci.boundMethodGenericFns.get(mname);
-                if (bmFn != null) {
+                List<Integer> altFns = ci.overloadBoundMethodFns.get(mname);
+                if (altFns != null) {
+                    WasmOverloadMembers.emitBoundOverloadSet(
+                            ts, rt, c, ce, mname, i, altFns, ci.overloadAltMetas.get(mname));
+                } else if (bmFn != null) {
                     c.refFunc(bmFn);
                     rt.emitStringLit(c, mname);
                     c.i32Const(i).localGet(0).structNew(ts.boundMethodType).return_();
