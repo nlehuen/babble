@@ -22,6 +22,20 @@
   discarded need no `null` of the type of their other values, and output is a string cell when
   every printed value is a scalar.
 
+  Classes and records are typed too when their members are resolved statically: an instance of
+  the `k`-th class is an object of Featherweight class `2k+1` whose fields are its identity, a flag
+  set while its constructor runs, then each member's value and a flag set once its definition
+  has run; the class table gives each field the type of its member's kind. The class is its
+  constructor, or, with static members, an object of class `2k+2` holding the constructor and the
+  static members the same way. A member access on a receiver whose class is known reads or writes
+  the field in place, with Babble Core's run-time checks; inside its definition, a class's name
+  is bound to its constructor, its class object or, for a singleton object, its instance. A slot
+  that holds an instance starts with a placeholder instance whose members are all undefined. When
+  a member's receiver is not statically known, when a class implements interfaces or is an enum,
+  or when a class is used as a value, the whole program is translated again with the dispatchers
+  below, untyped. An interface no class implements, and a class whose slots have no types and
+  that is never used, are dead: their definitions translate to nothing.
+
   Classes, records, singleton objects, interfaces and enums are objects of the heap (see
   *Objects* below): each instance carries the dispatchers that read and write its members, with
   Babble Core's run-time checks, so a member access needs no static knowledge of its receiver's
@@ -72,6 +86,16 @@ inductive Kind where
   | cls (k : Nat)
   /-- An instance of a class, or `null`. -/
   | obj
+  /-- An instance of the `k`-th class, whose objects the translation lays out statically. -/
+  | inst (k : Nat)
+  /-- The `k`-th class, laid out statically: its constructor, of parameters of kinds `ps`. -/
+  | ctor (k : Nat) (ps : List Kind)
+  /-- The `k`-th class, laid out statically with static members: an object holding its
+  constructor, of parameters of kinds `ps`, and its static slots. -/
+  | klass (k : Nat) (ps : List Kind)
+  /-- A definition without effect that statically laid-out objects cannot use (an interface):
+  `null` until something uses it, which restarts the translation with dispatchers. -/
+  | dead
   deriving BEq, Inhabited
 
 abbrev Scope := List (String × Kind)
@@ -84,9 +108,16 @@ def Kind.toTy? : Kind → Option Ty
   | .long => some (.prim .long)
   | .double => some (.prim .double)
   | .string => some (.prim .string)
-  | .exn | .null => some .exn
+  | .exn | .null | .dead => some .exn
   | .fn ps r => do
     let r' ← r.toTy?
+    if ps.isEmpty then pure (.fn .constBorrowed .exn r') else
+    ps.attach.foldr (fun ⟨p, _⟩ acc => do pure (.fn .constBorrowed (← p.toTy?) (← acc)))
+      (pure r')
+  | .inst k => some (.cls .mutShared (2 * k + 1))
+  | .klass k _ => some (.cls .mutShared (2 * k + 2))
+  | .ctor k ps => do
+    let r' : Ty := .cls .mutShared (2 * k + 1)
     if ps.isEmpty then pure (.fn .constBorrowed .exn r') else
     ps.attach.foldr (fun ⟨p, _⟩ acc => do pure (.fn .constBorrowed (← p.toTy?) (← acc)))
       (pure r')
@@ -96,19 +127,42 @@ def Kind.toTy? : Kind → Option Ty
 is then not well typed, which only the checker sees). -/
 def Kind.annot (k : Kind) : Ty := k.toTy?.getD .int
 
+/-- Whether a kind has a value that is well typed at it: scalars, `null`, and functions. -/
+def Kind.hasDefault : Kind → Bool
+  | .int | .bool | .long | .double | .string | .exn | .null | .dead | .fn .. | .ctor .. => true
+  | _ => false
+
+/-- `e` ascribed type `t`: the identity on `t` applied to it, which the checker types by checking
+`e` against `t`. -/
+def asc (t : Ty) (e : FE) : FE := .app (.lam "%a" t (.var "%a")) e
+
+/-- A default function of parameters `ps` returning `r`, whose own default is `rd`: it returns
+`rd`, each of its curried layers viewed `const borrowed`, or, when `r` has no well-typed value,
+throws, ascribed its type. -/
+def fnDefault (ps : List Kind) (r : Kind) (rd : FE) : FE :=
+  let lams (body : FE) : FE := match ps with
+    | [] => .view (.lam "%u" .exn body)
+    | _ => ps.foldr (fun p acc => .view (.lam "%d" p.annot acc)) body
+  if r.hasDefault then lams rd else
+  match (Kind.fn ps r).toTy? with
+  | some t =>
+    let bare : FE := match ps with
+      | [] => .lam "%u" .exn (.throw (.exn (-1)))
+      | _ => ps.foldr (fun p acc => .lam "%d" p.annot acc) (.throw (.exn (-1)))
+    asc t bare
+  | none => lams rd
+
 /-- A value of kind `k` that a cell may hold until it is written: Babble Core never reads a
 variable before its definition writes it. A function's is a function returning its result's
-default, each of its curried layers viewed `const borrowed`. -/
+default (`fnDefault`). -/
 def Kind.default : Kind → FE
   | .int => .int 0
   | .bool => .bool false
   | .long => .lit (.long 0)
   | .double => .lit (.double 0.0)
   | .string => .lit (.str "")
-  | .fn ps r =>
-    match ps with
-    | [] => .view (.lam "%u" .exn r.default)
-    | _ => ps.foldr (fun p acc => .view (.lam "%d" p.annot acc)) r.default
+  | .fn ps r => fnDefault ps r r.default
+  | .ctor k ps => fnDefault ps (.inst k) (.exn (-1))
   | _ => .exn (-1)
 
 def Kind.sk? : Kind → Option SK
@@ -125,6 +179,11 @@ def Kind.ofSK : SK → Kind
   | .long => .long
   | .double => .double
   | .string => .string
+
+/-- An instance. -/
+def Kind.isObj : Kind → Bool
+  | .obj | .inst _ => true
+  | _ => false
 
 /-- A number or a string. -/
 def Kind.isNum : Kind → Bool
@@ -148,6 +207,8 @@ structure ClassMeta where
   /-- An enum's constants, aliases included. -/
   constants : List String := []
   statics : List String := []
+  /-- The static members of a statically laid-out class. -/
+  staticLayout : List Core.MemberInfo := []
 
 structure TState where
   fresh : Nat := 0
@@ -161,6 +222,16 @@ structure TState where
   /-- Whether the output is a string cell, which needs every printed value to be a scalar;
   otherwise it is a chain of objects. -/
   strOut : Bool := true
+  /-- Whether objects are laid out statically (see *Statically laid-out objects*). -/
+  staticObj : Bool := false
+  /-- The kind of each member slot of each statically laid-out class. -/
+  slotKinds : Array (Array Kind) := #[]
+  /-- The kind of each static slot of each statically laid-out class. -/
+  staticKinds : Array (Array Kind) := #[]
+  /-- The class table of the statically laid-out classes whose slots all have types. -/
+  table : Array (Nat × List Field) := #[]
+  /-- Whether a statically laid-out class whose slots do not all have types is dead. -/
+  deadUntyped : Bool := false
 
 abbrev TM := StateT TState (Except String)
 
@@ -202,13 +273,19 @@ def opaqueV (why : String) : TM FE := do
 /-- Why a translation with string output restarts with an object chain. -/
 def chainMsg : String := "%chain"
 
+/-- Why a translation with statically laid-out objects restarts with dispatchers. -/
+def dynMsg : String := "%dynamic"
+
+/-- Restart with dispatchers, for the reason `why`. -/
+def dyn (why : String) : TM α := throw (dynMsg ++ ": " ++ why)
+
 /-- Translate with `act`, or, if it fails, roll back and run `alt` with the reason. A restart
-with an object chain is not a failure that `alt` handles. -/
+with an object chain or with dispatchers is not a failure that `alt` handles. -/
 def orElse (act : TM α) (alt : String → TM α) : TM α := do
   let st ← get
   match act.run st with
   | .ok (r, st') => set st'; pure r
-  | .error why => if why == chainMsg then throw why else alt why
+  | .error why => if why == chainMsg || why.startsWith dynMsg then throw why else alt why
 
 /-- The cells that signal a `return` (`%rf`, `%rv`) or a `break`/`continue` (`%bk`) in flight.
 They are bound only in functions and loops that need them, and an exception carries the jump. -/
@@ -249,9 +326,9 @@ def lamU (b : FE) : FE := .lam "%u" .exn b
 def truth (k : Kind) (e : FE) : TM FE :=
   match k with
   | .int | .long | .double | .string | .num => pure (notE (.bin .eq e (.int 0)))
-  | .bool | .unknown | .cls _ | .obj => pure e
-  | .null | .exn => throw "a condition on null"
-  | .fn .. => throw "a condition on a function"
+  | .bool | .unknown | .cls _ | .obj | .inst _ => pure e
+  | .null | .exn | .dead => throw "a condition on null"
+  | .fn .. | .ctor .. | .klass .. => throw "a condition on a function"
 
 def merge (a b : Kind) : Kind :=
   if a == b then a else if a.isNum && b.isNum then .num else .unknown
@@ -300,6 +377,7 @@ def kindOfT (sc : Scope) : Core.Ty → Kind
   | .other name =>
     match sc.lookup name with
     | some (.cls _) => .obj
+    | some (.ctor k _) | some (.klass k _) => .inst k
     | _ => .unknown
 
 def kindsOfTs (sc : Scope) : List Core.Ty → List Kind
@@ -326,6 +404,61 @@ def isStr : Nat → CE → Bool
   | n + 1, .binary .add a _ => isStr n a
   | _, _ => false
 
+/-- Whether `e` may mention the variable `x` of its enclosing scope: reads, writes and
+declarations of `x`, outside the parameters, blocks, loops, handlers and classes that bind their
+own `x`. It answers `true` when it runs out of fuel. -/
+def mentions (x : String) : Nat → CE → Bool
+  | 0, _ => true
+  | n + 1, e =>
+    let m := mentions x n
+    let fnM (f : Core.FnDef) : Bool :=
+      f.params.any (fun p => p.default.any m) || (!f.params.any (·.name == x) && m f.body)
+    match e with
+    | .lit _ | .recurse | .cont => false
+    | .var y => y == x
+    | .decl _ y _ v => y == x || v.any m
+    | .assign y _ v => y == x || m v
+    | .unary _ a | .ret a | .throw a | .member a _ _ => m a
+    | .binary _ a b | .and a b | .or a b | .range a b _ | .isIn a b _ | .while a b
+    | .setMember a _ _ b => m a || m b
+    | .ite c t el => m c || m t || el.any m
+    | .forIn y it b => m it || (y != x && m b)
+    -- A block that declares `x` has its own `x`, hoisted over the whole block.
+    | .block ds ss => !ds.contains x && ss.any m
+    | .fn f => fnM f
+    | .call c args _ => m c || args.any (m ·.value)
+    | .selfCall args _ => args.any (m ·.value)
+    | .brk v => v.any m
+    | .tryCatch b cs fin =>
+      m b || cs.any (fun c => c.name != some x && m c.handler) || fin.any m
+    | .classE c =>
+      -- A class's own name is a label: its members reach the class through the variable. Its
+      -- members are reached through `this`, and its parameters bind their names in its body.
+      c.parents.contains x || c.params.any (fun p => p.default.any m) ||
+        (!c.params.any (·.name == x) &&
+          ((c.members ++ c.statics).any (fun mb => mb.value.any m) || c.init.any m))
+    | .superCall q _ args _ => q == some x || args.any (m ·.value)
+
+/-- The declarations of a block's statements that can be bound where they run rather than
+hoisted: declared once, with a value, and mentioned neither by that value nor by an earlier
+statement (a closure among them could read the cell before its definition writes it). With
+`selfOk`, a class's mentions of its own name do not count: its definition binds that name. -/
+def localDecls (stmts : List CE) (selfOk : Bool := false) : List String :=
+  let fuel := 100000
+  stmts.zipIdx.filterMap fun (s, i) =>
+    match s with
+    | .decl _ name _ (some v) =>
+      let once := (stmts.filter fun t => match t with
+        | .decl _ y _ _ => y == name
+        | _ => false).length == 1
+      let self := selfOk && match v with
+        | .classE c => c.name == name
+        | _ => false
+      if name != "_" && once && (self || !mentions name fuel v) &&
+          !(stmts.take i).any (mentions name fuel) then some name
+      else none
+    | _ => none
+
 /-- The scope after statement `s` of kind `k`: a declaration records its kind, the declared
 type's or its value's. -/
 def declared (sc : Scope) (s : CE) (k : Kind) : Scope :=
@@ -336,6 +469,14 @@ def declared (sc : Scope) (s : CE) (k : Kind) : Scope :=
       | k' => k'
     (name, k') :: sc
   | _ => sc
+
+/-- The value an early `return` left in `%rv`: the cell's, or its thunk's (`%rvbox`). -/
+def rvGet (sc : Scope) : FE :=
+  if (sc.lookup "%rvbox").isSome then .app (.deref (.var "%rv")) nullE else .deref (.var "%rv")
+
+/-- Store the value of an early `return` in `%rv`. -/
+def rvPut (sc : Scope) (v : FE) : FE :=
+  .assign (.var "%rv") (if (sc.lookup "%rvbox").isSome then lamU v else v)
 
 /-- The cells of a loop: its result `%lr`, and `%bk` if a `break` or `continue` needs it. -/
 def loopCells (mech : Bool) (body : FE) : FE :=
@@ -394,6 +535,17 @@ def undefSlots (n : Nat) : List (FE × Bool) := List.replicate n (nullE, false)
 
 /-- The counter of object identities. -/
 def oidVar : String := "%oid"
+
+/-- The initial value of a slot of kind `k` until its definition runs. An instance has no
+default value, so a slot that holds one starts with a placeholder: an instance of its class whose
+members are all undefined, which no constructor runs on and nothing reads. -/
+def slotDefault : Nat → Kind → TM FE
+  | n + 1, .inst k => do
+    let ks := ((← get).slotKinds[k]?.getD #[]).toList
+    let fs ← ks.mapM fun kd => do pure [← slotDefault n kd, (.bool false : FE)]
+    pure (.new .mutShared (2 * k + 1)
+      ((([.int 0, .bool false] : List FE) ++ fs.flatten).foldr .cons .nil))
+  | _, k => pure k.default
 
 /-- Bind `x` to a fresh object identity in `body`. -/
 def withId (x : String) (body : FE) : FE :=
@@ -512,16 +664,164 @@ def setMember (r : String) (name : String) (own : Bool) (v : FE) : TM FE := do
   let miss ← msgCode s!"No such member: {name}"
   pure (apps (.get (.var r) fSet) [.int key, .bool own, .exn miss, .var r, v])
 
+/-! ### Statically laid-out objects
+
+When every class of a program is a class or a record without interfaces or static members, and
+the translation knows the class of every receiver, an instance is an object of a class of the
+program's class table: its identity, whether its constructor runs, then a value and a
+definedness flag for each member slot. A class is its constructor. A member access resolves at
+translation time and makes Babble Core's run-time checks in place, which the checker can type.
+Otherwise the translation restarts with dispatchers (`dynMsg`). -/
+
+def sId : Nat := 0
+def sInit : Nat := 1
+def sVal (i : Nat) : Nat := 2 + 2 * i
+def sDef (i : Nat) : Nat := 3 + 2 * i
+
+/-- The slot of member `name` of the `k`-th class, with its index and kind. -/
+def slotOf (k : Nat) (name : String) (cls : Bool := false) :
+    TM (Option (Core.MemberInfo × Nat × Kind)) := do
+  let st ← get
+  let some m := st.classes[k]? | dyn "unknown class"
+  let (layout, kinds) := if cls then (m.staticLayout, st.staticKinds[k]?.getD #[])
+    else (m.layout, st.slotKinds[k]?.getD #[])
+  pure ((layout.zipIdx.find? (·.1.name == name)).map fun (mi, i) =>
+    (mi, i, kinds[i]?.getD .unknown))
+
+/-- The fields of slot `i` of an instance, or of a class object (`cls`), which holds its
+constructor and then its static slots. -/
+def fVal (cls : Bool) (i : Nat) : Nat := if cls then 1 + 2 * i else sVal i
+def fDef (cls : Bool) (i : Nat) : Nat := if cls then 2 + 2 * i else sDef i
+
+/-- Read member `name` of the instance of the `k`-th class `recv` evaluates to, or of the class
+itself (`cls`), as its getter dispatcher does. -/
+def staticGet (k : Nat) (recv : FE) (name : String) (own : Bool) (cls : Bool := false) :
+    TM (FE × Kind) := do
+  let r ← fresh "r"
+  match ← slotOf k name cls with
+  | none => pure (.letE r recv (.throw (.exn (← msgCode s!"No such member: {name}"))), .unknown)
+  | some (mi, i, ki) =>
+    let read : FE := .ite (.get (.var r) (fDef cls i)) (.get (.var r) (fVal cls i))
+      (← raise s!"Member used before definition: {name}")
+    let entry ← if mi.priv && !own then do
+        -- A run-time error, ascribed the member's type for the checker.
+        let e ← raise s!"{name} is private"
+        pure (match ki.toTy? with
+          | some t => asc t e
+          | none => e)
+      else pure read
+    pure (.letE r recv entry, ki)
+
+/-- Write `v` to member `name` of the instance of the `k`-th class the variable `r` holds, or of
+the class itself (`cls`), as its setter dispatcher does: `v` is evaluated first, then the checks
+run. Only an instance's own members are writable while its constructor runs. -/
+def staticSet (k : Nat) (r : String) (name : String) (own : Bool) (v : FE) (vk : Kind)
+    (cls : Bool := false) : TM FE := do
+  -- A run-time error, ascribed the value's type for the checker.
+  let fail (msg : String) : TM FE := do
+    let e ← raise msg
+    pure (match vk.toTy? with
+      | some t => asc t e
+      | none => e)
+  let some m := (← get).classes[k]? | dyn "unknown class"
+  let x ← fresh "v"
+  let rv : FE := .var r
+  let body ← match ← slotOf k name cls with
+    | none => pure (.throw (.exn (← msgCode s!"No such member: {name}")))
+    | some (mi, i, _) => do
+      let write : FE := seqE (.set rv (fDef cls i) (.bool true))
+        (.set rv (fVal cls i) (widen mi.ty (.var x, .unknown)).1)
+      let checked ← if !cls && m.kind == .record then fail s!"Value members are read-only: {name}"
+        else if !mi.mutable then fail s!"Cannot assign to def member: {name}"
+        else do
+          pure (.ite (.get rv (fDef cls i)) write
+            (← raise s!"Member used before definition: {name}"))
+      let main : FE := if own && !cls then .ite (.get rv sInit) write checked else checked
+      let entry ← if mi.isMethod then fail s!"Cannot assign method: {name}" else pure main
+      if mi.priv && !own then fail s!"{name} is private" else pure entry
+  pure (.letE x v body)
+
+/-- `String.valueOf` of the instance of the `k`-th class the variable `x` holds, as Babble Core's
+`showV` renders it: its `toString()`, or a record's name and public fields. Babble Core is stuck
+on a record field that is not defined yet; the translation throws there. -/
+def staticShow : Nat → Nat → FE → TM FE
+  | 0, _, _ => throw "too deep"
+  | n + 1, k, x => do
+    let st ← get
+    let some m := st.classes[k]? | dyn "unknown class"
+    let kinds := st.slotKinds[k]?.getD #[]
+    let str (s : String) : FE := .lit (.str s)
+    let shown (e : FE) (ke : Kind) : TM FE := do
+      match ke with
+      | .string => pure e
+      | .int | .long | .double | .bool => pure (.bin .add (str "") e)
+      | .inst k' => do
+        let y ← fresh "s"
+        pure (.letE y e (← staticShow n k' (.var y)))
+      | _ => dyn "printing a value of unknown kind"
+    if m.layout.any (fun mi => mi.name == "toString" && mi.isMethod) then
+      let (meth, km) ← staticGet k x "toString" false
+      let .fn [] r := km | dyn "a toString with parameters"
+      return ← shown (.app meth nullE) r
+    if m.kind != .record || m.name.isEmpty then dyn "printing an instance"
+    let mut parts : List FE := []
+    for (mi, i) in m.layout.zipIdx do
+      if mi.isMethod || mi.priv then continue
+      let v ← shown (.get x (sVal i)) (kinds[i]?.getD .unknown)
+      let field : FE := .bin .add (str (mi.name ++ ": ")) v
+      parts := parts ++ [.ite (.get x (sDef i)) field (.throw (.exn (-1)))]
+    let inner := match parts with
+      | [] => str ""
+      | p :: ps => ps.foldl (fun acc q => .bin .add (.bin .add acc (str ", ")) q) p
+    pure (.bin .add (.bin .add (str (m.name ++ "(")) inner) (str ")"))
+
+/-- `Operators.equal` of instances `x` of the `ka`-th class and `y` of the `kb`-th: a record
+equals an instance of the same class whose slots are structurally equal, other instances only
+themselves. -/
+def staticEq (ka kb : Nat) (x y : FE) : TM FE := do
+  if ka != kb then return .bool false
+  let st ← get
+  let some m := st.classes[ka]? | dyn "unknown class"
+  if m.kind != .record then return .bin .eq (.get x sId) (.get y sId)
+  let kinds := st.slotKinds[ka]?.getD #[]
+  let mut same : FE := .bool true
+  for (mi, i) in m.layout.zipIdx.reverse do
+    if mi.isMethod then continue
+    let u : FE := .get x (sVal i)
+    let v : FE := .get y (sVal i)
+    let cmp ← match kinds[i]?.getD .unknown with
+      | .int | .long | .double | .string | .bool | .num => pure (totalEq u v)
+      | .inst k' =>
+        if (st.classes[k']?.map (·.kind == .record)).getD true then
+          dyn "record equality on a record field"
+        else pure (.bin .eq (.get u sId) (.get v sId))
+      | _ => dyn "record equality on a field of unknown kind"
+    let da : FE := .get x (sDef i)
+    let db : FE := .get y (sDef i)
+    same := .ite (.ite da (.ite db cmp (.bool false)) (notE db)) same (.bool false)
+  pure same
+
 /-- `a op b` on translated operands, evaluated left to right: Featherweight's operators are Babble
 Core's on scalars, and instances call their operator methods. -/
 def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) := do
+  if let .klass .. := a.2 then dyn "a class as an operand"
+  if let .klass .. := b.2 then dyn "a class as an operand"
   if a.2 == .obj then
     -- An arithmetic or bitwise operator on an instance calls its operator method.
     if let some m := op.method? then
       let x ← fresh "a"
       let y ← fresh "b"
       return (.letE x a.1 (.letE y b.1 (.app (← getMember (.var x) m false) (.var y))), .unknown)
-  let isObj := a.2 == .obj || b.2 == .obj
+  if let .inst k := a.2 then
+    if let some m := op.method? then
+      let x ← fresh "a"
+      let y ← fresh "b"
+      let (meth, km) ← staticGet k (.var x) m false
+      let (pk, kr) := match km with
+        | .fn [p] r => (some p, r)
+        | _ => (none, .unknown)
+      return (.letE x a.1 (.letE y b.1 (.app meth (widenTo pk (.var y, b.2)).1)), kr)
+  let isObj := a.2.isObj || b.2.isObj
   match op with
   | .eq | .ne =>
     if isObj then
@@ -534,9 +834,13 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
           return (seqE a.1 (seqE b.1 (neg (.bool false))), .bool)
         let x ← fresh "a"
         let y ← fresh "b"
+        if let (.inst ka', .inst kb') := (ka, kb) then
+          return (.letE x a.1 (.letE y b.1 (neg (← staticEq ka' kb' (.var x) (.var y)))), .bool)
+        if (← get).staticObj then dyn "equality with an instance of unknown class"
         return (.letE x a.1 (.letE y b.1 (neg (apps (.get (.var x) fEq) [.var x, .var y]))),
           .bool)
   | .lt | .le | .gt | .ge =>
+    if (← get).staticObj && isObj then dyn "ordering of instances"
     if a.2 == .obj then
       -- `compareTo`: enum constants compare by ordinal, Babble Core's slot 1 (`BIP056-D6`).
       let d ← fresh "d"
@@ -554,6 +858,12 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
   | _ => pure ()
   if (op == .eq || op == .ne) && (a.2 == .null || b.2 == .null) then
     throw "comparison with null"
+  if op == .add && a.2 == .string then
+    if let .inst kb := b.2 then
+      let x ← fresh "a"
+      let y ← fresh "b"
+      return (.letE x a.1 (.letE y b.1 (.bin .add (.var x) (← staticShow 50 kb (.var y)))),
+        .string)
   if op == .add && a.2 == .string && b.2 == .null then
     -- `String.valueOf(null)`.
     let x ← fresh "a"
@@ -586,6 +896,9 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       | .str s => pure (.lit (.str s), .string)
     | .var x =>
       match sc.lookup x with
+      -- A statically laid-out class is only constructed.
+      | some (.ctor ..) => dyn "a class as a value"
+      | some .dead => dyn "an interface, or a class whose slots have no types"
       | some k => pure (.deref (.var x), k)
       | none => throw s!"the name {x} as a value"
     | .recurse =>
@@ -595,7 +908,13 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       -- A class's own methods construct it by the name its definition initializes.
       let sc' ← match value with
         | some (.classE c) =>
-          if c.name == name then do pure ((name, Kind.cls (← get).classes.size) :: sc) else pure sc
+          if c.name != name then pure sc else do
+          let k := (← get).classes.size
+          if (← get).staticObj then
+            if c.kind == .object then pure ((name, Kind.inst k) :: sc) else
+            let ps := c.params.map fun p => kindOfTy sc p.ty
+            pure ((name, if c.statics.isEmpty then Kind.ctor k ps else Kind.klass k ps) :: sc)
+          else pure ((name, Kind.cls k) :: sc)
         | _ => pure sc
       let (v, k) ← match value with
         | some ve => do pure (widen ty (← tr n sc' false ve))
@@ -619,6 +938,11 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       match op, k with
       | .neg, .obj => pure (.app (← getMember a' "neg" false) nullE, .unknown)
       | .bitNot, .obj => pure (.app (← getMember a' "bitNot" false) nullE, .unknown)
+      | .neg, .inst kc | .bitNot, .inst kc => do
+        let (meth, km) ← staticGet kc a' (if op == .neg then "neg" else "bitNot") false
+        pure (.app meth nullE, match km with
+          | .fn _ r => r
+          | _ => .unknown)
       | _, _ =>
       -- `-a` is `a * -1` and `~a` is `a ^ -1`, in `a`'s kind.
       let k' := if k.isNum then k else .num
@@ -662,8 +986,9 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
     | .forIn _ (.range ..) _ => trLoop n sc true e
     | .block decls stmts => do
       let sc' := decls.map (·, Kind.unknown) ++ declTypes stmts ++ sc
-      let (b, k, sc'') ← trStmts n sc' tail false stmts
-      pure (hoist sc'' decls b, k)
+      let lc := localDecls stmts (← get).staticObj
+      let (b, k, sc'') ← trStmts n sc' tail false lc stmts
+      pure (hoist sc'' (decls.filter (!lc.contains ·)) b, k)
     | .fn f => do
       -- Creating a closure has no effect: one outside the fragment is opaque until it is used.
       orElse (trFn n sc f) fun why => do pure (← opaqueV why, .unknown)
@@ -675,7 +1000,7 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       if tail then tr n sc false v
       else if (sc.lookup "%ret").isSome then do
         let (v', _) ← tr n sc false v
-        pure (seqE (.assign (.var "%rv") v') (seqE (.assign (.var "%rf") (.bool true))
+        pure (seqE (rvPut sc v') (seqE (.assign (.var "%rf") (.bool true))
           (.throw nullE)), .unknown)
       else throw "return outside tail position"
     | .throw v => do
@@ -734,7 +1059,18 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       if (sc.lookup "%bk").isSome then
         pure (seqE (.assign (.var "%bk") (.int 2)) (.throw nullE), .unknown)
       else throw "continue"
-    | .classE c =>
+    | .classE c => do
+      if (← get).staticObj then
+        -- An interface whose definition has no effect is dead until something uses it.
+        let inert := c.kind == .iface && c.statics.isEmpty && c.members.all fun m =>
+          match m.value with
+          | none | some (.fn _) => true
+          | _ => false
+        if inert then return (nullE, .dead)
+        -- A class outside the fragment whose definition has no effect is dead too.
+        return ← orElse (trClassS n sc c) fun why => do
+          if c.statics.isEmpty && (c.kind == .cls || c.kind == .record) then pure (nullE, .dead)
+          else throw why
       orElse (trClass n sc c) fun why => do
         -- Defining a class with no static member, no instance and no default member value
         -- other than a function has no effect: it is opaque until it is used.
@@ -746,6 +1082,11 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
     | .member o name safe => do
       if safe then throw "safe navigation"
       let (o', ko) ← tr n sc false o
+      if (← get).staticObj then
+        match ko with
+        | .inst kc => return ← staticGet kc o' name o.isThis
+        | .klass kc _ => return ← staticGet kc o' name o.isThis true
+        | _ => dyn "a member of a receiver of unknown class"
       -- An enum's constant is an instance.
       let k ← match ko with
         | .cls kc => do
@@ -755,10 +1096,22 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       pure (← getMember o' name o.isThis, k)
     | .setMember o name op value => do
       -- The receiver is evaluated first, and for `op=` the member is read before the value.
-      let (o', _) ← tr n sc false o
+      let (o', ko) ← tr n sc false o
       let r ← fresh "r"
       let own := o.isThis
       let (v', k) ← tr n sc false value
+      if (← get).staticObj then
+        let (kc, cls) ← match ko with
+          | .inst kc => pure (kc, false)
+          | .klass kc _ => pure (kc, true)
+          | _ => dyn "a member of a receiver of unknown class"
+        match op with
+        | none => return (.letE r o' (← staticSet kc r name own v' k cls), k)
+        | some bop =>
+          let cur ← fresh "cur"
+          let (curE, kcur) ← staticGet kc (.var r) name own cls
+          let (nv, k') ← binop bop (.var cur, kcur) (v', k)
+          return (.letE r o' (.letE cur curE (← staticSet kc r name own nv k' cls)), k')
       match op with
       | none => pure (.letE r o' (← setMember r name own v'), k)
       | some bop =>
@@ -868,31 +1221,42 @@ def trD : Nat → Scope → CE → TM (FE × Kind)
       pure (.ite (← truth kc c') (seqE t' nullE) e', .null)
     | .block decls stmts => do
       let sc' := decls.map (·, Kind.unknown) ++ declTypes stmts ++ sc
-      let (b, _, sc'') ← trStmts n sc' false true stmts
-      pure (hoist sc'' decls b, .null)
+      let lc := localDecls stmts (← get).staticObj
+      let (b, _, sc'') ← trStmts n sc' false true lc stmts
+      pure (hoist sc'' (decls.filter (!lc.contains ·)) b, .null)
     | .while .. => trLoop n sc false e
     | .forIn _ (.range ..) _ => trLoop n sc false e
     | _ => tr n sc false e
 
 /-- A block's statements: their values in sequence, the last one's being the block's. A
 declaration's kind is recorded for the statements after it. -/
-def trStmts : Nat → Scope → Bool → Bool → List CE → TM (FE × Kind × Scope)
-  | 0, _, _, _, _ => throw "too deep"
-  | _ + 1, sc, _, _, [] => pure (nullE, .null, sc)
-  | n + 1, sc, tail, discard, s :: rest => do
+def trStmts : Nat → Scope → Bool → Bool → List String → List CE → TM (FE × Kind × Scope)
+  | 0, _, _, _, _, _ => throw "too deep"
+  | _ + 1, sc, _, _, _, [] => pure (nullE, .null, sc)
+  | n + 1, sc, tail, discard, lc, s :: rest => do
     let last := rest.isEmpty
     let (s', k) ← if last && !discard then tr n sc tail s else trD n sc s
     let sc' := declared sc s k
+    -- A declaration in `lc` binds its cell where it runs (`localDecls`).
+    if let .decl _ name _ _ := s then
+      if lc.contains name then
+        let .assign (.var x) v := s' | throw "a declaration that cannot be bound in place"
+        if x != name then throw "a declaration that cannot be bound in place"
+        let (r, kr, sc'') ← if last then pure ((.deref (.var x) : FE), k, sc')
+          else trStmts n sc' tail discard lc rest
+        return (.letE x (.ref v) r, kr, sc'')
     if last then return (s', k, sc')
-    let (r, kr, sc'') ← trStmts n sc' tail discard rest
+    let (r, kr, sc'') ← trStmts n sc' tail discard lc rest
     pure (seqE s' r, kr, sc'')
 
 /-- The statements of a function body with early returns: each statement that returns early
-runs under a handler, and the function returns `%rv` after it if `%rf` is set. -/
-def trStmtsRet : Nat → Scope → List CE → TM (FE × Kind × Scope)
-  | 0, _, _ => throw "too deep"
-  | _ + 1, sc, [] => pure (nullE, .null, sc)
-  | n + 1, sc, s :: rest => do
+runs under a handler, and the function returns `%rv` after it if `%rf` is set. A declaration in
+`lc` that does not return early binds its cell where it runs; the result lists them. -/
+def trStmtsRet : Nat → Scope → List String → List CE →
+    TM (FE × Kind × Scope × List String)
+  | 0, _, _, _ => throw "too deep"
+  | _ + 1, sc, _, [] => pure (nullE, .null, sc, [])
+  | n + 1, sc, lc, s :: rest => do
     let last := rest.isEmpty
     -- A statement before the last is discarded.
     let trS (sc : Scope) : TM (FE × Kind) := if last then tr n sc true s else trD n sc s
@@ -902,17 +1266,25 @@ def trStmtsRet : Nat → Scope → List CE → TM (FE × Kind × Scope)
         let (s', k) ← trS (("%ret", .unknown) :: sc)
         pure (s', k, true)
     let sc' := declared sc s k
-    let (r, kr, sc'') ← if last then pure (s', k, sc') else trStmtsRet n sc' rest
+    let here : Option (String × FE) := match s, s' with
+      | .decl _ name _ _, .assign (.var x) v =>
+        if !jumps && lc.contains name && x == name then some (name, v) else none
+      | _, _ => none
+    let (r, kr, sc'', bound) ← if last then pure (s', k, sc', [])
+      else trStmtsRet n sc' lc rest
+    if let some (x, v) := here then
+      return if last then (.letE x (.ref v) (.deref (.var x)), k, sc', [x])
+        else (.letE x (.ref v) r, kr, sc'', x :: bound)
     if !jumps then
-      return (if last then (s', k, sc') else (seqE s' r, kr, sc''))
+      return (if last then (s', k, sc', bound) else (seqE s' r, kr, sc'', bound))
     let v ← fresh "v"
     let x ← fresh "x"
     -- The value of a statement left by a `return`, which is never used: the last statement's
     -- is the result's type.
-    let left : FE := if last then .deref (.var "%rv") else k.default
+    let left : FE := if last then rvGet sc else k.default
     let caught : FE := .tryE s' x (.ite (.deref (.var "%rf")) left (.throw (.var x)))
     let after : FE := if last then .var v else r
-    pure (.letE v caught (.ite (.deref (.var "%rf")) (.deref (.var "%rv")) after), .unknown, sc'')
+    pure (.letE v caught (.ite (.deref (.var "%rf")) (rvGet sc) after), .unknown, sc'', bound)
 
 /-- A function literal: curried parameters, each a cell, and `recurse` a cell holding the
 function. -/
@@ -929,12 +1301,17 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
       | some _ => .fn pks (kindOfTy sc f.ret)
       | none => .unknown
     -- A function body is not inside the loops and functions around it.
-    let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk" && x != "%lrd"
+    let outer := sc.filter fun (x, _) =>
+      x != "%ret" && x != "%bk" && x != "%lrd" && x != "%rvbox"
+    -- `%rv` holds a thunk of the result when the result's kind has no well-typed default.
+    let rk : Kind := match f.ret with
+      | some _ => kindOfTy sc f.ret
+      | none => .null
+    let box := !rk.hasDefault
     let sc' := (f.params.zip pks).reverse.map (fun (p, k) => (p.name, k)) ++
-      f.params.map (fun p => (tyKey p.name, tyKind p.ty)) ++ ("recurse", declared) :: outer
-    let retDefault : FE := match f.ret with
-      | some _ => (kindOfTy sc f.ret).default
-      | none => nullE
+      f.params.map (fun p => (tyKey p.name, tyKind p.ty)) ++ ("recurse", declared) ::
+      (if box then [("%rvbox", Kind.bool)] else []) ++ outer
+    let retDefault : FE := if box then (Kind.fn [] rk).default else rk.default
     let (body, kb) ← orElse (tr n sc' true f.body) fun why => do
       if why != "return outside tail position" then throw why
       -- An early `return` sets `%rf`, stores its value in `%rv`, and throws to the end of the
@@ -942,12 +1319,14 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
       -- among them, stay outside any handler.
       let b ← match f.body with
         | .block ds ss => do
-          let (b, _, sc'') ← trStmtsRet n (ds.map (·, Kind.unknown) ++ declTypes ss ++ sc') ss
-          pure (hoist sc'' ds b)
+          let (b, _, sc'', bound) ←
+            trStmtsRet n (ds.map (·, Kind.unknown) ++ declTypes ss ++ sc')
+              (localDecls ss (← get).staticObj) ss
+          pure (hoist sc'' (ds.filter (!bound.contains ·)) b)
         | e => do
           let (b, _) ← tr n (("%ret", .unknown) :: sc') true e
           let x ← fresh "x"
-          pure (.tryE b x (.ite (.deref (.var "%rf")) (.deref (.var "%rv")) (.throw (.var x))))
+          pure (.tryE b x (.ite (.deref (.var "%rf")) (rvGet sc') (.throw (.var x))))
       pure (.letE "%rf" (.ref (.bool false)) (.letE "%rv" (.ref retDefault) b), Kind.unknown)
     let self ← fresh "self"
     let (body, kr) := widen f.ret (body, kb)
@@ -1007,7 +1386,18 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
         body := seqE a' body
       pure (body, .null)
     | none => do
-      let (f, kf) ← tr n sc false callee
+      let (f, kf) ← match callee with
+        | .var x => match sc.lookup x with
+          | some (.ctor k ps) => pure ((.deref (.var x) : FE), Kind.ctor k ps)
+          | _ => tr n sc false callee
+        | _ => tr n sc false callee
+      -- A statically laid-out class is its constructor, or holds it.
+      let f : FE := match kf with
+        | .klass .. => .get f 0
+        | _ => f
+      let kf : Kind := match kf with
+        | .ctor k ps | .klass k ps => .fn ps (.inst k)
+        | k => k
       -- Calling a class runs its constructor.
       let mut call := match kf with
         | .cls _ => .get f fCtor
@@ -1025,6 +1415,146 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
         | .cls _ => .obj
         | .fn ps r => if ps.length == args.length then r else .unknown
         | _ => .unknown)
+
+/-- A class or a record, laid out statically (see *Statically laid-out objects*): its
+constructor allocates the instance with its parameter members defined, binds its plain
+parameters to cells, defines the other members in order and runs the `init` block, as
+`trClass`'s does. Each slot's kind is its declaration's or, failing one, its value's. -/
+def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
+  | 0, _, _ => throw "too deep"
+  | n + 1, sc, c => do
+    match c.kind with
+    | .iface => dyn "an interface"
+    | .enum => dyn "an enum"
+    | _ => pure ()
+    if !c.parents.isEmpty then dyn "a class implementing interfaces"
+    if c.kind == .object && !c.statics.isEmpty then dyn "static members of an object"
+    for p in c.params do
+      if p.default.isSome then throw "default arguments"
+    -- A class body is not inside the loops and functions around it.
+    let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk" && x != "%lrd"
+    let k := (← get).classes.size
+    let layout := c.layout
+    let ps := c.params.map fun p => kindOfTy outer p.ty
+    let declaredIn (ms : List Core.Member) (mi : Core.MemberInfo) : Kind :=
+      match mi.ty with
+      | some _ => kindOfTy outer mi.ty
+      | none =>
+        match (ms.find? (·.name == mi.name)).bind (·.value) with
+        | some (.fn f) =>
+          if f.ret.isSome && !f.generic then
+            .fn (f.params.map fun p => kindOfTy outer p.ty) (kindOfTy outer f.ret)
+          else .unknown
+        | some (.lit (.bool _)) => .bool
+        | some (.lit (.int _)) => .int
+        | some (.lit (.long _)) => .long
+        | some (.lit (.double _)) => .double
+        | some (.lit (.str _)) => .string
+        | _ => .unknown
+    let staticLayout : List Core.MemberInfo := c.statics.map fun m =>
+      { name := m.name, mutable := m.mutable, priv := m.priv, ty := m.ty, isMethod := m.isMethod }
+    modify fun s => { s with
+      classes := s.classes.push { name := c.name, kind := c.kind, layout, staticLayout }
+      slotKinds := s.slotKinds.push (layout.map (declaredIn c.members)).toArray
+      staticKinds := s.staticKinds.push (staticLayout.map (declaredIn c.statics)).toArray }
+    let mut scope : Scope := ("this", .inst k) :: ("$class", .cls k) :: outer
+    let o ← fresh "o"
+    let slot (name : String) : Option Nat := (layout.zipIdx.find? (·.1.name == name)).map (·.2)
+    let mut binders : List String := []
+    let mut initVals : List (Nat × FE) := []
+    let mut steps : Array (FE → FE) := #[]
+    for p in c.params do
+      let a ← fresh "a"
+      binders := binders ++ [a]
+      let av := (widen p.ty (.var a, .unknown)).1
+      if c.kind == .record || p.member.isSome then
+        let some i := slot p.name | throw s!"no slot for {p.name}"
+        initVals := initVals ++ [(i, av)]
+      else if p.name != "_" then
+        steps := steps.push (.letE p.name (.ref av))
+        scope := (p.name, kindOfTy outer p.ty) :: (tyKey p.name, tyKind p.ty) :: scope
+    for m in c.members do
+      match m.value with
+      | some e =>
+        let some i := slot m.name | throw s!"no slot for {m.name}"
+        let (v, kv) := widen m.ty (← tr n scope false e)
+        let cur := ((← get).slotKinds[k]?.bind (·[i]?)).getD .unknown
+        if cur == .unknown then
+          modify fun s => { s with slotKinds := s.slotKinds.modify k (·.set! i kv) }
+        steps := steps.push (seqE (seqE (.set (.var o) (sVal i) v)
+          (.set (.var o) (sDef i) (.bool true))))
+      | none => pure ()
+    let initB ← match c.init with
+      | some b => do let (b', _) ← trD n scope b; pure (seqE b' nullE)
+      | none => pure nullE
+    let body := steps.foldr (fun st acc => st acc) initB
+    let kinds := ((← get).slotKinds[k]?.getD #[]).toList
+    let slotsE : List FE := (← layout.zipIdx.mapM fun (_, i) =>
+      match initVals.lookup i with
+      | some v => pure [v, .bool true]
+      | none => do pure [← slotDefault 3 (kinds[i]?.getD .unknown), .bool false]).flatten
+    let id ← fresh "id"
+    let x ← fresh "x"
+    let done : FE := .set (.var o) sInit (.bool false)
+    let newE : FE := .new .mutShared (2 * k + 1)
+      ((([.var id, .bool true] : List FE) ++ slotsE).foldr .cons .nil)
+    -- Inside its definition, a class's name is bound to it: to the instance of an object, to
+    -- the class object of a class with static members, and to the constructor otherwise.
+    let self := match outer.lookup c.name with
+      | some (.ctor k' _) | some (.klass k' _) | some (.inst k') => k' == k
+      | _ => false
+    let selfLet (v : FE) (b : FE) : FE := if self then .letE c.name (.ref v) b else b
+    let objSelf (b : FE) : FE := if c.kind == .object then selfLet (.var o) b else b
+    let ctorBody : FE := withId id (.letE o newE (objSelf (.letE "this" (.ref (.var o))
+      (seqE (.tryE body x (seqE done (.throw (.var x)))) (seqE done (.var o))))))
+    let ctorFn : FE := match binders with
+      | [] => lamU ctorBody
+      | _ => (binders.zip ps).foldr (fun (a, pk) acc => .lam a pk.annot acc) ctorBody
+    -- Its class table entry, when every slot's kind has a type.
+    let tys := kinds.filterMap Kind.toTy?
+    if tys.length == kinds.length then
+      let fs : List Field := [⟨.int, false⟩, ⟨.bool, true⟩] ++
+        (tys.map fun t => [(⟨t, true⟩ : Field), ⟨.bool, true⟩]).flatten
+      modify fun s => { s with table := s.table.push (2 * k + 1, fs) }
+    -- A singleton object is its class's one instance.
+    if c.kind == .object then return (.app ctorFn nullE, .inst k)
+    -- A class whose slots do not all have types has no effect until it is used: it is dead.
+    if tys.length != kinds.length && c.statics.isEmpty && (← get).deadUntyped then
+      return (nullE, .dead)
+    if c.statics.isEmpty then
+      let dflt := (Kind.ctor k ps).default
+      return (if self then .letE c.name (.ref dflt)
+          (seqE (.assign (.var c.name) ctorFn) (.deref (.var c.name)))
+        else ctorFn, .ctor k ps)
+    -- The class object: its constructor and its static slots, defined in order with `this` the
+    -- class.
+    let cv ← fresh "C"
+    let sscope : Scope := ("this", .klass k ps) :: ("$class", .cls k) :: outer
+    let mut statics : Array FE := #[]
+    for (m, i) in c.statics.zipIdx do
+      match m.value with
+      | some e =>
+        let (v, kv) := widen m.ty (← tr n sscope false e)
+        let cur := ((← get).staticKinds[k]?.bind (·[i]?)).getD .unknown
+        if cur == .unknown then
+          modify fun s => { s with staticKinds := s.staticKinds.modify k (·.set! i kv) }
+        statics := statics.push
+          (seqE (.set (.var cv) (fVal true i) v) (.set (.var cv) (fDef true i) (.bool true)))
+      | none => pure ()
+    let skinds := ((← get).staticKinds[k]?.getD #[]).toList
+    let sslots : List FE :=
+      (← skinds.mapM fun kd => do pure [← slotDefault 3 kd, (.bool false : FE)]).flatten
+    let newC : FE :=
+      .new .mutShared (2 * k + 2) (((Kind.ctor k ps).default :: sslots).foldr .cons .nil)
+    let stys := skinds.filterMap Kind.toTy?
+    if let some ct := (Kind.ctor k ps).toTy? then
+      if stys.length == skinds.length then
+        let fs : List Field := ⟨ct, true⟩ ::
+          (stys.map fun t => [(⟨t, true⟩ : Field), ⟨.bool, true⟩]).flatten
+        modify fun s => { s with table := s.table.push (2 * k + 2, fs) }
+    pure (.letE cv newC (selfLet (.var cv) (seqE (.set (.var cv) 0 ctorFn)
+        (.letE "this" (.ref (.var cv)) (statics.foldr seqE (.var cv))))),
+      .klass k ps)
 
 /-- A class expression (`defineClass`): the class object with its static members (and an
 enum's constants), then, for an `object`, its single instance. The constructor (`instantiate`)
@@ -1070,7 +1600,7 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       if isIface then ifaceInh.map (·.1) ++ ownDefaults.map (·.1) else []
     let parentInfo : List (String × Nat) := parents.map fun (pv, _, kp) => (pv, kp)
     let info : ClassMeta := ⟨c.name, c.kind, layout, inhNames, defNames, slotVal nStatic,
-      parentInfo, constants, c.statics.map (·.name)⟩
+      parentInfo, constants, c.statics.map (·.name), []⟩
     modify fun s => { s with classes := s.classes.push info }
     -- A class body is not inside the loops and functions around it.
     let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk"
@@ -1232,6 +1762,9 @@ def trPieces : Nat → Scope → CE → TM (Array FE)
     -- A printed value; string output needs a scalar.
     let piece : TM (Array FE) := do
       let (e', k) ← tr n sc false e
+      if let .inst kc := k then
+        let y ← fresh "s"
+        return #[.letE y e' (← staticShow 50 kc (.var y))]
       if (← get).strOut && k.sk?.isNone then throw chainMsg
       pure #[e']
     match e with
@@ -1249,18 +1782,28 @@ structure Program where
   messages : Array String
   opaques : Array String
   classes : Array ClassMeta
+  /-- The class table of its statically laid-out classes. -/
+  table : Array (Nat × List Field) := #[]
 
 def translate (prog : CE) (fuel : Nat := 100000) : Except String Program := do
-  -- String output first, then an object chain if a printed value is not a scalar.
-  let first := (trD fuel [] prog).run {}
-  let ((e, _), st) ← match first with
-    | .error why =>
-      if why == chainMsg then (trD fuel [] prog).run { strOut := false } else first
+  -- Statically laid-out objects and string output first, with classes whose slots do not all
+  -- have types dead, then alive; then dispatchers, with string output unless a printed value is
+  -- not a scalar.
+  let run (st : TState) := (trD fuel [] prog).run st
+  let ((e, _), st) ← match run { staticObj := true, deadUntyped := true } with
     | .ok r => pure r
+    | .error _ =>
+      match run { staticObj := true } with
+      | .ok r => pure r
+      | .error _ =>
+        let first := run {}
+        match first with
+        | .error why => if why == chainMsg then run { strOut := false } else first
+        | .ok r => pure r
   let out : FE := if st.strOut then .lit (.str "") else nullE
   pure { term := .letE outVar (.ref out) (.letE oidVar (.ref (.int 0)) e),
          messages := st.messages, opaques := st.opaques,
-         classes := st.classes }
+         classes := st.classes, table := st.table }
 
 /-! ### Running the translation -/
 
@@ -1328,11 +1871,19 @@ def operandMessage (p : Program) (μ : AHeap) : FE → Option String
     pure (m ++ (← render p μ 1000 x))
   | _ => none
 
-/-- The class table of a translated program: none yet, so a program with objects is not typed. -/
-def Program.classTable (_ : Program) : ClassTable := fun _ => none
+/-- The class table of a translated program: its statically laid-out classes. -/
+def Program.classTable (p : Program) : ClassTable := fun c => (p.table.find? (·.1 == c)).map (·.2)
 
 /-- Whether the checker types the translated term, closed and outside any region. -/
 def Program.typed (p : Program) : Bool := (tc p.classTable Ctx.empty p.term none).isSome
+
+/-- A short rendering of a kind, for diagnostics. -/
+def Kind.brief : Kind → String
+  | .int => "int" | .bool => "bool" | .long => "long" | .double => "double"
+  | .string => "string" | .null => "null" | .unknown => "?" | .num => "num" | .exn => "exn"
+  | .fn ps r => "fn(" ++ ", ".intercalate (ps.attach.map fun ⟨p, _⟩ => p.brief) ++ "):" ++ r.brief
+  | .cls k => s!"cls {k}" | .obj => "obj" | .inst k => s!"inst {k}"
+  | .ctor k _ => s!"ctor {k}" | .klass k _ => s!"klass {k}" | .dead => "dead"
 
 /-- A short rendering of a type, for diagnostics. -/
 def tyBrief : Ty → String
@@ -1405,6 +1956,8 @@ def blame (CT : ClassTable) : Nat → Ctx → FE → Option Ty → Option String
       | .throw x, _ => [(Γ, x, some .exn)]
       | .set r _ v, _ => [(Γ, r, none), (Γ, v, none)]
       | .tryE x y h, _ => [(Γ, x, exp), (Γ.ext y .exn, h, exp.orElse fun _ => inf x)]
+      | .new q c args, _ =>
+        (args.toList.zip ((CT c).getD [])).map fun (a, f) => (Γ, a, some (q.adapt f.ty))
       | _, _ => []
     match kids.findSome? (fun (Γ', x, ex) => blame CT n Γ' x ex) with
     | some why => some why
@@ -1418,9 +1971,22 @@ def untypedWhy (src : String) : String :=
   match Core.parseProgram src with
   | .error _ => "parse error"
   | .ok prog =>
-    match translate prog with
-    | .error why => why
-    | .ok p => (blame p.classTable 10000 Ctx.empty p.term none).getD "typed"
+    match (trD 100000 [] prog).run { staticObj := true, deadUntyped := true } with
+    | .error why => if why.startsWith dynMsg then why else
+      match translate prog with
+      | .error why => why
+      | .ok p => (blame p.classTable 10000 Ctx.empty p.term none).getD "typed"
+    | .ok (_, st) =>
+      -- The slots without a type of the classes outside the class table.
+      let untyped := st.classes.toList.zipIdx.filterMap fun (m, k) =>
+        if st.table.any (·.1 == 2 * k + 1) then none else
+        let ks := (st.slotKinds[k]?.getD #[]).toList
+        some (m.name ++ "(" ++ ", ".intercalate ((m.layout.zip ks).filterMap fun (mi, kd) =>
+          if kd.toTy?.isSome then none else some (mi.name ++ ": " ++ kd.brief)) ++ ")")
+      match translate prog with
+      | .error why => why
+      | .ok p => (blame p.classTable 10000 Ctx.empty p.term none).getD "typed" ++
+        (if untyped.isEmpty then "" else " | untyped slots " ++ " ".intercalate untyped)
 
 /-- How a run of the translation ends, in Babble Core's terms. -/
 inductive Ending where
