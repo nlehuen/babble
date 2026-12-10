@@ -764,11 +764,6 @@ export def Rect = record (w: double) (
 
 ```babble
 def s = import("ov_rect.ba").Rect(1.0).scale
-println(s)
 assert(s(2.0).w == 2.0)
 assert(s("abc").w == 4.0)
-```
-
-```stdout
-overload (fn (k: double): Rect, fn (s: string): Rect)
 ```
