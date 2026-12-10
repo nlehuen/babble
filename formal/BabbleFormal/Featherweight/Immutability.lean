@@ -106,8 +106,6 @@ theorem HeapOk.field_freezes {S μ} {l : Loc} {q : Cap} {c : ClassId} {vs : List
     obtain ⟨_, _, hval, ht⟩ := hfs.mem hv
     exact ht.value_freezes hval
 
-theorem BinOp.eval_freezes (op : BinOp) (a b : Int) : (op.eval a b).freezes = [] := by
-  cases op <;> simp only [BinOp.eval] <;> (try split) <;> rfl
 
 /-- A step opens at most one region, at the next free location. -/
 theorem Step.freezes_sub {S μ e μ' e'} {n : Loc} (hs : Step μ e μ' e') (hμ : HeapOk CT S μ)
@@ -120,7 +118,7 @@ theorem Step.freezes_sub {S μ e μ' e'} {n : Loc} (hs : Step μ e μ' e') (hμ 
       · exact .inr h
     · exact .inl h
   | raise => exact .inl (Frame.freezes_hole _ hn)
-  | bin => simp [BinOp.eval_freezes] at hn
+  | bin hr => simp [BinOp.apply_freezes hr] at hn
   | app =>
     rcases Expr.freezes_subst _ hn with h | h <;> exact .inl (by simp [Expr.freezes, h])
   | letE =>

@@ -79,6 +79,8 @@ import BabbleFormal
 #print axioms BabbleFormal.Core.Int'.floorDiv_min_neg_one
 
 -- 7. Featherweight (Featherweight Babble type safety and capabilities, BIP046-P3)
+#print axioms BabbleFormal.Featherweight.binOp_sigK
+#print axioms BabbleFormal.Featherweight.BinOp.apply_typed
 #print axioms BabbleFormal.Featherweight.HasType.substTop
 #print axioms BabbleFormal.Featherweight.progress
 #print axioms BabbleFormal.Featherweight.preservation

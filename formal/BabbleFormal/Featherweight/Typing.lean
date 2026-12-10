@@ -6,7 +6,7 @@
   typing `S ⊢ μ`, and the structural lemmas type safety rests on: store and context weakening,
   and substitution of a closed value.
 -/
-import BabbleFormal.Featherweight.Syntax
+import BabbleFormal.Featherweight.Scalar
 
 namespace BabbleFormal.Featherweight
 
@@ -141,6 +141,7 @@ def Frozen (S : StoreTy) (l : Loc) : Prop := ∃ c, S[l]? = some (.obj .constSha
 inductive Ty.Imm : Ty → Prop where
   | int : Ty.Imm .int
   | bool : Ty.Imm .bool
+  | prim : Ty.Imm (.prim p)
   | exn : Ty.Imm .exn
   | cls : Ty.Imm (.cls .constShared c)
   | fn : Ty.Imm (.fn .constShared a r)
@@ -151,6 +152,7 @@ theorem Ty.Imm.of_isImm {t : Ty} (h : t.isImm = true) : t.Imm := by
   cases t with
   | int => exact .int
   | bool => exact .bool
+  | prim => exact .prim
   | exn => exact .exn
   | fn q a r => cases q <;> first | exact .fn | simp [Ty.isImm] at h
   | ref => simp [Ty.isImm] at h
@@ -196,6 +198,7 @@ frozen. -/
 def Ty.FreezesIn (C : ClassId → Prop) : Ty → Prop
   | .int => True
   | .bool => True
+  | .prim _ => True
   | .exn => True
   | .fn .constShared _ _ => True
   | .cls .constShared _ => True
@@ -213,6 +216,7 @@ theorem Ty.FreezesIn.frozen_imm {C : ClassId → Prop} {t : Ty} (h : t.FreezesIn
   cases t with
   | int => exact .int
   | bool => exact .bool
+  | prim => exact .prim
   | exn => exact .exn
   | fn q a r => cases q <;> first | exact .fn | exact h.elim
   | cls q c => exact .cls
@@ -228,8 +232,11 @@ inductive HasType (CT : ClassTable) : Option Loc → StoreTy → Ctx → Expr �
   | bool : HasType CT W S Γ (.bool b) .bool
   | exn : HasType CT W S Γ (.exn c) .exn
   | loc : S[l]? = some s → LocTy W l s t → HasType CT W S Γ (.loc l) t
-  | bin : HasType CT W S Γ a .int → HasType CT W S Γ b .int →
-      HasType CT W S Γ (.bin op a b) op.result
+  | long : HasType CT W S Γ (.lit (.long n)) (.prim .long)
+  | double : HasType CT W S Γ (.lit (.double f)) (.prim .double)
+  | str : HasType CT W S Γ (.lit (.str s)) (.prim .string)
+  | bin : HasType CT W S Γ a ta → HasType CT W S Γ b tb → op.sig ta tb = some t →
+      HasType CT W S Γ (.bin op a b) t
   | ite : HasType CT W S Γ c .bool → HasType CT W S Γ t r → HasType CT W S Γ e r →
       HasType CT W S Γ (.ite c t e) r
   /-- A closure that is not `const shared` may capture anything but `mut unique` references,
@@ -318,9 +325,12 @@ theorem HasType.weakenStore {CT W S Γ e t} (T : StoreTy) :
   | .var h => .var h
   | .int => .int
   | .bool => .bool
+  | .long => .long
+  | .double => .double
+  | .str => .str
   | .exn => .exn
   | .loc h hl => .loc (getElem?_append_of_some h) hl
-  | .bin ha hb => .bin (ha.weakenStore T) (hb.weakenStore T)
+  | .bin ha hb hs => .bin (ha.weakenStore T) (hb.weakenStore T) hs
   | .ite hc ht he => .ite (hc.weakenStore T) (ht.weakenStore T) (he.weakenStore T)
   | .lamMut hq ha hf hb => .lamMut hq ha hf (hb.weakenStore T)
   | .lamConst ha hf hl hb => .lamConst ha hf (fun l h => (hl l h).weaken T) (hb.weakenStore T)
@@ -356,9 +366,12 @@ theorem HasType.weakenCtx {CT W S Γ e t} {Γ' : Ctx} (hs : Γ.Sub Γ') :
   | .var h => .var (hs _ _ h)
   | .int => .int
   | .bool => .bool
+  | .long => .long
+  | .double => .double
+  | .str => .str
   | .exn => .exn
   | .loc h hl => .loc h hl
-  | .bin ha hb => .bin (ha.weakenCtx hs) (hb.weakenCtx hs)
+  | .bin ha hb ho => .bin (ha.weakenCtx hs) (hb.weakenCtx hs) ho
   | .ite hc ht he => .ite (hc.weakenCtx hs) (ht.weakenCtx hs) (he.weakenCtx hs)
   | .lamMut hq ha hf hb => .lamMut hq ha hf (hb.weakenCtx ((hs.only _).ext _ _))
   | .lamConst ha hf hl hb => .lamConst ha hf hl (hb.weakenCtx ((hs.only _).ext _ _))
@@ -396,10 +409,13 @@ theorem HasType.retype {CT W S Γ e t} {S' : StoreTy} (hlen : S.length ≤ S'.le
   | .var h, _ => .var h
   | .int, _ => .int
   | .bool, _ => .bool
+  | .long, _ => .long
+  | .double, _ => .double
+  | .str, _ => .str
   | .exn, _ => .exn
   | .loc h hl, ha => .loc (by rw [ha _ (by simp [Expr.locs])]; exact h) hl
-  | .bin ha hb, hg => .bin (ha.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
-      (hb.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+  | .bin ha hb ho, hg => .bin (ha.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
+      (hb.retype hlen (fun l h => hg l (by simp [Expr.locs, h]))) ho
   | .ite hc ht he, hg => .ite (hc.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
       (ht.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
       (he.retype hlen (fun l h => hg l (by simp [Expr.locs, h])))
@@ -455,6 +471,7 @@ theorem HasType.regionFree {W W' S Γ v t} (hv : Value v) (h : HasType CT W S Γ
   cases hv with
   | int => cases h; exact .int
   | bool => cases h; exact .bool
+  | lit => cases h <;> first | exact .long | exact .double | exact .str
   | exn => cases h; exact .exn
   | loc =>
     cases h with
@@ -484,6 +501,7 @@ theorem imm_locs {W S Γ v t} (hv : Value v) (h : HasType CT W S Γ v t) (hi : t
   cases hv with
   | int => simp [Expr.locs] at hl
   | bool => simp [Expr.locs] at hl
+  | lit => simp [Expr.locs] at hl
   | exn => simp [Expr.locs] at hl
   | loc =>
     simp only [Expr.locs, List.mem_singleton] at hl; subst hl
@@ -568,6 +586,7 @@ theorem Expr.locs_subst : ∀ (e : Expr) {x : String} {v : Expr} {l : Loc},
     simp only [Expr.subst]; split <;> simp [Expr.locs]
   | .int _, _, _, _ => by simp [Expr.subst, Expr.locs]
   | .bool _, _, _, _ => by simp [Expr.subst, Expr.locs]
+  | .lit _, _, _, _ => by simp [Expr.subst, Expr.locs]
   | .exn _, _, _, _ => by simp [Expr.subst, Expr.locs]
   | .loc _, _, _, _ => Or.inl
   | .bin _ a b, x, v, l => by
@@ -631,6 +650,7 @@ theorem Expr.freezes_subst : ∀ (e : Expr) {x : String} {v : Expr} {n : Loc},
     simp only [Expr.subst]; split <;> simp [Expr.freezes]
   | .int _, _, _, _ => by simp [Expr.subst, Expr.freezes]
   | .bool _, _, _, _ => by simp [Expr.subst, Expr.freezes]
+  | .lit _, _, _, _ => by simp [Expr.subst, Expr.freezes]
   | .exn _, _, _, _ => by simp [Expr.subst, Expr.freezes]
   | .loc _, _, _, _ => by simp [Expr.subst, Expr.freezes]
   | .bin _ a b, x, v, n => by
@@ -704,9 +724,12 @@ theorem HasType.absent {W S Γ e t} {x : String} {v : Expr} :
     · rfl
   | .int, _ => rfl
   | .bool, _ => rfl
+  | .long, _ => rfl
+  | .double, _ => rfl
+  | .str, _ => rfl
   | .exn, _ => rfl
   | .loc _ _, _ => rfl
-  | .bin ha hb, hx => by simp only [Expr.subst, ha.absent hx, hb.absent hx]
+  | .bin ha hb _, hx => by simp only [Expr.subst, ha.absent hx, hb.absent hx]
   | .ite hc ht he, hx => by simp only [Expr.subst, hc.absent hx, ht.absent hx, he.absent hx]
   | .lamMut (x := y) _ _ _ hb, hx => by
     simp only [Expr.subst]; split
@@ -760,9 +783,12 @@ theorem HasType.subst {W S Γ e t} {Γ0 : Ctx} {x : String} {u : Ty} {v : Expr} 
     · rename_i hyx; exact .var (by rw [← hb.2 y hyx]; exact h)
   | .int, _, _, _ => .int
   | .bool, _, _, _ => .bool
+  | .long, _, _, _ => .long
+  | .double, _, _, _ => .double
+  | .str, _, _, _ => .str
   | .exn, _, _, _ => .exn
   | .loc h hl, _, _, _ => .loc h hl
-  | .bin ha hb', hb, hval, hv => .bin (ha.subst hb hval hv) (hb'.subst hb hval hv)
+  | .bin ha hb' ho, hb, hval, hv => .bin (ha.subst hb hval hv) (hb'.subst hb hval hv) ho
   | .ite hc ht he, hb, hval, hv =>
     .ite (hc.subst hb hval hv) (ht.subst hb hval hv) (he.subst hb hval hv)
   | .lamMut (x := y) hq ha hf hbody, hb, hval, hv => by

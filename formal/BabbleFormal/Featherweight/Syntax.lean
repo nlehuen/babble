@@ -3,12 +3,13 @@
   Featherweight Babble (`BIP046-P3`): a small-step heap calculus for type safety and for
   `BIP053`'s reference capabilities.
 
-  Types are `int`, `bool`, `exn`, functions, `ref T` (the cell a Babble `var` elaborates to, so
-  closures share captured cells) and nominal classes over a class table whose fields are `def`
-  (immutable) or `var`. Terms are variables, literals, store locations, `int` arithmetic with
-  Java's wrapping and a floored `//` that throws on zero, comparisons, `if`, single-parameter
-  functions, `def x = v; body`, cells, `new C(args)`, field reads and writes, `throw` and
-  `try`/`catch`.
+  Types are `int`, `bool`, `long`, `double`, `string`, `exn`, functions, `ref T` (the cell a
+  Babble `var` elaborates to, so closures share captured cells) and nominal classes over a class
+  table whose fields are `def` (immutable) or `var`. Terms are variables, literals, store
+  locations, Babble's binary operators on scalars (computed by Babble Core's `binOp`: wrapping
+  integers, IEEE doubles, string concatenation, and a floored `//` that throws on zero), `if`,
+  single-parameter functions, `def x = v; body`, cells, `new C(args)`, field reads and writes,
+  `throw` and `try`/`catch`.
 
   Class and function types carry a `BIP053` capability: `const shared`, `mut shared`,
   `const borrowed` or `mut unique`. `view e` is the transfer to `const borrowed` (and from
@@ -19,7 +20,7 @@
   it only when the graph passes `AliasHeap`'s deep-uniqueness criterion, which it checks against
   the rest of the program, and throws otherwise.
 -/
-import BabbleFormal.Core.Num
+import BabbleFormal.Core.Value
 
 namespace BabbleFormal.Featherweight
 
@@ -36,9 +37,22 @@ inductive Cap where
   | mutUnique
   deriving DecidableEq, Repr, Inhabited
 
+/-- The scalar types beyond `int` and `bool`. -/
+inductive Prim where
+  | long | double | string
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The literals of `Prim`. -/
+inductive Lit where
+  | long (n : Int)
+  | double (f : Float)
+  | str (s : String)
+  deriving Inhabited
+
 inductive Ty where
   | int
   | bool
+  | prim (p : Prim)
   /-- The type of thrown values. -/
   | exn
   /-- A closure with capability `q`. -/
@@ -81,6 +95,7 @@ def Cap.adapt : Cap → Ty → Ty
 def Ty.isImm : Ty → Bool
   | .int => true
   | .bool => true
+  | .prim _ => true
   | .exn => true
   | .cls .constShared _ => true
   | .fn .constShared _ _ => true
@@ -100,14 +115,67 @@ structure Field where
 /-- The classes of a program: each class's fields, by index. -/
 abbrev ClassTable := ClassId → Option (List Field)
 
-inductive BinOp where
-  | add | sub | mul | floorDiv | lt | eq
+/-- Babble's binary operators, which Featherweight Babble evaluates as Babble Core does. -/
+abbrev BinOp := BabbleFormal.Core.BinOp
+
+/-- The kinds of scalars, on which the binary operators are typed. -/
+inductive SK where
+  | bool | int | long | double | string
   deriving DecidableEq, Repr
 
-/-- The type an operator on two `int`s returns. -/
-def BinOp.result : BinOp → Ty
-  | .lt | .eq => .bool
-  | _ => .int
+def SK.ty : SK → Ty
+  | .bool => .bool
+  | .int => .int
+  | .long => .prim .long
+  | .double => .prim .double
+  | .string => .prim .string
+
+def Ty.sk? : Ty → Option SK
+  | .bool => some .bool
+  | .int => some .int
+  | .prim .long => some .long
+  | .prim .double => some .double
+  | .prim .string => some .string
+  | _ => none
+
+/-- Numeric kinds by rank: `int`, `long`, `double`. -/
+def SK.rank? : SK → Option Nat
+  | .int => some 0
+  | .long => some 1
+  | .double => some 2
+  | _ => none
+
+def SK.ofRank : Nat → SK
+  | 0 => .int
+  | 1 => .long
+  | _ => .double
+
+/-- The kind of `a op b` on scalars of kinds `a` and `b`, as `Operators` types it: numbers
+widen to the larger kind, `/` is `double`, integral operators take integers, `string + x`
+concatenates, `==` compares any scalars, and `<` & co. numbers, strings or booleans. -/
+def BinOp.sigK (op : BinOp) (a b : SK) : Option SK :=
+  let num : Option SK := match a.rank?, b.rank? with
+    | some m, some n => some (.ofRank (max m n))
+    | _, _ => none
+  let integral : Option SK := match a.rank?, b.rank? with
+    | some m, some n => if m ≤ 1 ∧ n ≤ 1 then some (.ofRank (max m n)) else none
+    | _, _ => none
+  match op with
+  | .add => if a = .string then some .string else num
+  | .sub | .mul => num
+  | .div => num.map fun _ => .double
+  | .floorDiv | .mod => integral
+  | .shl | .shr | .ushr => integral.map fun _ => a
+  | .bitAnd | .bitOr | .bitXor => if a = .bool ∧ b = .bool then some .bool else integral
+  | .eq | .ne => some .bool
+  | .lt | .le | .gt | .ge =>
+    if num.isSome ∨ (a = b ∧ (a = .string ∨ a = .bool)) then some .bool else none
+
+/-- The type of `a op b` on operands of types `a` and `b`. -/
+def BinOp.sig (op : BinOp) (a b : Ty) : Option Ty :=
+  match a.sk?, b.sk? with
+  | some x, some y => (op.sigK x y).map SK.ty
+  | _, _ => none
 
 mutual
 
@@ -115,6 +183,8 @@ inductive Expr where
   | var (x : String)
   | int (n : Int)
   | bool (b : Bool)
+  /-- A `long`, `double` or `string` literal. -/
+  | lit (c : Lit)
   /-- A thrown value, with a code. -/
   | exn (code : Int)
   /-- A store location: a cell or an object. -/
@@ -170,6 +240,7 @@ def Expr.subst : Expr → String → Expr → Expr
   | .var y, x, v => if y = x then v else .var y
   | .int n, _, _ => .int n
   | .bool b, _, _ => .bool b
+  | .lit c, _, _ => .lit c
   | .exn c, _, _ => .exn c
   | .loc l, _, _ => .loc l
   | .bin op a b, x, v => .bin op (a.subst x v) (b.subst x v)
@@ -203,6 +274,7 @@ def Expr.locs : Expr → List Loc
   | .var _ => []
   | .int _ => []
   | .bool _ => []
+  | .lit _ => []
   | .exn _ => []
   | .loc l => [l]
   | .bin _ a b => a.locs ++ b.locs
@@ -236,6 +308,7 @@ def Expr.freezes : Expr → List Loc
   | .var _ => []
   | .int _ => []
   | .bool _ => []
+  | .lit _ => []
   | .exn _ => []
   | .loc _ => []
   | .bin _ a b => a.freezes ++ b.freezes
@@ -266,6 +339,7 @@ end
 inductive Value : Expr → Prop where
   | int : Value (.int n)
   | bool : Value (.bool b)
+  | lit : Value (.lit c)
   | exn : Value (.exn c)
   | loc : Value (.loc l)
   | lam : Value (.lam x a b)
@@ -274,18 +348,48 @@ inductive Values : Exprs → Prop where
   | nil : Values .nil
   | cons : Value e → Values es → Values (.cons e es)
 
-open BabbleFormal.Core in
-/-- `a op b` on two `int`s: `int` arithmetic wraps as Java's does, and `//` by zero throws. -/
-def BinOp.eval : BinOp → Int → Int → Expr
-  | .add, a, b => .int (Int'.add .i32 a b)
-  | .sub, a, b => .int (Int'.sub .i32 a b)
-  | .mul, a, b => .int (Int'.mul .i32 a b)
-  | .floorDiv, a, b =>
-    match Int'.floorDiv .i32 a b with
-    | some r => .int r
-    | none => .throw (.exn 0)
-  | .lt, a, b => .bool (decide (a < b))
-  | .eq, a, b => .bool (decide (a = b))
+def Lit.ty : Lit → Ty
+  | .long _ => .prim .long
+  | .double _ => .prim .double
+  | .str _ => .prim .string
+
+/-- A scalar literal as the Babble Core value it denotes. -/
+def Expr.scalar? : Expr → Option BabbleFormal.Core.Value
+  | .int n => some (.int n)
+  | .bool b => some (.bool b)
+  | .lit (.long n) => some (.long n)
+  | .lit (.double f) => some (.double f)
+  | .lit (.str s) => some (.str s)
+  | _ => none
+
+/-- A scalar Babble Core value as a literal. -/
+def Expr.ofScalar? : BabbleFormal.Core.Value → Option Expr
+  | .int n => some (.int n)
+  | .bool b => some (.bool b)
+  | .long n => some (.lit (.long n))
+  | .double f => some (.lit (.double f))
+  | .str s => some (.lit (.str s))
+  | _ => none
+
+/-- The kind of a scalar Babble Core value. -/
+def scalarKind? : BabbleFormal.Core.Value → Option SK
+  | .int _ => some .int
+  | .bool _ => some .bool
+  | .long _ => some .long
+  | .double _ => some .double
+  | .str _ => some .string
+  | _ => none
+
+/-- `a op b` on two scalar literals, computed by Babble Core's `binOp`: its only exception,
+`ArithmeticException: / by zero`, is thrown as code 0. -/
+def BinOp.apply (op : BinOp) (a b : Expr) : Option Expr :=
+  match a.scalar?, b.scalar? with
+  | some x, some y =>
+    match BabbleFormal.Core.binOp op x y with
+    | .ok v => Expr.ofScalar? v
+    | .error (.exn _) => some (.throw (.exn 0))
+    | .error _ => none
+  | _, _ => none
 
 /-- An evaluation frame: a term with one hole, evaluated left to right. -/
 inductive Frame where
@@ -371,7 +475,7 @@ inductive Step : Heap → Expr → Heap → Expr → Prop where
   | frame : Frame.Ok F → Step μ e μ' e' → Step μ (F.plug e) μ' (F.plug e')
   /-- An exception escapes every frame. -/
   | raise : Frame.Ok F → Value v → Step μ (F.plug (.throw v)) μ (.throw v)
-  | bin : Step μ (.bin op (.int a) (.int b)) μ (op.eval a b)
+  | bin : op.apply a b = some r → Step μ (.bin op a b) μ r
   | iteTrue : Step μ (.ite (.bool true) t e) μ t
   | iteFalse : Step μ (.ite (.bool false) t e) μ e
   | app : Value v → Step μ (.app (.lam x a b) v) μ (b.subst x v)

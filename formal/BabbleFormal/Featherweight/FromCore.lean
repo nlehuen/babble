@@ -7,8 +7,10 @@
   block allocates a cell for each name it declares (hoisting), a `def` or `var` writes it, and a
   closure shares the cells it captures. Multi-parameter functions are curried, and every function
   binds `recurse` to a cell holding itself. Loops become recursion through a cell (Landin's knot),
-  `x mod y` becomes `x - (x // y) * y`, and comparisons and `and`/`or`/`not` become `<` and `if`.
-  `null` is the exception value `-1`, which the fragment never throws. `return`, `break` and
+  and `and`/`or`/`not` become `if`. Scalar operators are Featherweight's, which are Babble Core's;
+  `-x` is `x * -1` and `~x` is `x ^ -1`, in `x`'s kind. A value annotated `long` or `double` (at a
+  declaration, an assignment, a parameter, a return or a member) is widened by multiplying it by
+  one of that kind, as `Value.widen` does. `null` is the exception value `-1`, which the fragment never throws. `return`, `break` and
   `continue` outside tail position record the jump in a cell and throw `null`, which the
   enclosing function or loop catches; user `catch` clauses and `finally` let it through.
 
@@ -23,21 +25,21 @@
 
   Output is a chain of objects in the heap: the cell at location 0 holds the latest piece
   printed, which links to the previous one. A piece is a value, rendered as `String.valueOf`
-  renders it, or a string literal of the program, by index. `exception("m")` and a failing
+  renders it; a printed concatenation with a string literal prints its operands one after the
+  other, so that the decoder renders the instances among them. `exception("m")` and a failing
   `assert` throw an exception value whose code indexes the message Babble Core reports; code 0
   is Featherweight's `// by zero`, Java's `ArithmeticException`; a message with an operand
   (`Duplicate enum value: 7`) is an object holding the code and the operand. A record prints its
-  fields as Babble Core's `showV` does, a class its name, and an enum's constant its name, a
-  string object of class 0.
+  fields as Babble Core's `showV` does, a class its name, and an enum's constant its name.
 
   The translation is not proven: it is checked by running both interpreters on every
   `.batest.md` case that Babble Core passes and that the translation accepts, and comparing their
   standard output and uncaught exceptions. A class definition without static members, and a
   function literal outside the fragment, have no effect when evaluated: they become an opaque
   value, on which any operation is stuck, so a program that uses them is not judged. What the
-  translation rejects is outside the shared fragment: strings other than printed literals,
-  `long`, `double`, bitwise operators, safe navigation, comparisons with `null`, typed `catch`
-  clauses, named and default arguments.
+  translation rejects is outside the shared fragment: safe navigation, comparisons with `null`,
+  typed `catch` clauses, named and default arguments. A concatenation of a string and an instance
+  outside `print` is stuck, as Featherweight's `+` takes scalars only.
 -/
 import BabbleFormal.Core.Run
 import BabbleFormal.Featherweight.Exec
@@ -49,7 +51,9 @@ abbrev FE := BabbleFormal.Featherweight.Expr
 
 /-- What the translation knows statically of a value. -/
 inductive Kind where
-  | int | bool | null | unknown
+  | int | bool | long | double | string | null | unknown
+  /-- A number or a string, whatever its kind: its truth value is that it is not zero. -/
+  | num
   /-- The class the translation defined `k`-th. -/
   | cls (k : Nat)
   /-- An instance of a class, or `null`. -/
@@ -57,6 +61,26 @@ inductive Kind where
   deriving BEq, Inhabited
 
 abbrev Scope := List (String × Kind)
+
+def Kind.sk? : Kind → Option SK
+  | .int => some .int
+  | .bool => some .bool
+  | .long => some .long
+  | .double => some .double
+  | .string => some .string
+  | _ => none
+
+def Kind.ofSK : SK → Kind
+  | .int => .int
+  | .bool => .bool
+  | .long => .long
+  | .double => .double
+  | .string => .string
+
+/-- A number or a string. -/
+def Kind.isNum : Kind → Bool
+  | .int | .long | .double | .string | .num => true
+  | _ => false
 
 /-- What the output decoder needs of a class: instances of the `k`-th class are objects of
 Featherweight class `2k + 1`, and the class itself an object of class `2k + 2`. -/
@@ -78,8 +102,6 @@ structure ClassMeta where
 
 structure TState where
   fresh : Nat := 0
-  /-- The string literals the program prints. -/
-  strings : Array String := #[]
   /-- The message Babble Core reports for each exception code. -/
   messages : Array String := #["java.lang.ArithmeticException: / by zero"]
   /-- Why each opaque value is outside the fragment. -/
@@ -94,11 +116,6 @@ def fresh (base : String) : TM String := do
   let s ← get
   set { s with fresh := s.fresh + 1 }
   pure s!"%{base}{s.fresh}"
-
-def strIdx (str : String) : TM Int := do
-  let s ← get
-  set { s with strings := s.strings.push str }
-  pure s.strings.size
 
 def msgCode (m : String) : TM Int := do
   let s ← get
@@ -150,10 +167,9 @@ def pending (sc : Scope) : Option FE :=
 
 def outVar : String := "%out"
 
-/-- Print a piece: a value (`kind` 0) or a string literal (`kind` 1). -/
-def emit (kind : Int) (payload : FE) : FE :=
-  .assign (.var outVar)
-    (.new .mutShared 0 (.cons (.int kind) (.cons payload (.cons (.deref (.var outVar)) .nil))))
+/-- Print a value. -/
+def emit (payload : FE) : FE :=
+  .assign (.var outVar) (.new .mutShared 0 (.cons payload (.cons (.deref (.var outVar)) .nil)))
 
 def seqE (a b : FE) : FE := .letE "%_" a b
 
@@ -164,27 +180,50 @@ def lamE (x : String) (b : FE) : FE := .lam x .int b
 /-- The truth value of a translated term, as `Truth.test` gives it. -/
 def truth (k : Kind) (e : FE) : TM FE :=
   match k with
-  | .int => pure (notE (.bin .eq e (.int 0)))
+  | .int | .long | .double | .string | .num => pure (notE (.bin .eq e (.int 0)))
   | .bool | .unknown | .cls _ | .obj => pure e
   | .null => throw "a condition on null"
 
-def merge : Kind → Kind → Kind
-  | .int, .int => .int
-  | .bool, .bool => .bool
-  | .cls a, .cls b => if a == b then .cls a else .unknown
-  | .obj, .obj => .obj
-  | _, _ => .unknown
+def merge (a b : Kind) : Kind :=
+  if a == b then a else if a.isNum && b.isNum then .num else .unknown
 
-def checkTy : Option Core.Ty → TM Unit
-  | some .long => throw "long"
-  | some .double => throw "double"
-  | some .string => throw "strings"
-  | _ => pure ()
+/-- `Value.widen`: a value annotated `long` or `double` is widened to it, by multiplying it by
+one of that kind (exact, and `-0.0` stays negative). -/
+def widen (ty : Option Core.Ty) (x : FE × Kind) : FE × Kind :=
+  match ty, x.2 with
+  | _, .null => x
+  | some .long, .long => x
+  | some .long, _ => (.bin .mul x.1 (.lit (.long 1)), .long)
+  | some .double, .double => x
+  | some .double, _ => (.bin .mul x.1 (.lit (.double 1.0)), .double)
+  | _, _ => x
+
+/-- The scope key of the type a variable was declared with, which assignments widen to. -/
+def tyKey (name : String) : String := "%ty:" ++ name
+
+def tyKind : Option Core.Ty → Kind
+  | some .long => .long
+  | some .double => .double
+  | _ => .unknown
+
+def kindTy : Kind → Option Core.Ty
+  | .long => some .long
+  | .double => some .double
+  | _ => none
+
+/-- The declared types of the declarations among a block's statements. -/
+def declTypes (stmts : List CE) : List (String × Kind) :=
+  stmts.filterMap fun
+    | .decl _ name ty _ => some (tyKey name, tyKind ty)
+    | _ => none
 
 /-- What a type annotation tells of a value: a class name in scope types its instances. -/
 def kindOfTy (sc : Scope) : Option Core.Ty → Kind
   | some .int => .int
   | some .bool => .bool
+  | some .long => .long
+  | some .double => .double
+  | some .string => .string
   | some (.other name) =>
     match sc.lookup name with
     | some (.cls _) => .obj
@@ -195,13 +234,8 @@ def kindOfTy (sc : Scope) : Option Core.Ty → Kind
 def isStr : Nat → CE → Bool
   | 0, _ => false
   | _ + 1, .lit (.str _) => true
-  | n + 1, .binary .add a b => isStr n a || isStr n b
+  | n + 1, .binary .add a _ => isStr n a
   | _, _ => false
-
-/-- A piece of printed output: a string literal or a translated value. -/
-inductive Piece where
-  | lit (idx : Int)
-  | val (e : FE)
 
 /-- The cells of a loop: its result `%lr`, and `%bk` if a `break` or `continue` needs it. -/
 def loopCells (mech : Bool) (body : FE) : FE :=
@@ -253,11 +287,6 @@ def newFields (getD setD eqD : FE) (init : Bool) (ctor id cls : FE) (slots : Lis
 /-- `n` undefined slots. -/
 def undefSlots (n : Nat) : List (FE × Bool) := List.replicate n (nullE, false)
 
-/-- A string, which only an enum constant's `name` produces: an object of class 0 with the
-index of its text. -/
-def strObj (str : String) : TM FE := do
-  pure (.new .constShared 0 (.cons (.int (← strIdx str)) .nil))
-
 /-- The counter of object identities. -/
 def oidVar : String := "%oid"
 
@@ -270,6 +299,17 @@ def apps (f : FE) (args : List FE) : FE := args.foldl .app f
 
 /-- A term that is stuck, with the reason: Featherweight cannot judge a run that reaches it. -/
 def stuckE (why : String) : TM FE := do pure (.app (← opaqueV why) nullE)
+
+/-- `Operators.structuralEqual` of two scalars, as terms without effects: numbers compare as
+`Double.compare(x, y) == 0` does (`NaN` equals itself and `-0.0` differs from `0.0`), other
+scalars by equality. -/
+def totalEq (x y : FE) : FE :=
+  let nan (z : FE) : FE := .bin .ne z z
+  let one : FE := .lit (.double 1.0)
+  .ite (nan x) (nan y)
+    (.ite (.bin .eq x y)
+      (.ite (.bin .eq x (.int 0)) (.bin .eq (.bin .div one x) (.bin .div one y)) (.bool true))
+      (.bool false))
 
 /-- `fn (a, b)`: `Operators.equal` of instance `a` and value `b`. A record equals an instance of
 the same class whose slots are structurally equal (`kinds` gives the kind of each slot, `none`
@@ -285,8 +325,7 @@ def eqDispatch (record : Bool) (kinds : List (Option Kind)) : TM FE := do
     let u : FE := .get a (slotVal i)
     let v : FE := .get b (slotVal i)
     let cmp ← match k with
-      | .int => pure (.bin .eq u v)
-      | .bool => pure (.ite u v (notE v))
+      | .int | .long | .double | .string | .bool | .num => pure (totalEq u v)
       | .obj => pure (apps (.get u fEq) [u, v])
       | _ => stuckE "record equality on a field of unknown type"
     let da : FE := .get a (slotDef i)
@@ -304,6 +343,8 @@ structure Slot where
   isMethod : Bool
   bound : Bool := false
   constant : Bool := false
+  /-- The type a written value is widened to. -/
+  ty : Option Core.Ty := none
 
 /-- Dispatch on the member name's key: `entries` in order, then `miss`. -/
 def dispatch (entries : List (String × FE)) : TM FE := do
@@ -335,7 +376,8 @@ def setDispatch (slots : List Slot) (record : Bool) (methods : List String := []
   let mut entries : Array (String × FE) := #[]
   for (sl, i) in slots.zipIdx do
     if sl.constant then continue
-    let write : FE := seqE (.set self (slotDef i) (.bool true)) (.set self (slotVal i) (.var "%v"))
+    let write : FE := seqE (.set self (slotDef i) (.bool true))
+      (.set self (slotVal i) (widen sl.ty (.var "%v", .unknown)).1)
     let checked ← if record then raise s!"Value members are read-only: {sl.name}"
       else if !sl.mutable then raise s!"Cannot assign to def member: {sl.name}"
       else do pure (.ite (.get self (slotDef i)) write
@@ -365,12 +407,9 @@ def setMember (r : String) (name : String) (own : Bool) (v : FE) : TM FE := do
   let miss ← msgCode s!"No such member: {name}"
   pure (apps (.get (.var r) fSet) [.int key, .bool own, .exn miss, .var r, v])
 
-/-- `a op b` on translated operands, evaluated left to right. -/
+/-- `a op b` on translated operands, evaluated left to right: Featherweight's operators are Babble
+Core's on scalars, and instances call their operator methods. -/
 def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) := do
-  let two (f : FE → FE → FE) : TM FE := do
-    let x ← fresh "a"
-    let y ← fresh "b"
-    pure (.letE x a.1 (.letE y b.1 (f (.var x) (.var y))))
   if a.2 == .obj then
     -- An arithmetic or bitwise operator on an instance calls its operator method.
     if let some m := op.method? then
@@ -384,10 +423,10 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
       let neg (e : FE) : FE := if op == .ne then notE e else e
       match a.2, b.2 with
       | .null, _ | _, .null => throw "comparison with null"
-      | .int, _ | .bool, _ | _, .int | _, .bool =>
-        -- An instance never equals a scalar.
-        return (seqE a.1 (seqE b.1 (neg (.bool false))), .bool)
-      | _, _ =>
+      | ka, kb =>
+        if ka.isNum || kb.isNum || ka == .bool || kb == .bool then
+          -- An instance never equals a scalar.
+          return (seqE a.1 (seqE b.1 (neg (.bool false))), .bool)
         let x ← fresh "a"
         let y ← fresh "b"
         return (.letE x a.1 (.letE y b.1 (neg (apps (.get (.var x) fEq) [.var x, .var y]))),
@@ -408,24 +447,20 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
         (.letE d (.bin .sub (.get (.var x) (slotVal 1)) (.get (.var y) (slotVal 1))) cmp)), .bool)
     if isObj then throw "comparison of instances"
   | _ => pure ()
-  match op with
-  | .add => pure (.bin .add a.1 b.1, .int)
-  | .sub => pure (.bin .sub a.1 b.1, .int)
-  | .mul => pure (.bin .mul a.1 b.1, .int)
-  | .floorDiv => pure (.bin .floorDiv a.1 b.1, .int)
-  | .mod => pure (← two fun x y => .bin .sub x (.bin .mul (.bin .floorDiv x y) y), .int)
-  | .lt => pure (.bin .lt a.1 b.1, .bool)
-  | .gt => pure (← two fun x y => .bin .lt y x, .bool)
-  | .le => pure (← two fun x y => notE (.bin .lt y x), .bool)
-  | .ge => pure (← two fun x y => notE (.bin .lt x y), .bool)
-  | .eq | .ne =>
-    let neg (e : FE) : FE := if op == .ne then notE e else e
-    match a.2, b.2 with
-    | .null, _ | _, .null => throw "comparison with null"
-    | .bool, _ | _, .bool => pure (neg (← two fun x y => .ite x y (notE y)), .bool)
-    | _, _ => pure (neg (.bin .eq a.1 b.1), .bool)
-  | .div => throw "floating-point division"
-  | _ => throw "bitwise and shift operators"
+  if (op == .eq || op == .ne) && (a.2 == .null || b.2 == .null) then
+    throw "comparison with null"
+  if op == .add && a.2 == .string && b.2 == .null then
+    -- `String.valueOf(null)`.
+    let x ← fresh "a"
+    return (.letE x a.1 (seqE b.1 (.bin .add (.var x) (.lit (.str "null")))), .string)
+  -- The kind of the result: `sigK`'s when the operands' kinds are known.
+  let k : Kind := match a.2.sk?, b.2.sk? with
+    | some x, some y => (BinOp.sigK op x y).elim .unknown Kind.ofSK
+    | _, _ => match op with
+      | .eq | .ne | .lt | .le | .gt | .ge => .bool
+      | .bitAnd | .bitOr | .bitXor => .unknown
+      | _ => .num
+  pure (.bin op a.1 b.1, k)
 
 mutual
 
@@ -440,9 +475,10 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       | .null => pure (nullE, .null)
       | .bool b => pure (.bool b, .bool)
       | .int i => if Core.InRange .i32 i then pure (.int i, .int) else throw "int out of range"
-      | .long _ => throw "long"
-      | .double _ => throw "double"
-      | .str _ => throw "strings"
+      | .long i =>
+        if Core.InRange .i64 i then pure (.lit (.long i), .long) else throw "long out of range"
+      | .double f => pure (.lit (.double f), .double)
+      | .str s => pure (.lit (.str s), .string)
     | .var x =>
       match sc.lookup x with
       | some k => pure (.deref (.var x), k)
@@ -451,25 +487,27 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       if (sc.lookup "recurse").isSome then pure (.deref (.var "recurse"), .unknown)
       else throw "recurse outside a function"
     | .decl _ name ty value => do
-      checkTy ty
       -- A class's own methods construct it by the name its definition initializes.
       let sc' ← match value with
         | some (.classE c) =>
           if c.name == name then do pure ((name, Kind.cls (← get).classes.size) :: sc) else pure sc
         | _ => pure sc
       let (v, k) ← match value with
-        | some ve => tr n sc' false ve
+        | some ve => do pure (widen ty (← tr n sc' false ve))
         | none => pure (nullE, .null)
       if name == "_" then pure (v, k)
       else if (sc.lookup name).isSome then pure (.assign (.var name) v, k)
       else throw s!"{name} is not declared"
     | .assign name op value => do
       let some k0 := sc.lookup name | throw s!"no variable {name}"
+      let ty := kindTy ((sc.lookup (tyKey name)).getD .unknown)
       let (v, k) ← tr n sc false value
       match op with
-      | none => pure (.assign (.var name) v, k)
+      | none =>
+        let (v, k) := widen ty (v, k)
+        pure (.assign (.var name) v, k)
       | some o =>
-        let (r, k') ← binop o (.deref (.var name), k0) (v, k)
+        let (r, k') := widen ty (← binop o (.deref (.var name), k0) (v, k))
         pure (.assign (.var name) r, k')
     | .unary op a => do
       let (a', k) ← tr n sc false a
@@ -477,12 +515,13 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       | .neg, .obj => pure (.app (← getMember a' "neg" false) nullE, .unknown)
       | .bitNot, .obj => pure (.app (← getMember a' "bitNot" false) nullE, .unknown)
       | _, _ =>
+      -- `-a` is `a * -1` and `~a` is `a ^ -1`, in `a`'s kind.
+      let k' := if k.isNum then k else .num
       match op with
-      | .neg => pure (.bin .sub (.int 0) a', .int)
-      | .bitNot => pure (.bin .sub (.bin .sub (.int 0) a') (.int 1), .int)
+      | .neg => pure (.bin .mul a' (.int (-1)), k')
+      | .bitNot => pure (.bin .bitXor a' (.int (-1)), k')
       | .not => pure (notE (← truth k a'), .bool)
     | .binary op a b => do
-      if op == .add && (isStr n a || isStr n b) then throw "strings"
       let x ← tr n sc false a
       let y ← tr n sc false b
       binop op x y
@@ -523,9 +562,10 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         (.deref (.var "%lr")))
       pure (loopCells mech (.letE w (.ref nullE) (seqE (.assign (.var w) loop) again)), .unknown)
     | .forIn name (.range a b incl) body => do
-      let (a', _) ← tr n sc false a
-      let (b', _) ← tr n sc false b
-      let (mech, body') ← trLoopBody n ((name, .int) :: sc) body
+      let (a', ka) ← tr n sc false a
+      let (b', kb) ← tr n sc false b
+      let kv : Kind := if ka == .long || kb == .long then .long else .int
+      let (mech, body') ← trLoopBody n ((name, kv) :: (tyKey name, .unknown) :: sc) body
       let lo ← fresh "lo"
       let hi ← fresh "hi"
       let i ← fresh "i"
@@ -545,7 +585,7 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       pure (.letE lo a' (.letE hi b' (.letE i (.ref (.var lo))
         (loopCells mech (.letE w (.ref nullE) (seqE (.assign (.var w) loop) again))))), .unknown)
     | .block decls stmts => do
-      let sc' := decls.map (·, Kind.unknown) ++ sc
+      let sc' := decls.map (·, Kind.unknown) ++ declTypes stmts ++ sc
       let (b, k) ← trStmts n sc' tail stmts
       pure (hoist decls b, k)
     | .fn f => do
@@ -578,7 +618,7 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
           | some (.other "RuntimeException") => pure ()
           | _ => throw "typed catch"
           let x := c.name.getD "%e"
-          let (h', kh) ← tr n ((x, .unknown) :: sc) tail c.handler
+          let (h', kh) ← tr n ((x, .unknown) :: (tyKey x, .unknown) :: sc) tail c.handler
           let tx ← fresh "e"
           let h'' : FE := .letE x (.ref (.var tx)) h'
           -- A `return`, `break` or `continue` in flight passes through the handler.
@@ -741,14 +781,12 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
   | 0, _, _ => throw "too deep"
   | n + 1, sc, f => do
     for p in f.params do
-      checkTy p.ty
       if p.default.isSome then throw "default arguments"
-    checkTy f.ret
     let ps := f.params.map (·.name)
     -- A function body is not inside the loops and functions around it.
     let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk"
     let sc' := f.params.reverse.map (fun p => (p.name, kindOfTy sc p.ty)) ++
-      ("recurse", Kind.unknown) :: outer
+      f.params.map (fun p => (tyKey p.name, tyKind p.ty)) ++ ("recurse", Kind.unknown) :: outer
     let body ← orElse (do let (b, _) ← tr n sc' true f.body; pure b) fun why => do
       if why != "return outside tail position" then throw why
       -- An early `return` sets `%rf`, stores its value in `%rv`, and throws to the end of the
@@ -756,7 +794,7 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
       -- among them, stay outside any handler.
       let b ← match f.body with
         | .block ds ss => do
-          let (b, _) ← trStmtsRet n (ds.map (·, Kind.unknown) ++ sc') ss
+          let (b, _) ← trStmtsRet n (ds.map (·, Kind.unknown) ++ declTypes ss ++ sc') ss
           pure (hoist ds b)
         | e => do
           let (b, _) ← tr n (("%ret", .unknown) :: sc') true e
@@ -764,8 +802,9 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
           pure (.tryE b x (.ite (.deref (.var "%rf")) (.deref (.var "%rv")) (.throw (.var x))))
       pure (.letE "%rf" (.ref (.bool false)) (.letE "%rv" (.ref nullE) b))
     let self ← fresh "self"
-    let body := .letE "recurse" (.var self)
-      (ps.foldr (fun p acc => .letE p (.ref (.var p)) acc) body)
+    let body := (widen f.ret (body, .unknown)).1
+    let body := .letE "recurse" (.var self) (f.params.foldr (fun p acc =>
+      .letE p.name (.ref (widen p.ty (.var p.name, .unknown)).1) acc) body)
     let lam := match ps with
       | [] => lamE "%u" body
       | _ => ps.foldr (fun p acc => lamE p acc) body
@@ -781,19 +820,16 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
       | _ => none
     match builtin with
     | some .print | some .println => do
-      let mut pieces : Array Piece := #[]
+      let mut pieces : Array FE := #[]
       for a in args do
         pieces := pieces ++ (← trPieces n sc a.value)
       let mut temps : Array (String × FE) := #[]
       let mut emits : Array FE := #[]
-      for p in pieces do
-        match p with
-        | .lit i => emits := emits.push (emit 1 (.int i))
-        | .val e =>
-          let t ← fresh "p"
-          temps := temps.push (t, e)
-          emits := emits.push (emit 0 (.var t))
-      if builtin == some .println then emits := emits.push (emit 1 (.int (← strIdx "\n")))
+      for e in pieces do
+        let t ← fresh "p"
+        temps := temps.push (t, e)
+        emits := emits.push (emit (.var t))
+      if builtin == some .println then emits := emits.push (emit (.lit (.str "\n")))
       let body := emits.foldr seqE nullE
       pure (temps.foldr (fun (t, e) acc => .letE t e acc) body, .null)
     | some .assert => do
@@ -855,11 +891,7 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       for (d, j) in pm.defaults.zipIdx do
         unless inh.any (·.1 == d) do inh := inh ++ [(d, .get (.var pv) (pm.defBase + j))]
     for p in c.params do
-      checkTy p.ty
       if p.default.isSome then throw "default arguments"
-    -- A type annotation widens only the value a member is given.
-    for m in c.members ++ c.statics do
-      if m.value.isSome then checkTy m.ty
     let layout := if isIface then [] else c.layout
     -- An interface's own defaults are function literals; it hides the defaults it redeclares.
     let ownDefaults ← if isIface then c.members.filterMapM fun m => do
@@ -890,7 +922,7 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       pure (lamE t (.letE "this" (.ref (.var t)) fn'))
     let instSlots := layout.map fun m =>
       ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod,
-         bound := isEnum && m.isMethod } : Slot)
+         bound := isEnum && m.isMethod, ty := m.ty } : Slot)
     let self : FE := .var "%self"
     let natives : List (String × FE) := if !isEnum then [] else
       (if layout.any (·.name == "toString") then [] else
@@ -915,17 +947,18 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       for p in c.params do
         let a ← fresh "a"
         binders := binders ++ [a]
+        let av := (widen p.ty (.var a, .unknown)).1
         if c.kind == .record || p.member.isSome then
           let some i := slot p.name | throw s!"no slot for {p.name}"
-          steps := steps.push (seqE (initSlot i (.var a)))
+          steps := steps.push (seqE (initSlot i av))
         else if p.name != "_" then
-          steps := steps.push (.letE p.name (.ref (.var a)))
-          scope := (p.name, kindOfTy outer p.ty) :: scope
+          steps := steps.push (.letE p.name (.ref av))
+          scope := (p.name, kindOfTy outer p.ty) :: (tyKey p.name, tyKind p.ty) :: scope
       for m in c.members do
         match m.value with
         | some e =>
           let some i := slot m.name | throw s!"no slot for {m.name}"
-          let (v, _) ← tr n scope false e
+          let (v, _) := widen m.ty (← tr n scope false e)
           steps := steps.push (seqE (initSlot i v))
         | none => pure ()
       let initB ← match c.init with
@@ -945,21 +978,19 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     -- The class object: statics, then an enum's constants, then an interface's default makers.
     let cv ← fresh "C"
     let staticSlots := c.statics.map fun m =>
-      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod } : Slot)
+      ({ name := m.name, priv := m.priv, mutable := m.mutable, isMethod := m.isMethod,
+         ty := m.ty } : Slot)
     let constSlots := constants.map fun nm =>
       ({ name := nm, priv := false, mutable := false, isMethod := false, constant := true } : Slot)
     -- An enum's constants, in order: an alias names an earlier one; a value-backed enum's value
     -- is evaluated with the earlier constants in scope, and throws `Duplicate enum value` when
     -- it equals an earlier one (`Operators.structuralEqual`).
     let mut created : Array (FE → FE) := #[]
-    let mut canonical : List (Nat × Kind) := []
+    let mut canonical : List Nat := []
     let mut ordinal : Int := 0
     let mut constScope : Scope := []
     let cvE : FE := .var cv
     let valueOf (j : Nat) : FE := .get (.get cvE (slotVal (c.statics.length + j))) (slotVal 2)
-    let sameValue (k : Kind) (u v : FE) : FE := match k with
-      | .bool => .ite u v (notE v)
-      | _ => .bin .eq u v
     let dupCode ← msgCode "Duplicate enum value: "
     for (m, j) in constMembers.zipIdx do
       let target := match m.value with
@@ -983,19 +1014,19 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
               | some (.fn f) => methods := methods ++ [← maker f]
               | _ => throw "enum methods"
           let valE : List FE := if val.isSome then [.var vv] else []
-          let slots := ([← strObj m.name, .int ordinal] ++ valE ++ methods).map (·, true)
+          let slots := ([(.lit (.str m.name) : FE), .int ordinal] ++ valE ++ methods).map (·, true)
           ordinal := ordinal + 1
           let id ← fresh "id"
           let mk : FE := withId id (.letE cst (.new .constShared (2 * k + 1)
             (newFields getI setI eqI false nullE (.var id) (.var cid) slots)) (.var cst))
           match val with
           | none => pure (fun (rest : FE) => .letE cst mk rest)
-          | some (ve, vk) =>
+          | some (ve, _) =>
             let dupE : FE :=
               .throw (.new .constShared 0 (.cons (.int dupCode) (.cons (.var vv) .nil)))
-            let checked := canonical.foldr (fun (i, ki) acc =>
-              .ite (sameValue (merge vk ki) (.var vv) (valueOf i)) dupE acc) mk
-            canonical := canonical ++ [(j, vk)]
+            let checked := canonical.foldr (fun i acc =>
+              .ite (totalEq (.var vv) (valueOf i)) dupE acc) mk
+            canonical := canonical ++ [j]
             pure (fun (rest : FE) => .letE vv ve (.letE cst checked rest))
       let i := c.statics.length + j
       let record : FE := seqE (.set cvE (slotVal i) (.var cst))
@@ -1006,9 +1037,9 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     -- `fromValue(v)`: the first constant whose value equals `v`, or `null`.
     let fromValue ← if isEnum && c.valued then do
         let mut body : FE := nullE
-        for (j, kj) in canonical.reverse do
+        for j in canonical.reverse do
           let cj : FE := .get self (slotVal (c.statics.length + j))
-          body := .ite (sameValue kj (.var "%fv") (.get cj (slotVal 2))) cj body
+          body := .ite (totalEq (.var "%fv") (.get cj (slotVal 2))) cj body
         pure [("fromValue", lamE "%fv" body)]
       else pure []
     let makers ← if isIface then do
@@ -1024,7 +1055,7 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     for (m, i) in c.statics.zipIdx do
       match m.value with
       | some e =>
-        let (v, _) ← tr n sscope false e
+        let (v, _) := widen m.ty (← tr n sscope false e)
         statics := statics.push
           (seqE (.set (.var cv) (slotVal i) v) (.set (.var cv) (slotDef i) (.bool true)))
       | none => pure ()
@@ -1034,28 +1065,27 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     let defn := withId cid (.letE cv newC (.letE "this" (.ref (.var cv)) body))
     pure (parents.foldr (fun (pv, p, _) acc => .letE pv (.deref (.var p)) acc) defn, kind)
 
-/-- The pieces a printed argument prints: string literals and values, in order. -/
-def trPieces : Nat → Scope → CE → TM (Array Piece)
+/-- The pieces a printed argument prints, in order: a concatenation with a string literal prints
+its operands one after the other, so that an instance among them is rendered by the decoder. -/
+def trPieces : Nat → Scope → CE → TM (Array FE)
   | 0, _, _ => throw "too deep"
   | n + 1, sc, e =>
     match e with
-    | .lit (.str s) => do pure #[.lit (← strIdx s)]
     | .binary .add a b =>
-      if isStr n a || isStr n b then do
+      if isStr n a then do
         pure ((← trPieces n sc a) ++ (← trPieces n sc b))
       else do
         let (e', _) ← tr n sc false e
-        pure #[.val e']
+        pure #[e']
     | _ => do
       let (e', _) ← tr n sc false e
-      pure #[.val e']
+      pure #[e']
 
 end
 
 /-- A translated program, with the tables that decode its output and exceptions. -/
 structure Program where
   term : FE
-  strings : Array String
   messages : Array String
   opaques : Array String
   classes : Array ClassMeta
@@ -1063,7 +1093,7 @@ structure Program where
 def translate (prog : CE) (fuel : Nat := 100000) : Except String Program := do
   let ((e, _), st) ← (tr fuel [] false prog).run {}
   pure { term := .letE outVar (.ref nullE) (.letE oidVar (.ref (.int 0)) e),
-         strings := st.strings, messages := st.messages, opaques := st.opaques,
+         messages := st.messages, opaques := st.opaques,
          classes := st.classes }
 
 /-! ### Running the translation -/
@@ -1077,13 +1107,14 @@ def render (p : Program) (μ : AHeap) : Nat → FE → Option String
     match v with
     | .int i => some (toString i)
     | .bool b => some (if b then "true" else "false")
+    | .lit (.long i) => some (toString i)
+    | .lit (.double d) => some (Core.Double.toJavaString d)
+    | .lit (.str s) => some s
     | .exn c => if c = -1 then some "null" else none
     | .loc l =>
       match μ[l]? with
       | some (.obj _ c fs) => do
-        if c = 0 then
-          let [.int i] := fs | none
-          return ← p.strings[i.toNat]?
+        if c = 0 then none
         let m ← p.classes[(c - 1) / 2]?
         if m.name.isEmpty then none
         if c % 2 = 0 then
@@ -1110,12 +1141,8 @@ def output (p : Program) (μ : AHeap) : Option String := Id.run do
     match cur with
     | .loc l =>
       match μ[l]? with
-      | some (.obj _ _ [.int k, payload, next]) =>
-        let piece := if k = 0 then render p μ 1000 payload
-          else match payload with
-            | .int i => p.strings[i.toNat]?
-            | _ => none
-        match piece with
+      | some (.obj _ _ [payload, next]) =>
+        match render p μ 1000 payload with
         | some s => pieces := s :: pieces
         | none => return none
         cur := next
@@ -1168,7 +1195,7 @@ def operands : FE → List FE
 
 def describe : FE → String
   | .var x => s!"free variable {x}"
-  | .bin .. => "an operator on non-integers"
+  | .bin .. => "an operator on operands outside its types"
   | .ite .. => "a condition that is not a boolean"
   | .app .. => "a call of a non-function"
   | .throw .. => "a throw of a non-exception"

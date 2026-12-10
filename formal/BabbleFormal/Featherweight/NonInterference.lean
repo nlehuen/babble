@@ -94,7 +94,7 @@ theorem Step.frame_prop {μ e μ' e'} (hs : Step μ e μ' e') {R : Loc → Prop}
   | raise =>
     exact ⟨fun _ _ _ => rfl, Nat.le_refl _, fun l hl => .inl (he l (Frame.locs_hole _ hl)),
       hc.stay⟩
-  | bin => exact ⟨fun _ _ _ => rfl, Nat.le_refl _, by simp [BinOp.eval_locs], hc.stay⟩
+  | bin hr => exact ⟨fun _ _ _ => rfl, Nat.le_refl _, by simp [BinOp.apply_locs hr], hc.stay⟩
   | app =>
     refine ⟨fun _ _ _ => rfl, Nat.le_refl _, fun l hl => .inl (he l ?_), hc.stay⟩
     rcases Expr.locs_subst _ hl with h | h <;> simp [Expr.locs, h]

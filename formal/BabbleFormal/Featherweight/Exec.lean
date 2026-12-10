@@ -9,7 +9,7 @@
   what `eval` reports is reached by `Runs`. The freezes of existing graphs that `Run` adds to
   `Step` are not executed: `eval` reports a `freezeObj` redex as stuck.
 -/
-import BabbleFormal.Featherweight.Syntax
+import BabbleFormal.Featherweight.Scalar
 
 namespace BabbleFormal.Featherweight
 
@@ -17,14 +17,14 @@ namespace BabbleFormal.Featherweight
 abbrev AHeap := Array HObj
 
 def Expr.isValue : Expr → Bool
-  | .int _ | .bool _ | .exn _ | .loc _ | .lam .. => true
+  | .int _ | .bool _ | .lit _ | .exn _ | .loc _ | .lam .. => true
   | _ => false
 
 theorem Expr.isValue_iff {e : Expr} : e.isValue = true ↔ Value e := by
   constructor
   · intro h
     cases e <;> simp [Expr.isValue] at h
-    all_goals first | exact .int | exact .bool | exact .exn | exact .loc | exact .lam
+    all_goals first | exact .int | exact .bool | exact .lit | exact .exn | exact .loc | exact .lam
   · intro h; cases h <;> rfl
 
 theorem Expr.isValue_false {e : Expr} : e.isValue = false ↔ ¬ Value e := by
@@ -61,13 +61,10 @@ mutual
 /-- One step of `e` over the heap `μ`, if it has one. The heap is used linearly, so that its
 updates happen in place. -/
 def step (μ : AHeap) : Expr → Option (AHeap × Expr)
-  | .var _ | .int _ | .bool _ | .exn _ | .loc _ | .lam .. => none
+  | .var _ | .int _ | .bool _ | .lit _ | .exn _ | .loc _ | .lam .. => none
   | .bin op a b =>
     if a.isValue then
-      if b.isValue then
-        match a, b with
-        | .int x, .int y => some (μ, op.eval x y)
-        | _, _ => none
+      if b.isValue then (op.apply a b).map (μ, ·)
       else match b.raised? with
         | some v => some (μ, .throw v)
         | none => plugR (.binR op a) (step μ b)
@@ -248,6 +245,7 @@ theorem step_sound : ∀ (e : Expr) {μ μ' : AHeap} {e' : Expr},
   | .var _, _, _, _, h => by simp [step] at h
   | .int _, _, _, _, h => by simp [step] at h
   | .bool _, _, _, _, h => by simp [step] at h
+  | .lit _, _, _, _, h => by simp [step] at h
   | .exn _, _, _, _, h => by simp [step] at h
   | .loc _, _, _, _, h => by simp [step] at h
   | .lam .., _, _, _, h => by simp [step] at h
@@ -256,10 +254,9 @@ theorem step_sound : ∀ (e : Expr) {μ μ' : AHeap} {e' : Expr},
     split at h
     · rename_i ha
       split at h
-      · rename_i hb
-        split at h
-        · simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h; exact .bin
-        · cases h
+      · simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+        obtain ⟨r, hr, rfl, rfl⟩ := h
+        exact .bin hr
       · exact plug_sound (F := .binR op a) (.binR (Expr.isValue_iff.mp ha))
           (fun _ _ h => step_sound b h) h
     · exact plug_sound (F := .binL op b) .binL (fun _ _ h => step_sound a h) h
@@ -525,7 +522,10 @@ theorem step_complete {ν ν' : Heap} {e e' : Expr} (hs : Step ν e ν' e') :
     intro μ hμ
     refine ⟨μ, ?_, hμ⟩
     rw [step_plug hF rfl, Expr.raised?_throw hv]
-  | bin => intro μ hμ; exact ⟨μ, by simp [step], hμ⟩
+  | bin hr =>
+    intro μ hμ
+    obtain ⟨ha, hb⟩ := BinOp.apply_values hr
+    exact ⟨μ, by simp [step, ha, hb, hr], hμ⟩
   | iteTrue => intro μ hμ; exact ⟨μ, by simp [step], hμ⟩
   | iteFalse => intro μ hμ; exact ⟨μ, by simp [step], hμ⟩
   | app hv => intro μ hμ; exact ⟨μ, by simp [step, hv], hμ⟩
