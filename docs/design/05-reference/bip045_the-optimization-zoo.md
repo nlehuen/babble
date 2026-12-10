@@ -862,7 +862,7 @@ Replaces dynamic lookup with the tightest dispatch mechanism the static types al
 
 Shrinks frame size, bytecode footprint, and AOT artifact size without altering observable behavior:
 - **Live-range slot coloring (`-O1`+, JVM):** greedily reuses local variable slots across non-overlapping variable lifetimes of the same JVM category (`int`/`float`/`long`/`double`/`ref`).
-- **Statement-position dead-result suppression & null-branch lowering (`-O0`+, JVM):** assignments and `if` blocks in statement position skip pushing unused results, and `x == null` / `x != null` emit single null-branch instructions.
+- **Statement-position dead-result suppression & null-branch lowering (`-O0`+, JVM, Wasm):** assignments and `if` blocks in statement position skip pushing unused results, and `x == null` / `x != null` emit single null-branch instructions. On WebAssembly 3.0, `WasmFuncEmitter.emitVoid` lowers a statement-position `if` to a result-less `if`, emits a statement-position block's statements for effect only, and emits a discarded `box` or `widen` as its bare operand, so no `$Box*` is allocated only to be dropped.
 - **AOT runtime tree-shaking (`babblec`):** generates a minimal `babble/$Implicits` containing only referenced built-ins, strips unreachable runtime classes from the jar, and strips `LocalVariableTable`s unless `-dbg` is passed. On WebAssembly, `-wasm-opt` optionally runs Binaryen `wasm-opt -O3`.
 
 **Before / After:** [`zoo/representation_and_backends.batest.md` § Z9.7](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.7) (and its [After](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.7-After))

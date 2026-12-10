@@ -372,6 +372,7 @@ Under **`BIP025-D7`**, this unlocks a fast, compact dispatch and type-test schem
 
 * **Structured control flow (`If`, `While`, `For`, `Break`, `Continue`, `Return`):**
   Babble has no `goto` and `HIR` is already a structured tree — mapping 1-to-1 onto WebAssembly's structured `if`/`else`, `block`, `loop`, `br`, `br_if`, and `return` with **zero Relooper/Stackifier overhead** (`BIP025-D3`):
+  * **Statement position:** an `if` or block whose value is discarded is emitted for effect only: a result-less `if` and no tail value, and a discarded `box`/`widen` emits only its operand. An `if` without `else` is typed `T?`, so materializing its value would box the branch's last `double` or `int` into a `$Box*` just to drop it.
   * **`while` / `for` with value-carrying `break expr` (`BIP013-D10`):**
 
     ```wat

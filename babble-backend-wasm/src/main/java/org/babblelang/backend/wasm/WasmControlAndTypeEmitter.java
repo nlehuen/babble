@@ -542,6 +542,11 @@ final class WasmControlAndTypeEmitter {
     // while, break, continue, return
 
     void emitBlock(HirExpr.Block b) {
+        emitBlock(b, false);
+    }
+
+    /** Emits a block; with {@code discard}, every statement is emitted for effect only. */
+    void emitBlock(HirExpr.Block b, boolean discard) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         if (b.opensNamespaceScope()) {
             Map<String, Integer> scope = new HashMap<>();
@@ -556,8 +561,14 @@ final class WasmControlAndTypeEmitter {
             fn.allocateLocalVar(v);
         }
         try {
-            fn.emitStmtList(b.statements(), b.meta().kind());
-            fn.widenStackRank(b.innerWideningRank(), b.meta().line());
+            if (discard) {
+                for (HirExpr stmt : b.statements()) {
+                    fn.emitVoid(stmt);
+                }
+            } else {
+                fn.emitStmtList(b.statements(), b.meta().kind());
+                fn.widenStackRank(b.innerWideningRank(), b.meta().line());
+            }
         } finally {
             if (b.opensNamespaceScope()) {
                 ctx.nsScopes.remove(ctx.nsScopes.size() - 1);
@@ -659,6 +670,23 @@ final class WasmControlAndTypeEmitter {
         ctx.popBlock();
         c.end();
         ctx.stackKind = resKind;
+    }
+
+    /** A statement-position {@code if}: no result type, branches emitted for effect only. */
+    void emitIfVoid(HirExpr.If i) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        fn.emitTruthValue(i.cond());
+        c.if_();
+        ctx.pushBlock("if");
+        fn.emitVoid(i.thenBranch());
+        if (i.elseBranch() != null) {
+            c.else_();
+            fn.emitVoid(i.elseBranch());
+        }
+        ctx.popBlock();
+        c.end();
+        ctx.stackKind = PrimitiveKind.NONE;
     }
 
     void emitWhile(HirExpr.While w) {

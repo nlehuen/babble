@@ -577,6 +577,15 @@ public final class WasmFuncEmitter {
     // ---------------------------------------------------------------- expression dispatch
 
     public void emitExpr(HirExpr expr) {
+        emitExpr(expr, false);
+    }
+
+    /**
+     * Emits {@code expr}; with {@code discard}, a statement-position {@code if} or block leaves
+     * nothing on the stack instead of materializing (and possibly boxing) a value that {@link
+     * #emitVoid} would only drop.
+     */
+    private void emitExpr(HirExpr expr, boolean discard) {
         ctx.stackKind = PrimitiveKind.NONE;
         org.babblelang.ir.hir.ExprMeta prevMeta = ctx.currentExprMeta;
         ctx.currentExprMeta = expr != null ? expr.meta() : null;
@@ -600,7 +609,13 @@ public final class WasmFuncEmitter {
             }
         }
         try {
-            emitExprSwitch(expr);
+            if (discard && expr instanceof HirExpr.If i) {
+                controlTypes.emitIfVoid(i);
+            } else if (discard && expr instanceof HirExpr.Block b) {
+                controlTypes.emitBlock(b, true);
+            } else {
+                emitExprSwitch(expr);
+            }
         } finally {
             ctx.currentExprMeta = prevMeta;
         }
@@ -706,8 +721,23 @@ public final class WasmFuncEmitter {
     }
 
     public void emitVoid(HirExpr expr) {
-        emitExpr(expr);
-        ctx.code.drop();
+        // Boxing and widening cannot fail: a discarded one only needs its operand's effects.
+        if (expr instanceof HirExpr.Convert cv
+                && cv.targetKind() == PrimitiveKind.NONE
+                && !cv.isChecked()) {
+            emitVoid(cv.operand());
+            return;
+        }
+        if (expr instanceof HirExpr.Widen w) {
+            emitVoid(w.operand());
+            return;
+        }
+        if (expr instanceof HirExpr.If || expr instanceof HirExpr.Block) {
+            emitExpr(expr, true);
+        } else {
+            emitExpr(expr);
+            ctx.code.drop();
+        }
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
