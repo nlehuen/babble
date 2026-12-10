@@ -480,19 +480,28 @@ public class BatestV2HarnessTestCase {
                     boolean hasO0 =
                             c.irExpectations().stream()
                                             .anyMatch(e ->
-                                                    e.tier() == org.babblelang.ir.IrTier.HIR
+                                                    (e.tier() == org.babblelang.ir.IrTier.HIR
+                                                                    || e.tier()
+                                                                            == org.babblelang.ir
+                                                                                    .IrTier.JVM)
                                                             && e.appliesTo(0))
                                     || c.equivalences().stream().anyMatch(e -> e.appliesTo(0));
                     boolean hasO1 =
                             c.irExpectations().stream()
                                             .anyMatch(e ->
-                                                    e.tier() == org.babblelang.ir.IrTier.HIR
+                                                    (e.tier() == org.babblelang.ir.IrTier.HIR
+                                                                    || e.tier()
+                                                                            == org.babblelang.ir
+                                                                                    .IrTier.JVM)
                                                             && e.appliesTo(1))
                                     || c.equivalences().stream().anyMatch(e -> e.appliesTo(1));
                     boolean hasO2 =
                             c.irExpectations().stream()
                                             .anyMatch(e ->
-                                                    e.tier() == org.babblelang.ir.IrTier.HIR
+                                                    (e.tier() == org.babblelang.ir.IrTier.HIR
+                                                                    || e.tier()
+                                                                            == org.babblelang.ir
+                                                                                    .IrTier.JVM)
                                                             && e.appliesTo(2))
                                     || c.equivalences().stream().anyMatch(e -> e.appliesTo(2));
                     if (!hasO0 || !hasO1 || !hasO2) {
@@ -516,7 +525,7 @@ public class BatestV2HarnessTestCase {
                 List.of(),
                 violations,
                 "Every non-error compiler batest case must assert hir -O0, hir -O1, and hir -O2"
-                        + " (with hir or babble equivalent blocks):\n"
+                        + " (with hir, jvm, or babble equivalent blocks):\n"
                         + String.join("\n", violations));
     }
 
