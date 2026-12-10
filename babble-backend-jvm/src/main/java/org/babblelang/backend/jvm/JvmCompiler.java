@@ -13,6 +13,9 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
+import org.babblelang.ir.IrObserver;
+import org.babblelang.ir.IrSnapshot;
+import org.babblelang.ir.IrTier;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.opt.hir.InlinePass;
@@ -120,6 +123,18 @@ public final class JvmCompiler {
         emitter.cacheNameReadsInBodies = hirRes.passCtx().optLevel() >= 1;
         Map<String, byte[]> classes = emitter.generate();
         org.babblelang.common.DebugIndex debugIndex = emitter.debugIndex();
+        IrObserver observer = hirRes.observer();
+        int optLevel = hirRes.passCtx().optLevel();
+        if (observer != null && observer.wants(IrTier.JVM, optLevel, IrSnapshot.STAGE_FINAL)) {
+            observer.onSnapshot(
+                    new IrSnapshot(
+                            IrTier.JVM,
+                            moduleKey,
+                            internalName,
+                            optLevel,
+                            IrSnapshot.STAGE_FINAL,
+                            new JvmNamesListing(internalName, classes)));
+        }
 
         String dump = System.getProperty(DUMP_CLASSES);
         Map<String, byte[]> byBinaryName = new LinkedHashMap<>();

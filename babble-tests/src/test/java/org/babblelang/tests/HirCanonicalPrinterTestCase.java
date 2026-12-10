@@ -55,17 +55,18 @@ public class HirCanonicalPrinterTestCase {
     public void testIrTierTargetAndSnapshotValidation() {
         Assertions.assertEquals(IrTier.HIR, IrTier.parse("hir"));
         Assertions.assertEquals(IrTier.WAT, IrTier.parse("WAT"));
+        Assertions.assertEquals(IrTier.JVM, IrTier.parse("jvm"));
         IllegalArgumentException mirErr =
                 Assertions.assertThrows(IllegalArgumentException.class, () -> IrTier.parse("mir"));
         Assertions.assertTrue(
-                mirErr.getMessage().contains("Unknown IR tier: mir (expected hir or wat)"),
+                mirErr.getMessage().contains("Unknown IR tier: mir (expected hir, wat, or jvm)"),
                 mirErr.getMessage());
         IllegalArgumentException cliMirErr =
                 Assertions.assertThrows(
                         IllegalArgumentException.class,
                         () -> org.babblelang.ir.CliIrDumper.forSpec("mir", "Test", 2));
         Assertions.assertTrue(
-                cliMirErr.getMessage().contains("Unknown IR tier: mir (expected hir or wat)"),
+                cliMirErr.getMessage().contains("Unknown IR tier: mir (expected hir, wat, or jvm)"),
                 cliMirErr.getMessage());
         Assertions.assertThrows(IllegalArgumentException.class, () -> IrTier.parse("llvm"));
 

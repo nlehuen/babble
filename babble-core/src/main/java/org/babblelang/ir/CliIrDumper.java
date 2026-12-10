@@ -25,7 +25,7 @@ public final class CliIrDumper {
                         : spec;
         String baseLower = baseSpec.toLowerCase(Locale.ROOT);
         if (baseLower.equals("mir") || baseLower.startsWith("mir:")) {
-            throw new IllegalArgumentException("Unknown IR tier: mir (expected hir or wat)");
+            throw new IllegalArgumentException("Unknown IR tier: mir (expected hir, wat, or jvm)");
         }
         boolean hirOnly = baseLower.startsWith("hir");
         boolean beforeOnly = baseLower.endsWith(":before");

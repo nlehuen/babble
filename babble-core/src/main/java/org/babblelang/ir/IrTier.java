@@ -5,13 +5,15 @@ import java.util.Locale;
 /**
  * Compiler intermediate representation tier ({@code BIP029-I1}, {@code BIP039}).
  *
- * <p>Shared by unified {@code HIR} ({@code -O0}/{@code -O1}/{@code -O2}) and WebAssembly {@code
- * WAT} so CLI dumping ({@code -Dbabble.dumpIr}) and {@code .batest.md} golden assertions use one
- * unified pipeline.
+ * <p>Shared by unified {@code HIR} ({@code -O0}/{@code -O1}/{@code -O2}), WebAssembly {@code WAT},
+ * and the {@code JVM} names listing (the packages, classes, fields, and method signatures the JVM
+ * backend generated, {@code BIP065-D7}) so CLI dumping ({@code -Dbabble.dumpIr}) and {@code
+ * .batest.md} golden assertions use one unified pipeline.
  */
 public enum IrTier {
     HIR("hir"),
-    WAT("wat");
+    WAT("wat"),
+    JVM("jvm");
 
     private final String label;
 
@@ -30,9 +32,10 @@ public enum IrTier {
         return switch (raw.toLowerCase(Locale.ROOT)) {
             case "hir" -> HIR;
             case "wat" -> WAT;
+            case "jvm" -> JVM;
             default ->
                     throw new IllegalArgumentException(
-                            "Unknown IR tier: " + raw + " (expected hir or wat)");
+                            "Unknown IR tier: " + raw + " (expected hir, wat, or jvm)");
         };
     }
 }
