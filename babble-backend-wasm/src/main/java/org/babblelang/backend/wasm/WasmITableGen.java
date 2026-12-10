@@ -182,39 +182,72 @@ final class WasmITableGen {
 
     /**
      * Returns the {@code $ITable_I} slot signature that class method {@code fn} matches exactly
-     * (same parameter and return kinds, no optional, rest, overload or unboxed-companion
-     * adaptation), or {@code -1}. Such a method is declared with the slot's signature, receiver
-     * erased to {@code (ref $Object)}, so the itable holds it directly instead of a {@code
-     * thunk_C*} adapter ({@code BIP025-D7}).
+     * ({@link #exactMatch}), or {@code -1}. A method's unboxed-record companion ({@code BIP061-I7})
+     * is matched against the member's {@code $u0} slot. Such a method is declared with the slot's
+     * signature, receiver erased to {@code (ref $Object)}, so the itable holds it directly instead
+     * of a {@code thunk_C*} adapter ({@code BIP025-D7}).
      */
     int exactSlotSig(WasmObjectSystem.ClassInfo ci, HirFunction fn) {
         String member = fn.memberName();
+        String slotKey = member;
         Integer own = member != null ? ci.hir.methodFunctionIds().get(member) : null;
-        if (own == null
-                || own != fn.id()
-                || ci.hir.overloadMethodFunctionIds().containsKey(member)
-                || fn.effectiveRestIndex() >= 0
-                || fn.packRestIndex() >= 0) {
-            return -1;
-        }
-        for (HirParam p : fn.params()) {
-            if (p.defaultValue() != null) {
-                return -1;
+        for (Map.Entry<String, Integer> e : ci.hir.unboxedMethodFunctionIds().entrySet()) {
+            if (e.getValue() == fn.id()) {
+                member = e.getKey();
+                slotKey = member + LoweringTargets.UnboxedCompanionSpec.SUFFIX;
+                own = e.getValue();
             }
         }
+        if (own == null
+                || own != fn.id()
+                || ci.hir.overloadMethodFunctionIds().containsKey(member)) {
+            return -1;
+        }
+        boolean companion = !slotKey.equals(member);
         for (WasmObjectSystem.IfaceInfo ii : ci.implementedIfaces) {
-            WasmObjectSystem.ITableSlot slot = ii.slotByName.get(member);
+            WasmObjectSystem.ITableSlot slot = ii.slotByName.get(slotKey);
             if (slot != null
-                    && slot.unboxedCompanion() == null
-                    && slot.overloadAltIndex() < 0
-                    && !slot.hasOptMask()
-                    && slot.sig().restIndex() < 0
-                    && slot.sig().returnKind() == fn.returnKind()
-                    && sameKinds(slot.sig().parameterKinds(), fn.params())) {
+                    && (slot.unboxedCompanion() != null) == companion
+                    && exactMatch(fn, slot)) {
                 return slot.wasmSigTypeIdx();
             }
         }
         return -1;
+    }
+
+    /**
+     * Whether {@code fn} can fill {@code slot} with no adapter: same parameter and return kinds, no
+     * rest parameter or overload alternative, and either no optional parameter on both sides or the
+     * same optional parameters passed through an identical {@code int} mask.
+     */
+    private static boolean exactMatch(HirFunction fn, WasmObjectSystem.ITableSlot slot) {
+        LoweringTargets.FunctionSignature sig = slot.sig();
+        if (slot.overloadAltIndex() >= 0
+                || sig.restIndex() >= 0
+                || fn.effectiveRestIndex() >= 0
+                || fn.packRestIndex() >= 0
+                || sig.returnKind() != fn.returnKind()
+                || !sameKinds(sig.parameterKinds(), fn.params())) {
+            return false;
+        }
+        boolean anyDefault = false;
+        for (HirParam p : fn.params()) {
+            anyDefault |= p.defaultValue() != null;
+        }
+        if (!anyDefault) {
+            return !slot.hasOptMask();
+        }
+        if (fn.optionalMaskKind() != HirFunction.OptionalMaskKind.INT
+                || !slot.hasOptMask()
+                || sig.isLongOptionalMask()) {
+            return false;
+        }
+        for (int p = 0; p < fn.params().size(); p++) {
+            if (sig.isOptional(p) != (fn.params().get(p).defaultValue() != null)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean sameKinds(PrimitiveKind[] slotParams, List<HirParam> params) {
@@ -251,23 +284,34 @@ final class WasmITableGen {
     }
 
     /**
-     * The function an itable slot holds: the class method itself when it was declared with the
-     * slot's exact signature ({@link #exactSlotSig}), otherwise an adapting thunk.
+     * The function an itable slot holds: the class method (or its unboxed-record companion) itself
+     * when it was declared with the slot's exact signature ({@link #exactSlotSig}), an inherited
+     * interface default method itself when it already has that signature, otherwise an adapting
+     * thunk.
      */
     private int itableEntry(
             WasmObjectSystem.ClassInfo ci,
             WasmObjectSystem.IfaceInfo ii,
             WasmObjectSystem.ITableSlot slot) {
+        WasmProgramLinker.FuncInfo impl;
         if (slot.unboxedCompanion() == null) {
-            WasmProgramLinker.FuncInfo impl =
+            impl =
                     findClassOrDefaultImpl(
                             ci, ii, slot.memberName(), slot.overloadAltIndex(), slot.sig());
-            if (impl != null
-                    && impl.ownerClass == ci
-                    && impl.erasedSlotSig == slot.wasmSigTypeIdx()) {
-                mod.declareFuncRef(impl.directFuncIdx);
-                return impl.directFuncIdx;
-            }
+        } else {
+            Integer unbId = ci.hir.unboxedMethodFunctionIds().get(slot.memberName());
+            impl = unbId != null ? ci.modInfo.functions.get(unbId) : null;
+        }
+        boolean direct =
+                impl != null
+                        && (impl.ownerClass == ci
+                                ? impl.erasedSlotSig == slot.wasmSigTypeIdx()
+                                : impl.isInterfaceDefault
+                                        && impl.directFuncDef.typeIndex() == slot.wasmSigTypeIdx()
+                                        && exactMatch(impl.hir, slot));
+        if (direct) {
+            mod.declareFuncRef(impl.directFuncIdx);
+            return impl.directFuncIdx;
         }
         return emitITableThunk(ci, ii, slot);
     }

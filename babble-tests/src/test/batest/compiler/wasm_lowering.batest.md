@@ -1,6 +1,6 @@
 # WebAssembly 3.0 (WasmGC) lowering invariants
 
-References: BIP025-I2, BIP025-I5, BIP025-D3, BIP025-D7, BIP025-D11, BIP025-D13, BIP024, BIP028-D5
+References: BIP025-I2, BIP025-I5, BIP025-D3, BIP025-D7, BIP025-D11, BIP025-D13, BIP024, BIP028-D5, BIP061-I7
 
 ## Immutable WasmGC record fields (BIP025-D11)
 
@@ -276,6 +276,115 @@ fn Sq.area () -> double {nothrow unique}
 
 ```wat
 ;; wat -O1 check fn=area
+!contains thunk_
+contains (param $$thisObj (ref $Object))
+```
+
+## Unboxed-record companions fill itable slots without a thunk (BIP025-D7, BIP061-I7)
+
+```babble
+def V = record (x: double, y: double) ()
+def S = interface (
+    def d: fn (p: V): double
+)
+def C = class (def r: double) implements S (
+    def d = fn (p: V): double -> (p.x * p.y - this.r)
+)
+def s: S = C(1.0)
+assert(s.d(V(2.0, 3.0)) == 5.0)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=C.d
+fn C.d (p:obj) -> double {nothrow unique}
+  (-:double (*:double (get-field var(p).x) (get-field var(p).y)) (get-this-field r))
+```
+
+```wat
+;; wat -O1,-O2 check module
+!contains thunk_
+contains _d_u0 (type
+count 2 (param $$thisObj (ref $Object))
+```
+
+## An escaping implementer keeps a boxing companion thunk (BIP025-D7, BIP061-I7)
+
+```babble
+def V = record (x: double, y: double) ()
+def S = interface (
+    def d: fn io (p: V): double
+)
+var last: V? = null
+def E = class () implements S (
+    def d = fn io (p: V): double -> (
+        last = p
+        p.x
+    )
+)
+def s: S = E()
+assert(s.d(V(2.0, 3.0)) == 2.0)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=E.d
+fn E.d (p:obj) -> double {io}
+  (set-name last var(p))
+  (get-field var(p).x)
+```
+
+```wat
+;; wat -O1,-O2 check module
+count 1 (func $thunk_
+contains call $C0_V$new
+contains func $thunk_C1_I0_d_u0
+```
+
+## Interface default methods fill itable slots without a thunk (BIP025-D7)
+
+```babble
+def G = interface (
+    def n: fn (): int
+    def twice = fn (): int -> (this.n() * 2)
+)
+def K = record (v: int) implements G (
+    def n = fn (): int -> (this.v)
+)
+def g: G = K(4)
+assert(g.twice() == 8)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=G.twice
+fn twice () -> int {pure}
+  (*:int (call-iface this.n) 2:int)
+```
+
+```wat
+;; wat -O1,-O2 check module
+!contains thunk_
+```
+
+## Matching default parameters need no adapting thunk (BIP025-D7)
+
+```babble
+def R = interface (
+    def f: fn (n: int, k: int = ...): int
+)
+def A = record (b: int) implements R (
+    def f = fn (n: int, k: int = 3): int -> (n * k + this.b)
+)
+def r: R = A(1)
+assert(r.f(2) + r.f(2, 5) == 18)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=A.f
+fn A.f (n:int, k:int=3:int) -> int {nothrow unique}
+  (+:int (*:int var(n) var(k)) (get-this-field b))
+```
+
+```wat
+;; wat -O1,-O2 check module
 !contains thunk_
 contains (param $$thisObj (ref $Object))
 ```
