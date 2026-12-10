@@ -726,3 +726,49 @@ println(g(5) + g("abc"))
 ```stdout
 13
 ```
+
+## Imported record method overload called with each alternative's argument
+
+The method is selected across the module boundary, so every backend must read `r.scale` as the
+whole overload set before picking an alternative (Wasm used to read a single alternative).
+
+```babble
+;; babble module=ov_rect.ba
+export def Rect = record (w: double) (
+    def scale = overload (
+        fn (k: double): Rect -> ( Rect(this.w * k) ),
+        fn (r: Rect): Rect -> ( Rect(this.w * r.w) ),
+        fn (s: string): Rect -> ( Rect(this.w + s.length()) )
+    )
+)
+```
+
+```babble
+def r = import("ov_rect.ba").Rect(3.0)
+assert(r.scale(2.0).w == 6.0)
+assert(r.scale(r).w == 9.0)
+assert(r.scale("ab").w == 5.0)
+```
+
+## Imported record method overload read as a value
+
+```babble
+;; babble module=ov_rect.ba
+export def Rect = record (w: double) (
+    def scale = overload (
+        fn (k: double): Rect -> ( Rect(this.w * k) ),
+        fn (s: string): Rect -> ( Rect(this.w + s.length()) )
+    )
+)
+```
+
+```babble
+def s = import("ov_rect.ba").Rect(1.0).scale
+println(s)
+assert(s(2.0).w == 2.0)
+assert(s("abc").w == 4.0)
+```
+
+```stdout
+overload (fn (k: double): Rect, fn (s: string): Rect)
+```
