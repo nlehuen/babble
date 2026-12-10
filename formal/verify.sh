@@ -50,7 +50,7 @@ fi
 #    translations the verified type checker must accept (--min-typed). The counts are ratchets:
 #    raise them when the core or the translation grows, never lower them.
 ./.lake/build/bin/babble-core --batest --min-pass 951 \
-    --featherweight --min-agree 796 --min-typed 542 ../babble-tests/src/test/batest
+    --featherweight --min-agree 803 --min-typed 543 ../babble-tests/src/test/batest
 
 echo "BabbleFormal Lean 4 verification passed with zero sorry and zero custom axioms."
 echo "Babble Core agrees with every .batest.md case it runs."
