@@ -389,6 +389,74 @@ fn A.f (n:int, k:int=3:int) -> int {nothrow unique}
 contains (param $$thisObj (ref $Object))
 ```
 
+## Statement-position ifs and blocks materialize no value (BIP025-D7)
+
+```babble
+def pick = fn (a: double, b: double, c: double): double -> (
+    var best: double = a
+    var n: int = 0
+    if b < best then (best = b; n = n + 1)
+    if c < best then (best = c; n = n + 1) else (n = n - 1)
+    best + n
+)
+assert(pick(3.0, 1.0, 2.0) == 1.0)
+assert(pick(3.0, 2.0, 1.0) == 3.0)
+```
+
+```hir
+;; hir -O0 fn=pick
+fn pick (a:double, b:double, c:double) -> double {nothrow unique}
+  (def best var(a))
+  (def n 0:int)
+  (if (<:bool var(b) var(best)) (box (block
+        (set best var(b))
+        (set n (+:int var(n) 1:int)))))
+  (if (<:bool var(c) var(best))
+    (block
+      (set best var(c))
+      (set n (+:int var(n) 1:int)))
+    (block (set n (-:int var(n) 1:int))))
+  (+:double var(best) (convert[double] var(n)))
+```
+
+```hir
+;; hir -O1 fn=pick
+fn pick (a:double, b:double, c:double) -> double {nothrow unique}
+  (def best var(a))
+  (def n 0:int)
+  (if (<:bool var(b) var(best)) (box (block
+        (set best var(b))
+        (set n (+:int var(n) 1:int)))))
+  (if (<:bool var(c) var(best))
+    (block
+      (set best var(c))
+      (set n (+:int var(n) 1:int)))
+    (set n (-:int var(n) 1:int)))
+  (+:double var(best) (convert[double] var(n)))
+```
+
+```hir
+;; hir -O2 fn=pick
+fn pick (a:double, b:double, c:double) -> double {nothrow unique}
+  (def best var(a))
+  (def n 0:int)
+  (if (<:bool var(b) var(a)) (box (block
+        (set best var(b))
+        (set n 1:int))))
+  (if (<:bool var(c) var(best))
+    (block
+      (set best var(c))
+      (set n (+:int var(n) 1:int)))
+    (set n (-:int var(n) 1:int)))
+  (+:double var(best) (convert[double] var(n)))
+```
+
+```wat
+;; wat -O1,-O2 check fn=pick
+!contains call $box_
+!contains if (result
+```
+
 ## Nothrow finally elides inner suppression handler (BIP025-D13, BIP028-D5)
 
 ```babble
