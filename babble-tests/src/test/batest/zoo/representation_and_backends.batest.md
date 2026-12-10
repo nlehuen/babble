@@ -195,7 +195,7 @@ def measure = fn (s: Shape): double -> (s.area())
 
 ```wat
 ;; wat -O2 fn=measure
-(func $M0_fn5_measure (type $t212) (param $s (ref null $Any)) (result f64)
+(func $M0_fn5_measure (type $t211) (param $s (ref null $Any)) (result f64)
     (local $v_$recurse (ref null $Any))
     (local $$devRecv (ref null $C0_Circle))
     local.get 0

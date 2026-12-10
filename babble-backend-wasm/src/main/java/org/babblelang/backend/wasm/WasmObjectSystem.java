@@ -1415,6 +1415,11 @@ public final class WasmObjectSystem {
                 .unreachable();
     }
 
+    /** See {@link WasmITableGen#exactSlotSig}. */
+    int exactSlotSig(ClassInfo ci, HirFunction fn) {
+        return itableGen.exactSlotSig(ci, fn);
+    }
+
     public WasmProgramLinker.FuncInfo findClassOrDefaultImpl(
             ClassInfo ci, IfaceInfo ii, String memberName) {
         return findClassOrDefaultImpl(ci, ii, memberName, -1, null);

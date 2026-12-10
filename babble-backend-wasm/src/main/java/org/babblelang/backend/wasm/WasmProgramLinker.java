@@ -120,6 +120,12 @@ public final class WasmProgramLinker {
         public WasmObjectSystem.IfaceInfo staticOwnerIface;
 
         /**
+         * The {@code $ITable_I} slot signature this class method is declared with, receiver erased
+         * to {@code (ref $Object)} and cast once on entry, or -1 ({@code BIP025-D7}).
+         */
+        public int erasedSlotSig = -1;
+
+        /**
          * The closure field holding the class or interface value of the evaluation whose static
          * block created this static method, or -1 (BIP032 round 19: a class expression evaluated
          * more than once has statics per evaluation).
@@ -1263,7 +1269,11 @@ public final class WasmProgramLinker {
             paramNames.add("$optMask");
         }
         List<WasmValType> results = List.of(ts.valTypeFor(fn.returnKind()));
-        int directSig = ts.internFuncType(params, results);
+        int erasedSig = ownerClass != null ? objects.exactSlotSig(ownerClass, fn) : -1;
+        int directSig = erasedSig >= 0 ? erasedSig : ts.internFuncType(params, results);
+        if (erasedSig >= 0) {
+            paramNames.set(0, "$thisObj");
+        }
 
         String fnLabel =
                 "M"
@@ -1342,6 +1352,7 @@ public final class WasmProgramLinker {
                         isIfaceDefault,
                         hasOptMask,
                         hasBoxedMissingOpt);
+        fi.erasedSlotSig = erasedSig;
         if (hasEnv && staticThisEnv) {
             fi.staticThisEnvField = 3 + capTypes.size() - 1;
         }
