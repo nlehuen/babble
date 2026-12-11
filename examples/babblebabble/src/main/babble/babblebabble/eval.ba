@@ -126,7 +126,7 @@ def compactSource = fn (text: string): string -> (
             if c == '\\' and i + 1 < text.length() then (
                 sb.append(string(text.charAt(i + 1)))
                 i += 1
-            ) else if c == quote! then (
+            ) else if c == quote then (
                 quote = null
             )
         ) else if c == '"' or c == '\'' then (

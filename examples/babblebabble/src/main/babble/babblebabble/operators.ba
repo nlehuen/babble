@@ -900,7 +900,7 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
     if ra == null or rb == null then (
         def mname = operatorMethodName(op)
         if a is vals.InstanceVal and mname != null then (
-            vals.runtimeError("No such member: " + mname!)
+            vals.runtimeError("No such member: " + mname)
         )
         vals.runtimeError("Not a number: " + describeVal(if ra == null then (a) else (b)))
     )

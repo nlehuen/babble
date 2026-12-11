@@ -243,11 +243,11 @@ def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): strin
         def resolved = resolveNamedType(t.name, env)
         def nm: string? = if resolved is vals.ClassVal then (resolved.name) else if resolved is vals.InterfaceVal then (resolved.name) else (null)
         if nm != null then (
-            def shown = nm! + (if t.nullMod == ast.NullMod.NULLABLE then ("?") else (""))
-            if resolved is vals.ClassVal and v is vals.InstanceVal and v.cls.name == nm! and v.cls.id != resolved.id then (
+            def shown = nm + (if t.nullMod == ast.NullMod.NULLABLE then ("?") else (""))
+            if resolved is vals.ClassVal and v is vals.InstanceVal and v.cls.name == nm and v.cls.id != resolved.id then (
                 def ep = if resolved.sourcePath != null then (resolved.sourcePath!) else ("<input>")
                 def gp = if v.cls.sourcePath != null then (v.cls.sourcePath!) else ("<input>")
-                return "Type error: expected " + shown + ", got " + got + " (expected " + ep + "#" + nm! + ", got " + gp + "#" + nm! + ")"
+                return "Type error: expected " + shown + ", got " + got + " (expected " + ep + "#" + nm + ", got " + gp + "#" + nm + ")"
             )
             return "Type error: expected " + shown + ", got " + got
         )
@@ -1140,7 +1140,7 @@ def staticDecl = fn (target: Val, name: string): ast.DefExpr? -> (
         ) else (null)
     ) else if target is vals.InterfaceVal then (target.expr.staticBody) else (null)
     if body == null then (return null)
-    for stmt in body!.exprs then (
+    for stmt in body.exprs then (
         if stmt is ast.DefExpr and stmt.name == name then (return stmt)
     )
     null

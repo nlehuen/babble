@@ -91,7 +91,7 @@ def AssertImpl = class () implements vals.NativeFn (
             return vals.TRUE_VAL
         )
         def at = hook.argText(0)
-        def prefix = if at != null then ("Expression " + at! + ": ") else ("")
+        def prefix = if at != null then ("Expression " + at + ": ") else ("")
         vals.runtimeError(prefix + "asserts don't rely on truth values, please make sure that the test has a boolean result")
     )
 )
@@ -137,13 +137,13 @@ def quoteRangeError = fn (gt: shared vals.GuestThrow, argText: string?): shared 
     def msg = ex.message
     if msg.startsWith("Cannot convert ") and (msg.endsWith(" to byte") or msg.endsWith(" to short") or
             msg.endsWith(" to int") or msg.endsWith(" to long") or msg.endsWith(" to float") or msg.endsWith(" to double")) then (
-        return vals.GuestThrow(vals.ExceptionVal("Not a number: " + argText!, ex.cause, ex.suppressed), gt.span, gt.sourcePath, gt.code, gt.frames)
+        return vals.GuestThrow(vals.ExceptionVal("Not a number: " + argText, ex.cause, ex.suppressed), gt.span, gt.sourcePath, gt.code, gt.frames)
     )
     if not msg.startsWith("Out of the ") then (return gt)
     def colon = msg.indexOf(" range: ")
     def eq = msg.indexOf(" = ", colon)
     if colon < 0 or eq < 0 then (return gt)
-    def quoted = msg.substring(0, colon + 8) + argText! + msg.substring(eq)
+    def quoted = msg.substring(0, colon + 8) + argText + msg.substring(eq)
     vals.GuestThrow(vals.ExceptionVal(quoted, ex.cause, ex.suppressed), gt.span, gt.sourcePath, gt.code, gt.frames)
 )
 
