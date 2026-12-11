@@ -2,7 +2,7 @@
 
 References: `BIP025` (core collections on WebAssembly), `BIP011` (`map`, `set`, `sortedmap`, `sortedset`).
 
-A `map` or `set` behaves like Java's `LinkedHashMap` / `LinkedHashSet`: a key is found when it `equals` a stored key, and iteration follows insertion order. On WebAssembly an insertion-ordered `map` or `set` of 8 or more entries looks keys up through a hash index while every key is `null`, a number, a string, a `bool` or a `char`, and scans its keys otherwise. Every case below grows its collection well past 8 entries, so each lookup goes through that index (or its fallback) on Wasm and through Java's own collections on the JVM, and all must agree.
+A `map` or `set` behaves like Java's `LinkedHashMap` / `LinkedHashSet`: a key is found when it `equals` a stored key, and iteration follows insertion order. Like Java's `HashMap`, a key keeps the hash it had when it was added. On WebAssembly an insertion-ordered `map` or `set` of 8 or more entries looks keys up through a hash index over those stored hashes, and a smaller one compares them in a scan; class instances and arrays, which `equals` only themselves, hash by identity. Every case below grows its collection well past 8 entries, so each lookup goes through that index (or its fallback) on Wasm and through Java's own collections on the JVM, and all must agree.
 
 ```babble
 ;; babble preamble
@@ -167,7 +167,7 @@ assert(m.get(P(3, 3)) == 3 and m.get(list(1, 2)) == 12 and m.get("s") == 0)
 assert(m.remove(P(0, 0)) == 0 and m.get(P(0, 0)) == null and m.get(P(9, 9)) == 9)
 ```
 
-## Keys are indexed again once the last record key is removed
+## Removing a record key keeps the other keys found
 
 ```babble
 def m = map of (any, int) ()
@@ -199,6 +199,51 @@ def a = array of int (2)
 m.put(a, 42)
 a.set(0, 7)
 assert(m.get(a) == 42 and m.get(array of int (2)) == null and m.size() == 11)
+```
+
+## Class instances are keys by identity
+
+```babble
+def C = class (def n: int) ()
+def cs = list of C ()
+for i in 0..<20 then (cs.add(C(i)))
+def m = map of (C, int) ()
+for c in cs then (m.put(c, c.n))
+for c in cs then (assert(m.get(c) == c.n))
+assert(m.get(C(3)) == null and m.size() == 20 and m.remove(cs.get(4)) == 4)
+assert(m.get(cs.get(5)) == 5 and m.get(cs.get(4)) == null)
+```
+
+## Enum constants are keys
+
+```babble
+def E = enum (def A; def B; def C)
+def m = map of (any, int) ()
+for i in 0..<10 then (m.put(i, i))
+m.put(E.A, 100)
+m.put(E.C, 102)
+assert(m.get(E.A) == 100 and m.get(E.B) == null and m.get(E.C) == 102)
+def s = set of E ()
+s.add(E.B)
+assert(s.contains(E.B) and not s.contains(E.A))
+```
+
+## A key changed after insertion is no longer found
+
+As in Java's `HashMap`, a key keeps the hash it had when added: a record key whose list changes afterwards is missed by a lookup with itself.
+
+```babble
+def R = record (xs: mut shared list of int) ()
+def xs = list of int (1)
+def r = R(xs)
+def small = map of (mut shared R, int) ()
+small.put(r, 1)
+def big = map of (mut shared R, int) ()
+for i in 0..<10 then (big.put(R(list of int (i, 0)), i))
+big.put(r, 1)
+xs.add(2)
+assert(small.get(r) == null and not small.containsKey(r))
+assert(big.get(r) == null and big.get(R(list of int (3, 0))) == 3)
 ```
 
 ## A set adds each element once and finds it by content

@@ -524,6 +524,7 @@ public final class WasmCoreEmitter {
                         .refAsNonNull()
                         .localGet(out)
                         .refAsNonNull()
+                        .i32Const(0)
                         .structNew(ts.refArrayType);
                 ctx.stackKind = PrimitiveKind.NONE;
                 return true;

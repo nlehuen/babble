@@ -1232,6 +1232,7 @@ public final class WasmArrayOpsGen {
                     .structGet(ts.arrayBaseType, 0)
                     .localGet(dst)
                     .refAsNonNull()
+                    .i32Const(0)
                     .structNew(wt)
                     .return_()
                     .end();
@@ -1258,7 +1259,7 @@ public final class WasmArrayOpsGen {
                 if (!WasmFuncEmitter.isProvenNonNegativeScalar(sizeExpr)) {
                     c.i32Const(line).call(fnCheckNegSize);
                 }
-                c.arrayNewDefault(backingType).structNew(wrapType);
+                c.arrayNewDefault(backingType).i32Const(0).structNew(wrapType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case OF -> {
@@ -1273,7 +1274,7 @@ public final class WasmArrayOpsGen {
                 for (int i = 0; i < n; i++) {
                     c.localGet(elemLocals[i]);
                 }
-                c.arrayNewFixed(backingType, n).structNew(wrapType);
+                c.arrayNewFixed(backingType, n).i32Const(0).structNew(wrapType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case FROM -> {
@@ -1320,7 +1321,7 @@ public final class WasmArrayOpsGen {
                         .arrayNewDefault(backingType)
                         .localSet(dst);
                 emitTypeDesc(fe, c, ek, ac.elementType());
-                c.localGet(dst).refAsNonNull().structNew(wrapType).localSet(dstWrap);
+                c.localGet(dst).refAsNonNull().i32Const(0).structNew(wrapType).localSet(dstWrap);
                 c.i32Const(0).localSet(idx);
                 ctx.pushBlock("arr_from_loop");
                 c.loop();
@@ -1474,7 +1475,7 @@ public final class WasmArrayOpsGen {
                 c.end().end().end().end();
                 c.localGet(len).arrayNewDefault(backingType).localSet(dst);
                 emitTypeDesc(fe, c, ek, ac.elementType());
-                c.localGet(dst).refAsNonNull().structNew(wrapType).localSet(dstWrap);
+                c.localGet(dst).refAsNonNull().i32Const(0).structNew(wrapType).localSet(dstWrap);
                 c.i32Const(0).localSet(idx);
                 ctx.pushBlock("arr_from_col_loop");
                 c.loop();
@@ -1727,7 +1728,11 @@ public final class WasmArrayOpsGen {
         int arrObj = ctx.newLocal("$afObj", WasmValType.ref(ts.arrayBaseType));
         c.localGet(listLocal).structGet(ts.listType, 1).localSet(len);
         emitTypeDesc(fe, c, ek, null);
-        c.localGet(len).arrayNewDefault(backingType).structNew(wrapType).localSet(arrObj);
+        c.localGet(len)
+                .arrayNewDefault(backingType)
+                .i32Const(0)
+                .structNew(wrapType)
+                .localSet(arrObj);
         c.i32Const(0).localSet(i);
         int brk = ctx.pushBlock("af_brk");
         c.block();

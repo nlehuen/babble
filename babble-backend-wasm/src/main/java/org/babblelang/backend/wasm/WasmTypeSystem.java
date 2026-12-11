@@ -77,6 +77,13 @@ public final class WasmTypeSystem {
     public final int opFnSigType;
     public final int vtableType;
     public final int objectType;
+
+    /**
+     * {@code $IdObject}: an {@code $Object} compared by reference, with a lazily assigned identity
+     * hash for map and set keys (BIP025).
+     */
+    public final int idObjectType;
+
     public final int classValType;
     public final int ifaceValType;
     public final int boundMethodType;
@@ -229,6 +236,7 @@ public final class WasmTypeSystem {
         this.opFnSigType = module.reserveTypeIndex();
         this.vtableType = module.reserveTypeIndex();
         this.objectType = module.reserveTypeIndex();
+        this.idObjectType = module.reserveTypeIndex();
         this.classValType = module.reserveTypeIndex();
         this.ifaceValType = module.reserveTypeIndex();
         this.boundMethodType = module.reserveTypeIndex();
@@ -504,6 +512,16 @@ public final class WasmTypeSystem {
                         new WasmTypeDef.StructType(List.of(field("vtable", refVTable, false)))));
         rec.add(
                 new WasmTypeDef.SubType(
+                        idObjectType,
+                        "IdObject",
+                        false,
+                        objectType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("vtable", refVTable, false),
+                                        field("ihash", WasmValType.I32, true)))));
+        rec.add(
+                new WasmTypeDef.SubType(
                         classValType,
                         "ClassVal",
                         false,
@@ -586,7 +604,9 @@ public final class WasmTypeSystem {
                                         field("sorted", WasmValType.I32, false),
                                         field("parentMap", WasmValType.refNull(mapType), true),
                                         // Hash index of an insertion-ordered set (BIP025)
-                                        field("index", WasmValType.refNull(i32ArrType), true)))));
+                                        field("index", WasmValType.refNull(i32ArrType), true),
+                                        // Hash of each key when it was added, as HashMap keeps
+                                        field("hashes", WasmValType.refNull(i32ArrType), true)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         entryType,
@@ -611,7 +631,9 @@ public final class WasmTypeSystem {
                                         field("size", WasmValType.I32, true),
                                         field("sorted", WasmValType.I32, false),
                                         // Hash index of an insertion-ordered map (BIP025)
-                                        field("index", WasmValType.refNull(i32ArrType), true)))));
+                                        field("index", WasmValType.refNull(i32ArrType), true),
+                                        // Hash of each key when it was put, as HashMap keeps
+                                        field("hashes", WasmValType.refNull(i32ArrType), true)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         collectionIterType,
@@ -760,7 +782,32 @@ public final class WasmTypeSystem {
                 new WasmTypeDef.StructType(
                         List.of(
                                 field("typeDesc", refTypeDesc, false),
-                                field("data", WasmValType.ref(arrTypeIdx), false))));
+                                field("data", WasmValType.ref(arrTypeIdx), false),
+                                // Identity hash for map and set keys, assigned lazily (BIP025)
+                                field("ihash", WasmValType.I32, true))));
+    }
+
+    /**
+     * Field of an array wrapper ({@code $IntArray}, ..., {@code $RefArray}) holding its identity
+     * hash.
+     */
+    public static final int ARRAY_IHASH_FIELD = 2;
+
+    /** Field of {@code $IdObject} holding its identity hash. */
+    public static final int OBJECT_IHASH_FIELD = 1;
+
+    /** Every array wrapper type, each a subtype of {@code $ArrayBase}. */
+    public List<Integer> arrayWrapperTypes() {
+        return List.of(
+                byteArrayType,
+                shortArrayType,
+                intArrayType,
+                longArrayType,
+                floatArrayType,
+                doubleArrayType,
+                boolArrayType,
+                charArrayType,
+                refArrayType);
     }
 
     public static WasmTypeDef.Field field(String name, WasmValType type, boolean mutable) {

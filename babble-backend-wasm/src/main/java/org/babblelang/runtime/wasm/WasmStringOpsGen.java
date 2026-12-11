@@ -1286,6 +1286,7 @@ public final class WasmStringOpsGen {
                 .refAsNonNull()
                 .localGet(arr)
                 .refAsNonNull()
+                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -1304,6 +1305,7 @@ public final class WasmStringOpsGen {
                 .refAsNonNull()
                 .localGet(arr)
                 .refAsNonNull()
+                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -1391,6 +1393,7 @@ public final class WasmStringOpsGen {
                 .refAsNonNull()
                 .localGet(arr)
                 .refAsNonNull()
+                .i32Const(0)
                 .structNew(ts.refArrayType)
                 .return_()
                 .end();
@@ -1533,6 +1536,7 @@ public final class WasmStringOpsGen {
                 .refAsNonNull()
                 .localGet(arr)
                 .refAsNonNull()
+                .i32Const(0)
                 .structNew(ts.refArrayType);
     }
 
@@ -1558,6 +1562,7 @@ public final class WasmStringOpsGen {
                 .refAsNonNull()
                 .localGet(dst)
                 .refAsNonNull()
+                .i32Const(0)
                 .structNew(ts.charArrayType);
     }
 }

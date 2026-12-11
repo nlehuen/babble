@@ -111,6 +111,10 @@ public final class WasmObjectSystem {
             return hasCapturingIfaces || perEval;
         }
 
+        // Extends $IdObject: struct.new takes an identity hash (0, assigned lazily) after the
+        // vtable (BIP025).
+        public boolean identityHashed;
+
         // $mdef: how many method defs the constructor has run (-1 if none, BIP032).
         public int mdefFieldIdx = -1;
         // Member index to 1-based method def order, for $mdef checks.
@@ -429,6 +433,12 @@ public final class WasmObjectSystem {
                 List<WasmTypeDef.Field> structFields = new ArrayList<>();
                 structFields.add(
                         WasmTypeSystem.field("vtable", WasmValType.ref(ts.vtableType), false));
+                // Instances compared by reference carry an identity hash for map and set keys
+                // (BIP025); records and enums hash their contents.
+                boolean identityHashed = !isRecord && !hc.isEnum();
+                if (identityHashed) {
+                    structFields.add(WasmTypeSystem.field("$ihash", WasmValType.I32, true));
+                }
 
                 int[] memberToField = new int[shape.memberCount()];
                 PrimitiveKind[] memberKinds = new PrimitiveKind[shape.memberCount()];
@@ -532,7 +542,7 @@ public final class WasmObjectSystem {
                                 structTypeIdx,
                                 cname,
                                 true,
-                                ts.objectType,
+                                identityHashed ? ts.idObjectType : ts.objectType,
                                 new WasmTypeDef.StructType(structFields)));
                 pending.add(
                         new PendingClass(
@@ -645,6 +655,7 @@ public final class WasmObjectSystem {
                         bits,
                         words);
         ci.perEval = !hc.isEnum() && !WasmConstructorEmitter.evaluatedOnce(m).contains(hc.id());
+        ci.identityHashed = !hc.shape().isValue() && !hc.isEnum();
         Integer mdef = pendingMdefFields.get(hc);
         if (mdef != null) {
             ci.mdefFieldIdx = mdef;
