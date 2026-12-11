@@ -42,16 +42,20 @@ public class BabbleBabbleParityTestCase {
                     "jailbreaks");
 
     /**
-     * Cases whose assertions specifically depend on static-type-driven dispatch or unannotated
-     * static type-inference widening rather than runtime values (tracked under {@code BIP035-D11} /
-     * optional {@code BIP035-P6} self-hosted static type checker).
+     * Cases whose assertions specifically depend on static-type-driven dispatch, unannotated static
+     * type-inference widening, or a run-time error worded from a static type (an array's element
+     * type, the operand type of {@code !}) rather than runtime values (tracked under {@code
+     * BIP035-D11} / optional {@code BIP035-P6} self-hosted static type checker).
      */
     private static final Set<String> STATIC_TYPE_ONLY_CASES =
             Set.of(
                     "functions/overload_sets.batest.md:Static dispatch picks by the expression's static type (Shape), not the runtime class (Circle)",
                     "functions/overload_sets.batest.md:Generic alternative T accepts the whole union statically without splitting",
                     "types/inference_and_widening.batest.md:Int to double widening on if and early return joins",
-                    "types/inference_and_widening.batest.md:Reassignment widening from null to int? and double?");
+                    "types/inference_and_widening.batest.md:Reassignment widening from null to int? and double?",
+                    "types/arrays.batest.md:Error: java.lang.ArrayStoreException: Square",
+                    "types/arrays.batest.md:Error: java.lang.ArrayStoreException: array of Square",
+                    "types/non_null_assertion.batest.md:Error: Type error: expected string, got null");
 
     private static BabbleScriptEngine newBbEngine() {
         BabbleScriptEngine engine =
@@ -169,13 +173,23 @@ public class BabbleBabbleParityTestCase {
                                 bf.cases());
             }
             for (BatestFile.BatestCase c : bf.cases()) {
-                if (!isPortablePositiveCase(rel, bf, c)) {
+                if (!isPortableCase(rel, bf, c)) {
                     skipped++;
                     continue;
                 }
                 BatestRunner.CaseOutcome ref =
                         BatestRunner.run(bf, c, BabbleScriptEngine.Mode.INTERPRET);
-                if (ref.kind() != BatestRunner.Kind.OK) {
+                // An error case is compared only when Java fails at run time: a type error comes
+                // from the static checker, which babblebabble does not have, and carries no
+                // Babble stack frames.
+                boolean runtimeError =
+                        c.expectedError() != null
+                                && ref.kind() == BatestRunner.Kind.USER_ERROR
+                                && c.expectedError().matches(ref.error())
+                                && !ref.frames().isEmpty();
+                if (c.expectedError() != null
+                        ? !runtimeError
+                        : ref.kind() != BatestRunner.Kind.OK) {
                     skipped++;
                     continue;
                 }
@@ -188,7 +202,12 @@ public class BabbleBabbleParityTestCase {
                     System.err.println(
                             "[SLOW " + ms + "ms] " + rel + ":" + c.line() + " (" + c.name() + ")");
                 }
-                if (bb.kind() != BatestRunner.Kind.OK || !ref.stdout().equals(bb.stdout())) {
+                boolean bbMatches =
+                        runtimeError
+                                ? bb.kind() == BatestRunner.Kind.USER_ERROR
+                                        && c.expectedError().matches(bb.error())
+                                : bb.kind() == BatestRunner.Kind.OK;
+                if (!bbMatches || !ref.stdout().equals(bb.stdout())) {
                     failures.add(
                             rel
                                     + ":"
@@ -200,7 +219,7 @@ public class BabbleBabbleParityTestCase {
                                     + " | bb="
                                     + (bb.kind() == BatestRunner.Kind.OK
                                             ? bb.stdout().replace("\n", "\\n")
-                                            : "ERR:" + bb.error()));
+                                            : bb.kind() + ":" + bb.error()));
                 }
             }
         }
@@ -226,10 +245,8 @@ public class BabbleBabbleParityTestCase {
                         + String.join("\n", failures.subList(0, Math.min(40, failures.size()))));
     }
 
-    private static boolean isPortablePositiveCase(
-            String rel, BatestFile bf, BatestFile.BatestCase c) {
-        if (c.expectedError() != null
-                || !c.irExpectations().isEmpty()
+    private static boolean isPortableCase(String rel, BatestFile bf, BatestFile.BatestCase c) {
+        if (!c.irExpectations().isEmpty()
                 || !c.jvmOnly().isEmpty()
                 || STATIC_TYPE_ONLY_CASES.contains(rel + ":" + c.name())) {
             return false;

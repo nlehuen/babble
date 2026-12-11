@@ -82,11 +82,17 @@ def AssertImpl = class () implements vals.NativeFn (
                 if args.size() == 2 and not (args.get(1) is vals.NullVal) then (
                     vals.runtimeError(ops.formatVal(args.get(1), hook))
                 )
-                vals.runtimeError("Assertion failed")
+                def at = hook.argText(0)
+                if at == null then (
+                    vals.runtimeError("Assertion failed")
+                )
+                vals.runtimeError("Assertion failed at line " + string(hook.callLine()) + ": " + at!)
             )
             return vals.TRUE_VAL
         )
-        vals.runtimeError("asserts don't rely on truth values, please make sure that the test has a boolean result")
+        def at = hook.argText(0)
+        def prefix = if at != null then ("Expression " + at! + ": ") else ("")
+        vals.runtimeError(prefix + "asserts don't rely on truth values, please make sure that the test has a boolean result")
     )
 )
 
@@ -123,12 +129,34 @@ def DiscardImpl = class () implements vals.NativeFn (
     )
 )
 
+;; The host's range error quotes babblebabble's own converting expression (`v.v = 300`): quote the
+;; caller's argument instead, as Java's runtime does (`Out of the byte range: n = 300`).
+def quoteRangeError = fn (gt: shared vals.GuestThrow, argText: string?): shared vals.GuestThrow -> (
+    def ex = gt.thrown
+    if argText == null or not (ex is vals.ExceptionVal) then (return gt)
+    def msg = ex.message
+    if msg.startsWith("Cannot convert ") and (msg.endsWith(" to byte") or msg.endsWith(" to short") or
+            msg.endsWith(" to int") or msg.endsWith(" to long") or msg.endsWith(" to float") or msg.endsWith(" to double")) then (
+        return vals.GuestThrow(vals.ExceptionVal("Not a number: " + argText!, ex.cause, ex.suppressed), gt.span, gt.sourcePath, gt.code, gt.frames)
+    )
+    if not msg.startsWith("Out of the ") then (return gt)
+    def colon = msg.indexOf(" range: ")
+    def eq = msg.indexOf(" = ", colon)
+    if colon < 0 or eq < 0 then (return gt)
+    def quoted = msg.substring(0, colon + 8) + argText! + msg.substring(eq)
+    vals.GuestThrow(vals.ExceptionVal(quoted, ex.cause, ex.suppressed), gt.span, gt.sourcePath, gt.code, gt.frames)
+)
+
 def ConvertImpl = class (private def target: string) implements vals.NativeFn (
     def call = fn io shared (args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
         if args.size() != 1 then (
             vals.runtimeError(this.target + "() takes 1 argument, " + string(args.size()) + " given")
         )
-        ops.convertScalar(this.target, args.get(0), hook)
+        try (
+            ops.convertScalar(this.target, args.get(0), hook)
+        ) catch gt: vals.GuestThrow then (
+            throw quoteRangeError(gt, hook.argText(0))
+        )
     )
 )
 

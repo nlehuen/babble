@@ -313,6 +313,8 @@ export def CallHook = interface (
     def evalExprIn: fn io (expr: shared ast.Expr, env: shared EnvRef): shared Val
     def evalExprNamed: fn io (expr: shared ast.Expr, env: shared EnvRef, nameHint: string?): shared Val
     def evalBlockIn: fn io (block: shared ast.BlockExpr, env: shared EnvRef): shared Val
+    def argText: fn io (i: int): string?
+    def callLine: fn io (): int
 )
 
 ;; --- Native / Sink / Module / Namespace / Type values ---

@@ -212,8 +212,47 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
         )
         return s
     )
+    if t is ast.IntersectionTypeAst then (
+        var s = ""
+        var i = 0
+        while i < t.members.size() then (
+            if i > 0 then (s = s + " & ")
+            s = s + typeDisplayName(t.members.get(i))
+            i += 1
+        )
+        return s
+    )
     if t is ast.FnTypeAst then (return "fn")
     "type"
+)
+
+;; How Java's `Types.check` names a value in a type error: classes and functions by their kind.
+def typeErrorDescribe = fn (v: Val): string -> (
+    if v is vals.ClassVal then (return "class " + v.name)
+    if v is vals.FnVal or v is vals.BoundMethodVal or v is vals.OverloadVal or v is vals.NativeVal or v is vals.AdaptedFnVal then (
+        return "function"
+    )
+    ops.describeVal(v)
+)
+
+;; A Babble class or interface is named without its module qualifier; two distinct types that share
+;; a name are told apart by their modules, as Java's runtime does.
+def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): string -> (
+    def got = typeErrorDescribe(v)
+    if t is ast.SimpleTypeAst and t.name.indexOf(".") >= 0 and not isKnownBuiltinTypeName(t.name) then (
+        def resolved = resolveNamedType(t.name, env)
+        def nm: string? = if resolved is vals.ClassVal then (resolved.name) else if resolved is vals.InterfaceVal then (resolved.name) else (null)
+        if nm != null then (
+            def shown = nm! + (if t.nullMod == ast.NullMod.NULLABLE then ("?") else (""))
+            if resolved is vals.ClassVal and v is vals.InstanceVal and v.cls.name == nm! and v.cls.id != resolved.id then (
+                def ep = if resolved.sourcePath != null then (resolved.sourcePath!) else ("<input>")
+                def gp = if v.cls.sourcePath != null then (v.cls.sourcePath!) else ("<input>")
+                return "Type error: expected " + shown + ", got " + got + " (expected " + ep + "#" + nm! + ", got " + gp + "#" + nm! + ")"
+            )
+            return "Type error: expected " + shown + ", got " + got
+        )
+    )
+    "Type error: expected " + typeDisplayName(t) + ", got " + got
 )
 
 def targetNumericRank = fn (t: ast.TypeAst): ops.NumericRank? -> (
@@ -239,7 +278,7 @@ export def castValue = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): s
     if tr != null and vr != null and vr < tr then (
         return ops.widenNumericToRank(v, tr)
     )
-    vals.runtimeError("Type error: expected " + typeDisplayName(t) + ", got " + ops.describeVal(v))
+    vals.runtimeError(castMismatch(v, t, env))
 )
 
 ;; --- BIP021 Argument Binding & Dynamic Overload Scoring ---
@@ -1046,7 +1085,7 @@ export def getInstanceMember = fn io (
         )
         return vals.BoundMethodVal(inst, m, inst.cls)
     )
-    vals.runtimeError("No such member: " + name + " on " + inst.cls.name)
+    vals.runtimeError("No such member: " + name)
 )
 
 export def setInstanceMember = fn io (
@@ -1061,22 +1100,78 @@ export def setInstanceMember = fn io (
         vals.runtimeError(name + " is private")
     )
     if not inst.cls.fieldIndex.containsKey(name) then (
-        vals.runtimeError("No such member: " + name + " on " + inst.cls.name)
+        if findClassMethod(inst.cls, name) != null then (
+            vals.runtimeError("Cannot assign method: " + name)
+        )
+        vals.runtimeError("No such member: " + name)
     )
     def idx = inst.cls.fieldIndex.get(name)!
     def fd = inst.cls.fieldDecls.get(idx)
+    ;; Only the class's own code may write a member its constructor has not reached yet.
+    def ownInit = inInit and isOwn
+    if fd.isVar and not ownInit and not vals.instIsFieldSet(inst, idx) then (
+        vals.runtimeError("Member used before definition: " + name)
+    )
     if not fd.isVar then (
-        if inInit and not vals.instIsFieldSet(inst, idx) then (
+        if ownInit and not vals.instIsFieldSet(inst, idx) then (
             vals.instSetField(inst, idx, v)
             return null
         )
-        vals.runtimeError("Cannot assign to immutable member: " + name)
+        if inst.cls.isRecord then (
+            vals.runtimeError("Value members are read-only: " + name)
+        )
+        vals.runtimeError("Cannot assign to def member: " + name)
     )
     ;; A value assigned to a typed member widens to its type, as at construction.
     def wv = if fd.typeAnn != null then (
         maybeWidenAnnotated(v, fd.typeAnn!, envMod.asEnv(inst.cls.closure))
     ) else (v)
     vals.instSetField(inst, idx, wv)
+    null
+)
+
+;; The `def` or `var` that declares static member `name` in `target`'s static block, if any.
+def staticDecl = fn (target: Val, name: string): ast.DefExpr? -> (
+    def body: ast.BlockExpr? = if target is vals.ClassVal then (
+        if target.expr != null then (
+            target.expr!.staticBody
+        ) else if target.enumExpr != null then (
+            target.enumExpr!.staticBody
+        ) else (null)
+    ) else if target is vals.InterfaceVal then (target.expr.staticBody) else (null)
+    if body == null then (return null)
+    for stmt in body!.exprs then (
+        if stmt is ast.DefExpr and stmt.name == name then (return stmt)
+    )
+    null
+)
+
+;; A static member that is declared but not yet in the static map has not been defined yet.
+def missingStatic = fn io (target: Val, name: string): shared Val -> (
+    if staticDecl(target, name) != null then (
+        vals.runtimeError("Member used before definition: " + name)
+    )
+    vals.runtimeError("No such member: " + name)
+)
+
+;; Java's order of static write checks: existence, method, `def`, then definition.
+def checkStaticWrite = fn io (target: Val, present: bool, mutable: bool, name: string): null -> (
+    def decl = staticDecl(target, name)
+    if not present and decl == null then (
+        vals.runtimeError("No such member: " + name)
+    )
+    if decl != null then (
+        def dv = decl.value
+        if not decl.isVar and dv != null and (dv is ast.FnExpr or dv is ast.OverloadExpr) then (
+            vals.runtimeError("Cannot assign method: " + name)
+        )
+    )
+    if not mutable then (
+        vals.runtimeError("Cannot assign to def member: " + name)
+    )
+    if not present then (
+        vals.runtimeError("Member used before definition: " + name)
+    )
     null
 )
 
@@ -1092,7 +1187,7 @@ export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
                 return ism.get(name)!
             )
         )
-        vals.runtimeError("No such static member: " + name + " on " + target.name)
+        missingStatic(target, name)
     )
     if target is vals.InterfaceVal then (
         def sm = vals.getStaticMap(target.staticId)
@@ -1105,7 +1200,7 @@ export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
                 return psm.get(name)!
             )
         )
-        vals.runtimeError("No such static member: " + name + " on " + target.name)
+        missingStatic(target, name)
     )
     vals.runtimeError("No such member: " + name)
 )
@@ -1113,23 +1208,13 @@ export def getStaticMember = fn io (target: Val, name: string): shared Val -> (
 export def setStaticMember = fn io (target: Val, name: string, v: shared Val): null -> (
     if target is vals.ClassVal then (
         def sm = vals.getStaticMap(target.staticId)
-        if not sm.containsKey(name) then (
-            vals.runtimeError("No such static member: " + name + " on " + target.name)
-        )
-        if not target.staticMut.contains(name) then (
-            vals.runtimeError("Cannot assign to immutable static member: " + name)
-        )
+        checkStaticWrite(target, sm.containsKey(name), target.staticMut.contains(name), name)
         sm.put(name, v)
         return null
     )
     if target is vals.InterfaceVal then (
         def sm = vals.getStaticMap(target.staticId)
-        if not sm.containsKey(name) then (
-            vals.runtimeError("No such static member: " + name + " on " + target.name)
-        )
-        if not target.staticMut.contains(name) then (
-            vals.runtimeError("Cannot assign to immutable static member: " + name)
-        )
+        checkStaticWrite(target, sm.containsKey(name), target.staticMut.contains(name), name)
         sm.put(name, v)
         return null
     )

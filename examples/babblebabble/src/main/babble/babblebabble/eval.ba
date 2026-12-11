@@ -6,6 +6,7 @@
 
 def tok = import("token.ba")
 def ast = import("ast.ba")
+def textMod = import("std/text")
 def parser = import("parser.ba")
 def vals = import("values.ba")
 def diag = import("diagnostic.ba")
@@ -55,7 +56,10 @@ def EvalRuntime = class (
     var currentTailSpans: (set of int)?,
     var currentTailFn: vals.FnVal?,
     var currentTailThis: Val?,
-    var rootEnv: Env
+    var rootEnv: Env,
+    var pendingNativeCall: ast.CallExpr?,
+    var nativeCall: ast.CallExpr?,
+    var nativePath: string?
 ) ()
 
 def runtimes: mut map of (int, mut EvalRuntime) = map()
@@ -85,6 +89,57 @@ export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook 
     def loadModule = fn io (spec: string): shared Val -> (
         loadModuleImpl(this.id, spec)
     )
+
+    def argText = fn io (i: int): string? -> (
+        nativeArgText(this.id, i)
+    )
+
+    def callLine = fn io (): int -> (
+        def rt = getRt(this.id)
+        if rt.nativeCall == null then (0) else (rt.nativeCall!.span.line)
+    )
+)
+
+;; The source text of argument `i` of the native call running now, without whitespace or comments,
+;; as Java's runtime quotes it in assertion and conversion errors; null for an indirect call.
+def nativeArgText = fn io (rtId: int, i: int): string? -> (
+    def rt = getRt(rtId)
+    if rt.nativeCall == null then (return null)
+    def call = rt.nativeCall!
+    if i >= call.args.size() then (return null)
+    def key = if rt.nativePath != null then (rt.nativePath!) else ("<input>")
+    if not rt.sourceTexts.containsKey(key) then (return null)
+    def src = rt.sourceTexts.get(key)!
+    def sp = call.args.get(i).value.span
+    if sp.start < 0 or sp.end > src.length() or sp.start >= sp.end then (return null)
+    compactSource(src.substring(sp.start, sp.end))
+)
+
+def compactSource = fn (text: string): string -> (
+    def sb = textMod.StringBuilder()
+    var i = 0
+    var quote: char? = null
+    while i < text.length() then (
+        def c = text.charAt(i)
+        if quote != null then (
+            sb.append(string(c))
+            if c == '\\' and i + 1 < text.length() then (
+                sb.append(string(text.charAt(i + 1)))
+                i += 1
+            ) else if c == quote! then (
+                quote = null
+            )
+        ) else if c == '"' or c == '\'' then (
+            quote = c
+            sb.append(string(c))
+        ) else if c == ';' and i + 1 < text.length() and text.charAt(i + 1) == ';' then (
+            while i < text.length() and text.charAt(i) != '\n' then (i += 1)
+        ) else if not (c == ' ' or c == '\t' or c == '\n' or c == '\r') then (
+            sb.append(string(c))
+        )
+        i += 1
+    )
+    sb.toString()
 )
 
 def getRt = fn io (id: int): mut shared EvalRuntime -> (
@@ -117,7 +172,10 @@ export def createEvaluator = fn io (
         null,
         null,
         null,
-        dummyRoot
+        dummyRoot,
+        null,
+        null,
+        null
     )
     runtimes.put(id, rt)
     def liveRt = getRt(id)
@@ -266,7 +324,7 @@ def loadModuleImpl = fn io (rtId: int, spec: string): shared Val -> (
     )
     def loadedOpt = rt.loader!.loadSource(spec, rt.currentPath)
     if loadedOpt == null then (
-        vals.runtimeError("Module not found: " + spec)
+        vals.runtimeError("Cannot import " + spec + ": no such module")
     )
     def loaded = loadedOpt!
     def resolved = loaded.resolvedPath
@@ -1004,7 +1062,7 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
         if name == "equals" or name == "hashCode" or name == "toString" or (name == "compareTo" and target.cls.isEnum) then (
             return BuiltinMethodVal(target, name)
         )
-        vals.runtimeError("No such member: " + name + " on " + target.cls.name)
+        vals.runtimeError("No such member: " + name)
     )
     if target is vals.ModuleVal then (
         def modEx = vals.moduleExports(target)
@@ -1154,6 +1212,9 @@ def evalCallExpr = fn io (rtId: int, call: shared ast.CallExpr, env: Env): share
         )
     )
 
+    if callee is vals.NativeVal then (
+        rt.pendingNativeCall = call
+    )
     invokeVal(rtId, callee, argVals, argNames)
 )
 
@@ -1191,7 +1252,19 @@ def invokeVal = fn io (rtId: int, callee: shared Val, args: shared list of Val, 
         return invokeVal(rtId, chosen, args, names)
     )
     if callee is vals.NativeVal then (
-        return callee.impl.call(args, names, hook)
+        def rt = getRt(rtId)
+        def site = rt.pendingNativeCall
+        rt.pendingNativeCall = null
+        def prevCall = rt.nativeCall
+        def prevPath = rt.nativePath
+        rt.nativeCall = site
+        rt.nativePath = rt.currentPath
+        try (
+            return callee.impl.call(args, names, hook)
+        ) finally (
+            rt.nativeCall = prevCall
+            rt.nativePath = prevPath
+        )
     )
     if callee is vals.CoreCtorVal then (
         return cols.constructCoreCollection(callee.collKind, args, names, hook)

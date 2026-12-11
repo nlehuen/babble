@@ -96,9 +96,9 @@ export def classifyRuntimeCode = fn (msg: string, isUncaughtThrow: bool): string
     if msg.startsWith("Null ") or msg.startsWith("Not a scope:") or msg.indexOf("null value") >= 0 or
         msg.indexOf("Unexpected null") >= 0 or msg.indexOf("Cannot unwrap null") >= 0 or
         msg.indexOf("on null") >= 0 or msg.endsWith(", got null") then (return "E0602")
-    if msg.startsWith("Type error:") or msg.indexOf("Cannot cast") >= 0 then (return "E0604")
+    if msg.startsWith("Type error:") or msg.indexOf("Cannot cast") >= 0 or msg.indexOf("ArrayStoreException") >= 0 then (return "E0604")
     if msg.indexOf("Index out of bounds") >= 0 or msg.indexOf("out of bounds") >= 0 or
-        msg.indexOf("Negative array size") >= 0 then (return "E0603")
+        msg.indexOf("Negative array size") >= 0 or msg.indexOf("NegativeArraySizeException") >= 0 then (return "E0603")
     if msg.indexOf("step cannot be 0") >= 0 or msg.indexOf("Range step") >= 0 or
         msg.indexOf("Not a number") >= 0 then (return "E0607")
     if msg.indexOf("Stack overflow") >= 0 then (return "E0610")
