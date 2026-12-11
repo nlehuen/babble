@@ -19,7 +19,7 @@ import org.babblelang.engine.BabbleScriptEngine;
 
 /**
  * What the two babblebabble engines ({@code interpreter-babble-jvm-o2} and {@code
- * interpreter-babble-wasm-o2}, {@code BIP067-P4}) share: the corpus, the cases they cannot judge
+ * interpreter-babble-wasm-o2}, {@code BIP067-I4}) share: the corpus, the cases they cannot judge
  * and why, and how an outcome becomes a record.
  *
  * <p>babblebabble has no static checker, so a case whose expected error the reference interpreter

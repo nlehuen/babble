@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The {@code interpreter-babble-wasm-o2} engine ({@code BIP067-P4}): every {@code .batest.md} case
+ * The {@code interpreter-babble-wasm-o2} engine ({@code BIP067-I4}): every {@code .batest.md} case
  * of the shard ({@code -Dbatest.shard=N/M}) run by the babblebabble playground compiled at {@code
  * -O2} to Wasm, in Node.js, recorded into {@code -Dbatest.record=<dir>} for {@code
  * BatestEngineGate}. Without {@code -Dbatest.record} it does nothing.
