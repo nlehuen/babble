@@ -19,8 +19,11 @@ def Early = class () (
     def b = this.later()
     def later = fn (): int -> ( 2 )
 )
-def r = try ( Early().a ) catch then ( 7 )
-assert(r == 7)
+Early()
+```
+
+```error
+Member used before definition: later
 ```
 
 ## Writing a def member
