@@ -169,6 +169,7 @@ def buildClassMeta = fn io (
     def fieldDecls = list of vals.FieldDecl ()
     def fieldIndex = map of (string, int) ()
     def methods = map of (string, Val) ()
+    def methodDefPos = map of (string, int) ()
     def privateMembers = set of string ()
     def inits = list of vals.InitDecl ()
     def bodyInits = list of vals.InitDecl ()
@@ -198,6 +199,9 @@ def buildClassMeta = fn io (
             )
             if not stmt.isVar and stmt.value != null and (stmt.value is ast.FnExpr or stmt.value is ast.OverloadExpr) then (
                 methodStmts.add(stmt)
+                if not methodDefPos.containsKey(stmt.name) then (
+                    methodDefPos.put(stmt.name, fieldDecls.size())
+                )
             ) else (
                 if fieldIndex.containsKey(stmt.name) then (
                     vals.runtimeErrorAt("Duplicate member: " + stmt.name, stmt.span, sourcePath)
@@ -245,6 +249,7 @@ def buildClassMeta = fn io (
         freeze(move(fieldDecls)),
         freeze(move(fieldIndex)),
         freeze(move(methods)),
+        freeze(move(methodDefPos)),
         freeze(move(privateMembers)),
         freeze(move(inits)),
         freeze(move(bodyInits)),
@@ -456,6 +461,7 @@ export def evalEnumExpr = fn io (
         freeze(move(fieldDecls)),
         freeze(move(fieldIndex)),
         freeze(move(methods)),
+        map(),
         freeze(move(privateMembers)),
         list(),
         list(),
@@ -570,6 +576,7 @@ def runFieldInitializers = fn io (
     var i = 0
     while i < cls.fieldDecls.size() then (
         def fd = cls.fieldDecls.get(i)
+        vals.instSetInitPos(inst, i)
         if not fd.fromHeader and not vals.instIsFieldSet(inst, i) and fd.initExpr != null then (
             var v = hook.evalExprIn(fd.initExpr!, initEnv)
             if fd.typeAnn != null then (
@@ -580,6 +587,7 @@ def runFieldInitializers = fn io (
         )
         i += 1
     )
+    vals.instSetInitPos(inst, i)
     null
 )
 

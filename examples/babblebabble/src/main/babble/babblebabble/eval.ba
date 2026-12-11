@@ -996,6 +996,9 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
         )
         def m = objs.findClassMethod(target.cls, name)
         if m != null then (
+            if not vals.instMethodDefined(target, name) then (
+                vals.runtimeError("Member used before definition: " + name)
+            )
             return vals.BoundMethodVal(target, m, target.cls)
         )
         if name == "equals" or name == "hashCode" or name == "toString" or (name == "compareTo" and target.cls.isEnum) then (

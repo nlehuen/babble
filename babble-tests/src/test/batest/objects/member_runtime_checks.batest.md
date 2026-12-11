@@ -10,6 +10,19 @@ def r = try ( Bad(); 0 ) catch then ( 7 )
 assert(r == 7)
 ```
 
+## A method used before its definition throws like a field
+
+```babble
+def Early = class () (
+    def first = fn (): int -> ( 1 )
+    def a = this.first()
+    def b = this.later()
+    def later = fn (): int -> ( 2 )
+)
+def r = try ( Early().a ) catch then ( 7 )
+assert(r == 7)
+```
+
 ## Writing a def member
 
 ```babble

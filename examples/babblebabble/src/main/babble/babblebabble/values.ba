@@ -513,6 +513,7 @@ export def ClassVal = class (
     def fieldDecls: list of FieldDecl,
     def fieldIndex: map of (string, int),
     def methods: map of (string, Val),
+    def methodDefPos: map of (string, int),
     def privateMembers: set of string,
     def inits: list of InitDecl,
     def bodyInits: list of InitDecl,
@@ -527,7 +528,8 @@ export def ClassVal = class (
 def InstBox = class (
     def fieldValues: mut list of Val,
     def fieldSet: mut list of bool,
-    var instEnv: EnvRef?
+    var instEnv: EnvRef?,
+    var initPos: int
 ) ()
 
 def instHeap: mut map of (int, mut InstBox) = map()
@@ -556,7 +558,7 @@ export def newMutableInstance = fn io (cls: shared ClassVal, count: int): shared
     )
     def id = nextInstId
     nextInstId += 1
-    instHeap.put(id, InstBox(fv, fs, null))
+    instHeap.put(id, InstBox(fv, fs, null, 0))
     InstanceVal(cls, id, list())
 )
 
@@ -587,6 +589,20 @@ export def instSetField = fn io (inst: InstanceVal, idx: int, v: shared Val): nu
     box.fieldValues.set(idx, v)
     box.fieldSet.set(idx, true)
     null
+)
+
+;; How many fields, in body order, the constructor has reached: the body's methods declared
+;; before field `initPos` are defined, the others are not yet (`Member used before definition`).
+export def instSetInitPos = fn io (inst: InstanceVal, pos: int): null -> (
+    if inst.mutId >= 0 then (
+        instHeap.get(inst.mutId)!.initPos = pos
+    )
+    null
+)
+
+export def instMethodDefined = fn io (inst: InstanceVal, name: string): bool -> (
+    if inst.mutId < 0 or not inst.cls.methodDefPos.containsKey(name) then (return true)
+    inst.cls.methodDefPos.get(name)! <= instHeap.get(inst.mutId)!.initPos
 )
 
 export def instFieldCount = fn io (inst: InstanceVal): int -> (
