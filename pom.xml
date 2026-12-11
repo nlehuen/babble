@@ -54,6 +54,7 @@
         <batest.minCombinedLinePct>90.0</batest.minCombinedLinePct>
         <batest.minCombinedBranchPct>90.0</batest.minCombinedBranchPct>
         <batest.updateCoverageFloors>false</batest.updateCoverageFloors>
+        <batest.outcomes>${project.build.directory}/batest-report</batest.outcomes>
         <batest.minDumpSizeForUsingPartialChecks>30</batest.minDumpSizeForUsingPartialChecks>
         <batest.includes>**/BatestTestCase.java</batest.includes>
         <maven.test.redirectTestOutputToFile>true</maven.test.redirectTestOutputToFile>
