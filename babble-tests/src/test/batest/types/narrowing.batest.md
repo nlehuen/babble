@@ -14,6 +14,7 @@ def Both = class () implements I1, I2, java.lang.Runnable (
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error; expects front-end warnings
 interpreter-lean: unsupported: Java interfaces; expects a front-end error
 ```
 

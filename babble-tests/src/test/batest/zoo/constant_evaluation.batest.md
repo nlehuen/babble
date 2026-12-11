@@ -30,6 +30,7 @@ def msg = "hello, babble"
 Exhibit [Z1.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.2) of BIP045.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def bad = fn (x: int): int -> (
     (x + 1) // 0
 )
@@ -53,6 +54,7 @@ def bad = fn (x: int): int -> (
 Exhibit [Z1.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.3) of BIP045.
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def hyp = java.lang.Math.sqrt(9.0) + java.lang.Math.abs(-4.0)
 def trimmed = "  babble  ".trim()
@@ -189,6 +191,7 @@ def classify = fn (x: int): string -> (
 Exhibit [Z1.9](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.9) of BIP045.
 
 ```babble
+;; skip babblebabble: uses Java classes
 def sumSafe = fn (n: int, x: int): int -> (
     if x == 1 then (
         5 * n

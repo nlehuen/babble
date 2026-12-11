@@ -56,7 +56,10 @@ final class BabbleBabbleEngines {
     /** One case of the corpus. */
     record Entry(String relativePath, BatestFile file, BatestFile.BatestCase testCase) {}
 
-    /** The corpus cases of {@code -Dbatest.shard} (all of them by default), in file order. */
+    /**
+     * The corpus cases of {@code -Dbatest.shard} (all of them by default) in files matching one of
+     * the comma-separated {@code -Dbatest.filter} patterns, in file order.
+     */
     static List<Entry> corpus() throws IOException {
         BatestShard shard = BatestShard.parse(System.getProperty("batest.shard", ""));
         String filter = System.getProperty("batest.filter", "");
@@ -71,7 +74,7 @@ final class BabbleBabbleEngines {
         List<Entry> entries = new ArrayList<>();
         for (Path p : files) {
             String rel = BATEST_ROOT.relativize(p).toString().replace('\\', '/');
-            if (!filter.isEmpty() && !rel.contains(filter)) {
+            if (!filter.isEmpty() && Stream.of(filter.split(",")).noneMatch(rel::contains)) {
                 continue;
             }
             BatestFile bf = BatestParser.parse(p, rel);
@@ -109,7 +112,17 @@ final class BabbleBabbleEngines {
             return "expects front-end warnings";
         }
         String token = nonPortableToken(entry);
-        return token == null ? null : "not portable: " + token;
+        return token == null ? null : nonPortableReason(token);
+    }
+
+    /** The skip reason of a case whose sources contain {@code token} ({@link #NON_PORTABLE}). */
+    static String nonPortableReason(String token) {
+        return switch (token) {
+            case "java.", "javax." -> "uses Java classes";
+            case "org.babblelang." -> "uses Babble's own Java classes";
+            case "axiom wasm." -> "declares Wasm axioms";
+            default -> "imports " + token;
+        };
     }
 
     private static String nonPortableToken(Entry entry) {

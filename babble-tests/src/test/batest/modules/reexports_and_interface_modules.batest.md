@@ -79,6 +79,7 @@ assert(A().area() + B().area() == 3.0 and A().kind() == "shape")
 ## Unexported interface cannot be implemented
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def re = import("reexport.ba")
 def C = class () implements re.HiddenI ( def f = fn (): int -> ( 1 ) )
 ```
@@ -90,6 +91,7 @@ implements needs a statically known interface
 ## Unexported module cannot provide interface for implements
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def re = import("reexport.ba")
 def C = class () implements re.secretMod.Shape ( def area = fn (): double -> ( 1.0 ) )
 ```
@@ -101,6 +103,7 @@ implements needs a statically known interface
 ## Non-module reassigned export cannot provide interface for implements
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def re = import("reexport.ba")
 def C = class () implements re.mutableVal.Shape ()
 ```
@@ -112,6 +115,7 @@ implements needs a statically known interface
 ## Implementing an interface from a module still in an import cycle fails statically
 
 ```babble
+;; skip babblebabble: expects a front-end error
 import("cyc_iface_a.ba")
 ```
 
@@ -132,6 +136,7 @@ assert(re.ov(6) == 7 and re.ov("abc") == 3 and re.twoLocals() == 3)
 ## Diamond transitive module dependencies and hierarchy lookup
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def re = import("reexport.ba")
 def dr = import("diamond_r.ba")
 def Box = class () implements dr.rightShape ( def area = fn (): double -> ( 4.0 ) )
@@ -154,6 +159,7 @@ assert(pureUse(4) == 12)
 ## Cross-module higher-order effect specialization rejects io callback in pure caller
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def h = import("hof_calling.ba")
 def bad = fn (n: int): int -> ( h.apply(n, fn io (v: int): int -> ( println(v); v )) )
 ```

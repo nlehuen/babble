@@ -29,6 +29,7 @@ def apply1 = fn calling f (f: fn (int): int, x: int): int -> ( f(x) )
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: unsupported: 'list'; expects a front-end error; virtual modules; regex expectation
 ```
 

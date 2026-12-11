@@ -16,6 +16,7 @@ def apply of (A, B) = fn (x: A, f: fn (a: A): B): B -> ( f(x) )
 ## Case 1
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.ArrayList
 def xs: mut shared java.util.ArrayList of string = java.util.ArrayList()
@@ -27,6 +28,7 @@ assert(java.util.List.copyOf(xs).size() == 3)
 ## Case 2
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.ArrayList
 def xs: mut shared java.util.ArrayList of string = java.util.ArrayList()
@@ -41,7 +43,7 @@ assert(xs.get(0) == "a" and xs.get(2) == "bbb")
 ## Error: Type error: type argument Bad does not satisfy bound T of java.util....
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = class () ()
 def xs: java.util.List of Bad = java.util.List.of(Bad())
 java.util.Collections.max(xs)
@@ -54,7 +56,7 @@ Type error: type argument Bad does not satisfy bound T of java.util.Collections.
 ## Error: Type error: type argument java.awt.Point does not satisfy bound T of...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def ptList: java.util.List of java.awt.Point = java.util.Collections.singletonList(java.awt.Point(1, 2))
 java.util.Collections.max(ptList)
 ```
@@ -66,6 +68,7 @@ Type error: type argument java.awt.Point does not satisfy bound T of java.util.C
 ## Case 5
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.ArrayList
 def intList: mut shared java.util.ArrayList of java.lang.Integer = java.util.ArrayList()
@@ -79,6 +82,7 @@ assert(java.util.Collections.max(intList) == 7 and not it.hasNext() and lst.size
 ## Case 6
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.EnumMap
 def em: java.util.EnumMap of (java.nio.file.AccessMode, int) = java.util.EnumMap(java.util.Collections.singletonMap(java.nio.file.AccessMode.READ, 5))
@@ -88,6 +92,7 @@ assert(em.get(java.nio.file.AccessMode.READ) == 5)
 ## Case 7
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.EnumSet.of
 def modes: java.util.EnumSet of java.nio.file.AccessMode = java.util.EnumSet.of(java.nio.file.AccessMode.READ)
@@ -97,7 +102,7 @@ assert(modes.size() == 1)
 ## Error: Type error: type argument any does not satisfy bound E of java.util....
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def badObjEnum: (java.util.EnumSet of java.lang.Object)? = null
 ```
 
@@ -108,7 +113,7 @@ Type error: type argument any does not satisfy bound E of java.util.EnumSet
 ## Error: Type error: type argument string does not satisfy bound E of java.ut...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def badEnum: (java.util.EnumSet of java.lang.String)? = null
 ```
 
@@ -119,6 +124,7 @@ Type error: type argument string does not satisfy bound E of java.util.EnumSet
 ## Case 10
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Collections.emptyIterator
 def sub = java.util.List.of(10, 20, 30).subList(1, 3)
@@ -130,6 +136,7 @@ assert(sub.get(0) == 20 and not emptyIt.hasNext() and setView.contains("hi"))
 ## Case 11
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.regex.Pattern.split
 def parts = java.util.regex.Pattern.compile(",").split("a,b,c")
@@ -141,6 +148,7 @@ assert(takeArr(asList) == 3 and parts.size() == 3)
 ## Case 12
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'is'
 ;; skip wasm: not portable: java.util.ArrayList
 def listCtor = java.util.ArrayList(java.util.List.of(4, 5))
@@ -154,7 +162,7 @@ assert(cDyn is java.lang.Appendable and not (rev is java.lang.Comparable))
 ## Error: Type error: expected list(string), got java.util.ArrayList(int)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def badList: java.util.List of string = java.util.ArrayList(java.util.List.of(1, 2))
 ```
 
@@ -165,6 +173,7 @@ Type error: expected list(string), got java.util.ArrayList(int)
 ## Case 14
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.stream.Stream.toList
 def toAny of T = fn (x: T): any? -> (
@@ -187,6 +196,7 @@ assert(b1.v == 7 and unwrap(b2).v == 9)
 ## Case 16
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.function.Function
 def fSam: mut shared java.util.function.Function of (int, int) = id
@@ -199,6 +209,7 @@ assert(opt.orElse(0) == 5 and emptyL.size() == 0)
 ## Case 17
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def wrapOpt of T = fn (x: T?): T? -> ( x )
 def firstElem of T = fn (xs: java.util.List of T): T? -> ( if xs.isEmpty() then ( null ) else ( xs.get(0) ) )
@@ -210,6 +221,7 @@ assert(wrapOpt(1) == 1 and firstElem(java.util.List.of("k")) == "k")
 ## Case 18
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Collections.singletonList
 def first of T = fn (xs: java.util.List of T): T? -> ( xs.get(0) )
@@ -228,6 +240,7 @@ assert(unwrap(Box(3)) == 3 and id(u) == 7 and apply(5, fn (n: int): int -> ( n +
 ## Case 20
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Optional.map
 def runSam of T = fn io (f: mut shared java.util.function.Function of (T, int), x: shared T): int? -> ( f.apply(x) )
@@ -248,6 +261,7 @@ assert(dWid == 1.0)
 ## Case 22
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Objects.requireNonNullElse
 def r = java.util.Objects.requireNonNullElse(1, 2.5)
@@ -257,7 +271,7 @@ assert(r == 1.0)
 ## Error: Missing type: cannot infer type arguments for uninf
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def uninf of T = fn (): T? -> ( null )
 uninf()
 ```
@@ -269,7 +283,7 @@ Missing type: cannot infer type arguments for uninf
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def b: Box of (int, string)? = null
 ```
 
@@ -280,7 +294,7 @@ Wrong number of type arguments: expected 1, got 2
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def badJava: java.util.ArrayList of (int, string)? = null
 ```
 
@@ -291,7 +305,7 @@ Wrong number of type arguments: expected 1, got 2
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Plain = class () ()
 def x: Plain of int = Plain()
 ```
@@ -303,7 +317,7 @@ Wrong number of type arguments: expected 0, got 1
 ## Error: Wrong number of type arguments: expected 0, got 1 (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad: int of int = 1
 ```
 

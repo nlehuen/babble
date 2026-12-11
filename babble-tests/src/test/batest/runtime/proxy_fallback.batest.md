@@ -19,6 +19,7 @@ def makeP17 = fn io () -> ( Demo.Arity17Sam(fn (a, b, c, d, e, f, g, h, i, j, k,
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: unsupported: 'axiom'; expects a front-end error
 wasm: not portable: Java package import: org.babblelang.tests
 ```

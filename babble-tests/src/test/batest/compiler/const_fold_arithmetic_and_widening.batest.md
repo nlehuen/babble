@@ -16,6 +16,7 @@ interpreter-lean: unsupported: float literal; unsupported: char literal; unsuppo
 ## Case 1
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (): bool -> (
     def b1 = true; def b2 = false
     ((b1 == b2) or (b1 != b2)) and (b1 == b1) and not (b1 != b1) and

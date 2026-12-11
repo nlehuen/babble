@@ -137,6 +137,7 @@ top-level:
 ## Widening assignments on Java int field
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
@@ -266,6 +267,7 @@ fn go () -> obj {io}
 ## Java long/float arg lowering, paren-wrapped static chain, and static field on non-pure Java receiver
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Long.sum
 def mkSt = fn io (): java.io.StreamTokenizer -> ( java.io.StreamTokenizer(java.io.StringReader("hi")) )

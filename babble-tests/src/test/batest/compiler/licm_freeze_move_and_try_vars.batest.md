@@ -12,6 +12,7 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## HirLicmPass: DirectThisMethodCall on mutable/frozen class and non-pure-static Math.sin
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'double'
 ;; skip wasm: not portable: java.*
 def PC = class (def x: int) (def pm = fn nothrow (k: int): int -> (try (k + 2) finally ()))
@@ -119,6 +120,7 @@ fn run (n:int, vi:obj, fvi:obj, pr:obj) -> int {nothrow unique}
 ## HirLicmPass and HirPurity: Move, Freeze, and widened transparent Block inside while
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def bm = fn (s: list of int): int -> (return s.size(); 0)
 def bf = fn nothrow (s: shared array of int): int -> (return s.size(); 0)
@@ -200,6 +202,7 @@ fn run (n:int, x:int) -> double {pure unique}
 ## HirLicmPass and HirPurity: unchecked As (x as any?) hoisted out of while
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
 def bigAny = fn nothrow (v: any?): int -> (if same(v, null) then (return 0); 1)
 def run = fn (n: int, x: int): int -> (
@@ -256,6 +259,7 @@ fn run (n:int, x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: try with named/unnamed catch and finally defs inside while
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip verifier-lean: outside the fragment: the name java as a value
 ;; skip compiler-wasm-o0, compiler-wasm-o1: not portable: java.lang.ArithmeticException
 def run = fn (n: int): int -> (

@@ -10,6 +10,7 @@ interpreter-lean: stuck: Type error: cannot throw object; stuck: No such name: j
 ## Try/catch/finally lowering with Babble record, Java exception, and pinned local
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip wasm: not portable: java.lang.Error
 def E = record (m: string) ()
 def handle = fn (k: int): int -> (
@@ -91,6 +92,7 @@ fn handle (k:int) -> int {pure unique}
 ## Try-finally abnormal unwind with addSuppressed
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip wasm: not portable: java.lang.RuntimeException
 def supTest = fn volatile (): int -> (
     var n = 0

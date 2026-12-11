@@ -18,7 +18,7 @@ assert(y == 25)
 ## Error: No such name: inner
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def y = (
     def inner = 42
     inner
@@ -33,7 +33,7 @@ No such name: inner
 ## Error: Name already defined: x
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = 1
 def x = 2
 ```
@@ -120,7 +120,7 @@ assert(f(b: 4) == 5 and g(1, null) == 2)
 ## Function type rejects two variadic parameters
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f: fn (a: int..., b: int...): int = fn (a: int): int -> ( a )
 ```
 
@@ -131,7 +131,7 @@ More than one variadic parameter: b
 ## Function type rejects variadic parameter with keyword-only separator
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f: fn (..., a: int...): int = fn (a: int): int -> ( a )
 ```
 
@@ -142,7 +142,7 @@ More than one variadic parameter: a
 ## Function type rejects variadic parameter with default
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f: fn (a: int... = ...): int = fn (a: int): int -> ( a )
 ```
 
@@ -153,7 +153,7 @@ Variadic parameter with a default: a
 ## Function type rejects required parameter after optional positional parameter
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f: fn (a: int = ..., b: int): int = fn (a: int, b: int): int -> ( a + b )
 ```
 
@@ -164,7 +164,7 @@ Required parameter after an optional one: b
 ## Axiom declaration inside a while test is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 while axiom java.lang.Math.abs: fn pure then ( () )
 ```
 
@@ -175,7 +175,7 @@ Axiom declaration in a while test
 ## Assignment to a literal expression is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 1 = 2
 ```
 
@@ -186,7 +186,7 @@ Cannot assign to expression
 ## Assignment through safe navigation is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class (def x: int) ()
 def c: C? = C(1)
 c?.x = 2
@@ -221,7 +221,7 @@ assert(import("nowhere.ba") == "local:nowhere.ba")
 ## Unannotated function called then escaping wakes parameter readers and requires annotation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x) -> ( x + 1 )
 def a = f(1)
 def g = f
@@ -234,7 +234,7 @@ Missing type: x
 ## Unannotated function using recurse as value requires parameter annotation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x) -> ( def self = recurse; x + 1 )
 f(1)
 ```

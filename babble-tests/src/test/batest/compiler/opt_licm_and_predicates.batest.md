@@ -7,6 +7,7 @@ predicate reordering and negative narrowing-safety tests).
 ## LICM hoists loop-invariant frozen record read and pure arithmetic out of while loop
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Math.cos
 def Scale = record (k: double) ()
@@ -184,6 +185,7 @@ fn guardedLoop (flag:bool, s:obj, n:int) -> int {nothrow unique}
 ## PredicateReorder moves cheap scalar test ahead of expensive pure call
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Math.sin
 def expensive = fn nothrow (x: double): bool -> (
@@ -244,6 +246,7 @@ fn keepGuard (s:obj, limit:int) -> int {nothrow unique}
 ## PredicateReorder moves cheap scalar test ahead of expensive pure call in short-circuit or
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Math.sin
 def slowOr = fn nothrow (x: double): bool -> (

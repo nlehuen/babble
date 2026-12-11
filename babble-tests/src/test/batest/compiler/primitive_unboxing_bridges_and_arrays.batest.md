@@ -195,6 +195,7 @@ class C
 ## Java bridge primitive and reference arguments widened into nullable numeric Babble params
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: Java package import: java.util.function
 def f = import("java.util.function")

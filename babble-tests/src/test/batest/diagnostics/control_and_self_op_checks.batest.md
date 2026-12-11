@@ -5,7 +5,7 @@ References: `BIP066-I3`, `E0314` (`DeadException`), `W0013` (`SelfAssignment`, `
 ## Unthrown Java exception constructor in statement position reports E0314
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: int): int -> (
     if x < 0 then (java.lang.IllegalArgumentException("neg"))
     x
@@ -20,7 +20,7 @@ Dead exception: constructed java.lang.IllegalArgumentException is never thrown o
 ## Unthrown built-in Babble exception in statement position reports E0314
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = fn (x: int): int -> (
     if x < 0 then (exception("bad"))
     x
@@ -47,6 +47,7 @@ assert(mk("ok").getMessage() == "ok")
 ## Local, Babble field, and Java field self-assignments emit W0013
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.awt.Point
 def Box = class (var v: int) (
@@ -73,6 +74,7 @@ Warning: Self-assignment to field 'x' has no effect
 ## Self-comparisons and identity binary/boolean operations emit W0013
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def check = fn (x: int, flag: bool): int -> (
     def c1 = if (x == x) and (flag or flag) then (1) else (0)
     def c2 = (x - x) + (x ^ x) + (x & x) + (x | x)
@@ -95,6 +97,7 @@ Warning: Identical operands on '|' ('x')
 `d - d` and `d / d` are `NaN` rather than `0` and `1` when `d` is infinite or `NaN`, and `d / d` also when `d` is `0`. `n / n` on an `int` is `1.0` unless `n` is `0`, so it still warns.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: float literal
 def nanOps = fn (d: double, f: float, n: int): bool -> (
     def z = d - d
@@ -123,6 +126,7 @@ assert(next() != next() and literally (7 - 7) == 0)
 ## Duplicate if/else branches and duplicate adjacent match arms emit W0014
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def classify = fn (c: bool, n: int): int -> (
     def a = if c then (n * 2 + 1) else (n * 2 + 1)
@@ -143,6 +147,7 @@ Warning: Duplicate adjacent match arms: body is identical to previous arm (combi
 ## Unreachable statements after return, throw, and diverging if/else emit W0015
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (c: bool): int -> (
     if c then (return 1) else (return 2)
     42
@@ -157,6 +162,7 @@ Warning: Unreachable statement after diverging control flow
 ## Empty catch block warns W0015 while documented comment inside catch opts out
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def run = fn (x: int): int -> (
     try (discard(10 // x)) catch _ then ()
     try (discard(10 // x)) catch _ then (
@@ -174,6 +180,7 @@ Warning: Empty 'catch' block silently swallows exceptions
 ## Uncaught throw nested inside match, while, and local decl in finally emits W0015
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def f1 = fn (n: int): int -> (
     try (n) finally (
@@ -196,6 +203,7 @@ Warning: Throwing an exception from a 'finally' block discards any active except
 ## Structural duplicate branch equivalence across blocks, local bindings, fields, and nested ifs emits W0014
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def Pt = record (x: int, y: int) ()
 def dup = fn (c: bool, p: Pt): int -> (
     if c then (
@@ -216,6 +224,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Uncaught throw inside finally emits W0015 while caught throw inside finally stays clean
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def okFinally = fn (): int -> (
     try (1) finally (
         try (throw exception("inner")) catch _ then (
@@ -238,6 +247,7 @@ Warning: Throwing an exception from a 'finally' block discards any active except
 ## Duplicate branches across method calls, collections, and mutations emit W0014
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def Tag = enum (def A; def B)
 def Box = class (var v: int) (
@@ -256,6 +266,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Duplicate branches across casts, non-null assertions, and Java calls emit W0014
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
 def dup = fn (c: bool, x: any, opt: int?): int -> (
     if c then ((x as int) + opt! + java.lang.Math.abs(-2)) else ((x as int) + opt! + java.lang.Math.abs(-2))
@@ -270,6 +281,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Duplicate branches across break, continue, unary, and logic operations emit W0014
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def loopDup = fn (c: bool, f: bool): int -> (
     var acc = 0
     for i in 0..<3 then (
@@ -291,6 +303,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Duplicate branches across return and throw jumps emit W0014
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def jumpDup = fn (c: bool, n: int): int -> (
     def err = exception("e")
     if n < 0 then (if c then (throw err) else (throw err))
@@ -307,6 +320,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Pure self-comparisons across fields, Java fields, and unary ops emit W0013
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.awt.Point
 def C = class (def a: int) (
@@ -328,6 +342,7 @@ Warning: Self-comparison using '==' ('notb')
 ## Uncaught throw nested inside for, assign, field write, and literally in finally emits W0015
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def Holder = class (var f: int) ()
 def f = fn (xs: list of int): int -> (
@@ -349,6 +364,7 @@ Warning: Throwing an exception from a 'finally' block discards any active except
 ## Java field self-assignment, duplicate TypeTest and JavaFieldRead branches, and union or Number NaN self-comparisons
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 ;; skip wasm: not portable: java.awt.Point
 def chk = fn io (p: mut java.awt.Point, raw: any, u: int | double, num: java.lang.Number, c: bool): int -> (
@@ -370,6 +386,7 @@ Warning: Duplicate if/else branches: 'then' and 'else' have identical bodies
 ## Uncaught throws nested inside catchless try and match arm inside finally emit W0015
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'match'
 def ct = fn (c: bool, n: int): int -> (
     def t1 = try (1) finally (if not c then (try (throw exception("i")) finally ()))

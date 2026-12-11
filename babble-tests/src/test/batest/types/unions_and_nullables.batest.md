@@ -36,7 +36,7 @@ assert(maybe == null)
 ## Error: Type error: expected int, got null
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x: int = null
 ```
 
@@ -47,7 +47,7 @@ Type error: expected int, got null
 ## Error: Not a scope: c
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class (def x: int) ()
 def c: C? = null
 print(c.x)
@@ -70,6 +70,7 @@ assert(x == null)
 ## T? is T | null, so null matches `is T?` and `as T?` for any T, but not `is T`
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def Disk = class () ( def r = 1 )
 def d: Disk? = null
@@ -99,7 +100,7 @@ Type error: expected Named, got null
 ## `int?` and `string` share no value, so the cast is rejected statically
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def i: int? = null
 def s = i as string
 ```

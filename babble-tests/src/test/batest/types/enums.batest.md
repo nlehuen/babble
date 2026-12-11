@@ -369,7 +369,7 @@ true
 ## Compile-time diagnostic: non-exhaustive `match`
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Color = enum ( def RED; def GREEN; def BLUE )
 def f = fn (c: Color): int -> (
     match c
@@ -385,7 +385,7 @@ Non-exhaustive match: missing Color.BLUE
 ## Compile-time diagnostic: `float` / `double` backing type rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of double ( def A = 1.0 )
 ```
 
@@ -396,7 +396,7 @@ Enum backing type cannot be float or double: double
 ## Compile-time diagnostic: cross-integral duplicate literal
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int | long (
     def A = 1
     def B = 1L
@@ -410,7 +410,7 @@ Duplicate enum value: 1 (already used by A). To define an alias, write 'def B = 
 ## Compile-time diagnostic: capture rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def make = fn (x: int) -> (
     def E = enum of int ( def A = x )
     E
@@ -499,6 +499,7 @@ assert((D.C..D.A).isEmpty() and (D.B..<D.B).isEmpty())
 ## Java interface implementation on an enum
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def Op = enum of int implements java.util.function.IntUnaryOperator (
@@ -512,7 +513,7 @@ assert(Op.ADD1.andThen(Op.ADD10).applyAsInt(5) == 16)
 ## Compile-time diagnostic: empty enum rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Empty = enum ()
 ```
 
@@ -523,7 +524,7 @@ Enum must declare at least one constant
 ## Compile-time diagnostic: `var` field in enum body rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; var x = 1 )
 ```
 
@@ -534,7 +535,7 @@ Enum cannot declare mutable fields: x
 ## Compile-time diagnostic: `init` constructor in enum body rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A; init () -> ( null ) )
 ```
 
@@ -545,7 +546,7 @@ Enum cannot declare init constructors
 ## Compile-time diagnostic: `private` constant rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( private def A )
 ```
 
@@ -556,7 +557,7 @@ Enum constant cannot be private: A
 ## Compile-time diagnostic: type annotation on enum constant rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A: int = 1 )
 ```
 
@@ -567,7 +568,7 @@ Enum constant cannot have a type annotation: A
 ## Compile-time diagnostic: reserved member name rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def ordinal )
 ```
 
@@ -578,7 +579,7 @@ Enum constant cannot use reserved member name: ordinal
 ## Compile-time diagnostic: overriding built-in `equals` rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum (
     def A
     def equals = fn (o: any?): bool -> ( false )
@@ -592,7 +593,7 @@ Cannot override built-in enum method: equals
 ## Compile-time diagnostic: `mut` method on enum rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum (
     def A
     def bump = fn mut (): int -> ( 1 )
@@ -606,7 +607,7 @@ Enum method cannot be mut: bump
 ## Compile-time diagnostic: forward reference to later constant rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int (
     def A = B.value
     def B = 2
@@ -620,7 +621,7 @@ Cannot reference enum constant before its declaration: B
 ## Compile-time diagnostic: mutable backing type rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of mut list of int ( def A = list(1) )
 ```
 
@@ -631,7 +632,7 @@ Enum backing type must be const shared: mutlistofint
 ## Compile-time diagnostic: `any` backing type rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of any ( def A = 1 )
 ```
 
@@ -642,7 +643,7 @@ Enum backing type must be deeply immutable: any
 ## Compile-time diagnostic: symbolic constant with value rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum ( def A = 1 )
 ```
 
@@ -653,7 +654,7 @@ Symbolic enum constant cannot have a value: A. Add 'of <type>' to the enum decla
 ## Compile-time diagnostic: value-backed constant without value rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A )
 ```
 
@@ -664,7 +665,7 @@ Enum constant A must specify a value of type int
 ## Compile-time diagnostic: direct enum instantiation rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Color = enum ( def RED; def BLUE )
 def x = Color()
 ```
@@ -676,7 +677,7 @@ Cannot instantiate enum: Color. Use enum constants or Color.fromValue(...)
 ## Compile-time diagnostic: non-pure constant initializer rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def side = fn io (): int -> ( println("hi"); 1 )
 def Bad = enum of int ( def A = side() )
 ```

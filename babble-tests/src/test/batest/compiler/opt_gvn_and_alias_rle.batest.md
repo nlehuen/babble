@@ -45,6 +45,7 @@ fn cseComm (a:int, b:int, flag:bool) -> int {nothrow unique}
 ## GVN collapses idempotent pure calls and ArrayLen
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
 def absTwice = fn (x: double, xs: array of int): double -> (
     def a = java.lang.Math.abs(x)
@@ -170,6 +171,7 @@ fn disjointUnique (a:obj, b:obj) -> int {nothrow unique}
 ## GVN collapses commutative Math.max and idempotent non-inlined Babble calls
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def clamp0 = fn (x: int): int -> (
     var r = x
@@ -372,6 +374,7 @@ fn rbNN (x:obj) -> obj {pure unique}
 ## Convert simplification: box(nonnull(null)) still throws expected int error
 
 ```babble
+;; skip babblebabble: words a null error from the static type
 ;; skip interpreter-lean: expects a front-end error
 def rbNN = fn (x: int?): any -> (def y: int = x!; y)
 rbNN(null)

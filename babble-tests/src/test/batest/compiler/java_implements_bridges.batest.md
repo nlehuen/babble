@@ -22,6 +22,7 @@ def mkC = fn io () -> (java.util.function.Consumer(fn io (x: any?) -> (print(x))
 ```
 
 ```skip
+babblebabble: uses Java classes; expects front-end warnings
 interpreter-lean: unsupported: 'type'; unsupported: char literal
 wasm: not portable: Java package import: java.lang
 ```

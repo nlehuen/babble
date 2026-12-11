@@ -44,6 +44,7 @@ assert(t3.val == 42)
 ## Error: Cannot import ../../missing.ba: no such module
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: virtual modules
 import("../../missing.ba")
 ```
@@ -55,6 +56,7 @@ Cannot import ../../missing.ba: no such module
 ## Case 3
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: virtual modules
 ;; skip wasm: not portable: Java package import: java.lang
 assert(string(import("java.lang")) == "package java.lang")
@@ -63,6 +65,7 @@ assert(string(import("java.lang")) == "package java.lang")
 ## Case 4
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def out = java.lang.StringBuilder()
@@ -111,6 +114,7 @@ boom
 ## Case 9
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'is'
 ;; skip wasm: not portable: java.lang.Object
 assert(not same(1, java.lang.Object()))
@@ -124,6 +128,7 @@ assert(not (dyn(null) is any))
 ## Case 10
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: classof
 ;; skip wasm: not portable: java.lang.StringBuilder
 def obj = object ( def k = 7 )
@@ -241,6 +246,7 @@ Out of the int range: 0.0/0.0 = NaN
 ## JavaTypes.checkBoxed null return rejected by non-null assertion !
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
 ;; skip wasm: not portable: java.lang.Integer.getInteger
 java.lang.Integer.getInteger("babble.nonexistent.prop.xyz")!
@@ -322,6 +328,7 @@ Type error: expected C, got string
 ## Error: Type error: expected java.lang.Runnable, got C
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
 ;; skip wasm: not portable: java.lang.Runnable
 def C = class () ()
@@ -335,6 +342,7 @@ Type error: expected java.lang.Runnable, got C
 ## Error: Type error: expected java.lang.Runnable, got object
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
 ;; skip wasm: not portable: java.lang.Runnable
 def o = object ( def x = 1 )
@@ -587,6 +595,7 @@ Type error: expected string, got array of (array of int)
 ## Error: Type error: expected string, got array of java.awt.Point
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: expects a front-end error
 ;; skip wasm: not portable: array of java.awt.Point
 dyn((array of java.awt.Point).of(java.awt.Point(1, 2))) as string

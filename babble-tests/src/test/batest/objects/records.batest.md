@@ -88,6 +88,7 @@ assert(not same(mkT(), mkT()) and not same(mkB(), mkB()) and same(mkI(), mkI()))
 ## Case 1g: immutable Java classes like Optional keep reference identity
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Optional.of
 def mkOpt = fn (k: int): java.util.Optional of int -> ( java.util.Optional.of(k) )
 assert(not same(mkOpt(1), mkOpt(1)))
@@ -96,6 +97,7 @@ assert(not same(mkOpt(1), mkOpt(1)))
 ## Case 2
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Objects.equals
 def p1 = Point(3, 4.0)
 def p2 = Point(3, 4.0)
@@ -117,6 +119,7 @@ assert(a.right == 1)
 ## Error: Value members are read-only: x
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def p = Point(1, 2.0)
 p.x = 2
 ```
@@ -128,6 +131,7 @@ Value members are read-only: x
 ## BIP012-D6: only class and record exist, no modifier keywords before class
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Bad = final class (x: int) ()
 ```
 
@@ -138,6 +142,7 @@ Syntax error: unexpected 'class'
 ## Record with all 8 primitives, private hidden field, and toString
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Objects.toString
 def a = mkAll(0.0f / 0.0f, 0.0 / 0.0)
 def exp = "AllPrimitives(b: 1, s: 2, i: 3, l: 4, f: NaN, d: NaN, flag: true, c: z, name: ok)"
@@ -149,6 +154,7 @@ assert(a.sum() == 102)
 ## Record floating-point equality: NaN equals NaN and -0.0 differs from 0.0
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Objects.equals
 def a = mkAll(0.0f / 0.0f, 0.0 / 0.0)
 def b = mkAll(0.0f / 0.0f, 0.0 / 0.0)
@@ -162,6 +168,7 @@ assert(nz != pz and not java.util.Objects.equals(nz, pz))
 ## Record cross-numeric equality on any field and custom toString override
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.*
 def O = java.util.Objects
 def Box = record (n: any) ()
@@ -176,6 +183,7 @@ assert(("" + Named(7)) == "Named<7>" and O.toString(Named(7)) == "Named<7>")
 ## Closure-generated record classes have distinct nominal identity
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Objects.equals
 def mk = fn (offset: int) -> (
     record (x: int) (

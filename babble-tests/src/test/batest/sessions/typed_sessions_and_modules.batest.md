@@ -15,14 +15,15 @@ export def SubTag = interface extends base.Tag ( def name = fn (): string -> ( "
 ```
 
 ```skip
+wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 interpreter-lean: session
-wasm: session case (no Wasm REPL)
 ```
 
 ## Generic class, static members, and interface hierarchy persisted across session inputs
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: expects front-end warnings
 def IB = interface ( def tag = fn (): string -> ("b") )
 def IS = interface extends IB ( def code: fn (): int )
 def P of (A, B) = class (def a: A, def b: B) implements IS (
@@ -45,6 +46,7 @@ Warning: Redundant type test: P of (int, string) is always IS
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: expects front-end warnings
 def I = interface ( def v: fn (): int )
 def C = class (def n: int) implements I ( def v = fn (): int -> ( this.n ) )
 var m = 1
@@ -68,6 +70,7 @@ Warning: Redundant type test: C is always I
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: uses Java classes
 axiom java.lang.System.lineSeparator: fn pure nothrow
 ```
 
@@ -81,6 +84,7 @@ assert(getSep().length() > 0)
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: expects front-end warnings
 def w = import("sess_wrap.ba")
 def b = import("sess_base.ba")
 ```
@@ -137,6 +141,7 @@ assert(base == 40)
 
 ```babble
 ;; babble session
+;; skip interpreter-babble-jvm-o2: expects front-end warnings
 def M = interface (def v: fn (): int; def d = fn (): int -> (this.v() * 2))
 def B = class (n: int) implements M (def v = fn (): int -> (n))
 def ev = fn (m: M): int -> (m.v() + m.d())

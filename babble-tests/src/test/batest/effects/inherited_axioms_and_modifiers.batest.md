@@ -14,6 +14,7 @@ def RetainCtor = class (_: shared Box) ()
 ```
 
 ```skip
+babblebabble: expects a front-end error; uses Java classes; uses Babble's own Java classes; expects front-end warnings
 interpreter-lean: unsupported: 'type'; expects a front-end error; regex expectation
 ```
 

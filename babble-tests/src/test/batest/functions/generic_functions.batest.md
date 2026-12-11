@@ -35,6 +35,11 @@ def biggest of (T: java.lang.Comparable of T) = fn (a: T, b: T): T -> (
 def both = fn (f: fn of T (t: T): T): string -> ( "" + f(1) + f("a") )
 ```
 
+```skip
+interpreter-babble-jvm-o2: uses Java classes; expects a front-end error
+interpreter-babble-wasm-o2: uses Java classes; expects a front-end error; session case (no Wasm REPL)
+```
+
 ## Case 1
 
 ```babble

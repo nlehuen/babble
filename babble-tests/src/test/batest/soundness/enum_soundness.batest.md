@@ -56,6 +56,7 @@ for a in D.values() then (
 ## Cross-enum equality, `is`, and `as` reject distinct enums with identical names and ordinals
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def E1 = enum ( def A; def B )
 def E2 = enum ( def A; def B )
@@ -215,7 +216,7 @@ assert("" + A.X == "custom:X" and "" + B.Y == "Y")
 ## Cross-enum `compareTo` is rejected at compile time
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def A = enum ( def X )
 def B = enum ( def X )
 def r = A.X.compareTo(B.X)
@@ -298,7 +299,7 @@ assert(cmpWithTry(T.A, true) == -1)
 ## Local enum with runtime duplicate check must not be certified nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def id = fn nothrow (x: int): int -> ( x )
 def boom = fn nothrow (): int -> (
     def E = enum of int ( def A = id(1); def B = id(1) )
@@ -314,7 +315,7 @@ Function boom declared nothrow violates nothrow guarantee
 ## Local enum with throwing static block must not be certified nothrow
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def boom = fn nothrow (): int -> (
     def E = enum ( def A ) static ( throw exception("boom") )
     E.A.ordinal
@@ -407,7 +408,7 @@ println(f(D.B))
 ## Negative long step in enum range pattern must be rejected consistently across modes
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def D = enum ( def A; def B; def C )
 def f = fn (d: D): int -> (
     match d
@@ -424,7 +425,7 @@ Enum range step must be int, got long
 ## 2^32 long step in enum range pattern must be rejected consistently across modes
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def D = enum ( def A; def B; def C )
 def f = fn (d: D): int -> (
     match d
@@ -442,7 +443,7 @@ Enum range step must be int, got long
 ## Enum implementing Comparable of incompatible type must be rejected at compile time
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def E = enum implements java.lang.Comparable of string ( def A; def B )
 def f = fn (c: java.lang.Comparable of string): int -> ( c.compareTo("hello") )
 println(f(E.A))
@@ -471,7 +472,7 @@ Name used before definition: E
 ## Forward enum constant read via this.values() must not leak null or diverge across modes
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def E = enum of string (
     def A = this.values().get(1).value
     def B = "hello"
@@ -519,6 +520,7 @@ Name used before definition: E
 ## Recursion inside local enum constant initializer must not be certified terminating
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: Babble Core overflows its stack
 def loop = fn nothrow (): int -> (
     def E = enum of int (
@@ -537,6 +539,7 @@ Stack overflow
 ## Recursion inside local enum static block must not be certified terminating
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: unsupported: 'discard' in a class body
 def loop = fn nothrow (): int -> (
     def E = enum ( def A ) static ( discard(loop()) )
@@ -553,7 +556,7 @@ Stack overflow
 ## Enum backing type rejects tuple containing double (BIP032 round 27)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def E = enum of (tuple of (double)) (
     def A = tuple(0.0 / 0.0)
 )
@@ -567,7 +570,7 @@ Enum backing type cannot be float or double: tuple of (double)
 ## Enum backing type rejects tuple containing function (BIP032 round 27)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def E = enum of (tuple of (fn io (): int)) (
     def A = tuple(fn io (): int -> (1))
 )

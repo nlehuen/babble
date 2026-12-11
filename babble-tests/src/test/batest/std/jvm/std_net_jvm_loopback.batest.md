@@ -14,6 +14,7 @@ def failsNet = fn io (f: fn io (): any?): bool -> (
 ```
 
 ```skip
+babblebabble: imports std/time; uses Java classes
 interpreter-lean: unsupported: 'array'; stuck: No such name: import; unsupported: 'string'
 wasm: JVM-only std/jvm spec
 ```

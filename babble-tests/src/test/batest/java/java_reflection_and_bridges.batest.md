@@ -11,6 +11,7 @@ def Task = class (_: int) implements java.lang.Runnable (
 ```
 
 ```skip
+babblebabble: uses Java classes; expects front-end warnings
 interpreter-lean: unsupported: Java interfaces; expects a front-end error
 wasm: not portable: java.util.function.IntPredicate; not portable: java.util.stream.DoubleStream.sum; not portable: java.ut...
 ```

@@ -91,7 +91,7 @@ custom suppose
 ## Error: Type error: expected bool, got int
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 assert(1)
 ```
 
@@ -102,7 +102,7 @@ Type error: expected bool, got int
 ## Error: Type error: expected bool, got any
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 assert(dyn(1))
 ```
@@ -114,6 +114,7 @@ Type error: expected bool, got any
 ## Branch-merged boolean equality and inequality
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def cmpBool = fn (p: bool): bool -> (
     def a = if p then (true) else (true)
     def b = if p then (false) else (false)

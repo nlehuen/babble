@@ -35,6 +35,7 @@ def IAB = type IA & IB
 ```
 
 ```skip
+babblebabble: expects a front-end error; uses Babble's own Java classes; uses Java classes; expects front-end warnings
 interpreter-lean: virtual modules
 ```
 

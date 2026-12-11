@@ -53,6 +53,7 @@ io:1
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (apply(fn io (n: int): int -> (println(n); n), x))
 ```
 
@@ -63,6 +64,7 @@ Function bad violates pure guarantee (performs I/O or external mutation): mark f
 ## Error: Function bad violates deterministic guarantee: mark function as vola...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 var g: int = 1
 g = 2
 def bad = fn (x: int): int -> (apply(fn volatile (n: int): int -> (n + g), x))
@@ -96,6 +98,7 @@ pipe
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati... (2)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (x: int): int -> (pipe2(x, fn (a: int): int -> (a + 1), fn io (b: int): int -> (println(b); b)))
 ```
 
@@ -116,6 +119,7 @@ assert(res.get(0) == 2 and res.get(1) == 4 and res.get(2) == 6)
 ## Error: Function bad violates pure guarantee (performs I/O or external mutati... (3)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn (xs: shared list of int): list of int -> (
     mapList(xs, fn io (x: int): int -> (println(x); x))
 )
@@ -154,6 +158,7 @@ assert(b.total == 6)
 ## Error: Cannot mutate parameter out (forwarded mut callback out.append): mar...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def applyToOne = fn calling f (f: fn (x: int): any?) -> (f(1))
 def bad = fn (out: IntBuf) -> ( applyToOne(out.append) )
 ```
@@ -165,6 +170,7 @@ Cannot call mut method on const borrowed value
 ## Bound mutating method enforces static exclusivity with receiver
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def SelfSeq = class () (
     var total: int = 0
     def append = fn mut (x: int) -> ( this.total += x )
@@ -217,6 +223,7 @@ assert(run(asPoly) == 7)
 ## Error: Type error: expected calling f (f: (x: int): int, v: int): int,...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def mono = fn (f: fn (x: int): int, v: int): int -> (f(v))
 def bad: fn calling f (f: fn (x: int): int, v: int): int = mono
 ```
@@ -228,6 +235,7 @@ Type error: expected calling f (f: (x: int): int, v: int): int, got (f: (x: int)
 ## Error: Type error: expected (f: io (x: int): int, v: int): int, got ca...
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad: fn (f: fn io (x: int): int, v: int): int = apply
 ```
 
@@ -238,6 +246,7 @@ Type error: expected (f: io (x: int): int, v: int): int, got calling f (f: (x: i
 ## `with` is a normal identifier (BIP017 uses `calling`), and LocalDate.with works freely
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.time.LocalDate.with
 def with = 30
 def d = java.time.LocalDate.of(2026, 1, 15).with(java.time.DayOfWeek.MONDAY)
@@ -247,6 +256,7 @@ assert(with + d.getDayOfMonth() == 42)
 ## Error: Unknown parameter in calling clause: g
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn calling g (f: fn (x: int): int): int -> (f(1))
 ```
 
@@ -257,6 +267,7 @@ Unknown parameter in calling clause: g
 ## Error: Duplicate parameter in calling clause: f
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn calling (f, f) (f: fn (x: int): int): int -> (f(1))
 ```
 
@@ -267,6 +278,7 @@ Duplicate parameter in calling clause: f
 ## Error: Parameter in calling clause must be a function: n
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn calling n (n: int): int -> (n)
 ```
 
@@ -277,6 +289,7 @@ Parameter in calling clause must be a function: n
 ## Error: Parameter in calling clause must be borrowed: f
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn calling f (f: shared fn (x: int): int): int -> (f(1))
 ```
 
@@ -287,6 +300,7 @@ Parameter in calling clause must be borrowed: f
 ## Error: Parameter in calling clause must be borrowed: f (2)
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad = fn calling f (f: unique fn (x: int): int): int -> (f(1))
 ```
 
@@ -297,6 +311,7 @@ Parameter in calling clause must be borrowed: f
 ## A callback in calling captured by a returned plain closure escapes by return
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
 ```
 
@@ -307,6 +322,7 @@ Parameter in calling clause escapes via return: remove f from calling
 ## Returning a calling callback directly would let it run unaccounted
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def leak = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f)
 ```
 
@@ -324,6 +340,7 @@ assert(compose(fn (x: int): int -> (x + 1), fn (x: int): string -> ("v" + x))(41
 ## BIP017-D4: fn io HOF is not implicitly specialized intra-file when given a pure callback
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def applyIo = fn io (f: fn io (x: int): int, v: int): int -> (f(v))
 def bad = fn (x: int): int -> (applyIo(fn (n: int): int -> (n + 1), x))
 ```
@@ -348,6 +365,7 @@ assert(c.applySelf(inc) == 11 and applyGlobal(inc) == 2)
 ## SymbolicEffectSummary: non-borrowed (`shared`) callback parameter propagates shared to HOF arg
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.StringBuilder
 def sink: mut list of mut java.lang.StringBuilder = (list of mut java.lang.StringBuilder)()
 def passTo = fn calling f (b: mut shared java.lang.StringBuilder, f: fn io (mut shared java.lang.StringBuilder)) -> (f(b))

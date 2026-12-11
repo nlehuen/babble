@@ -3,6 +3,7 @@
 ## Basic int bitwise and complement
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 assert((~0) == -1)
 assert((~(-1)) == 0)
 assert((~42) == -43)
@@ -22,6 +23,7 @@ Warning: Bitwise AND with 0 ('0&255') always evaluates to 0
 ## Basic long bitwise and widening
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def a: long = 1L << 40
 def b: long = 255L
@@ -43,6 +45,7 @@ Warning: Redundant type test: long is always long
 ## Byte and short promote to int
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: type byte
 def b: byte = 15
 def s: short = 240
@@ -86,6 +89,7 @@ assert(shl(1, 32) == 1 and shl(1, 33) == 2 and ushr(-1, 32) == -1 and shlL(1L, 6
 ## Shift result type depends only on left operand
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def i: int = 1
 def l: long = 4L
@@ -120,6 +124,7 @@ assert((true & true) == true and (false | false) == false and (true ^ false) == 
 ## Java and C operator precedence
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 assert((1 + 2 << 3) == 24)
 assert((16 >> 1 + 1) == 4)
 assert((1 | 2 ^ 3 & 6) == 1)
@@ -266,6 +271,7 @@ assert(g(freeze(B1(1))) == 11)
 ## Constant folding and SCCP bounds with bitwise ops
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def mask = fn (x: int): int -> (
     def m = x & 255
     100 // (m + 1)
@@ -321,6 +327,7 @@ assert(sl(3) == 8 and sr(1) == 4L)
 ## Boxed Boolean bitwise and Long shift
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Boolean.TRUE
 def bt = java.lang.Boolean.TRUE
@@ -333,7 +340,7 @@ assert((lv >> 1) == 4L and (~lv) == -9L)
 ## Error propagation on left operand of &
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def a = missing & 2
 ```
 
@@ -344,7 +351,7 @@ No such name: missing
 ## Error propagation on left operand of <<
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def a = missing << 2
 ```
 
@@ -355,7 +362,7 @@ No such name: missing
 ## Bitwise bool mixed with int fails
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def a = true & 1
 ```
 

@@ -86,6 +86,7 @@ at <module> (<input>:13)
 ## Exception propagating through try/finally preserves original frames
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def inner = fn (x: int): int -> (
     if x == 0 then ( throw exception("boom") )
     x

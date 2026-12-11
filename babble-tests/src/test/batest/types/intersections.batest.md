@@ -37,7 +37,7 @@ assert(t.area() == 1.5)
 ## Error: Type error: expected Shape & Named, got Disk
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def t: Shape & Named = Disk()
 ```
 
@@ -89,7 +89,7 @@ assert(run(Sign()) == "sign/2.0")
 ## Error: Type error: expected Named, got Shape & (Named | Label)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def name = fn (n: Named): string -> ( n.name() )
 def run = fn (x: Shape & (Named | Label)): string -> ( name(x) )
 ```
@@ -101,6 +101,7 @@ Type error: expected Named, got Shape & (Named | Label)
 ## Case 8
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def a: any = Tile()
 assert(Tile() is Shape & Named)
@@ -128,7 +129,7 @@ Type error: expected Shape & Named, got Disk
 ## Error: Only interfaces intersect: Disk & Named
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def d: Disk & Named = Disk()
 ```
 
@@ -139,7 +140,7 @@ Only interfaces intersect: Disk & Named
 ## Error: Only interfaces intersect: Named & int
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def d: Named & int = 1
 ```
 
@@ -150,7 +151,7 @@ Only interfaces intersect: Named & int
 ## Error: Nullable inside an intersection: Named? (write (Shape & Named)?)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def d: Shape & Named? = null
 ```
 
@@ -185,7 +186,7 @@ assert(f(AB()) == "ab:1:2")
 ## Error: Conflicting member m in A & B
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def A = interface ( def m: fn (): int )
 def B = interface ( def m: fn (): string )
 def f = fn (x: A & B): string -> ( "" + x.m() )
@@ -198,7 +199,7 @@ Conflicting member m in A & B
 ## Error: No such member: title
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (x: Shape & Named): string -> ( x.title() )
 ```
 
@@ -209,6 +210,7 @@ No such member: title
 ## Normal form: order is ignored, implied super-interfaces and any / Object drop out
 
 ```babble
+;; skip babblebabble: uses Java classes
 def Base = interface ( def id: fn (): int )
 def Tagged = interface extends Base ( def tag: fn (): string )
 def o = object implements Tagged, Named (
@@ -223,6 +225,7 @@ assert(a.id() == 7 and b.tag() == "t" and c.name() == "o")
 ## Case 18
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: member length of string
 def s: java.lang.CharSequence & java.lang.Comparable of string = "abc"
 assert(s.length() == 3)
@@ -232,6 +235,7 @@ assert(s.compareTo("abb") > 0)
 ## Second-operand Java method dispatch on primitive-backed intersection
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: member compareTo of int
 def c: java.io.Serializable & java.lang.Comparable of int = 5
 assert(c.compareTo(3) > 0)

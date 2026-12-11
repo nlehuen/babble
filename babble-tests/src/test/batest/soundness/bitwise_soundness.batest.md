@@ -1,7 +1,7 @@
 # Bitwise operator type and effect soundness (BIP051-I0)
 
 ```skip
-interpreter-lean: expects a front-end error
+babblebabble, interpreter-lean: expects a front-end error
 ```
 
 ## Reject bitwise complement on float and double

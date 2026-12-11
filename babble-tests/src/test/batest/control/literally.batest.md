@@ -27,7 +27,7 @@ assert(literally (2) * literally (3) + 1 == 7)
 ## literally requires a parenthesized block
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = literally 3 + 4
 ```
 
@@ -38,7 +38,7 @@ Syntax error: unexpected '3'
 ## Names defined in literally do not leak out of it
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = literally (def q = 1; q + 1)
 q
 ```
@@ -59,7 +59,7 @@ assert(a == 11)
 ## literally has the static type of its block
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s: string = literally (1)
 ```
 
@@ -135,7 +135,7 @@ assert(count(100000, 0) == 100000)
 ## literally does not hide a recursion without a base case
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def r = fn (n: int): int -> (literally (recurse(n + 1)))
 ```
 

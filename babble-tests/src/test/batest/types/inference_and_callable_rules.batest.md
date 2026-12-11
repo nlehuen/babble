@@ -27,6 +27,7 @@ assert(Exp(3).run() == 8)
 ## Call-site inference works for static methods and non-interface helpers
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.lang.Runnable
 def Local = class () implements IMid, java.lang.Runnable (
@@ -42,7 +43,7 @@ assert(Local().greet(4) == 5 and Local.stat(6) == 12)
 ## Exported class unannotated constructor parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 export def C = class (x) ()
 ```
 
@@ -53,7 +54,7 @@ Missing type: x
 ## Escaping class value with unannotated constructor parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class (x) ()
 def ref = C
 C(1)
@@ -66,7 +67,7 @@ Missing type: x
 ## Exported class public unannotated method parameter is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 export def C = class () ( def m = fn (x) -> ( x ) )
 ```
 
@@ -77,7 +78,7 @@ Missing type: x
 ## Transitive Babble interface method requires parameter annotation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () implements IMid ( def greet = fn (x) -> ( x ) )
 C().greet(1)
 ```
@@ -89,7 +90,7 @@ Missing type: x
 ## Java interface method requires parameter annotation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () implements java.util.function.Function of (int, int) (
     def apply = fn (x) -> ( x )
 )
@@ -113,7 +114,7 @@ assert(outer(42) == 42 and outer("hi") == "hi")
 ## Foreign type parameter does not poison top-level unannotated helper
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def helper = fn (y) -> ( y )
 def ok = helper(1)
 def bad of T = fn (x: T) -> ( helper(x) )
@@ -126,7 +127,7 @@ Type error: expected int, got T
 ## Class type parameter is out of scope inside class static block helper
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C of T = class () (
     def m = fn (x: T) -> ( C.s(x) )
 ) static (
@@ -155,7 +156,7 @@ assert(f(3) == 4 and ret()("a") == "a!" and anon == 10)
 ## Overload alternative missing return type is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = overload (fn (x: int) -> ( x ), fn (s: string): string -> ( s ))
 ```
 
@@ -166,7 +167,7 @@ Missing type: return type of overload alternative
 ## Non-function operand in overload expression is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = overload (42, fn (s: string): string -> ( s ))
 ```
 
@@ -177,6 +178,7 @@ Type error: expected function, got int
 ## SAM resolution in union targets for flow and as casts
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
 ;; skip wasm: not portable: java.lang.Runnable
 def f = fn () -> ( null )
@@ -194,7 +196,7 @@ Warning: Redundant cast: any
 ## Demoted SAM field satisfied by transitive Babble default still checks Babble interface type
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () implements java.lang.Runnable, IDefRunChild (
     def run: java.lang.Runnable | int = fn () -> ( null )
 )
@@ -207,7 +209,7 @@ Type error: expected (): null, got java.lang.Runnable | int
 ## Demoted SAM field calling super reports super outside of a method
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def C = class () implements IDefRunChild (
     def cb: java.lang.Runnable = fn () -> ( super.run() )
 )
@@ -229,6 +231,7 @@ assert(f(7, 8) == 7 and g(true) == 1.0 and g(false) == null)
 ## For-loop element annotation adapts to Java SAM
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 ;; skip wasm: not portable: java.lang.Runnable.run
 def fns = list of (fn (): null)(fn () -> ( null ))
@@ -240,7 +243,7 @@ assert(n == 1)
 ## For-loop element annotation mismatch is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 for x: string in list of int(1) then ( x )
 ```
 
@@ -251,7 +254,7 @@ Type error: expected string, got int
 ## Unsigned integer literal exceeding long range is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x: long = 99999999999999999999
 ```
 
@@ -262,7 +265,7 @@ Out of long range: 99999999999999999999
 ## Negated long literal exceeding long range is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = -99999999999999999999L
 ```
 
@@ -273,7 +276,7 @@ Out of long range: -99999999999999999999L
 ## Negated float literal exceeding float range is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = -1e40f
 ```
 
@@ -284,7 +287,7 @@ Out of float range: -1e40f
 ## Double literal assigned to float exceeding float range is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x: float = 1e40
 ```
 
@@ -295,7 +298,7 @@ Out of float range: 1e40
 ## Double literal exceeding double range is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = 1e400
 ```
 

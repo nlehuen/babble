@@ -10,6 +10,7 @@ def dynNum = fn (v: int | double): int | double -> ( v )
 ## Java int and float instance field assign and compound assign
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.awt.geom.Point2D$Float
 def pf = java.awt.geom.Point2D.Float()
@@ -85,6 +86,7 @@ top-level:
 ## Java double instance field assign and compound assign (int, double, and union RHS)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.io.StreamTokenizer
 def st = java.io.StreamTokenizer(java.io.StringReader("x"))
@@ -154,6 +156,7 @@ top-level:
 ## Java Point2D.Double and Rectangle2D.Double compound ops
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.awt.geom.Rectangle2D$Double
 def r = java.awt.geom.Rectangle2D.Double(1.0, 2.0, 3.0, 4.0)
@@ -225,6 +228,7 @@ top-level:
 ## Java String and typed Object field assign and compound assign
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: non-null assertion '!'
 ;; skip wasm: not portable: org.babblelang.tests.JavaClassDemo
 def demo = import("org.babblelang.tests").JavaClassDemo()
@@ -266,6 +270,7 @@ top-level:
 ## Java untyped Object field assign (String and boxed int)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.awt.Event
 def ev = java.awt.Event(null, 0, null)
@@ -300,6 +305,7 @@ top-level:
 ## Static Java field assign and compound assign
 
 ```babble
+;; skip babblebabble: uses Babble's own Java classes
 ;; skip interpreter-lean: stuck: No such name: import
 ;; skip wasm: not portable: Java package import: org.babblelang.tests
 def HF = import("org.babblelang.tests").EffectsTestCase.HostFixtures
@@ -346,6 +352,7 @@ top-level:
 ## emitJavaMethodCall exception catch handler
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Integer.parseInt
 java.lang.Integer.parseInt("bad_num")
@@ -365,6 +372,7 @@ top-level:
 ## emitJavaConstructorCall exception catch handler
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.io.FileReader
 java.io.FileReader("nonexistent_batest_file_xyz.txt")
@@ -384,6 +392,7 @@ top-level:
 ## isPureStaticJavaChain: multi-expr block, declaring block, javax root, forward capture, and non-pure static field assign
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: import
 ;; skip wasm: not portable: Java package import: org.babblelang.tests
 def SH = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
@@ -412,6 +421,7 @@ fn fwd () -> int {nothrow unique}
 ## Empty for, try, and catch blocks plus local move expression
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def Box = class (def v: int) ()
 for _ in list(1, 2) then ()
@@ -584,6 +594,7 @@ fn sumRest (a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int, xs:obj) -> i
 ## Specialized function with widened boxed optional parameter default
 
 ```babble
+;; skip babblebabble: widens an int argument to a double parameter from static types
 ;; skip interpreter-lean: unsupported: 'double'
 def f = fn (x: int, d: double? = 1): double -> (
     double(x) + (if d is double then ( d ) else ( 0.0 ))
@@ -612,6 +623,7 @@ fn f (x:int, d:obj=1:int) -> double {nothrow unique}
 ## Variadic function and bound method adapted to Java SAM exercise maxArity restIndex branch
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: variadic parameters
 ;; skip wasm: not portable: java.util.function.IntUnaryOperator
 def C = class () ( def m = fn (x: int, xs: int...): int -> ( x + 10 ) )
@@ -645,6 +657,7 @@ class C
 ## CompiledBabbleScript.lineOf falls back when thrown exception has empty stack trace
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
 ;; skip wasm: not portable: java.lang.ArrayIndexOutOfBoundsException
 def e = java.lang.ArrayIndexOutOfBoundsException("no-frames")

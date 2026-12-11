@@ -25,6 +25,7 @@ def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 ## Pure interface DCE and record/frozen field LICM
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def Box = record (v: int) implements Metric (
     def score = fn nothrow (): int -> ( this.v * 2 )
 )
@@ -244,6 +245,7 @@ fn r (a:obj, b:obj) -> int {pure unique}
 ## LICM invariant operand checks with top-level NameRead and freeze/as expressions
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'double'
 def TOP_K = 7
 def run = fn (x: int): double -> (
@@ -308,6 +310,7 @@ fn run (x:int) -> double {pure unique}
 ## Try expression inside RecordNew and RecordReuse arguments (stack-empty normalization)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'double'
 def bump = fn (h: unique Holder, fl: bool): Holder -> (
     Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e then ( 9 ))
@@ -376,6 +379,7 @@ fn bump (h:obj, fl:bool) -> obj {nothrow unique}
 ## Try expression inside ThisFieldAssign and DirectThisMethodCall
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def Box = class (var v: int) (
     def put = fn mut (fl: bool): int -> ( this.v = try ( if fl then ( assert(false) ); 7 ) catch e then ( 8 ); this.v )
     def add = fn (n: int): int -> ( this.v + n )
@@ -441,6 +445,7 @@ fn r (fl:bool) -> int {nothrow unique}
 ## Try expression inside top-level NameAssign
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 var top = 0
 def r = fn io (fl: bool): int -> ( top = try ( if fl then ( assert(false) ); 10 ) catch e then ( 20 ); top )
 assert(r(false) == 10 and r(true) == 20)

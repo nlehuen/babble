@@ -14,6 +14,7 @@ def rtI = fn io (x: int): int -> ( _i = x; _i )
 ## Case 1
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def a = 0.5
 def b = 1.25E2
@@ -27,7 +28,7 @@ assert(string(classof(b)) == "java.lang.Double")
 ## Error: Syntax error: unexpected '.'
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def a = .5
 ```
 
@@ -56,6 +57,7 @@ assert(string(ninf) == "-Infinity")
 ## IEEE-754 NaN scalar comparison semantics (all ordered/eq false, != true, same(nan, nan) true)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 def nan = rtD(0.0) / rtD(0.0)
 assert(java.lang.Double.isNaN(nan))
@@ -76,6 +78,7 @@ Warning: Self-comparison using '!=' ('nan')
 ## Mixed int and double arithmetic always promotes to double
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 assert(string(classof(rtI(1) + rtD(2.0))) == "java.lang.Double")
 assert(string(classof(rtD(2.0) - rtI(1))) == "java.lang.Double")

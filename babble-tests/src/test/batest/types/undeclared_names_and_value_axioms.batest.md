@@ -13,6 +13,7 @@ interpreter-lean: expects a front-end error; unsupported: 'axiom'
 ## Undeclared name read at top level fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 nosuch
 ```
 
@@ -23,6 +24,7 @@ No such name: nosuch
 ## Undeclared name read in untaken branch fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 if false then (
     nosuch
 ) else (
@@ -37,6 +39,7 @@ No such name: nosuch
 ## Undeclared name assignment fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 zz = 3
 ```
 
@@ -47,6 +50,7 @@ No such name: zz
 ## Undeclared name compound assignment fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 zz += 1
 ```
 
@@ -57,6 +61,7 @@ No such name: zz
 ## Undeclared name assignment inside untaken branch fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 if false then (
     zz = 3
 )
@@ -69,6 +74,7 @@ No such name: zz
 ## Assigning to built-in function fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 println = 1
 ```
 
@@ -79,6 +85,7 @@ Cannot assign to def: println
 ## Assigning to built-in args fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 args = list.of("a")
 ```
 
@@ -89,6 +96,7 @@ Cannot assign to def: args
 ## Assigning to built-in STDOUT fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 STDOUT = null
 ```
 
@@ -99,6 +107,7 @@ Cannot assign to def: STDOUT
 ## Assigning to Babble value axiom fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom count: int
 count = 2
 ```
@@ -110,6 +119,7 @@ Cannot assign to axiom: count
 ## Assigning to Babble function axiom fails at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom hostFn: fn (): int
 hostFn = fn () -> ( 1 )
 ```
@@ -121,6 +131,7 @@ Cannot assign to axiom: hostFn
 ## Value axiom enforces its static type at compile time
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom start: int
 if false then (
     start + "bad"
@@ -226,6 +237,7 @@ assert(inside == 5)
 ## Value axiom is not visible outside its block
 
 ```babble
+;; skip babblebabble: expects a front-end error
 (
     axiom innerOnly: int
     discard(1)
@@ -240,6 +252,7 @@ No such name: innerOnly
 ## Value axiom cannot be exported
 
 ```babble
+;; skip babblebabble: expects a front-end error
 export axiom badExport: int
 ```
 
@@ -250,6 +263,7 @@ Axiom about a Babble name cannot be exported: badExport
 ## Value axiom cannot declare type parameters
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom badGeneric of T: int
 ```
 
@@ -260,6 +274,7 @@ Value axiom cannot declare type parameters: badGeneric
 ## Value axiom must target a single Babble name
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.System.out: java.io.PrintStream
 ```
 
@@ -270,6 +285,7 @@ Value axiom must target a Babble name: java.lang.System.out
 ## Class axiom member cannot use a value type
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom java.lang.String: class (
     def x: int
 )
@@ -282,6 +298,7 @@ Axiom member must be a function type: x
 ## Value axiom rejects unknown type name
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom bad: NoSuchType
 ```
 
@@ -292,6 +309,7 @@ Unknown type: NoSuchType
 ## Mutable value axiom cannot be read in a pure function
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom xs: mut list of int
 def readFirst = fn (): int -> ( xs.get(0) )
 discard(readFirst)
@@ -304,6 +322,7 @@ Function readFirst violates deterministic guarantee: mark function as volatile (
 ## Mutable value axiom cannot be mutated in a pure function
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom xs: mut list of int
 def push = fn (): bool -> ( xs.add(1) )
 discard(push)
@@ -316,6 +335,7 @@ Function push violates pure guarantee (performs I/O or external mutation): mark 
 ## Mutable value axiom cannot be frozen
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom xs: mut list of int
 def f = fn io () -> ( freeze(xs) )
 discard(f)
@@ -340,6 +360,7 @@ assert(true)
 ## Value axiom read cannot satisfy nothrow due to boundary check
 
 ```babble
+;; skip babblebabble: expects a front-end error
 axiom n: int
 def f = fn nothrow (): int -> ( n )
 discard(f)

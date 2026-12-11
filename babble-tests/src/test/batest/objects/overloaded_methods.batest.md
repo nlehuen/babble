@@ -24,6 +24,7 @@ def IB = interface ()
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: unsupported: 'type'; expects a front-end error; unsupported: char literal; unsupported: float literal
 ```
 

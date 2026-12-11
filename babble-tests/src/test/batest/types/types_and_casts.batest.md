@@ -19,6 +19,7 @@ def pickI1 = fn (flag: bool): I1 -> ( if flag then ( C(4) ) else ( C2() ) )
 ## Case 1
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'as'
 def c = C(4)
 def red1 = c as C
@@ -35,6 +36,7 @@ Warning: Redundant cast: int
 ## Case 2
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'as'
 ;; skip wasm: not portable: java.lang.Thread.getStackTrace
 def i1 = pickI1(true)
@@ -59,7 +61,7 @@ Type error: expected I2?, got C
 ## Error: Type error: expected I1, got D
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def d = D()
 def bad = d as I1
 ```
@@ -71,7 +73,7 @@ Type error: expected I1, got D
 ## Error: Type error: expected int, got string
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad = "x" as int
 ```
 
@@ -156,6 +158,7 @@ assert(not checkReassign(false))
 ## Case 11
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def checkClosure = fn (): int | string -> (
     var u = 2
@@ -196,7 +199,7 @@ assert(mk(7).v == 7)
 ## Error: Type error: expected (v: int): Box, got class Box
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def Box = class (def v: int) ( def log = ( println(this.v); 1 ) )
 def bad: fn (v: int): Box = Box
 ```
@@ -208,7 +211,7 @@ Type error: expected (v: int): Box, got class Box
 ## Error: Type error: expected (): int, got io (): int
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def p = fn io (): int -> ( println(1); 1 )
 def f: fn (): int = p
 ```
@@ -220,7 +223,7 @@ Type error: expected (): int, got io (): int
 ## Error: Type error: expected nothrow (): int, got io (): int
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def imp = fn io (): int -> ( println(1); 1 )
 def bad: fn nothrow (): int = imp
 ```
@@ -232,7 +235,7 @@ Type error: expected nothrow (): int, got io (): int
 ## Error: Type error: expected (): any?, got java.lang.System.gc
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad: fn () = java.lang.System.gc
 ```
 
@@ -243,7 +246,7 @@ Type error: expected (): any?, got java.lang.System.gc
 ## Error: Type error: expected (x: int): any?, got io (values: any?..., to:...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def bad: fn (x: int) = print
 ```
 
@@ -262,7 +265,7 @@ assert(c.v == c)
 ## Error: No such field in array of java.lang.StackTraceElement?: length (use ...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def stack = java.lang.Thread.currentThread().getStackTrace()
 stack.length = 5
 ```
@@ -274,7 +277,7 @@ No such field in array of java.lang.StackTraceElement?: length (use size())
 ## Error: No such name in array of java.lang.StackTraceElement?: missing
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def stack = java.lang.Thread.currentThread().getStackTrace()
 def x = stack.missing
 ```
@@ -286,7 +289,7 @@ No such name in array of java.lang.StackTraceElement?: missing
 ## Error: Not a static field: java.awt.Point.x
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def x = java.awt.Point.x
 ```
 
@@ -297,7 +300,7 @@ Not a static field: java.awt.Point.x
 ## Error: Type error: expected string?, got (x: int): int
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
 st.sval = fn (x: int) -> ( x )
 ```
@@ -309,6 +312,7 @@ Type error: expected string?, got (x: int): int
 ## Case 24
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Thread
 def r: shared fn () = fn () -> ( )

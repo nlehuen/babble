@@ -19,6 +19,7 @@ def JavaIterWrap = class (private def xs: list of int) (
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: expects a front-end error; unsupported: 'list'; unsupported: 'array'; stuck: No such name: import; unsupported: Java ...
 ```
 

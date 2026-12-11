@@ -131,7 +131,7 @@ assert(b == "\t\\t\\n\n")
 ## Four quotes at the end of raw block close on the first three, leaving the fourth as a new token
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = r"""
     a""""
 ```
@@ -144,8 +144,8 @@ Lexical error: token recognition error at: '"'
 
 ```babble
 ;; babble session
+;; skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 ;; skip interpreter-lean: session
-;; skip wasm: session case (no Wasm REPL)
 def header = """
     SELECT *
     FROM t
@@ -163,7 +163,7 @@ assert(header + body == "SELECT *\nFROM t\nWHERE x = \"ok\"\n")
 ## Single-line "..." rejects unescaped newline
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = "line1
 line2"
 ```
@@ -175,7 +175,7 @@ Lexical error: token recognition error at: '"line1\n'
 ## Single-line r"..." rejects unescaped newline
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = r"line1
 line2"
 ```
@@ -187,7 +187,7 @@ Lexical error: token recognition error at: '"line1\n'
 ## Opening """ must be followed by optional horizontal whitespace and newline
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """abc"""
 ```
 
@@ -198,7 +198,7 @@ Lexical error: multiline string opening """ must be followed by a newline
 ## Error: Lexical error: multiline string opening """ must be followed by a ne...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = r"""abc"""
 ```
 
@@ -209,7 +209,7 @@ Lexical error: multiline string opening """ must be followed by a newline
 ## Error: Lexical error: multiline string opening """ must be followed by a ne... (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """  abc
     """
 ```
@@ -221,7 +221,7 @@ Lexical error: multiline string opening """ must be followed by a newline
 ## Mixed leading tabs and spaces within a line
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """
  	hello
  """
@@ -234,7 +234,7 @@ Lexical error: mixed tabs and spaces in multiline string indentation
 ## Mixed leading tabs and spaces across lines (and with closing line)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = r"""
     hello
 	world
@@ -248,7 +248,7 @@ Lexical error: mixed tabs and spaces in multiline string indentation
 ## Error: Lexical error: mixed tabs and spaces in multiline string indentation
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """
     hello
 	"""
@@ -261,7 +261,7 @@ Lexical error: mixed tabs and spaces in multiline string indentation
 ## Unknown escape sequences in multiline strings
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """
     hello \q
     """
@@ -274,7 +274,7 @@ Lexical error: unknown escape sequence: \q
 ## Error: Lexical error: unknown escape sequence: \u12
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """
     \u12
     """
@@ -287,7 +287,7 @@ Lexical error: unknown escape sequence: \u12
 ## Error: Lexical error: unknown escape sequence: \u12g0
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """
     \u12g0
     """
@@ -300,7 +300,7 @@ Lexical error: unknown escape sequence: \u12g0
 ## Unterminated multiline literals
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """
     unclosed
 ```
@@ -312,7 +312,7 @@ Lexical error: unterminated multiline string
 ## Error: Lexical error: unterminated multiline string
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = r"""
     unclosed
 ```
@@ -324,7 +324,7 @@ Lexical error: unterminated multiline string
 ## Escaped quote right before two quotes leaves literal unterminated
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = """
     escaped\"""
 ```

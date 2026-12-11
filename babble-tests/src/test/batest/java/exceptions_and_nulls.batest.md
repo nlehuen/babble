@@ -3,6 +3,7 @@
 References: BIP009-D7 (`JavaTypes` invocation unwrapping), BIP011 (Java nullability)
 
 ```skip
+babblebabble: uses Java classes
 interpreter-lean: stuck: No such name: java
 wasm: not portable: java.util.ArrayList; not portable: java.lang.Integer.parseInt; not portable: java.lang.Math.floorDiv; n...
 ```

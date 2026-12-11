@@ -3,6 +3,7 @@
 Promoted from `BIP032` round 16 quarantine (`interop_j2_comparator_factory_launders_io.batest.md`, `interop_j2_stream_iterator_launders_io.batest.md`). A Java call that keeps a Babble callback (a `shared` parameter) returns an object whose methods may run it later. Curated axioms trust every implementation of some methods to be hermetic, and pure when they say so (`Comparator.compare`, `Iterator.hasNext`): `CallEffectAnalyzer` holds a kept callback to the strictest such contract of the result's type, or of a type its methods return (`BuiltinAxioms.retainedCallbackContract`).
 
 ```skip
+babblebabble: expects a front-end error; uses Java classes
 interpreter-lean: expects a front-end error; stuck: No such name: java; unsupported: 'sortedset'
 ```
 

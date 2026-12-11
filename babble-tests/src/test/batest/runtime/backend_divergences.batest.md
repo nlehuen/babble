@@ -51,6 +51,7 @@ Assertion failed: assert
 The WebAssembly 3.0 list, map and set runtime has no modification count (`BIP032` round 13, `opt_r5_wasm_collection_comodification_parity`): adding to a list while iterating it, or reading a live `subList` view after a structural change of its backing list, completes on Wasm where the JVM throws `ConcurrentModificationException`.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def l = list of int ()
 l.add(1)
@@ -82,6 +83,7 @@ done
 A Wasm exception holds one message string (`BIP032` round 13, `opt_r5_wasm_throwable_message_and_tostring_parity`): `getMessage()` of a runtime `ArithmeticException` includes its class name, the string of a Babble `exception` omits `org.babblelang.runtime.jvm.BabbleException: `, and an empty `getFirst()` or a string bounds failure reports Wasm's own message.
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 def div = fn (n: int, z: int): int -> (n // z)
 println(try ("" + div(7, 0)) catch t: java.lang.Throwable then ("" + t.getMessage()))
@@ -111,6 +113,7 @@ String index out of bounds
 Same cause: `next()` past the end of a range throws a message-less `NoSuchElementException` on the JVM, reported by its class name, while the Wasm range iterator (`WasmRangeOpsGen`) raises a preformatted `No more elements`.
 
 ```babble
+;; skip babblebabble: words an exhausted iterator error its own way
 ;; skip interpreter-lean: unsupported: member iterator of range
 def li = (1L..1L).iterator()
 li.next()

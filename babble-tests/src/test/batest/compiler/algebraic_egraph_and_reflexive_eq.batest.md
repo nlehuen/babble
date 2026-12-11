@@ -19,6 +19,7 @@ def bump = fn io (): int -> (tick += 1; tick)
 ## Canonical HIR golden: algebraic identities and integer reassociation (-O0 vs -O1)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def simplify = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
 def reassoc = fn (x: int): int -> ( (x + 1) + 2 )
 assert(simplify(7) == 7 and reassoc(5) == 8)
@@ -55,6 +56,7 @@ fn reassoc (x:int) -> int {nothrow injective unique}
 ## Canonical HIR golden: idempotent collapse and stage=after:HirEGraphSimplify
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def norm = fn (x: int): int -> (
     bigClamp(bigClamp(java.lang.Math.abs(java.lang.Math.abs(x))))
@@ -108,6 +110,7 @@ fn clean (s:obj) -> obj {nothrow idempotent unique}
 ## Canonical HIR golden: strict IEEE-754 double preservation (-O0,-O1)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Double.NaN
 def add3 = fn (x: double): double -> ( x + 1.0 + 2.0 )
@@ -285,6 +288,7 @@ top-level:
 ## Idempotent Java eligibility guards: axiom String.toUpperCase and String.toLowerCase with arg
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
 ;; skip wasm: not portable: java.util.Locale.ROOT
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
@@ -310,6 +314,7 @@ fn f (s:obj) -> bool {pure unique}
 ## Mismatched nested static and instance idempotent Java calls on impure args
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'axiom'
 axiom java.lang.String.toUpperCase: fn pure nothrow idempotent
 def bumpD = fn io (): double -> (tick += 1; -2.5)
@@ -335,6 +340,7 @@ fn f () -> bool {io}
 ## Widened E-graph roots and children inside idempotent Babble calls
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def bigClampD = fn axiom pure nothrow idempotent (v: double): double -> (
     def r = if v < 0.0 then (0.0) else (v); return r; r
 )
@@ -395,6 +401,7 @@ fn f (x:int, y:int) -> double {nothrow unique}
 ## Reflexive equality (a == a -> true, a != a -> false) on exact primitives and strings; floats/doubles stay un-folded
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: type float
 ;; skip wasm: not portable: java.lang.Double.NaN
 def reflEq = fn (b: bool, x: int, s: string): bool -> (
@@ -459,6 +466,7 @@ fn reflFloat (d:double, f:float) -> bool {nothrow unique}
 ## Reflexive equality must not rewrite arbitrary any or impure operands
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Object
 def checkNoRefl = fn io (a: any): bool -> (

@@ -7,6 +7,7 @@ Promoted from `BIP032` round 17 quarantine (`interop_j3_interpreter_natural_orde
 `Comparator.naturalOrder()` is a constant of a package-private enum whose `compare(Comparable, Comparable)` the interpreter reaches through its public bridge.
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Comparator.naturalOrder
 def nat: java.util.Comparator of int = java.util.Comparator.naturalOrder()
@@ -20,6 +21,7 @@ println(nat.compare(1, 2))
 ## compare on the JDK's other non-public specialized comparators works in every mode
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Collections.reverseOrder
 def r: java.util.Comparator of int = java.util.Collections.reverseOrder()
@@ -35,6 +37,7 @@ println(r.compare(1, 2))
 ## Math.abs of a volatile MIN_VALUE folds to an int at -O2
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def m = fn volatile (): int -> ( -2147483648 )
 def id = fn io (i: int): string -> ( string(i) )
@@ -48,6 +51,7 @@ println(id(java.lang.Math.abs(m())))
 ## A collection's hashCode hashes its double elements with Double.hashCode
 
 ```babble
+;; skip babblebabble: hashCode differs from Java's
 ;; skip interpreter-lean: unsupported: 'list'
 println(list(2.0).hashCode())
 println(list(-0.0).hashCode())
@@ -67,6 +71,7 @@ println(entry(2.0, 1).hashCode())
 ## A collection's hashCode hashes floats, negative ints, shorts and bytes as Java does
 
 ```babble
+;; skip babblebabble: hashCode differs from Java's
 ;; skip interpreter-lean: unsupported: 'list'
 println(list(float(2.0), float(1.5)).hashCode())
 println(list(-4).hashCode() + list(short(-4)).hashCode() + list(byte(-4)).hashCode())
@@ -82,6 +87,7 @@ println(map(entry(2.0, -0.0)).hashCode())
 ## A primitive array hashes as Arrays.hashCode
 
 ```babble
+;; skip babblebabble: hashCode differs from Java's
 ;; skip interpreter-lean: unsupported: 'array'
 println(array.of(2.0, -0.0).hashCode())
 println(array.of(1, 2).hashCode())
@@ -95,6 +101,7 @@ println(array.of(1, 2).hashCode())
 ## A range hashes its bounds, inclusiveness, step and direction the same in every backend
 
 ```babble
+;; skip babblebabble: hashCode differs from Java's
 ;; skip interpreter-lean: unsupported: char literal
 println((0.5..2.0).hashCode())
 println((1..3).hashCode() == (1L..3L).hashCode())
@@ -282,6 +289,7 @@ println(list(D(-(0.0 / 0.0))).hashCode())
 ## Collections compare array elements by reference identity on Wasm as on JVM (BIP032 round 20)
 
 ```babble
+;; skip babblebabble: compares array elements by value, not identity
 ;; skip interpreter-lean: unsupported: 'array'
 def a = freeze(array.of(1, 2))
 def b = freeze(array.of(1, 2))
@@ -297,6 +305,7 @@ false
 ## Comparable range must not crash Interpreter (BIP032 round 21)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: range of Comparable
 def Box = class (def v: int) implements java.lang.Comparable of Box (
@@ -362,6 +371,7 @@ assert(f1 == direct)
 ## E-graph Java overload symbol collision must not truncate long Math.abs to int (BIP032 round 22)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def test = fn (a: int, b: long): bool -> (
     ((java.lang.Math.abs(a) == 1) == (java.lang.Math.abs(b) == 1L)) == true
@@ -372,6 +382,7 @@ assert(not test(1, 4294967297L))
 ## Untyped catch must not swallow java.lang.Error thrown through Java Comparable proxy in interpret (BIP032 round 22)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.lang.Error
 def C = class () implements java.lang.Comparable of C (
@@ -388,6 +399,7 @@ assert(res == "ERR:boom")
 ## map() must accept Babble class implementing java.util.Map.Entry identically across modes (BIP032 round 22)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.Map$Entry
 def MyEntry = class (def k: int, def v: int) implements java.util.Map.Entry of (int, int) (
@@ -402,6 +414,7 @@ assert(m.get(1) == 10)
 ## Core collection factories unwrap Babble interface instances consistently across backends (BIP032 round 22)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.Map$Entry
 def MyEntry = class (def k: int, def v: int) implements java.util.Map.Entry of (int, int) (
@@ -462,6 +475,7 @@ assert(f(null) == -1)
 ## Wasm safe navigation to set, list and entry members returns boxed results (BIP032 round 23)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'list'
 def l: (list of int)? = list(10, 20, 30)
 def n: (list of int)? = null
@@ -474,6 +488,7 @@ assert(s?.contains("a") == true and e?.getKey() == "x" and e?.getValue() == 1)
 ## Wasm safe navigation picks list overloads by arity and argument type (BIP032 round 23)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def f = fn (v: mut (list of int)?): string -> (
     v?.add(0, 5)
@@ -535,7 +550,7 @@ assert(run(0, 0) == 0)
 ## Stepped floating-point range pattern against int scrutinee is rejected as non-discrete
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def checkFloatStep = fn (x: int): bool -> (
     match x
         case (1.0..10.0).step(2) then (true)
@@ -551,6 +566,7 @@ Cannot step non-discrete range pattern: double
 ## Reference array type test distinguishes Babble element classes across all backends
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def Foo = class (def a: int) ()
 def Bar = class (def b: int) ()
@@ -569,6 +585,7 @@ Warning: Unchecked cast: array of Foo
 ## Reference array type test in union distinguishes Babble element classes
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def Foo = class (def a: int) ()
 def Bar = class (def b: int) ()
@@ -583,6 +600,7 @@ Warning: Unchecked cast: array of Foo | int
 ## Nested reference array type test distinguishes Babble element classes
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def Foo = class (def a: int) ()
 def Bar = class (def b: int) ()
@@ -599,6 +617,7 @@ Warning: Unchecked cast: array of (array of Foo)
 ## Array of string does not match array of range or list on Wasm
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'is'
 def isRangeArr = fn (xs: any): bool -> (xs is array of (range of int))
 def isListArr = fn (xs: any): bool -> (xs is array of (list of int))
@@ -616,6 +635,7 @@ Warning: Unchecked cast: array of (list(int))
 ## Parent list mutation is visible through subList view on every backend
 
 ```babble
+;; skip babblebabble: subList is a copy, not a live view
 ;; skip interpreter-lean: unsupported: 'list'
 def xs = list(10, 20, 30, 40)
 def sub = xs.subList(1, 3)
@@ -627,6 +647,7 @@ assert(string(sub) == "[99, 30]" and sub == list(99, 30))
 ## SubList view iteration, array(from:), set, and add stay live with parent list
 
 ```babble
+;; skip babblebabble: subList is a copy, not a live view
 ;; skip interpreter-lean: unsupported: 'list'
 def xs = list(10, 20, 30, 40)
 def sub = xs.subList(1, 3)
@@ -641,6 +662,7 @@ assert(copy.get(0) == 99 and items == list(99, 30) and xs == list(10, 99, 77, 88
 ## Invalid subList bounds throw uncaught IllegalArgumentException not caught by catch exception
 
 ```babble
+;; skip babblebabble: subList does not check its bounds
 ;; skip interpreter-lean: regex expectation
 def xs = list(10, 20, 30)
 def r = try (
@@ -658,6 +680,7 @@ assert(r == 1)
 ## Negative subList fromIndex throws uncaught IndexOutOfBoundsException
 
 ```babble
+;; skip babblebabble: subList does not check its bounds
 ;; skip interpreter-lean: regex expectation
 def xs = list(10, 20, 30)
 try (xs.subList(-1, 2); 0) catch _: exception then (1)
@@ -695,6 +718,7 @@ println(double(h))
 ## indexOf supplementary code point with Integer.MAX_VALUE must return -1 on Wasm
 
 ```babble
+;; skip babblebabble: indexOf takes no code point argument
 ;; skip interpreter-lean: unsupported: member indexOf of string
 def s = "😀"
 println(s.indexOf(128512, 2147483647))
@@ -707,6 +731,7 @@ println(s.indexOf(128512, 2147483647))
 ## String.copyValueOf with overflowing offset+count must throw catchable exception on Wasm
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: member toCharArray of string
 def cs = "abc".toCharArray()
 try (
@@ -758,6 +783,7 @@ ConcurrentModificationException
 ## Java Arrays.sort and binarySearch call a Babble record's compareTo through an array in every mode (BIP032 round 28)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.Arrays.sort
 def A = record (n: int) implements java.lang.Comparable of A (
@@ -774,6 +800,7 @@ assert(f() == "A(n: 1)1")
 ## A Java list view of a Babble array stores and sorts a Comparable record in every mode (BIP032 round 28)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.util.Arrays.asList
 def A = record (n: int) implements java.lang.Comparable of A (
@@ -792,6 +819,7 @@ assert(f() == "A(n: 1)A(n: 7)")
 ## equals, hashCode and toString work on a Babble record seen through a Java interface type (BIP032 round 28)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 ;; skip wasm: not portable: java.lang.Runnable
 def P = record (n: int) implements java.lang.Runnable (
@@ -806,6 +834,7 @@ assert(r.toString() == "P(n: 9)")
 ## equals works on a Babble record seen through java.lang.Comparable (BIP032 round 28)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: Java interfaces
 def A = record (n: int) implements java.lang.Comparable of A (
     def compareTo = fn (o: A): int -> (this.n - o.n)
@@ -817,6 +846,7 @@ assert(c.equals(A(1)) and c.compareTo(A(0)) == 1)
 ## Storing a foreign Babble instance through a covariant any array reports the Babble class name in every mode (BIP032 round 28)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
 def Circle = class (def r: int) ()
 def Square = class (def s: int) ()
@@ -829,6 +859,7 @@ assert(e == "java.lang.ArrayStoreException: Square")
 ## Storing a foreign Babble array into a covariant nested array reports the Babble array type in every mode (BIP032 round 28)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
 def Circle = class (def r: int) ()
 def Square = class (def s: int) ()
@@ -841,6 +872,7 @@ assert(e == "java.lang.ArrayStoreException: array of Square")
 ## Storing an array of int through a covariant any array reports array of int in every mode (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
 def strs = array.of("a", "b")
 def anys: mut array of any = strs
@@ -851,6 +883,7 @@ assert(e == "java.lang.ArrayStoreException: array of int")
 ## Storing a range through a covariant any array reports range in every mode (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'array'
 def strs = array.of("a", "b")
 def anys: mut array of any = strs
@@ -879,6 +912,7 @@ assert(C().toString() == "i")
 ## catch: exception lets an integer division by zero through to an outer catch-all (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: catch: exception also catches run-time errors
 ;; skip verifier-lean: outside the fragment: typed catch
 def g = fn (z: int): int -> ( 10 // z )
 def inner = fn (z: int): string -> ( try ("" + g(z)) catch: exception then ("core") )
@@ -889,6 +923,7 @@ assert(r == "outer")
 ## catch: exception lets an array index out of bounds through to an outer catch-all (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: catch: exception also catches run-time errors
 ;; skip interpreter-lean: unsupported: 'array'
 def g = fn (a: array of int): int -> ( a.get(5) )
 def inner = fn (a: array of int): string -> ( try ("" + g(a)) catch: exception then ("core") )
@@ -899,6 +934,7 @@ assert(r == "outer")
 ## String.valueOf of a null any? calls valueOf(Object) in every mode (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.String.valueOf
 def f = fn volatile (x: any?): string -> (java.lang.String.valueOf(x))
@@ -914,6 +950,7 @@ null
 ## String.valueOf of a null string? calls valueOf(Object) in every mode (BIP032 round 29)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.String.valueOf
 def x: string? = null

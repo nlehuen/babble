@@ -11,6 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z2.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.1) of BIP045.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def arith = fn (x: int, y: int): int -> (
     def a = (x + 0) * 1
     def b = (y - y) + (x * 0)
@@ -83,6 +84,7 @@ def combine = fn (x: int, name: string): string -> (
 Exhibit [Z2.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z2.4) of BIP045.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def check = fn (a: int, b: int, s: string, x: double, flag: bool): bool -> (
     (s == s) and (x == x) and (not (not flag) == true) and not (a < b)
 )

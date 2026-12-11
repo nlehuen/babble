@@ -88,6 +88,7 @@ assert(z1.hashCode() == z2.hashCode() and c1.hashCode() == c2.hashCode())
 ## Case 8
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def o1 = array.of("x", "y"); def o2 = array.of("x", "y")
 def o3 = array.of("x"); def o4 = array.of("x", "z")
 def optArr: (array of string)? = null
@@ -118,6 +119,7 @@ assert(fromList == fromArr)
 ## Case 10
 
 ```babble
+;; skip babblebabble: uses Java classes
 def CountIter = class (var max: int) implements java.lang.Iterable of int (
     def iterator = fn (): mut java.util.Iterator of int -> (list(10, 20).iterator())
 )
@@ -140,6 +142,7 @@ assert(wFloat.get(1) == 6.0f and wDouble.get(0) == 7.0)
 ## Non-null array element checks are erased to String[] at runtime and emit Unchecked cast warnings
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def raw1: any = array.of("hi", "there")
 def raw2: any = (array of string?)(2)
 raw2 as array of string?
@@ -161,6 +164,7 @@ Warning: Unchecked cast: array of string
 ## Error: java.lang.ArrayStoreException: Square
 
 ```babble
+;; skip babblebabble: arrays have no static element type to check stores against
 def Shape = interface (def area: fn (): int)
 def Circle = class (def r: int) implements Shape (def area = fn (): int -> (this.r))
 def Square = class (def s: int) implements Shape (def area = fn (): int -> (this.s))
@@ -176,6 +180,7 @@ java.lang.ArrayStoreException: Square
 ## Error: java.lang.ArrayStoreException: array of Square
 
 ```babble
+;; skip babblebabble: arrays have no static element type to check stores against
 def Circle = class (def r: int) ()
 def Square = class (def s: int) ()
 def mat = array.of((array of Circle?).of(Circle(1)))
@@ -190,6 +195,7 @@ java.lang.ArrayStoreException: array of Square
 ## Case 15
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: array of java.lang.Comparable
 def Circle = record (r: int) implements java.lang.Comparable of Circle (
     def compareTo = fn (o: Circle): int -> (this.r - o.r)
@@ -203,6 +209,7 @@ assert(cloneRef is array of int)
 ## Error: No such name in array of int: length (use size())
 
 ```babble
+;; skip babblebabble: expects a front-end error
 array.of(1, 2).length
 ```
 
@@ -213,6 +220,7 @@ No such name in array of int: length (use size())
 ## Error: No default element: array of string has non-null elements
 
 ```babble
+;; skip babblebabble: expects a front-end error
 (array of string)(2)
 ```
 
@@ -280,6 +288,7 @@ assert(mat.get(1).get(0) == 3.0 and "" + mat == "[[1.0, 2.0], [3.0, 4.0]]")
 ## Java Arrays.sort and List.toArray round trips
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Arrays.sort
 def unsorted = array.of(9, 3, 7, 1)
 java.util.Arrays.sort(unsorted)
@@ -291,6 +300,7 @@ assert(fromList == array.of("p", "q"))
 ## Java Arrays.asList and String.format with typed and any arrays
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.Arrays.asList
 def single = java.util.Arrays.asList(array.of("only"))
 assert(single.size() == 1 and single.get(0) == "only")

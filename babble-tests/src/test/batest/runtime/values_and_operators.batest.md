@@ -11,6 +11,7 @@ def VBox = record (x: any?) ()
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error; expects front-end warnings
 interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: Java interfaces; unsupported: 'array'; unsupport...
 ```
 

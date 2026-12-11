@@ -149,6 +149,7 @@ fn f (a:int, b:int) -> double {nothrow unique}
 ## Projection beta-reduction must preserve left-to-right side effects of dropped siblings
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
@@ -189,6 +190,7 @@ fn run () -> double {io}
 ## Conditional if/else record SROA, copy propagation, and self-assignment
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def pick = fn (flag: bool): double -> (
     var p = if flag then ( Vec3(1.0, 2.0, 3.0) ) else ( Vec3(4.0, 5.0, 6.0) )
     var q = p
@@ -351,6 +353,7 @@ fn run () -> bool {pure unique}
 ## Scalarized record locals inside for and try/catch/finally scopes
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def run = fn (): double -> (
     var s = 0.0
@@ -565,6 +568,7 @@ fn r () -> double {nothrow unique}
 Inlining a record method into another leaves the `RecordNew` at the end of nested blocks. The field read moves into the innermost block: `emit` still runs in `A`, `B`, `C` order, `a` becomes a dropped statement, and no record is built.
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()

@@ -204,6 +204,7 @@ fn nonInitRef (h:obj) -> obj {volatile nothrow}
 ## FBIP record reuse classRef purity: impure block classRef bails out
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
 def impureRef = fn io (h: mut unique Holder): Holder -> (

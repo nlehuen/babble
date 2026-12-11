@@ -45,6 +45,7 @@ fn f () -> int {nothrow unique}
 ## An unused literally is never dropped
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (n: int): int -> (
     def unused = literally (n * n)
     n
@@ -230,6 +231,7 @@ fn f (n:int) -> int {nothrow unique}
 ## Inlining a function holding literally keeps its literally
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def g = fn (n: int): int -> (literally (n * 2); n)
 def f = fn (n: int): int -> (
     def r = g(n)
@@ -274,6 +276,7 @@ fn f (n:int) -> int {nothrow idempotent monotone injective unique}
 At `-O1` the early return keeps `g` from being inlined, and its unused pure call is dropped (`BIP048-D4`); `-O2` inlines it, keeping its `literally` (`BIP048-D7`).
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def g = fn (n: int): int -> (literally (n * 2); return n; n)
 def f = fn (n: int): int -> (
     def r = g(n)

@@ -9,6 +9,7 @@ interpreter-lean: unsupported: char literal; stuck: No such name: java; expects 
 ## Core-type keywords (such as set) remain valid as member names after '.'
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.util.ArrayList
 def xs: mut java.util.ArrayList of int = java.util.ArrayList()
 xs.add(1)
@@ -19,6 +20,7 @@ assert(xs.get(0) == 7)
 ## Error: Syntax error: unexpected 'list'
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def list = 1
 ```
 

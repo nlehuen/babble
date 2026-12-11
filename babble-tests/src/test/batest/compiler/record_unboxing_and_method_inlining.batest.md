@@ -240,6 +240,7 @@ fn run (x:int) -> int {nothrow unique}
 ## Unboxed borrow entry point with local vars, for-loop, try, and non-record scalar param
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: 'list'
 def heavyLoop = fn (a: Vec3, s: int): double -> (
     var acc = 0.0

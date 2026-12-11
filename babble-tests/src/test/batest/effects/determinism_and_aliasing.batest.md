@@ -35,7 +35,7 @@ assert(readBox(b) == 11)
 ## Error: Function badRead violates deterministic guarantee: mark function as ...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 var counter = 0
 counter = 1
 def badRead = fn (): int -> (counter)
@@ -83,7 +83,7 @@ assert(readGlobalVolatile() == 5)
 ## Error: Function badReadExt violates deterministic guarantee: mark function ...
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def gBox = Box(1)
 def badReadExt = fn (): int -> (gBox.v)
 ```
@@ -106,7 +106,7 @@ assert(localAliasRead() == 8)
 ## Aliasing a local fresh object into a global holder mutates external state (requires io, not volatile)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def gSlot = Holder(null)
 def leakInVolatile = fn volatile (): int -> (
     def loc = Box(4)
@@ -122,7 +122,7 @@ Function leakInVolatile declared volatile violates hermetic guarantee: mark func
 ## Storing a local fresh object into an external holder demotes it so it can no longer be frozen as unique
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def gSlot = Holder(null)
 def leakAndFreeze = fn io (): shared Box -> (
     def loc = Box(4)
@@ -166,7 +166,7 @@ assert(pickFn(2)(10) == 13)
 ## EffectSet.satisfies: non-unique return assigned to unique fn type with matching purity
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def badUnique: fn (b: Box): unique Box = fn (b: Box): Box -> (b)
 ```
 
@@ -177,7 +177,7 @@ Type error: expected (b: Box): unique Box, got (b: Box): Box
 ## EffectSet.satisfies: volatile fn assigned to pure fn type is rejected
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def gBox = Box(1)
 def badVol: fn (): Box = fn volatile (): Box -> (gBox)
 ```

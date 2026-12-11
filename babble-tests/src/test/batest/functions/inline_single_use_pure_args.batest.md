@@ -7,6 +7,7 @@ def Box = class (def s: string) (def at = fn (p: int): char -> (this.s.charAt(p)
 ```
 
 ```skip
+babblebabble: uses Java classes
 interpreter-lean: unsupported: type char; unsupported: char literal
 ```
 

@@ -3,6 +3,7 @@
 References: BIP001, BIP008 (static typing on Java fields)
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error
 interpreter-lean: stuck: No such name: java; expects a front-end error
 ```
 

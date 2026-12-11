@@ -63,6 +63,7 @@ fn checkBool (b:bool) -> bool {pure unique}
 ## Case 2
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def checkInt = fn (x: int, eAdd0: int, eAddC: int, eMul: int) -> (
     assert((x + 0) + (0 + x) == eAdd0)
     assert((5 + x) + ((x + 1) + 2) == eAddC)
@@ -109,6 +110,7 @@ fn checkInt (x:int, eAdd0:int, eAddC:int, eMul:int) -> bool {pure unique}
 ## Case 3
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def checkLong = fn (lx: long, eAdd0: long, eAddC: long, eMul: long) -> (
     assert((lx + 0L) + (0L + lx) == eAdd0)
     assert((5L + lx) + ((lx + 1L) + 2L) == eAddC)
@@ -155,6 +157,7 @@ fn checkLong (lx:long, eAdd0:long, eAddC:long, eMul:long) -> bool {pure unique}
 ## String reassociation and IEEE-754 preservation (NaN * 0.0 != 0.0, no float/double reassociation)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.Double.NaN
 def checkStrIeee = fn (s: string, d: double, expStr: string, expNan: bool) -> (

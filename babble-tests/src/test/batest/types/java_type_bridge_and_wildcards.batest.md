@@ -14,6 +14,7 @@ def CloseAbsI = interface extends java.io.Closeable ()
 ```
 
 ```skip
+babblebabble: expects a front-end error; uses Java classes
 interpreter-lean: expects a front-end error; unsupported: Java interfaces; unsupported: char literal
 ```
 

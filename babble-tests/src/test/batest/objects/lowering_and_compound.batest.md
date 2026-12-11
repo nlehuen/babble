@@ -122,6 +122,7 @@ assert(Counter.peek() == 15)
 ## Error: No such member: missing
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class () () static (
     private def sec = 1
     def func = fn (): int -> ( 2 )
@@ -136,6 +137,7 @@ No such member: missing
 ## Error: sec is private
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def C = class () () static (
     private def sec = 1
 )
@@ -171,6 +173,7 @@ check(5, 2.5, "k")
 ## Error: Not a number: bad
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def bad: any = "abc"
 println(-bad)
 ```
@@ -182,6 +185,7 @@ Not a number: bad
 ## Error: Integer out of range: 2147483648
 
 ```babble
+;; skip babblebabble: expects a front-end error
 println(2147483648)
 ```
 

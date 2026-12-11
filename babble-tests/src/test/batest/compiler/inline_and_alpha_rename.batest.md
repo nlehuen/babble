@@ -42,6 +42,7 @@ fn make (k:int) -> int {nothrow unique}
 ## InlinePass.checkParamsAndBody: Java SAM parameter disqualifies inlining
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: member applyAsInt of function
 ;; skip wasm: not portable: java.util.function.IntUnaryOperator.applyAsInt
 def applyOp = fn io (x: int, op: mut shared java.util.function.IntUnaryOperator): int -> (op.applyAsInt(x))

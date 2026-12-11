@@ -11,6 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z4.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z4.1) of BIP045.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def sumOnly = fn (n: int): int -> (
     var live = 0
     var dead = 1
@@ -69,6 +70,7 @@ def work = fn (x: int): int -> (
 Exhibit [Z4.3](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z4.3) of BIP045.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def early = fn io (x: int): int -> (
     if x < 0 then (
         return 0
@@ -99,6 +101,7 @@ def early = fn io (x: int): int -> (
 Exhibit [Z4.4](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z4.4) of BIP045.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def safeAdd = fn (a: int, b: int): int -> (
     try (
         a + b

@@ -27,6 +27,7 @@ def extD: double = 2.0
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error; expects front-end warnings
 interpreter-lean: unsupported: 'int'; expects a front-end error; unsupported: float literal; unsupported: char literal; virtual modules
 ```
 

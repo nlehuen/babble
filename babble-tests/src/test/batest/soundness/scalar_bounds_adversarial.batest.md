@@ -117,6 +117,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 0
 ## Open Java interface CharSequence implementation returning negative length is not folded
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: char literal
 ;; skip wasm: not portable: java.lang.CharSequence
 def BadSeq = class () implements java.lang.CharSequence (
@@ -165,6 +166,7 @@ assert(eBrk(0, 0) == 0 and eBrk(5, 0) == 0 and eBrk(3, 5) == 60)
 ## Throw guard inside loop preserves zero-trip return and exception precedence
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.RuntimeException
 def throwGuard = fn (n: int, d: int): int -> (
@@ -200,6 +202,7 @@ assert(logicLoop(3, 0) == 30 and logicLoop(3, 5) == 33)
 ## Post-division narrowing in try must not leak into catch
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip verifier-lean: outside the fragment: typed catch
 def tryDivCatch = fn (d: int): int -> (
     var r = 0
@@ -216,6 +219,7 @@ assert(tryDivCatch(0) == 42 and tryDivCatch(5) == 20)
 ## Negating INT_MIN/LONG_MIN and Math.abs on intervals containing MIN_VALUE
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.*
 def M = java.lang.Math
@@ -231,6 +235,7 @@ assert(naMin(-2147483648, -9223372036854775807L - 1L) == 222 and naMin(-5, -5L) 
 ## Recursive and try/finally return bounds remain sound across negative paths
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def recNeg = fn (n: int): int -> (if n <= 0 then (1) else (recNeg(n - 1) - 2))
 def tryRet = fn (x: int): int -> (
     var side = 0
@@ -413,6 +418,7 @@ assert(guardedOr(false, false, false) == -1337)
 ## Math.abs preserves side effects on symmetric discrete set
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 var ticks = 0
 def bump = fn io (flag: bool): int -> (
@@ -428,6 +434,7 @@ assert(absSideEffect(true) == 5 and absSideEffect(false) == 5 and ticks == 2)
 ## Math.abs preserves MIN_VALUE in multi-interval set
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def absMinOrPos = fn (flag: bool): int -> (
     def v = if flag then (-2147483647 - 1) else (5)
@@ -577,6 +584,7 @@ assert(longMod() == 30L)
 ## Floor-div and mod by side-effecting zero must preserve RHS side effects (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip verifier-lean: outside the fragment: typed catch
 def f = fn (): int -> (
     var x = 0
@@ -600,6 +608,7 @@ Warning: Empty 'catch' block silently swallows exceptions
 ## Reassigned array must invalidate saved range symbolic array length (BIP032 round 14)
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'export'
 export def staleRangeArr = fn (n: int, i: int): int -> (
     var a = (array of int)(n)

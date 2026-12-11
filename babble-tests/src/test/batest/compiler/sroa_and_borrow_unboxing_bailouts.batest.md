@@ -69,6 +69,7 @@ fn run (n:int, k:int) -> double {pure unique}
 ## Projection beta-reduction and SROA with impure, local, and anonymous record class refs
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'double'
 ;; skip wasm: not portable: java.lang.StringBuilder
 def run = fn io (): double -> (
@@ -138,6 +139,7 @@ fn run () -> double {io}
 ## Projection beta-reduction on cross-module record via local and impure module receivers
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: virtual modules
 ;; skip wasm: not portable: java.lang.StringBuilder
 def m = import("ext_rec.ba")
@@ -281,6 +283,7 @@ fn run () -> int {pure unique}
 ## Unboxed borrow call rewrite inside a function alongside non-unboxed and non-qualifying calls
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def id = fn (x: double): double -> (if x < -999.0 then (return 0.0); x)

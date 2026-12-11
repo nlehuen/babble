@@ -23,6 +23,10 @@ def throwIO = fn (msg: string): int -> (
 )
 ```
 
+```skip
+babblebabble: uses Java classes; expects a front-end error; expects front-end warnings
+```
+
 ## Case 1
 
 ```babble

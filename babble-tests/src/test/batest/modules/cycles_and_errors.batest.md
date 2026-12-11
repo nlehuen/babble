@@ -34,6 +34,7 @@ interpreter-lean: virtual modules; expects a front-end error
 ## Error: Cannot import missing.ba: no such module
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def x = import("missing.ba")
 ```
 
@@ -51,6 +52,7 @@ assert(a.tag() == "b:a")
 ## Cycle reading unannotated export before definition reports cycle error
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def a = import("cycle_a.ba")
 ```
 
@@ -61,6 +63,7 @@ Missing type: x (import cycle with cycle_a.ba)
 ## Error: Type error: expected string, got int
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def n = import(1)
 ```
 
@@ -71,6 +74,7 @@ Type error: expected string, got int
 ## Error: export only applies to the top-level definitions of a file: bad
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn () -> (
     export def bad = 1
 )
@@ -83,6 +87,7 @@ export only applies to the top-level definitions of a file: bad
 ## Java package import via import("java.util")
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: Java package import: java.util
 def util = import("java.util")
 def xs: mut java.util.List of string = util.ArrayList()

@@ -14,6 +14,7 @@ def apply of (A, B) = fn (f: fn (A): B, x: A): B -> ( f(x) )
 ```
 
 ```skip
+babblebabble: expects a front-end error; uses Java classes; uses Babble's own Java classes
 interpreter-lean: expects a front-end error; stuck: No such name: import; unsupported: 'array'; unsupported: variadic parameters; unsup...
 ```
 

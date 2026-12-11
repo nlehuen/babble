@@ -18,7 +18,7 @@ assert(s == "hi42!")
 ## Error: Not a number: "a"
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 print(1 + "a")
 ```
 
@@ -29,7 +29,7 @@ Not a number: "a"
 ## Error: Not a number: null
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 print(null + "a")
 ```
 
@@ -57,7 +57,7 @@ assert("hello".length() == 5)
 ## Error: Not a number: "a" (2)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 print(1 - "a")
 ```
 
@@ -68,7 +68,7 @@ Not a number: "a"
 ## Error: Not a number: "a" (3)
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 print("a" * 2)
 ```
 
@@ -79,7 +79,7 @@ Not a number: "a"
 ## Error: Not comparable: s and 1
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 def s = "abc"
 print(s < 1)
 ```

@@ -47,6 +47,7 @@ assert(maybe(false) == null)
 ## Case 4
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def mix = fn (flag: bool): double -> (
     if flag then ( 1 ) else ( 2.5 )

@@ -24,6 +24,7 @@ def Node = record (v: int, next: Node?) ()
 ```
 
 ```skip
+babblebabble: uses Java classes; expects a front-end error; uses Babble's own Java classes; expects front-end warnings
 interpreter-lean: virtual modules; regex expectation
 ```
 

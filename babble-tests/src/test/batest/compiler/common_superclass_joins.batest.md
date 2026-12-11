@@ -106,6 +106,7 @@ fn joinIface (flag:bool, a:obj, b:obj) -> obj {pure unique}
 ## Java class hierarchy join: StringBuilder/StringBuffer -> any
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Objects.toString
 def pickBuf = fn io (flag: bool): any -> (
@@ -136,6 +137,7 @@ fn pickBuf (flag:bool) -> obj {io}
 ## Java class hierarchy join: unannotated StringBuilder/StringBuffer -> AbstractStringBuilder
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.lang.StringBuilder
 def joinBuf = fn io (flag: bool): int -> (
@@ -170,6 +172,7 @@ fn joinBuf (flag:bool) -> int {io}
 ## Java class hierarchy join: ArrayList/LinkedList -> AbstractList
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: classof
 ;; skip wasm: not portable: java.util.ArrayList
 def pickList = fn (flag: bool): any -> (
@@ -208,6 +211,7 @@ fn pickList (flag:bool) -> obj {pure unique}
 ## Java interface join: List/Set -> Collection
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.Collections.singletonList
 def joinCol = fn io (c: bool): java.util.Collection of string -> (
@@ -238,6 +242,7 @@ fn joinCol (c:bool) -> obj {io}
 ## Java interface join: List/Set -> any
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'string'
 def pickColl = fn io (c: bool): any -> (
     if c then ( java.util.List.of(1) ) else ( java.util.Set.of(2) )

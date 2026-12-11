@@ -11,6 +11,7 @@ def MH = tests.EffectsTestCase.MutableHolder
 ```
 
 ```skip
+babblebabble: uses Babble's own Java classes; expects a front-end error; uses Java classes
 interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: 'axiom'
 ```
 

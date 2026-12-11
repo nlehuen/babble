@@ -5,6 +5,7 @@ Covers `ENodeConstFolder` binary and comparison folding when local e-graph algeb
 ## Cancellation comparisons on `int` and `long`
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (x: int, y: long): int -> (
     def a = (if (x + 1) == (x + 1) then (1) else (0)) + (if (x + 1) != (x + 2) then (2) else (0))
     def b = (if (x + 1) < (x + 2) then (4) else (0)) + (if (x + 1) <= (x + 1) then (8) else (0))
@@ -23,6 +24,7 @@ Warning: Self-comparison using '>=' ('x+2')
 ## False cancellation comparisons and `long` comparisons
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (x: int, y: long): int -> (
     def a = (if (x + 1) == (x + 2) then (1) else (0)) + (if (x + 1) != (x + 1) then (2) else (0))
     def b = (if (y + 1L) == (y + 1L) then (4) else (0)) + (if (y + 1L) != (y + 2L) then (8) else (0))
@@ -40,6 +42,7 @@ Warning: Self-comparison using '==' ('y+1L')
 ## Long `<=` and `>=` and reverse-ordered cancellation comparisons
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def f = fn (x: int, y: long): int -> (
     def a = (if (x + 2) < (x + 1) then (1) else (0)) + (if (x + 2) <= (x + 1) then (2) else (0))
     def b = (if (x + 1) > (x + 2) then (4) else (0)) + (if (x + 1) >= (x + 2) then (8) else (0))

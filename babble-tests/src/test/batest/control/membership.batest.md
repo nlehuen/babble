@@ -50,6 +50,7 @@ assert(3L in array of int.of(3) and 3 in array of double.of(3.0))
 `not x in r` is `not (x in r)`, `x + 1 in 1..3` is `(x + 1) in (1..3)`, and `in` binds tighter than `==`.
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 def x = 2
 assert(not x in 5..9 and x + 1 in 1..3 and x in 1..3 == true)
 assert(x in 1..3 and x not in 5..9 or false)
@@ -91,6 +92,7 @@ assert(small(3) and not small(4) and not small(10))
 ## Raw Java collections hold any element
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.*
 def c = java.util.Collections
@@ -100,6 +102,7 @@ assert(3 not in c.EMPTY_LIST and "k" not in c.EMPTY_MAP and 4 not in c.EMPTY_SET
 ## Intersection-typed collections and maps
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.util.HashSet
 def inSet = fn (x: int, c: java.util.Set of int & java.io.Serializable): bool -> (x in c)
@@ -114,6 +117,7 @@ assert(inSet(1, s) and not inSet(2, s) and inMap("v", java.util.HashMap of (stri
 The operand that throws is evaluated in order, so the membership test itself never runs.
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: unsupported: 'match'
 ;; skip wasm: not portable: java.*
 def oops = java.lang.IllegalStateException
@@ -136,6 +140,7 @@ value
 Ranges, collections and maps compare with Java equality, so a `long` is never in a `range of int`.
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: regex expectation
 def r = 2..5
 print(3L in r)
@@ -149,6 +154,7 @@ print(3L in r)
 ## Error: membership in a list of another numeric type is impossible
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: regex expectation
 def l = list of int(3)
 print(3L not in l)
@@ -162,6 +168,7 @@ print(3L not in l)
 ## Error: a string is not a container
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: regex expectation
 print("e" in "hello")
 ```
@@ -174,6 +181,7 @@ print("e" in "hello")
 ## Error: a nullable container is rejected
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: regex expectation
 def f = fn (x: int, l: (list of int)?): bool -> (x in l)
 ```
@@ -186,6 +194,7 @@ def f = fn (x: int, l: (list of int)?): bool -> (x in l)
 ## Error: a value of an unrelated type is never in a collection
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: regex expectation
 print("a" in list of int(1))
 ```
@@ -198,6 +207,7 @@ print("a" in list of int(1))
 ## Error: an unknown container is reported once
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip interpreter-lean: regex expectation
 print(1 in nosuch)
 ```

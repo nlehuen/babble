@@ -61,6 +61,7 @@ assert(('a'..'f').contains('c') and not ('a'..'f').contains('z'))
 ## Math.min, Math.max, and Math.abs on int intervals
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def mathInt = fn (a: int, b: int): int -> (
     if 0 <= a and a <= 5 and 10 <= b and b <= 20 then (
@@ -75,6 +76,7 @@ assert(mathInt(3, 15) == 25 and mathInt(-4, 2) == 2 and mathInt(-2147483648, 0) 
 ## Math.min, Math.max, and Math.abs on long intervals
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.*
 def M = java.lang.Math
@@ -212,6 +214,7 @@ assert(negSubMul(-2, 3) == -50 + 100 - 9)
 ## Try/catch join preserves soundness of modified bounded variables
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip verifier-lean: outside the fragment: typed catch
 def withTry = fn (x: int): int -> (
     var v = 5
@@ -442,6 +445,7 @@ assert(widenInv(true, 2) == 2 + 6 + 2 + 2)
 ## Overlapping Math.min, Math.max, and Math.abs on negative and straddling intervals
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 ;; skip wasm: not portable: java.*
 def M = java.lang.Math
@@ -557,6 +561,7 @@ java.lang.ArithmeticException: / by zero
 ## Side-effecting arguments in Math.min and range.contains are preserved
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def sideEff = fn (): int -> (
     var c = 0
@@ -626,6 +631,7 @@ assert(licmCases(2, 3, 2, "hi") == 16.0)
 ## Dynamic range step narrowing, short singleton narrowing, and float/double constant join
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 ;; skip interpreter-lean: unsupported: type short
 def stepAndSmall = fn (k: int, sh: short, c: bool): int -> (
     def r = (0..10).step(k)

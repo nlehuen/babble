@@ -75,6 +75,7 @@ Member used before definition: b
 ## Error: secret is private
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 print(b.secret)
@@ -87,6 +88,7 @@ secret is private
 ## Error: No such member: missing
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 print(b.missing)
@@ -99,6 +101,7 @@ No such member: missing
 ## Error: Cannot assign method: get
 
 ```babble
+;; skip babblebabble: expects a front-end error
 ;; skip verifier-lean: outside the fragment: default arguments
 def b = Box()
 b.get = b.get
@@ -111,7 +114,7 @@ Cannot assign method: get
 ## Error: this outside of a class
 
 ```babble
-;; skip interpreter-lean: expects a front-end error
+;; skip babblebabble, interpreter-lean: expects a front-end error
 print(this)
 ```
 

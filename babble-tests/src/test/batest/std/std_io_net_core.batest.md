@@ -14,6 +14,7 @@ def throws = fn io (g: fn io (): any?): bool -> (
 ```
 
 ```skip
+babblebabble: imports std/io
 interpreter-lean: unsupported: 'io'; stuck: No such name: import; unsupported: interface 'io'; unsupported: 'map'; unsupported: 'match'
 ```
 

@@ -208,6 +208,7 @@ fn wrapAddSafe (x:int) -> int {pure unique}
 ## Symmetric discrete set collapses Math.abs to a compile-time constant
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip interpreter-lean: stuck: No such name: java
 def absSign = fn (flag: bool): int -> (
     def s = if flag then (-5) else (5)

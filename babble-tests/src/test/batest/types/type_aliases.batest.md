@@ -56,6 +56,7 @@ assert((a as ShapeWithText).area() == 2.0)
 ## `is T?` accepts null while `is T` does not
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 var maybe: ShapeWithText? = null
 assert(not (maybe is ShapeWithText))
 assert(maybe is ShapeWithText?)
@@ -72,6 +73,7 @@ Warning: Redundant type test: (Shape & (Named | Label))? is always (Shape & (Nam
 ## Case 4
 
 ```babble
+;; skip babblebabble: expects front-end warnings
 var d: Disk? = null
 assert(d is Shape?)
 assert(not (d is Shape))
@@ -121,6 +123,7 @@ assert(b.size() == 2)
 ## Error: A type alias is not a value: T
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def T = type Shape & Named
 println(T)
 ```
@@ -132,6 +135,7 @@ A type alias is not a value: T
 ## Error: A type alias is the value of a def: type int
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def f = fn () -> ( type int )
 ```
 
@@ -142,6 +146,7 @@ A type alias is the value of a def: type int
 ## Error: A type alias takes no annotation: T
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def T: int = type int
 ```
 
@@ -152,6 +157,7 @@ A type alias takes no annotation: T
 ## Error: Recursive type alias: L
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def L = type (int | L)?
 ```
 
@@ -162,6 +168,7 @@ Recursive type alias: L
 ## Error: Missing type arguments: Box
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Box of A = type list of A
 def x: Box = list.of(1)
 ```
@@ -173,6 +180,7 @@ Missing type arguments: Box
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def Box of A = type list of A
 def x: Box of (int, string) = list.of(1)
 ```
@@ -184,6 +192,7 @@ Wrong number of type arguments: expected 1, got 2
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
+;; skip babblebabble: expects a front-end error
 def T = type int
 def x: T of int = 1
 ```
@@ -195,6 +204,7 @@ Wrong number of type arguments: expected 0, got 1
 ## `type` remains a valid member name after `.`
 
 ```babble
+;; skip babblebabble: uses Java classes
 ;; skip wasm: not portable: java.lang.ProcessBuilder$Redirect.type
 assert(string(java.lang.ProcessBuilder.Redirect.INHERIT.type()) == "INHERIT")
 ```

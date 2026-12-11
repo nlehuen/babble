@@ -1,6 +1,7 @@
 # Standard Library: std/time (`BIP051-I5`)
 
 ```skip
+babblebabble: imports std/time
 interpreter-lean: stuck: No such name: import
 ```
 
