@@ -14,6 +14,8 @@
         <babble.version>1.0-SNAPSHOT</babble.version>
         <junit.version>6.1.3</junit.version>
         <babblebabble.fullParity>false</babblebabble.fullParity>
+        <!-- Set by the jacoco profile's agent; empty otherwise -->
+        <jacocoArgLine></jacocoArgLine>
     </properties>
 
     <repositories>
@@ -114,7 +116,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
                 <configuration>
-                    <argLine>-Xmx1280m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</argLine>
+                    <argLine>@{jacocoArgLine} -Xmx1280m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow</argLine>
                     <systemPropertyVariables>
                         <babble.mode>compile</babble.mode>
                         <babble.opt>2</babble.opt>
@@ -194,6 +196,42 @@
             <properties>
                 <babblebabble.fullParity>true</babblebabble.fullParity>
             </properties>
+        </profile>
+        <!-- BIP067-D8: the interpreter-babble-jvm-o2 engine's JaCoCo profile, merged in babble-tests -->
+        <profile>
+            <id>jacoco</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <version>0.8.16</version>
+                        <executions>
+                            <execution>
+                                <id>prepare-agent-engine</id>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                                <configuration>
+                                    <propertyName>jacocoArgLine</propertyName>
+                                    <destFile>${project.build.directory}/jacoco-interpreter-babble-jvm-o2.exec</destFile>
+                                    <append>false</append>
+                                    <includes>
+                                        <include>org.babblelang.*</include>
+                                    </includes>
+                                    <excludes>
+                                        <exclude>org.babblelang.babblebabble.*</exclude>
+                                        <exclude>org.babblelang.generated.*</exclude>
+                                        <exclude>org.babblelang.parser.*</exclude>
+                                        <exclude>org.babblelang.batest.*</exclude>
+                                        <exclude>org.babblelang.crib.*</exclude>
+                                    </excludes>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 </project>

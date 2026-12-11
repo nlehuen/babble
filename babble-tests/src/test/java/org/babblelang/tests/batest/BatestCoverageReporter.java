@@ -347,7 +347,9 @@ public final class BatestCoverageReporter {
 
     /**
      * The unit-test shard's JaCoCo report and the combined ({@code .batest.md} + unit tests)
-     * reports, one per {@code .batest.md} report, with the combined gate's thresholds.
+     * reports, one per {@code .batest.md} report, with the combined gate's thresholds, and the
+     * report of every JVM-hosted engine's profiles merged, alone and with the unit tests ({@code
+     * BIP067-D8}): it credits the front end and the shared runtime, which every engine runs.
      */
     record UnitCoverageInputs(
             Path unitXml,
@@ -361,7 +363,39 @@ public final class BatestCoverageReporter {
             double minLinePct,
             double minBranchPct,
             Path gateFile,
-            boolean updateFloors) {
+            boolean updateFloors,
+            Path allEnginesXml,
+            Path combinedAllEnginesXml) {
+        UnitCoverageInputs(
+                Path unitXml,
+                Path combinedInterpret,
+                Path combinedCompile,
+                Path combinedCompileO0,
+                Path combinedOpt,
+                Path combinedOptO2,
+                Path unitStdlibXml,
+                Path combinedStdlibXml,
+                double minLinePct,
+                double minBranchPct,
+                Path gateFile,
+                boolean updateFloors) {
+            this(
+                    unitXml,
+                    combinedInterpret,
+                    combinedCompile,
+                    combinedCompileO0,
+                    combinedOpt,
+                    combinedOptO2,
+                    unitStdlibXml,
+                    combinedStdlibXml,
+                    minLinePct,
+                    minBranchPct,
+                    gateFile,
+                    updateFloors,
+                    null,
+                    null);
+        }
+
         UnitCoverageInputs(
                 Path unitXml,
                 Path combinedInterpret,
@@ -687,7 +721,15 @@ public final class BatestCoverageReporter {
                                         "batest.coverageGate",
                                         "babble-tests/src/test/coverage-gate.properties")),
                         Boolean.parseBoolean(
-                                System.getProperty("batest.updateCoverageFloors", "false").trim()));
+                                System.getProperty("batest.updateCoverageFloors", "false").trim()),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoAllEngines",
+                                        "target/site/jacoco-all-engines/jacoco.xml")),
+                        Path.of(
+                                System.getProperty(
+                                        "batest.jacocoCombinedAllEngines",
+                                        "target/site/jacoco-combined-all-engines/jacoco.xml")));
 
         run(
                 reportDir,
@@ -1277,6 +1319,8 @@ public final class BatestCoverageReporter {
         boolean hasStdlibCov = xmlStdlib != null && Files.isRegularFile(xmlStdlib);
         Map<String, FileCoverage> stdlibCov = hasStdlibCov ? parseJacocoXml(xmlStdlib) : Map.of();
 
+        Map<String, FileCoverage> allEnginesCov =
+                unitInputs != null ? parseIfPresent(unitInputs.allEnginesXml()) : Map.of();
         CoverageView batest =
                 buildView(
                         interpCov,
@@ -1288,7 +1332,8 @@ public final class BatestCoverageReporter {
                         hasCompileO0Cov,
                         hasOptCov,
                         hasMirCov,
-                        hasStdlibCov);
+                        hasStdlibCov,
+                        allEnginesCov);
         EnumMap<Scope, Counter> scopeLines = batest.lines;
         EnumMap<Scope, Counter> scopeBranches = batest.branches;
         List<FileCoverage> canonicalClasses = batest.canonicalClasses;
@@ -1313,7 +1358,8 @@ public final class BatestCoverageReporter {
                             hasCompileO0Cov,
                             hasOptCov,
                             hasMirCov,
-                            hasCombinedStdlibCov);
+                            hasCombinedStdlibCov,
+                            Map.of());
             combinedView =
                     buildView(
                             parseIfPresent(unitInputs.combinedInterpret()),
@@ -1325,7 +1371,8 @@ public final class BatestCoverageReporter {
                             hasCompileO0Cov,
                             hasOptCov,
                             hasMirCov,
-                            hasCombinedStdlibCov);
+                            hasCombinedStdlibCov,
+                            parseIfPresent(unitInputs.combinedAllEnginesXml()));
         }
 
         EnumMap<Scope, Integer> scopeClassCounts = new EnumMap<>(Scope.class);
@@ -1660,9 +1707,15 @@ public final class BatestCoverageReporter {
                 hasCompileO0Cov,
                 hasOptCov,
                 hasMirCov,
-                false);
+                false,
+                Map.of());
     }
 
+    /**
+     * The view of one set of reports. {@code allEnginesCov}, the report of every JVM-hosted
+     * engine's merged profiles (empty if absent), adds the lines the other engines cover to the
+     * front end's and the shared runtime's classes, never to the denominators ({@code BIP067-D8}).
+     */
     static CoverageView buildView(
             Map<String, FileCoverage> interpCov,
             Map<String, FileCoverage> compileCov,
@@ -1673,12 +1726,16 @@ public final class BatestCoverageReporter {
             boolean hasCompileO0Cov,
             boolean hasOptCov,
             boolean hasMirCov,
-            boolean hasStdlibCov) {
+            boolean hasStdlibCov,
+            Map<String, FileCoverage> allEnginesCov) {
         CoverageView view = new CoverageView(hasCompileO0Cov, hasMirCov, hasStdlibCov);
         Map<String, FileCoverage> compilerSourceCov = hasCompileO0Cov ? compileO0Cov : compileCov;
         Map<String, FileCoverage> optSourceCov = hasOptCov ? optCov : compileCov;
         Map<String, FileCoverage> frontSourceCov =
-                compileCov.isEmpty() && hasCompileO0Cov ? compileO0Cov : compileCov;
+                withEngines(
+                        compileCov.isEmpty() && hasCompileO0Cov ? compileO0Cov : compileCov,
+                        allEnginesCov,
+                        Scope.FRONT_END);
 
         Counter[] scopeInterpLines = new Counter[] {new Counter(0, 0)};
         Counter[] scopeInterpBranches = new Counter[] {new Counter(0, 0)};
@@ -1788,9 +1845,10 @@ public final class BatestCoverageReporter {
             FileCoverage cFc = compileCov.get(name);
             FileCoverage c0Fc = compileO0Cov.get(name);
             FileCoverage c2Fc = mirCov.get(name);
+            FileCoverage eFc = allEnginesCov.get(name);
             FileCoverage ref =
                     cFc != null ? cFc : (c0Fc != null ? c0Fc : (c2Fc != null ? c2Fc : iFc));
-            FileCoverage unionFc = combineShared(ref, iFc, cFc, c0Fc, c2Fc);
+            FileCoverage unionFc = combineShared(ref, iFc, cFc, c0Fc, c2Fc, eFc);
             sharedCombinedMap.put(name, unionFc);
             sharedUnionLines[0] = sharedUnionLines[0].plus(unionFc.lines);
             sharedUnionBranches[0] = sharedUnionBranches[0].plus(unionFc.branches);
@@ -1882,10 +1940,32 @@ public final class BatestCoverageReporter {
         }
     }
 
+    /**
+     * {@code base} with each of its {@code scope} classes that {@code engines} also reports
+     * replaced by the union of both: the same classes, with every line either covers.
+     */
+    static Map<String, FileCoverage> withEngines(
+            Map<String, FileCoverage> base, Map<String, FileCoverage> engines, Scope scope) {
+        if (engines.isEmpty()) {
+            return base;
+        }
+        Map<String, FileCoverage> result = new TreeMap<>(base);
+        for (Map.Entry<String, FileCoverage> e : base.entrySet()) {
+            FileCoverage extra = engines.get(e.getKey());
+            if (e.getValue().scope == scope && extra != null) {
+                result.put(e.getKey(), combine(scope, e.getValue(), e.getValue(), extra));
+            }
+        }
+        return result;
+    }
+
     private static FileCoverage combineShared(FileCoverage ref, FileCoverage... modes) {
+        return combine(Scope.SHARED_RUNTIME, ref, modes);
+    }
+
+    private static FileCoverage combine(Scope scope, FileCoverage ref, FileCoverage... modes) {
         FileCoverage union =
-                new FileCoverage(
-                        ref.qualifiedClass, ref.packagePath, ref.sourceFile, Scope.SHARED_RUNTIME);
+                new FileCoverage(ref.qualifiedClass, ref.packagePath, ref.sourceFile, scope);
         Set<Integer> lineNums = new LinkedHashSet<>();
         for (FileCoverage fc : modes) {
             if (fc != null) {

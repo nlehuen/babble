@@ -138,34 +138,39 @@ It prints an 11-column matrix summary (pass/fail/skip per engine, top skip reaso
 
 ```mermaid
 flowchart LR
-    build[build] --> matrix
-    formalbuild[lean build] --> lean
-    subgraph matrix [engine shards]
-        jvm["interpreter-java-jvm, compiler-jvm-o0/o1/o2<br/>N shards each, JaCoCo"]
-        wasm["compiler-wasm-o0/o1/o2<br/>N shards each, JaCoCo"]
-        bb["interpreter-babble-jvm-o2 (JaCoCo)<br/>interpreter-babble-wasm-o2"]
+    build[build] --> batest
+    build --> bb
+    build --> unitcov[unit-coverage]
+    formal[formal: Lean proofs] --> lean
+    subgraph batest [batest: 8 shards]
+        jvm["interpreter-java-jvm, compiler-jvm-o0/o1/o2<br/>JaCoCo per engine"]
+        wasm["compiler-wasm-o0/o1/o2<br/>JaCoCo per engine"]
     end
-    subgraph lean [Lean shards]
+    subgraph bb [babblebabble-engines: 4 shards]
+        bbj["interpreter-babble-jvm-o2 (JaCoCo)"]
+        bbw["interpreter-babble-wasm-o2"]
+    end
+    subgraph lean [formal]
         core["interpreter-lean + verifier-lean"]
     end
-    build --> unitcov[unit-coverage]
-    matrix --> gate[engine gate + JaCoCo merge + coverage report]
-    lean --> gate
-    unitcov --> gate
-    gate --> ci[CI Gate]
+    batest --> report[batest-report: JaCoCo merge, coverage gate, engine gate]
+    bb --> report
+    lean --> report
+    unitcov --> report
+    report --> ci[CI Gate]
 ```
 
-- **Matrix from one table.** `src/tools/batest_engines.json` lists each engine's shard count, Surefire execution, and whether it runs JaCoCo. A `plan` job turns it into the `include:` matrix of the `engines` job, so rebalancing shards is a one-line change and `ci_gate.sh` reads the same table.
-- **One engine per job.** Each matrix job runs one engine on one shard (`-Dbatest.engine=<id> -Dbatest.shard=N/M`) and uploads `outcomes-<engine>-<N>.jsonl` and, for JVM-hosted engines, `jacoco-<engine>-<N>.exec`. Per-engine jobs replace today's eight jobs that each run six engines back to back, so a slow engine no longer holds the others.
-- **Lean.** A `formal` job builds and type-checks the proofs once (cached `.lake`), and uploads the `babble-core` binary; Lean shards run `babble-core --batest --featherweight --shard N/M --outcomes <file>` and report both `interpreter-lean` and `verifier-lean`.
-- **`babblebabble`.** `examples/babblebabble` is a standalone project built from the installed reactor, so its runners stay there: `interpreter-babble-jvm-o2` runs its compiled `-O2` classes in its own Surefire fork, and `interpreter-babble-wasm-o2` loads `babblebabble-playground.wasm` in a persistent Node worker. Both reuse `org.babblelang.batest` from `babble-crib` (parser, `BatestShard`, normalization, `BatestOutcomeWriter`), so their records match the other engines'. The `build` job also builds `examples/babblebabble` and uploads its `target/`.
-- **Final job.** The `engine-gate` job downloads every shard's records and profiles, merges JaCoCo per engine (`jacoco:merge`), runs the coverage report across the reactor with the unit-test profile, and runs `BatestEngineGate`. The existing `CI Gate` job depends on it.
+- **Shards per job group, not per engine.** Each `batest` shard runs the seven reactor engines of its slice back to back (`-Dbatest.shard=N/8`), and each `babblebabble-engines` shard runs both `babblebabble` engines (`-Dbatest.shard=N/4`). One job per engine would pay the job setup (checkout, JDK, Node and the build's `target/` download) once per engine and shard, about two dozen times per run, while the critical path is `build` then `unit-coverage` (about 3 and 8 minutes): the shards already finish within it. Rebalancing is a change to a `matrix.shard` list and the `N/M` it feeds.
+- **Lean.** The `formal` job type-checks the proofs and then runs `babble-core --batest --featherweight --outcomes <file>`, which reports both `interpreter-lean` and `verifier-lean` in under a minute, so it is not sharded (`--shard N/M` exists for when it needs to be).
+- **`babblebabble`.** `examples/babblebabble` is a standalone project built from the installed reactor, so its runners stay there: `interpreter-babble-jvm-o2` runs its compiled `-O2` classes under `-Pjacoco`, and `interpreter-babble-wasm-o2` runs `wasm_playground.ba`, compiled to Wasm at `-O2`, in Node 24 (`babblebabble-batest-driver.mjs`). Both reuse `org.babblelang.batest` from `babble-crib` (parser, `BatestShard`, normalization, `BatestOutcomeWriter`), so their records match the other engines'.
+- **Final job.** `batest-report` downloads every shard's records and profiles, merges JaCoCo per engine and across engines, runs the coverage report across the reactor with the unit-test profile, and runs `BatestEngineGate`. The `CI Gate` job depends on it.
+- **Locally.** `./src/tools/ci_gate.sh` runs the same engines as jobs (`--mode interpret,O0,O1,O2,wasm-O0,wasm-O1,wasm-O2`); `--full` records the Wasm engines' profiles too.
 
 ## 8. Coverage and support ratchets (`BIP067-D8`)
 
-**Coverage.** The seven scopes of `CoverageScopes` stay; their crediting modes are renamed to engine IDs (`interpret` → `interpreter-java-jvm`, `O0` → `compiler-jvm-o0`, and so on). The Wasm compilers and `interpreter-babble-jvm-o2` add their profiles to the merged report, credited to `Shared Front-End`, `Shared Runtime` and `Stdlib` (the code they actually exercise), never to `Interpreter`. The `>= 80%` `.batest.md`-only and `>= 90%` combined targets and the branch floors of `coverage-gate.properties` are unchanged. The Wasm backend stays excluded until a later BIP adds a scope for it.
+**Coverage.** The seven scopes of `CoverageScopes` and their per-engine reports stay: `Interpreter` from `interpreter-java-jvm`, `Compiler` from `compiler-jvm-o0`, `Optimizer (-O1)` from `compiler-jvm-o1`, `Optimizer (-O2)` from `compiler-jvm-o2`, and `Stdlib` from the compiled `std` classes. Every JVM-hosted engine now records a profile: the three Wasm compilers through their own agents (`prepare-agent-compiler-wasm-o0`/`-o1`/`-o2`, sharing the Surefire execution of the JVM compiler at the same level) and `interpreter-babble-jvm-o2` through `examples/babblebabble`'s `jacoco` profile. `merge-all-engines` assembles them with the four JVM engines' profiles into `jacoco-all-engines.exec` (and, with the unit tests, `jacoco-combined-all-engines.exec`), and `BatestCoverageReporter` adds the lines that report covers to the `Shared Front-End` and `Shared Runtime` classes, the code every engine runs, without adding classes to either denominator. The `>= 80%` `.batest.md`-only and `>= 90%` combined targets and the branch floors of `coverage-gate.properties` are unchanged, and the Wasm backend stays excluded until a later BIP adds a scope for it.
 
-**Support.** `babble-tests/src/test/engine-support.properties` holds a floor per engine (`pass.<engine-id>=N`), plus `typed.verifier-lean` (well-typed Featherweight agreements). The gate fails when a count drops below its floor, and `-Dbatest.updateSupportFloors=true` raises the floors to the measured counts. The Babble Core (`--min-pass 977`), Featherweight (`--min-agree 823`) and well-typed (`--min-typed 664`) ratchets move from `formal/verify.sh` into this file, which `verify.sh` reads, so there is one source of truth.
+**Support.** `babble-tests/src/test/engine-support.properties` holds a floor per engine (`pass.<engine-id>=N`), plus `typed.verifier-lean` (well-typed Featherweight agreements). The gate fails when a count drops below its floor, and `-Dbatest.updateSupportFloors=true` raises the floors to the measured counts. The Babble Core (`--min-pass`), Featherweight (`--min-agree`) and well-typed (`--min-typed`) ratchets moved from `formal/verify.sh` into this file, which `verify.sh` reads, so there is one source of truth.
 
 With explicit skips, every new skip is also visible in review as a diff to a spec, so the floors are a second line of defence rather than the only one.
 
@@ -192,7 +197,7 @@ With explicit skips, every new skip is also visible in review as a diff to a spe
 
 ### `BIP067-P5` — Sharded workflow, JaCoCo merge and ratchets
 
-- `src/tools/batest_engines.json`, the `plan` / `engines` / `engine-gate` jobs, per-engine JaCoCo profiles and crediting, `ci_gate.sh` alignment, and removal of the old `batest` job.
+- Per-engine JaCoCo profiles for the Wasm compilers and `interpreter-babble-jvm-o2`, their merge into `jacoco-all-engines.exec` and its crediting (§8), and `ci_gate.sh` alignment (`wasm-O0`, Wasm profiles under `--full`).
 
 ### `BIP067-P6` — Documentation
 
@@ -208,5 +213,5 @@ With explicit skips, every new skip is also visible in review as a diff to a spe
 | **`BIP067-D4`** | `-Dbatest.updateSkips=true` blesses declarations mechanically (adding undeclared skips, removing stale ones, never declaring a failure) and fails the run afterwards.                        |
 | **`BIP067-D5`** | Every engine writes per-shard JSON Lines outcome records with one schema, and all engines shard by the same `CRC32(file#index)` function.                                                    |
 | **`BIP067-D6`** | One gate, `BatestEngineGate`, judges every engine's records against the corpus, the declarations, and the support floors.                                                                    |
-| **`BIP067-D7`** | CI runs one engine shard per job from a matrix generated from `src/tools/batest_engines.json`, then one final job merges JaCoCo and runs the gate.                                           |
-| **`BIP067-D8`** | The seven coverage scopes are kept and credited by engine ID; the Babble Core, Featherweight and well-typed ratchets move to `engine-support.properties` beside a floor for every engine.    |
+| **`BIP067-D7`** | CI shards by job group (8 `batest` shards for the seven reactor engines, 4 `babblebabble` shards, one Lean run), then one final job merges JaCoCo and runs the gate.                         |
+| **`BIP067-D8`** | The seven coverage scopes are kept; every JVM-hosted engine's profile is merged and credits the shared front end and runtime; the Lean ratchets join a floor per engine.                     |
