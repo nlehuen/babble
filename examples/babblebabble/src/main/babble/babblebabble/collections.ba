@@ -175,7 +175,7 @@ export def createArray = fn io (ctor: shared vals.ArrayCtorVal, args: shared lis
     )
     def size = ops.asInt(args.get(0))
     if size < 0 then (
-        vals.runtimeError("Negative array size: " + string(size))
+        vals.runtimeError("java.lang.NegativeArraySizeException: " + string(size))
     )
     def items = list of Val ()
     def defElem = if ctor.nestedDims > 0 or ctor.elemNullable then (vals.NULL_VAL) else (defaultArrayElem(ctor.elemTag))
@@ -185,6 +185,12 @@ export def createArray = fn io (ctor: shared vals.ArrayCtorVal, args: shared lis
         i += 1
     )
     vals.newArrayVal(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable)
+)
+
+;; `java.util.ArrayList` and `java.util.HashMap` word a negative capacity differently.
+def illegalCapacity = fn (kind: CoreCollectionKind, cap: int): shared Val -> (
+    def what = if kind == CoreCollectionKind.LIST then ("Illegal Capacity: ") else ("Illegal initial capacity: ")
+    vals.runtimeError("java.lang.IllegalArgumentException: " + what + string(cap))
 )
 
 export def evalArrayCtorMethod = fn io (ctor: shared vals.ArrayCtorVal, name: string, args: shared list of Val, hook: shared CallHook): shared Val -> (
@@ -219,7 +225,7 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
         case "get" then (
             def idx = ops.asInt(args.get(0))
             if idx < 0 or idx >= vals.arrayItems(arr).size() then (
-                vals.runtimeError("Array index out of bounds: " + string(idx))
+                vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Index " + string(idx) + " out of bounds for length " + string(vals.arrayItems(arr).size()))
             )
             vals.arrayItems(arr).get(idx)
         )
@@ -232,7 +238,7 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
             )
             def idx = ops.asInt(idxArg)
             if idx < 0 or idx >= vals.arrayItems(arr).size() then (
-                vals.runtimeError("Array index out of bounds: " + string(idx))
+                vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Index " + string(idx) + " out of bounds for length " + string(vals.arrayItems(arr).size()))
             )
             def coerced = coerceArrayElem(arr.elemTag, arr.elemTypeVal, arr.nestedDims, arr.elemNullable, valArg)
             vals.arrayItems(arr).set(idx, coerced)
@@ -240,7 +246,7 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
         )
         case "copyOf" | "clone" then (
             def targetLen = if args.size() >= 1 then (ops.asInt(args.get(0))) else (vals.arrayItems(arr).size())
-            if targetLen < 0 then (vals.runtimeError("Negative array size: " + string(targetLen)))
+            if targetLen < 0 then (vals.runtimeError("java.lang.NegativeArraySizeException: " + string(targetLen)))
             def copy = list of Val ()
             def defElem = if arr.nestedDims > 0 or arr.elemNullable then (vals.NULL_VAL) else (defaultArrayElem(arr.elemTag))
             var i = 0
@@ -378,7 +384,7 @@ export def constructCoreCollection = fn io (
         def nm = n0
         if nm == "capacity" then (
             def cap = ops.asInt(args.get(0))
-            if cap < 0 then (vals.runtimeError("Illegal Capacity: " + string(cap)))
+            if cap < 0 then (illegalCapacity(kind, cap))
             return match kind
                 case CoreCollectionKind.LIST then (vals.newListVal(list()))
                 case CoreCollectionKind.SET then (vals.newSetVal(false, list()))
@@ -542,7 +548,7 @@ export def evalCoreCtorMethod = fn io (kind: CoreCollectionKind, name: string, a
         case "withCapacity" then (
             if args.size() != 1 then (vals.runtimeError(kind.value + ".withCapacity() takes 1 argument"))
             def cap = ops.asInt(args.get(0))
-            if cap < 0 then (vals.runtimeError("Illegal Capacity: " + string(cap)))
+            if cap < 0 then (illegalCapacity(kind, cap))
             match kind
                 case CoreCollectionKind.LIST then (vals.newListVal(list()))
                 case CoreCollectionKind.SET then (vals.newSetVal(false, list()))

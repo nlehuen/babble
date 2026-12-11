@@ -121,6 +121,11 @@ export def isTruthy = fn io (v: Val): bool -> (
 
 ;; --- Value description and formatting ---
 
+;; `array of array of int` reads as `array of (array of int)`, as Java names nested array types.
+def nestedArrayTag = fn (tag: string): string -> (
+    if tag.startsWith("array of ") then ("(array of " + nestedArrayTag(tag.substring(9)) + ")") else (tag)
+)
+
 export def describeVal = fn (v: Val): string -> (
     if v is vals.NullVal then (return "null")
     if v is vals.BoolVal then (return "bool")
@@ -135,7 +140,7 @@ export def describeVal = fn (v: Val): string -> (
     if v is vals.InstanceVal then (return v.cls.name)
     if v is vals.ClassVal then (return v.name)
     if v is vals.InterfaceVal then (return v.name)
-    if v is vals.ArrayVal then (return "array of " + v.elemTag)
+    if v is vals.ArrayVal then (return "array of " + nestedArrayTag(v.elemTag))
     if v is vals.RangeVal then (return "range")
     if v is vals.ListVal then (return "list")
     if v is vals.TupleVal then (return "tuple")
@@ -152,6 +157,11 @@ export def describeVal = fn (v: Val): string -> (
 export def classofVal = fn (v: Val): shared Val -> (
     if v is vals.InstanceVal then (return v.cls)
     if v is vals.NullVal then (return vals.NULL_VAL)
+    if v is vals.ClassVal then (vals.runtimeError("classof: a class has no class"))
+    if v is vals.InterfaceVal then (vals.runtimeError("classof: an interface has no class"))
+    if v is vals.FnVal or v is vals.BoundMethodVal or v is vals.NativeVal or v is vals.OverloadVal or v is vals.AdaptedFnVal then (
+        vals.runtimeError("classof: a function has no class")
+    )
     vals.StringVal(describeVal(v))
 )
 
@@ -722,28 +732,28 @@ def operatorMethodName = fn (op: string): string? -> (
 
 def floorDivInt = fn (a: int, b: int): int -> (
     if b == 0 then (
-        vals.runtimeError("Division by zero")
+        vals.runtimeError("java.lang.ArithmeticException: / by zero")
     )
     a // b
 )
 
 def floorDivLong = fn (a: long, b: long): long -> (
     if b == 0L then (
-        vals.runtimeError("Division by zero")
+        vals.runtimeError("java.lang.ArithmeticException: / by zero")
     )
     a // b
 )
 
 def floorModInt = fn (a: int, b: int): int -> (
     if b == 0 then (
-        vals.runtimeError("Division by zero")
+        vals.runtimeError("java.lang.ArithmeticException: / by zero")
     )
     a mod b
 )
 
 def floorModLong = fn (a: long, b: long): long -> (
     if b == 0L then (
-        vals.runtimeError("Division by zero")
+        vals.runtimeError("java.lang.ArithmeticException: / by zero")
     )
     a mod b
 )
@@ -888,6 +898,10 @@ export def evalBinary = fn io (op: string, a: shared Val, b: shared Val, hook: s
     def ra = numericRank(a)
     def rb = numericRank(b)
     if ra == null or rb == null then (
+        def mname = operatorMethodName(op)
+        if a is vals.InstanceVal and mname != null then (
+            vals.runtimeError("No such member: " + mname!)
+        )
         vals.runtimeError("Not a number: " + describeVal(if ra == null then (a) else (b)))
     )
     def mr = if ra! > rb! then (ra!) else (rb!)
