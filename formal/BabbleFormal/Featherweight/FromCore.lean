@@ -30,11 +30,25 @@
   static members the same way. A member access on a receiver whose class is known reads or writes
   the field in place, with Babble Core's run-time checks; inside its definition, a class's name
   is bound to its constructor, its class object or, for a singleton object, its instance. A slot
-  that holds an instance starts with a placeholder instance whose members are all undefined. When
-  a member's receiver is not statically known, when a class implements interfaces or is an enum,
-  or when a class is used as a value, the whole program is translated again with the dispatchers
-  below, untyped. An interface no class implements, and a class whose slots have no types and
-  that is never used, are dead: their definitions translate to nothing.
+  that holds an instance starts with a placeholder instance whose members are all undefined.
+
+  Interfaces are typed the same way. A value of the `i`-th interface is a view (`viewOf`), an
+  object of class `2i+1` holding its instance's identity and a getter of each of the interface's
+  members, which reads the member from the instance when called: dispatch stays dynamic and the
+  run-time checks run where Babble Core runs them. An instance, or a view of an extending
+  interface, becomes a view wherever a value meets an interface-typed position (`coerce`,
+  `trAt`). The interface is an object of class `2i+2` holding its statics and a maker of each of
+  its own default methods, created where it is defined: a maker takes a view of the receiver and
+  returns the method with `this` bound to it. A class fills a slot of each default method it
+  inherits with its maker applied to a view of the instance, and `super.m()` applies the maker
+  of the interface that provides `m` to a view of `this`. A function or a variable of unknown
+  kind never receives an instance of a class with interfaces, which it might expect as a view.
+
+  When a member's receiver is not statically known, when a class is an enum, or when a class is
+  used as a value, the whole program is translated again with the dispatchers below, untyped. A
+  definition that has no effect and that the static translation cannot type (an interface or a
+  class whose members have no types, or one outside the fragment) is dead until it is used: it
+  translates to nothing.
 
   Classes, records, singleton objects, interfaces and enums are objects of the heap (see
   *Objects* below): each instance carries the dispatchers that read and write its members, with
@@ -96,6 +110,12 @@ inductive Kind where
   /-- A definition without effect that statically laid-out objects cannot use (an interface):
   `null` until something uses it, which restarts the translation with dispatchers. -/
   | dead
+  /-- A value of the `i`-th class, an interface laid out statically: a view of an instance, an
+  object holding its identity and a getter of each of the interface's members. -/
+  | view (i : Nat)
+  /-- The `i`-th class, an interface laid out statically: an object holding a maker of each of
+  its own default methods, which takes a view of the receiver. -/
+  | iface (i : Nat)
   deriving BEq, Inhabited
 
 abbrev Scope := List (String × Kind)
@@ -114,8 +134,8 @@ def Kind.toTy? : Kind → Option Ty
     if ps.isEmpty then pure (.fn .constBorrowed .exn r') else
     ps.attach.foldr (fun ⟨p, _⟩ acc => do pure (.fn .constBorrowed (← p.toTy?) (← acc)))
       (pure r')
-  | .inst k => some (.cls .mutShared (2 * k + 1))
-  | .klass k _ => some (.cls .mutShared (2 * k + 2))
+  | .inst k | .view k => some (.cls .mutShared (2 * k + 1))
+  | .klass k _ | .iface k => some (.cls .mutShared (2 * k + 2))
   | .ctor k ps => do
     let r' : Ty := .cls .mutShared (2 * k + 1)
     if ps.isEmpty then pure (.fn .constBorrowed .exn r') else
@@ -182,7 +202,13 @@ def Kind.ofSK : SK → Kind
 
 /-- An instance. -/
 def Kind.isObj : Kind → Bool
-  | .obj | .inst _ => true
+  | .obj | .inst _ | .view _ => true
+  | _ => false
+
+/-- Whether a value of kind `k` holds a view, or is a function that takes or returns one. -/
+def Kind.hasView : Kind → Bool
+  | .view _ => true
+  | .fn ps r => ps.attach.any (fun ⟨p, _⟩ => p.hasView) || r.hasView
   | _ => false
 
 /-- A number or a string. -/
@@ -210,6 +236,21 @@ structure ClassMeta where
   /-- The static members of a statically laid-out class. -/
   staticLayout : List Core.MemberInfo := []
 
+/-- What the static translation knows of the interfaces of a class, or of an interface. -/
+structure ObjS where
+  /-- The interfaces it implements (an interface: extends), by class index. -/
+  parents : List Nat := []
+  /-- An interface's members, its own then its parents', with their kinds: the fields of its
+  views after the identity. -/
+  members : List (String × Kind) := []
+  /-- An interface's own members. -/
+  own : List String := []
+  /-- An interface's own default methods: the fields of its object. -/
+  defaults : List String := []
+  /-- A class's inherited default methods, with the interface that provides each. -/
+  inherited : List (String × Nat) := []
+  deriving Inhabited
+
 structure TState where
   fresh : Nat := 0
   /-- The message Babble Core reports for each exception code. -/
@@ -232,6 +273,8 @@ structure TState where
   table : Array (Nat × List Field) := #[]
   /-- Whether a statically laid-out class whose slots do not all have types is dead. -/
   deadUntyped : Bool := false
+  /-- The interfaces of each statically laid-out class, or the members of an interface. -/
+  objInfo : Array ObjS := #[]
 
 abbrev TM := StateT TState (Except String)
 
@@ -326,9 +369,9 @@ def lamU (b : FE) : FE := .lam "%u" .exn b
 def truth (k : Kind) (e : FE) : TM FE :=
   match k with
   | .int | .long | .double | .string | .num => pure (notE (.bin .eq e (.int 0)))
-  | .bool | .unknown | .cls _ | .obj | .inst _ => pure e
+  | .bool | .unknown | .cls _ | .obj | .inst _ | .view _ => pure e
   | .null | .exn | .dead => throw "a condition on null"
-  | .fn .. | .ctor .. | .klass .. => throw "a condition on a function"
+  | .fn .. | .ctor .. | .klass .. | .iface _ => throw "a condition on a function"
 
 def merge (a b : Kind) : Kind :=
   if a == b then a else if a.isNum && b.isNum then .num else .unknown
@@ -378,6 +421,7 @@ def kindOfT (sc : Scope) : Core.Ty → Kind
     match sc.lookup name with
     | some (.cls _) => .obj
     | some (.ctor k _) | some (.klass k _) => .inst k
+    | some (.iface i) => .view i
     | _ => .unknown
 
 def kindsOfTs (sc : Scope) : List Core.Ty → List Kind
@@ -678,14 +722,69 @@ def sInit : Nat := 1
 def sVal (i : Nat) : Nat := 2 + 2 * i
 def sDef (i : Nat) : Nat := 3 + 2 * i
 
-/-- The slot of member `name` of the `k`-th class, with its index and kind. -/
+/-- The field of the `j`-th maker in the object of the `i`-th class, an interface: after a
+placeholder and its static slots. -/
+def makerField (i j : Nat) : TM Nat := do
+  pure (1 + 2 * (((← get).classes[i]?.map (·.staticLayout.length)).getD 0) + j)
+
+/-- What the static translation knows of the interfaces of the `k`-th class. -/
+def objS (k : Nat) : TM ObjS := do pure (((← get).objInfo[k]?).getD {})
+
+/-- Record what the static translation knows of the interfaces of the `k`-th class. -/
+def setObjS (k : Nat) (info : ObjS) : TM Unit :=
+  modify fun s =>
+    let a := s.objInfo ++ Array.replicate (k + 1 - s.objInfo.size) {}
+    { s with objInfo := a.set! k info }
+
+/-- Whether the `k`-th class is the `i`-th or implements it, through the interfaces it
+implements and those they extend. -/
+def implements : Nat → Nat → Nat → TM Bool
+  | 0, _, _ => pure false
+  | n + 1, k, i => do
+    if k == i then return true
+    for p in (← objS k).parents do
+      if ← implements n p i then return true
+    pure false
+
+/-- `findDefault`: the interface that provides the default method `name` of interface `t`: `t`
+itself when it declares `name` with a value, none when it declares it without one, and
+otherwise the first of its parents that provides one. -/
+def findDefaultS : Nat → Nat → String → TM (Option Nat)
+  | 0, _, _ => pure none
+  | n + 1, t, name => do
+    let info ← objS t
+    if info.own.contains name then
+      return if info.defaults.contains name then some t else none
+    for p in info.parents do
+      if let some d ← findDefaultS n p name then return some d
+    pure none
+
+/-- `collectDefaults`: every default method interface `t` provides, with the interface that
+provides it, its own members hiding inherited ones. -/
+def collectDefaultsS : Nat → Nat → TM (List (String × Nat))
+  | 0, _ => pure []
+  | n + 1, t => do
+    let info ← objS t
+    let putAbsent (acc more : List (String × Nat)) :=
+      acc ++ more.filter fun (nm, _) => !acc.any (·.1 == nm)
+    let mut inherited : List (String × Nat) := []
+    for p in info.parents do
+      inherited := putAbsent inherited (← collectDefaultsS n p)
+    let own := info.defaults.map (·, t)
+    pure (putAbsent (inherited.filter fun (nm, _) => !info.own.contains nm) own)
+
+/-- The slot of member `name` of the `k`-th class, with its index and kind. The slots of the
+default methods an instance inherits follow its own. -/
 def slotOf (k : Nat) (name : String) (cls : Bool := false) :
     TM (Option (Core.MemberInfo × Nat × Kind)) := do
   let st ← get
   let some m := st.classes[k]? | dyn "unknown class"
   let (layout, kinds) := if cls then (m.staticLayout, st.staticKinds[k]?.getD #[])
     else (m.layout, st.slotKinds[k]?.getD #[])
-  pure ((layout.zipIdx.find? (·.1.name == name)).map fun (mi, i) =>
+  let info ← objS k
+  let inh : List Core.MemberInfo := if cls then [] else info.inherited.map fun (nm, _) =>
+    { name := nm, mutable := false, priv := false, ty := none, isMethod := true }
+  pure (((layout ++ inh).zipIdx.find? (·.1.name == name)).map fun (mi, i) =>
     (mi, i, kinds[i]?.getD .unknown))
 
 /-- The fields of slot `i` of an instance, or of a class object (`cls`), which holds its
@@ -740,6 +839,51 @@ def staticSet (k : Nat) (r : String) (name : String) (own : Bool) (v : FE) (vk :
       let entry ← if mi.isMethod then fail s!"Cannot assign method: {name}" else pure main
       if mi.priv && !own then fail s!"{name} is private" else pure entry
   pure (.letE x v body)
+
+/-- A view of interface `i` of `e`, a value of kind `k`: an instance of a class that implements
+it, or a view of an interface that extends it. Its getters read the instance's members when
+called, with its getter dispatcher's checks. -/
+def viewOf : Nat → Kind → Nat → FE → TM FE
+  | 0, _, _, _ => throw "too deep"
+  | n + 1, k, i, e => do
+    let info ← objS i
+    let y ← fresh "w"
+    let mut fs : Array FE := #[]
+    match k with
+    | .inst c =>
+      unless ← implements 50 c i do dyn "an instance of a class outside the interface"
+      fs := fs.push (.get (.var y) sId)
+      for (name, kd) in info.members do
+        let (g, kg) ← staticGet c (.var y) name false
+        let g ← if kg == kd then pure g
+          else match kd with
+            | .view i' => viewOf n kg i' g
+            | _ =>
+              if kd.hasView || kg.hasView then dyn "a member of another kind than its interface's"
+              else pure g
+        fs := fs.push (lamU g)
+    | .view j =>
+      unless ← implements 50 j i do dyn "a view of an interface outside the interface"
+      let jm := (← objS j).members
+      fs := fs.push (.get (.var y) 0)
+      for (name, kd) in info.members do
+        match jm.zipIdx.find? (·.1.1 == name) with
+        | some ((_, kj), idx) =>
+          if kj != kd then dyn "a member of another kind than its interface's"
+          fs := fs.push (.get (.var y) (1 + idx))
+        | none => dyn "a member missing from a view"
+    | _ => dyn "a value of unknown class where an interface is expected"
+    pure (.letE y e (.new .mutShared (2 * i + 1) (fs.toList.foldr .cons .nil)))
+
+/-- Convert `x` to kind `target`: a view of an interface, from an instance or another view. Other
+kinds are unchanged, but a function that takes or returns a view cannot be converted. -/
+def coerce (target : Kind) (x : FE × Kind) : TM (FE × Kind) := do
+  match target with
+  | .view i => if x.2 == .view i then pure x else pure (← viewOf 20 x.2 i x.1, .view i)
+  | _ =>
+    if target != x.2 && target != .unknown && (target.hasView || x.2.hasView) then
+      dyn "a function whose kind involves an interface"
+    pure x
 
 /-- `String.valueOf` of the instance of the `k`-th class the variable `x` holds, as Babble Core's
 `showV` renders it: its `toString()`, or a record's name and public fields. Babble Core is stuck
@@ -806,6 +950,23 @@ Core's on scalars, and instances call their operator methods. -/
 def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) := do
   if let .klass .. := a.2 then dyn "a class as an operand"
   if let .klass .. := b.2 then dyn "a class as an operand"
+  if let .view i := a.2 then
+    if let some m := op.method? then
+      -- An operator method of an interface: its view's getter reads it.
+      if let some ((_, km), idx) := (← objS i).members.zipIdx.find? (·.1.1 == m) then
+        let x ← fresh "a"
+        let y ← fresh "b"
+        let (pk, kr) := match km with
+          | .fn [p] r => (some p, r)
+          | _ => (none, .unknown)
+        let arg ← match pk with
+          | some k' => coerce k' (widenTo pk (.var y, b.2))
+          | none => pure (.var y, b.2)
+        return (.letE x a.1 (.letE y b.1
+          (.app (.app (.get (.var x) (1 + idx)) nullE) arg.1)), kr)
+  match a.2, b.2 with
+  | .view _, _ | _, .view _ | .iface _, _ | _, .iface _ => dyn "an interface value as an operand"
+  | _, _ => pure ()
   if a.2 == .obj then
     -- An arithmetic or bitwise operator on an instance calls its operator method.
     if let some m := op.method? then
@@ -820,7 +981,10 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
       let (pk, kr) := match km with
         | .fn [p] r => (some p, r)
         | _ => (none, .unknown)
-      return (.letE x a.1 (.letE y b.1 (.app meth (widenTo pk (.var y, b.2)).1)), kr)
+      let arg ← match pk with
+        | some k' => coerce k' (widenTo pk (.var y, b.2))
+        | none => pure (.var y, b.2)
+      return (.letE x a.1 (.letE y b.1 (.app meth arg.1)), kr)
   let isObj := a.2.isObj || b.2.isObj
   match op with
   | .eq | .ne =>
@@ -912,12 +1076,13 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
           let k := (← get).classes.size
           if (← get).staticObj then
             if c.kind == .object then pure ((name, Kind.inst k) :: sc) else
+            if c.kind == .iface then pure ((name, Kind.iface k) :: sc) else
             let ps := c.params.map fun p => kindOfTy sc p.ty
             pure ((name, if c.statics.isEmpty then Kind.ctor k ps else Kind.klass k ps) :: sc)
           else pure ((name, Kind.cls k) :: sc)
         | _ => pure sc
       let (v, k) ← match value with
-        | some ve => do pure (widen ty (← tr n sc' false ve))
+        | some ve => do pure (widen ty (← trAt n sc' false (kindOfTy sc ty) ve))
         | none => pure (nullE, .null)
       if name == "_" then pure (v, k)
       else if (sc.lookup name).isSome then pure (.assign (.var name) v, k)
@@ -928,7 +1093,12 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       let (v, k) ← tr n sc false value
       match op with
       | none =>
-        let (v, k) := widen ty (v, k)
+        -- A variable of unknown kind, assigned before its declaration says it holds a view,
+        -- cannot take an instance of a class that implements interfaces.
+        if let (.unknown, .inst c) := (k0, k) then
+          if !(← objS c).parents.isEmpty then
+            dyn "an instance of a class with interfaces assigned to a variable of unknown kind"
+        let (v, k) ← coerce k0 (widen ty (v, k))
         pure (.assign (.var name) v, k)
       | some o =>
         let (r, k') := widen ty (← binop o (.deref (.var name), k0) (v, k))
@@ -1066,11 +1236,21 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
           match m.value with
           | none | some (.fn _) => true
           | _ => false
-        if inert then return (nullE, .dead)
-        -- A class outside the fragment whose definition has no effect is dead too.
-        return ← orElse (trClassS n sc c) fun why => do
-          if c.statics.isEmpty && (c.kind == .cls || c.kind == .record) then pure (nullE, .dead)
-          else throw why
+        let st ← get
+        if c.kind == .iface then
+          -- An interface the static translation cannot lay out is dead if it has no effect.
+          return ← match (trIfaceS n sc c).run st with
+            | .ok (r, st') => do set st'; pure r
+            | .error why => if inert && why != chainMsg then pure (nullE, .dead) else throw why
+        -- A class outside the fragment whose definition has no effect is dead too: when classes
+        -- whose slots have no types are, even one that needs dispatchers.
+        let dead := c.statics.isEmpty && (c.kind == .cls || c.kind == .record)
+        return ← match (trClassS n sc c).run st with
+          | .ok (r, st') => do set st'; pure r
+          | .error why =>
+            if dead && why != chainMsg && (!why.startsWith dynMsg || st.deadUntyped) then
+              pure (nullE, .dead)
+            else throw why
       orElse (trClass n sc c) fun why => do
         -- Defining a class with no static member, no instance and no default member value
         -- other than a function has no effect: it is opaque until it is used.
@@ -1085,7 +1265,12 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       if (← get).staticObj then
         match ko with
         | .inst kc => return ← staticGet kc o' name o.isThis
-        | .klass kc _ => return ← staticGet kc o' name o.isThis true
+        | .klass kc _ | .iface kc => return ← staticGet kc o' name o.isThis true
+        | .view i =>
+          -- A view's getter reads the member from the instance it views.
+          match (← objS i).members.zipIdx.find? (·.1.1 == name) with
+          | some ((_, kd), idx) => return (.app (.get o' (1 + idx)) nullE, kd)
+          | none => dyn "a member outside the interface"
         | _ => dyn "a member of a receiver of unknown class"
       -- An enum's constant is an instance.
       let k ← match ko with
@@ -1103,10 +1288,13 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       if (← get).staticObj then
         let (kc, cls) ← match ko with
           | .inst kc => pure (kc, false)
-          | .klass kc _ => pure (kc, true)
+          | .klass kc _ | .iface kc => pure (kc, true)
           | _ => dyn "a member of a receiver of unknown class"
         match op with
-        | none => return (.letE r o' (← staticSet kc r name own v' k cls), k)
+        | none =>
+          let target := ((← slotOf kc name cls).map (·.2.2)).getD .unknown
+          let (v', k) ← coerce target (v', k)
+          return (.letE r o' (← staticSet kc r name own v' k cls), k)
         | some bop =>
           let cur ← fresh "cur"
           let (curE, kcur) ← staticGet kc (.var r) name own cls
@@ -1122,6 +1310,32 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
     | .superCall qual name args _ => do
       -- `super.m(args)` calls the default `m` of the one interface of the enclosing class that
       -- provides it, `super(I).m(args)` that of `I`, bound to `this`.
+      if (← get).staticObj then
+        -- Its maker, in the object of the interface that provides it, applied to a view of
+        -- `this`.
+        let owner ← match sc.lookup "$class" with
+          | some (.cls k) | some (.iface k) => pure k
+          | _ => throw "super outside a class"
+        let some thisK := sc.lookup "this" | throw "super outside a class"
+        let target ← match qual with
+          | some q => match sc.lookup q with
+            | some (.iface t) => pure t
+            | _ => dyn "super of an unknown interface"
+          | none => do
+            let cands ← (← objS owner).parents.filterM fun p => do
+              pure (← findDefaultS 50 p name).isSome
+            match cands with
+            | [t] => pure t
+            | _ => dyn "an ambiguous or missing super"
+        let some prov ← findDefaultS 50 target name | dyn "super without a default"
+        let pinfo ← objS prov
+        let some idx := pinfo.defaults.idxOf? name | dyn "super without a default"
+        let some pm := (← get).classes[prov]? | dyn "unknown class"
+        if sc.lookup pm.name != some (.iface prov) then dyn "an interface out of scope"
+        let view ← viewOf 20 thisK prov (.deref (.var "this"))
+        let kd := (pinfo.members.lookup name).getD .unknown
+        return ← trArgs n sc (.app (.get (.deref (.var pm.name)) (← makerField prov idx)) view)
+          kd args
       let some (.cls k) := sc.lookup "$class" | throw "super outside a class"
       if (sc.lookup "this").isNone then throw "super outside a class"
       if args.any (·.name.isSome) then throw "named arguments"
@@ -1312,7 +1526,10 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
       f.params.map (fun p => (tyKey p.name, tyKind p.ty)) ++ ("recurse", declared) ::
       (if box then [("%rvbox", Kind.bool)] else []) ++ outer
     let retDefault : FE := if box then (Kind.fn [] rk).default else rk.default
-    let (body, kb) ← orElse (tr n sc' true f.body) fun why => do
+    let target : Kind := match f.ret with
+      | some _ => kindOfTy sc f.ret
+      | none => .unknown
+    let (body, kb) ← orElse (trAt n sc' true target f.body) fun why => do
       if why != "return outside tail position" then throw why
       -- An early `return` sets `%rf`, stores its value in `%rv`, and throws to the end of the
       -- statement of the body that contains it: the statements after it, and a self tail call
@@ -1329,7 +1546,7 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
           pure (.tryE b x (.ite (.deref (.var "%rf")) (rvGet sc') (.throw (.var x))))
       pure (.letE "%rf" (.ref (.bool false)) (.letE "%rv" (.ref retDefault) b), Kind.unknown)
     let self ← fresh "self"
-    let (body, kr) := widen f.ret (body, kb)
+    let (body, kr) ← coerce target (widen f.ret (body, kb))
     let kr := match f.ret with
       | some _ => kindOfTy sc f.ret
       | none => kr
@@ -1399,22 +1616,165 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
         | .ctor k ps | .klass k ps => .fn ps (.inst k)
         | k => k
       -- Calling a class runs its constructor.
-      let mut call := match kf with
+      let fn : FE := match kf with
         | .cls _ => .get f fCtor
         | _ => f
-      -- A function of known kind takes its arguments widened to its parameters' kinds, and
-      -- returns its result's.
-      let pks := match kf with
-        | .fn ps _ => if ps.length == args.length then ps.map some else args.map fun _ => none
-        | _ => args.map fun _ => none
-      for (a, pk) in args.zip pks do
-        let a' ← tr n sc false a.value
-        call := .app call (widenTo pk a').1
-      if args.isEmpty then call := .app call nullE
+      let (call, k) ← trArgs n sc fn kf args
       pure (call, match kf with
         | .cls _ => .obj
-        | .fn ps r => if ps.length == args.length then r else .unknown
-        | _ => .unknown)
+        | _ => k)
+
+/-- Translate `e` where a value of kind `target` is expected, converting it (`coerce`): in each
+branch of a conditional when `target` is a view, as the branches may hold instances of different
+classes. -/
+def trAt : Nat → Scope → Bool → Kind → CE → TM (FE × Kind)
+  | 0, _, _, _, _ => throw "too deep"
+  | n + 1, sc, tail, target, e => do
+    match target, e with
+    | .view _, .ite c t (some el) =>
+      let (c', kc) ← tr n sc false c
+      let (t', _) ← trAt n sc tail target t
+      let (e', _) ← trAt n sc tail target el
+      pure (.ite (← truth kc c') t' e', target)
+    | .view _, .block [] [x] => trAt n sc tail target x
+    | _, _ => coerce target (← tr n sc tail e)
+
+/-- Apply `f`, a function of kind `kf`, to `args` one at a time. A function of known kind takes
+its arguments widened and converted to its parameters' kinds, and returns its result's. One of
+unknown kind cannot take an instance of a class that implements interfaces, which it might
+expect as a view. -/
+def trArgs : Nat → Scope → FE → Kind → List Core.Arg → TM (FE × Kind)
+  | 0, _, _, _, _ => throw "too deep"
+  | n + 1, sc, f, kf, args => do
+    let pks := match kf with
+      | .fn ps _ => if ps.length == args.length then ps.map some else args.map fun _ => none
+      | _ => args.map fun _ => none
+    let mut call := f
+    for (a, pk) in args.zip pks do
+      let a' ← match pk with
+        | some k => do pure (widenTo pk (← trAt n sc false k a.value))
+        | none => do
+          let a' ← tr n sc false a.value
+          if let .inst c := a'.2 then
+            if !(← objS c).parents.isEmpty then
+              dyn "an instance of a class with interfaces passed to a function of unknown kind"
+          pure a'
+      call := .app call a'.1
+    if args.isEmpty then call := .app call nullE
+    pure (call, match kf with
+      | .fn ps r => if ps.length == args.length then r else .unknown
+      | _ => .unknown)
+
+/-- An interface, laid out statically (see *Statically laid-out objects*): an object of class
+`2i+2` holding a maker of each of its own default methods. A maker takes a view of the receiver,
+binds `this` to it and returns the method, as Babble Core's default bound to its receiver; it is
+created where the interface is defined, so the method sees that scope. A value of the interface
+is a view, an object of class `2i+1` (`viewOf`). -/
+def trIfaceS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
+  | 0, _, _ => throw "too deep"
+  | n + 1, sc, c => do
+    let outer := sc.filter fun (x, _) =>
+      x != "%ret" && x != "%bk" && x != "%lrd" && x != "%rvbox"
+    let mut parents : List Nat := []
+    for p in c.parents do
+      match outer.lookup p with
+      | some (.iface j) => parents := parents ++ [j]
+      | _ => dyn "an interface extending an unknown interface"
+    let i := (← get).classes.size
+    let ownK (m : Core.Member) : Kind := match m.ty, m.value with
+      | some _, _ => kindOfTy outer m.ty
+      | none, some (.fn f) =>
+        if f.ret.isSome && !f.generic then
+          .fn (f.params.map fun p => kindOfTy outer p.ty) (kindOfTy outer f.ret)
+        else .unknown
+      | _, _ => .unknown
+    let mut members : List (String × Kind) := c.members.map fun m => (m.name, ownK m)
+    for j in parents do
+      for (nm, kd) in (← objS j).members do
+        match members.lookup nm with
+        | some kd' =>
+          if kd' != kd then dyn "an interface member of another kind than its parent's"
+        | none => members := members ++ [(nm, kd)]
+    let defaults := (c.members.filter (·.value.isSome)).map (·.name)
+    let staticLayout : List Core.MemberInfo := c.statics.map fun m =>
+      { name := m.name, mutable := m.mutable, priv := m.priv, ty := m.ty, isMethod := m.isMethod }
+    let staticK (m : Core.Member) : Kind := match m.ty, m.value with
+      | some _, _ => kindOfTy outer m.ty
+      | none, some (.fn f) =>
+        if f.ret.isSome && !f.generic then
+          .fn (f.params.map fun p => kindOfTy outer p.ty) (kindOfTy outer f.ret)
+        else .unknown
+      | none, some (.lit (.bool _)) => .bool
+      | none, some (.lit (.int _)) => .int
+      | none, some (.lit (.long _)) => .long
+      | none, some (.lit (.double _)) => .double
+      | none, some (.lit (.str _)) => .string
+      | _, _ => .unknown
+    modify fun s => { s with
+      classes := s.classes.push
+        { name := c.name, kind := c.kind, layout := c.layout, staticLayout }
+      slotKinds := s.slotKinds.push #[]
+      staticKinds := s.staticKinds.push (c.statics.map staticK).toArray }
+    setObjS i { parents, members, own := c.members.map (·.name), defaults }
+    -- Its views' class table entry: the identity, then a getter of each member.
+    let gtys := members.filterMap fun (_, kd) => (Kind.fn [] kd).toTy?
+    if gtys.length == members.length then
+      modify fun s => { s with
+        table := s.table.push (2 * i + 1, ⟨.int, false⟩ :: gtys.map (⟨·, false⟩)) }
+    let mscope : Scope := ("this", .view i) :: ("$class", .iface i) :: outer
+    let self := outer.lookup c.name == some (.iface i)
+    let mut makers : Array FE := #[]
+    let mut mdefaults : Array FE := #[]
+    let mut mtys : Array (Option Ty) := #[]
+    for m in c.members do
+      match m.value with
+      | some (.fn f) =>
+        if !self && mentions c.name 100000 (.fn f) then
+          dyn "a default method that names its interface"
+        let (body, kf) ← tr n mscope false (.fn f)
+        let t ← fresh "t"
+        makers := makers.push (.lam t (Kind.view i).annot (.letE "this" (.ref (.var t)) body))
+        mdefaults := mdefaults.push (Kind.fn [.view i] kf).default
+        mtys := mtys.push (Kind.fn [.view i] kf).toTy?
+      | some _ => dyn "an interface member whose value is not a function"
+      | none => pure ()
+    -- Its static members, defined in order with `this` the interface, as a class's.
+    let cv ← fresh "C"
+    let sscope : Scope := ("this", .iface i) :: ("$class", .iface i) :: outer
+    let mut statics : Array FE := #[]
+    for (m, j) in c.statics.zipIdx do
+      match m.value with
+      | some e =>
+        let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n sscope false e))
+        let cur := ((← get).staticKinds[i]?.bind (·[j]?)).getD .unknown
+        if cur == .unknown then
+          modify fun s => { s with staticKinds := s.staticKinds.modify i (·.set! j kv) }
+        statics := statics.push
+          (seqE (.set (.var cv) (fVal true j) v) (.set (.var cv) (fDef true j) (.bool true)))
+      | none => pure ()
+    let skinds := ((← get).staticKinds[i]?.getD #[]).toList
+    let sslots : List FE :=
+      (← skinds.mapM fun kd => do pure [← slotDefault 3 kd, (.bool false : FE)]).flatten
+    let stys := skinds.filterMap Kind.toTy?
+    let tys := mtys.toList.filterMap id
+    if tys.length == mtys.size && stys.length == skinds.length then
+      modify fun s => { s with table := s.table.push (2 * i + 2, ⟨.int, false⟩ ::
+        (stys.map fun t => [(⟨t, true⟩ : Field), ⟨.bool, true⟩]).flatten ++
+        tys.map (⟨·, true⟩)) }
+    -- An interface whose members do not all have types has no effect until it is used: it is
+    -- dead, as such a class is.
+    if (← get).deadUntyped && c.statics.isEmpty &&
+        (gtys.length != members.length || tys.length != mtys.size) then
+      return (nullE, .dead)
+    -- The makers are written once the interface's name is bound, as they may read it.
+    let newI : FE := .new .mutShared (2 * i + 2)
+      (((.int 0 : FE) :: sslots ++ mdefaults.toList).foldr .cons .nil)
+    let base := 1 + 2 * c.statics.length
+    let setMakers : List FE := makers.toList.zipIdx.map fun (mk, j) =>
+      .set (.var cv) (base + j) mk
+    let body : FE := .letE "this" (.ref (.var cv)) (statics.foldr seqE (.var cv))
+    let body : FE := setMakers.foldr seqE body
+    pure (.letE cv newI (if self then .letE c.name (.ref (.var cv)) body else body), .iface i)
 
 /-- A class or a record, laid out statically (see *Statically laid-out objects*): its
 constructor allocates the instance with its parameter members defined, binds its plain
@@ -1427,7 +1787,6 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     | .iface => dyn "an interface"
     | .enum => dyn "an enum"
     | _ => pure ()
-    if !c.parents.isEmpty then dyn "a class implementing interfaces"
     if c.kind == .object && !c.statics.isEmpty then dyn "static members of an object"
     for p in c.params do
       if p.default.isSome then throw "default arguments"
@@ -1453,10 +1812,26 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
         | _ => .unknown
     let staticLayout : List Core.MemberInfo := c.statics.map fun m =>
       { name := m.name, mutable := m.mutable, priv := m.priv, ty := m.ty, isMethod := m.isMethod }
+    -- Its interfaces, and the default methods its instances inherit from them, whose slots
+    -- follow its members'.
+    let mut parents : List Nat := []
+    for p in c.parents do
+      match outer.lookup p with
+      | some (.iface j) => parents := parents ++ [j]
+      | _ => dyn "a class implementing an unknown interface"
+    let mut inherited : List (String × Nat) := []
+    for p in parents do
+      let more ← collectDefaultsS 50 p
+      inherited := inherited ++ more.filter fun (nm, _) => !inherited.any (·.1 == nm)
+    inherited := inherited.filter fun (nm, _) => !layout.any (·.name == nm)
+    let mut inhKinds : Array Kind := #[]
+    for (nm, t) in inherited do
+      inhKinds := inhKinds.push (((← objS t).members.lookup nm).getD .unknown)
     modify fun s => { s with
       classes := s.classes.push { name := c.name, kind := c.kind, layout, staticLayout }
-      slotKinds := s.slotKinds.push (layout.map (declaredIn c.members)).toArray
+      slotKinds := s.slotKinds.push ((layout.map (declaredIn c.members)).toArray ++ inhKinds)
       staticKinds := s.staticKinds.push (staticLayout.map (declaredIn c.statics)).toArray }
+    setObjS k { parents, inherited }
     let mut scope : Scope := ("this", .inst k) :: ("$class", .cls k) :: outer
     let o ← fresh "o"
     let slot (name : String) : Option Nat := (layout.zipIdx.find? (·.1.name == name)).map (·.2)
@@ -1477,7 +1852,7 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       match m.value with
       | some e =>
         let some i := slot m.name | throw s!"no slot for {m.name}"
-        let (v, kv) := widen m.ty (← tr n scope false e)
+        let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n scope false e))
         let cur := ((← get).slotKinds[k]?.bind (·[i]?)).getD .unknown
         if cur == .unknown then
           modify fun s => { s with slotKinds := s.slotKinds.modify k (·.set! i kv) }
@@ -1487,9 +1862,21 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     let initB ← match c.init with
       | some b => do let (b', _) ← trD n scope b; pure (seqE b' nullE)
       | none => pure nullE
+    -- The inherited default methods come first: each is its interface's maker applied to a
+    -- view of the instance.
+    for ((nm, t), j) in inherited.zipIdx do
+      let some pm := (← get).classes[t]? | dyn "unknown class"
+      if scope.lookup pm.name != some (.iface t) then dyn "an interface out of scope"
+      let some idx := (← objS t).defaults.idxOf? nm | dyn "an inherited default"
+      let view ← viewOf 20 (.inst k) t (.var o)
+      let i := layout.length + j
+      let mf ← makerField t idx
+      steps := #[fun acc => seqE (seqE
+        (.set (.var o) (sVal i) (.app (.get (.deref (.var pm.name)) mf) view))
+        (.set (.var o) (sDef i) (.bool true))) acc] ++ steps
     let body := steps.foldr (fun st acc => st acc) initB
     let kinds := ((← get).slotKinds[k]?.getD #[]).toList
-    let slotsE : List FE := (← layout.zipIdx.mapM fun (_, i) =>
+    let slotsE : List FE := (← (List.range kinds.length).zipIdx.mapM fun (_, i) =>
       match initVals.lookup i with
       | some v => pure [v, .bool true]
       | none => do pure [← slotDefault 3 (kinds[i]?.getD .unknown), .bool false]).flatten
@@ -1534,7 +1921,7 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     for (m, i) in c.statics.zipIdx do
       match m.value with
       | some e =>
-        let (v, kv) := widen m.ty (← tr n sscope false e)
+        let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n sscope false e))
         let cur := ((← get).staticKinds[k]?.bind (·[i]?)).getD .unknown
         if cur == .unknown then
           modify fun s => { s with staticKinds := s.staticKinds.modify k (·.set! i kv) }
@@ -1762,6 +2149,9 @@ def trPieces : Nat → Scope → CE → TM (Array FE)
     -- A printed value; string output needs a scalar.
     let piece : TM (Array FE) := do
       let (e', k) ← tr n sc false e
+      match k with
+      | .view _ | .iface _ => dyn "printing an interface value"
+      | _ => pure ()
       if let .inst kc := k then
         let y ← fresh "s"
         return #[.letE y e' (← staticShow 50 kc (.var y))]
@@ -1884,6 +2274,7 @@ def Kind.brief : Kind → String
   | .fn ps r => "fn(" ++ ", ".intercalate (ps.attach.map fun ⟨p, _⟩ => p.brief) ++ "):" ++ r.brief
   | .cls k => s!"cls {k}" | .obj => "obj" | .inst k => s!"inst {k}"
   | .ctor k _ => s!"ctor {k}" | .klass k _ => s!"klass {k}" | .dead => "dead"
+  | .view i => s!"view {i}" | .iface i => s!"iface {i}"
 
 /-- A short rendering of a type, for diagnostics. -/
 def tyBrief : Ty → String
@@ -1972,7 +2363,13 @@ def untypedWhy (src : String) : String :=
   | .error _ => "parse error"
   | .ok prog =>
     match (trD 100000 [] prog).run { staticObj := true, deadUntyped := true } with
-    | .error why => if why.startsWith dynMsg then why else
+    | .error why =>
+      -- A dead definition that is used: why it is dead.
+      let why := if why != dynMsg ++ ": an interface, or a class whose slots have no types" then why
+        else match (trD 100000 [] prog).run { staticObj := true } with
+          | .error why' => if why'.startsWith dynMsg then why ++ " (" ++ why' ++ ")" else why
+          | .ok _ => why
+      if why.startsWith dynMsg then why else
       match translate prog with
       | .error why => why
       | .ok p => (blame p.classTable 10000 Ctx.empty p.term none).getD "typed"
