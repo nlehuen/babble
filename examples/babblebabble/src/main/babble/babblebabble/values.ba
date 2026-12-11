@@ -676,13 +676,15 @@ export def tupleItems = fn io (t: TupleVal): mut shared list of Val -> (
 export def SetVal = class (
     def heapId: int,
     def isSorted: bool,
-    def comparator: Val?
+    def comparator: Val?,
+    ;; The map a keySet() view removes through, as Java's key-set views do
+    def parentMap: MapVal? = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_SET)
 )
 
-export def newSetVal = fn io (isSorted: bool, items: mut shared list of Val, comparator: shared Val? = null): shared SetVal -> (
-    SetVal(allocValList(items), isSorted, comparator)
+export def newSetVal = fn io (isSorted: bool, items: mut shared list of Val, comparator: shared Val? = null, parentMap: shared MapVal? = null): shared SetVal -> (
+    SetVal(allocValList(items), isSorted, comparator, parentMap)
 )
 
 export def setItems = fn io (s: SetVal): mut shared list of Val -> (
@@ -691,7 +693,10 @@ export def setItems = fn io (s: SetVal): mut shared list of Val -> (
 
 export def MapEntryPair = class (
     def key: Val,
-    var value: Val
+    var value: Val,
+    ;; The key's hash when an insertion-ordered map stored it, as java.util.HashMap keeps it: a
+    ;; key changed afterwards is no longer found (null: not stored, compare keys only)
+    def hash: int? = null
 ) ()
 
 def mapHeap: mut map of (int, mut list of mut MapEntryPair) = map()

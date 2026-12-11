@@ -453,6 +453,36 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     0
 )
 
+def numKind = fn (v: shared Val): int -> (
+    if v is vals.IntVal then (return 1)
+    if v is vals.LongVal then (return 2)
+    if v is vals.DoubleVal then (return 3)
+    if v is vals.FloatVal then (return 4)
+    if v is vals.ShortVal then (return 5)
+    if v is vals.ByteVal then (return 6)
+    if v is vals.CharVal then (return 7)
+    0
+)
+
+;; Java `equals` between collection keys and elements: numbers and chars of different types are
+;; different keys, and an array equals only itself.
+export def keyEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): bool -> (
+    if a is vals.ArrayVal or b is vals.ArrayVal then (
+        return a is vals.ArrayVal and b is vals.ArrayVal and a.heapId == b.heapId
+    )
+    def ka = numKind(a)
+    if ka != numKind(b) then (return false)
+    valEqual(a, b, hook)
+)
+
+;; The hash a map stores for a key: an array hashes by identity, as it compares, and an instance
+;; of a plain class by its class, since collections compare those by reference.
+export def keyHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
+    if v is vals.ArrayVal then (return v.heapId)
+    if v is vals.InstanceVal and not v.cls.isRecord and not v.cls.isEnum then (return v.cls.id)
+    valHash(v, hook)
+)
+
 export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): bool -> (
     if same(a, b) then (
         return true
