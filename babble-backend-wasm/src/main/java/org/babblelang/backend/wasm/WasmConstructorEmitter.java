@@ -569,6 +569,9 @@ public final class WasmConstructorEmitter {
         } else {
             c.globalGet(ci.vtableGlobalIdx).refAsNonNull();
         }
+        if (ci.identityHashed) {
+            c.i32Const(0);
+        }
         for (int i = 0; i < memberCount; i++) {
             if (ci.memberToStructField[i] < 0) {
                 continue;
@@ -622,6 +625,9 @@ public final class WasmConstructorEmitter {
             c.localGet(vtableParamIdx);
         } else {
             c.globalGet(ci.vtableGlobalIdx).refAsNonNull();
+        }
+        if (ci.identityHashed) {
+            c.i32Const(0);
         }
         for (int i = 0; i < ci.shape.memberCount(); i++) {
             if (ci.memberToStructField[i] < 0) {
