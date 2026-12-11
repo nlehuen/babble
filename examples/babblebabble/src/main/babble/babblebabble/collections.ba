@@ -327,7 +327,7 @@ def setInsertPos = fn io (items: list of shared Val, isSorted: bool, cmp: shared
     )
     var i = 0
     while i < items.size() then (
-        if ops.valEqual(items.get(i), item, hook) then (
+        if ops.keyEqual(items.get(i), item, hook) then (
             return -1
         )
         i += 1
@@ -337,15 +337,27 @@ def setInsertPos = fn io (items: list of shared Val, isSorted: bool, cmp: shared
 
 def entriesFindIdx = fn io (entries: list of vals.MapEntryPair, isSorted: bool, cmp: shared Val?, k: shared Val, hook: shared CallHook?): int -> (
     var i = 0
-    while i < entries.size() then (
-        if isSorted then (
+    if isSorted then (
+        while i < entries.size() then (
             if compareWith(entries.get(i).key, k, cmp, hook) == 0 then (return i)
-        ) else (
-            if ops.valEqual(entries.get(i).key, k, hook) then (return i)
+            i += 1
         )
+        return -1
+    )
+    ;; As in java.util.HashMap, a key matches only where its stored hash equals the probe's
+    def h = ops.keyHash(k, hook)
+    while i < entries.size() then (
+        def e = entries.get(i)
+        def eh = e.hash
+        if (eh == null or eh == h) and ops.keyEqual(e.key, k, hook) then (return i)
         i += 1
     )
     -1
+)
+
+;; A map entry, with its key's hash stored when the map is insertion-ordered
+def mapPair = fn io (k: shared Val, v: shared Val, sorted: bool, hook: shared CallHook?): mut unique vals.MapEntryPair -> (
+    vals.MapEntryPair(k, v, if sorted then (null) else (ops.keyHash(k, hook)))
 )
 
 def mapFindIdx = fn io (m: shared vals.MapVal, k: shared Val, hook: shared CallHook?): int -> (
@@ -437,12 +449,12 @@ export def constructCoreCollection = fn io (
                     def v = vals.entryPair(a).value
                     def idx = entriesFindIdx(entries, sorted, null, k, hook)
                     if idx >= 0 then (
-                        entries.set(idx, vals.MapEntryPair(k, v))
+                        entries.set(idx, mapPair(k, v, sorted, hook))
                     ) else if sorted then (
                         def pos = mapSortedPos(entries, null, k, hook)
-                        entries.add(pos, vals.MapEntryPair(k, v))
+                        entries.add(pos, mapPair(k, v, sorted, hook))
                     ) else (
-                        entries.add(vals.MapEntryPair(k, v))
+                        entries.add(mapPair(k, v, sorted, hook))
                     )
                 ) else (
                     vals.runtimeError("map() arguments must be entry(k, v), got " + ops.describeVal(a))
@@ -488,12 +500,12 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
                 for p in vals.mapEntries(src) then (
                     def idx = entriesFindIdx(entries, sorted, effCmp, p.key, hook)
                     if idx >= 0 then (
-                        entries.set(idx, vals.MapEntryPair(p.key, p.value))
+                        entries.set(idx, mapPair(p.key, p.value, sorted, hook))
                     ) else if sorted then (
                         def pos = mapSortedPos(entries, effCmp, p.key, hook)
-                        entries.add(pos, vals.MapEntryPair(p.key, p.value))
+                        entries.add(pos, mapPair(p.key, p.value, sorted, hook))
                     ) else (
-                        entries.add(vals.MapEntryPair(p.key, p.value))
+                        entries.add(mapPair(p.key, p.value, sorted, hook))
                     )
                 )
                 return vals.newMapVal(sorted, entries, effCmp)
@@ -504,12 +516,12 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
                 if item is vals.EntryVal then (
                     def idx = entriesFindIdx(entries, sorted, effCmp, vals.entryPair(item).key, hook)
                     if idx >= 0 then (
-                        entries.set(idx, vals.MapEntryPair(vals.entryPair(item).key, vals.entryPair(item).value))
+                        entries.set(idx, mapPair(vals.entryPair(item).key, vals.entryPair(item).value, sorted, hook))
                     ) else if sorted then (
                         def pos = mapSortedPos(entries, effCmp, vals.entryPair(item).key, hook)
-                        entries.add(pos, vals.MapEntryPair(vals.entryPair(item).key, vals.entryPair(item).value))
+                        entries.add(pos, mapPair(vals.entryPair(item).key, vals.entryPair(item).value, sorted, hook))
                     ) else (
-                        entries.add(vals.MapEntryPair(vals.entryPair(item).key, vals.entryPair(item).value))
+                        entries.add(mapPair(vals.entryPair(item).key, vals.entryPair(item).value, sorted, hook))
                     )
                 ) else (
                     vals.runtimeError("map.from() expects map or iterable of entry")
@@ -759,7 +771,7 @@ export def evalSetMethod = fn io (s: shared vals.SetVal, name: string, args: sha
                 if s.isSorted then (
                     if compareWith(item, target, s.comparator, hook) == 0 then (return vals.TRUE_VAL)
                 ) else (
-                    if ops.valEqual(item, target, hook) then (return vals.TRUE_VAL)
+                    if ops.keyEqual(item, target, hook) then (return vals.TRUE_VAL)
                 )
             )
             vals.FALSE_VAL
@@ -794,10 +806,16 @@ export def evalSetMethod = fn io (s: shared vals.SetVal, name: string, args: sha
                 def eq = if s.isSorted then (
                     compareWith(vals.setItems(s).get(i), target, s.comparator, hook) == 0
                 ) else (
-                    ops.valEqual(vals.setItems(s).get(i), target, hook)
+                    ops.keyEqual(vals.setItems(s).get(i), target, hook)
                 )
                 if eq then (
                     vals.setItems(s).remove(i)
+                    ;; A keySet() view removes the key from its map too
+                    def pm = s.parentMap
+                    if pm != null then (
+                        def idx = mapFindIdx(pm, target, hook)
+                        if idx >= 0 then (vals.mapEntries(pm).remove(idx))
+                    )
                     return vals.TRUE_VAL
                 )
                 i += 1
@@ -850,10 +868,10 @@ export def evalMapMethod = fn io (m: shared vals.MapVal, name: string, args: sha
                 old
             ) else if m.isSorted then (
                 def pos = mapSortedPos(vals.mapEntries(m), m.comparator, k, hook)
-                vals.mapEntries(m).add(pos, vals.MapEntryPair(k, v))
+                vals.mapEntries(m).add(pos, mapPair(k, v, m.isSorted, hook))
                 vals.NULL_VAL
             ) else (
-                vals.mapEntries(m).add(vals.MapEntryPair(k, v))
+                vals.mapEntries(m).add(mapPair(k, v, m.isSorted, hook))
                 vals.NULL_VAL
             )
         )
@@ -865,10 +883,10 @@ export def evalMapMethod = fn io (m: shared vals.MapVal, name: string, args: sha
                 vals.mapEntries(m).get(idx).value
             ) else if m.isSorted then (
                 def pos = mapSortedPos(vals.mapEntries(m), m.comparator, k, hook)
-                vals.mapEntries(m).add(pos, vals.MapEntryPair(k, v))
+                vals.mapEntries(m).add(pos, mapPair(k, v, m.isSorted, hook))
                 vals.NULL_VAL
             ) else (
-                vals.mapEntries(m).add(vals.MapEntryPair(k, v))
+                vals.mapEntries(m).add(mapPair(k, v, m.isSorted, hook))
                 vals.NULL_VAL
             )
         )
@@ -880,9 +898,9 @@ export def evalMapMethod = fn io (m: shared vals.MapVal, name: string, args: sha
                     vals.mapEntries(m).get(idx).value = p.value
                 ) else if m.isSorted then (
                     def pos = mapSortedPos(vals.mapEntries(m), m.comparator, p.key, hook)
-                    vals.mapEntries(m).add(pos, vals.MapEntryPair(p.key, p.value))
+                    vals.mapEntries(m).add(pos, mapPair(p.key, p.value, m.isSorted, hook))
                 ) else (
-                    vals.mapEntries(m).add(vals.MapEntryPair(p.key, p.value))
+                    vals.mapEntries(m).add(mapPair(p.key, p.value, m.isSorted, hook))
                 )
             )
             vals.NULL_VAL
@@ -896,7 +914,7 @@ export def evalMapMethod = fn io (m: shared vals.MapVal, name: string, args: sha
         case "keySet" then (
             def ks = list of Val ()
             for p in vals.mapEntries(m) then (ks.add(p.key))
-            vals.newSetVal(m.isSorted, ks)
+            vals.newSetVal(m.isSorted, ks, null, m)
         )
         case "values" then (
             def vs = list of Val ()
