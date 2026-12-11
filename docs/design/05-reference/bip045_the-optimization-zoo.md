@@ -425,7 +425,7 @@ Because `HirAeGraphPass` runs over a true Cranelift-style Acyclic E-Graph (`AeGr
 
 **Before / After:** [`zoo/value_numbering.batest.md` § Z3.4](../../../babble-tests/src/test/batest/zoo/value_numbering.batest.md#Z3.4)
 
-> *Soundness boundary:* Branch equality strictly excludes `float`/`double` (where Babble's total-order `==` makes `NaN == NaN` and `Infinity == Infinity` true even though `a - b` evaluates to `NaN` rather than `0.0`), arbitrary `any`/class objects, captured/mutable-cell locals, and stale predicates whose operands were mutated before the `if`.
+> *Soundness boundary:* Branch equality strictly excludes `float`/`double` (where IEEE-754 `==` holds for `-0.0 == 0.0` although the two are not interchangeable, since `1.0 / -0.0` is `-Infinity`, `BIP061-D4`), arbitrary `any`/class objects, captured/mutable-cell locals, and stale predicates whose operands were mutated before the `if`.
 
 ---
 
