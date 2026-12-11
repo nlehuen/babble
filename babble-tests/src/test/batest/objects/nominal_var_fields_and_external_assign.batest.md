@@ -191,3 +191,24 @@ EarlyP()
 ```error
 Member used before definition: lateInt
 ```
+
+## An assignment evaluates to the value it stored, widened to the target's type
+
+```babble
+def Meter = class () (
+    var d: double = 2.0
+)
+def m = Meter()
+var v: double = 1.0
+assert((m.d = 4) == 4.0)
+println(m.d = 4)
+println(v = 3)
+def w = (v = 5)
+println(w + 0.5)
+```
+
+```stdout
+4.0
+3.0
+5.5
+```

@@ -617,3 +617,28 @@ def y: int = f(1)
 ```error
 Type error: expected int, got double
 ```
+
+## Error: Type error: expected int, got double (6)
+
+```babble
+def Meter = class () (
+    var d: double = 2.0
+)
+def m = Meter()
+def y: int = (m.d = 4)
+```
+
+```error
+Type error: expected int, got double
+```
+
+## Error: Type error: expected int, got double (7)
+
+```babble
+var v: double = 1.0
+def z: int = (v = 3)
+```
+
+```error
+Type error: expected int, got double
+```
