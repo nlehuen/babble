@@ -391,7 +391,8 @@ public final class WasmCollectionOpsGen {
 
         // Emit bodies
         WasmListOpsGen listOps = new WasmListOpsGen(this, ts, rt);
-        WasmMapSetOpsGen mapSetOps = new WasmMapSetOpsGen(this, ts, rt, listOps);
+        WasmHashIndexGen hashIndex = new WasmHashIndexGen(mod, ts, rt);
+        WasmMapSetOpsGen mapSetOps = new WasmMapSetOpsGen(this, ts, rt, listOps, hashIndex);
         listOps.emitListOps(
                 dListNew,
                 dListAdd,
@@ -437,6 +438,7 @@ public final class WasmCollectionOpsGen {
                 dMapLastK,
                 dMapPutAll);
         mapSetOps.emitIterOps(dIterHas, dIterNext);
+        hashIndex.emit();
         emitColEq(dColEq);
         emitColHash(dColHash);
         emitColFmt(dColFmt);

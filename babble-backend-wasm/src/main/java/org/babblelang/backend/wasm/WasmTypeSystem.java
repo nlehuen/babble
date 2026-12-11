@@ -584,7 +584,9 @@ public final class WasmTypeSystem {
                                         field("arr", refAnyArr, true),
                                         field("size", WasmValType.I32, true),
                                         field("sorted", WasmValType.I32, false),
-                                        field("parentMap", WasmValType.refNull(mapType), true)))));
+                                        field("parentMap", WasmValType.refNull(mapType), true),
+                                        // Hash index of an insertion-ordered set (BIP025)
+                                        field("index", WasmValType.refNull(i32ArrType), true)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         entryType,
@@ -607,7 +609,9 @@ public final class WasmTypeSystem {
                                         field("keys", refAnyArr, true),
                                         field("vals", refAnyArr, true),
                                         field("size", WasmValType.I32, true),
-                                        field("sorted", WasmValType.I32, false)))));
+                                        field("sorted", WasmValType.I32, false),
+                                        // Hash index of an insertion-ordered map (BIP025)
+                                        field("index", WasmValType.refNull(i32ArrType), true)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         collectionIterType,

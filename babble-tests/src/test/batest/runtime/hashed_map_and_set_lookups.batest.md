@@ -1,0 +1,261 @@
+# Map and set lookups past the hash-index threshold
+
+References: `BIP025` (core collections on WebAssembly), `BIP011` (`map`, `set`, `sortedmap`, `sortedset`).
+
+A `map` or `set` behaves like Java's `LinkedHashMap` / `LinkedHashSet`: a key is found when it `equals` a stored key, and iteration follows insertion order. On WebAssembly an insertion-ordered `map` or `set` of 8 or more entries looks keys up through a hash index while every key is `null`, a number, a string, a `bool` or a `char`, and scans its keys otherwise. Every case below grows its collection well past 8 entries, so each lookup goes through that index (or its fallback) on Wasm and through Java's own collections on the JVM, and all must agree.
+
+```babble
+;; babble preamble
+;; A fresh map of `n` int keys `0 ..< n`, each mapped to ten times itself.
+def intMap = fn (n: int): mut unique map of (int, int) -> (
+    def m = map of (int, int) ()
+    for i in 0..<n then (m.put(i, i * 10))
+    m
+)
+
+def P = record (x: int, y: int) ()
+```
+
+## Int keys are all found, and absent ones miss
+
+```babble
+def m = intMap(100)
+for i in 0..<100 then (assert(m.get(i) == i * 10))
+assert(m.size() == 100 and m.get(100) == null and m.get(-1) == null)
+assert(not m.containsKey(100) and m.containsKey(99))
+assert(m.getOrDefault(150, 7) == 7 and m.getOrDefault(15, 7) == 150)
+```
+
+## Replacing a value keeps the size and the insertion order
+
+```babble
+def m = intMap(20)
+assert(m.put(5, -5) == 50)
+assert(m.get(5) == -5 and m.size() == 20)
+var expected = 0
+for k in m.keySet() then (assert(k == expected); expected += 1)
+assert(expected == 20)
+```
+
+## String keys built at run time are found by content
+
+```babble
+def m = map of (string, int) ()
+for i in 0..<50 then (m.put("k" + i, i))
+for i in 0..<50 then (assert(m.get("k" + i) == i))
+assert(m.get("k50") == null and m.get("K1") == null and m.size() == 50)
+```
+
+## Numbers of different types are different keys
+
+Java's `equals` never equates two boxes of different numeric types, so `1`, `1L`, `1.0`, `1f`, `byte(1)` and `short(1)` are six keys.
+
+```babble
+def m = map of (any, string) ()
+for i in 10..<20 then (m.put(i, "x"))
+m.put(1, "int"); m.put(1L, "long"); m.put(1.0, "double")
+m.put(1f, "float"); m.put(byte(1), "byte"); m.put(short(1), "short")
+assert(m.size() == 16 and m.get(1) == "int" and m.get(1L) == "long")
+assert(m.get(1.0) == "double" and m.get(1f) == "float")
+assert(m.get(byte(1)) == "byte" and m.get(short(1)) == "short")
+```
+
+## Signed zeros are different keys and NaN finds NaN
+
+`Double.equals` tells `0.0` from `-0.0` and equates every `NaN`.
+
+```babble
+def m = map of (double, string) ()
+for i in 1..10 then (m.put(i * 1.5, "x"))
+def nan = 0.0 / 0.0
+m.put(0.0, "plus"); m.put(-0.0, "minus"); m.put(nan, "nan")
+assert(m.size() == 13 and m.get(0.0) == "plus" and m.get(-0.0) == "minus")
+assert(m.get(nan) == "nan" and m.get(1.5) == "x" and m.get(2.0) == null)
+```
+
+## Bool, char and null keys
+
+```babble
+def m = map of (any?, int) ()
+for i in 0..<10 then (m.put("s" + i, i))
+m.put(true, 1); m.put(false, 0); m.put('a', 97); m.put(null, -1)
+assert(m.size() == 14 and m.get(true) == 1 and m.get(false) == 0)
+assert(m.get('a') == 97 and m.get('b') == null and m.get(null) == -1)
+assert(m.get("s9") == 9 and m.get("a") == null)
+```
+
+## Lookups agree just below, at and just above the index threshold
+
+```babble
+for n in 6..10 then (
+    def m = map of (int, int) ()
+    for i in 0..<n then (m.put(i, i))
+    for i in 0..<n then (assert(m.get(i) == i))
+    m.remove(0); m.remove(n - 1)
+    assert(m.get(0) == null and m.get(n - 1) == null and m.get(1) == 1 and m.size() == n - 2)
+)
+```
+
+## Keys whose hashes collide stay distinct
+
+`null`, every numeric zero and `false` all hash small, and `"Aa"` and `"BB"` share a Java hash code.
+
+```babble
+def m = map of (any?, string) ()
+m.put(null, "null"); m.put(0, "int"); m.put(0L, "long"); m.put(0.0, "double")
+m.put(byte(0), "byte"); m.put(short(0), "short"); m.put(0f, "float")
+m.put("Aa", "Aa"); m.put("BB", "BB"); m.put(false, "false")
+assert(m.size() == 10 and m.get(null) == "null" and m.get(0L) == "long")
+assert(m.get("BB") == "BB" and m.get("Aa") == "Aa" and m.get(0f) == "float")
+```
+
+## A char, an int, a long and a string spelling the same thing are four keys
+
+```babble
+def m = map of (any?, string) ()
+for i in 0..<8 then (m.put(i * 1000, "x"))
+m.put('a', "char"); m.put(97, "int"); m.put(97L, "long"); m.put("a", "string")
+assert(m.get('a') == "char" and m.get(97) == "int" and m.get(97L) == "long")
+assert(m.get("a") == "string" and m.size() == 12)
+```
+
+## Interleaved puts and removes keep every lookup exact
+
+Each `i` divisible by 3 removes key `i // 2`, which is `i` itself only when `i` is 0.
+
+```babble
+def m = map of (int, int) ()
+for i in 0..<200 then (
+    m.put(i, i)
+    if i mod 3 == 0 then (m.remove(i // 2))
+    assert(m.get(i) == (if i == 0 then (null) else (i)))
+)
+var n = 0
+for i in 0..<200 then (if m.containsKey(i) then (n += 1))
+assert(n == m.size() and m.get(1) == null and m.get(199) == 199)
+```
+
+## Removing keys shifts the entries after them
+
+```babble
+def m = intMap(30)
+for i in 0..<15 then (assert(m.remove(i * 2) == i * 20))
+for i in 0..<30 then (assert(m.containsKey(i) == (i mod 2 == 1)))
+assert(m.remove(0) == null and m.size() == 15)
+m.put(0, 0)
+assert(m.size() == 16 and m.get(0) == 0 and m.get(29) == 290)
+```
+
+## Clearing a map forgets every key
+
+```babble
+def m = intMap(20)
+m.clear()
+assert(m.size() == 0 and m.get(3) == null and not m.containsKey(3))
+for i in 0..<10 then (m.put(i + 100, i))
+assert(m.get(105) == 5 and m.get(5) == null and m.size() == 10)
+```
+
+## Record and list keys are found by structural equality
+
+```babble
+def m = map of (any, int) ()
+for i in 0..<10 then (m.put(P(i, i), i))
+m.put(list(1, 2), 12)
+m.put("s", 0)
+assert(m.get(P(3, 3)) == 3 and m.get(list(1, 2)) == 12 and m.get("s") == 0)
+assert(m.remove(P(0, 0)) == 0 and m.get(P(0, 0)) == null and m.get(P(9, 9)) == 9)
+```
+
+## Keys are indexed again once the last record key is removed
+
+```babble
+def m = map of (any, int) ()
+m.put(P(1, 1), -1)
+for i in 0..<20 then (m.put(i, i))
+assert(m.get(7) == 7 and m.get(P(1, 1)) == -1)
+assert(m.remove(P(1, 1)) == -1)
+assert(m.get(7) == 7 and m.get(P(1, 1)) == null and m.size() == 20)
+```
+
+## A key of another kind finds nothing
+
+```babble
+def m = map of (any, int) ()
+for i in 0..<20 then (m.put(i, i))
+assert(m.get(P(1, 1)) == null and not m.containsKey(list(1)))
+assert(m.get("1") == null and m.get(1L) == null and m.get(1.0) == null)
+assert(m.get(1) == 1)
+```
+
+## An array key is found by identity after its elements change
+
+An array `equals` only itself, so changing its elements does not lose it, and an equal-looking array is another key.
+
+```babble
+def m = map of (mut shared array of int, int) ()
+for i in 0..<10 then (m.put(array of int (i), i))
+def a = array of int (2)
+m.put(a, 42)
+a.set(0, 7)
+assert(m.get(a) == 42 and m.get(array of int (2)) == null and m.size() == 11)
+```
+
+## A set adds each element once and finds it by content
+
+```babble
+def s = set of string ()
+for i in 0..<40 then (assert(s.add("v" + i)))
+assert(not s.add("v7") and s.size() == 40 and s.contains("v39"))
+assert(s.remove("v0") and not s.remove("v0") and not s.contains("v0"))
+assert(s.contains("v1") and s.size() == 39)
+```
+
+## A cleared set starts over
+
+```babble
+def s = set of int ()
+for i in 0..<20 then (s.add(i))
+s.clear()
+assert(not s.contains(3) and s.add(3) and s.size() == 1 and s.contains(3))
+```
+
+## A set of records compares its elements structurally
+
+```babble
+def s = set of any ()
+for i in 0..<20 then (s.add(P(i, 0)))
+s.add(5)
+assert(s.contains(P(7, 0)) and s.contains(5) and not s.contains(P(20, 0)))
+assert(not s.add(P(3, 0)) and s.size() == 21)
+```
+
+## Removing through a key-set view removes from the map
+
+```babble
+def m = intMap(20)
+def ks = m.keySet()
+assert(ks.size() == 20 and ks.contains(19) and ks.remove(4))
+assert(not m.containsKey(4) and m.size() == 19 and m.get(5) == 50)
+```
+
+## Large maps compare equal entry by entry
+
+```babble
+def a = intMap(30)
+def b = intMap(30)
+assert(a == b and a.hashCode() == b.hashCode())
+b.put(29, 0)
+assert(a != b)
+```
+
+## Sorted maps and sets keep their comparator order
+
+```babble
+def m = sortedmap of (int, string) ()
+for i in 0..<20 then (m.put(19 - i, "v" + i))
+assert(m.firstKey() == 0 and m.get(0) == "v19" and m.get(20) == null)
+def s = sortedset of int ()
+for i in 0..<20 then (s.add(19 - i))
+assert(s.first() == 0 and s.remove(10) and not s.contains(10) and s.size() == 19)
+```
