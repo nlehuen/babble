@@ -123,17 +123,8 @@ public class BabbleBabbleWasmTestCase {
                                 toJsString(mjsPath.toUri().toString()),
                                 toJsString(wasmPath.toAbsolutePath().toString()),
                                 toJsString(guestSrc));
-        List<String> nodeArgs = new ArrayList<>();
-        // Node 22 (V8 12.4) has a TurboFan --wasm-opt SIGSEGV on large multi-module WasmGC
-        // modules (fixed in Node 24 / V8 13.6); disable only --wasm-opt on Node < 24.
-        int major = nodeMajorVersion();
-        if (major > 0 && major < 24) {
-            nodeArgs.add("--no-wasm-opt");
-        }
-        nodeArgs.add("-e");
-        nodeArgs.add(runnerJs);
         Process p =
-                nodeProcess(nodeArgs.toArray(String[]::new))
+                nodeProcess("-e", runnerJs)
                         .redirectErrorStream(false)
                         .start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -230,7 +221,7 @@ public class BabbleBabbleWasmTestCase {
     }
 
     private static boolean isNodeAvailable() {
-        return nodeMajorVersion() >= 22;
+        return nodeMajorVersion() >= 24;
     }
 
     private static int nodeMajorVersion() {

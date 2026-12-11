@@ -385,7 +385,7 @@ Incremental builds land in two clean phases:
     - `basic-library`: compiling multiple `.ba` modules to `target/classes` and loading them from JUnit;
     - `mixed-java-babble`: Java class + interface in `src/main/java` called and implemented by `.ba` in `src/main/babble`;
     - `standalone-jar`: `babble:package-jar` executed in a fresh JRE without Babble on the classpath;
-    - `wasm-bundle`: `babble:compile-wasm` executed on Node.js 22;
+    - `wasm-bundle`: `babble:compile-wasm` executed on Node.js 24;
     - `incremental-skip-and-prune`: verifying no-op skip on unchanged rebuild and stale `.class` deletion when a `.ba` file is removed;
     - `format-check-failure`: verifying `babble:format-check` fails cleanly on unformatted `.ba` code.
 - **`babble-tests` aggregator module:**

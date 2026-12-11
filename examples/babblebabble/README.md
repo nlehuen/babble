@@ -32,7 +32,7 @@ flowchart LR
 ## Prerequisites
 
 - **JDK 21+** and **Maven 3.9+**
-- **Node.js 22+** (only needed to run the WebAssembly test in `mvn test`, not for the browser playground)
+- **Node.js 24+** (only needed to run the WebAssembly test in `mvn test`, not for the browser playground)
 - A browser with **WebAssembly 3.0** support (`WasmGC` + `try_table`/`exnref`: Chrome/Edge 119+, Firefox 120+, Safari 18.2+)
 
 ## Building

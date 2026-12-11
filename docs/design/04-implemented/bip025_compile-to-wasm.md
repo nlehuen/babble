@@ -520,7 +520,7 @@ Babble's engineering discipline rests on **continuous differential verification*
 2. **Fast Differential Execution via a Persistent Node.js (V8) Worker (`BIP025-D10`):**
    JUnit (`WasmTestCase` and a fourth `BatestTestCase` execution mode) drives a single persistent **Node.js (V8)** worker process over stdio/IPC that instantiates and runs both `-target wasm-bare` and `-target wasm-js` modules (`app.wasm` + `app.mjs` + `wasm:js-string` + `try_table`/`exnref` + tail calls) in milliseconds per case:
    * **Zero extra `pom.xml` dependencies:** No JVM Wasm runtime dependency (such as Endive) is added to Maven.
-   * **CI & local ergonomics:** Mandatory in GitHub Actions CI (where Node.js 22+ is preinstalled); gracefully skipped locally if `node` is not on `PATH` (while `WasmVerifier` and `WatPrinter` unit tests still run unconditionally on plain JDK 21).
+   * **CI & local ergonomics:** Mandatory in GitHub Actions CI (on Node.js 24+, set up by `actions/setup-node`); gracefully skipped locally if `node` is not on `PATH` (while `WasmVerifier` and `WatPrinter` unit tests still run unconditionally on plain JDK 21).
    * **4-mode `.batest.md` parity & `wat` goldens (`BIP029`):** Any `.batest.md` case that does not reference `java.*`/`javax.*` (identified automatically by `WasmPortabilityChecker`) runs in **4 modes** — `interpret`, `compile -O1`, `compile -O0`, and **`wasm`** — asserting identical `stdout`, `stderr`, return values, and error messages, alongside `BIP029`'s reserved `wat` golden/`check` blocks.
 3. **Browser Cross-Engine Verification (`BIP025-I4`):**
    The interactive browser `<canvas>` demo verifies `-target wasm-js` across Chrome (V8), Firefox (SpiderMonkey), and Safari (WebKit), ensuring we never depend on V8-only quirks.
