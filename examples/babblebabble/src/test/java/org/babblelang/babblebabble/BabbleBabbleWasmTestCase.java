@@ -28,7 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link DevServer}.
  */
 public class BabbleBabbleWasmTestCase {
-    private static final Path PLAYGROUND_ENTRY =
+    static final Path PLAYGROUND_ENTRY =
             BabbleBabblePaths.resolve(
                     "examples/babblebabble/src/main/babble/babblebabble/wasm_playground.ba");
 
@@ -324,11 +324,11 @@ public class BabbleBabbleWasmTestCase {
         return sb.toString();
     }
 
-    private static boolean isNodeAvailable() {
+    static boolean isNodeAvailable() {
         return nodeMajorVersion() >= 24;
     }
 
-    private static int nodeMajorVersion() {
+    static int nodeMajorVersion() {
         try {
             Process p = new ProcessBuilder("node", "-v").redirectErrorStream(true).start();
             String v = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
@@ -366,7 +366,7 @@ public class BabbleBabbleWasmTestCase {
         }
     }
 
-    private static ProcessBuilder nodeProcess(String... args) {
+    static ProcessBuilder nodeProcess(String... args) {
         List<String> cmd = new ArrayList<>(args.length + 2);
         cmd.add("node");
         if (hasExnrefFlag()) {

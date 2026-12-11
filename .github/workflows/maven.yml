@@ -1,16 +1,20 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
 #   0. changes         (1 runner):  checks whether all changed files live under docs/ or are README.md files (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check (Spotless) and skips build/tests/batest
+#   0a. formal        (1 runner):  type-checks the Lean 4 proofs, runs Babble Core and Featherweight on the specs, and uploads their BIP067 outcome records
 #   0b. docs-only-check (1 runner): runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
 #   1. build         (1 runner):  compiles, packages, and installs all reactor modules once, uploads per-module target/ and staged reactor repo
 #   2. unit-tests    (4 runners): downloads compiled targets and runs Java unit tests (excluding batest runners), one runner per mode:
 #                                  interpreter (all modules), compiler-jvm-O0/O1/O2 (multi-mode modules)
 #   3. batest        (8 runners): downloads compiled targets, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
 #                                  with JaCoCo) and Wasm 3.0 parity (compiler-wasm-O0, -O1, -O2) for -Dbatest.shard=<N>/8, and uploads per-shard JaCoCo .exec + outcomes
+#   3b. babblebabble-engines (4 runners): builds examples/babblebabble and runs its two BIP067 engines (interpreter-babble-jvm-o2,
+#                                  interpreter-babble-wasm-o2) on -Dbatest.shard=<N>/4, uploading their outcome records
 #   4. unit-coverage (1 runner):  downloads compiled targets and runs Java unit tests (excluding batest runners) once with JaCoCo across all modules,
 #                                  and uploads */target/jacoco-unit-part.exec
 #   5. batest-report (1 runner):  merges JaCoCo .exec and outcomes-*.jsonl across all 8 shards, merges per-module unit-test shards into each mode,
 #                                  runs jacoco:report-aggregate across the reactor, and enforces 4-way parity, the >= 80% 7-scope .batest gate, and the >= 90% combined gate,
-#                                  then runs the BIP067 engine gate (every case reported by every engine, skips declared in the specs, support floors)
+#                                  then runs the BIP067 engine gate over all eleven engines (the Lean records come from the formal job, babblebabble's from babblebabble-engines):
+#                                  every case reported by every engine, skips declared in the specs, support floors
 #   6. ci            (1 runner):  single required status-check gate aggregating changes, build, unit-tests, batest, unit-coverage, and batest-report
 
 name: Java CI with Maven
@@ -117,6 +121,19 @@ jobs:
         fi
     - name: Verify Lean 4 proofs, kernel axiom audit, and Babble Core specs
       run: ./formal/verify.sh
+    - name: Record the interpreter-lean and verifier-lean outcomes (BIP067)
+      run: |
+        set -euo pipefail
+        mkdir -p formal-outcomes
+        cd formal
+        ./.lake/build/bin/babble-core --batest ../babble-tests/src/test/batest --featherweight \
+          --root ../babble-tests/src/test/batest --outcomes ../formal-outcomes/outcomes-lean.jsonl
+    - name: Upload Lean engine outcomes
+      uses: actions/upload-artifact@v7
+      with:
+        name: batest-outcomes-lean
+        path: formal-outcomes/outcomes-lean.jsonl
+        if-no-files-found: error
 
   build:
     name: Build
@@ -327,7 +344,7 @@ jobs:
 
   batest-report:
     name: Batest Coverage & Parity Gate
-    needs: [build, batest, unit-coverage]
+    needs: [formal, build, batest, babblebabble-engines, unit-coverage]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -357,6 +374,17 @@ jobs:
       with:
         name: unit-cov
         path: .
+    - name: Download Lean engine outcomes
+      uses: actions/download-artifact@v8
+      with:
+        name: batest-outcomes-lean
+        path: babble-tests/target/batest-shards/lean
+    - name: Download babblebabble engine outcomes
+      uses: actions/download-artifact@v8
+      with:
+        pattern: batest-outcomes-babblebabble-*
+        path: babble-tests/target/batest-shards/babblebabble
+        merge-multiple: false
     - name: Merge outcomes and JaCoCo coverage across shards and unit-test shards
       run: |
         set -euo pipefail
@@ -375,7 +403,7 @@ jobs:
       run: |
         mvn -B -Pbatest -pl babble-tests --file pom.xml \
           org.codehaus.mojo:exec-maven-plugin:java@batest-engine-gate \
-          -Dbatest.engines=interpreter-java-jvm,compiler-jvm-o0,compiler-jvm-o1,compiler-jvm-o2,compiler-wasm-o0,compiler-wasm-o1,compiler-wasm-o2 \
+          -Dbatest.engines=interpreter-java-jvm,compiler-jvm-o0,compiler-jvm-o1,compiler-jvm-o2,compiler-wasm-o0,compiler-wasm-o1,compiler-wasm-o2,interpreter-lean,verifier-lean,interpreter-babble-jvm-o2,interpreter-babble-wasm-o2 \
           -Dbatest.outcomes="${{ github.workspace }}/babble-tests/target/batest-shards"
 
   plugin-its:
@@ -407,6 +435,48 @@ jobs:
       run: |
         mvn -B -pl babble-maven-plugin -am --file pom.xml \
           -DskipTests -Dinvoker.skip=false -Dspotless.check.skip=true verify
+
+  babblebabble-engines:
+    name: BabbleBabble engines (${{ matrix.shard }}/4)
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+        cache: maven
+    - name: Set up Node.js 24 (for the Wasm playground)
+      uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+    - name: Download compiled targets
+      uses: actions/download-artifact@v8
+      with:
+        name: maven-target
+        path: .
+    - name: Restore reactor artifacts to local Maven repository
+      run: |
+        mkdir -p ~/.m2/repository/org
+        cp -a target/m2-babble/babblelang ~/.m2/repository/org/
+    - name: Run shard ${{ matrix.shard }}/4 on interpreter-babble-jvm-o2 and interpreter-babble-wasm-o2 (BIP067)
+      run: |
+        mvn -B -f examples/babblebabble/pom.xml test \
+          -Dtest='BabbleBabbleJvmEngineTestCase,BabbleBabbleWasmEngineTestCase' \
+          -Dbatest.record="${{ github.workspace }}/babblebabble-outcomes" \
+          -Dbatest.shard="${{ matrix.shard }}/4"
+    - name: Upload babblebabble engine outcomes
+      uses: actions/upload-artifact@v7
+      with:
+        name: batest-outcomes-babblebabble-${{ matrix.shard }}
+        path: babblebabble-outcomes/
+        if-no-files-found: error
 
   dogfood-examples:
     name: Dogfood Examples (Raytracer, BabbleBabble & Zstd)
@@ -452,7 +522,7 @@ jobs:
 
   ci:
     name: CI Gate
-    needs: [changes, docs-only-check, formal, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples]
+    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -465,6 +535,7 @@ jobs:
         BUILD_RESULT: ${{ needs.build.result }}
         UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
         BATEST_RESULT: ${{ needs.batest.result }}
+        BABBLEBABBLE_ENGINES_RESULT: ${{ needs.babblebabble-engines.result }}
         UNIT_COVERAGE_RESULT: ${{ needs.unit-coverage.result }}
         BATEST_REPORT_RESULT: ${{ needs.batest-report.result }}
         PLUGIN_ITS_RESULT: ${{ needs.plugin-its.result }}
@@ -476,6 +547,7 @@ jobs:
         echo "build:            $BUILD_RESULT"
         echo "unit-tests:       $UNIT_TESTS_RESULT"
         echo "batest:           $BATEST_RESULT"
+        echo "babblebabble-engines: $BABBLEBABBLE_ENGINES_RESULT"
         echo "unit-coverage:    $UNIT_COVERAGE_RESULT"
         echo "batest-report:    $BATEST_REPORT_RESULT"
         echo "plugin-its:       $PLUGIN_ITS_RESULT"
@@ -492,7 +564,7 @@ jobs:
           echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
           exit 0
         fi
-        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ]; then
+        if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ]; then
           echo "::error::One or more CI jobs failed."
           exit 1
         fi
