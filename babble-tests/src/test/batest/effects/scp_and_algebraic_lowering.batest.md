@@ -223,10 +223,6 @@ def dInf = fn (x: double): double -> ( (1.0 / 0.0) * x )
 assert(d1(2.0) == 12.0 and d2(2.0) == 3.0)
 ```
 
-```stderr
-Warning: Identical operands on '/' ('x')
-```
-
 ## Lossless toString concatenation for integral scalars (byte, short, long)
 
 ```babble

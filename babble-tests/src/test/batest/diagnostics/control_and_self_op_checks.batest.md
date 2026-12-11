@@ -85,20 +85,25 @@ Warning: Identical operands on '&' ('x')
 Warning: Identical operands on '|' ('x')
 ```
 
-## Floating-point NaN-producing d - d and (d - d) / (d - d) are exempted while d == d warns
+## Floating-point NaN-producing d - d and d / d are exempted while d == d and integer n / n warn
+
+`d - d` and `d / d` are `NaN` rather than `0` and `1` when `d` is infinite or `NaN`, and `d / d` also when `d` is `0`. `n / n` on an `int` is `1.0` unless `n` is `0`, so it still warns.
 
 ```babble
-def nanOps = fn (d: double): bool -> (
+def nanOps = fn (d: double, f: float, n: int): bool -> (
     def z = d - d
     def nanVal = (d - d) / (d - d)
+    def one = d / d + f / f
     def selfEq = d == d
-    java.lang.Double.isNaN(nanVal) and z == 0.0 and selfEq
+    def ratio = n / n
+    java.lang.Double.isNaN(nanVal) and z == 0.0 and one == 2.0 and selfEq and ratio == 1.0
 )
-assert(nanOps(3.5))
+assert(nanOps(3.5, 2.0f, 4))
 ```
 
 ```stderr
 Warning: Self-comparison using '==' ('d')
+Warning: Identical operands on '/' ('n')
 ```
 
 ## Impure calls and literally (...) do not trigger W0013
