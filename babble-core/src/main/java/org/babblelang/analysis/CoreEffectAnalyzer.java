@@ -1717,7 +1717,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             && !refCap.guaranteesDeepImmutability())) {
                 accum.deterministic = false;
             }
+            // A read before its definition may throw; a definition from an earlier session input
+            // is always there, and its offsets are not comparable with this input's
             if (info != null
+                    && info.inFile()
                     && isDefBindingKind(decl.kind())
                     && tree.boundCallableId(decl) <= 0
                     && info.span() != null

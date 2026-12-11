@@ -2,6 +2,11 @@
 
 References: BIP004 (sessions & REPL)
 
+```skip
+interpreter-lean: session
+wasm: session case (no Wasm REPL)
+```
+
 ## Case 1
 
 ```babble
@@ -93,4 +98,25 @@ assert(keep == 0, "later input failed")
 
 ```error
 later input failed
+```
+
+## An earlier input's definitions are defined in a later input, whatever their source offsets
+
+```babble
+;; babble session
+;; This comment pushes the definitions below past the offsets of their uses in the next input,
+;; which once made them look used before their definition (not nothrow, not associative).
+def k = 5
+def sAdd = fn (a: int, b: int): int -> (a + b)
+```
+
+```babble
+;; babble session
+def f = fn nothrow (): int -> (k)
+def sWrap = fn commutative associative (a: int, b: int): int -> (sAdd(a, b))
+println(f() + sWrap(3, 10))
+```
+
+```stdout
+18
 ```
