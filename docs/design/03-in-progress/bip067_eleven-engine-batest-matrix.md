@@ -1,0 +1,205 @@
+# BIP067: The Eleven-Engine `.batest.md` Matrix
+
+|                |                                                                                                                                                                                                                                                                                                                                                                                                                          |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **BIP**        | 067                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **Date**       | 2026-12-11                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Status**     | In progress (`BIP067-D1`–`BIP067-D8` settled; `BIP067-P1`–`BIP067-P6` planned)                                                                                                                                                                                                                                                                                                                                           |
+| **Depends on** | `.batest.md` v2 and IR goldens ([bip029_batest-v2-and-ir-goldens.md](../04-implemented/bip029_batest-v2-and-ir-goldens.md)), Wasm 3.0 backend ([bip025_compile-to-wasm.md](../04-implemented/bip025_compile-to-wasm.md)), `babblebabble` ([bip035_babblebabble.md](bip035_babblebabble.md)), Babble Core and Featherweight Babble ([bip046_formal-verification-strategies.md](bip046_formal-verification-strategies.md)) |
+| **Amends**     | The `.batest.md` format and its runners ([bip029_batest-v2-and-ir-goldens.md](../04-implemented/bip029_batest-v2-and-ir-goldens.md)), the `-Pbatest` coverage gate, the CI workflow (`.github/workflows/maven.yml`), and `formal/verify.sh`                                                                                                                                                                              |
+| **Scope**      | Run every `.batest.md` case on eleven named execution engines, declare in the specs every case an engine skips, shard each engine across GitHub Actions runners, merge the JaCoCo profiles of every JVM-hosted engine into the seven coverage scopes, and ratchet both coverage and per-engine support (Babble Core, Featherweight).                                                                                     |
+
+---
+
+## 1. Motivation
+
+The `.batest.md` corpus (351 files, 6,748 cases) is Babble's specification, and the more independent implementations judge it, the more a passing case means. Today seven engines read it, each in its own way:
+
+|              Engine              |                 Where it runs today                 |                                   How it picks cases                                    |
+|----------------------------------|-----------------------------------------------------|-----------------------------------------------------------------------------------------|
+| Java interpreter                 | `BatestTestCase`, CI `batest` shards, JaCoCo        | every case                                                                              |
+| JVM compiler `-O0`, `-O1`, `-O2` | `BatestTestCase`, CI `batest` shards, JaCoCo        | every case                                                                              |
+| Wasm compiler `-O1`, `-O2`       | `WasmBatestTestCase`, CI `batest` shards, no JaCoCo | silently drops session cases, `std/jvm/`, and whatever `WasmPortabilityChecker` rejects |
+| Babble Core (Lean)               | `formal/verify.sh`, one unsharded CI job            | silently skips the 85% of cases it cannot judge, held by a `--min-pass` count           |
+| Featherweight Babble (Lean)      | `formal/verify.sh --featherweight`                  | reruns the cases Babble Core passes, held by `--min-agree` and `--min-typed`            |
+
+Four engines are missing: the Wasm compiler at `-O0`, and `babblebabble` compiled at `-O2` for the JVM and for Wasm, whose parity runner lives in the standalone `examples/babblebabble/` project with a hard-coded list of skipped directories and cases. A comment such as `;; skip wasm: Java java.util.LinkedList interop` in a spec reads like a declaration but is only a comment.
+
+The result is that nobody can say, for a given case, which engines judged it. A regression that makes an engine skip a case it used to pass goes unnoticed as long as a coarse count still holds.
+
+## 2. Goals
+
+1. **Eleven engines, one corpus.** Every engine of §3 runs every `.batest.md` case (outside `jailbreaks/`) and reports one outcome per case.
+2. **Explicit skips.** A case an engine does not judge carries a `skip` declaration naming that engine and a reason. An undeclared skip fails CI, and so does a declared skip the engine no longer needs.
+3. **Sharded.** Each engine is split into shards sized to its cost, so the whole matrix fits GitHub Actions' parallelism.
+4. **One coverage picture.** Every JVM-hosted engine runs under JaCoCo; a final step merges the profiles and enforces the seven coverage scopes.
+5. **Ratchets.** Coverage floors and per-engine support counts (Babble Core passes, Featherweight agreements and well-typed agreements) only go up.
+
+## 3. The engines (`BIP067-D1`)
+
+Engine identifiers are lowercase and stable: they appear in `skip` blocks, outcome records, artifact names, and ratchet keys.
+
+|          Engine ID           |   Family    |                            Implementation                             |    Host    | JaCoCo |
+|------------------------------|-------------|-----------------------------------------------------------------------|------------|--------|
+| `interpreter-java-jvm`       | interpreter | `Interpreter` (`babble.mode=interpret`), the reference implementation | JVM        | yes    |
+| `interpreter-babble-jvm-o2`  | interpreter | `babblebabble` compiled at `-O2` to JVM bytecode                      | JVM        | yes    |
+| `interpreter-babble-wasm-o2` | interpreter | `babblebabble` compiled at `-O2` to Wasm 3.0 (`wasm-js`)              | Node (V8)  | no     |
+| `interpreter-lean`           | interpreter | Babble Core, the total Lean 4 reference interpreter                   | native     | no     |
+| `verifier-lean`              | verifier    | Featherweight Babble, translated from Babble Core and type-checked    | native     | no     |
+| `compiler-jvm-o0`            | compiler    | HIR → JVM bytecode, `-O0`                                             | JVM        | yes    |
+| `compiler-jvm-o1`            | compiler    | HIR → JVM bytecode, `-O1`                                             | JVM        | yes    |
+| `compiler-jvm-o2`            | compiler    | HIR → JVM bytecode, `-O2`                                             | JVM        | yes    |
+| `compiler-wasm-o0`           | compiler    | HIR → Wasm 3.0, `-O0`, run on Node (V8)                               | JVM + Node | yes    |
+| `compiler-wasm-o1`           | compiler    | HIR → Wasm 3.0, `-O1`, run on Node (V8)                               | JVM + Node | yes    |
+| `compiler-wasm-o2`           | compiler    | HIR → Wasm 3.0, `-O2`, run on Node (V8)                               | JVM + Node | yes    |
+
+The Wasm compilers compile on the JVM, so they run under JaCoCo even though the program runs in Node.
+
+`BatestEngine` (in `org.babblelang.batest`, shared by the runners, `-crib`, and the gate) is the single registry of these identifiers, with three **groups** usable in `skip` blocks: `wasm` (the three `compiler-wasm-*` engines), `babblebabble` (the two `interpreter-babble-*` engines), and `lean` (`interpreter-lean` and `verifier-lean`).
+
+`verifier-lean` judges a case by comparing Featherweight Babble with Babble Core, so it can only judge cases `interpreter-lean` passes: **a skip of `interpreter-lean` implies a skip of `verifier-lean`**, and needs no separate declaration.
+
+## 4. Declaring skips (`BIP067-D2`)
+
+A `skip` fenced block lists, one per line, the engines (or groups) that skip and why:
+
+````markdown
+## LinkedList iteration through java.util.List
+
+```skip
+wasm, babblebabble: Java java.util.LinkedList interop
+lean: Java interop
+```
+
+```babble
+def linked: mut java.util.List of int = java.util.LinkedList()
+...
+```
+````
+
+- **Placement.** In a case, it applies to that case. In the file header (before the first `##` case), it applies to every case of the file.
+- **Syntax.** `<engine-or-group>[, <engine-or-group>...]: <reason>`. The reason is required and kept short (it counts toward the case's readability budget). An unknown engine, a duplicate engine within one case, or a file-level and case-level declaration for the same engine fails the parse.
+- **Every parser honors it.** `BatestV2Parser` (Java) and `BabbleFormal/Core/Batest.lean` both parse `skip` blocks; every other block-kind consumer ignores them.
+
+The existing `;; skip wasm: ...` comments become `skip` blocks in `BIP067-P1`.
+
+### 4.1 Skip semantics (`BIP067-D3`)
+
+Engines still run declared-skip cases, so that a skip that is no longer needed is noticed. For an engine `E` and a case `c`, the gate compares `E`'s reported status with the declaration:
+
+| `E`'s status on `c` | `skip` declared for `E` |                                          Verdict                                           |
+|---------------------|-------------------------|--------------------------------------------------------------------------------------------|
+| `pass`              | no                      | ok                                                                                         |
+| `pass`              | yes                     | **stale skip**: remove the declaration (the bless step does)                               |
+| `fail`              | no                      | **failure**                                                                                |
+| `fail`              | yes                     | ok (the engine is not judged on `c`)                                                       |
+| `skip`              | no                      | **undeclared skip**: declare it (the bless step does) or make `E` support `c`              |
+| `skip`              | yes                     | ok                                                                                         |
+| missing             | either                  | **unreported case**: an engine that does not report a case fails, whatever the declaration |
+
+`fail` under a declared skip is accepted because an engine's "I cannot run this" is not always distinguishable from a wrong answer (`babblebabble` given a `java.*` import fails at run time). It does not weaken `BIP029-D11`: a known JVM/Wasm divergence on a case Wasm *does* run is still declared with `backend:` outcome blocks, not with a skip.
+
+A runner may refuse to execute a declared-skip case that would hang or exhaust the host (an engine's stack overflow, an out-of-fuel loop); it then reports `skip` with reason `declared`, and that case is exempt from stale detection. Each runner bounds every case with a timeout, reported as `fail`.
+
+### 4.2 Blessing (`BIP067-D4`)
+
+`-Dbatest.updateSkips=true` on the gate (§6) rewrites the specs from the merged outcomes, as `-Dbatest.updateIr=true` blesses IR goldens: it removes stale declarations, adds a declaration for every undeclared skip (with the engine's reported reason), writes a file-level declaration when every case of a file skips an engine, and fails afterwards so a blessed run never passes CI. Blessing never declares a skip for a `fail`: a failure is fixed, or declared by hand with a reason a reviewer can judge.
+
+## 5. Outcome records (`BIP067-D5`)
+
+Every engine writes JSON Lines to `outcomes-<engine>-<shard>.jsonl`, one record per case it was assigned:
+
+```json
+{"engine":"compiler-wasm-o1","file":"runtime/indexed_list_for_and_compiled_object.batest.md","index":7,"line":69,"name":"LinkedList iteration through java.util.List","status":"skip","reason":"not portable: java.util.LinkedList","durationMs":3.2}
+```
+
+`file` is relative to `babble-tests/src/test/batest/`; `index` is the 1-based case index of `BatestV2Parser` (which the Lean parser reproduces); `status` is `pass`, `fail`, or `skip`; `reason` is required for `fail` and `skip`. The JVM runners keep the fields the coverage reporter already reads (`kind`, `text`, `crash`, `irError`).
+
+Sharding is by case: a case belongs to shard `N` of `M` iff `CRC32(file + "#" + index) % M == N` (`BatestShard`), the same function in Java, in the Lean runner (`--shard N/M`), and in the `babblebabble` Wasm driver.
+
+## 6. The gate (`BIP067-D6`)
+
+`BatestEngineGate` (in `babble-tests`, run by the final CI job and by `ci_gate.sh`) reads every `outcomes-*.jsonl` and the parsed corpus, and fails on:
+
+1. a case some engine did not report (per engine: the shards must partition the corpus exactly once),
+2. a failure, an undeclared skip, or a stale skip (§4.1),
+3. an engine whose support count drops below its floor in `babble-tests/src/test/engine-support.properties` (§8).
+
+It prints an 11-column matrix summary (pass/fail/skip per engine, top skip reasons) and writes `batest-report/engines.json`.
+
+## 7. CI layout (`BIP067-D7`)
+
+```mermaid
+flowchart LR
+    build[build] --> matrix
+    formalbuild[lean build] --> lean
+    subgraph matrix [engine shards]
+        jvm["interpreter-java-jvm, compiler-jvm-o0/o1/o2<br/>N shards each, JaCoCo"]
+        wasm["compiler-wasm-o0/o1/o2<br/>N shards each, JaCoCo"]
+        bb["interpreter-babble-jvm-o2 (JaCoCo)<br/>interpreter-babble-wasm-o2"]
+    end
+    subgraph lean [Lean shards]
+        core["interpreter-lean + verifier-lean"]
+    end
+    build --> unitcov[unit-coverage]
+    matrix --> gate[engine gate + JaCoCo merge + coverage report]
+    lean --> gate
+    unitcov --> gate
+    gate --> ci[CI Gate]
+```
+
+- **Matrix from one table.** `src/tools/batest_engines.json` lists each engine's shard count, Surefire execution, and whether it runs JaCoCo. A `plan` job turns it into the `include:` matrix of the `engines` job, so rebalancing shards is a one-line change and `ci_gate.sh` reads the same table.
+- **One engine per job.** Each matrix job runs one engine on one shard (`-Dbatest.engine=<id> -Dbatest.shard=N/M`) and uploads `outcomes-<engine>-<N>.jsonl` and, for JVM-hosted engines, `jacoco-<engine>-<N>.exec`. Per-engine jobs replace today's eight jobs that each run six engines back to back, so a slow engine no longer holds the others.
+- **Lean.** A `formal` job builds and type-checks the proofs once (cached `.lake`), and uploads the `babble-core` binary; Lean shards run `babble-core --batest --featherweight --shard N/M --outcomes <file>` and report both `interpreter-lean` and `verifier-lean`.
+- **`babblebabble`.** `examples/babblebabble` is a standalone project built from the installed reactor, so its runners stay there: `interpreter-babble-jvm-o2` runs its compiled `-O2` classes in its own Surefire fork, and `interpreter-babble-wasm-o2` loads `babblebabble-playground.wasm` in a persistent Node worker. Both reuse `org.babblelang.batest` from `babble-crib` (parser, `BatestShard`, normalization, `BatestOutcomeWriter`), so their records match the other engines'. The `build` job also builds `examples/babblebabble` and uploads its `target/`.
+- **Final job.** The `engine-gate` job downloads every shard's records and profiles, merges JaCoCo per engine (`jacoco:merge`), runs the coverage report across the reactor with the unit-test profile, and runs `BatestEngineGate`. The existing `CI Gate` job depends on it.
+
+## 8. Coverage and support ratchets (`BIP067-D8`)
+
+**Coverage.** The seven scopes of `CoverageScopes` stay; their crediting modes are renamed to engine IDs (`interpret` → `interpreter-java-jvm`, `O0` → `compiler-jvm-o0`, and so on). The Wasm compilers and `interpreter-babble-jvm-o2` add their profiles to the merged report, credited to `Shared Front-End`, `Shared Runtime` and `Stdlib` (the code they actually exercise), never to `Interpreter`. The `>= 80%` `.batest.md`-only and `>= 90%` combined targets and the branch floors of `coverage-gate.properties` are unchanged. The Wasm backend stays excluded until a later BIP adds a scope for it.
+
+**Support.** `babble-tests/src/test/engine-support.properties` holds a floor per engine (`pass.<engine-id>=N`), plus `typed.verifier-lean` (well-typed Featherweight agreements). The gate fails when a count drops below its floor, and `-Dbatest.updateSupportFloors=true` raises the floors to the measured counts. The Babble Core (`--min-pass 977`), Featherweight (`--min-agree 823`) and well-typed (`--min-typed 664`) ratchets move from `formal/verify.sh` into this file, which `verify.sh` reads, so there is one source of truth.
+
+With explicit skips, every new skip is also visible in review as a diff to a spec, so the floors are a second line of defence rather than the only one.
+
+## 9. Phases
+
+### `BIP067-P1` — Engine registry, `skip` blocks, outcome records and the gate
+
+- `BatestEngine` registry and groups, and `BatestShard` and a `BatestOutcomeWriter` moved to `babble-crib`'s `org.babblelang.batest` so every runner shares them; `skip` block parsing in `BatestV2Parser` (file and case level) and in the Lean parser (ignored there until `BIP067-P3`).
+- `BatestTestCase` and `WasmBatestTestCase` report every case (Wasm session and `std/jvm/` cases become `skip` with a reason instead of being dropped) with the §5 schema, selected by `-Dbatest.engine`.
+- `BatestEngineGate` with stale/undeclared/unreported detection, the support-floor file, and `-Dbatest.updateSkips=true` blessing.
+- Bless the declarations of the six engines CI already runs, and convert the `;; skip wasm:` comments.
+
+### `BIP067-P2` — `compiler-wasm-o0`
+
+- Lift `WasmBatestTestCase`'s `-O0` exclusion, fix what `-O0` lowering needs on Wasm (or declare it), and add the engine to CI.
+
+### `BIP067-P3` — Lean engines on the matrix
+
+- `babble-core --batest --shard N/M --outcomes <file>` emitting `interpreter-lean` and `verifier-lean` records, honoring `skip` blocks; bless the Lean declarations; `verify.sh` reads its ratchets from `engine-support.properties`.
+
+### `BIP067-P4` — `babblebabble` engines
+
+- `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2` runners in `examples/babblebabble`, replacing `BabbleBabbleParityTestCase`'s hard-coded skip lists with `skip` blocks.
+
+### `BIP067-P5` — Sharded workflow, JaCoCo merge and ratchets
+
+- `src/tools/batest_engines.json`, the `plan` / `engines` / `engine-gate` jobs, per-engine JaCoCo profiles and crediting, `ci_gate.sh` alignment, and removal of the old `batest` job.
+
+### `BIP067-P6` — Documentation
+
+- `README.md`, `AGENTS.md`, `babble-tests/src/test/AGENTS.md`, `babble-tests/src/test/batest/AGENTS.md` and `docs/ARCHITECTURE.md` describe the eleven engines, `skip` blocks, the gate and the ratchets.
+
+## 10. Decisions
+
+|       ID        |                                                                                           Decision                                                                                           |
+|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`BIP067-D1`** | Eleven engines with stable lowercase IDs, registered once in `BatestEngine`, with the groups `wasm`, `babblebabble` and `lean`; a skip of `interpreter-lean` implies one of `verifier-lean`. |
+| **`BIP067-D2`** | Skips are declared in the specs, in `skip` fenced blocks at file or case level, with a required reason; the `;; skip <engine>:` comment convention is retired.                               |
+| **`BIP067-D3`** | Engines run declared-skip cases; the gate fails on unreported cases, undeclared skips, failures, and stale skips, and accepts a failure under a declared skip.                               |
+| **`BIP067-D4`** | `-Dbatest.updateSkips=true` blesses declarations mechanically (adding undeclared skips, removing stale ones, never declaring a failure) and fails the run afterwards.                        |
+| **`BIP067-D5`** | Every engine writes per-shard JSON Lines outcome records with one schema, and all engines shard by the same `CRC32(file#index)` function.                                                    |
+| **`BIP067-D6`** | One gate, `BatestEngineGate`, judges every engine's records against the corpus, the declarations, and the support floors.                                                                    |
+| **`BIP067-D7`** | CI runs one engine shard per job from a matrix generated from `src/tools/batest_engines.json`, then one final job merges JaCoCo and runs the gate.                                           |
+| **`BIP067-D8`** | The seven coverage scopes are kept and credited by engine ID; the Babble Core, Featherweight and well-typed ratchets move to `engine-support.properties` beside a floor for every engine.    |

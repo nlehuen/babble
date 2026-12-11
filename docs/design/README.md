@@ -107,6 +107,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP036** | [Compiler simplification, front-end data model and god-class splits](03-in-progress/bip036_compiler-simplification-and-god-class-splits.md) | 2026-11-25 | Partially implemented (`BIP036-I1`, `I3`, `I5`, `I6`, `I7` landed; `BIP036-P2`/`P4` retired; `BIP036-P8` `WasmObjectSystem` & `BIP036-P9` `AxiomData` remaining) | Zero files exceed `2,000` LOC (`GRANDFATHERED_CEILINGS` empty), `TypeChecker.resetPass()` retired (`BIP036-I1`), and `I5`/`I6` completed by `BIP052` + `BIP053-I1`; only `WasmObjectSystem` → `WasmDispatchTableGen` (`BIP036-P8`) and `AxiomParser`/`AxiomData` (`BIP036-P9`, owned by `BIP054-P1`) remain in `RM034`, with the `25` other `1,500–2,000`-LOC files absorbed into `periodic-refactor`.                                                                                                                       |
 | **BIP046** | [Formal verification strategies for Babble](03-in-progress/bip046_formal-verification-strategies.md)                                        | 2026-11-28 | In Progress (`BIP046-I4` implemented; `BIP046-P1`, `BIP046-P3` partly done; `BIP046-P2` planned; `BIP046-Q4`–`Q6` open)                                          | Survey and strategic blueprint for formal verification: immediate SMT verification of shipped `AlgebraicRules`/`PipelineRules`/`IntBounds` (`BIP046-P2`, `RM035`), mechanized Tier 1/Featherweight Babble proofs targeting `BIP052` `CallContract` + `BIP053` 2×3 capabilities & `AliasHeap` (`BIP046-P1`/`P3`, `RM041`), and pre-implementation DRF / TLA+ verification of `BIP043` parallelism (`BIP046-I4`, `RM042`).                                                                                                     |
 | **BIP047** | [Scalar bounds (two-layer interval-with-holes analysis & bounded scalar types)](03-in-progress/bip047_scalar-bounds.md)                     | 2026-11-28 | Partially implemented (Layer 1 `BIP047-I1`–`I5` implemented; Layer 2 `BIP047-P6`–`P7` planned; `BIP047-D1`–`D20` settled)                                        | Two-layer scalar bounds over one wraparound-sound `IntBounds` domain (canonical disjoint closed intervals ≤ 16): Layer 1 (`BIP047-I1`–`I5`) shipped `-O2` CVRP, range-literal bounds, `NarrowKind.BOUNDS`, symbolic Wasm 3.0 BCE, `nothrow`-gated LICM/DCE/CSE, inline `div_u`/`rem_u`/`IDIV`/`IREM`, axiom modifiers, and return bounds; Layer 2 (`BIP047-P6`–`P7`) adds pure-`SLL` bounded scalar types (`int(> 0, != 5)`, `int(0..<100)`), `range` typing, `match` exhaustiveness, and bounded `BIP019` axioms (`RM044`). |
+| **BIP067** | [The eleven-engine `.batest.md` matrix](03-in-progress/bip067_eleven-engine-batest-matrix.md)                                               | 2026-12-11 | In progress (`BIP067-D1`–`D8` settled; `BIP067-P1`–`P6` planned)                                                                                                 | Runs every `.batest.md` case on eleven engines (Java, `babblebabble` JVM/Wasm and Lean interpreters, Featherweight verifier, JVM and Wasm compilers at `-O0`–`-O2`), with skips declared in the specs, per-engine CI shards, merged JaCoCo, and coverage and support ratchets                                                                                                                                                                                                                                                |
 
 ### Implemented (`04-implemented/`)
 
@@ -255,6 +256,7 @@ flowchart BT
     BIP064["BIP064\nZstd HIR & JVM optimizations"]
     BIP065["BIP065\nIdiomatic JVM bytecode"]
     BIP066["BIP066\nStatic bug & hygiene checks"]
+    BIP067["BIP067\nEleven-engine batest matrix"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -456,6 +458,10 @@ flowchart BT
     BIP066 --> BIP048
     BIP066 --> BIP053
     BIP066 --> BIP062
+    BIP067 --> BIP025
+    BIP067 --> BIP035
+    BIP067 --> BIP046
+    BIP067 -.->|amends| BIP029
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -465,7 +471,7 @@ flowchart BT
     classDef archived fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
     class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066 implemented
-    class BIP026,BIP032,BIP035,BIP036,BIP046,BIP047 partial
+    class BIP026,BIP032,BIP035,BIP036,BIP046,BIP047,BIP067 partial
     class BIP018,BIP033 decided
     class BIP015,BIP050,BIP054 draft
     class BIP001,BIP003,BIP007,BIP009,BIP010,BIP012,BIP014,BIP016,BIP027,BIP037,BIP039,BIP049,BIP058 archived
@@ -538,6 +544,7 @@ flowchart BT
     click BIP064 "04-implemented/bip064_zstd-profile-guided-hir-and-jvm-optimizations.md"
     click BIP065 "04-implemented/bip065_idiomatic-jvm-codegen-and-synthetic-cleanup.md"
     click BIP066 "04-implemented/bip066_static-bug-and-hygiene-checks.md"
+    click BIP067 "03-in-progress/bip067_eleven-engine-batest-matrix.md"
 ```
 
 ## Milestones done
