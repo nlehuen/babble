@@ -4,9 +4,9 @@
 |----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**        | 067                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **Date**       | 2026-12-11                                                                                                                                                                                                                                                                                                                                                                                                               |
-| **Status**     | In progress (`BIP067-D1`–`BIP067-D8` settled; `BIP067-P1`–`BIP067-P6` planned)                                                                                                                                                                                                                                                                                                                                           |
-| **Depends on** | `.batest.md` v2 and IR goldens ([bip029_batest-v2-and-ir-goldens.md](../04-implemented/bip029_batest-v2-and-ir-goldens.md)), Wasm 3.0 backend ([bip025_compile-to-wasm.md](../04-implemented/bip025_compile-to-wasm.md)), `babblebabble` ([bip035_babblebabble.md](bip035_babblebabble.md)), Babble Core and Featherweight Babble ([bip046_formal-verification-strategies.md](bip046_formal-verification-strategies.md)) |
-| **Amends**     | The `.batest.md` format and its runners ([bip029_batest-v2-and-ir-goldens.md](../04-implemented/bip029_batest-v2-and-ir-goldens.md)), the `-Pbatest` coverage gate, the CI workflow (`.github/workflows/maven.yml`), and `formal/verify.sh`                                                                                                                                                                              |
+| **Status**     | Implemented (`BIP067-D1`–`BIP067-D8` settled; `BIP067-I1`–`BIP067-I6` implemented)                                                                                                                                                                                                                                                                                                                                       |
+| **Depends on** | `.batest.md` v2 and IR goldens ([bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), Wasm 3.0 backend ([bip025_compile-to-wasm.md](bip025_compile-to-wasm.md)), `babblebabble` ([bip035_babblebabble.md](../03-in-progress/bip035_babblebabble.md)), Babble Core and Featherweight Babble ([bip046_formal-verification-strategies.md](../03-in-progress/bip046_formal-verification-strategies.md)) |
+| **Amends**     | The `.batest.md` format and its runners ([bip029_batest-v2-and-ir-goldens.md](bip029_batest-v2-and-ir-goldens.md)), the `-Pbatest` coverage gate, the CI workflow (`.github/workflows/maven.yml`), and `formal/verify.sh`                                                                                                                                                                                                |
 | **Scope**      | Run every `.batest.md` case on eleven named execution engines, declare in the specs every case an engine skips, shard each engine across GitHub Actions runners, merge the JaCoCo profiles of every JVM-hosted engine into the seven coverage scopes, and ratchet both coverage and per-engine support (Babble Core, Featherweight).                                                                                     |
 
 ---
@@ -176,30 +176,30 @@ With explicit skips, every new skip is also visible in review as a diff to a spe
 
 ## 9. Phases
 
-### `BIP067-P1` — Engine registry, skip declarations, outcome records and the gate
+### `BIP067-I1` — Engine registry, skip declarations, outcome records and the gate
 
-- `BatestEngine` registry and groups, and `BatestShard` and a `BatestOutcomeWriter` moved to `babble-crib`'s `org.babblelang.batest` so every runner shares them; skip declaration parsing in `BatestV2Parser` (file and case level) and in the Lean parser (ignored there until `BIP067-P3`).
+- `BatestEngine` registry and groups, and `BatestShard` and a `BatestOutcomeWriter` moved to `babble-crib`'s `org.babblelang.batest` so every runner shares them; skip declaration parsing in `BatestV2Parser` (file and case level) and in the Lean parser (ignored there until `BIP067-I3`).
 - `BatestTestCase` and `WasmBatestTestCase` report every case (Wasm session and `std/jvm/` cases become `skip` with a reason instead of being dropped) with the §5 schema, selected by `-Dbatest.engine`.
 - `BatestEngineGate` with stale/undeclared/unreported detection, the support-floor file, and `-Dbatest.updateSkips=true` blessing.
 - Bless the declarations of the engines CI already runs; the `;; skip wasm:` comments become declarations.
 
-### `BIP067-P2` — `compiler-wasm-o0`
+### `BIP067-I2` — `compiler-wasm-o0`
 
 - Lift `WasmBatestTestCase`'s `-O0` exclusion, fix what `-O0` lowering needs on Wasm (or declare it), and add the engine to CI.
 
-### `BIP067-P3` — Lean engines on the matrix
+### `BIP067-I3` — Lean engines on the matrix
 
 - `babble-core --batest --shard N/M --outcomes <file>` emitting `interpreter-lean` and `verifier-lean` records, honoring skip declarations; bless the Lean declarations; `verify.sh` reads its ratchets from `engine-support.properties`.
 
-### `BIP067-P4` — `babblebabble` engines
+### `BIP067-I4` — `babblebabble` engines
 
 - `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2` runners in `examples/babblebabble`, replacing `BabbleBabbleParityTestCase`'s hard-coded skip lists with skip declarations.
 
-### `BIP067-P5` — Sharded workflow, JaCoCo merge and ratchets
+### `BIP067-I5` — Sharded workflow, JaCoCo merge and ratchets
 
 - Per-engine JaCoCo profiles for the Wasm compilers and `interpreter-babble-jvm-o2`, their merge into `jacoco-all-engines.exec` and its crediting (§8), and `ci_gate.sh` alignment (`wasm-O0`, Wasm profiles under `--full`).
 
-### `BIP067-P6` — Documentation
+### `BIP067-I6` — Documentation
 
 - `README.md`, `AGENTS.md`, `babble-tests/src/test/AGENTS.md`, `babble-tests/src/test/batest/AGENTS.md` and `docs/ARCHITECTURE.md` describe the eleven engines, skip declarations, the gate and the ratchets.
 

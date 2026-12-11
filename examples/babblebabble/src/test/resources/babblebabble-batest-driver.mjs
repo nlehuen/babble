@@ -1,4 +1,4 @@
-// The interpreter-babble-wasm-o2 engine's driver (BIP067-P4): runs .batest.md case programs in
+// The interpreter-babble-wasm-o2 engine's driver (BIP067-I4): runs .batest.md case programs in
 // the babblebabble Wasm playground, one fresh instance per case, and prints one JSON line per case.
 //
 //   node babblebabble-batest-driver.mjs <playground.mjs> <playground.wasm> <cases.jsonl> <std dir>

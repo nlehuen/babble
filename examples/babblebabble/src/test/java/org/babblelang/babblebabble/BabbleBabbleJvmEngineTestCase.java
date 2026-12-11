@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code interpreter-babble-jvm-o2} engine ({@code BIP067-P4}): every {@code .batest.md} case
+ * The {@code interpreter-babble-jvm-o2} engine ({@code BIP067-I4}): every {@code .batest.md} case
  * of the shard ({@code -Dbatest.shard=N/M}) run by babblebabble, compiled at {@code -O2}, on the
  * JVM, recorded into {@code -Dbatest.record=<dir>} for {@code BatestEngineGate}, which judges the
  * records against the specs' skip declarations. Without {@code -Dbatest.record} it does nothing.
