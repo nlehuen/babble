@@ -350,7 +350,9 @@ public class BabbleBabbleWasmTestCase {
                 && Boolean.getBoolean("babblebabble.updatePlayground")) {
             Files.writeString(
                     js,
-                    content.substring(0, begin) + block + content.substring(end + endMarker.length()),
+                    content.substring(0, begin)
+                            + block
+                            + content.substring(end + endMarker.length()),
                     StandardCharsets.UTF_8);
             return;
         }
