@@ -20,10 +20,43 @@ public record BatestFile(
         Format format,
         String preamble,
         Map<String, String> modules,
-        List<BatestCase> cases) {
+        List<BatestCase> cases,
+        Map<BatestEngine, String> fileSkips) {
     public enum Format {
         V1,
         V2
+    }
+
+    public BatestFile {
+        fileSkips = fileSkips != null ? Map.copyOf(fileSkips) : Map.of();
+    }
+
+    /** A file without {@code skip} declarations. */
+    public BatestFile(
+            String relativePath,
+            Format format,
+            String preamble,
+            Map<String, String> modules,
+            List<BatestCase> cases) {
+        this(relativePath, format, preamble, modules, cases, Map.of());
+    }
+
+    /**
+     * The reason {@code engine} is declared to skip {@code testCase} ({@code BIP067-D2}), from a
+     * case-level or file-level {@code skip} block or from the skip of the engine it depends on
+     * ({@link BatestEngine#impliedBy()}), or {@code null} when it is not declared to skip it.
+     */
+    public String skipReason(BatestCase testCase, BatestEngine engine) {
+        for (BatestEngine e = engine; e != null; e = e.impliedBy()) {
+            String reason = testCase.skips().get(e);
+            if (reason == null) {
+                reason = fileSkips.get(e);
+            }
+            if (reason != null) {
+                return reason;
+            }
+        }
+        return null;
     }
 
     /** Legacy constructor for v1 tests. */
@@ -301,7 +334,8 @@ public record BatestFile(
             BackendExpectations wasmOnly,
             List<Equivalence> equivalences,
             DiagnosticExpectation expectedDiagnostic,
-            List<StacktraceExpectation> stacktraceExpectations) {
+            List<StacktraceExpectation> stacktraceExpectations,
+            Map<BatestEngine, String> skips) {
         /**
          * Legacy v1 marker for regex lines (retired in v2 in favor of the {@code regex} block
          * flag).
@@ -324,6 +358,47 @@ public record BatestFile(
                     stacktraceExpectations != null
                             ? List.copyOf(stacktraceExpectations)
                             : List.of();
+            skips = skips != null ? Map.copyOf(skips) : Map.of();
+        }
+
+        /** A case without case-level {@code skip} declarations. */
+        public BatestCase(
+                int index,
+                int line,
+                String name,
+                Format format,
+                List<String> inputs,
+                boolean session,
+                Map<String, String> caseModules,
+                String expected,
+                TextExpectation expectedStdout,
+                TextExpectation expectedStderr,
+                TextExpectation expectedError,
+                List<IrExpectation> irExpectations,
+                BackendExpectations jvmOnly,
+                BackendExpectations wasmOnly,
+                List<Equivalence> equivalences,
+                DiagnosticExpectation expectedDiagnostic,
+                List<StacktraceExpectation> stacktraceExpectations) {
+            this(
+                    index,
+                    line,
+                    name,
+                    format,
+                    inputs,
+                    session,
+                    caseModules,
+                    expected,
+                    expectedStdout,
+                    expectedStderr,
+                    expectedError,
+                    irExpectations,
+                    jvmOnly,
+                    wasmOnly,
+                    equivalences,
+                    expectedDiagnostic,
+                    stacktraceExpectations,
+                    Map.of());
         }
 
         /** Backward-compatible 15-argument constructor without diagnostic/stacktrace goldens. */
@@ -445,7 +520,8 @@ public record BatestFile(
                     null,
                     equivalences,
                     expectedDiagnostic,
-                    stacktraceExpectations);
+                    stacktraceExpectations,
+                    skips);
         }
 
         /** Legacy v1 5-argument constructor. */

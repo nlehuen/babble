@@ -282,8 +282,11 @@ Cannot mutate collection while iterating over it
 
 ## Sound for-loop certification preserves ConcurrentModificationException on aliasing list parameters
 
+```skip
+wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
+```
+
 ```babble
-;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
 def loopAppend = fn (xs: list of int, ys: mut list of int) -> (
     for x in xs then (ys.add(x))
 )
@@ -295,8 +298,11 @@ assert(threw)
 
 ## Sound for-loop certification preserves ConcurrentModificationException on shared record fields
 
+```skip
+wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
+```
+
 ```babble
-;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
 def ListPair = class (def a: mut list of int, def b: mut list of int) ()
 def loopPair = fn (p: mut ListPair) -> (
     for x in p.a then (p.b.add(x))
@@ -308,8 +314,11 @@ assert(threw)
 
 ## Sound for-loop certification preserves ConcurrentModificationException on escaped local aliased via global
 
+```skip
+wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
+```
+
 ```babble
-;; skip wasm: Wasm list runtime has no modCount check (backend_divergences.batest.md)
 var leaked: mut (list of int)? = null
 def bad = fn io () -> (
     def xs = list(1, 2)

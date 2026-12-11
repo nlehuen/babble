@@ -5,6 +5,7 @@ import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.batest.BatestRunner;
+import org.babblelang.batest.BatestShard;
 import org.babblelang.engine.BabbleScriptEngine.Mode;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;

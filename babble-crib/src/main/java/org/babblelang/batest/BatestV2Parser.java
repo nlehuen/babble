@@ -1,6 +1,7 @@
 package org.babblelang.batest;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -66,6 +67,7 @@ public final class BatestV2Parser {
         String preamble = null;
         int preambleLine = -1;
         Map<String, String> fileModules = new LinkedHashMap<>();
+        Map<BatestEngine, String> fileSkips = new EnumMap<>(BatestEngine.class);
 
         List<BatestFile.BatestCase> cases = new ArrayList<>();
         Set<String> seenCaseNames = new HashSet<>();
@@ -114,7 +116,7 @@ public final class BatestV2Parser {
                                     + lineNum
                                     + ": unknown fenced block kind '"
                                     + kind
-                                    + "' (expected babble, stdout, stderr, error, hir, or wat)");
+                                    + "' (expected babble, stdout, stderr, error, hir, wat, or skip)");
                 }
                 if (!rest.isEmpty()) {
                     throw new IllegalArgumentException(
@@ -178,6 +180,20 @@ public final class BatestV2Parser {
 
                 String rawBody = String.join("\n", effectiveBodyLines);
 
+                if (activeCase == null && "skip".equals(kind)) {
+                    if (!tokens.isEmpty()) {
+                        throw new IllegalArgumentException(
+                                sourceName + ":" + optionsLine + ": 'skip' blocks take no options");
+                    }
+                    parseSkips(
+                            effectiveBodyLines,
+                            effectiveBodyStartLine,
+                            fileSkips,
+                            Map.of(),
+                            sourceName,
+                            lineNum);
+                    continue;
+                }
                 if (activeCase == null) {
                     if (!"babble".equals(kind)) {
                         throw new IllegalArgumentException(
@@ -255,7 +271,7 @@ public final class BatestV2Parser {
                         sourceName
                                 + ":"
                                 + lineNum
-                                + ": fenced block is missing a kind (expected babble, stdout, stderr, error, hir, or wat)");
+                                + ": fenced block is missing a kind (expected babble, stdout, stderr, error, hir, wat, or skip)");
             }
 
             Matcher heading = CASE_HEADING.matcher(line);
@@ -272,7 +288,7 @@ public final class BatestV2Parser {
                 if (activeCase != null) {
                     cases.add(activeCase.build(sourceName, enforceBudgets));
                 }
-                activeCase = new CaseBuilder(cases.size() + 1, lineNum, title);
+                activeCase = new CaseBuilder(cases.size() + 1, lineNum, title, fileSkips);
             }
             // All other lines outside fences (#, ###, prose, blank lines) are free documentation.
         }
@@ -289,13 +305,87 @@ public final class BatestV2Parser {
                 BatestFile.Format.V2,
                 preamble != null ? preamble : "",
                 Map.copyOf(fileModules),
-                List.copyOf(cases));
+                List.copyOf(cases),
+                fileSkips);
+    }
+
+    /**
+     * Parses the lines of a {@code skip} block ({@code BIP067-D2}): {@code <engine-or-group>[,
+     * ...]: <reason>} per line, into {@code into}. An engine already declared in {@code into} or in
+     * {@code fileLevel} is an error, and so is an unknown engine or a missing reason.
+     */
+    private static void parseSkips(
+            List<String> bodyLines,
+            int bodyStartLine,
+            Map<BatestEngine, String> into,
+            Map<BatestEngine, String> fileLevel,
+            String sourceName,
+            int headerLine) {
+        boolean any = false;
+        for (int k = 0; k < bodyLines.size(); k++) {
+            String text = bodyLines.get(k).strip();
+            if (text.isEmpty()) {
+                continue;
+            }
+            int at = bodyStartLine + k;
+            int colon = text.indexOf(':');
+            String reason = colon < 0 ? "" : text.substring(colon + 1).strip();
+            if (colon <= 0 || reason.isEmpty()) {
+                throw new IllegalArgumentException(
+                        sourceName
+                                + ":"
+                                + at
+                                + ": expected '<engine>[, <engine>...]: <reason>' in a 'skip' block,"
+                                + " got '"
+                                + text
+                                + "'");
+            }
+            for (String name : text.substring(0, colon).split(",")) {
+                Set<BatestEngine> engines = BatestEngine.parse(name);
+                if (engines == null) {
+                    throw new IllegalArgumentException(
+                            sourceName
+                                    + ":"
+                                    + at
+                                    + ": unknown engine '"
+                                    + name.strip()
+                                    + "' in a 'skip' block (expected one of "
+                                    + BatestEngine.knownNames()
+                                    + ")");
+                }
+                for (BatestEngine engine : engines) {
+                    if (fileLevel.containsKey(engine)) {
+                        throw new IllegalArgumentException(
+                                sourceName
+                                        + ":"
+                                        + at
+                                        + ": engine '"
+                                        + engine.id()
+                                        + "' is already skipped for the whole file");
+                    }
+                    if (into.putIfAbsent(engine, reason) != null) {
+                        throw new IllegalArgumentException(
+                                sourceName
+                                        + ":"
+                                        + at
+                                        + ": engine '"
+                                        + engine.id()
+                                        + "' is declared to skip twice");
+                    }
+                    any = true;
+                }
+            }
+        }
+        if (!any) {
+            throw new IllegalArgumentException(
+                    sourceName + ":" + headerLine + ": empty 'skip' block");
+        }
     }
 
     private static String commentTokenFor(String kind) {
         return switch (kind) {
             case "babble", "hir", "wat", "jvm" -> ";;";
-            case "stdout", "stderr", "error", "diagnostic", "stacktrace" -> "#";
+            case "stdout", "stderr", "error", "diagnostic", "stacktrace", "skip" -> "#";
             default -> null;
         };
     }
@@ -335,6 +425,19 @@ public final class BatestV2Parser {
             int closeLine,
             boolean enforceBudgets) {
         switch (kind) {
+            case "skip" -> {
+                if (!tokens.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            sourceName + ":" + optionsLine + ": 'skip' blocks take no options");
+                }
+                parseSkips(
+                        List.of(rawBody.split("\n", -1)),
+                        bodyStartLine,
+                        c.skips,
+                        c.fileSkips,
+                        sourceName,
+                        headerLine);
+            }
             case "babble" -> {
                 if (tokens.contains("equivalent")) {
                     c.equivalences.add(
@@ -486,7 +589,7 @@ public final class BatestV2Parser {
                                     + headerLine
                                     + ": unknown fenced block kind '"
                                     + kind
-                                    + "' (expected babble, stdout, stderr, error, hir, or wat)");
+                                    + "' (expected babble, stdout, stderr, error, hir, wat, or skip)");
         }
     }
 
@@ -1048,10 +1151,14 @@ public final class BatestV2Parser {
             return new BatestFile.BackendExpectations(blocks[0], blocks[1], blocks[2]);
         }
 
-        CaseBuilder(int index, int line, String name) {
+        final Map<BatestEngine, String> skips = new EnumMap<>(BatestEngine.class);
+        final Map<BatestEngine, String> fileSkips;
+
+        CaseBuilder(int index, int line, String name, Map<BatestEngine, String> fileSkips) {
             this.index = index;
             this.line = line;
             this.name = name;
+            this.fileSkips = fileSkips;
         }
 
         BatestFile.BatestCase build(String sourceName, boolean enforceBudgets) {
@@ -1159,7 +1266,8 @@ public final class BatestV2Parser {
                     scoped(wasmOnly),
                     equivalences,
                     expectedDiagnostic,
-                    stacktraceExpectations);
+                    stacktraceExpectations,
+                    skips);
         }
 
         private static String summarizeExpected(

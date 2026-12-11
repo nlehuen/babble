@@ -15,10 +15,13 @@ import org.babblelang.backend.wasm.WasmCompiler;
 import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.backend.wasm.WatPrinter;
 import org.babblelang.batest.BatestBlockParsers;
+import org.babblelang.batest.BatestEngine;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestFilter;
+import org.babblelang.batest.BatestOutcomeWriter;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.batest.BatestRunner;
+import org.babblelang.batest.BatestShard;
 import org.babblelang.batest.IrAssertionChecker;
 import org.babblelang.common.BabbleFrame;
 import org.babblelang.compiler.BabbleCompiler;
@@ -72,6 +75,9 @@ public class WasmBatestTestCase {
         String filterRaw = System.getProperty("batest.filter");
         BatestFilter filter = BatestFilter.parse(filterRaw);
         BatestShard shard = BatestShard.parse(System.getProperty("batest.shard"));
+        BatestEngine batestEngine = BatestEngine.forWasm(BabbleCompiler.resolveOptLevel(probe));
+        BatestOutcomeWriter writer =
+                BatestOutcomeWriter.open(System.getProperty("batest.record"), batestEngine.id());
         Path root = BatestTestCase.BATEST_ROOT;
         if (!Files.isDirectory(root)) {
             return Stream.empty();
@@ -91,22 +97,32 @@ public class WasmBatestTestCase {
         List<DynamicNode> containers = new ArrayList<>();
         for (Path path : files) {
             String rel = root.relativize(path).toString().replace('\\', '/');
-            if (!filter.matchesFile(rel) || rel.startsWith("std/jvm/")) {
+            if (!filter.matchesFile(rel)) {
                 continue;
             }
+            String fileSkip = rel.startsWith("std/jvm/") ? "JVM-only std/jvm spec" : null;
             BatestFile batestFile = BatestParser.parse(path, rel);
             List<DynamicTest> caseTests = new ArrayList<>();
             for (BatestFile.BatestCase testCase : batestFile.cases()) {
                 if (!shard.matchesCase(rel, testCase.index())
-                        || !filter.matches(batestFile, testCase)
-                        || testCase.session()) {
+                        || !filter.matches(batestFile, testCase)) {
                     continue;
                 }
+                String upfrontSkip =
+                        fileSkip != null
+                                ? fileSkip
+                                : testCase.session() ? "session case (no Wasm REPL)" : null;
                 caseTests.add(
                         DynamicTest.dynamicTest(
                                 testCase.displayName(),
                                 path.toUri(),
-                                () -> executeWasmCase(batestFile, testCase)));
+                                () ->
+                                        runAndRecord(
+                                                batestFile,
+                                                testCase,
+                                                batestEngine,
+                                                writer,
+                                                upfrontSkip)));
             }
             if (!caseTests.isEmpty()) {
                 containers.add(
@@ -116,7 +132,66 @@ public class WasmBatestTestCase {
         return containers.stream();
     }
 
-    private static void executeWasmCase(BatestFile file, BatestFile.BatestCase testCase) {
+    /**
+     * Runs one case on this Wasm engine, records its outcome ({@code BIP067-D5}), and judges it
+     * against the case's {@code skip} declarations ({@code BIP067-D3}).
+     */
+    private static void runAndRecord(
+            BatestFile file,
+            BatestFile.BatestCase testCase,
+            BatestEngine engine,
+            BatestOutcomeWriter writer,
+            String upfrontSkip) {
+        long start = System.nanoTime();
+        String declared = file.skipReason(testCase, engine);
+        String skip;
+        try {
+            skip = upfrontSkip != null ? upfrontSkip : executeWasmCase(file, testCase);
+        } catch (AssertionError | RuntimeException e) {
+            if (writer != null) {
+                writer.write(
+                        engine,
+                        file.relativePath(),
+                        testCase,
+                        BatestOutcomeWriter.Status.FAIL,
+                        firstLine(String.valueOf(e.getMessage())),
+                        (System.nanoTime() - start) / 1_000_000.0,
+                        Map.of());
+            }
+            if (declared != null) {
+                Assumptions.abort(engine.id() + " is declared to skip this case: " + declared);
+            }
+            throw e;
+        }
+        BatestOutcomeWriter.Status status =
+                skip == null ? BatestOutcomeWriter.Status.PASS : BatestOutcomeWriter.Status.SKIP;
+        if (writer != null) {
+            writer.write(
+                    engine,
+                    file.relativePath(),
+                    testCase,
+                    status,
+                    skip,
+                    (System.nanoTime() - start) / 1_000_000.0,
+                    Map.of());
+        }
+        String problem = BatestOutcomeWriter.skipProblem(engine, declared, status, skip);
+        if (problem != null && !BatestOutcomeWriter.isUpdateSkipsEnabled()) {
+            Assertions.fail(file.relativePath() + " :: " + testCase.displayName() + ": " + problem);
+        }
+        if (skip != null) {
+            Assumptions.abort(skip);
+        }
+    }
+
+    private static String firstLine(String text) {
+        String stripped = text.strip();
+        int nl = stripped.indexOf('\n');
+        String line = nl < 0 ? stripped : stripped.substring(0, nl);
+        return line.length() > 200 ? line.substring(0, 200) + "..." : line;
+    }
+
+    private static String executeWasmCase(BatestFile file, BatestFile.BatestCase testCase) {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         int activeOpt = BabbleCompiler.resolveOptLevel(engine);
@@ -191,7 +266,7 @@ public class WasmBatestTestCase {
                         t);
             }
             checkWasmGoldens(file, testCase, outcome, activeOpt);
-            return;
+            return null;
         }
 
         List<String> warnings = BatestRunner.extractNormalizedWarnings(errWriter.toString());
@@ -226,8 +301,12 @@ public class WasmBatestTestCase {
                                 + " but failed Wasm portability: "
                                 + compiled.portabilityErrors());
             }
-            // Non-portable (uses java.*, Java interfaces, dynamic import, etc.) — skip cleanly
-            return;
+            // Non-portable (uses java.*, Java interfaces, dynamic import, etc.)
+            return "not portable: "
+                    + compiled.portabilityErrors().stream()
+                            .map(d -> d.detail())
+                            .distinct()
+                            .collect(java.util.stream.Collectors.joining(", "));
         }
 
         // 3. Execute in persistent Node.js V8 worker
@@ -282,6 +361,7 @@ public class WasmBatestTestCase {
                 Assertions.fail(sb.toString());
             }
         }
+        return null;
     }
 
     private static void checkWasmGoldens(
