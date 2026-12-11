@@ -661,7 +661,7 @@ final class AeGraphExtractor {
                     cand.cseVar =
                             new HirVar(
                                     id,
-                                    "$cse" + idx,
+                                    HirVar.CSE_TEMP_PREFIX + idx,
                                     VariableKind.DEFINITION,
                                     cand.scope.ownerMethodId,
                                     wantMeta.kind(),

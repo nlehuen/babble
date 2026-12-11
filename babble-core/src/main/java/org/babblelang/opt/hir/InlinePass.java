@@ -318,6 +318,7 @@ public final class InlinePass implements HirPass {
         }
         int[] nodes = {0};
         boolean[] ok = {true};
+        Map<HirVar, Integer> cseCosts = new HashMap<>();
         int lastIdx = fn.body().size() - 1;
         for (int i = 0; i < fn.body().size(); i++) {
             HirExpr stmt = fn.body().get(i);
@@ -327,7 +328,7 @@ public final class InlinePass implements HirPass {
                                     && r.meta().wideningRank() < 0)
                             ? r.value()
                             : stmt;
-            scanCalleeBody(check, fn.id(), allowedThisClassId, maxNodes, nodes, ok);
+            scanCalleeBody(check, fn.id(), allowedThisClassId, maxNodes, nodes, ok, cseCosts);
             if (!ok[0] || nodes[0] > maxNodes) {
                 return false;
             }
@@ -341,8 +342,27 @@ public final class InlinePass implements HirPass {
             int allowedThisClassId,
             int maxNodes,
             int[] nodes,
-            boolean[] ok) {
+            boolean[] ok,
+            Map<HirVar, Integer> cseCosts) {
         if (expr == null || !ok[0]) return;
+        // HirAeGraphPass common-subexpression temporaries are measured as the expressions they
+        // replaced: the hoisting def is free and every read costs the shared expression, so a
+        // callee measures the same before and after CSE (which at -O2 runs before InlinePass).
+        if (expr instanceof HirExpr.Def d && d.var() != null && d.var().isCseTemp()) {
+            int before = nodes[0];
+            scanCalleeBody(
+                    d.value(), fnId, allowedThisClassId, Integer.MAX_VALUE, nodes, ok, cseCosts);
+            cseCosts.put(d.var(), Math.max(1, nodes[0] - before));
+            nodes[0] = before;
+            return;
+        }
+        if (expr instanceof HirExpr.VarRead v && v.var().isCseTemp()) {
+            nodes[0] += cseCosts.getOrDefault(v.var(), 1);
+            if (nodes[0] > maxNodes) {
+                ok[0] = false;
+            }
+            return;
+        }
         if (!expr.isZeroCostWrapper()) {
             nodes[0]++;
             if (nodes[0] > maxNodes) {
@@ -452,7 +472,8 @@ public final class InlinePass implements HirPass {
                     // instructions; do not charge their phantom AST selector chain against the
                     // inline node budget.
                     for (HirExpr arg : c.args()) {
-                        scanCalleeBody(arg, fnId, allowedThisClassId, maxNodes, nodes, ok);
+                        scanCalleeBody(
+                                arg, fnId, allowedThisClassId, maxNodes, nodes, ok, cseCosts);
                     }
                     return;
                 }
@@ -511,7 +532,7 @@ public final class InlinePass implements HirPass {
         HirRewriter.rewriteChildren(
                 expr,
                 child -> {
-                    scanCalleeBody(child, fnId, allowedThisClassId, maxNodes, nodes, ok);
+                    scanCalleeBody(child, fnId, allowedThisClassId, maxNodes, nodes, ok, cseCosts);
                     return child;
                 });
     }

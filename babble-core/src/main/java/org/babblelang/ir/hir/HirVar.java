@@ -23,6 +23,12 @@ public record HirVar(
         boolean definitelyDefined,
         boolean mutable,
         boolean capturedByValue) {
+    /**
+     * Name prefix of the temporaries {@code HirAeGraphPass} hoists for common subexpressions.
+     * Babble identifiers cannot contain {@code $}, so no user variable carries it.
+     */
+    public static final String CSE_TEMP_PREFIX = "$cse";
+
     public HirVar {
         primitiveKind = primitiveKind != null ? primitiveKind : PrimitiveKind.NONE;
     }
@@ -82,6 +88,11 @@ public record HirVar(
      */
     public boolean isCaptured() {
         return cell || capturedByValue;
+    }
+
+    /** Whether this is a common-subexpression temporary hoisted by {@code HirAeGraphPass}. */
+    public boolean isCseTemp() {
+        return name != null && name.startsWith(CSE_TEMP_PREFIX);
     }
 
     /** Synthetic hidden field name on a compiled class for a constructor-captured variable. */
